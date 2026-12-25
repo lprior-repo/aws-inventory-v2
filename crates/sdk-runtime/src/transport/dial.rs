@@ -1,20 +1,5 @@
-//! Decide when the uncapped transport may open another connection.
-//!
-//! Hyper starts one dial for every request that finds no idle connection. It
-//! learns only after the TLS handshake that an origin speaks HTTP/2 and that
-//! all but one of those sockets are redundant. A cold sweep reaches thousands
-//! of origins at once, so the surplus is large: a traced sweep opened 14,377
-//! connections for 4,353 hosts, sent 9,180 SYNs in one second and then spent
-//! sixteen seconds retransmitting.
-//!
-//! Two controls bound that work. Each origin admits a single probing dial
-//! until its protocol is known. An HTTP/2 origin then keeps one dial at a
-//! time, and every other origin may run a small number in parallel. Dials that
-//! pass an origin gate then leave at a paced rate that falls when connection
-//! setup slows down and climbs again while it stays clean.
-//!
-//! Nothing here delays a request that can use a pooled connection. Hyper
-//! polls the pool before it polls the connector.
+
+
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -28,15 +13,11 @@ use tokio::time::Instant;
 
 use super::lock;
 
-/// Parallel dials for an origin that does not multiplex.
 const PARALLEL_DIALS: usize = 8;
-/// Hyper publishes a new HTTP/2 connection to waiting requests just after the
-/// connector returns. A queued dial waits this long for that hand-off. It is
-/// dropped if the pool serves its request first.
+
 const HTTP2_HANDOFF: Duration = Duration::from_millis(100);
 const MAX_HTTP1_HANDOFF: Duration = Duration::from_millis(400);
-/// The kernel retransmits an unanswered SYN after one second. A TCP connect
-/// that takes this long lost at least one.
+
 pub(super) const SLOW_CONNECT: Duration = Duration::from_millis(900);
 const TLS_STALL: Duration = Duration::from_millis(150);
 const QUEUE_HIGH: Duration = Duration::from_millis(100);
@@ -48,13 +29,18 @@ const MIN_RATE: u32 = 250;
 const MAX_RATE: u32 = 32_000;
 const BURST: u32 = 0;
 const EPOCH: Duration = Duration::from_millis(250);
-/// A slow connect reports congestion a second late. Hold a reduced rate long
-/// enough for dials sent at that rate to report back.
+
 const HOLD: Duration = Duration::from_secs(2);
 const MAX_ORIGINS: usize = 65_536;
 const MAX_TURN_QUEUE: usize = 65_536;
 
 pub(super) const RATE_VARIABLE: &str = "INVENTORY_DIAL_RATE";
+
+pub(super) fn pinned_rate() -> Option<u32> {
+    std::env::var(RATE_VARIABLE)
+        .ok()
+        .and_then(|value| value.trim().parse::<u32>().ok())
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Protocol {
@@ -67,9 +53,9 @@ struct OriginState {
     dialing: usize,
     recent: usize,
     protocol: Protocol,
-    /// A dial has finished or failed, so the single probe is no longer needed.
+
     probed: bool,
-    /// This origin's first negotiated protocol is in the gate's totals.
+
     counted: bool,
 }
 
@@ -414,11 +400,24 @@ impl Drop for TurnWaiter {
     }
 }
 
-/// Origins by the protocol their first connection negotiated.
 #[derive(Default)]
 struct Mix {
     http1: AtomicU32,
     http2: AtomicU32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct RatePolicy {
+    rate: u32,
+    pinned: bool,
+}
+
+pub(super) fn rate_policy(pinned: Option<u32>, upstream: bool) -> RatePolicy {
+    match pinned {
+        Some(rate) => RatePolicy { rate, pinned: true },
+        None if upstream => RatePolicy { rate: MAX_RATE, pinned: true },
+        None => RatePolicy { rate: INITIAL_RATE, pinned: false },
+    }
 }
 
 const MAX_REGIONS: usize = 256;
@@ -486,12 +485,11 @@ impl Pace {
             bytes_written: 0,
             over_one_second: 0,
         };
-        // Start with the whole burst available.
+
         pace.next = pace.earliest(now);
         pace
     }
 
-    /// The oldest departure time that unused capacity may still claim.
     fn earliest(&self, now: Instant) -> Instant {
         now.checked_sub(self.interval().saturating_mul(BURST))
             .unwrap_or(now)
@@ -505,7 +503,6 @@ impl Pace {
         )
     }
 
-    /// Close a finished measurement window and adjust the rate.
     fn roll(&mut self, now: Instant, mix: &Mix) {
         if now.saturating_duration_since(self.epoch) < EPOCH {
             return;
@@ -704,15 +701,9 @@ pub(super) struct DialGate {
 }
 
 impl DialGate {
-    pub(super) fn new(upstream: Option<Arc<Pressure>>) -> Self {
-        let pinned = std::env::var(RATE_VARIABLE)
-            .ok()
-            .and_then(|value| value.trim().parse::<u32>().ok());
-        match pinned {
-            Some(rate) => Self::with_pace(rate, true, upstream),
-            None if upstream.is_some() => Self::with_pace(MAX_RATE, true, upstream),
-            None => Self::with_pace(INITIAL_RATE, false, None),
-        }
+
+    pub(super) fn new(policy: RatePolicy, upstream: Option<Arc<Pressure>>) -> Self {
+        Self::with_pace(policy.rate, policy.pinned, upstream)
     }
 
     #[cfg(test)]
@@ -736,9 +727,6 @@ impl DialGate {
         if let Some(origin) = origins.get(name) {
             return Arc::clone(origin);
         }
-        if origins.len() >= MAX_ORIGINS {
-            origins.retain(|_, origin| Arc::strong_count(origin) > 1);
-        }
         let name = Arc::<str>::from(name);
         let origin = Arc::new(Origin {
             name: Arc::clone(&name),
@@ -752,14 +740,17 @@ impl DialGate {
             changed: Notify::new(),
             mix: Arc::clone(&self.mix),
         });
+        if origins.len() >= MAX_ORIGINS {
+            origins.retain(|_, origin| Arc::strong_count(origin) > 1);
+            if origins.len() >= MAX_ORIGINS {
+
+                return origin;
+            }
+        }
         origins.insert(name, Arc::clone(&origin));
         origin
     }
 
-    /// Wait for this origin's turn and for the next paced departure.
-    ///
-    /// The wait is not part of the connect budget. Dropping the returned slot
-    /// before `connected` records a failed or abandoned dial.
     pub(super) async fn enter(&self, name: &str) -> DialSlot {
         let queued = Instant::now();
         let origin = self.origin(name);
@@ -767,8 +758,7 @@ impl DialGate {
         let (protocol, capacity) = loop {
             let changed = origin.changed.notified();
             tokio::pin!(changed);
-            // Register before checking so a release between the check and
-            // the wait cannot be missed.
+
             changed.as_mut().enable();
             let admitted = {
                 let mut state = lock(&origin.state);
@@ -785,7 +775,7 @@ impl DialGate {
             }
             changed.await;
         };
-        // From here the slot releases its place if this future is dropped.
+
         let mut slot = DialSlot {
             origin,
             settled: false,
@@ -816,7 +806,6 @@ impl DialGate {
         slot
     }
 
-    /// Record one finished TCP connect, or one dial that outlived its budget.
     #[cfg(test)]
     pub(super) fn sample(&self, slow: bool) {
         self.sample_tcp("", Duration::ZERO, Duration::ZERO, slow);
@@ -880,7 +869,6 @@ impl DialSlot {
         self.wait
     }
 
-    /// The dial produced a usable connection.
     pub(super) fn connected(mut self, http2: bool, tcp: Duration) {
         self.settle(Some(if http2 {
             Protocol::Http2

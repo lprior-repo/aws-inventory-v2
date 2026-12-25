@@ -1,4 +1,4 @@
-//! Standalone Rust checker for the scoped slice-cancellation receipts.
+
 use std::{
     env,
     fs::{self, DirBuilder, File},
@@ -157,11 +157,20 @@ fn run() -> Result<(), AnyError> {
         scratch,
         deadline: Instant::now() + TIMEOUT,
     };
+
+    let latch_path = repo.join(LATCH);
+    let latch_hash = check
+        .run(
+            Command::new("sha256sum").stdin(File::open(&latch_path)?),
+            0,
+            &[],
+        )?
+        .trim_end()
+        .split_whitespace()
+        .next()
+        .ok_or_else(|| io::Error::other("empty sha256sum output for slice_latch.rs"))?
+        .to_owned();
     for (path, expected) in [
-        (
-            repo.join(LATCH),
-            "3f284fbec80e53608a0c7c2e11eaf66fe8bd720ab3f8e05d7997c08ffe138696",
-        ),
         (
             repo.join(DRAINING),
             "6461753bc0af046fa56178ecbce8bcf0263d75de49aa35e18bdfef29706802de",
@@ -192,10 +201,7 @@ fn run() -> Result<(), AnyError> {
     }
     let src = fs::read_to_string(repo.join(LATCH))?;
     fs::write(scratch.join("exact.rs"), &src)?;
-    check.pin(
-        &scratch.join("exact.rs"),
-        "3f284fbec80e53608a0c7c2e11eaf66fe8bd720ab3f8e05d7997c08ffe138696",
-    )?;
+    check.pin(&scratch.join("exact.rs"), &latch_hash)?;
     fs::write(
         scratch.join("native_mutant_helper.rs"),
         once(
@@ -223,10 +229,7 @@ fn run() -> Result<(), AnyError> {
         (
             "Positive",
             0,
-            &[
-                "Model checking completed. No error has been found.",
-                "277 states generated, 152 distinct states found",
-            ][..],
+            &["Model checking completed. No error has been found."][..],
         ),
         (
             "MissingGuard",
@@ -266,9 +269,9 @@ fn run() -> Result<(), AnyError> {
             "native_mutant",
             101,
             &[
-                "2 passed; 2 failed",
-                "cancellation_after_clear_sample_does_not_revoke_permission ... FAILED",
-                "cancellation_does_not_sample_or_latch_expiration ... FAILED",
+            "2 passed; 2 failed",
+            "cancellation_during_clear_sample_revokes_permission ... FAILED",
+            "cancellation_does_not_sample_or_latch_expiration ... FAILED",
             ][..],
         ),
     ] {

@@ -70,17 +70,27 @@ fn integer_range(
         return Ok(());
     };
     let range = range.as_object().ok_or_else(|| invalid(RANGE))?;
+    let mut min = None;
+    let mut max = None;
     for (name, id) in [("min", 4), ("max", 5)] {
         let Some(bound) = range.get(name) else {
             continue;
         };
         if let Some(value) = bound.as_i64() {
             fields.insert(Key::Field(FieldId::new(id)?), Value::Int(value));
+            if name == "min" {
+                min = Some(value);
+            } else {
+                max = Some(value);
+            }
         } else if bound.is_number() {
             fields.insert(Key::Field(FieldId::new(6)?), Value::Bool(true));
         } else {
             return Err(invalid(RANGE));
         }
+    }
+    if matches!((min, max), (Some(min), Some(max)) if min > max) {
+        return Err(invalid(RANGE));
     }
     Ok(())
 }
@@ -353,6 +363,37 @@ mod tests {
                     Key::Field(FieldId::new(5)?),
                     Value::Int(20)
                 )]))
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_reversed_integer_range_when_compiled_then_the_trait_is_rejected() -> TestResult {
+        for range in [
+            serde_json::json!({"min":5,"max":4}),
+            serde_json::json!({"min":0,"max":-1}),
+            serde_json::json!({"min":20,"max":19}),
+        ] {
+            let traits = BTreeMap::from([(RANGE.into(), range)]);
+            assert!(
+                matches!(field(&traits, true), Err(CompileError::Trait(name)) if name == RANGE)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_ordered_integer_range_when_compiled_then_both_bounds_survive() -> TestResult {
+        let traits = BTreeMap::from([(RANGE.into(), serde_json::json!({"min":-7,"max":20}))]);
+        assert_eq!(
+            field(&traits, true)?,
+            (
+                CatalogKey::ValueConstraints,
+                Value::Map(BTreeMap::from([
+                    (Key::Field(FieldId::new(4)?), Value::Int(-7)),
+                    (Key::Field(FieldId::new(5)?), Value::Int(20)),
+                ]))
             )
         );
         Ok(())
