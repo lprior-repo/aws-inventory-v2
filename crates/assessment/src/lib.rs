@@ -69,6 +69,7 @@ pub mod waste {
     pub mod wcontainers03;
     pub mod wcontainers04;
     pub mod wcontainers05;
+    pub mod wcontainers06;
     pub mod wcontainers07;
     pub mod wcontainers08;
     pub mod wdynamodb01;
