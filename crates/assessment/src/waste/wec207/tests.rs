@@ -8,7 +8,7 @@ use super::{
 // are regression guards rather than a parallel model.
 
 const THRESHOLD: i128 = 100;
-const RATE: i128 = 1;
+const RATE: i128 = 10_000;
 
 fn resolved() -> OnDemandRate {
     OnDemandRate::unbound(Some(RATE))
@@ -378,9 +378,51 @@ fn unmatched_happy_path() {
     );
     assert_eq!(
         classify(CheckId::UnmatchedReservedInstance, e, resolved(), RATE),
-        Classification::Priced {
-            monthly_savings: RATE
-        }
+        Classification::Priced { monthly_savings: 1 }
+    );
+}
+
+#[test]
+fn unmatched_fractional_rate_truncates_after_multiply() {
+    let e = evidence(
+        WorkloadClass::Other,
+        Some(2),
+        Some(2),
+        None,
+        Some(7),
+        Some(7),
+        true,
+    );
+    assert_eq!(
+        classify(
+            CheckId::UnmatchedReservedInstance,
+            e,
+            OnDemandRate::unbound(Some(15_000)),
+            THRESHOLD
+        ),
+        Classification::BelowThreshold { delta: 3 }
+    );
+}
+
+#[test]
+fn unmatched_sub_micro_rate_truncates_to_zero() {
+    let e = evidence(
+        WorkloadClass::Other,
+        Some(1),
+        Some(1),
+        None,
+        Some(7),
+        Some(7),
+        true,
+    );
+    assert_eq!(
+        classify(
+            CheckId::UnmatchedReservedInstance,
+            e,
+            OnDemandRate::unbound(Some(9_999)),
+            THRESHOLD
+        ),
+        Classification::BelowThreshold { delta: 0 }
     );
 }
 
