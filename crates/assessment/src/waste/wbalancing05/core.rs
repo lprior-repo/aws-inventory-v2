@@ -388,7 +388,10 @@ pub fn configuration_eq(left: LoadBalancerConfiguration, right: LoadBalancerConf
     let scheme_eq = matches!(
         (left.scheme, right.scheme),
         (LoadBalancerScheme::Internal, LoadBalancerScheme::Internal)
-            | (LoadBalancerScheme::InternetFacing, LoadBalancerScheme::InternetFacing)
+            | (
+                LoadBalancerScheme::InternetFacing,
+                LoadBalancerScheme::InternetFacing
+            )
     );
     let result = scheme_eq
         && byte_array_eq(
@@ -1420,8 +1423,13 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
         Some(signal) => {
             let unit_matches = matches!(
                 (signal.unit, policy.unit),
-                (SignalUnit::ListenerReferences, SignalUnit::ListenerReferences)
-                    | (SignalUnit::OverlappingLoadBalancers, SignalUnit::OverlappingLoadBalancers)
+                (
+                    SignalUnit::ListenerReferences,
+                    SignalUnit::ListenerReferences
+                ) | (
+                    SignalUnit::OverlappingLoadBalancers,
+                    SignalUnit::OverlappingLoadBalancers
+                )
             );
             let state_matches = matches!(
                 (signal.state, policy.state),
