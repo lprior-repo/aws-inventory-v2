@@ -120,7 +120,8 @@ mod tests {
         ProjectionReport {
             acknowledged: 1,
             pending: 1,
-            ..ProjectionReport::default()
+            offline: false,
+            rebuild_incomplete: false,
         }
     }
 
