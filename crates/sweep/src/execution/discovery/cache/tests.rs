@@ -98,6 +98,38 @@ async fn cancelled_discovery_leader_releases_waiters() -> Result<(), Box<dyn std
 }
 
 #[tokio::test]
+async fn a_cancelled_executor_stops_waiting_for_another_workers_discovery()
+-> Result<(), Box<dyn std::error::Error>> {
+    use inventory_engine::limiter::{ApiExecutor, ExecutorConfig};
+
+    let cache = EndpointCache::default();
+    let key = (
+        "svc".to_owned(),
+        "123456789012".to_owned(),
+        "us-east-1".to_owned(),
+    );
+    let CacheClaim::Leader(_leader) = cache.claim(&key, Instant::now()) else {
+        return Err("first discovery claim was not leader".into());
+    };
+    let owner = CancellationToken::new();
+    let executor = ApiExecutor::new(ExecutorConfig::default())?;
+    let mut waiter = Box::pin(super::super::until_cancelled(
+        &executor,
+        cache.resolve_with(&key, &owner, || async {
+            Err(SweepError::Operation("the waiter ran its own discovery"))
+        }),
+    ));
+    assert!(futures_util::poll!(&mut waiter).is_pending());
+    executor.cancel();
+    assert!(matches!(
+        timeout(WAIT, waiter).await?,
+        Err(SweepError::Api(ApiError::Cancelled))
+    ));
+    assert!(!owner.is_cancelled());
+    Ok(())
+}
+
+#[tokio::test]
 async fn pending_discovery_entries_are_bounded_without_eviction()
 -> Result<(), Box<dyn std::error::Error>> {
     let cache = EndpointCache::default();

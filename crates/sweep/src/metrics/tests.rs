@@ -64,6 +64,40 @@ fn accumulate(counters: &Accumulators) {
 }
 
 #[test]
+fn given_a_full_scope_shard_when_new_scopes_report_then_they_share_one_other_entry() -> TestResult {
+    let counters = Accumulators::default();
+    let target = phase_shard(Key("svc", "Op0", "us-east-1"));
+    let mut operations = (0_u32..)
+        .map(|ordinal| format!("Op{ordinal}"))
+        .filter(|operation| phase_shard(Key("svc", operation, "us-east-1")) == target);
+    let known: Vec<String> = operations.by_ref().take(SCOPES_PER_SHARD).collect();
+    let late: Vec<String> = operations.take(3).collect();
+    for operation in known.iter().chain(&late) {
+        counters.record_scope_call("svc", operation, "us-east-1", 1, 1, 0);
+    }
+    let first = known.first().ok_or("no known scope")?;
+    counters.record_scope_call("svc", first, "us-east-1", 5, 1, 0);
+    let entries: usize = counters
+        .scope_calls
+        .iter()
+        .map(|shard| lock(shard).len())
+        .sum();
+    assert_eq!(entries, SCOPES_PER_SHARD + 1);
+    let mut metrics = SweepMetrics::default();
+    counters.snapshot(&mut metrics);
+    let wall = |operation: &str| {
+        metrics
+            .slowest_scopes
+            .iter()
+            .find(|scope| scope.operation == operation)
+            .map(|scope| (scope.wall_ns, scope.pages))
+    };
+    assert_eq!(wall(first), Some((6, 2)));
+    assert_eq!(wall("other"), Some((3, 3)));
+    Ok(())
+}
+
+#[test]
 fn given_scope_phase_observations_when_snapshotted_then_histograms_are_bounded_and_distinct() {
     let counters = Accumulators::default();
     for elapsed in [1_u64, 10, 100, 1_000] {
