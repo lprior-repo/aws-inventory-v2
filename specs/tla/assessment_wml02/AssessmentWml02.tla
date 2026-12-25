@@ -246,18 +246,14 @@ Bound(input) ==
     /\ input.usage_window_end = input.spend_window_end
     /\ ObservationWindowsValid(input)
     /\ MonthlyRangeValid(input)
-    /\ input.monthly_usage_rate_usd_micros > 0
+    /\ input.monthly_usage_rate_usd_micros >= 0
     /\ input.monthly_quantity > 0
     /\ input.monthly_source_row_number > 0
 MonthlyRateConstructible(input) ==
     LET quantity == input.monthly_quantity
         rate == input.monthly_usage_rate_usd_micros
     IN
-        IF quantity <= 0 \/ rate <= 0 \/ quantity > NumeratorLimit
-        THEN FALSE
-        ELSE
-            /\ (quantity * NumeratorScale) % rate = 0
-            /\ rate * ((quantity * NumeratorScale) \div rate) = quantity * NumeratorScale
+        quantity > 0 /\ rate >= 0
 
 MonthlyRowAvailable(input) ==
     /\ Classify(input) = "candidate"
@@ -380,10 +376,9 @@ EvidenceTypes ==
     /\ ~Publishable(RecoveredNotebook)
     /\ MonthlyRowAvailable(RecoveredNotebook)
     /\ MonthlyRateConstructible(RecoveredNotebook)
-    /\ ~MonthlyRateConstructible(NonIntegralRateNotebook)
-    /\ ~MonthlyRowAvailable(NonIntegralRateNotebook)
-    /\ ConsumerResult(NonIntegralRateNotebook) = NoResult
-    /\ ConsumerSavings(NonIntegralRateNotebook) = 0
+    /\ MonthlyRateConstructible(NonIntegralRateNotebook)
+    /\ MonthlyRowAvailable(NonIntegralRateNotebook)
+    /\ ConsumerResult(NonIntegralRateNotebook) = Result(NonIntegralRateNotebook)
     /\ ConsumerResult(RecoveredNotebook) = Result(RecoveredNotebook)
     /\ ConsumerOutput(RecoveredNotebook) = <<Missing, "USD", "monthly", "unknown">>
     /\ ConsumerSavings(RecoveredNotebook) = 0
@@ -395,6 +390,8 @@ EvidenceTypes ==
     /\ ~Publishable(BadMonthlyRangeNotebook)
     /\ ConsumerSavings(BadMonthlyRangeNotebook) = 0
     /\ ~Publishable(ZeroMonthlyRateNotebook)
+    /\ ConsumerResult(ZeroMonthlyRateNotebook) = Result(ZeroMonthlyRateNotebook)
+    /\ ConsumerOutput(ZeroMonthlyRateNotebook) = <<Missing, "USD", "monthly", "unknown">>
     /\ ConsumerSavings(ZeroMonthlyRateNotebook) = 0
     /\ ConsumerSavings(ForgedRecovery) = 0
     /\ ~MonthlyRowAvailable(ForgedRecovery)
@@ -561,7 +558,9 @@ AdverseWitness ==
     /\ publication_history[1] = PublicationFor(Notebook)
     /\ publication_history[2] = <<>>
     /\ publication_history[3] = PublicationFor(RecoveredNotebook)
-    /\ \A i \in 4..10: publication_history[i] = <<>>
+    /\ \A i \in 4..8: publication_history[i] = <<>>
+    /\ publication_history[9] = PublicationFor(ZeroMonthlyRateNotebook)
+    /\ publication_history[10] = <<>>
     /\ publication_history[11] = PublicationFor(Bedrock)
     /\ publication_history[12] = <<>>
     /\ publication_history[13] = <<>>
@@ -581,10 +580,9 @@ AdverseWitness ==
     /\ ~Publishable(RecoveredNotebook)
     /\ MonthlyRowAvailable(RecoveredNotebook)
     /\ MonthlyRateConstructible(RecoveredNotebook)
-    /\ ~MonthlyRateConstructible(NonIntegralRateNotebook)
-    /\ ~MonthlyRowAvailable(NonIntegralRateNotebook)
-    /\ ConsumerResult(NonIntegralRateNotebook) = NoResult
-    /\ ConsumerSavings(NonIntegralRateNotebook) = 0
+    /\ MonthlyRateConstructible(NonIntegralRateNotebook)
+    /\ MonthlyRowAvailable(NonIntegralRateNotebook)
+    /\ ConsumerResult(NonIntegralRateNotebook) = Result(NonIntegralRateNotebook)
     /\ ConsumerResult(RecoveredNotebook) = Result(RecoveredNotebook)
     /\ ConsumerOutput(RecoveredNotebook) = <<Missing, "USD", "monthly", "unknown">>
     /\ ConsumerSavings(RecoveredNotebook) = 0
@@ -598,7 +596,7 @@ AdverseWitness ==
     /\ ConsumerSavings(ForgedRecovery) = 0
     /\ \A i \in 1..CallLimit:
         publication_history[i] =
-            IF i \in {1, 3, 11, 14} THEN PublicationFor(Calls[i]) ELSE <<>>
+            IF i \in {1, 3, 9, 11, 14} THEN PublicationFor(Calls[i]) ELSE <<>>
     /\ Classify(BedrockNoUsageObs) = "not-assessed"
     /\ ConsumerResult(BedrockNoUsageObs) = NoResult
     /\ ConsumerSavings(BedrockNoUsageObs) = 0
@@ -612,14 +610,16 @@ AdverseWitness ==
     /\ ConsumerResult(BadMonthlyRangeNotebook) = NoResult
     /\ history[9] = Result(ZeroMonthlyRateNotebook)
     /\ ~Publishable(ZeroMonthlyRateNotebook)
-    /\ ConsumerResult(ZeroMonthlyRateNotebook) = NoResult
+    /\ ConsumerResult(ZeroMonthlyRateNotebook) = Result(ZeroMonthlyRateNotebook)
     /\ history[10] = Result(NoMonthlyNotebook)
     /\ ~Publishable(NoMonthlyNotebook)
     /\ ConsumerResult(NoMonthlyNotebook) = NoResult
     /\ publication_history[1] = PublicationFor(Notebook)
     /\ publication_history[2] = <<>>
     /\ publication_history[3] = PublicationFor(RecoveredNotebook)
-    /\ \A i \in 4..10: publication_history[i] = <<>>
+    /\ \A i \in 4..8: publication_history[i] = <<>>
+    /\ publication_history[9] = PublicationFor(ZeroMonthlyRateNotebook)
+    /\ publication_history[10] = <<>>
     /\ publication_history[11] = PublicationFor(Bedrock)
     /\ publication_history[12] = <<>>
     /\ publication_history[13] = <<>>

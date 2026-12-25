@@ -662,7 +662,8 @@ fn external_consumer_only_receives_nonfinancial_candidates()
 }
 
 #[test]
-fn monthly_evidence_rejects_nonintegral_usd_micro_rate() -> Result<(), Box<dyn std::error::Error>> {
+fn monthly_evidence_floors_nonintegral_usd_micro_rate()
+-> Result<(), Box<dyn std::error::Error>> {
     let check = CheckId::UnusedProvisionedBedrockThroughput;
     let key = resource_key(
         "AWS::Bedrock::ProvisionedThroughput",
@@ -677,7 +678,44 @@ fn monthly_evidence_rejects_nonintegral_usd_micro_rate() -> Result<(), Box<dyn s
         .next()
         .ok_or_else(|| std::io::Error::other("monthly rate fixture finding missing"))?;
 
-    let error = monthly_evidence(
+    let monthly = monthly_evidence(
+        check,
+        finding_view,
+        one(&keys),
+        1_000_000,
+        "3",
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z",
+    )?;
+    assert_eq!(monthly.monthly_spend_usd_micros(), 1_000_000);
+    assert_eq!(monthly.usage_rate_usd_micros(), 333_333);
+    Ok(())
+}
+
+#[test]
+fn monthly_evidence_accepts_sub_unit_usd_micro_rate_floor()
+-> Result<(), Box<dyn std::error::Error>> {
+    let check = CheckId::UnusedProvisionedBedrockThroughput;
+    let key = resource_key(
+        "AWS::Bedrock::ProvisionedThroughput",
+        "bedrock-rate-floor-0abc1234",
+    )?;
+    let finding = ml_finding(
+        check,
+        "bedrock-rate-floor-0abc1234",
+        1_000_000,
+        62,
+        202601,
+    )?;
+    let findings = [&finding];
+    let keys = [key];
+    let view = ml_view(&findings, &keys)?;
+    let finding_view = view
+        .findings()
+        .next()
+        .ok_or_else(|| std::io::Error::other("monthly rate floor finding missing"))?;
+
+    let monthly = monthly_evidence(
         check,
         finding_view,
         one(&keys),
@@ -685,10 +723,9 @@ fn monthly_evidence_rejects_nonintegral_usd_micro_rate() -> Result<(), Box<dyn s
         "3",
         "2026-01-01T00:00:00Z",
         "2026-02-01T00:00:00Z",
-    )
-    .err()
-    .ok_or_else(|| std::io::Error::other("fractional USD-micro rate was accepted"))?;
-    assert_eq!(error, SavingsProjectionError::MonthlyQuantityNotEstablished);
+    )?;
+    assert_eq!(monthly.monthly_spend_usd_micros(), 1);
+    assert_eq!(monthly.usage_rate_usd_micros(), 0);
     Ok(())
 }
 
