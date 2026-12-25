@@ -511,7 +511,7 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
         Err(CloudWatchProjectionError::Intake(
             CloudWatchIntakeError::NotAssessed(
                 inventory_assessment::waste::wcloudwatch03::NotAssessedReason::PriceUnavailable(
-                    inventory_assessment::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent
+                    inventory_assessment::waste::wcloudwatch03::CloudWatchPriceFailure::CurrencyAbsent
                 )
             )
         ))
@@ -1277,15 +1277,15 @@ fn assert_unavailable_then_recovered<'a>(
             .amount_basis(),
         AmountBasis::Absent
     );
-    let recovered = observation(check, recovered, key, 3);
+    let recovered_observation = observation(check, recovered, key, 3);
     assert_eq!(
-        turn(log, builder, recovered_snapshot, recovered, id),
+        turn(log, builder, recovered_snapshot, recovered_observation, id),
         Ok(CloudWatchIntakeOutcome::Replaced)
     );
     {
         let current = test_ok(current_savings_recommendation(
             builder,
-            &recovered,
+            &recovered_observation,
             id,
             amount_buffer,
             "USD",
@@ -1816,10 +1816,10 @@ fn canonical_subject_namespace_is_disjoint_and_links_without_binding() -> Result
 {
     let resource = alarm_key("alarm/canonical")?;
     let canonical = cloudwatch_subject_key(&resource);
-    let canonical_text = std::str::from_utf8(canonical.as_slice())?;
+    let canonical_text = std::str::from_utf8(canonical)?;
     assert!(!ResourceId::is_valid(canonical_text));
 
-    let finding = subject_finding(canonical.as_slice())?;
+    let finding = subject_finding(canonical)?;
     let mut builder = ViewBuilder::new();
     add_subject_finding(&mut builder, &finding, &resource, false)?;
     let view = builder.finish();

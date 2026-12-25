@@ -323,6 +323,11 @@ fn same_check(a: CheckId, b: CheckId) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(r => ensures r == (lit@.len() <= actual@.len() && actual@.subrange(0, lit@.len() as int) == lit@)))]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "the loop guard and initial length check prove both indices in bounds"
+)]
 fn bytes_prefix_eq(actual: &[u8], lit: &[u8]) -> bool {
     if lit.len() > actual.len() {
         return false;
@@ -350,6 +355,11 @@ fn bytes_prefix_eq(actual: &[u8], lit: &[u8]) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(r => ensures r == (forall|k: int| 0 <= k < 32 ==> bytes@[k] == 0u8)))]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "the loop guard keeps the index below 32 and the increment cannot exceed it"
+)]
 fn sha256_all_zero(bytes: &[u8; 32]) -> bool {
     let mut all_zero = true;
     let mut index: usize = 0;

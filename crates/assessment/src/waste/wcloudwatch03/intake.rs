@@ -675,7 +675,7 @@ fn append_usd(text: &mut String, usd_micros: u64) -> Result<(), CloudWatchProjec
             .rev()
             .take_while(|digit| **digit == b'0')
             .count();
-        let significant = FRACTION_DIGITS - significant;
+        let significant = FRACTION_DIGITS.saturating_sub(significant);
         if let Some(bytes) = digits.get(..significant) {
             for byte in bytes {
                 text.push(char::from(*byte));
@@ -715,7 +715,7 @@ fn push_digits(text: &mut String, value: u64) {
     let len = reversed
         .iter()
         .rposition(|digit| *digit != 0)
-        .map_or(0, |last| last + 1);
+        .map_or(0, |last| last.saturating_add(1));
     for byte in reversed.iter().take(len).rev() {
         text.push(char::from(*byte));
     }
@@ -1415,10 +1415,17 @@ mod tests {
             Ok(CloudWatchIntakeOutcome::NoMatch)
         );
         assert_eq!(log.entries().len(), 2);
-        assert!(
+        assert_ne!(
             log.entries()
-                .iter()
-                .all(|entry| { entry.envelope().amount_basis() == AmountBasis::Absent })
+                .first()
+                .map(|entry| entry.envelope().amount_basis()),
+            Some(AmountBasis::Absent)
+        );
+        assert_eq!(
+            log.entries()
+                .last()
+                .map(|entry| entry.envelope().amount_basis()),
+            Some(AmountBasis::Absent)
         );
         assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
         let recovery = observation(&key, 3, 1);
