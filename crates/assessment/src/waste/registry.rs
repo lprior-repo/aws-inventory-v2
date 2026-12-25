@@ -215,7 +215,7 @@ pub const CHECKS: &[Check] = &[
     check!("ml.idle_sagemaker_endpoint", ["AWS::SageMaker::Endpoint"], "endpoint identity"; "complete 30-day invocations, billed endpoint-hours and failover or schedule role"),
     check!("ml.inactive_notebook", ["AWS::SageMaker::NotebookInstance"], "notebook identity and state"; "last activity, retention state and billed instance-hours or storage"),
     check!("ml.oversized_inference_minimum", ["AWS::SageMaker::Endpoint"], "endpoint identity and variants"; "complete 30-day concurrency p95, replica-hours and configured service floor"),
-    check!("ml.unused_bedrock_provisioned_throughput", ["AWS::Bedrock::ProvisionedModelThroughput"], "provisioned throughput identity"; "complete 30-day model invocations, billed unit-hours and reserved purpose"),
+    check!("ml.unused_bedrock_provisioned_throughput", ["AWS::Bedrock::ProvisionedThroughput"], "provisioned throughput identity"; "complete 30-day model invocations, billed unit-hours and reserved purpose"),
     check!("network.empty_transit_gateway", ["AWS::EC2::TransitGateway"], "transit gateway identity"; "complete attachment and route inventory, 30-day bytes and shared or recovery role"),
     check!("network.endpoint_zero_traffic", ["AWS::EC2::VPCEndpoint"], "endpoint configuration"; "complete 30-day endpoint requests and bytes, private DNS use and billed endpoint-hours"),
     check!("network.nat_zero_traffic", ["AWS::EC2::NatGateway"], "NAT gateway identity and state"; "complete 30-day processed bytes and connections, routes and availability role"),
