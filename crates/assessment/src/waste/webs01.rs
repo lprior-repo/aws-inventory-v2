@@ -38,6 +38,9 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(not(inventory_verus))]
+use std::collections::HashMap;
+
 #[cfg(inventory_verus)]
 macro_rules! webs01_exec {
     ($($item:item)*) => { verus! { $($item)* } };
@@ -900,17 +903,20 @@ pub fn assess_ebs<'a>(
     if rows.len() > MAX_EVIDENCE_ROWS {
         return Err(ConsumerError::TooManyRows);
     }
+    let mut subjects = HashMap::new();
+    subjects
+        .try_reserve(rows.len())
+        .map_err(|_| ConsumerError::AllocationFailed)?;
+    for &(subject, evidence) in rows {
+        let (first, conflicting) = subjects.entry(subject).or_insert((evidence, false));
+        *conflicting |= *first != evidence;
+    }
     let mut out = Vec::new();
-    for (index, &(subject, evidence)) in rows.iter().enumerate() {
-        if rows
-            .get(..index)
-            .is_some_and(|earlier| earlier.iter().any(|&(seen, _)| seen == subject))
-        {
+    for &(subject, _) in rows {
+        // Removing the subject emits it once, at its first row.
+        let Some((evidence, conflicting)) = subjects.remove(subject) else {
             continue;
-        }
-        let conflicting = rows
-            .iter()
-            .any(|&(seen, other)| seen == subject && other != evidence);
+        };
         for spec in CHECK_TABLE {
             let classification = if conflicting {
                 Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
