@@ -59,7 +59,10 @@ impl CredentialError {
     }
 
     fn sts_refused(&self) -> bool {
-        self.any_cause(|cause| sts_operation_code(cause, STS_REFUSAL_CODES))
+        self.any_cause(|cause| {
+            sts_operation_code(cause, STS_REFUSAL_CODES)
+                || sts_modeled_code(cause, STS_MODELED_REFUSALS)
+        })
     }
 
     fn any_cause(&self, matches: impl Fn(&(dyn Error + 'static)) -> bool) -> bool {
@@ -205,6 +208,17 @@ const STS_REFUSAL_CODES: &[&str] = &[
     "ValidationError",
 ];
 
+const STS_MODELED_REFUSALS: &[&str] = &[
+    "MalformedPolicyDocumentException",
+    "RegionDisabledException",
+];
+
+fn sts_modeled_code(error: &(dyn Error + 'static), codes: &[&str]) -> bool {
+    let text = error.to_string();
+    let name = text.split_once(':').map_or(text.as_str(), |(name, _)| name);
+    codes.contains(&name)
+}
+
 fn sts_operation_code(error: &(dyn Error + 'static), codes: &[&str]) -> bool {
     let text = error.to_string();
     text.strip_prefix("unhandled error (")
@@ -317,6 +331,43 @@ mod throttle_tests {
             "ThrottlingException",
         ] {
             assert!(provider(code).is_retryable(), "{code} was terminal");
+        }
+    }
+
+    #[derive(Debug)]
+    struct ModeledSts(&'static str);
+
+    impl fmt::Display for ModeledSts {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str(self.0)
+        }
+    }
+
+    impl Error for ModeledSts {}
+
+    fn modeled(text: &'static str) -> CredentialError {
+        CredentialError::Provider(CredentialsError::provider_error(ModeledSts(text)))
+    }
+
+    #[test]
+    fn modeled_sts_refusals_are_terminal_with_or_without_a_message() {
+        for text in [
+            "MalformedPolicyDocumentException",
+            "MalformedPolicyDocumentException: the policy is not valid JSON",
+            "RegionDisabledException",
+            "RegionDisabledException: STS is not activated in this region",
+        ] {
+            assert!(!modeled(text).is_retryable(), "{text} was retryable");
+            assert!(
+                !Failure::capture(&modeled(text)).error().is_retryable(),
+                "{text} was cached as retryable"
+            );
+        }
+        for text in [
+            "ExpiredTokenException: the source session may refresh",
+            "dispatch failure: RegionDisabledException",
+        ] {
+            assert!(modeled(text).is_retryable(), "{text} was terminal");
         }
     }
 }
