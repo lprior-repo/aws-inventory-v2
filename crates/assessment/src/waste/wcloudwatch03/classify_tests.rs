@@ -550,6 +550,52 @@ fn short_lookback_is_missing_observation_not_a_match() {
 }
 
 #[test]
+fn metric_lookback_one_day_short_is_missing_observation() {
+    let mut m = metric(40, Some(0), Some(0));
+    m.lookback_days = Some(89);
+    assert_eq!(
+        classify(CheckId::UnusedCustomMetrics, m, policy()),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    let mut m = metric(40, Some(0), Some(0));
+    m.lookback_days = Some(90);
+    assert_eq!(
+        classify(CheckId::UnusedCustomMetrics, m, policy()),
+        Classification::Priced {
+            monthly_savings: 80_000_000
+        }
+    );
+}
+
+#[test]
+fn alarm_lookback_one_day_short_is_missing_observation() {
+    let mut a = alarm(
+        Some(AlarmKind::StandardResolution),
+        Some(false),
+        Some(3),
+        Some(0),
+    );
+    a.lookback_days = Some(13);
+    assert_eq!(
+        classify(CheckId::OrphanedPaidAlarms, a, policy()),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    let mut a = alarm(
+        Some(AlarmKind::StandardResolution),
+        Some(false),
+        Some(3),
+        Some(0),
+    );
+    a.lookback_days = Some(14);
+    assert_eq!(
+        classify(CheckId::OrphanedPaidAlarms, a, policy()),
+        Classification::Priced {
+            monthly_savings: 30_000_000
+        }
+    );
+}
+
+#[test]
 fn negative_quantities_are_invalid_not_priced() {
     assert_eq!(
         classify(
