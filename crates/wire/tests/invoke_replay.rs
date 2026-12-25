@@ -1,6 +1,9 @@
 #[path = "invoke_replay/xml_parity.rs"]
 mod xml_parity;
 
+#[path = "invoke_replay/rest_exclusions.rs"]
+mod rest_exclusions;
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::net::SocketAddr;

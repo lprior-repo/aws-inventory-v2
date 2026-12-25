@@ -14,7 +14,10 @@
 \* longer running (sender dropped by panic or by a clean return). A panic emits no
 \* terminal event itself.
 \*
-\* BUG_NO_DISCONNECT = TRUE models the current code: drain() never reports a
+\* BUG_NO_DISCONNECT = FALSE models the current code: drain() synthesizes one
+\* disconnect error when the channel is empty and disconnected (Rust guards it
+\* with terminal_error_delivered so a worker's own terminal error wins).
+\* BUG_NO_DISCONNECT = TRUE models the bug: drain() never reports a
 \* disconnected channel, so a dead worker leaves the table loading.
 
 EXTENDS Naturals, Sequences

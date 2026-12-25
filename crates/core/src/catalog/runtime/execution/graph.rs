@@ -63,6 +63,37 @@ impl Graph {
             depths,
         })
     }
+
+    pub(super) fn descendant_count(&self, stage: StageId) -> usize {
+        let count = self.depths.len();
+        let Some(start) = stage.index().filter(|index| *index < count) else {
+            return 0;
+        };
+        let mut visited = vec![false; count];
+        let Some(flag) = visited.get_mut(start) else {
+            return 0;
+        };
+        *flag = true;
+        let mut stack = vec![start];
+        let mut found = 0usize;
+        while let Some(current) = stack.pop() {
+            for child in self.children.get(Some(current)) {
+                let Some(index) = child.index().filter(|index| *index < count) else {
+                    continue;
+                };
+                let Some(flag) = visited.get_mut(index) else {
+                    continue;
+                };
+                if *flag {
+                    continue;
+                }
+                *flag = true;
+                found = found.saturating_add(1);
+                stack.push(index);
+            }
+        }
+        found
+    }
 }
 
 fn reverse(

@@ -5,20 +5,20 @@ Model of the investigation record panel.
 Current source: crates/cmdb-ui/src/investigate.rs (state transitions) and investigate/ui.rs (DSL)
   PanelState enum                              investigate.rs
   InvestigationPanel fields                    investigate.rs
-  set_database_url (reload on change)          investigate.rs
+  set_source (reload on change)                investigate.rs
   set_resource (reload on change)              investigate.rs
   reload (generation bump, state, request)     investigate.rs
   poll (generation-gated event handling)       investigate.rs
       Cleared, Loaded, Missing, Failed, and stale-generation branches in poll
   request_read (ensure_reader, Loading)        investigate.rs
 Reader source: crates/cmdb-ui/src/investigate/worker.rs (worker protocol)
-  ReaderEvent enum                             worker.rs:21-
-  InvestigationReader::start (spawn Result)    worker.rs:45-57
-  request (watch::send_replace: latest wins)   worker.rs:59-68
-  drain                                        worker.rs:70-72
+  ReaderEvent enum                             worker.rs:23-
+  InvestigationReader::start (spawn Result)    worker.rs:62-72
+  request (watch::send_replace: latest wins)   worker.rs:74-84
+  drain                                        worker.rs:90-92
   run(): runtime build failure -> Stopped; select! on receiver.changed()
-                                               worker.rs:150-303
-  publish                                      worker.rs:305-309
+                                               worker.rs:187-398
+  publish                                      worker.rs:400-409
 
 DeathMode "startup" models the current failure paths: reader creation can
 fail synchronously, or a started reader can publish an unversioned Stop
@@ -82,7 +82,7 @@ ReaderStart(r) ==
   ELSE IF DeathMode = "silent" THEN "dead"
   ELSE "alive"
 
-(* reload(): investigate.rs, with request_read (536-551) *)
+(* reload(): investigate.rs, with request_read (336-360) *)
 ReloadWith(n, u) ==
   /\ gen < MaxGen
   /\ gen' = gen + 1
@@ -98,14 +98,14 @@ ReloadWith(n, u) ==
        /\ reader' = IF r = "spawn-error" THEN "none" ELSE r
   /\ UNCHANGED <<recNode, recValue, working, events>>
 
-(* set_database_url, investigate.rs: reload only on change *)
+(* set_source, investigate.rs: reload only on change *)
 SetUrl(u) == /\ u # url /\ ReloadWith(node, u)
 
 (* set_resource, investigate.rs: reload only on change *)
 SetResource(n) == /\ n # node /\ ReloadWith(n, url)
 
 (* worker run(): picks up the newest request; a newer one replaces (cancels) the
-   running one (select! on receiver.changed()). worker.rs:150-300 *)
+   running one (select! on receiver.changed()). worker.rs:187-398 *)
 TakeLatest ==
   /\ reader = "alive" /\ pending.live
   /\ working' = pending
@@ -113,7 +113,7 @@ TakeLatest ==
   /\ UNCHANGED <<state, node, url, gen, hasRec, recNode, recValue, reader, events>>
 
 (* A job publishes its result. Also possible after a newer request arrived,
-   because tokio::select! may pick the completed branch (worker.rs ~180-300). *)
+   because tokio::select! may pick the completed branch (worker.rs ~187-398). *)
 Complete ==
   /\ reader = "alive" /\ working.live
   /\ \E k \in KindsFor(working) :
@@ -143,21 +143,21 @@ PollStop(e) ==
 Poll(e) ==
   /\ e \in events /\ e.kind # "Stopped"
   /\ events' = events \ {e}
-  /\ IF e.gen # gen
-     THEN UNCHANGED <<state, hasRec, recNode, recValue>>           \* 481: stale, ignored
-     ELSE IF e.kind = "Cleared" THEN                               \* 440-443
+   /\ IF e.gen # gen
+     THEN UNCHANGED <<state, hasRec, recNode, recValue>>           \* 191-193: stale, ignored
+     ELSE IF e.kind = "Cleared" THEN                               \* 195-198
        /\ state' = "Empty" /\ hasRec' = FALSE
        /\ UNCHANGED <<recNode, recValue>>
-     ELSE IF e.kind = "LoadedV" THEN                               \* 444-463, value Some
+     ELSE IF e.kind = "LoadedV" THEN                               \* 199-214, value Some
        /\ state' = "Ready" /\ hasRec' = TRUE
        /\ recNode' = e.node /\ recValue' = TRUE
-     ELSE IF e.kind = "LoadedO" THEN                               \* 444-463, value None
+     ELSE IF e.kind = "LoadedO" THEN                               \* 199-214, value None
        /\ state' = "Oversized" /\ hasRec' = TRUE
        /\ recNode' = e.node /\ recValue' = FALSE
-     ELSE IF e.kind = "Missing" THEN                               \* 464-471
+     ELSE IF e.kind = "Missing" THEN                               \* 215-220
        /\ state' = "Missing" /\ hasRec' = FALSE
        /\ UNCHANGED <<recNode, recValue>>
-     ELSE                                                          \* 472-480
+     ELSE                                                          \* 221-227
        /\ state' = "Failed" /\ hasRec' = FALSE
        /\ UNCHANGED <<recNode, recValue>>
   /\ UNCHANGED <<node, url, gen, pending, working, reader>>

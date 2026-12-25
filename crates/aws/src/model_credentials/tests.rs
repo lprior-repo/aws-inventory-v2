@@ -272,6 +272,47 @@ fn given_actual_expiration_when_wall_clock_moves_in_either_direction_then_cached
     Ok(())
 }
 
+#[test]
+fn given_expiry_beyond_the_ttl_cap_when_cached_then_freshness_ends_at_the_cap()
+-> TestResult {
+    let wall = SystemTime::UNIX_EPOCH
+        .checked_add(Duration::from_secs(1_000))
+        .ok_or("clock overflow")?;
+    let now = cache::Now {
+        wall,
+        monotonic: tokio::time::Instant::now(),
+    };
+
+    let expiry = wall
+        .checked_add(Duration::from_secs(172_800))
+        .ok_or("clock overflow")?;
+    let options = CredentialCacheOptions {
+        refresh_before_expiry: Duration::from_secs(10),
+        ..Default::default()
+    };
+    let cached = cache::Cached::new(credentials(Some(expiry)), now, options)?;
+    let store = cache::Cache::default();
+    store.publish(Ok(cached), now, options.failure_backoff)?;
+
+    let before_cap = cache::Now {
+        monotonic: now
+            .monotonic
+            .checked_add(Duration::from_secs(86_399))
+            .ok_or("clock overflow")?,
+        ..now
+    };
+    assert!(store.read(before_cap, |_| ())?.is_some());
+    let at_cap = cache::Now {
+        wall,
+        monotonic: now
+            .monotonic
+            .checked_add(Duration::from_secs(86_400))
+            .ok_or("clock overflow")?,
+    };
+    assert!(store.read(at_cap, |_| ())?.is_none());
+    Ok(())
+}
+
 #[tokio::test]
 async fn given_expired_or_expiring_provider_credentials_when_resolved_then_no_signing_identity_is_published()
 -> TestResult {
@@ -586,7 +627,6 @@ fn given_throttled_provider_failure_when_replayed_from_cache_then_throttle_signa
 -> TestResult {
     use aws_credential_types::provider::error::CredentialsError;
 
-    /// Display matches `aws-sdk-sts` `AssumeRoleError::Unhandled`.
     #[derive(Debug)]
     struct UnhandledSts(&'static str);
 

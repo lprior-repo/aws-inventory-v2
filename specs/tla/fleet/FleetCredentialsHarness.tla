@@ -1,11 +1,12 @@
 ---- MODULE FleetCredentialsHarness ----
 (* Concrete instantiation of FleetCredentials for TLC. The model's constants
    take function/state-tag values, which TLC's .cfg grammar cannot express,
-   so the mapping is fixed here (the standard INSTANCE WITH pattern). Only
-   the mutation switch stays configurable to keep the witness cfgs one-line. *)
+   so the mapping is fixed here (the standard INSTANCE WITH pattern). The
+   mutation and role switches stay configurable so the witness and role cfgs
+   remain one-line. *)
 EXTENDS TLC
 
-CONSTANT BrokenCacheEviction
+CONSTANT BrokenCacheEviction, RolesEnabled
 
 VARIABLES sourceCell, sourceLoader, targetCell, request
 
@@ -13,7 +14,7 @@ INSTANCE FleetCredentials WITH
     Workers <- {"w1", "w2"},
     CredentialKeys <- {"k1", "k2"},
     TargetKey <- [w \in {"w1", "w2"} |-> IF w = "w1" THEN "k1" ELSE "k2"],
-    Roles <- {},
+    Roles <- IF RolesEnabled THEN {"w1"} ELSE {},
     NoOwner <- "noOwner",
     NoCell <- "noCell",
     EmptyCell <- "emptyCell",
