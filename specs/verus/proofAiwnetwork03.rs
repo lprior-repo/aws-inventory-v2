@@ -624,7 +624,7 @@ fn real_assess_accepts_only_a_complete_idle_vpn_series() {
         assert(production::series_total_spec(idle_series_spec()) as i128
             == production::VPN_IDLE_BYTE_THRESHOLD);
         assert(idle_signal);
-            reveal(production::vpn_signal_is_idle_spec);
+        reveal(production::vpn_signal_is_idle_spec);
         assert(production::vpn_signal_is_idle_spec(
             production::series_all_up_spec(idle_series_spec()),
             production::series_total_spec(idle_series_spec()) as i128,

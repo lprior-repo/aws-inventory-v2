@@ -237,8 +237,8 @@ pub fn negative_transit_gateway_bytes_is_unknown() -> bool {
         source: Some(production::EvidenceSource::Ec2TransitGatewayAttachments),
         unit: Some(production::Unit::Attachments),
         interval: Some(production::Interval {
-            start_ms: 1,
-            end_ms: 2_592_001,
+            start_ms: 0,
+            end_ms: 2_592_000_000,
         }),
         subject_scope: Some(scope),
         dependency_scope: Some(scope),
@@ -268,8 +268,8 @@ pub fn quiet_transit_gateway_matches() -> bool {
         source: Some(production::EvidenceSource::Ec2TransitGatewayAttachments),
         unit: Some(production::Unit::Attachments),
         interval: Some(production::Interval {
-            start_ms: 1,
-            end_ms: 2_592_001,
+            start_ms: 0,
+            end_ms: 2_592_000_000,
         }),
         subject_scope: Some(scope),
         dependency_scope: Some(scope),

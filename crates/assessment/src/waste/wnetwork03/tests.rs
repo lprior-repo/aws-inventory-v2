@@ -895,6 +895,7 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() {
     }
 }
 
+#[test]
 fn report_missing_field_and_active_counterexample_clear_then_recover() {
     for (policy, id) in [
         (PolicyId::EmptyTransitGateway, "tgw-adverse"),
