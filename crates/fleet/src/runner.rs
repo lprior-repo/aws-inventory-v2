@@ -32,17 +32,16 @@ use crate::{
 pub struct RunnerOptions {
     pub resume: ResumeMode,
     pub shard: Shard,
-    /// HTTPS loopback override for fixtures; validated by the sweep engine.
+
     pub endpoint: Option<String>,
     pub ca_bundle: Option<std::path::PathBuf>,
-    /// Retain credential providers for this many lowest target ordinals across
-    /// successive jobs. Zero keeps the one-shot active-window behavior.
+
     pub retain_target_credentials: usize,
-    /// Optional owned writer service. Its store identity is checked in `new`.
+
     pub writer: Option<inventory_writer::WriterHandle>,
-    /// Aggregate retained service/region admission keys across this runner.
+
     pub quota_state_entries: usize,
-    /// Keep the one-shot CLI throttling summary. Warm service jobs omit it.
+
     pub collect_aws_limits: bool,
 }
 
@@ -239,7 +238,8 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             &self.aws_limits,
             &summary.aws_limits,
         )?;
-        report(target, summary, started)
+        claim_path(&summary);
+        report(target, summary, crate::report::elapsed(started))
     }
 
     fn sweep_config(&self) -> SweepConfig {
@@ -364,8 +364,7 @@ impl PgRunner<'_, '_> {
                 }
             }
         };
-        // The collector/renewal frame is large. One allocation per admitted
-        // account keeps it out of the scheduler's inline future storage.
+
         if self.account_execution_workers > 1 {
             Box::pin(lease::maintain_scoped(
                 self.store, &lease, lease_ms, work, cancel, grace,
@@ -386,8 +385,7 @@ async fn claim_account_run(
     contract: &[u8; 32],
     lease_ms: i64,
 ) -> Result<FleetLease, RunFailure> {
-    // A warm runner serves independent jobs. Keep the owner on this attempt's
-    // lease, so a later job cannot take over an earlier run that is still draining.
+
     let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
     store
         .claim_fleet(account, &owner, contract, lease_ms)
@@ -416,26 +414,13 @@ fn store_failure(error: StoreError) -> RunFailure {
 fn report(
     target: &Target,
     summary: AccountSweepSummary,
-    started: Instant,
+    elapsed_ms: u64,
 ) -> Result<AccountReport, RunFailure> {
     let outcomes = summary.outcomes;
     let incomplete = outcomes
         .incomplete_count()
         .ok_or(RunFailure::failed("scope_count_overflow"))?;
     let complete = outcomes.is_collection_complete(summary.work_remaining);
-    let metrics = &summary.metrics;
-    tracing::info!(
-        target: "inventory::claim_path",
-        claim_calls = metrics.claim_calls,
-        claim_empty = metrics.claim_empty,
-        claims = metrics.claims,
-        claim_reserve_ns = metrics.claim_reserve_ns,
-        claim_store_ns = metrics.claim_store_ns,
-        store_commits = metrics.store_commits,
-        store_commit_ns = metrics.store_commit_ns,
-        drain_ms = metrics.drain_ms,
-        "claim path"
-    );
     Ok(AccountReport {
         account: target.account().to_owned(),
         outcome: if complete {
@@ -443,7 +428,7 @@ fn report(
         } else {
             Outcome::Partial
         },
-        elapsed_ms: crate::report::elapsed(started),
+        elapsed_ms,
         counts_complete: true,
         rows: summary.rows,
         resource_writes: summary.resource_writes,
@@ -463,4 +448,20 @@ fn report(
         api_throttles: summary.metrics.api_throttles,
         error_code: (!complete).then(|| "incomplete_scopes".to_owned()),
     })
+}
+
+fn claim_path(summary: &AccountSweepSummary) {
+    let metrics = &summary.metrics;
+    tracing::info!(
+        target: "inventory::claim_path",
+        claim_calls = metrics.claim_calls,
+        claim_empty = metrics.claim_empty,
+        claims = metrics.claims,
+        claim_reserve_ns = metrics.claim_reserve_ns,
+        claim_store_ns = metrics.claim_store_ns,
+        store_commits = metrics.store_commits,
+        store_commit_ns = metrics.store_commit_ns,
+        drain_ms = metrics.drain_ms,
+        "claim path"
+    );
 }

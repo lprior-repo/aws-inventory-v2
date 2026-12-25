@@ -29,7 +29,8 @@ use queries::{
     PreparedRefresh, apply_refresh, load_more, prepare_refresh, query_graph, query_page,
 };
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use tokio::runtime::Builder;
@@ -64,8 +65,7 @@ pub fn parse_lod_config(config: &str) -> Result<GraphLimits, String> {
         nodes,
         edges,
     };
-    // Refuse a value the graph query would reject on every expansion, while
-    // the mistake can still be fixed with a restart.
+
     if depth == 0 || depth > graph_tasks::POSTGRES_MAX_DEPTH {
         return Err(format!(
             "CMDB_UI_LOD depth must be between 1 and {}, got: {depth}",
@@ -95,17 +95,16 @@ pub struct WorkerConfig {
     pub graph_name: Option<String>,
     pub graph_limits: GraphLimits,
     pub frame_harness: Option<crate::frame_harness::FrameConfig>,
-    /// Decides which stored records are deployed resources; only those are shown.
+
     pub deployment: DeploymentRule,
     pub timeouts: RefreshTimeouts,
 }
 
-/// How long one table refresh may run before it is abandoned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefreshTimeouts {
-    /// Opening a snapshot, checking its cache generation and finishing it.
+
     pub refresh: Duration,
-    /// A refresh whose stored content changed, which reads every record.
+
     pub classify: Duration,
 }
 
@@ -169,8 +168,6 @@ impl Default for WorkerConfig {
     }
 }
 
-/// What an explorer request came back with: its graph, or nothing when a newer request
-/// superseded it before it could answer.
 #[derive(Debug)]
 pub enum ExploreOutcome {
     Loaded { graph: Graph, error: Option<String> },
@@ -203,7 +200,7 @@ pub enum WorkerEvent {
         graph: Graph,
         error: Option<String>,
     },
-    /// The one answer owed to an explorer request, echoing its ticket. Never coalesced.
+
     ExploreAnswer {
         ticket: u64,
         outcome: ExploreOutcome,
@@ -213,12 +210,12 @@ pub enum WorkerEvent {
         resources: u64,
         edges: u64,
     },
-    /// Every deployed resource and the relationships between them.
+
     Estate {
         estate: crate::data::Estate,
         error: Option<String>,
     },
-    /// The folded schema of stored relationships, with a few real pairs per relation.
+
     Ontology {
         model: crate::ontology::model::OntologyModel,
         samples: Vec<crate::ontology::model::RelationSample>,
@@ -232,6 +229,8 @@ pub struct DataWorker {
     revisions: Arc<Revisions>,
     shutdown: Shutdown,
     thread: Option<JoinHandle<()>>,
+    disconnect_reported: AtomicBool,
+    terminal_error_delivered: AtomicBool,
     #[cfg(test)]
     pending_test_events: std::cell::RefCell<test_events::WaitState>,
 }
@@ -259,6 +258,8 @@ impl DataWorker {
             revisions,
             shutdown,
             thread: Some(thread),
+            disconnect_reported: AtomicBool::new(false),
+            terminal_error_delivered: AtomicBool::new(false),
             #[cfg(test)]
             pending_test_events: std::cell::RefCell::default(),
         }
@@ -291,13 +292,10 @@ impl DataWorker {
         self.expand_wired(node, false)
     }
 
-    /// `wiring` adds the edges among the returned neighbours (PostgreSQL mode).
-    /// Only the Relationships view asks for it; a plain table selection does not.
     pub fn expand_wired(&self, node: GraphNode, wiring: bool) -> Result<(), String> {
         self.expand_explored(node, wiring, None)
     }
 
-    /// Like `expand_wired`; an explorer request carries a ticket that its answer echoes.
     pub fn expand_explored(
         &self,
         node: GraphNode,
@@ -325,8 +323,6 @@ impl DataWorker {
         Ok(())
     }
 
-    /// Asks for one page of a neighbour group of an expanded root. The answer is a graph
-    /// rooted at that node, under the same revision rule as an expansion.
     pub fn page(
         &self,
         node: GraphNode,
@@ -357,8 +353,6 @@ impl DataWorker {
         Ok(())
     }
 
-    /// Starts one bounded read of stored relationships; `kind_counts` are the
-    /// resources per kind the caller already holds.
     pub fn ontology(&self, kind_counts: Vec<(String, usize)>) -> Result<(), String> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         let revision = self.revisions.ontology()?;
@@ -375,15 +369,54 @@ impl DataWorker {
 
     pub fn drain(&self) -> Vec<WorkerEvent> {
         self.events.as_ref().map_or_else(Vec::new, |events| {
-            #[cfg(test)]
-            {
-                self.drain_test_events(events.try_iter())
-            }
-            #[cfg(not(test))]
-            {
-                current_events(events.try_iter(), &self.revisions)
-            }
+            let mut drained = self.drain_channel(events);
+            self.note_terminal_error(&drained);
+            self.report_disconnect(events, &mut drained);
+            drained
         })
+    }
+
+    fn drain_channel(&self, events: &Receiver<Output>) -> Vec<WorkerEvent> {
+        #[cfg(test)]
+        {
+            self.drain_test_events(events.try_iter())
+        }
+        #[cfg(not(test))]
+        {
+            current_events(events.try_iter(), &self.revisions)
+        }
+    }
+
+    fn note_terminal_error(&self, drained: &[WorkerEvent]) {
+        if drained.iter().any(is_terminal_error) {
+            self.terminal_error_delivered.store(true, Ordering::Release);
+        }
+    }
+
+    fn report_disconnect(&self, events: &Receiver<Output>, drained: &mut Vec<WorkerEvent>) {
+        if self.disconnect_reported.load(Ordering::Acquire)
+            || self.terminal_error_delivered.load(Ordering::Acquire)
+        {
+            return;
+        }
+        match events.try_recv() {
+            Err(TryRecvError::Disconnected) => {
+                self.disconnect_reported.store(true, Ordering::Release);
+                drained.push(database_error(
+                    "inventory worker stopped without publishing a result".to_owned(),
+                ));
+            }
+            Ok(output) => drained.push(output.event),
+            Err(TryRecvError::Empty) => {}
+        }
+    }
+}
+
+fn is_terminal_error(event: &WorkerEvent) -> bool {
+    match event {
+        WorkerEvent::Snapshot { error, .. } | WorkerEvent::Graph { error, .. } => error.is_some(),
+        WorkerEvent::PortableRejected { .. } => true,
+        _ => false,
     }
 }
 
@@ -455,15 +488,13 @@ impl WorkerState {
     }
 }
 
-/// Source position and matching count after the page most recently sent by a
-/// refresh or load-more. Only the matching filter may continue it.
 struct PageState {
     filter: Filter,
-    /// Source row index of the first matching row not yet sent.
+
     next: Option<usize>,
-    /// Number of rows matching `filter` at the last accepted refresh.
+
     total: u64,
-    /// Number of matching rows already sent for the current filter.
+
     sent: u64,
 }
 
@@ -478,9 +509,6 @@ impl PageState {
     }
 }
 
-/// Opens the configured inventory source. The database frame harness answers
-/// with its graph at once; the inventory view answers with its first refresh,
-/// which may classify every record and so runs outside the startup deadline.
 async fn startup(mut config: WorkerConfig) -> Result<(WorkerState, Option<WorkerEvent>), String> {
     if let Some(portable) = config.portable.clone() {
         if config.database.is_some() {

@@ -185,16 +185,16 @@ Reader side: a watch channel (latest request wins), a worker job, and an event c
 
 | From | To | Trigger | Source |
 |---|---|---|---|
-| any | Loading | `reload` with a node: generation bumps, request sent | investigate.rs (Loading at 422-426, request 427); via `set_resource` (396-406), `set_database_url` (383-394) |
+| any | Loading | `reload` with a node: generation bumps, request sent | investigate.rs (reload at 160-182, Loading at 175, request_read at 336); via `set_resource` (142-144), `set_source` (116-134) |
 | any | Empty | `reload` with no node | investigate.rs |
 | Loading | Ready | `Loaded` for current generation, value present | investigate.rs |
 | Loading | Oversized | `Loaded` for current generation, value too large | investigate.rs (`value.is_some()` at 445) |
 | Loading | Missing | `Missing` for current generation | investigate.rs |
 | Loading | Failed | `Failed` for current generation | investigate.rs |
 | Loading / any | Empty | `Cleared` for current generation (no node in the request) | investigate.rs |
-| any | unchanged | event with a stale generation is ignored | investigate.rs (guards 440, 444, 464, 472) |
-| Loading | Loading (forever) | reader fails at start with `Failed{generation: 0}`; the generation never matches, so it is ignored | worker.rs:155-164 publishes; investigate.rs ignores |
-| Loading | Loading (forever) | thread spawn fails (`spawn(...).ok()`, worker.rs:48-51), nothing runs and no event is sent | investigate.rs never restarts the reader |
+| any | unchanged | event with a stale generation is ignored | investigate.rs (guard at 191-193; branches 195-227) |
+| Loading | Loading (forever) | reader fails at start with `Failed{generation: 0}`; the generation never matches, so it is ignored | worker.rs:192-200 publishes; investigate.rs ignores |
+| Loading | Loading (forever) | thread spawn fails (`spawn(...)?`, worker.rs:64-67), nothing runs and no event is sent | investigate.rs never restarts the reader |
 
 ### Invariants and properties
 
@@ -219,9 +219,9 @@ Counterexample for `gen0`: `SetResource(n)`: generation 1, Loading, reader start
 
 ### Historical findings (December 8 source)
 
-**2. Potential bug: a reader that fails to start leaves the panel in Loading indefinitely.** investigate.rs and 530-534, worker.rs:48-51 and 155-164.
-- Runtime build failure (worker.rs:155-164) publishes `Failed{generation: 0}`. The UI only accepts the current generation, and generation is at least 1 once a reader exists (`request_read` runs only from `reload`, which bumps the generation first, investigate.rs, 427), so the event is dropped silently.
-- Thread spawn failure (worker.rs:50-51, `.ok()`) gives no event at all. The closure, and with it the events sender, is dropped.
+**2. Potential bug: a reader that fails to start leaves the panel in Loading indefinitely.** investigate.rs (request_read at 336-360), worker.rs:64-67 and 192-200.
+- Runtime build failure (worker.rs:192-200) publishes `Failed{generation: 0}`. The UI only accepts the current generation, and generation is at least 1 once a reader exists (`request_read` runs only from `reload`, which bumps the generation first, investigate.rs, 336), so the event is dropped silently.
+- Thread spawn failure (worker.rs:64-67, `?`) gives no event at all. The closure, and with it the events sender, is dropped.
 - In both cases the reader is never restarted (`ensure_reader` only creates it when `None`, investigate.rs; the field is never reset), and later requests go to a watch channel nobody reads. The panel stays in `Loading` with the status "Loading the resource record from PostgreSQL…" (investigate.rs) until the app restarts.
 - Likelihood is low (tokio runtime build and OS thread creation rarely fail), but the failure is silent.
 - Suggested fixes: make reader-level failures a distinct event that sets `Failed` regardless of generation, and restart the reader when its thread is finished (`JoinHandle::is_finished`) or when `join` is `None`.
@@ -311,7 +311,7 @@ Several of these follow from the definition of `Shown` and are kept as regressio
 ## Historical issues found in the December 8 review
 
 1. **Operations queue-full refusal** (operations.rs): a second target change during a slow load can refuse the current refresh and show a misleading "already queued" error. It does not recover on re-entering the tab (`activate()` sees `loaded = true`), but any later refresh (button, filter, search, target change) recovers it. Medium. Reproduces in TLC with a 4-step trace.
-2. **Investigation reader start failure** (investigate.rs, 530-534; worker.rs:48-51, 155-164): a reader that fails to start leaves the panel in Loading forever, because the generation-0 failure is dropped and the reader is never restarted. Low likelihood, silent. Reproduces with `DeathMode` gen0 or silent.
+2. **Investigation reader start failure** (investigate.rs request_read at 336-360; worker.rs:64-67, 192-200): a reader that fails to start leaves the panel in Loading forever, because the generation-0 failure is dropped and the reader is never restarted. Low likelihood, silent. Reproduces with `DeathMode` gen0 or silent.
 3. **Estate map shows Failed during reload** (workspace.rs:335-337): cosmetic. Only with zero nodes and a stored estate error.
 
 ---
@@ -320,17 +320,17 @@ Several of these follow from the definition of `Shown` and are kept as regressio
 
 Reviewed 2026-12-08 by an independent reviewer, who checked every action against the Rust source and re-ran every config.
 
-**Checked against source.** Every citation in the three specs and this README was opened. Operations: `refresh()` (570-612), `set_database` (539-558), `activate` (560-565), `apply_result` (689-709), `Drop` (498-508), and the worker channels (434-435, 438-462). Investigation: `poll` and `reload` (408-486), `request_read` (536-551), and all of `worker.rs`. Estate: `sync_estate_map` (app/workspace.rs:322-341), `data/mod.rs` (111-124, 172-238), `worker/queries.rs`, `worker/runner.rs`, `worker/protocol.rs`, `table/state.rs`, `app/requests.rs`, `app.rs`.
+**Checked against source.** Every citation in the three specs and this README was opened. Operations: `refresh()` (570-612), `set_database` (539-558), `activate` (560-565), `apply_result` (689-709), `Drop` (498-508), and the worker channels (434-435, 438-462). Investigation: `poll` and `reload` (160-233), `request_read` (336-360), and all of `worker.rs`. Estate: `sync_estate_map` (app/workspace.rs:322-341), `data/mod.rs` (111-124, 172-238), `worker/queries.rs`, `worker/runner.rs`, `worker/protocol.rs`, `table/state.rs`, `app/requests.rs`, `app.rs`.
 
 **Changed.**
 - `OperationsPanel.tla`: the results channel is `sync_channel(1)` in the code (operations.rs), but the model treated it as an unbounded set. `WorkerFinish` now blocks while the one slot is full (or fails at once after `Stop`). `InFlightTracked` is scoped to a live panel (`~stopped`), since `Drop` discards the result. Header comment updated.
 - `EstateState.tla`: added the missing transitions. Enqueue failure (`UserLoadFail`, table/state.rs:15-19). Paging (`BeginMore`, `PageMoreDeliver`, `morePending`, `hasMore`, data/mod.rs:172-205), with `Invisible` now also hidden while paging. A refresh start clears the inventory error (table/state.rs:11). Deliveries are tied to the latest refresh (`pending`) rather than to `loading`, matching revision gating. Citations corrected. `LoadedNotLoadingState` moved from PROPERTIES to INVARIANTS in `EstateState.cfg` (it is a state predicate). Added `LoadingImpliesPending` and, under the then-atomic model, `HasMoreImpliesLoaded` (superseded by the split-delivery review below).
-- `InvestigationPanel.tla`: header citations only (worker.rs:45-57, 59-68, 70-72, 305-309). No logic change.
-- This README: wrong or drifted citations fixed throughout (for example, `Full` mapping at 479-482 and the Err arm at 606-609; `spawn(...).ok()` at worker.rs:50-51; `apply_snapshot` is `apply_snapshot_data` at table/state.rs:37-55; "refresh start" is the filter path at table/state.rs:9-13, while actions.rs:217 is worker start; `EstateState` enum at dag/estate/mod.rs:41-46; file `app/workspace.rs`, not `crates/cmdb-ui/src/workspace.rs`). Corrected claims: the estate error is not only a connections error (catalog-unavailable too); "only the Refresh button recovers" was wrong; the gen0 counterexample does not need `SetUrl`; the Investigation status text is "Loading the resource record from PostgreSQL…".
+- `InvestigationPanel.tla`: header citations only (worker.rs:62-72, 74-84, 90-92, 400-409). No logic change.
+- This README: wrong or drifted citations fixed throughout (for example, `Full` mapping at 479-482 and the Err arm at 606-609; `spawn(...)?` at worker.rs:64-67; `apply_snapshot` is `apply_snapshot_data` at table/state.rs:37-55; "refresh start" is the filter path at table/state.rs:9-13, while actions.rs:217 is worker start; `EstateState` enum at dag/estate/mod.rs:41-46; file `app/workspace.rs`, not `crates/cmdb-ui/src/workspace.rs`). Corrected claims: the estate error is not only a connections error (catalog-unavailable too); "only the Refresh button recovers" was wrong; the gen0 counterexample does not need `SetUrl`; the Investigation status text is "Loading the resource record from PostgreSQL…".
 
 **Verified and confirmed.**
 - Operations (1.8): `refresh` Err arm sets `Error` and `loaded = true` (606-609). `activate()` skips retry when `loaded` (562). The worker drains commands only after its current load returns (438, 449-453), so a second command sits in the one-slot buffer during a load. `set_database` resets `loading`/`in_flight` without cancelling the running load, so a second target change reaches `try_send` and gets `Full`. A realistic trace (activate, set A, worker takes it, set B, set A) reproduces `Error` in TLC.
-- Investigation (1.9): `run()` publishes `Failed{generation: 0}` on runtime build failure and returns (worker.rs:155-164). `poll` ignores it, since the generation is at least 1 once a reader exists (investigate.rs, 427, 472). `spawn(...).ok()` (worker.rs:50-51) sends nothing. `ensure_reader` (530-534) creates a reader only when `None`, and nothing resets it.
+- Investigation (1.9): `run()` publishes `Failed{generation: 0}` on runtime build failure and returns (worker.rs:192-200). `poll` ignores it, since the generation is at least 1 once a reader exists (investigate.rs, 336, 221-227). `spawn(...)?` (worker.rs:64-67) sends nothing. `request_read` (336-360) creates a reader only when `None`, and nothing resets it.
 - Workspace (O17): `app/workspace.rs:335-339`. The error is `inventory.or(connections)` (335). `Failed` when nodes are empty (337), `Ready` with an error (338), `Ready` when loaded (339). `inventory_error()` is hidden while loading (data/mod.rs:232-238), but `estate_error()` is not gated. The cosmetic Finding 3 is confirmed. The file path in the task (`crates/cmdb-ui/src/workspace.rs`) does not exist; the file is `crates/cmdb-ui/src/app/workspace.rs`.
 
 **Retracted.** The README's "only the Refresh button recovers" (Operations Finding 1). Any later refresh path recovers, and only tab re-entry (`activate()`) is blocked.

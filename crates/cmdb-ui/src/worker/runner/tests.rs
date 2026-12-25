@@ -29,6 +29,8 @@ fn context(capacity: usize) -> (DataWorker, WorkerContext) {
         revisions,
         shutdown,
         thread: None,
+        disconnect_reported: AtomicBool::new(false),
+        terminal_error_delivered: AtomicBool::new(false),
         pending_test_events: std::cell::RefCell::default(),
     };
     (worker, context)

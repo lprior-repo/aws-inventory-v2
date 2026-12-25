@@ -20,6 +20,10 @@ use crate::transport::CappedHttpClient;
 
 pub const DEFAULT_MAX_BODY_BYTES: usize = inventory_core::record::MAX_RECORD_BYTES;
 
+const MAX_SCOPED_REGIONS: usize = 256;
+const MAX_BODY_LIMITS_PER_REGION: usize = 64;
+const MAX_SCOPED_ENDPOINTS: usize = 16_384;
+
 type RegionalConfigs = HashMap<usize, Arc<OnceLock<Regional>>>;
 
 struct Regional {
@@ -32,6 +36,39 @@ struct Regional {
 struct ScopedConfigCache {
     regions: HashMap<String, RegionalConfigs>,
     endpoints: HashSet<Arc<str>>,
+}
+
+impl ScopedConfigCache {
+
+    fn cell(&mut self, region: &str, max_body_bytes: usize) -> Arc<OnceLock<Regional>> {
+        if let Some(limits) = self.regions.get_mut(region) {
+            if limits.len() < MAX_BODY_LIMITS_PER_REGION || limits.contains_key(&max_body_bytes) {
+                return Arc::clone(limits.entry(max_body_bytes).or_default());
+            }
+            return Arc::new(OnceLock::new());
+        }
+        if self.regions.len() < MAX_SCOPED_REGIONS {
+            return Arc::clone(
+                self.regions
+                    .entry(region.to_owned())
+                    .or_default()
+                    .entry(max_body_bytes)
+                    .or_default(),
+            );
+        }
+        Arc::new(OnceLock::new())
+    }
+
+    fn endpoint(&mut self, endpoint_url: &str) -> Arc<str> {
+        if let Some(url) = self.endpoints.get(endpoint_url) {
+            return Arc::clone(url);
+        }
+        let url = Arc::<str>::from(endpoint_url);
+        if self.endpoints.len() < MAX_SCOPED_ENDPOINTS {
+            self.endpoints.insert(Arc::clone(&url));
+        }
+        url
+    }
 }
 
 struct CallScope {
@@ -119,7 +156,7 @@ impl Context {
             .behavior_version(BehaviorVersion::latest())
             .region(options.region.clone())
             .credentials_provider(options.credentials_provider.clone())
-            // Use provider refresh timing directly; a second cache can mask rotated credentials.
+
             .identity_cache(IdentityCache::no_cache())
             .timeout_config(timeout_config);
         if let Some(endpoint_url) = options.endpoint_url.as_ref() {
@@ -221,7 +258,6 @@ impl Context {
         &self.region
     }
 
-    /// Reuses regional SDK transport configuration for identical sweep call scopes.
     pub fn with_call_scope(
         &self,
         region: impl AsRef<str>,
@@ -373,14 +409,10 @@ impl Context {
         max_body_bytes: usize,
         credentials_provider: Option<SharedCredentialsProvider>,
     ) -> Result<CallScope, ApiError> {
-        // Endpoint overrides are applied by the service builder. Only region
-        // and body limit change the transport held by the SDK config.
+
         if let Some(provider) = credentials_provider {
             return self.scoped_config_with_credentials(
-                region,
-                endpoint_url,
-                max_body_bytes,
-                provider,
+                region, endpoint_url, max_body_bytes, provider,
             );
         }
         let scope_credentials = if self.shared.regional_call_scopes.is_empty() {
@@ -388,34 +420,16 @@ impl Context {
         } else {
             let provider = self.selected_credentials_provider(region)?;
             return self.scoped_config_with_credentials(
-                region,
-                endpoint_url,
-                max_body_bytes,
-                provider,
+                region, endpoint_url, max_body_bytes, provider,
             );
         };
         let (endpoint, cell) = {
-            let mut configs = self
-                .shared
-                .scoped_configs
-                .lock()
-                .map_err(|_| ApiError::Permanent("SDK context cache poisoned".into()))?;
-            let endpoint = match configs.endpoints.get(endpoint_url) {
-                Some(url) => Arc::clone(url),
-                None => {
-                    let url = Arc::<str>::from(endpoint_url);
-                    configs.endpoints.insert(Arc::clone(&url));
-                    url
-                }
-            };
-            let key = region.to_owned();
-            let limits = match configs.regions.get_mut(&key) {
-                Some(limits) => limits,
-                None => configs.regions.entry(key).or_default(),
-            };
+            let mut configs = self.shared.scoped_configs.lock().map_err(|_| {
+                ApiError::Permanent("SDK context cache poisoned".into())
+            })?;
             (
-                endpoint,
-                Arc::clone(limits.entry(max_body_bytes).or_default()),
+                configs.endpoint(endpoint_url),
+                configs.cell(region, max_body_bytes),
             )
         };
         if let Some(configured) = cell.get() {
