@@ -8,7 +8,6 @@ use super::{
 use crate::{Error, Id, Job, JobState, Report, Result, model};
 
 impl ControlStore {
-
     pub async fn submit(&self, lease: &Lease, key: &Id, label: &str) -> Result<(Job, bool)> {
         model::validate_label(label)?;
         let mut tx = self.pool.begin().await?;
@@ -85,7 +84,6 @@ impl ControlStore {
             terminal_available,
         )?;
         if decision == Admission::EvictOldestTerminal {
-
             let removed = sqlx::query("DELETE FROM inventory.fleet_control_jobs WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state>=2 ORDER BY sequence LIMIT 1)")
                 .bind(self.name.as_str()).execute(&mut **tx).await?.rows_affected();
             if removed != 1 {
@@ -193,11 +191,7 @@ impl ControlStore {
         code: Option<&str>,
         report: Option<&Report>,
     ) -> Result<Job> {
-        if !outcome.terminal()
-            || code.is_some_and(|s| {
-                s.len() > 64 || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            })
-        {
+        if !outcome.terminal() || !code.is_none_or(valid_error_code) {
             return Err(Error::Invalid("completion state or error code"));
         }
         let report_length = report.map_or(0, |r| r.bytes().len());
@@ -298,6 +292,13 @@ impl ControlStore {
     }
 }
 
+fn valid_error_code(code: &str) -> bool {
+    (1..=64).contains(&code.len())
+        && code
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
 fn terminal_event(state: JobState) -> &'static str {
     match state {
         JobState::Complete => "completed",
@@ -305,5 +306,19 @@ fn terminal_event(state: JobState) -> &'static str {
         JobState::Cancelled => "cancelled",
         JobState::Failed => "failed",
         JobState::Queued | JobState::Running => "invalid_completion",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_error_code;
+
+    #[test]
+    fn error_codes_hold_one_to_sixty_four_identifier_bytes() {
+        assert!(!valid_error_code(""));
+        assert!(valid_error_code("a"));
+        assert!(valid_error_code(&"x".repeat(64)));
+        assert!(!valid_error_code(&"x".repeat(65)));
+        assert!(!valid_error_code("sweep failed"));
     }
 }

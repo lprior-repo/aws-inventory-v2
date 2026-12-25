@@ -1,4 +1,7 @@
-use super::{AccountSweepSummary, FleetPlan, Outcome, Target, record_aws_limits, report};
+use super::{
+    AccountSweepSummary, FleetPlan, Outcome, StoreError, SweepError, Target, record_aws_limits, recover_poisoned,
+    report, sweep_failure_code,
+};
 use inventory_sweep::ScopeOutcomes;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -122,7 +125,10 @@ fn report_mapping_passes_the_supplied_elapsed_value_and_settles_every_outcome() 
         assert_eq!(mapped.elapsed_ms, u64::MAX);
         assert_eq!(mapped.outcome, expected);
         assert_eq!(mapped.scopes_complete, outcomes.complete);
-        assert_eq!(mapped.scopes_incomplete, outcomes.incomplete_count().ok_or("count overflow")?);
+        assert_eq!(
+            mapped.scopes_incomplete,
+            outcomes.incomplete_count().ok_or("count overflow")?
+        );
     }
     let overflow = AccountSweepSummary {
         outcomes: ScopeOutcomes {
@@ -137,6 +143,55 @@ fn report_mapping_passes_the_supplied_elapsed_value_and_settles_every_outcome() 
         .ok_or("overflow was not rejected")?;
     assert_eq!(error.outcome, Outcome::Failed);
     assert_eq!(error.code, "scope_count_overflow");
+    Ok(())
+}
+
+#[test]
+fn sweep_failures_keep_store_configuration_and_lease_causes_apart() {
+    let codes = [
+        SweepError::InvalidConfig("max_pages"),
+        SweepError::Store(StoreError::FleetLeaseLost),
+        SweepError::Store(StoreError::CatalogMismatch),
+        SweepError::Operation("page"),
+    ]
+    .map(|error| sweep_failure_code(&error));
+    assert_eq!(
+        codes,
+        [
+            "sweep_configuration",
+            "fleet_lease_lost",
+            "sweep_store_failed",
+            "sweep_failed",
+        ]
+    );
+}
+
+#[test]
+fn a_poisoned_limit_store_still_records_samples() -> TestResult {
+    let retained = std::sync::Mutex::new(Vec::new());
+    let poisoned = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let _held = retained.lock();
+                std::panic::resume_unwind(Box::new(()));
+            })
+            .join()
+            .is_err()
+    });
+    assert!(poisoned && retained.is_poisoned());
+    let sample = inventory_sweep::BucketLimit {
+        bucket: "ec2:DescribeInstances".to_owned(),
+        requests: 1,
+        throttles: 0,
+        peak_in_flight: 1,
+        in_flight_at_first_throttle: None,
+        concurrency_target: None,
+        cooldown_remaining_ms: 0,
+        longest_retry_chain_ms: 0,
+    };
+    record_aws_limits(true, &retained, std::slice::from_ref(&sample))?;
+    let recorded = recover_poisoned(retained.into_inner());
+    assert_eq!(recorded.len(), 1);
     Ok(())
 }
 
