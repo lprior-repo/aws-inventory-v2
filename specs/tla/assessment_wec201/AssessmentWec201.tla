@@ -787,7 +787,7 @@ EdgeWitness ==
     /\ StoppedDelta(history[2].input) = 1001000
     /\ history[2].savings = Missing
     /\ history[3] = Result(ProtectedCpu)
-    /\ history[3].classification = "not-assessed"
+    /\ history[3].classification = "finding-unpriced"
     /\ history[3].savings = Missing
     /\ history[3].guidance = ""
     /\ Classify(CpuAboveBoundary) = "not-matched"
