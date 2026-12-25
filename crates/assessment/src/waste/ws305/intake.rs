@@ -1001,13 +1001,23 @@ fn add_bucket_section<'s>(
                 true,
                 evidence_source,
             )];
+            let amounts_known = findings.iter().all(|finding| {
+                matches!(
+                    finding.envelope().amount_basis(),
+                    AmountBasis::Gross { .. }
+                )
+            });
             let bindings: Vec<FindingResourceBinding<'s>> = findings
                 .iter()
                 .map(|finding| FindingResourceBinding::new(finding, resource))
                 .collect();
             let input = SectionInput {
                 id: section.id.as_str(),
-                status: SectionStatus::Complete,
+                status: if amounts_known {
+                    SectionStatus::Complete
+                } else {
+                    SectionStatus::Partial
+                },
                 findings: &findings,
                 eligible_resources: ResourceDenominator::Known {
                     eligible: 1,
@@ -1562,7 +1572,7 @@ pub fn current_savings_recommendation<'a>(
 ) -> Result<SavingsRecommendationInput<'a>, BucketProjectionError> {
     let section = builder
         .section(section_id)
-        .filter(|section| section.status() == SectionStatus::Complete)
+        .filter(|section| section.status() != SectionStatus::Unavailable)
         .ok_or(BucketProjectionError::SectionNotCurrent)?;
     let finding: FindingView<'a> = *section
         .findings()

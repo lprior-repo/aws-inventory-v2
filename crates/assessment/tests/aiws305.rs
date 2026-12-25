@@ -368,7 +368,7 @@ fn classified(
 
 fn no_savings() -> (SectionStatus, Vec<AmountBasis>) {
     (
-        SectionStatus::Complete,
+        SectionStatus::Partial,
         vec![AmountBasis::Uncertain { usd_micros: 0 }],
     )
 }

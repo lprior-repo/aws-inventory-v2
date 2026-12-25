@@ -33,7 +33,10 @@ SameKey(a, b) == a.check = b.check /\ a.period = b.period
 
 Absent == [status |-> "absent", findings |-> {}]
 Unavailable == [status |-> "unavailable", findings |-> {}]
-Complete(findings) == [status |-> "complete", findings |-> findings]
+Cleared == [status |-> "complete", findings |-> {}]
+\* A finding without an amount makes the section partial, never complete.
+Shown(o) == [status |-> IF Finding(o).claim > 0 THEN "complete" ELSE "partial",
+             findings |-> {Finding(o)}]
 
 VARIABLES calls, stage, pending, log, section, last, retired
 vars == <<calls, stage, pending, log, section, last, retired>>
@@ -88,12 +91,12 @@ Conflict ==
 Clear ==
     /\ stage = "assess"
     /\ Classify(pending) = "noFinding"
-    /\ Finish(Complete({}))
+    /\ Finish(Cleared)
     /\ UNCHANGED log
 
 Store ==
     /\ stage = "store"
-    /\ \/ Finish(Complete({Finding(pending)}))
+    /\ \/ Finish(Shown(pending))
        \/ Finish(Unavailable)
     /\ UNCHANGED log
 
@@ -108,7 +111,7 @@ TypeOK ==
     /\ pending \in Observations \cup {None}
     /\ log \subseteq Findings
     /\ \A c \in Checks:
-        /\ section[c].status \in {"absent", "complete", "unavailable"}
+        /\ section[c].status \in {"absent", "complete", "partial", "unavailable"}
         /\ section[c].findings \subseteq Findings
         /\ last[c] \in Observations \cup {None}
 
@@ -120,7 +123,7 @@ NoStaleFinding ==
 
 NoFindingWithoutCompleteEvidence ==
     stage = "idle" =>
-        \A c \in Checks: section[c].status = "complete" =>
+        \A c \in Checks: section[c].status \in {"complete", "partial"} =>
             last[c].complete /\ ~last[c].excluded
 
 ContradictedBucketShowsNoFinding ==
@@ -146,7 +149,7 @@ NotReachedBothFindings ==
 NotReachedRetired ==
     ~(\E c \in Checks: section[c] = Unavailable /\ \E f \in log: f.check = c)
 NotReachedCleared ==
-    ~(\E c \in Checks: section[c] = Complete({}) /\ \E f \in log: f.check = c)
+    ~(\E c \in Checks: section[c] = Cleared /\ \E f \in log: f.check = c)
 NotReachedRecovered ==
     ~(\E c \in Checks: retired[c] /\ section[c].findings # {})
 ====
