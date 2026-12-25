@@ -1574,20 +1574,19 @@ fn conflicting_evidence() -> inventory_assessment::waste::wlambda05::Classificat
     )
 }
 
-/// Every order of `rows`, by Heap's algorithm.
+/// Every order of `rows`.
 fn permutations(rows: &[LambdaInput]) -> Vec<Vec<LambdaInput>> {
-    fn permute(prefix: usize, rows: &mut Vec<LambdaInput>, orders: &mut Vec<Vec<LambdaInput>>) {
-        if prefix <= 1 {
-            orders.push(rows.clone());
-            return;
-        }
-        for index in 0..prefix {
-            permute(prefix - 1, rows, orders);
-            rows.swap(if prefix % 2 == 0 { index } else { 0 }, prefix - 1);
+    let Some((first, rest)) = rows.split_first() else {
+        return vec![Vec::new()];
+    };
+    let mut orders = Vec::new();
+    for order in permutations(rest) {
+        for position in 0..=order.len() {
+            let mut extended = order.clone();
+            extended.insert(position, first.clone());
+            orders.push(extended);
         }
     }
-    let mut orders = Vec::new();
-    permute(rows.len(), &mut rows.to_vec(), &mut orders);
     orders
 }
 
@@ -1649,7 +1648,11 @@ fn disagreeing_rows_fail_closed_identically_in_every_order() -> Result<(), Box<d
             );
             outcomes.push(assessment);
         }
-        require!(outcomes.windows(2).all(|pair| pair[0] == pair[1]));
+        require!(
+            outcomes
+                .iter()
+                .all(|outcome| Some(outcome) == outcomes.first())
+        );
     }
     Ok(())
 }
