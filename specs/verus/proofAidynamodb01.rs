@@ -257,9 +257,9 @@ exec fn policy_default() -> (result: DynamoDbPolicy)
 
 exec fn rates_read() -> (result: DynamoDbRates)
     ensures
-        read_rate(result) == Some(1i128) && write_rate(result) == None,
+        read_rate(result) == Some(10_000i128) && write_rate(result) == None,
 {
-    DynamoDbRates::resolved(1i128)
+    DynamoDbRates::resolved(10_000i128)
 }
 
 exec fn table(
