@@ -757,6 +757,25 @@ fn assert_blank_savings(consumer: &ReportConsumer, policy: PolicyId) -> Result<(
 }
 
 #[test]
+fn a_rate_below_one_micro_dollar_keeps_the_savings_priced() -> Result<(), ReportError> {
+    let policy = PolicyId::EmptyTransitGateway;
+    let request = report_request_with_rate(
+        policy,
+        resource_for(policy, "tgw-rate"),
+        5 * PRICE_SCALE + 1,
+    );
+    let mut consumer = ReportConsumer::new();
+    let published = consumer.apply(&[request])?;
+    assert!(matches!(
+        published.as_slice(),
+        [Publication { savings: Savings::Priced(amount), .. }]
+            if amount.minor() == 500_000_000_010
+    ));
+    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+    Ok(())
+}
+
+#[test]
 fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
 -> Result<(), ReportError> {
     for (policy, id) in [
