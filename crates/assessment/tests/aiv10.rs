@@ -388,6 +388,49 @@ fn partial_graph_unique_matches_do_not_certify_complete_financial_attribution()
     })
 }
 
+#[test]
+fn unavailable_graph_coverage_remains_partial_in_finance_json_validation()
+-> Result<(), Box<dyn Error>> {
+    with_graph_coverage(SnapshotCoverage::Partial, |graph, index, _nodes, _| {
+        let catalog = catalog()?;
+        let rows = [row(1, Some(ID), "1.0000000000")];
+        let file = BillFile::ingest("financial-unavailable-coverage", &rows)?;
+        let bill = reconcile_bill(std::slice::from_ref(&file))?;
+        let report = attribute_reconciliation(&bill, &catalog, graph, index)?;
+        let coverage = assess_attribution_coverage(AttributionCoverageInput::Reconciled(&report))?;
+        let mut builder = ViewBuilder::new();
+        builder.publish_finance_attribution(&coverage)?;
+        let encoded = encode_assessment_json(&builder.finish())?;
+
+        for status in ["failed", "unobserved"] {
+            let mut document: serde_json::Value = serde_json::from_str(&encoded)?;
+            let finance = document
+                .get_mut("finance_attribution")
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or("finance attribution missing")?;
+            finance.insert("graph_coverage".to_owned(), status.into());
+            finance
+                .get_mut("source")
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or("finance attribution source missing")?
+                .insert("graph_coverage".to_owned(), status.into());
+
+            let accepted = decode_assessment_json(&serde_json::to_string(&document)?)?;
+            let published = accepted
+                .finance_attribution()
+                .ok_or("unavailable-coverage attribution was not accepted")?;
+            assert_eq!(published["state"], "partial");
+            assert_eq!(published["graph_coverage"], status);
+            assert_eq!(published["complete_attribution"], false);
+
+            finance.insert("state".to_owned(), "complete".into());
+            finance.insert("complete_attribution".to_owned(), true.into());
+            assert!(decode_assessment_json(&serde_json::to_string(&document)?).is_err());
+        }
+        Ok(())
+    })
+}
+
 fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box<dyn Error>> {
     with_complete_graph(|graph, index, nodes, edges| {
         let catalog = catalog()?;
