@@ -179,8 +179,7 @@ fn classified_observation_input<'a>(
                 AmountBasis::Absent,
                 CloudWatchIntakeOutcome::NotAssessed(reason),
             ),
-            Ok(Classification::NotEligible | Classification::Excluded(_))
-            | Err(CloudWatchIntakeError::NoMatch) => (
+            Ok(Classification::NotEligible | Classification::Excluded(_)) => (
                 CoverageClass::NoCoverage,
                 ReasonCode::FieldAbsent,
                 AmountBasis::Absent,
@@ -276,7 +275,9 @@ fn validated_duplicate_outcome(
         return Ok(None);
     }
     if existing.envelope().amount_basis() != input.amount_basis {
-        if input.amount_basis == AmountBasis::Absent {
+        if input.amount_basis == AmountBasis::Absent
+            || existing.envelope().amount_basis() == AmountBasis::Absent
+        {
             return Ok(None);
         }
         return Err(CloudWatchIntakeError::ConflictingObservation);
@@ -313,18 +314,23 @@ pub fn record_cloudwatch_observation(
 pub fn cloudwatch_subject_findings(log: &FindingLog, resource: &ResourceKey) -> Vec<Finding> {
     let subject_key = cloudwatch_subject_key(resource);
     let scope = cloudwatch_scope(resource);
-    log.entries()
+    let subject: Vec<&Finding> = log
+        .entries()
         .iter()
         .filter(|finding| finding.subject_key() == subject_key)
         .filter(|finding| finding_has_scope(finding, &scope))
+        .collect();
+    let mut latest = std::collections::HashMap::new();
+    for finding in &subject {
+        latest
+            .entry((finding.rule_id(), finding.rule_version()))
+            .and_modify(|period: &mut u64| *period = finding.period().max(*period))
+            .or_insert_with(|| finding.period());
+    }
+    subject
+        .into_iter()
         .filter(|finding| {
-            !log.entries().iter().any(|newer| {
-                newer.subject_key() == subject_key
-                    && finding_has_scope(newer, &scope)
-                    && newer.rule_id() == finding.rule_id()
-                    && newer.rule_version() == finding.rule_version()
-                    && newer.period() > finding.period()
-            })
+            latest.get(&(finding.rule_id(), finding.rule_version())) == Some(&finding.period())
         })
         .filter(|finding| finding.envelope().amount_basis() != AmountBasis::Absent)
         .copied()
@@ -1380,6 +1386,31 @@ mod tests {
         assert_eq!(rule_id_for(CheckId::OrphanedPaidAlarms), ALARM_RULE_ID);
         assert_eq!(METRIC_RULE_ID, b"wcloudwatch03.unused_custom_metrics");
         assert_eq!(ALARM_RULE_ID, b"wcloudwatch03.orphaned_paid_alarms");
+    }
+
+    #[test]
+    fn protected_and_priced_records_of_one_period_agree_in_both_orders() {
+        let key = key();
+        let mut evidence = alarm_evidence(3);
+        evidence.protection = Some(true);
+        let priced = observation(&key, 1, 3);
+        let protected = CloudWatchObservation {
+            evidence,
+            evidence_reference: EvidenceReference::from_bytes([13u8; 32]),
+            ..observation(&key, 1, 3)
+        };
+        let [forward, backward] = [[priced, protected], [protected, priced]].map(|order| {
+            let mut log = FindingLog::new();
+            for record in order {
+                assert!(record_cloudwatch_observation(&mut log, record).is_ok());
+            }
+            log.entries()
+                .iter()
+                .map(|entry| entry.envelope().amount_basis())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(forward, backward);
+        assert_eq!(forward, [AmountBasis::Absent]);
     }
 
     #[test]
