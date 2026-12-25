@@ -101,6 +101,8 @@ fn proxy_rule_contract_boundaries() {
         ),
         (100, 26, 94, Classification::BelowThreshold { delta: 0 }),
         (100, 0, 100, Classification::BelowThreshold { delta: 0 }),
+        (0, 0, 0, Classification::BelowThreshold { delta: 0 }),
+        (0, 1, 0, Classification::BelowThreshold { delta: 0 }),
     ] {
         let mut evidence = proxy_evidence(Some(capacity), Some(needed), Some(720));
         evidence.proxy_p95_connections = Some(p95);
