@@ -61,9 +61,12 @@ pub(super) fn effective_signal(
     if matches!(evidence.check_id, CheckId::FirewallEndpoint) {
         let attachment = if evidence_complete(source, provenance, scope) {
             match evidence.observation {
-                Some(ObservationEvidence::Bound(observation)) => observation
-                    .observed_attachment()
-                    .unwrap_or(AttachmentState::Unknown),
+                Some(ObservationEvidence::Bound(observation)) => {
+                    match observation.observed_attachment() {
+                        Some(attachment) => attachment,
+                        None => AttachmentState::Unknown,
+                    }
+                }
                 _ => AttachmentState::Unknown,
             }
         } else {

@@ -12,11 +12,13 @@ use crate::finance::cur2_adapter::{Cur2ExportRow, adapt_cur2_row};
 use crate::finance::usage_estimate::{
     BillingUsageIdentity, RateSelection, UsageRateDefinition, UsageRateMapping, estimate_cur2_usage,
 };
+use crate::maps::vpc::RouteTableFields;
 use crate::prices::p01::{Currency, Unit};
 use crate::prices::p02::{PriceInstant, ingest_offer_file};
 use crate::prices::quote::{ItemRateQuery, RateCandidate};
 use crate::report::csv::savings::SAVINGS_CSV_HEADER;
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{
     AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey,
     ScopeOutcome, ServiceId,
@@ -41,6 +43,13 @@ fn at<T>(values: &[T], index: usize) -> Result<&T, Box<dyn Error>> {
     values
         .get(index)
         .ok_or_else(|| std::io::Error::other("missing test result").into())
+}
+
+fn related_or_missing(id: Option<&'static str>) -> &'static str {
+    match id {
+        Some(id) => id,
+        None => "missing-related",
+    }
 }
 
 fn decimal(scaled: i128) -> String {
@@ -362,9 +371,10 @@ fn observation_with_traffic(
         {
             continue;
         }
-        let service = mutation
-            .and_then(|item| item.service)
-            .unwrap_or(source_service);
+        let service = match mutation.and_then(|item| item.service) {
+            Some(service) => service,
+            None => source_service,
+        };
         if (policy.id, operation) == (CheckId::FirewallEndpoint, "DescribeRouteTables") {
             scopes.push(
                 ScopeKey::new(
@@ -388,7 +398,7 @@ fn observation_with_traffic(
         let (default_kind, default_id) = match (policy.id, operation) {
             (CheckId::FirewallEndpoint, "ListFirewalls") => (
                 "AWS::NetworkFirewall::Firewall",
-                subject.related.firewall_id.unwrap_or("missing-related"),
+                related_or_missing(subject.related.firewall_id),
             ),
             (CheckId::FirewallEndpoint, "ListVpcEndpointAssociations") => (
                 "AWS::NetworkFirewall::VpcEndpointAssociation",
@@ -396,7 +406,7 @@ fn observation_with_traffic(
             ),
             (CheckId::FirewallEndpoint, "DescribeVpcEndpoints") => (
                 "AWS::EC2::VPCEndpoint",
-                subject.related.vpc_endpoint_id.unwrap_or("missing-related"),
+                related_or_missing(subject.related.vpc_endpoint_id),
             ),
             (CheckId::Accelerator, "ListAccelerators" | "DescribeAccelerator") => {
                 ("AWS::GlobalAccelerator::Accelerator", subject.resource_id)
@@ -406,7 +416,7 @@ fn observation_with_traffic(
             }
             (CheckId::Accelerator, "ListEndpointGroups") => (
                 "AWS::GlobalAccelerator::Listener",
-                subject.related.listener_id.unwrap_or("missing-related"),
+                related_or_missing(subject.related.listener_id),
             ),
             _ => {
                 return Err(Box::new(std::io::Error::other(
@@ -414,8 +424,14 @@ fn observation_with_traffic(
                 )));
             }
         };
-        let kind = mutation.and_then(|item| item.kind).unwrap_or(default_kind);
-        let id = mutation.and_then(|item| item.id).unwrap_or(default_id);
+        let kind = match mutation.and_then(|item| item.kind) {
+            Some(kind) => kind,
+            None => default_kind,
+        };
+        let id = match mutation.and_then(|item| item.id) {
+            Some(id) => id,
+            None => default_id,
+        };
         let parent = ResourceKey {
             account: AccountId::parse(subject.account)
                 .map_err(|error| std::io::Error::other(format!("invalid test account: {error}")))?,
@@ -468,10 +484,7 @@ fn observation_with_traffic(
         None
     };
     let mut records = if policy.id == CheckId::Accelerator {
-        if subject.related.listener_id.is_none() {
-            Vec::new()
-        } else {
-            let listener_id = subject.related.listener_id.unwrap_or("missing-listener");
+        if let Some(listener_id) = subject.related.listener_id {
             vec![Observation::new(
                 ResourceKey {
                     account: AccountId::parse(subject.account)?,
@@ -490,6 +503,8 @@ fn observation_with_traffic(
                 &Exclusions::none(),
                 None,
             )?]
+        } else {
+            Vec::new()
         }
     } else {
         Vec::new()
@@ -539,6 +554,7 @@ fn observation_with_traffic(
 fn firewall_observation_with_records(
     outcome: ScopeOutcome,
     records: &[Observation],
+    route_table_fields: Option<RouteTableFields>,
 ) -> Result<ObservationEvidence<'static>, Box<dyn Error>> {
     let subject = fixture_subject(FIREWALL_POLICY);
     let account = AccountId::parse(subject.account)?;
@@ -607,7 +623,7 @@ fn firewall_observation_with_records(
             association_fields: Some((FieldId::new(101)?, FieldId::new(102)?)),
             accelerator_arn_field: None,
             listener_arn_field: None,
-            route_table_fields: None,
+            route_table_fields,
         },
         None,
     ))
@@ -705,6 +721,7 @@ fn firewall_with_records(associated: bool) -> Result<NetworkEvidence<'static>, B
     input.observation = Some(firewall_observation_with_records(
         ScopeOutcome::Complete,
         &records,
+        None,
     )?);
     Ok(input)
 }
@@ -1296,10 +1313,11 @@ fn apply(
                 evidence.observation = Some(firewall_observation_with_records(
                     ScopeOutcome::Complete,
                     &records,
+                    None,
                 )?);
             }
             CheckId::Accelerator => {
-                let series = active_traffic_series();
+                let series = active_traffic_series()?;
                 let subject = required(evidence.subject, "fixture missing subject")?;
                 let window = interval(policy);
                 evidence.observation = Some(observation_with_traffic(
@@ -2481,7 +2499,8 @@ fn missing_firewall_related_links_are_invalid() -> Result<(), Box<dyn Error>> {
 fn admitted_firewall_records_determine_attachment_only_in_complete_scope()
 -> Result<(), Box<dyn Error>> {
     let detached_records = admitted_firewall_records(false)?;
-    let detached = firewall_observation_with_records(ScopeOutcome::Complete, &detached_records)?;
+    let detached =
+        firewall_observation_with_records(ScopeOutcome::Complete, &detached_records, None)?;
     let mut input = firewall()?;
     input.observation = Some(detached);
     let result = assess(&input);
@@ -2492,7 +2511,8 @@ fn admitted_firewall_records_determine_attachment_only_in_complete_scope()
     assert!(result.savings().is_some());
 
     let attached_records = admitted_firewall_records(true)?;
-    let attached = firewall_observation_with_records(ScopeOutcome::Complete, &attached_records)?;
+    let attached =
+        firewall_observation_with_records(ScopeOutcome::Complete, &attached_records, None)?;
     input.observation = Some(attached);
     let result = assess(&input);
     assert_eq!(
@@ -2501,7 +2521,8 @@ fn admitted_firewall_records_determine_attachment_only_in_complete_scope()
     );
     assert!(result.savings().is_none());
 
-    let partial = firewall_observation_with_records(ScopeOutcome::Partial, &detached_records)?;
+    let partial =
+        firewall_observation_with_records(ScopeOutcome::Partial, &detached_records, None)?;
     input.observation = Some(partial);
     let result = assess(&input);
     assert_eq!(
@@ -2509,6 +2530,115 @@ fn admitted_firewall_records_determine_attachment_only_in_complete_scope()
         Some(Signal::Firewall(AttachmentState::Unknown))
     );
     assert!(result.savings().is_none());
+    Ok(())
+}
+
+fn route_catalog() -> Result<RuntimeCatalog<'static>, Box<dyn Error>> {
+    Ok(RuntimeCatalog::from_bytes(include_bytes!(
+        "../../../../../catalog/aws-api.catalog"
+    ))?)
+}
+
+fn route_table_record(
+    catalog: &RuntimeCatalog<'_>,
+    routes: Option<&[(&str, &str, &str)]>,
+) -> Result<Observation, Box<dyn Error>> {
+    let key = |name: &str| -> Result<Key, Box<dyn Error>> {
+        Ok(Key::Field(required(
+            catalog.catalog().field_id(name)?,
+            "missing route field",
+        )?))
+    };
+    let text = |value: &str| Value::Text(value.to_owned());
+    let mut fields = std::collections::BTreeMap::from([
+        (key("RouteTableId")?, text("rtb-1")),
+        (key("VpcId")?, text("vpc-1")),
+    ]);
+    if let Some(routes) = routes {
+        let mut rows = Vec::new();
+        for (destination, target, state) in routes {
+            rows.push(Value::Map(std::collections::BTreeMap::from([
+                (key("DestinationCidrBlock")?, text(destination)),
+                (key("GatewayId")?, text(target)),
+                (key("State")?, text(state)),
+            ])));
+        }
+        fields.insert(key("Routes")?, Value::List(rows));
+    }
+    Ok(Observation::new(
+        ResourceKey {
+            account: AccountId::parse("123456789012")?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse("AWS::EC2::RouteTable")?,
+            id: ResourceId::parse("rtb-1")?,
+        },
+        Record::encode(&Value::Map(fields))?,
+        &Exclusions::none(),
+        None,
+    )?)
+}
+
+#[test]
+fn firewall_route_tables_decide_attachment() -> Result<(), Box<dyn Error>> {
+    let catalog = route_catalog()?;
+    let resolved = RouteTableFields::resolve(catalog.catalog())
+        .map_err(|_| std::io::Error::other("route fields did not resolve"))?;
+    let active = Some(("10.1.0.0/16", "vpce-1", "active"));
+    let default = Some(("0.0.0.0/0", "vpce-1", "active"));
+    let blackhole = Some(("10.1.0.0/16", "vpce-1", "blackhole"));
+    let elsewhere = Some(("10.1.0.0/16", "vpce-2", "active"));
+    let attached = CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample);
+    let unattached = CoreDecision::Priced { amount: 100 };
+    let cases = [
+        (vec![active], Some(resolved), AttachmentState::Attached),
+        (
+            vec![
+                default,
+                active.map(|(_, target, state)| ("10.2.0.0/16", target, state)),
+            ],
+            Some(resolved),
+            AttachmentState::Attached,
+        ),
+        (vec![default], Some(resolved), AttachmentState::Unknown),
+        (vec![blackhole], Some(resolved), AttachmentState::Unknown),
+        (vec![elsewhere], Some(resolved), AttachmentState::Unattached),
+        (vec![], Some(resolved), AttachmentState::Unattached),
+        (vec![None], Some(resolved), AttachmentState::Unknown),
+        (vec![elsewhere], None, AttachmentState::Unknown),
+    ];
+    for (index, (routes, fields, expected)) in cases.into_iter().enumerate() {
+        let routes: Option<Vec<_>> = routes.into_iter().collect();
+        let mut records = admitted_firewall_records(false)?;
+        records.push(route_table_record(&catalog, routes.as_deref())?);
+        let mut input = firewall()?;
+        input.observation = Some(firewall_observation_with_records(
+            ScopeOutcome::Complete,
+            &records,
+            fields,
+        )?);
+        let result = assess(&input);
+        assert_eq!(
+            result.signal(),
+            Some(Signal::Firewall(expected)),
+            "case {index}"
+        );
+        match expected {
+            AttachmentState::Attached => assert_eq!(result.decision(), attached, "case {index}"),
+            AttachmentState::Unattached => {
+                assert_eq!(result.decision(), unattached, "case {index}");
+            }
+            AttachmentState::Unknown => assert!(
+                matches!(result.decision(), CoreDecision::NotAssessed(_)),
+                "case {index}: {:?}",
+                result.decision()
+            ),
+        }
+        assert_eq!(
+            result.savings().is_some(),
+            expected == AttachmentState::Unattached,
+            "case {index}"
+        );
+    }
     Ok(())
 }
 
@@ -2604,7 +2734,7 @@ fn complete_present_accelerator_path_rejects_asserted_unused() -> Result<(), Box
     let subject = present_accelerator_subject();
     let interval = interval(ACCELERATOR_POLICY);
     input.subject = Some(subject);
-    let series = active_traffic_series();
+    let series = active_traffic_series()?;
     input.observation = Some(observation_with_traffic(
         ACCELERATOR_POLICY,
         subject,
@@ -2633,15 +2763,26 @@ fn complete_present_accelerator_path_rejects_asserted_unused() -> Result<(), Box
     Ok(())
 }
 
-fn active_traffic_series() -> Vec<TrafficSeries> {
+fn active_traffic_series() -> Result<Vec<TrafficSeries>, Box<dyn Error>> {
+    traffic_series_active_at(
+        TrafficMetric::ProcessedBytesOut,
+        TrafficDimension::EndpointGroup,
+        TRAFFIC_DAYS - 1,
+    )
+}
+
+fn traffic_series_active_at(
+    metric: TrafficMetric,
+    dimension: TrafficDimension,
+    day: usize,
+) -> Result<Vec<TrafficSeries>, Box<dyn Error>> {
     let mut series = complete_traffic_series(0);
-    if let Some(day) = series
-        .last_mut()
-        .and_then(|item| item.daily_sums.last_mut())
-    {
-        *day = Some(1);
-    }
-    series
+    let slot = series
+        .iter_mut()
+        .find(|item| item.metric == metric && item.dimension == dimension)
+        .and_then(|item| item.daily_sums.get_mut(day));
+    *required(slot, "missing traffic slot")? = Some(1);
+    Ok(series)
 }
 
 fn accelerator_input_with_traffic(
@@ -2686,15 +2827,20 @@ fn accelerator_traffic_decides_only_from_complete_validated_series() -> Result<(
     assert_eq!(priced.decision(), CoreDecision::Priced { amount: 100 });
     assert_eq!(priced.savings(), Some(100));
 
-    let active = assess(&accelerator_input_with_traffic(
-        &active_traffic_series(),
-        Some(false),
-    )?);
-    assert_eq!(
-        active.decision(),
-        CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
-    );
-    assert_eq!(active.savings(), None);
+    for item in &zero {
+        for day in 0..TRAFFIC_DAYS {
+            let series = traffic_series_active_at(item.metric, item.dimension, day)?;
+            let active = assess(&accelerator_input_with_traffic(&series, Some(false))?);
+            assert_eq!(
+                active.decision(),
+                CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample),
+                "{:?} {:?} day {day}",
+                item.metric,
+                item.dimension
+            );
+            assert_eq!(active.savings(), None);
+        }
+    }
 
     let reserved = assess(&accelerator_input_with_traffic(&zero, Some(true))?);
     assert_eq!(
