@@ -36,6 +36,44 @@ fn rebuild_graph_rejects_existing_file_without_changing_it() -> anyhow::Result<(
     Ok(())
 }
 
+#[test]
+fn rebuild_graph_reads_connection_strings_from_the_environment() -> anyhow::Result<()> {
+    let env_set = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
+        .args(["rebuild-graph", "--graph-name", "inventory"])
+        .env("INVENTORY_REBUILD_DATABASE", "not-a-database-url")
+        .env("INVENTORY_REBUILD_GRAPH_URL", "not-a-graph-url")
+        .output()?;
+    anyhow::ensure!(!env_set.status.success(), "rebuild unexpectedly succeeded");
+    let env_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&env_set.stdout),
+        String::from_utf8_lossy(&env_set.stderr)
+    );
+    anyhow::ensure!(
+        env_text.contains("invalid PostgreSQL database URL"),
+        "env values were not used: {env_text}"
+    );
+    let env_unset = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
+        .args(["rebuild-graph", "--graph-name", "inventory"])
+        .env_remove("INVENTORY_REBUILD_DATABASE")
+        .env_remove("INVENTORY_REBUILD_GRAPH_URL")
+        .output()?;
+    anyhow::ensure!(
+        !env_unset.status.success(),
+        "rebuild unexpectedly succeeded"
+    );
+    let unset_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&env_unset.stdout),
+        String::from_utf8_lossy(&env_unset.stderr)
+    );
+    anyhow::ensure!(
+        unset_text.contains("required arguments were not provided"),
+        "missing-argument error absent: {unset_text}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL and the locally generated catalog"]
 async fn rebuild_graph_preserves_the_postgres_rebuild_marker_when_graph_is_offline()
