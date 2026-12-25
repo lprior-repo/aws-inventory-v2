@@ -385,7 +385,6 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
         "the AMI reference should rule out the finding"
     );
 
-    // A failed latest listing leaves the retained row in place: it is not evidence.
     observe(pool, A, &[("rds", "DescribeDBSnapshots")], "partial").await?;
     let stale = fixture.out("stale.json");
     published(&fixture.database("json", &stale, &["--account", A])?)?;
@@ -394,10 +393,9 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("missing waste outcomes"))?;
     check!(
-        rows.iter()
-            .any(|row| row["check_id"] == CHECK
-                && row["resource"]["id"] == manual
-                && row["disposition"] == "NotAssessed"),
+        rows.iter().any(|row| row["check_id"] == CHECK
+            && row["resource"]["id"] == manual
+            && row["disposition"] == "NotAssessed"),
         "a retained row with a failed latest scope must be unassessed: {rows:?}"
     );
     check!(
@@ -443,7 +441,13 @@ async fn capacity_scenario(url: &str, pool: &PgPool) -> TestResult {
             KIND,
             A,
             &arn,
-            &snapshot_record(&runtime, &arn, Some("manual"), Some("unprotected"), Some(old))?,
+            &snapshot_record(
+                &runtime,
+                &arn,
+                Some("manual"),
+                Some("unprotected"),
+                Some(old),
+            )?,
         )
         .await?;
     }
@@ -457,7 +461,6 @@ async fn capacity_scenario(url: &str, pool: &PgPool) -> TestResult {
         .bind(arn(1_024))
         .execute(pool)
         .await?;
-    // CSV, because the JSON format has its own lower size budget.
     let full = fixture.out("full-csv");
     published(&fixture.database("csv", &full, &["--account", A])?)?;
     let csv = fs::read_to_string(full.join("waste.csv"))?;

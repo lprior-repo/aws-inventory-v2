@@ -93,14 +93,11 @@ pub struct Counts {
     pub resources: u64,
 }
 
-/// The row a search or refresh still wants selected while later pages may be loading.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum Wanted {
     #[default]
     None,
-    /// The exact ID or name of the current search.
     Exact,
-    /// The row the operator had selected before the page was refreshed.
     Key(String),
 }
 
@@ -111,7 +108,6 @@ pub struct Data {
     /// Search text of the last replaced page; a change means a new search.
     page_query: String,
     selected: Option<Row>,
-    /// Selection still owed to the operator's search or refresh; cleared by an explicit choice.
     wanted: Wanted,
     graph: Graph,
     /// Verified inventory-wide counts. `None` means the current read failed;
@@ -166,9 +162,9 @@ impl Data {
         self.total_matching = total_matching;
         self.has_more = has_more;
         self.more_pending = false;
+        // A new search lands on its exact match; refreshing the same search
+        // keeps whatever the operator picked.
         let new_search = self.filter.query.trim() != self.page_query;
-        // A new search waits for its exact match, wherever pagination delivers it. A refresh
-        // keeps the match it was still waiting for, or the row the operator picked.
         self.wanted = if new_search {
             self.selected = None;
             Wanted::Exact
@@ -186,9 +182,6 @@ impl Data {
         self.graph_error = None;
     }
 
-    /// Applies the pending selection to the loaded rows. While more pages may still hold the
-    /// wanted row, a loaded row stands in until it arrives; the wanted state is dropped once
-    /// the rows are complete.
     fn settle_selection(&mut self) {
         let found = match &self.wanted {
             Wanted::None => None,
@@ -401,18 +394,13 @@ impl Data {
             .find(|row| row.key == key)
     }
 
-    /// The loaded row for one endpoint. A bare id is not unique: the same id can
-    /// exist in several accounts or regions.
     pub fn row_for_node(&self, node: &inventory_read::model::GraphNode) -> Option<&Row> {
-        self.rows
-            .iter()
-            .chain(self.graph.nodes.iter())
-            .find(|row| {
-                row.account == node.account
-                    && row.region == node.region
-                    && row.kind == node.kind
-                    && row.id == node.id
-            })
+        self.rows.iter().chain(self.graph.nodes.iter()).find(|row| {
+            row.account == node.account
+                && row.region == node.region
+                && row.kind == node.kind
+                && row.id == node.id
+        })
     }
 
     #[cfg(test)]
@@ -423,14 +411,11 @@ impl Data {
         self.select_row(row)
     }
 
-    /// Selects `row` on the operator's choice; a pending search or refresh selection is dropped.
     pub fn select_row(&mut self, row: Row) -> bool {
         self.wanted = Wanted::None;
         self.select_automatically(row)
     }
 
-    /// Selects `row` on the table's own choice (first shown row, or a hidden selection's
-    /// replacement). A pending search or refresh selection stays pending.
     pub fn select_automatically(&mut self, row: Row) -> bool {
         if self
             .selected
@@ -466,7 +451,6 @@ impl Data {
         self.selected.take().is_some()
     }
 
-    /// Clears the selection on the operator's choice; a pending search or refresh selection is dropped.
     pub fn choose_no_selection(&mut self) -> bool {
         self.wanted = Wanted::None;
         self.clear_selection()

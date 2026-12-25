@@ -32,7 +32,11 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
                 id: row.id.clone(),
                 account: row.account.clone(),
                 region: row.region.clone(),
-                shared_id: rows.iter().filter(|other| other.id == row.id).nth(1).is_some(),
+                shared_id: rows
+                    .iter()
+                    .filter(|other| other.id == row.id)
+                    .nth(1)
+                    .is_some(),
             });
         }
     }

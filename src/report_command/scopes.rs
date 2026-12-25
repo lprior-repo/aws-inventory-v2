@@ -94,8 +94,6 @@ pub(crate) fn plans(catalog: &RuntimeCatalog<'_>) -> Result<Plans, Refusal> {
     Ok(plans)
 }
 
-/// Every kind an enumeration plan can emit: each resource emission's kind
-/// and the variant kinds of its classification.
 fn emitted_kinds<'p>(plan: &'p CallablePlan<'_>) -> impl Iterator<Item = &'p Kind> + 'p {
     plan.resource_emissions().iter().flat_map(|emission| {
         std::iter::once(emission.kind()).chain(

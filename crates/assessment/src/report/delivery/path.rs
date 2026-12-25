@@ -100,7 +100,6 @@ impl FileIdentity {
 #[derive(Debug)]
 pub struct PublishedReport {
     file_name: String,
-    // Held to pin `parent_path`.
     #[cfg_attr(windows, expect(dead_code))]
     parent: File,
     #[cfg(windows)]

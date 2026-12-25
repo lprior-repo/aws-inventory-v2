@@ -74,8 +74,5 @@ fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
 
 #[cfg(windows)]
 fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
-    // On Windows, we can't do a true atomic rename with NOREPLACE semantics.
-    // However, std::fs::rename will fail if the target exists on some Windows versions.
-    // For probe output (non-critical), we use a simple rename with potential overwrite.
     std::fs::rename(from, to)
 }

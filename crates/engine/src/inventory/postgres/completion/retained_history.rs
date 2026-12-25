@@ -109,10 +109,6 @@ pub(in crate::inventory::postgres) async fn record_plan_start(
     Ok(())
 }
 
-/// A lineage that began with unrecorded history becomes trusted at the first
-/// full plan for which no unrecorded manifest can still write. Those older
-/// sweeps left no miss authority behind, so nothing of theirs can be retired
-/// until a full sweep observes it again.
 async fn establish_baseline(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
@@ -421,7 +417,6 @@ pub(in crate::inventory::postgres) async fn record_terminal(
     sweep: &SweepId,
     at: i64,
 ) -> Result<(), StoreError> {
-    // Later sweeps take over `observed_sweep`, so keep the count while it is still this sweep's.
     sqlx::query(
         "UPDATE inventory.sweeps SET resources_observed_distinct=(SELECT count(*) FROM (\
              SELECT DISTINCT account,region,kind,id FROM inventory.resource_scopes \

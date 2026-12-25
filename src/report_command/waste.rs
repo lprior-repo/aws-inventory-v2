@@ -1,7 +1,8 @@
 //! Publication of registry outcomes from the records already held by the report.
 
+use super::decision::{Reason, Refusal, refuse};
 use inventory_assessment::{
-        evidence::{
+    evidence::{
         fact::{
             AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference,
             FindingLog, MAX_LOG_ENTRIES, ObservationInput, ReasonCode,
@@ -13,7 +14,6 @@ use inventory_assessment::{
     },
     waste::registry::{CHECKS, Check, Context, Disposition, Runner, SECTION, SavingsClaim},
 };
-use super::decision::{Reason, Refusal, refuse};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, Region, ResourceKey, ScopeOutcome},
@@ -166,8 +166,6 @@ impl<'a> Waste<'a> {
             .logs
             .entry((&resource.account, &resource.region))
             .or_default();
-        // One finding log holds `MAX_LOG_ENTRIES` per account and region; the
-        // report refuses rather than drop the finding that would overflow it.
         if entry.log.len() >= MAX_LOG_ENTRIES {
             return Ok(Err(refuse(
                 Reason::SectionTooLarge,

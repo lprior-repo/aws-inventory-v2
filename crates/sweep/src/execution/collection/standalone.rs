@@ -184,7 +184,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 return Err(inventory_engine::limiter::ApiError::Cancelled.into());
             }
             let sweep = sweep_id(store, &self.config, &self.account).await?;
-            // Wall time through both startup branches.
+            // Wall time through both startup branches and manifest admission.
             // Discovery now overlaps store startup and is no longer part of seed_ms.
             let mut metrics = crate::SweepMetrics {
                 bootstrap_ms: elapsed_ms(self.started),
@@ -236,13 +236,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 .unwrap_or_default();
             let resuming = self.config.resume;
             let admit = async |work: &[WorkSpec]| {
-                // A sweep started before plans were persisted finishes without one.
-                if resuming
-                    && store
-                        .create_sweep_manifest(&sweep, &account)
-                        .await
-                        .is_ok()
-                {
+                if resuming && store.create_sweep_manifest(&sweep, &account).await.is_ok() {
                     return Ok(());
                 }
                 match collection::plan_for_work(

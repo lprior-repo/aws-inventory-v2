@@ -5,8 +5,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-# The only workspace crate that calls Win32 directly. It sits outside the
-# workspace `unsafe_code = "forbid"` lint and exposes a safe API.
 
 [target.'cfg(windows)'.dependencies]
 tokio.workspace = true

@@ -49,8 +49,6 @@ impl page::Page<'_, '_> {
         }
         if self.emission == Emission::DiscoveryOnly {
             let observations: &[rows::RowIdentity] = &[];
-            // These rows have no identity of their own, so the child scope is the
-            // member. Without it, resources a child reads never retire.
             let member = ResourceId::parse("discovered")?;
             let (children, expected_children) = child::work_with_row_children(
                 child_context,

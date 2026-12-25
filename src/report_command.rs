@@ -130,7 +130,10 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
                 "aws-cn" => Partition::AwsCn,
                 "aws-us-gov" => Partition::AwsUsGov,
                 _ => {
-                    return Ok(Err(refuse(Reason::HistoryInvalid, "invalid partition".to_owned())));
+                    return Ok(Err(refuse(
+                        Reason::HistoryInvalid,
+                        "invalid partition".to_owned(),
+                    )));
                 }
             };
             let identity = SnapshotIdentity::for_catalog(partition, &runtime);

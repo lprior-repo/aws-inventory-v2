@@ -1,5 +1,3 @@
-//! Windows has no `openat`, so each path component is checked for reparse points
-//! before use. Publication still goes through a no-clobber hard link.
 
 use std::fs::{self, File};
 use std::io::{self, Read as _};

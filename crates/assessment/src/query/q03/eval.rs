@@ -137,7 +137,6 @@ type GroupMap<'a> = BTreeMap<GroupKey, Vec<&'a WorkRow>>;
 
 enum AggregateAccumulator {
     Count(i64),
-    /// Held wide so only the final total has to fit in `i64`.
     Sum(Option<i128>),
     Min(Option<Scalar>),
     Max(Option<Scalar>),
@@ -579,12 +578,8 @@ fn apply_join(
             let include = match (kind, on) {
                 (JoinKind::Cross, None) => true,
                 (_, Some(expression)) => {
-                    boolean_operand(eval_expr(
-                        expression,
-                        &joined_work,
-                        plan,
-                        tables.schema(),
-                    )?)? == Some(true)
+                    boolean_operand(eval_expr(expression, &joined_work, plan, tables.schema())?)?
+                        == Some(true)
                 }
                 _ => false,
             };
@@ -1171,7 +1166,6 @@ fn sort_by_keys(
 
 fn compare_keys(left: &[Scalar], right: &[Scalar], plan: &CompiledReadPlan) -> Ordering {
     for ((a, b), item) in left.iter().zip(right).zip(&plan.order_by) {
-        // NULL placement is independent of the sort direction.
         let ordering = match (a, b) {
             (Scalar::Null, Scalar::Null) => Ordering::Equal,
             (Scalar::Null, _) if item.nulls_first => Ordering::Less,

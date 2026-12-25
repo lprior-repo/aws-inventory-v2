@@ -323,8 +323,7 @@ fn still_staged(path: &Path, target: &Path, expected: &StagedIdentity) -> bool {
 
 #[cfg(windows)]
 fn still_staged(path: &Path, target: &Path, expected: &StagedIdentity) -> bool {
-    let identity =
-        |path: &Path| inventory_windows::file_id(&inventory_windows::open_entry(path)?);
+    let identity = |path: &Path| inventory_windows::file_id(&inventory_windows::open_entry(path)?);
     identity(path).is_ok_and(|file| file.same_file(expected))
         && match identity(target) {
             Ok(file) => !file.same_file(expected),
@@ -861,7 +860,6 @@ fn open_directory(destination: &Path) -> io::Result<File> {
     Ok(directory)
 }
 
-/// The parent held open without delete sharing, which pins its path.
 #[cfg(windows)]
 fn open_directory(destination: &Path) -> io::Result<File> {
     let directory = inventory_windows::open_pinned(destination_parent(destination))?;
@@ -890,7 +888,6 @@ fn open_parent(destination: &Path) -> io::Result<(File, PathBuf)> {
     #[cfg(windows)]
     {
         let directory = open_directory(destination)?;
-        // `open_pinned` does not follow a link in the last component.
         let parent = std::fs::canonicalize(destination_parent(destination))?;
         Ok((directory, parent))
     }
@@ -916,7 +913,6 @@ fn staged_identity(file: &File) -> io::Result<StagedIdentity> {
     inventory_windows::file_id(file)
 }
 
-/// A new staging file readable and writable by the publisher alone.
 #[cfg(unix)]
 fn create_staged(prefix: &str, parent: &Path) -> io::Result<tempfile::NamedTempFile> {
     use std::os::unix::fs::PermissionsExt;
@@ -931,11 +927,9 @@ fn create_staged(prefix: &str, parent: &Path) -> io::Result<tempfile::NamedTempF
 fn create_staged(prefix: &str, parent: &Path) -> io::Result<tempfile::NamedTempFile> {
     let user = inventory_windows::current_user_sid()?;
     let owner = inventory_windows::OwnerOnly::new(&user)?;
-    Builder::new()
-        .prefix(prefix)
-        .make_in(parent, |path| {
-            inventory_windows::create_owner_only_file(path, &owner)
-        })
+    Builder::new().prefix(prefix).make_in(parent, |path| {
+        inventory_windows::create_owner_only_file(path, &owner)
+    })
 }
 
 #[cfg(not(windows))]
@@ -946,14 +940,12 @@ fn replace_file(
     staged.persist(target)
 }
 
-/// `std::fs::rename` replaces a file that is still open, which the baseline is.
 #[cfg(windows)]
 fn replace_file(
     staged: tempfile::NamedTempFile,
     target: &Path,
 ) -> Result<File, tempfile::PersistError> {
     match std::fs::rename(staged.path(), target) {
-        // Dropping the temporary path finds nothing left under the old name.
         Ok(()) => Ok(staged.into_parts().0),
         Err(error) => Err(tempfile::PersistError {
             error,
@@ -964,7 +956,6 @@ fn replace_file(
 
 #[cfg(not(windows))]
 type DirectoryLock = ();
-/// Windows cannot lock a directory handle, so publishers share a lock file.
 #[cfg(windows)]
 type DirectoryLock = File;
 
@@ -994,7 +985,6 @@ fn sync_directory_handle(directory: &File) -> io::Result<()> {
     directory.sync_all()
 }
 
-/// Windows has no directory fsync; NTFS journals the rename.
 #[cfg(windows)]
 fn sync_directory_handle(_: &File) -> io::Result<()> {
     Ok(())

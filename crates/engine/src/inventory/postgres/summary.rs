@@ -6,7 +6,6 @@ use sqlx::{Row, postgres::PgRow};
 
 // An explicit endpoint exclusion isn't a failed observation. Retain its
 // non-authoritative outcome for coverage inspection, not for run completion.
-// `resources_observed_distinct` is frozen when a sweep terminates; -1 while it is live.
 const SUMMARY: &str = "SELECT count(*) FILTER(WHERE outcome='complete') AS complete_scopes,count(*) FILTER(WHERE outcome='partial') AS partial_scopes,count(*) FILTER(WHERE outcome='inaccessible') AS inaccessible_scopes,count(*) FILTER(WHERE outcome='unsupported') AS unsupported_scopes,count(*) FILTER(WHERE outcome='failed') AS failed_scopes,count(*) FILTER(WHERE outcome='unobserved' AND detail IS DISTINCT FROM $2) AS unobserved_scopes,coalesce((SELECT resources_observed_distinct FROM sweeps WHERE sweep_id=$1 AND resources_observed_distinct>=0),(SELECT count(*) FROM (SELECT account,region,kind,id FROM resource_scopes WHERE observed_sweep=$1 GROUP BY account,region,kind,id) r)) AS resources_observed,(SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND state IN(0,1)) AS work_pending FROM scope_outcomes WHERE sweep_id=$1";
 
 impl PgStore {
@@ -77,17 +76,15 @@ fn count(row: &PgRow, name: &str) -> Result<u64, StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inventory::{
-        CompleteCatalog, DatabaseUrl, PgWriteConfig, SchemaRegistry, SweepId,
-    };
+    use crate::inventory::{CompleteCatalog, DatabaseUrl, PgWriteConfig, SchemaRegistry, SweepId};
     use inventory_harness::postgres::{TestDatabase, admin_url};
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
     async fn store() -> TestResult<(TestDatabase, PgStore)> {
         let database = TestDatabase::create(&admin_url()?).await?;
-        let catalog_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../catalog/aws-api.catalog");
+        let catalog_path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
         let catalog_bytes = std::fs::read(catalog_path)?;
         let catalog = CompleteCatalog::from_bytes(&catalog_bytes)?;
         let registry = SchemaRegistry::from_complete(&catalog)?;

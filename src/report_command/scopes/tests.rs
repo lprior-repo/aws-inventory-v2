@@ -264,7 +264,6 @@ fn production_catalog_plans_every_root_kind_once() -> TestResult {
         if !matches!(plan.purpose(), PlanPurpose::Enumeration) {
             continue;
         }
-        // Every emitted kind, including classification variants, needs a plan.
         let emitted = plan.resource_emissions().iter().flat_map(|emission| {
             std::iter::once(emission.kind()).chain(
                 emission

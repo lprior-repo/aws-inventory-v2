@@ -68,9 +68,6 @@ impl PaletteAction {
     }
 }
 
-/// One result row: an action, or a loaded resource identified by its full row key.
-/// `shared_id` is set when another loaded resource has the same ID, so the row also shows
-/// its account and region.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PaletteItem {
     Action(PaletteAction),

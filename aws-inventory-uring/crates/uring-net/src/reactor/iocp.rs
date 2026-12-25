@@ -1,11 +1,4 @@
-//! Windows backend for `UringReactor`: an I/O completion port driven by overlapped
-//! Winsock calls.
 //!
-//! The contract matches the io_uring backend. Every submitted operation yields exactly
-//! one completion. Results travel through `raw_cqes` as `(op_id, res)`, where `res >= 0`
-//! is a byte count and `res < 0` is a negated Win32 error code. Calls that fail without
-//! going pending never reach the port, so their result is pushed straight onto
-//! `raw_cqes`.
 
 use std::cmp::Reverse;
 use std::io;
@@ -41,20 +34,15 @@ use super::{
 };
 use crate::bufpool::{BufPool, BufPoolError, OwnedBuf};
 
-/// Completions pulled from the port per `GetQueuedCompletionStatusEx` call.
 const PORT_BATCH: usize = 64;
 
-/// Owns the completion port handle.
 pub(super) struct Port(HANDLE);
 
-// SAFETY: a completion port handle may be used from any thread; other threads only post to it.
 unsafe impl Send for Port {}
-// SAFETY: as above; `PostQueuedCompletionStatus` is thread-safe.
 unsafe impl Sync for Port {}
 
 impl Port {
     fn new() -> io::Result<Self> {
-        // SAFETY: creating a new port; no existing handle is referenced.
         let handle = unsafe { CreateIoCompletionPort(INVALID_HANDLE_VALUE, ptr::null_mut(), 0, 1) };
         if handle.is_null() {
             Err(io::Error::last_os_error())
@@ -63,9 +51,7 @@ impl Port {
         }
     }
 
-    /// Attaches `sock` to the port so its overlapped completions are delivered here.
     fn associate(&self, sock: usize) -> io::Result<()> {
-        // SAFETY: `sock` is a live overlapped socket owned by the caller.
         let handle = unsafe { CreateIoCompletionPort(sock as HANDLE, self.0, 0, 0) };
         if handle.is_null() {
             Err(io::Error::last_os_error())
@@ -74,9 +60,7 @@ impl Port {
         }
     }
 
-    /// Posts a wake completion to the port without an associated socket.
     pub(super) fn wake(&self) -> io::Result<()> {
-        // SAFETY: post a completion with no overlapped structure (NULL).
         let ok = unsafe { PostQueuedCompletionStatus(self.0, 0, 0, ptr::null_mut()) };
         if ok == 0 {
             Err(io::Error::last_os_error())
@@ -88,18 +72,14 @@ impl Port {
 
 impl Drop for Port {
     fn drop(&mut self) {
-        // SAFETY: the handle is owned by this value and closed exactly once.
         unsafe { CloseHandle(self.0) };
     }
 }
 
-/// Kernel-visible state for one overlapped Winsock call. `ov` is the first field
-/// (`repr(C)`), so a `*mut OVERLAPPED` returned by the port maps back to this struct.
 #[repr(C)]
 pub(super) struct Overlapped {
     ov: OVERLAPPED,
     op_id: u64,
-    /// Socket the call was issued on, used by `CancelIoEx`.
     sock: usize,
     wsabuf: WSABUF,
     flags: u32,
@@ -108,7 +88,6 @@ pub(super) struct Overlapped {
 impl Overlapped {
     fn boxed(op_id: OpId, sock: usize) -> Box<Self> {
         Box::new(Self {
-            // SAFETY: OVERLAPPED is plain old data; all-zero is its initial state.
             ov: unsafe { mem::zeroed() },
             op_id: op_id.0,
             sock,
@@ -121,15 +100,12 @@ impl Overlapped {
     }
 }
 
-/// Win32 error code of `e`, never 0.
 fn os_code(e: &io::Error) -> i32 {
     e.raw_os_error()
         .filter(|code| *code != 0)
         .unwrap_or(ERROR_GEN_FAILURE as i32)
 }
 
-/// Error code of an overlapped call that failed without going pending; `None` when the
-/// call succeeded or is pending (its completion will arrive on the port).
 fn immediate_failure(succeeded: bool) -> Option<i32> {
     if succeeded {
         return None;
@@ -142,13 +118,11 @@ fn immediate_failure(succeeded: bool) -> Option<i32> {
     }
 }
 
-/// Loads the `ConnectEx` extension function through a probe socket.
 fn load_connect_ex() -> Result<LPFN_CONNECTEX, IoError> {
     let probe = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
     let guid: GUID = WSAID_CONNECTEX;
     let mut func: LPFN_CONNECTEX = None;
     let mut bytes: u32 = 0;
-    // SAFETY: input and output buffers are valid for the sizes passed; the probe socket is live.
     let rc = unsafe {
         WSAIoctl(
             probe.as_raw_socket() as SOCKET,
@@ -229,8 +203,6 @@ impl UringReactor {
             .ok_or(IoError::Closed)
     }
 
-    /// Records an overlapped call. A call that failed without going pending gets its
-    /// completion queued directly; otherwise the port delivers it.
     fn track_io(
         &mut self,
         op_id: OpId,
@@ -276,7 +248,6 @@ impl UringReactor {
             if let Err(e) = sock.set_keepalive(true) {
                 trace!(?e, "set_keepalive failed");
             }
-            // ConnectEx requires a bound socket.
             let any = match addr {
                 SocketAddr::V4(_) => SocketAddr::from(([0, 0, 0, 0], 0)),
                 SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)),
@@ -333,9 +304,6 @@ impl UringReactor {
                 connected: false,
             },
         );
-        // SAFETY: the socket is live and associated with the port; `addr_box` and the
-        // boxed `Overlapped` outlive the call, and both are kept in `ops` until the
-        // completion is reaped.
         let rc = unsafe {
             connect_ex(
                 sock_raw as SOCKET,
@@ -388,8 +356,6 @@ impl UringReactor {
         self.submitted_total = self.submitted_total.saturating_add(1);
         let mut ov = Overlapped::boxed(op_id, sock);
         let p: *mut Overlapped = ptr::from_mut(&mut *ov);
-        // SAFETY: `p` points into the boxed `Overlapped`, which stays allocated while the
-        // op is in flight; `data` points into `buf`, which moves into `ops` with it.
         let rc = unsafe {
             (*p).wsabuf = WSABUF { len, buf: data };
             WSARecv(
@@ -424,7 +390,6 @@ impl UringReactor {
         self.submitted_total = self.submitted_total.saturating_add(1);
         let mut ov = Overlapped::boxed(op_id, sock);
         let p: *mut Overlapped = ptr::from_mut(&mut *ov);
-        // SAFETY: as in `submit_recv_inner`; Winsock only reads from the send buffer.
         let rc = unsafe {
             (*p).wsabuf = WSABUF { len, buf: data };
             WSASend(
@@ -454,7 +419,6 @@ impl UringReactor {
         let op_id = self.alloc_op_id();
         self.submitted_total = self.submitted_total.saturating_add(1);
         let sock = fd.into_raw_socket() as SOCKET;
-        // SAFETY: the socket was owned by this conn and is closed exactly once here.
         let rc = unsafe { closesocket(sock) };
         let res = if rc == 0 {
             0
@@ -515,8 +479,6 @@ impl UringReactor {
         Ok(op_id)
     }
 
-    /// Starts cancelling `target` and returns the result for the cancel op. Timers complete
-    /// immediately; overlapped calls complete later on the port as aborted.
     fn cancel_target(&mut self, target: OpId) -> i32 {
         let Some(op) = self.ops.get_mut(&target) else {
             return -(ERROR_NOT_FOUND as i32);
@@ -530,11 +492,8 @@ impl UringReactor {
             return 0;
         }
         let Some(ov) = op.ov.as_deref() else {
-            // Already finished synchronously, or no kernel state to cancel.
             return -(ERROR_NOT_FOUND as i32);
         };
-        // SAFETY: `ov` is in flight and therefore still allocated; the socket handle is
-        // only used as a cancellation key.
         let ok = unsafe { CancelIoEx(ov.sock as HANDLE, ptr::from_ref(&ov.ov)) };
         if ok != 0 {
             0
@@ -543,7 +502,6 @@ impl UringReactor {
         }
     }
 
-    /// Marks timers whose deadline has passed as complete.
     fn fire_timers(&mut self) {
         let now = Instant::now();
         while let Some(Reverse((deadline, op))) = self.timers.peek().copied() {
@@ -564,7 +522,6 @@ impl UringReactor {
         }
     }
 
-    /// Milliseconds until the next timer, rounded up; `INFINITE` when none is armed.
     fn next_timeout_ms(&self) -> u32 {
         let Some(Reverse((deadline, _))) = self.timers.peek() else {
             return INFINITE;
@@ -576,13 +533,9 @@ impl UringReactor {
         u32::try_from(ms).unwrap_or(INFINITE - 1).min(INFINITE - 1)
     }
 
-    /// Pulls up to one batch of completions from the port into `raw_cqes`. Returns how many
-    /// were pulled; `timeout_ms == 0` polls without blocking.
     fn wait_port(&mut self, timeout_ms: u32) -> Result<usize, IoError> {
-        // SAFETY: OVERLAPPED_ENTRY is plain old data; every slot read is written by the call.
         let mut entries: [OVERLAPPED_ENTRY; PORT_BATCH] = unsafe { mem::zeroed() };
         let mut removed: u32 = 0;
-        // SAFETY: `entries` holds PORT_BATCH slots and `removed` is a valid out pointer.
         let ok = unsafe {
             GetQueuedCompletionStatusEx(
                 self.port.0,
@@ -603,21 +556,15 @@ impl UringReactor {
         let n = removed as usize;
         for entry in &entries[..n] {
             if entry.lpOverlapped.is_null() {
-                // A packet posted by `ReactorWaker`: hand control back to the caller.
                 self.woken = true;
                 continue;
             }
             let ov = entry.lpOverlapped.cast::<Overlapped>();
-            // SAFETY: every packet we receive came from an `Overlapped` we issued, and the
-            // matching `ops` entry is still present (it is removed only when its result is
-            // dispatched), so the box is alive.
             let (op_id, sock) = unsafe { ((*ov).op_id, (*ov).sock) };
-            // `Internal` carries the NTSTATUS of the operation.
             let status = entry.Internal as i32;
             let res = if status == 0 {
                 entry.dwNumberOfBytesTransferred as i32
             } else {
-                // SAFETY: pure conversion, no pointers involved.
                 -(unsafe { RtlNtStatusToDosError(status) } as i32)
             };
             if res >= 0
@@ -629,7 +576,6 @@ impl UringReactor {
                     })
                 )
             {
-                // SAFETY: the socket is live; the option takes no value.
                 unsafe {
                     setsockopt(
                         sock as SOCKET,
@@ -646,11 +592,9 @@ impl UringReactor {
     }
 
     pub fn flush(&mut self) -> Result<usize, IoError> {
-        // Winsock calls are issued eagerly in `submit_*`; there is no submission queue.
         Ok(0)
     }
 
-    /// Blocks until at least `want` completions are queued, then returns the number queued.
     pub fn submit_and_wait(&mut self, want: usize) -> Result<usize, IoError> {
         loop {
             self.fire_timers();
@@ -678,17 +622,13 @@ impl UringReactor {
         self.dispatch_raw_cqes(out)
     }
 
-    /// Cancels every pending operation and waits for each to complete within `limit`.
-    /// Returns `false` if some operation is still pending; its state must then be leaked.
     pub(super) fn cancel_and_drain(&mut self, limit: Duration) -> bool {
-        // Timers have no kernel state; drop them.
         self.timers.clear();
         self.ops
             .retain(|_, op| !matches!(op.state, OpState::Timeout { .. }));
 
         let ids: Vec<OpId> = self.ops.keys().copied().collect();
         for id in ids {
-            // Immediate results are already in `raw_cqes`; the rest complete on the port.
             let _ = self.cancel_target(id);
         }
 
@@ -716,8 +656,6 @@ impl UringReactor {
 
 impl Drop for UringReactor {
     fn drop(&mut self) {
-        // Overlapped calls hold buffers and OVERLAPPED state the kernel may still write.
-        // Cancel them and wait for completion; if that cannot be confirmed, leak the state.
         if !self.cancel_and_drain(DROP_DRAIN_TIMEOUT) {
             let stranded = mem::take(&mut self.ops);
             warn!(
@@ -735,41 +673,29 @@ mod tests {
 
     #[test]
     fn drop_with_inflight_ops_handles_gracefully() {
-        // Create a reactor
-        let config = ReactorConfig::default();
-        let mut reactor = match UringReactor::new(config) {
-            Ok(r) => r,
-            Err(_) => return, // Skip test if reactor creation fails
-        };
-
-        // Submit a timeout operation (this won't have any kernel state since it's immediate)
-        let _result = reactor.submit_timeout_inner(Duration::from_secs(10), None);
-
-        // Drop the reactor - it should gracefully handle any in-flight operations
-        // The Drop implementation will cancel and drain operations, or leak them if needed
-        drop(reactor);
-
-        // If we get here without panicking or crashing, the test passes
-        // This verifies that Drop doesn't panic or cause undefined behavior
-    }
-
-    #[test]
-    fn reactor_cancel_and_drain_timeout() {
-        // Create a reactor
         let config = ReactorConfig::default();
         let mut reactor = match UringReactor::new(config) {
             Ok(r) => r,
             Err(_) => return,
         };
 
-        // Submit a timeout operation
+        let _result = reactor.submit_timeout_inner(Duration::from_secs(10), None);
+
+        drop(reactor);
+    }
+
+    #[test]
+    fn reactor_cancel_and_drain_timeout() {
+        let config = ReactorConfig::default();
+        let mut reactor = match UringReactor::new(config) {
+            Ok(r) => r,
+            Err(_) => return,
+        };
+
         let _result = reactor.submit_timeout_inner(Duration::from_millis(100), None);
 
-        // Test cancel_and_drain with a timeout
         let success = reactor.cancel_and_drain(Duration::from_secs(1));
 
-        // Regardless of success or failure, the reactor should be safe to drop
-        // This just verifies the cancel_and_drain logic works
         let _ = success;
         drop(reactor);
     }

@@ -156,8 +156,6 @@ impl Paths {
     }
 }
 
-// Windows cannot open a directory as a file, so directory fsync is unavailable;
-// NTFS journals the hard link and removals before the calls return.
 #[cfg(unix)]
 fn sync_directory(path: &Path) -> std::io::Result<()> {
     std::fs::File::open(path)?.sync_all()

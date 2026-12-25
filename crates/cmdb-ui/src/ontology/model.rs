@@ -49,8 +49,10 @@ pub(crate) struct RelationSample {
     pub from_kind: String,
     pub relation: String,
     pub to_kind: String,
-    /// `(from, to)` endpoints in scan order, with their full identity.
-    pub pairs: Vec<(inventory_read::model::GraphNode, inventory_read::model::GraphNode)>,
+    pub pairs: Vec<(
+        inventory_read::model::GraphNode,
+        inventory_read::model::GraphNode,
+    )>,
 }
 
 /// A relation type: `(from_kind, relation, to_kind)`.

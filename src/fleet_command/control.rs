@@ -158,7 +158,6 @@ async fn publish_report(
     let temporary = parent.join(format!(".inventory-report-{}.part", Id::new()));
     let mut options = tokio::fs::OpenOptions::new();
     options.create_new(true).write(true);
-    // Windows files inherit the ACL of the directory the operator chose.
     #[cfg(unix)]
     options.mode(0o600);
     let file = options.open(&temporary).await?;
@@ -170,7 +169,6 @@ async fn publish_report(
     tokio::fs::hard_link(&temporary, path)
         .await
         .with_context(|| format!("publishing {} without replacement", path.display()))?;
-    // Windows cannot open a directory as a file; NTFS journals the new name itself.
     #[cfg(unix)]
     {
         let parent = parent.to_owned();

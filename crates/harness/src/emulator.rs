@@ -9,9 +9,9 @@ use serde_json::Value;
 use crate::HarnessError;
 
 #[cfg(unix)]
-use std::os::unix::process::CommandExt;
-#[cfg(unix)]
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 
 #[cfg(test)]
 mod tests;

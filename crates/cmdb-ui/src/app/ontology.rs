@@ -210,16 +210,13 @@ impl App {
         }
     }
 
-    /// Refresh starts a new read only once the tab has been opened. The read waits for
-    /// the refreshed estate to finish loading, see `start_pending_ontology`.
+    /// Refresh starts a new read only once the tab has been opened.
     pub(super) fn refresh_ontology(&mut self, _cx: &mut Cx) {
         if self.ontology.requested {
             self.ontology.refresh_pending = true;
         }
     }
 
-    /// Starts a refresh read once the estate has loaded in full, so the counts it passes
-    /// are those of the estate it reads.
     pub(super) fn start_pending_ontology(&mut self, cx: &mut Cx) {
         if self.ontology.refresh_pending {
             self.ontology.refresh_pending = false;
@@ -241,7 +238,6 @@ impl App {
                 self.ontology.error = None;
                 self.ontology.model = Some(model);
                 self.ontology.samples = samples;
-                // A find typed while the model was loading matched nothing; match it now.
                 let query = self.ontology.find_query.clone();
                 if !query.trim().is_empty() {
                     self.find_ontology_kind(cx, &query);

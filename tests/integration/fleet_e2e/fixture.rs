@@ -30,7 +30,6 @@ impl Fixture {
         let mut command = Command::new(&self.binary);
         command
             .env_clear()
-            // Winsock and the system resolver need SystemRoot on Windows.
             .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
             .env("AWS_CONFIG_FILE", &self.config)
             .env("AWS_SHARED_CREDENTIALS_FILE", &self.credentials)
@@ -182,7 +181,6 @@ impl Fixture {
         Ok(())
     }
 
-    /// Restrict every target to `region`, which discovery may not return.
     pub(super) fn request_region(&self, region: &str) -> Result<()> {
         let mut plan: Value = toml::from_str(&std::fs::read_to_string(&self.plan)?)?;
         let targets = plan
@@ -199,7 +197,6 @@ impl Fixture {
         Ok(())
     }
 
-    /// Sweep every enabled region: only unfiltered sweeps retire resources.
     pub(super) fn request_every_region(&self) -> Result<()> {
         let mut plan: Value = toml::from_str(&std::fs::read_to_string(&self.plan)?)?;
         let targets = plan
@@ -362,7 +359,6 @@ async fn fleet_validate_emits_one_cbor_report_for_the_selected_shard() -> Result
         DEADLINE,
         Command::new(&fixture.binary)
             .env_clear()
-            // Winsock and the system resolver need SystemRoot on Windows.
             .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
             .args(["fleet", "validate", "--plan"])
             .arg(&fixture.plan)

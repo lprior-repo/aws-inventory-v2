@@ -34,8 +34,6 @@ pub struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    /// `scope_complete(resource, service, operation)` is whether the latest
-    /// sweep of that root operation covered the resource's scope completely.
     pub fn new(
         catalog: &'a RuntimeCatalog<'a>,
         records: &'a [(ResourceKey, Record)],

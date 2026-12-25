@@ -19,7 +19,6 @@ fn stack_id(root: &str, relation: &str, outgoing: bool, kind: &str) -> String {
 /// Relation, direction and neighbour kind: one neighbour group of a root.
 type GroupKey = (String, bool, String);
 
-/// The far end of an edge that touches `root`, and whether the edge leaves `root`.
 fn neighbour<'a>(edge: &'a HoodEdge, root: &str) -> Option<(&'a str, bool)> {
     let (other, outgoing) = if edge.from == root {
         (edge.to.as_str(), true)
@@ -131,8 +130,6 @@ impl ExploreGraph {
                 let count = loaded.entry(key.clone()).or_insert(0);
                 *count = count.saturating_add(1);
             }
-            // Every group gets an entry, even when all its neighbours are held already:
-            // the store may still hold members beyond those loaded.
             let group = groups.entry(key).or_insert_with(|| Group {
                 source: edge.source.clone(),
                 members: Vec::new(),
@@ -264,8 +261,6 @@ impl ExploreGraph {
             result.folded = result.folded.saturating_add(folded_ids.len());
         }
 
-        // Each neighbour counts toward every group it sits in, including groups whose
-        // members were admitted under another root's stack.
         for edge in &hood.edges {
             let Some((other, outgoing)) = neighbour(edge, root) else {
                 continue;
@@ -274,7 +269,9 @@ impl ExploreGraph {
                 continue;
             };
             if let Some(stored) = self.nodes.get_mut(other) {
-                stored.groups.insert(stack_id(root, &edge.relation, outgoing, &node.kind));
+                stored
+                    .groups
+                    .insert(stack_id(root, &edge.relation, outgoing, &node.kind));
             }
         }
         for edge in &hood.edges {
@@ -308,7 +305,6 @@ impl ExploreGraph {
     }
 
     /// Un-expands `id` and removes the resources that lose their last introducer.
-    /// The stacks hanging off `id` go with it.
     ///
     /// After every collapse, sweeps for orphans: stored resources that no still-expanded node
     /// introduced. An orphan goes with its edges, and stacks it belonged to shrink or vanish,
@@ -345,8 +341,6 @@ impl ExploreGraph {
         }
     }
 
-    /// Removes the stacks rooted at `root`. A member another expanded root still introduces
-    /// stays stored and is drawn on its own.
     fn drop_stacks_of(&mut self, root: &str) {
         let gone: BTreeSet<String> = self
             .stacks
@@ -358,7 +352,11 @@ impl ExploreGraph {
             return;
         }
         for node in self.nodes.values_mut() {
-            if node.stack.as_ref().is_some_and(|stack| gone.contains(stack)) {
+            if node
+                .stack
+                .as_ref()
+                .is_some_and(|stack| gone.contains(stack))
+            {
                 node.stack = None;
             }
         }
@@ -867,7 +865,6 @@ mod tests {
         Ok(())
     }
 
-    /// `root` linked `uses` outgoing to `count` `Db` neighbours, reporting `total` in all.
     fn with_total(mut hood: Hood, total: usize) -> Hood {
         hood.totals = vec![GroupTotal {
             relation: "uses".to_owned(),
@@ -884,7 +881,13 @@ mod tests {
         let mut graph = ExploreGraph::default();
         graph.merge(&with_total(fan("a", "n", "Db", 24), 24));
         graph.unfold("stack:a:uses:out:Db");
-        assert!(graph.visible().nodes.iter().all(|node| node.stack.is_none()));
+        assert!(
+            graph
+                .visible()
+                .nodes
+                .iter()
+                .all(|node| node.stack.is_none())
+        );
 
         graph.merge(&with_total(fan("b", "n", "Db", 24), 30));
 

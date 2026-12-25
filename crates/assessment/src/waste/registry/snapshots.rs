@@ -145,7 +145,6 @@ pub(super) fn manual(
     let Some(fields) = &context.manual_snapshot else {
         return Disposition::NotAssessed("reviewed DescribeDBSnapshots schema and tag mapping");
     };
-    // A retained row is only as current as the latest sweep of its scope.
     if !context.scope_complete(resource, "rds", "DescribeDBSnapshots") {
         return Disposition::NotAssessed(
             "complete latest DescribeDBSnapshots scope for this snapshot's account and region",

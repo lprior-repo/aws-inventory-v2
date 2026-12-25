@@ -1,8 +1,8 @@
 use super::*;
 use inventory_assessment::snapshot::s08;
 use proptest::prelude::*;
-use std::process::ExitCode;
 use std::fmt;
+use std::process::ExitCode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -980,7 +980,6 @@ fn the_stored_tag_producer_reaches_the_snapshot() -> TestResult {
     let inline = built(&inline, 1, 40).map_err(Refusal::as_str)?;
     let dedicated = built(&dedicated, 1, 40).map_err(Refusal::as_str)?;
     opened(&dedicated, tag_count)?;
-    // Only the producer differs between the two inputs.
     assert_ne!(inline.bytes, dedicated.bytes);
     Ok(())
 }

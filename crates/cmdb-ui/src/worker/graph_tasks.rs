@@ -510,9 +510,6 @@ pub(super) async fn postgres_group_page(
     Ok(graph)
 }
 
-/// The members of `group` among `candidates`, in key order: the `offset`-th page of at
-/// most `limit` edges, and the group's true count within the read. A page past the
-/// last member is empty and reports the count that ended it.
 fn group_page(
     root: &GraphNode,
     group: &GroupPageRequest,

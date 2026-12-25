@@ -71,8 +71,6 @@ impl App {
         accepted
     }
 
-    /// A refresh of the same scope keeps the bookmarked investigation; only a change of scope
-    /// (a new search, facet, or tag) moves away from it.
     fn clears_investigation_bookmark(previous: Option<&Filter>, accepted: &Filter) -> bool {
         previous != Some(accepted)
     }

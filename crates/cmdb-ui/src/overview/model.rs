@@ -39,9 +39,7 @@ pub(crate) struct OverviewModel {
     pub accounts_folded: bool,
     pub regions_folded: bool,
     pub kinds_folded: bool,
-    /// Rows whose tags were read in full and came back empty.
     pub untagged: usize,
-    /// Rows with no tags whose tag read failed or was never observed.
     pub unknown_tags: usize,
     /// Share of rows that carry at least one tag, 0 to 1; 0 with no rows.
     pub tagged_fraction: f32,
@@ -93,17 +91,19 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
         kinds_folded,
         untagged,
         unknown_tags,
-        tagged_fraction: share(total.saturating_sub(untagged).saturating_sub(unknown_tags), total),
+        tagged_fraction: share(
+            total.saturating_sub(untagged).saturating_sub(unknown_tags),
+            total,
+        ),
         first_seen,
         changed,
     }
 }
 
-/// A row with no tags is confirmed untagged only when its tag read was complete.
 fn confirmed_untagged(row: &Row) -> bool {
-    row.tag_observation
-        .as_ref()
-        .is_some_and(|observation| observation.coverage == inventory_core::inventory::TagCoverage::Complete)
+    row.tag_observation.as_ref().is_some_and(|observation| {
+        observation.coverage == inventory_core::inventory::TagCoverage::Complete
+    })
 }
 
 /// The values ranked by how many rows carry them (most first, then by name),

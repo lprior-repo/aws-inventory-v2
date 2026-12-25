@@ -193,7 +193,6 @@ impl DriverShared {
 
 impl Drop for DriverShared {
     fn drop(&mut self) {
-        // Disconnect first, so the woken driver thread sees it and exits.
         drop(std::mem::replace(&mut self.cmd_tx, channel().0));
         let _ = self.wake();
     }
@@ -490,7 +489,6 @@ struct DriverState {
     fatal: Option<io::ErrorKind>,
 }
 
-/// What the driver thread hands back once its reactor exists.
 #[cfg(unix)]
 type Startup = ();
 #[cfg(windows)]

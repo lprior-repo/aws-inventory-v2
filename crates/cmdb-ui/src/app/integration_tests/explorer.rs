@@ -113,7 +113,10 @@ fn given_neighbour_pruned_by_collapse_when_start_over_then_its_row_returns() -> 
         );
         app.explore_collapse(&mut cx, "R");
         assert!(!app.explore.contains("Y"), "collapse removes Y");
-        assert!(!app.explore_rows.contains_key("Y"), "collapse prunes Y's row");
+        assert!(
+            !app.explore_rows.contains_key("Y"),
+            "collapse prunes Y's row"
+        );
 
         app.explore_reset(&mut cx);
 
@@ -149,7 +152,10 @@ fn given_capacity_freed_after_a_cut_unfold_when_bulk_add_then_the_stack_unfolds(
         app.apply_explore_outcome(
             &mut cx,
             1,
-            crate::worker::ExploreOutcome::Loaded { graph: seed, error: None },
+            crate::worker::ExploreOutcome::Loaded {
+                graph: seed,
+                error: None,
+            },
         );
 
         let sa: Vec<Row> = (0..299)
@@ -157,14 +163,18 @@ fn given_capacity_freed_after_a_cut_unfold_when_bulk_add_then_the_stack_unfolds(
             .collect();
         let mut nodes = vec![branch.clone()];
         nodes.extend(sa.iter().cloned());
-        let edges = sa.iter().map(|member| edge("Y", &member.key, "uses")).collect();
+        let edges = sa
+            .iter()
+            .map(|member| edge("Y", &member.key, "uses"))
+            .collect();
         let expand = Graph {
             tag_root: Some("Y".into()),
             nodes,
             edges,
             ..Graph::default()
         };
-        app.explore_pending.request(Purpose::Expand, branch.clone(), 2);
+        app.explore_pending
+            .request(Purpose::Expand, branch.clone(), 2);
         app.apply_explore_outcome(
             &mut cx,
             2,

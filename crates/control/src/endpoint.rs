@@ -38,7 +38,6 @@ impl Endpoint {
         }
         Ok(Self(Inner::Unix(path.to_owned())))
     }
-    /// Local control endpoint: a Unix socket on Unix, a current-user named pipe on Windows.
     pub fn local(path: &Path) -> Result<Self> {
         #[cfg(unix)]
         return Self::unix(path);

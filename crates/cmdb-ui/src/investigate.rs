@@ -65,8 +65,6 @@ pub struct InvestigationPanel {
     portable: Option<PortableConfig>,
     #[rust]
     node: Option<GraphNode>,
-    /// Set when an accepted data revision arrives; the next resource update re-reads the record
-    /// even when its identity is unchanged, so a stale or failed read cannot persist.
     #[rust]
     stale: bool,
     #[rust]
@@ -108,7 +106,11 @@ pub struct InvestigationPanel {
     hover: Option<usize>,
 }
 
-fn should_reload_resource(current: &Option<GraphNode>, next: &Option<GraphNode>, stale: bool) -> bool {
+fn should_reload_resource(
+    current: &Option<GraphNode>,
+    next: &Option<GraphNode>,
+    stale: bool,
+) -> bool {
     stale || current != next
 }
 

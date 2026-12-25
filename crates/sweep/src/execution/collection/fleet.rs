@@ -44,15 +44,9 @@ pub(in crate::execution) async fn collect_shared(
         .map(|regions| regions.iter().cloned().map(Region::Regional).collect())
         .unwrap_or_default();
     let admit = async |work: &[WorkSpec]| {
-            // A sweep started before plans were persisted finishes without one.
-            if resuming
-                && store
-                    .create_sweep_manifest(&sweep, &account)
-                    .await
-                    .is_ok()
-            {
-                return Ok(());
-            }
+        if resuming && store.create_sweep_manifest(&sweep, &account).await.is_ok() {
+            return Ok(());
+        }
         match collection::plan_for_work(
             store,
             &account,

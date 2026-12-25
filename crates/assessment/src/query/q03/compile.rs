@@ -667,7 +667,6 @@ fn compile_select(
     let mut joins = Vec::new();
     for (index, (source, kind, on)) in joins_ast.iter().enumerate() {
         let source_index = index.checked_add(1).ok_or(QueryReject::AstBudget)?;
-        // An ON clause sees only the sources up to and including its own right operand.
         let visible = refs
             .get(..source_index.saturating_add(1))
             .ok_or(QueryReject::AstBudget)?;
@@ -855,7 +854,6 @@ fn source_from_factor(
         } if with_hints.is_empty()
             && partitions.is_empty()
             && index_hints.is_empty()
-            // Column renames are not applied, so refuse them instead of dropping them.
             && alias.as_ref().is_none_or(|alias| alias.columns.is_empty()) =>
         {
             let relation = name
@@ -1018,15 +1016,12 @@ fn default_output_name(expr: &ast::Expr) -> String {
     }
 }
 
-/// A WHERE or ON clause: anything typed other than boolean is rejected before
-/// evaluation, so it cannot pass for an empty result on an empty relation.
 fn compile_predicate(
     expr: &ast::Expr,
     refs: &[(String, RelationSchema)],
     schema: &SnapshotSchema,
 ) -> Result<ExprPlan, QueryReject> {
     let expression = compile_expr(expr, refs, schema)?;
-    // NULL literals and unbound parameters have no static type; evaluation checks them.
     if !matches!(
         expression,
         ExprPlan::Parameter { .. } | ExprPlan::Literal(Scalar::Null)
@@ -1037,8 +1032,6 @@ fn compile_predicate(
     Ok(expression)
 }
 
-/// Resolve one ORDER BY key: a position or a bare output name refers to the
-/// projection, anything else to the input relations.
 fn order_target(
     expr: &ast::Expr,
     projection: &[ProjectionPlan],
@@ -1095,7 +1088,6 @@ fn compile_order(
                 Ok(OrderPlan {
                     expression: order_target(&item.expr, projection, refs, schema)?,
                     descending,
-                    // By default NULL sorts as the lowest value.
                     nulls_first: item.options.nulls_first.unwrap_or(!descending),
                 })
             })

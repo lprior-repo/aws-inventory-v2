@@ -27,7 +27,6 @@ async fn complete_unfiltered_sweeps_retire_vanished_resources_but_filtered_sweep
             .any(|resource| resource.key.id.as_str().ends_with("queue-one"))
     );
     vanished.store(true, std::sync::atomic::Ordering::Release);
-    // Retirement needs two complete misses.
     environment.run_unfiltered(&store).await?;
     let summary = environment.run_unfiltered(&store).await?;
     assert_eq!(summary.work_remaining, 0);

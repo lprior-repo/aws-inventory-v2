@@ -19,10 +19,14 @@ fn row(account: &str, kind: &str, id: &str) -> Row {
 }
 
 #[test]
-fn given_the_same_id_in_two_accounts_when_an_endpoint_is_looked_up_then_its_own_account_row_is_returned() {
+fn given_the_same_id_in_two_accounts_when_an_endpoint_is_looked_up_then_its_own_account_row_is_returned()
+ {
     let mut data = Data::default();
     data.replace_page(
-        vec![row("111111111111", "AWS::EC2::Vpc", "vpc-1"), row("222222222222", "AWS::EC2::Vpc", "vpc-1")],
+        vec![
+            row("111111111111", "AWS::EC2::Vpc", "vpc-1"),
+            row("222222222222", "AWS::EC2::Vpc", "vpc-1"),
+        ],
         2,
         false,
     );

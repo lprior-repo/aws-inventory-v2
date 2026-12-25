@@ -23,14 +23,11 @@ mod iocp;
 #[cfg(windows)]
 use windows_sys::Win32::Networking::WinSock::LPFN_CONNECTEX;
 
-/// The stream type [`UringReactor::adopt_stream`] takes ownership of.
 #[cfg(unix)]
 pub type OwnedStream = std::os::fd::OwnedFd;
-/// The stream type [`UringReactor::adopt_stream`] takes ownership of.
 #[cfg(windows)]
 pub type OwnedStream = std::os::windows::io::OwnedSocket;
 
-/// Wakes a reactor blocked in its completion port, from any thread. Keeps the port open.
 #[cfg(windows)]
 #[derive(Clone)]
 pub(crate) struct ReactorWaker(std::sync::Arc<iocp::Port>);
@@ -311,8 +308,6 @@ pub fn pin_current_thread(core_id: usize) -> Result<(), IoError> {
         .filter(|&c| c < usize::BITS)
         .map(|c| 1usize << c)
         .ok_or_else(|| IoError::Affinity(format!("core {core_id} exceeds the affinity mask")))?;
-    // SAFETY: GetCurrentThread returns a pseudo-handle valid for this thread;
-    // SetThreadAffinityMask only reads the mask.
     let previous = unsafe {
         windows_sys::Win32::System::Threading::SetThreadAffinityMask(
             windows_sys::Win32::System::Threading::GetCurrentThread(),
@@ -364,7 +359,6 @@ enum OpState {
     Timeout {
         #[cfg(target_os = "linux")]
         _ts: Box<types::Timespec>,
-        /// Set once the timer fired or was cancelled; its heap entry is skipped when popped.
         #[cfg(windows)]
         cancelled: bool,
     },
@@ -377,7 +371,6 @@ enum OpState {
 struct InFlightOp {
     state: OpState,
     callback: Option<CompletionCallback>,
-    /// Kernel-visible OVERLAPPED state; boxed so its address is stable while in flight.
     #[cfg(windows)]
     ov: Option<Box<iocp::Overlapped>>,
 }
@@ -387,12 +380,10 @@ pub struct UringReactor {
     ring: IoUring,
     #[cfg(windows)]
     port: std::sync::Arc<iocp::Port>,
-    /// A `ReactorWaker` packet arrived since the last wait returned.
     #[cfg(windows)]
     woken: bool,
     #[cfg(windows)]
     connect_ex: LPFN_CONNECTEX,
-    /// Min-heap of `(deadline, op)`; entries for cancelled or completed timers are skipped on pop.
     #[cfg(windows)]
     timers: std::collections::BinaryHeap<std::cmp::Reverse<(std::time::Instant, u64)>>,
     config: ReactorConfig,
@@ -511,7 +502,6 @@ impl UringReactor {
         self.port.wake()
     }
 
-    /// A handle that makes a blocked `run_once` return. Linux callers use a socket pair.
     #[cfg(windows)]
     pub(crate) fn create_waker(&self) -> ReactorWaker {
         ReactorWaker(std::sync::Arc::clone(&self.port))
@@ -1013,8 +1003,6 @@ impl UringReactor {
         self.dispatch_raw_cqes(out)
     }
 
-    /// Hands queued completions to `out` and runs callbacks. Shared by every backend;
-    /// each backend fills `raw_cqes` first.
     #[cfg(any(target_os = "linux", windows))]
     fn dispatch_raw_cqes(&mut self, out: &mut Vec<Completion>) -> usize {
         let mut count: usize = 0;
@@ -1855,14 +1843,11 @@ fn socket_addr_to_storage(addr: SocketAddr) -> (Box<libc::sockaddr_storage>, lib
     }
 }
 
-/// Completion result codes that mean a timer already expired.
 #[cfg(target_os = "linux")]
 const TIMER_EXPIRED: &[i32] = &[-libc::ETIME];
-/// Timers complete with `res >= 0` on Windows, so no error code means "expired".
 #[cfg(windows)]
 const TIMER_EXPIRED: &[i32] = &[];
 
-/// Cancel results that mean the target was already finished (treated as success).
 #[cfg(target_os = "linux")]
 const CANCEL_ALREADY_DONE: &[i32] = &[-libc::ENOENT, -libc::EALREADY];
 #[cfg(windows)]
@@ -1878,7 +1863,6 @@ fn cqe_errno_to_error(res: i32) -> IoError {
     }
 }
 
-/// Maps a negated Win32 error code (as stored in `raw_cqes`) to an `IoError`.
 #[cfg(windows)]
 fn cqe_errno_to_error(res: i32) -> IoError {
     use windows_sys::Win32::Foundation::{ERROR_OPERATION_ABORTED, ERROR_TIMEOUT, WAIT_TIMEOUT};
@@ -1980,7 +1964,6 @@ mod tests {
         (conn, peer)
     }
 
-    /// Adopts one end of a loopback TCP pair; the peer end is returned for the test to use.
     #[cfg(windows)]
     fn adopt_socketpair(reactor: &mut UringReactor) -> (ConnId, std::net::TcpStream) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");

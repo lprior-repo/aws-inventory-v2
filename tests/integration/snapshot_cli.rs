@@ -115,7 +115,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(String::from_utf8(refused.stdout)?, "refused catalog\n");
     check_eq!(names(&history)?, vec![first_name.clone()]);
 
-    // Stand in for a publisher that is still running.
     #[cfg(unix)]
     let locked = {
         let directory = fs::File::open(&history)?;
@@ -124,7 +123,10 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     };
     #[cfg(windows)]
     let locked = std::os::windows::fs::OpenOptionsExt::share_mode(
-        fs::OpenOptions::new().write(true).create(true).truncate(true),
+        fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true),
         0,
     )
     .open(history.join(".snapshot-publish.lock"))?;

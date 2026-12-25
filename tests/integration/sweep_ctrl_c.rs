@@ -70,7 +70,7 @@ impl Fixture {
         let mut command = Command::new(env!("CARGO_BIN_EXE_aws-inventory"));
         command
             .env_clear()
-        .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
+            .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
             .env("HOME", self.root.path())
             .env("AWS_CONFIG_FILE", &self.config)
             .env("AWS_SHARED_CREDENTIALS_FILE", &self.credentials)

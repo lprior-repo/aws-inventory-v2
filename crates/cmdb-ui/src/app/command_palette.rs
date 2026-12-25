@@ -280,9 +280,6 @@ impl App {
         }
     }
 
-    /// Selects the loaded resource with this full row key in Inventory and scrolls it into
-    /// view. A key that is no longer loaded selects nothing: an ID alone can name a different
-    /// account's resource.
     fn select_palette_resource(&mut self, cx: &mut Cx, key: &str) {
         let row = self.table(cx).borrow::<ResourceTable>().and_then(|table| {
             table

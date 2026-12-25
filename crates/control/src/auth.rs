@@ -105,7 +105,6 @@ impl AuthToken {
         Self::write_new(path, file, sync_parent)
     }
 
-    /// Writes a fresh secret into `file`, which must be the new file at `path`.
     fn write_new(
         path: &Path,
         mut file: std::fs::File,
@@ -132,7 +131,6 @@ impl AuthToken {
         Ok(())
     }
 
-    /// Windows: the token must be a regular file owned by the current user that grants access to that user only.
     #[cfg(windows)]
     pub fn load(path: &Path) -> Result<Self> {
         let before = std::fs::symlink_metadata(path)?;

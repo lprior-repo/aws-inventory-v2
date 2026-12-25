@@ -343,7 +343,6 @@ impl App {
         }
     }
 
-    /// The one refresh: reloads the inventory page and the ontology read after it.
     pub(super) fn refresh_estate(&mut self, cx: &mut Cx) {
         self.request_page(cx);
         self.refresh_ontology(cx);

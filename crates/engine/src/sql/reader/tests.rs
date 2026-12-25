@@ -71,8 +71,6 @@ async fn given_blocked_close_when_deadline_expires_then_timeout_is_returned() ->
     Ok(())
 }
 
-// Kernel socket buffers decide when a loopback write blocks; Windows absorbs the
-// 8 MiB query, so the real-peer case is exercised only where backpressure is reliable.
 #[cfg(not(windows))]
 #[tokio::test]
 async fn given_peer_stalling_output_when_closing_then_step_timeout_is_returned() -> TestResult {

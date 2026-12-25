@@ -160,7 +160,6 @@ impl Fixture {
             .arg("report")
             .args(args)
             .env_clear()
-            // Winsock and the system resolver need SystemRoot on Windows.
             .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
             .env(ENV, &self.url)
             .env("RUST_LOG", "off")
@@ -282,7 +281,6 @@ fn cost_command(fixture: &Fixture, format: &str) -> TestResult<String> {
         .args(fixture.cost_args()?)
         .args(["--format", format, "--database-env", ENV])
         .env_clear()
-        // Winsock and the system resolver need SystemRoot on Windows.
         .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
         .env(ENV, &fixture.url)
         .env("RUST_LOG", "off")
@@ -299,7 +297,6 @@ fn query_command(fixture: &Fixture, id: &str) -> TestResult<Value> {
     let output = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .args(["query", "execute", id, "--database-env", ENV])
         .env_clear()
-        // Winsock and the system resolver need SystemRoot on Windows.
         .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
         .env(ENV, &fixture.url)
         .env("RUST_LOG", "off")
@@ -598,7 +595,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         .arg(&fixture.catalog)
         .args(["--database-env", ENV])
         .env_clear()
-        // Winsock and the system resolver need SystemRoot on Windows.
         .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
         .env(ENV, "postgres://nobody@127.0.0.1:9/none")
         .output()?;
@@ -612,7 +608,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         .arg("--history-dir")
         .arg(&fixture.history)
         .env_clear()
-        // Winsock and the system resolver need SystemRoot on Windows.
         .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
         .env(ENV, &fixture.url)
         .env("RUST_LOG", "off")
@@ -973,7 +968,6 @@ async fn one_source(url: &str, pool: &PgPool) -> TestResult {
         .arg(&fixture.catalog)
         .args(["--database-env", ENV, "--query", "Q12"])
         .env_clear()
-        // Winsock and the system resolver need SystemRoot on Windows.
         .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
         .env(ENV, &fixture.url)
         .env("RUST_LOG", "off")
@@ -1027,7 +1021,6 @@ async fn one_source(url: &str, pool: &PgPool) -> TestResult {
         .arg(&fixture.catalog)
         .args(["--database-env", ENV])
         .env_clear()
-        // Winsock and the system resolver need SystemRoot on Windows.
         .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
         .output()?;
     check_eq!(named.status.code(), Some(1), "{named:?}");

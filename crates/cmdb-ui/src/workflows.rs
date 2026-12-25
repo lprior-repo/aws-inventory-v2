@@ -683,7 +683,6 @@ fn field<'a>(fields: &[&'a str], index: usize) -> &'a str {
     fields.get(index).copied().unwrap_or_default()
 }
 
-/// An optional number field: empty is missing; any other text must parse.
 fn optional_number<T: std::str::FromStr>(s: &str) -> Option<Option<T>> {
     if s.is_empty() {
         Some(None)
@@ -1074,7 +1073,18 @@ mod tests {
 
     fn bookmark_line(size: &str, complete: &str) -> String {
         [
-            "bookmark", "aws", "us-east-1", "ec2", "i-1", "web", size, "", "10", "20", "", complete,
+            "bookmark",
+            "aws",
+            "us-east-1",
+            "ec2",
+            "i-1",
+            "web",
+            size,
+            "",
+            "10",
+            "20",
+            "",
+            complete,
         ]
         .join("\t")
     }
@@ -1085,7 +1095,10 @@ mod tests {
         let path = dir.path().join("workspace.tsv");
         fs::write(
             &path,
-            format!("# local CMDB investigation state v2\n{}\n", bookmark_line("72", "true")),
+            format!(
+                "# local CMDB investigation state v2\n{}\n",
+                bookmark_line("72", "true")
+            ),
         )?;
         let workspace = Workspace::load_from(&path);
         assert!(!workspace.is_blocked());
@@ -1111,7 +1124,11 @@ mod tests {
         let mut workspace = Workspace::load_from(&path);
         assert!(workspace.is_blocked());
         assert!(workspace.bookmarks.is_empty());
-        assert!(workspace.save_view_at(&path, "East", Filter::default()).is_err());
+        assert!(
+            workspace
+                .save_view_at(&path, "East", Filter::default())
+                .is_err()
+        );
         assert_eq!(fs::read_to_string(&path)?, text);
         Ok(())
     }
@@ -1122,7 +1139,10 @@ mod tests {
         let path = dir.path().join("workspace.tsv");
         fs::write(
             &path,
-            format!("# local CMDB investigation state v2\n{}\n", bookmark_line("72", "yes")),
+            format!(
+                "# local CMDB investigation state v2\n{}\n",
+                bookmark_line("72", "yes")
+            ),
         )?;
         let workspace = Workspace::load_from(&path);
         assert!(workspace.is_blocked());

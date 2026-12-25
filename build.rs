@@ -5,8 +5,6 @@ const REQUIRED: &str = "catalog/aws-api.catalog";
 fn main() -> Result<(), String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(REQUIRED);
     println!("cargo:rerun-if-changed={}", path.display());
-    // Windows reserves 1 MiB for the main thread and Linux 8 MiB; command
-    // futures are sized for the latter.
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         let flag = if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
             "/STACK:8388608"

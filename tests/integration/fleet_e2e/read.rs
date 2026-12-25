@@ -382,7 +382,6 @@ async fn verify_query_file(session: &Session) -> Result<()> {
 pub(super) async fn command(database: &str, args: &[&str]) -> Result<(bool, Vec<u8>)> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .env_clear()
-        // Winsock and the system resolver need SystemRoot on Windows.
         .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
         .env("INVENTORY_READER_DATABASE_URL", database)
         .arg("read")

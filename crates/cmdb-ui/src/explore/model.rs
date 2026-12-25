@@ -105,12 +105,9 @@ pub struct Merge {
 pub(super) struct Node {
     pub(super) name: String,
     pub(super) kind: String,
-    /// The raw AWS id (for example `i-123`), which search also matches.
     pub(super) aws_id: String,
     pub(super) seen_from: BTreeSet<String>,
     pub(super) stack: Option<String>,
-    /// Stack ids of every neighbour group this resource belongs to, folded or not: one
-    /// per root and relation that reaches it.
     pub(super) groups: BTreeSet<String>,
 }
 
@@ -361,7 +358,7 @@ impl ExploreGraph {
         }
     }
 
-    /// Ids of drawn resources whose name, id, or aws_id contains `query`, ignoring case.
+    /// Ids of drawn resources whose name or id contains `query`, ignoring case.
     pub fn find(&self, query: &str) -> Vec<String> {
         let needle = query.to_lowercase();
         self.nodes

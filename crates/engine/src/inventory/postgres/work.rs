@@ -51,7 +51,6 @@ impl PgStore {
             tx.commit().await?;
             return Ok(());
         }
-        // Validate that if retained history is terminal, we do not admit new roots
         for batch in works.chunks(SEED_CHUNK) {
             seed::validate_terminal_history(&mut tx, first.sweep(), batch).await?;
         }

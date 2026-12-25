@@ -154,7 +154,6 @@ pub struct App {
     /// The first answer the explorer was seeded with; Start over returns to it.
     #[rust]
     explore_seed: Option<crate::explore::Hood>,
-    /// The rows of the seed's answer, by key: Start over restores them after collapses.
     #[rust]
     explore_seed_rows: std::collections::BTreeMap<String, crate::data::Row>,
     /// Rows the explorer has seen, by key, for selection and expansion.

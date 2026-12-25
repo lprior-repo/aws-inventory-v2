@@ -97,8 +97,6 @@ impl ExploreGraph {
         if let Some(stack) = self.stacks.get_mut(stack_id) {
             stack.members.extend(added.iter().cloned());
             stack.loaded = stack.loaded.saturating_add(fetched);
-            // When an empty page is received with a refreshed total, update the stack's
-            // total to the refreshed count. This closes the pager when data has changed.
             if fetched == 0
                 && !page.totals_partial
                 && let Some(group_total) = page.totals.iter().find(|t| {

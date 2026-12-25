@@ -17,12 +17,7 @@ fn tables(rows: &[(Option<i64>, i64)]) -> TestResult<SnapshotTables> {
     )])?;
     let rows = rows
         .iter()
-        .map(|(a, b)| {
-            vec![
-                a.map_or(Scalar::Null, Scalar::Integer),
-                Scalar::Integer(*b),
-            ]
-        })
+        .map(|(a, b)| vec![a.map_or(Scalar::Null, Scalar::Integer), Scalar::Integer(*b)])
         .collect();
     Ok(SnapshotTables::new(
         schema,
@@ -31,12 +26,16 @@ fn tables(rows: &[(Option<i64>, i64)]) -> TestResult<SnapshotTables> {
     )?)
 }
 
-/// First output column of every row, or the rejection / failure text.
 async fn run(sql: &str, tables: &SnapshotTables) -> Result<Vec<Option<i64>>, String> {
     let ast = q03::parse_read_ast(sql, q03::AstLimits::default()).map_err(|e| format!("{e:?}"))?;
     let plan = q03::compile_read_plan(ast, tables.schema()).map_err(|e| format!("{e:?}"))?;
-    match q03::execute_snapshot(tables, &plan, QueryBudget::default(), &CancellationToken::new())
-        .await
+    match q03::execute_snapshot(
+        tables,
+        &plan,
+        QueryBudget::default(),
+        &CancellationToken::new(),
+    )
+    .await
     {
         QueryOutcome::Complete { rows, .. } => Ok(rows
             .into_iter()
@@ -93,7 +92,6 @@ async fn order_by_positions_and_output_names_use_the_projection() -> TestResult 
     );
     assert!(run("SELECT a FROM r ORDER BY 0", &data).await.is_err());
     assert!(run("SELECT a FROM r ORDER BY 2", &data).await.is_err());
-    // `b` names the output column, which holds input `a`.
     assert_eq!(
         run("SELECT a AS b FROM r ORDER BY b DESC LIMIT 1", &data).await?,
         [Some(3)]
@@ -126,13 +124,10 @@ async fn division_by_zero_is_not_reported_as_overflow() -> TestResult {
     let data = tables(&[(Some(5), 0)])?;
     let zero = run("SELECT a / b FROM r", &data).await;
     let zero = zero.err().ok_or("division by zero succeeded")?;
-    let overflow = run(
-        "SELECT a / b FROM r",
-        &tables(&[(Some(i64::MIN), -1)])?,
-    )
-    .await
-    .err()
-    .ok_or("overflow succeeded")?;
+    let overflow = run("SELECT a / b FROM r", &tables(&[(Some(i64::MIN), -1)])?)
+        .await
+        .err()
+        .ok_or("overflow succeeded")?;
     assert_ne!(zero, overflow);
     Ok(())
 }

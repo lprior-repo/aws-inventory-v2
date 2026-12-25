@@ -522,7 +522,6 @@ async fn search_path(
     walk_path(snapshot, &from_key, &to_key, budget, cancel).await
 }
 
-/// Edge and node reads used by the bounded path search.
 trait PathStore {
     fn frontier_edges(
         &mut self,
@@ -1033,8 +1032,6 @@ mod tests {
         );
     }
 
-    /// Serves each node's edges in insertion order, capped at `limit` like the
-    /// database frontier read, and reports whether anything was left out.
     struct FrontierFake {
         edges: Vec<GraphEdge>,
     }
@@ -1097,8 +1094,6 @@ mod tests {
         let a = graph_node("a");
         let b = graph_node("b");
         let target = graph_node("t");
-        // A's first 100 outgoing edges fill the frontier page; A->T is the 101st
-        // and is skipped, so the two-hop path A-B-T is found after a truncated layer.
         let mut edges = vec![graph_edge(&a, &b)];
         edges.extend((1..100).map(|index| graph_edge(&a, &graph_node(&format!("n{index}")))));
         edges.push(graph_edge(&a, &target));
@@ -1148,8 +1143,14 @@ mod tests {
             .as_str()
             .ok_or("first page must carry a continuation")?;
         let cursor = Cursor::parse(token)?;
-        let second =
-            search_reader(&reader, QuerySpec::default(), Some(&cursor), budget, &cancel).await?;
+        let second = search_reader(
+            &reader,
+            QuerySpec::default(),
+            Some(&cursor),
+            budget,
+            &cancel,
+        )
+        .await?;
         assert_eq!(second["status"], json!("complete"), "{second}");
         let ids: Vec<&str> = [&first, &second]
             .into_iter()

@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use inventory_harness::{HarnessError, catalog, seed};
 #[cfg(unix)]
 use inventory_harness::install;
+use inventory_harness::{HarnessError, catalog, seed};
 
 mod cli;
 #[path = "cli/command.rs"]
@@ -144,7 +144,9 @@ async fn dispatch(command: Command) -> Result<serde_json::Value, HarnessError> {
             seed::cloud_control_topics(&prefix, count).await
         }
         #[cfg(not(unix))]
-        _ => Err(HarnessError::invalid("This command is not available on Windows")),
+        _ => Err(HarnessError::invalid(
+            "This command is not available on Windows",
+        )),
     }
 }
 

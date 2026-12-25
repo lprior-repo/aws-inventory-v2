@@ -45,7 +45,6 @@ const REQUIRED_SECTIONS: u8 = 0x7f;
 /// Constant, so equal stored data gives equal file content.
 const SWEEP_ID: &str = "aws-inventory-snapshot";
 const PROVENANCE: &str = "postgres";
-// No longer const; computed per tag from scope_key presence.
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Key {
@@ -360,7 +359,13 @@ pub(crate) fn build(
     }
     let folded = fold_coverage(&read.scopes);
     let (admitted, completion) = admitted_scopes(&folded);
-    let (sweep_count, sweep) = sweep_section(&folded, completion, started_ms, finished_ms, identity.partition)?;
+    let (sweep_count, sweep) = sweep_section(
+        &folded,
+        completion,
+        started_ms,
+        finished_ms,
+        identity.partition,
+    )?;
 
     let identity_bytes = encoded(|out| {
         let partition = match identity.partition {
@@ -368,7 +373,10 @@ pub(crate) fn build(
             Partition::AwsCn => 1,
             Partition::AwsUsGov => 2,
         };
-        out.array(3)?.u8(1)?.u8(partition)?.bytes(identity.catalog_digest)?;
+        out.array(3)?
+            .u8(1)?
+            .u8(partition)?
+            .bytes(identity.catalog_digest)?;
         Ok(())
     })?;
 

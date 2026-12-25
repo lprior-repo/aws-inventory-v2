@@ -442,7 +442,6 @@ mod local_check_tests {
         fs::write(work.0.join("target"), b"x")?;
         #[cfg(unix)]
         symlink("target", work.0.join("link"))?;
-        // Windows grants symlink creation only to elevated or developer-mode accounts.
         #[cfg(windows)]
         if std::os::windows::fs::symlink_file("target", work.0.join("link")).is_err() {
             return Ok(());

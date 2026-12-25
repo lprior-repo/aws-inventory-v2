@@ -708,8 +708,6 @@ impl App {
         self.refresh(cx);
     }
 
-    /// Adds one step of each stack. Capacity is read fresh for every stack, so room freed
-    /// by a collapse counts at once.
     pub(super) fn explore_unfold_all(&mut self, cx: &mut Cx, stacks: Vec<String>) {
         for stack in &stacks {
             self.explore_unfold(cx, stack);
@@ -918,7 +916,6 @@ impl App {
         self.explore.seed(&seed);
         self.map_history.clear();
         self.explore_reframe = true;
-        // Collapses pruned the seed's rows; the seed's own answer brings them back.
         self.explore_rows = self.explore_seed_rows.clone();
         self.prune_explore_rows();
         if let Some(row) = self.explore_rows.get(&seed.root).cloned() {

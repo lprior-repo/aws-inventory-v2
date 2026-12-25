@@ -1,6 +1,3 @@
-//! Windows control transport: a named pipe whose DACL and owner are the
-//! current user only. Both ends verify the peer's user, like the Unix
-//! socket's `peer_cred` check.
 use std::{
     ffi::{OsStr, OsString},
     io,
@@ -13,8 +10,7 @@ use tokio::{
 
 use crate::{Error, Result};
 use inventory_windows::{
-    OwnerOnly, current_user_sid, owner_only_pipe_server, pipe_client_user_sid,
-    pipe_server_user_sid,
+    OwnerOnly, current_user_sid, owner_only_pipe_server, pipe_client_user_sid, pipe_server_user_sid,
 };
 
 const PREFIX: &str = r"\\.\pipe\";
@@ -39,7 +35,9 @@ pub(crate) fn validate(name: &OsStr) -> Result<()> {
 
 fn create_instance(name: &OsStr, owner: &OwnerOnly, first: bool) -> Result<NamedPipeServer> {
     let mut options = ServerOptions::new();
-    options.first_pipe_instance(first).reject_remote_clients(true);
+    options
+        .first_pipe_instance(first)
+        .reject_remote_clients(true);
     owner_only_pipe_server(&options, name, owner).map_err(|error| {
         if first && error.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
             Error::Busy

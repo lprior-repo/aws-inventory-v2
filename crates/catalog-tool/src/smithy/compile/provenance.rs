@@ -294,8 +294,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary repository");
         let source = directory.path();
         let model = source.join("models/ec2/2016-11-15/service-2.json");
-        std::fs::create_dir_all(model.parent().expect("model directory"))
-            .expect("model directory");
+        std::fs::create_dir_all(model.parent().expect("model directory")).expect("model directory");
         std::fs::write(&model, "{\n}\n").expect("pinned model");
         run_git(source, &["init", "-q"]);
         run_git(source, &["config", "core.autocrlf", "false"]);

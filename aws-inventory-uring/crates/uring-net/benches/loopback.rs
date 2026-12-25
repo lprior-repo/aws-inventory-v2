@@ -1,6 +1,3 @@
-//! Loopback request/response latency and throughput: `UringDriver` against a
-//! plain tokio client. Both talk to the same echo server.
-
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
@@ -71,7 +68,6 @@ async fn start_echo() -> Result<SocketAddr> {
     Ok(addr)
 }
 
-/// Round-trip latencies from `connections` concurrent clients over `RUN`.
 async fn run<S, C, F>(connections: usize, connect: C) -> Result<Vec<Duration>>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,

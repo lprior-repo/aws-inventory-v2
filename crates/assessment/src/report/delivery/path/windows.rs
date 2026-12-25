@@ -1,11 +1,4 @@
-//! Publication on Windows. The approved parent is held open without delete
-//! sharing, which pins it and every ancestor, so paths under it stay bound to
-//! the approved directory. Files are created owner-only. There is no directory
-//! fsync; renames are written through instead.
-
-use super::{
-    Clobber, DeliveryError, FileIdentity, PathError, PublishedReport, staging_name,
-};
+use super::{Clobber, DeliveryError, FileIdentity, PathError, PublishedReport, staging_name};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::windows::fs::MetadataExt;
@@ -13,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 
-/// Junctions and other reparse points redirect like symbolic links.
 fn is_link(metadata: &fs::Metadata) -> bool {
     metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
@@ -30,8 +22,6 @@ fn pin_directory(path: &Path) -> Result<File, PathError> {
     Ok(directory)
 }
 
-/// `root` is canonical. Returns the pinned parent of `requested`, its path and
-/// the file name.
 pub(super) fn open_requested_parent(
     root: &Path,
     requested: &str,
@@ -52,7 +42,6 @@ pub(super) fn open_requested_parent(
             continue;
         }
         let directory = pin_directory(&parent)?;
-        // A component swapped for a link before the pin resolves elsewhere.
         if fs::canonicalize(&parent)? != parent {
             return Err(PathError::ApprovedParentChanged);
         }
@@ -76,7 +65,6 @@ pub(super) fn file_identity(file: &File) -> Result<FileIdentity, DeliveryError> 
     })
 }
 
-/// The identity of the entry at `path` itself, which must be of the expected type.
 fn entry_identity(path: &Path, directory: bool) -> Result<FileIdentity, DeliveryError> {
     let entry =
         inventory_windows::open_entry(path).map_err(DeliveryError::PublicationIndeterminate)?;
@@ -202,7 +190,6 @@ pub(super) fn publish_bundle(
         for (name, bytes) in names.iter().zip(files) {
             write_private(&staged.join(name), bytes).map_err(DeliveryError::Io)?;
         }
-        // Closed again before the rename, which an open pinned handle refuses.
         let identity = entry_identity(&staged, true)?;
         rename_new(&staged, &target)?;
         Ok(identity)

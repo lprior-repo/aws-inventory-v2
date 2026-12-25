@@ -22,9 +22,7 @@ use tokio_util::sync::CancellationToken;
 const JSONRPC_VERSION: &str = "2.0";
 const MCP_VERSION: &str = "2025-03-26";
 const MAX_REQUEST_ID_BYTES: usize = 256;
-// Bounded window for a cancelled handler to finish its cleanup before it is dropped.
 const CALL_CLEANUP_GRACE: Duration = Duration::from_millis(50);
-// One extra byte so a CR preceding the LF is buffered before the payload cap is applied.
 const MAX_BUFFERED_FRAME_BYTES: usize = MAX_REQUEST_FRAME_BYTES + 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -252,13 +250,10 @@ where
     }
 }
 
-// Waits for a cancelled call's cleanup, then drops the handler if it does not finish in time.
 async fn settle_cancelled(future: Pin<&mut impl Future>) {
-    // Either way the handler is finished with once this returns.
     tokio::time::timeout(CALL_CLEANUP_GRACE, future).await.ok();
 }
 
-// Expects a frame that already passed `invalid_envelope`.
 async fn process_non_call(
     request: &Value,
     output: &mut (impl AsyncWrite + Unpin),
@@ -427,10 +422,9 @@ fn valid_resource_key(value: &Value) -> bool {
             .get(*field)
             .and_then(Value::as_str)
             .is_some_and(|text| valid_text(text, 256))
-    })
-        && object
-            .keys()
-            .all(|key| ["account", "region", "kind", "id"].contains(&key.as_str()))
+    }) && object
+        .keys()
+        .all(|key| ["account", "region", "kind", "id"].contains(&key.as_str()))
 }
 
 fn requested_budget(
@@ -1179,8 +1173,16 @@ mod tests {
             .filter_map(|reply| reply.get("id").cloned())
             .collect();
         assert_eq!(ids, vec![json!(2), json!(3), json!(1)]);
-        assert_eq!(replies.first().and_then(|r| r.get("result")), Some(&json!({})));
-        assert!(replies.get(1).and_then(|r| r.pointer("/result/tools")).is_some());
+        assert_eq!(
+            replies.first().and_then(|r| r.get("result")),
+            Some(&json!({}))
+        );
+        assert!(
+            replies
+                .get(1)
+                .and_then(|r| r.pointer("/result/tools"))
+                .is_some()
+        );
         assert!(replies.get(2).and_then(|r| r.get("error")).is_none());
         drop(input_tx);
         server.await??;
@@ -1211,7 +1213,10 @@ mod tests {
             .await?;
         let busy: Value = serde_json::from_str(&lines.next_line().await?.ok_or("missing reply")?)?;
         assert_eq!(busy.get("id"), Some(&Value::Null));
-        assert_eq!(busy.pointer("/error/code").and_then(Value::as_i64), Some(-32600));
+        assert_eq!(
+            busy.pointer("/error/code").and_then(Value::as_i64),
+            Some(-32600)
+        );
         let finished: Value =
             serde_json::from_str(&lines.next_line().await?.ok_or("missing reply")?)?;
         assert_eq!(finished.get("id"), Some(&json!(1)));
@@ -1220,7 +1225,10 @@ mod tests {
             .await?;
         let idle: Value = serde_json::from_str(&lines.next_line().await?.ok_or("missing reply")?)?;
         assert_eq!(idle.get("id"), Some(&Value::Null));
-        assert_eq!(idle.pointer("/error/code").and_then(Value::as_i64), Some(-32600));
+        assert_eq!(
+            idle.pointer("/error/code").and_then(Value::as_i64),
+            Some(-32600)
+        );
         drop(input_tx);
         server.await??;
         Ok(())
@@ -1233,7 +1241,9 @@ mod tests {
             let mut exact = vec![b'a'; MAX_REQUEST_FRAME_BYTES];
             exact.extend_from_slice(delimiter);
             assert_eq!(
-                read_frame(&mut Cursor::new(exact)).await?.map(|frame| frame.len()),
+                read_frame(&mut Cursor::new(exact))
+                    .await?
+                    .map(|frame| frame.len()),
                 Some(MAX_REQUEST_FRAME_BYTES)
             );
             let mut over = vec![b'a'; MAX_REQUEST_FRAME_BYTES + 1];
@@ -1251,7 +1261,6 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let mut bytes = vec![b'a'; MAX_REQUEST_FRAME_BYTES];
         bytes.extend_from_slice(b"\r\n");
-        // The first read ends exactly after the CR, so the LF arrives in a later read.
         let mut reader = BufReader::with_capacity(MAX_BUFFERED_FRAME_BYTES, Cursor::new(bytes));
         assert_eq!(
             read_frame(&mut reader).await?.map(|frame| frame.len()),
