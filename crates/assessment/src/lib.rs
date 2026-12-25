@@ -53,6 +53,7 @@ pub mod waste {
     #[cfg(not(inventory_verus))]
     pub mod registry;
     pub mod wbackup01;
+    pub mod wbackup02;
     pub mod wbackup04;
     pub mod wbackup06;
     pub mod wbalancing02;
@@ -70,6 +71,7 @@ pub mod waste {
     pub mod wdynamodb02;
     pub mod wdynamodb03;
     pub mod wdynamodb04;
+    pub mod webs01;
     pub mod webs02;
     pub mod webs03;
     pub mod webs04;
@@ -83,23 +85,30 @@ pub mod waste {
     pub mod wec207;
     pub mod wec208;
     pub mod wlambda01;
+    pub mod wlambda02;
     pub mod wlambda03;
     pub mod wml02;
+    pub mod wlambda04;
+    pub mod wml01;
+    pub mod wlambda05;
     pub mod wml03;
     pub mod wml04;
     pub mod wml05;
     pub mod wnetwork01;
     pub mod wnetwork03;
+    pub mod wnetwork06;
     pub mod wnetwork07;
     pub mod wnetwork08;
     pub mod wother01;
     pub mod wother02;
     pub mod wother06;
     pub mod wother07;
+    pub mod wother08;
     pub mod wrds03;
     pub mod wrds05;
     pub mod wrds06;
     pub mod wrds07;
+    pub mod wrds08;
     pub mod ws301;
     pub mod ws302;
     pub mod ws303;
