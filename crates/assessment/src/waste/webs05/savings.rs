@@ -248,17 +248,19 @@ pub fn recommendation_for_assessment<'a>(
         return Err(ProjectionError::IdentityNotBound);
     }
     let provenance = selected_finding.selected_provenance();
+    let signal_reference = signal.reference();
+    let finding_reference = provenance.evidence_reference();
     let signal_facts = SignalFacts {
         target: volume_identity(signal.target()),
         relation: signal.relation(),
-        reference: signal.reference().as_bytes(),
+        reference: signal_reference.as_bytes(),
         observed_at_ms: signal.observed_at_ms(),
     };
     if !relation_gate(
         assessment.check == CheckId::StoppedInstanceRetention,
         volume_identity(&assessment.resource),
         signal_facts,
-        provenance.evidence_reference().as_bytes(),
+        finding_reference.as_bytes(),
         provenance.observation().observed_at_ms(),
     ) {
         return Err(ProjectionError::RelationEvidenceMismatch);
