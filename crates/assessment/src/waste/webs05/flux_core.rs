@@ -306,44 +306,59 @@ pub fn relation_binds_target(
     }
 }
 
+kernel_type! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Binding<'a> {
+        pub resource: VolumeIdentity<'a>,
+        pub subject: &'a [u8],
+        pub rule_id: &'a [u8],
+        pub rule_version: &'a [u8],
+        pub period: u64,
+    }
+}
+
+kernel_type! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SignalFacts<'a> {
+        pub target: VolumeIdentity<'a>,
+        pub relation: Relation<'a>,
+        pub reference: &'a [u8],
+        pub observed_at_ms: u64,
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (spec_same_volume(assessment_resource, finding_resource)
-        && spec_same_volume(assessment_resource, signal_target)
-        && assessment_subject@ == finding_subject@
-        && registered_rule_id@ == finding_rule_id@
-        && expected_rule_version@ == finding_rule_version@
-        && expected_period == finding_period
-        && finding_reference@ == relation_reference@
-        && finding_observed_at_ms == relation_observed_at_ms
-        && spec_relation_binds(stopped_check, signal_target, relation)),
+    result == (spec_same_volume(assessment.resource, finding.resource)
+        && assessment.subject@ == finding.subject@
+        && assessment.rule_id@ == finding.rule_id@
+        && assessment.rule_version@ == finding.rule_version@
+        && assessment.period == finding.period),
 ))]
-pub fn publication_gate_allows_exact_identity(
+pub fn identity_gate(assessment: Binding<'_>, finding: Binding<'_>) -> bool {
+    same_volume(assessment.resource, finding.resource)
+        && bytes_equal(assessment.subject, finding.subject)
+        && bytes_equal(assessment.rule_id, finding.rule_id)
+        && bytes_equal(assessment.rule_version, finding.rule_version)
+        && assessment.period == finding.period
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (spec_same_volume(assessment_resource, signal.target)
+        && spec_relation_binds(stopped_check, signal.target, signal.relation)
+        && finding_reference@ == signal.reference@
+        && finding_observed_at_ms == signal.observed_at_ms),
+))]
+pub fn relation_gate(
     stopped_check: bool,
     assessment_resource: VolumeIdentity<'_>,
-    finding_resource: VolumeIdentity<'_>,
-    signal_target: VolumeIdentity<'_>,
-    relation: Relation<'_>,
-    assessment_subject: &[u8],
-    finding_subject: &[u8],
-    registered_rule_id: &[u8],
-    finding_rule_id: &[u8],
-    expected_rule_version: &[u8],
-    finding_rule_version: &[u8],
-    expected_period: u64,
-    finding_period: u64,
+    signal: SignalFacts<'_>,
     finding_reference: &[u8],
-    relation_reference: &[u8],
     finding_observed_at_ms: u64,
-    relation_observed_at_ms: u64,
 ) -> bool {
-    same_volume(assessment_resource, finding_resource)
-        && same_volume(assessment_resource, signal_target)
-        && bytes_equal(assessment_subject, finding_subject)
-        && bytes_equal(registered_rule_id, finding_rule_id)
-        && bytes_equal(expected_rule_version, finding_rule_version)
-        && expected_period == finding_period
-        && bytes_equal(finding_reference, relation_reference)
-        && finding_observed_at_ms == relation_observed_at_ms
-        && relation_binds_target(stopped_check, signal_target, relation)
+    same_volume(assessment_resource, signal.target)
+        && relation_binds_target(stopped_check, signal.target, signal.relation)
+        && bytes_equal(finding_reference, signal.reference)
+        && finding_observed_at_ms == signal.observed_at_ms
 }

@@ -365,13 +365,6 @@ impl BoundSignal {
         self.observed_at_ms
     }
 
-    pub(crate) fn has_reference(
-        &self,
-        reference: crate::evidence::fact::EvidenceReference,
-    ) -> bool {
-        self.reference == reference
-    }
-
     pub(crate) fn apply_to(self, check: CheckId, evidence: &mut Evidence) -> bool {
         if evidence.observation_window_days != self.observation_window_days
             || evidence.observed_days != self.observed_days

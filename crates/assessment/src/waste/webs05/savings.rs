@@ -5,6 +5,7 @@ use crate::report::csv::savings::{
     SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
+use crate::waste::webs05::flux_core::{Binding, SignalFacts, identity_gate, relation_gate};
 use crate::waste::webs05::{
     BoundSignal, CheckId, Component, Evidence, Outcome, RULES, rule, volume_identity,
 };
@@ -229,32 +230,38 @@ pub fn recommendation_for_assessment<'a>(
         .signal
         .as_ref()
         .ok_or(ProjectionError::IdentityNotBound)?;
-    if !crate::waste::webs05::flux_core::publication_gate_allows_exact_identity(
+    let identity = Binding {
+        resource: volume_identity(&assessment.resource),
+        subject: assessment.subject_key,
+        rule_id: registered.as_bytes(),
+        rule_version: context.rule_version,
+        period: context.period,
+    };
+    let selected_identity = Binding {
+        resource: volume_identity(finding.resource()),
+        subject: selected_finding.subject_key(),
+        rule_id: selected_finding.rule_id(),
+        rule_version: selected_finding.rule_version(),
+        period: selected_finding.period(),
+    };
+    if !identity_gate(identity, selected_identity) {
+        return Err(ProjectionError::IdentityNotBound);
+    }
+    let provenance = selected_finding.selected_provenance();
+    let signal_facts = SignalFacts {
+        target: volume_identity(signal.target()),
+        relation: signal.relation(),
+        reference: signal.reference().as_bytes(),
+        observed_at_ms: signal.observed_at_ms(),
+    };
+    if !relation_gate(
         assessment.check == CheckId::StoppedInstanceRetention,
         volume_identity(&assessment.resource),
-        volume_identity(finding.resource()),
-        volume_identity(signal.target()),
-        signal.relation(),
-        assessment.subject_key,
-        selected_finding.subject_key(),
-        registered.as_bytes(),
-        selected_finding.rule_id(),
-        context.rule_version,
-        selected_finding.rule_version(),
-        context.period,
-        selected_finding.period(),
-        selected_finding
-            .selected_provenance()
-            .evidence_reference()
-            .as_bytes(),
-        signal.reference().as_bytes(),
-        selected_finding
-            .selected_provenance()
-            .observation()
-            .observed_at_ms(),
-        signal.observed_at_ms(),
+        signal_facts,
+        provenance.evidence_reference().as_bytes(),
+        provenance.observation().observed_at_ms(),
     ) {
-        return Err(ProjectionError::IdentityNotBound);
+        return Err(ProjectionError::RelationEvidenceMismatch);
     }
     require_bound_reference(assessment, finding)?;
     require_usd_currency(context.currency)?;
@@ -320,13 +327,8 @@ fn require_bound_reference(
         &assessment.resource.region,
     );
     let expected_account = assessment.resource.account.as_str().as_bytes();
-    if signal.binds(assessment.check, &assessment.resource)
-        && derived == assessment.evidence
+    if derived == assessment.evidence
         && expected_outcome == assessment.outcome
-        && assessment.signal.as_ref().is_some_and(|signal| {
-            signal.has_reference(provenance.evidence_reference())
-                && signal.observed_at_ms() == provenance.observation().observed_at_ms()
-        })
         && context.eligibility() == crate::evidence::fact::Eligibility::Eligible
         && matches!(context.scope(), crate::evidence::fact::ResourceScope::Known(id)
             if id.as_bytes().strip_prefix(b"aws/") == Some(expected_account))
