@@ -131,6 +131,7 @@ pub struct FleetTotals {
     pub scopes_complete: u64,
     pub scopes_incomplete: u64,
     pub incomplete_scopes: IncompleteScopes,
+    /// Incomplete scopes whose account report carried no reason breakdown.
     pub scopes_incomplete_unclassified: u64,
     pub work_remaining: u64,
     pub api_attempts: u64,
@@ -228,6 +229,10 @@ impl FleetTotals {
         }
     }
 
+    /// Operators see this as the fleet's `complete` flag and the command's exit
+    /// code, so one incomplete scope keeps the whole fleet incomplete even when
+    /// every selected account has already reported. A report without a reason
+    /// breakdown still counts through `scopes_incomplete_unclassified`.
     pub fn is_complete(&self, expected: usize) -> bool {
         self.reported == expected
             && self.accounts_complete == u64::try_from(expected).unwrap_or(u64::MAX)
@@ -419,6 +424,47 @@ targets = [
         assert_eq!(totals.scopes_incomplete, 3);
         assert_eq!(totals.scopes_incomplete_unclassified, 3);
         assert_eq!(totals.incomplete_scopes, IncompleteScopes::default());
+        Ok(())
+    }
+
+    #[test]
+    fn settled_fleet_with_incomplete_scopes_never_reports_complete() -> Result<()> {
+        let plan = plan()?;
+        for breakdown_of_second in [None, Some(breakdown(0, 0, 0, 1, 2))] {
+            let mut totals = FleetTotals::new(&plan);
+            for (index, target) in plan.targets().iter().enumerate() {
+                let row = if index == 0 {
+                    AccountReport {
+                        outcome: Outcome::Complete,
+                        work_remaining: 0,
+                        ..report(target.account(), 0, None)
+                    }
+                } else {
+                    // The scope work itself has settled; only the counts remain.
+                    AccountReport {
+                        work_remaining: 0,
+                        ..report(target.account(), 3, breakdown_of_second)
+                    }
+                };
+                totals.record(&AccountOutcome::new(&plan, target.id(), row)?)?;
+            }
+            assert_eq!(totals.reported_accounts(), 2);
+            assert_eq!(totals.accounts_complete, 1);
+            assert_eq!(totals.accounts_partial, 1);
+            assert_eq!(totals.work_remaining, 0);
+            assert_eq!(totals.scopes_incomplete, 3);
+            assert!(!totals.is_complete(2));
+            let classified = totals
+                .incomplete_scopes
+                .count()
+                .ok_or(Error::Overflow("incomplete scope totals"))?;
+            assert_eq!(
+                classified
+                    .checked_add(totals.scopes_incomplete_unclassified)
+                    .ok_or(Error::Overflow("incomplete scope totals"))?,
+                3
+            );
+        }
         Ok(())
     }
 
