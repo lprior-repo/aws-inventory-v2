@@ -835,6 +835,28 @@ fn price_binding_is_required_after_manual_cost_replacement() {
 }
 
 #[test]
+fn a_proxy_cost_known_only_in_scaled_units_still_needs_its_price_binding() {
+    let mut input = valid_input(CheckId::OverprovisionedProxyCapacity, "scaled-only");
+    with_view(&[input.clone()], |view| {
+        input.cost = ComponentCost {
+            usd_micros_per_month: None,
+            scaled_units_per_month: Some(5),
+            pricing_binding: None,
+        };
+        let results = classify_batch(view, &[input]);
+        assert_eq!(
+            results
+                .iter()
+                .map(RdsResult::classification)
+                .collect::<Vec<_>>(),
+            [Classification::NotAssessed(
+                NotAssessedReason::InvalidBinding
+            )]
+        );
+    });
+}
+
+#[test]
 fn unbound_costs_cannot_create_public_savings() {
     for check in [
         CheckId::OverprovisionedProxyCapacity,

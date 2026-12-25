@@ -132,7 +132,7 @@ impl ReportConsumer {
             .collect())
     }
 
-    pub fn savings_csv(&self, cost_consent: bool) -> Result<String, ReportError> {
+    pub fn savings_csv(&self, policy: &RedactionPolicy<'_>) -> Result<String, ReportError> {
         let findings = self.finding_records()?;
         let entries = findings.as_slice();
         let mut finding_refs = Vec::with_capacity(entries.len());
@@ -219,16 +219,7 @@ impl ReportConsumer {
                 ((finding.stable_id(), *resource), currency)
             })
             .collect();
-        let accounts = [];
-        let resources = [];
-        let contacts = [];
-        let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-        let policy = if cost_consent {
-            policy.with_cost_consent()
-        } else {
-            policy
-        };
-        let safe = share_view(&view, &policy)?;
+        let safe = share_view(&view, policy)?;
         let mut recommendations = Vec::with_capacity(amounts.len());
         for finding in view.findings() {
             let key = (finding.stable_id(), finding.resource());
@@ -392,12 +383,14 @@ fn priced_micros(publication: &Publication) -> Result<Option<(u64, [u8; 3])>, Re
     let Savings::Priced(amount) = publication.savings else {
         return Ok(None);
     };
-    if amount.unit() != Unit::Hours || amount.minor() < 0 || amount.minor() % SCALED_TO_MICROS != 0
-    {
+    if amount.unit() != Unit::Hours || amount.minor() < 0 {
+        return Err(ReportError::InvalidPrice);
+    }
+    let micros =
+        u64::try_from(amount.minor() / SCALED_TO_MICROS).map_err(|_| ReportError::InvalidPrice)?;
+    if micros == 0 && amount.minor() > 0 {
         return Ok(None);
     }
-    let micros = amount.minor() / SCALED_TO_MICROS;
-    let micros = u64::try_from(micros).map_err(|_| ReportError::InvalidPrice)?;
     Ok(Some((micros, amount.currency())))
 }
 
@@ -413,7 +406,7 @@ fn format_micros(micros: u64) -> String {
         .to_string()
 }
 
-fn evidence_reference(request: &Request) -> EvidenceReference {
+pub(super) fn evidence_reference(request: &Request) -> EvidenceReference {
     let observation = &request.observation;
     let mut hash = blake3::Hasher::new();
     hash.update(observation.policy.as_str().as_bytes());
@@ -440,19 +433,11 @@ fn evidence_reference(request: &Request) -> EvidenceReference {
         hash.update(&interval.start_ms.to_be_bytes());
         hash.update(&interval.end_ms.to_be_bytes());
     }
-    if let Some(scope) = observation.dependency_scope {
-        hash.update(&scope.account.to_be_bytes());
-        hash.update(&scope.region.to_be_bytes());
-    }
-    hash.update(&observation.attachments.unwrap_or(u32::MAX).to_be_bytes());
-    hash.update(&observation.routes.unwrap_or(u32::MAX).to_be_bytes());
-    hash.update(&observation.bytes.unwrap_or(i128::MIN).to_be_bytes());
-    if let Some(series) = observation.series {
-        for (sample, present) in series.samples.iter().zip(series.present.iter()) {
-            hash.update(&[u8::from(*present)]);
-            hash.update(&sample.day_offset.to_be_bytes());
-            hash.update(&sample.tunnels_up.to_be_bytes());
-            hash.update(&sample.traffic_bytes.to_be_bytes());
+    for scope in [observation.subject_scope, observation.dependency_scope] {
+        hash.update(&[u8::from(scope.is_some())]);
+        if let Some(scope) = scope {
+            hash.update(&scope.account.to_be_bytes());
+            hash.update(&scope.region.to_be_bytes());
         }
     }
     if let Some(quantity) = observation.quantity {

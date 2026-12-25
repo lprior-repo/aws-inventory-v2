@@ -64,11 +64,13 @@ RatesPresent(input) ==
          /\ input.rates.gp3 # MissingRate
     ELSE input.rates.gp3 # MissingRate
 
-LegacyDelta(input) == (input.vol.gib * (input.rates.magnetic - input.rates.gp3)) \div 10000
+TruncatedMicros(raw) == IF raw >= 0 THEN raw \div 10000 ELSE -((-raw) \div 10000)
+
+LegacyDelta(input) == TruncatedMicros(input.vol.gib * (input.rates.magnetic - input.rates.gp3))
 
 MaxOf(a, b) == IF a >= b THEN a ELSE b
 Removable(input) == MaxOf(input.vol.gib - input.vol.supported_target, 0)
-OversizedDelta(input) == (Removable(input) * input.rates.gp3) \div 10000
+OversizedDelta(input) == TruncatedMicros(Removable(input) * input.rates.gp3)
 
 Delta(input) ==
     IF input.check = "ebs.legacy_magnetic_rate_gap"
