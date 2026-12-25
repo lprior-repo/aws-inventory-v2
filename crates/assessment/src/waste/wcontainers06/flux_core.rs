@@ -47,11 +47,28 @@ pub fn observation_interval_covers(
     observed_at_ms: i64,
     lookback_days: i128,
 ) -> bool {
-    started_at_ms >= 0
-        && observed_at_ms >= started_at_ms
-        && lookback_days > 0
-        && lookback_days <= 106_751_991_167
-        && (observed_at_ms - started_at_ms) as i128 >= lookback_days * 86_400_000
+    #[cfg(flux)]
+    {
+        started_at_ms >= 0
+            && observed_at_ms >= started_at_ms
+            && lookback_days > 0
+            && lookback_days <= 106_751_991_167
+            && (observed_at_ms - started_at_ms) as i128 >= lookback_days * 86_400_000
+    }
+    #[cfg(not(flux))]
+    {
+        started_at_ms >= 0
+            && observed_at_ms >= started_at_ms
+            && lookback_days > 0
+            && lookback_days <= 106_751_991_167
+            && match (
+                observed_at_ms.checked_sub(started_at_ms),
+                lookback_days.checked_mul(86_400_000),
+            ) {
+                (Some(elapsed), Some(required)) => i128::from(elapsed) >= required,
+                _ => false,
+            }
+    }
 }
 
 #[cfg(not(inventory_verus))]

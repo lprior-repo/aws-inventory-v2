@@ -607,8 +607,17 @@ fn observation_window_covers_exec(ev: ContainersEvidence, _policy: ContainersPol
         ev.observation_ended_at_ms,
         30,
     );
-    let observation_is_fresh = ev.assessment_observed_at_ms >= ev.observation_ended_at_ms
-        && ev.assessment_observed_at_ms as i128 - ev.observation_ended_at_ms as i128 <= 86_400_000;
+    let observation_is_fresh =
+        match ev
+            .assessment_observed_at_ms
+            .checked_sub(ev.observation_ended_at_ms)
+        {
+            Some(elapsed) => {
+                ev.assessment_observed_at_ms >= ev.observation_ended_at_ms
+                    && elapsed <= 86_400_000
+            }
+            None => false,
+        };
     interval_covers && observation_is_fresh
 }
 
@@ -692,7 +701,10 @@ fn classify_memory(
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
     let quantity = if quantity > ev.oom_headroom_mib {
-        quantity - ev.oom_headroom_mib
+        match quantity.checked_sub(ev.oom_headroom_mib) {
+            Some(net) => net,
+            None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        }
     } else {
         0
     };
