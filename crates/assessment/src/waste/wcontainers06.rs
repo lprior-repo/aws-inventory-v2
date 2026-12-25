@@ -412,14 +412,6 @@ pub open spec fn resource_kind_is_ecs_service(kind: ResourceKind) -> bool {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == resource_kind_is_ecs_service(kind),
-))]
-fn resource_kind_is_ecs_service_exec(kind: ResourceKind) -> bool {
-    matches!(kind, ResourceKind::EcsService)
-}
-
 pub open spec fn observation_window_covers(ev: ContainersEvidence, _policy: ContainersPolicy) -> bool {
     flux_core::observation_interval_covers_spec(
         ev.observation_started_at_ms,
@@ -523,6 +515,15 @@ pub open spec fn classify_model(
 }
 
 } // verus!
+/// Executable resource-kind predicate used by native and verified classification.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == resource_kind_is_ecs_service(kind),
+))]
+fn resource_kind_is_ecs_service_exec(kind: ResourceKind) -> bool {
+    matches!(kind, ResourceKind::EcsService)
+}
+
 /// Executable observation predicate used by native and verified classification.
 /// Its Verus postcondition ties this production path to the spec predicate;
 /// the spec-only declaration remains unavailable to native builds.
