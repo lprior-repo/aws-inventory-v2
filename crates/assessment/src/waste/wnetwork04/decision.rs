@@ -529,6 +529,16 @@ pub fn preflight(policy: Policy, input: CoreInput) -> Result<(), CoreDecision> {
             ));
         }
     }
+    let Some(interval) = input.interval else {
+        return Err(CoreDecision::NotAssessed(
+            NotAssessedReason::MissingInterval,
+        ));
+    };
+    if !interval_matches(interval.start_ms, interval.end_ms, policy.lookback_ms) {
+        return Err(CoreDecision::NotAssessed(
+            NotAssessedReason::InvalidInterval,
+        ));
+    }
     let expected = match policy.id {
         CheckId::FirewallEndpoint => SignalState::Unattached,
         CheckId::Accelerator => SignalState::Unused,
@@ -551,16 +561,6 @@ pub fn preflight(policy: Policy, input: CoreInput) -> Result<(), CoreDecision> {
         } else {
             NoMatchReason::IneligibleSignal
         }));
-    }
-    let Some(interval) = input.interval else {
-        return Err(CoreDecision::NotAssessed(
-            NotAssessedReason::MissingInterval,
-        ));
-    };
-    if !interval_matches(interval.start_ms, interval.end_ms, policy.lookback_ms) {
-        return Err(CoreDecision::NotAssessed(
-            NotAssessedReason::InvalidInterval,
-        ));
     }
     match input.protection {
         None => {

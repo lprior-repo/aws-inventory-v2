@@ -1424,6 +1424,10 @@ fn independent_control_matrix_160() -> Result<(), Box<dyn Error>> {
                     PartialScope | UnknownScope => {
                         Expected::Unknown(NotAssessedReason::IncompleteDependencyScope)
                     }
+                    MissingInterval => Expected::Unknown(NotAssessedReason::MissingInterval),
+                    DifferentInterval | InvalidInterval => {
+                        Expected::Unknown(NotAssessedReason::InvalidInterval)
+                    }
                     _ => Expected::Unknown(NotAssessedReason::UnknownSignal),
                 }
             } else {
@@ -2274,11 +2278,7 @@ fn forged_detached_and_stale_records_never_publish() -> Result<(), Box<dyn Error
         });
         assert_eq!(
             assess(&absolute).decision(),
-            if policy.id == CheckId::FirewallEndpoint {
-                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
-            } else {
-                CoreDecision::NotAssessed(NotAssessedReason::InvalidInterval)
-            }
+            CoreDecision::NotAssessed(NotAssessedReason::InvalidInterval)
         );
         assert_eq!(assess(&absolute).savings(), None);
 
