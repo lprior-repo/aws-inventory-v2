@@ -121,6 +121,9 @@ SecondAccountHostInput ==
     [HostInput EXCEPT !.account = "210987654321"]
 
 HostAdverseInput ==
+    [HostInput EXCEPT !.host_allocated = KnownBool(FALSE), !.reference = 75]
+
+HostConflictingInput ==
     [HostInput EXCEPT !.host_allocated = KnownBool(FALSE)]
 
 
@@ -246,6 +249,7 @@ PublicationBatchDomain == {PublicationBatch(inputs) : inputs \in {
     <<HostInput, HostInput, SecondAccountHostInput>>,
     <<HostInput, HostAdverseInput>>,
     <<HostAdverseInput, HostInput>>,
+    <<HostInput, HostConflictingInput>>,
     <<HostInput>>}}
 
 DuplicateBatchDomain == {DuplicateObservationBatch(input) : input \in AllInputs}
@@ -260,12 +264,15 @@ FreshDeployedFindingKeys ==
         BoundaryAboveInput, OtherPeriodInput, MissingEndInput, MissingScopeInput,
         InvalidCountInput, ExcludedInput, ShortLookbackInput, HostInput,
         MissingHostScopeInput, MissingHostWindowInput, ActiveSameHostInput,
-        MismatchedHostWindowInput, SecondAccountHostInput, HostAdverseInput}}
+        MismatchedHostWindowInput, SecondAccountHostInput, HostAdverseInput,
+        HostConflictingInput}}
 
 CurrentFindingMatches(input) == FindingKey(input) \in FreshDeployedFindingKeys
 
 AcceptedOutcome(input) ==
-    IF CurrentFindingMatches(input) THEN ConsumerOutcome(input) ELSE NoResult
+    IF CurrentFindingMatches(input) /\ Classify(input) # "not-eligible"
+    THEN ConsumerOutcome(input)
+    ELSE NoResult
 
 CurrentPublicationBatchMatches(batch) ==
     IF batch.kind = "publication-batch"
@@ -299,9 +306,9 @@ Calls ==
     CASE Scenario = "happy" -> <<DuplicateObservationBatch(RiInput), Observe(HostInput)>>
       [] Scenario = "scope-collision" ->
           <<PublicationBatch(<<HostInput, HostInput, SecondAccountHostInput>>),
-            PublicationBatch(<<HostInput, HostInput, SecondAccountHostInput>>),
             PublicationBatch(<<HostInput, HostAdverseInput>>),
             PublicationBatch(<<HostAdverseInput, HostInput>>),
+            PublicationBatch(<<HostInput, HostConflictingInput>>),
             PublicationBatch(<<HostInput>>)>>
       [] Scenario = "failure" -> <<Observe(HostInput), Observe(MissingHostScopeInput),
                                     Observe(MissingHostWindowInput), Observe(ActiveSameHostInput),
@@ -369,6 +376,7 @@ BatchConflicts(candidates) ==
     \E i, j \in 1..Len(candidates) :
         /\ i < j
         /\ SameFinding(ConsumerOutcome(candidates[i]), ConsumerOutcome(candidates[j]))
+        /\ ConsumerOutcome(candidates[i]).reference = ConsumerOutcome(candidates[j]).reference
         /\ ConsumerOutcome(candidates[i]) # ConsumerOutcome(candidates[j])
 
 Accept(result) ==
@@ -1033,28 +1041,29 @@ ScopeCollisionWitness ==
     /\ call = CallLimit
     /\ Len(history) = 5
     /\ history[1] = PublicationBatch(<<HostInput, HostInput, SecondAccountHostInput>>)
-    /\ history[2] = history[1]
-    /\ history[3] = PublicationBatch(<<HostInput, HostAdverseInput>>)
-    /\ history[4] = PublicationBatch(<<HostAdverseInput, HostInput>>)
+    /\ history[2] = PublicationBatch(<<HostInput, HostAdverseInput>>)
+    /\ history[3] = PublicationBatch(<<HostAdverseInput, HostInput>>)
+    /\ history[4] = PublicationBatch(<<HostInput, HostConflictingInput>>)
     /\ history[5] = PublicationBatch(<<HostInput>>)
     /\ RequestOutcome(history[1]) = BatchAccepted(history[1])
     /\ RequestOutcome(history[2]) = BatchAccepted(history[2])
+    /\ RequestOutcome(history[3]) = BatchAccepted(history[3])
+    /\ RequestOutcome(history[5]) = BatchAccepted(history[5])
+    /\ RequestOutcome(history[4]) = BatchRejected(history[4])
     /\ AcceptedBatchOutcomes(history[1]) =
          <<ConsumerOutcome(HostInput), ConsumerOutcome(SecondAccountHostInput)>>
-    /\ AcceptedBatchOutcomes(history[3]) = <<>>
-    /\ AcceptedBatchOutcomes(history[4]) = <<>>
-    /\ RequestOutcome(history[5]) = BatchAccepted(history[5])
+    /\ AcceptedBatchOutcomes(history[2]) = <<ConsumerOutcome(HostInput)>>
+    /\ AcceptedBatchOutcomes(history[3]) = <<ConsumerOutcome(HostInput)>>
+    /\ AcceptedBatchOutcomes(history[5]) = <<ConsumerOutcome(HostInput)>>
     /\ Len(outcomes) = 5
     /\ outcomes[1] = ConsumerOutcome(HostInput)
     /\ outcomes[2] = ConsumerOutcome(SecondAccountHostInput)
     /\ outcomes[3] = ConsumerOutcome(HostInput)
-    /\ outcomes[4] = ConsumerOutcome(SecondAccountHostInput)
+    /\ outcomes[4] = ConsumerOutcome(HostInput)
     /\ outcomes[5] = ConsumerOutcome(HostInput)
-    /\ Len(conflicts) = 2
+    /\ Len(conflicts) = 1
     /\ conflicts[1].reason = "conflicting-publication"
-    /\ conflicts[2].reason = "conflicting-publication"
-    /\ conflicts[1] = BatchRejected(history[3])
-    /\ conflicts[2] = BatchRejected(history[4])
+    /\ conflicts[1] = BatchRejected(history[4])
     /\ outcomes[1].subject = HostInput.subject
     /\ outcomes[1].check = HostID
     /\ outcomes[1].reference = HostInput.reference

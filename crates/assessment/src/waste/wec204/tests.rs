@@ -780,7 +780,7 @@ fn every_matching_signal_stays_unpriced_regardless_of_unbound_cost_values() {
 
 #[test]
 fn protection_and_retention_block_cleanup_guidance_for_both_ids() {
-    for exclusion in [Exclusion::Protection, Exclusion::Retention] {
+    for exclusion in [Exclusion::Protection, Exclusion::Retention, Exclusion::ReservedHost] {
         let protected = Wec204Evidence {
             exclusion: Some(exclusion),
             ..reserved()

@@ -882,7 +882,7 @@ fn legacy_scalar_amounts_never_render_through_public_savings_api() -> Result<(),
 #[test]
 fn protection_and_retention_are_explicit_through_both_public_policy_ids()
 -> Result<(), Box<dyn Error>> {
-    for exclusion in [Exclusion::Protection, Exclusion::Retention] {
+    for exclusion in [Exclusion::Protection, Exclusion::Retention, Exclusion::ReservedHost] {
         let cases = [
             (
                 CheckId::ExpiringReservedCapacity,
