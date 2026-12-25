@@ -314,10 +314,11 @@ pub(super) open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
         && opt_nonneg_spec(e.retry_gb_seconds) && opt_nonneg_spec(e.recursive_gb_seconds)
 }
 
-pub(super) open spec fn resolved_rate_spec(rates: LambdaRates) -> Option<i128> {
+pub(super) open spec fn resolved_rate_spec(rates: LambdaRates) -> Result<i128, NotAssessedReason> {
     match rates.usd_scaled_per_gb_second {
-        Some(r) if r >= 0 => Some(r),
-        _ => None,
+        None => Err(NotAssessedReason::MissingRate),
+        Some(r) if r < 0 => Err(NotAssessedReason::InvalidRate),
+        Some(r) => Ok(r),
     }
 }
 
@@ -353,8 +354,8 @@ pub(super) open spec fn signal_gate_spec(
         None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
         Some(qty) if qty < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         Some(qty) => match resolved_rate_spec(rates) {
-            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(rate) => match priced_cost_spec(qty, rate) {
+            Err(reason) => Classification::NotAssessed(reason),
+            Ok(rate) => match priced_cost_spec(qty, rate) {
                 None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                 Some(cost) => savings_classification_spec(cost),
             },
@@ -500,10 +501,11 @@ fn quantities_are_valid(e: LambdaEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == resolved_rate_spec(rates),
 ))]
-fn resolved_rate(rates: LambdaRates) -> Option<i128> {
+fn resolved_rate(rates: LambdaRates) -> Result<i128, NotAssessedReason> {
     let result = match rates.usd_scaled_per_gb_second {
-        Some(r) if r >= 0 => Some(r),
-        _ => None,
+        None => Err(NotAssessedReason::MissingRate),
+        Some(r) if r < 0 => Err(NotAssessedReason::InvalidRate),
+        Some(r) => Ok(r),
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -534,8 +536,8 @@ fn signal_gate(quantity: Option<i128>, rates: LambdaRates) -> Classification {
         None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
         Some(qty) if qty < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         Some(qty) => match resolved_rate(rates) {
-            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(rate) => match priced_cost(qty, rate) {
+            Err(reason) => Classification::NotAssessed(reason),
+            Ok(rate) => match priced_cost(qty, rate) {
                 None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                 Some(cost) => savings_classification(cost),
             },

@@ -192,7 +192,8 @@ Reason(input) ==
          ELSE IF input.lookback = Missing THEN "missing-lookback"
          ELSE IF input.lookback # WindowDays THEN "invalid-lookback"
          ELSE IF SignalChecked(input) = Missing THEN "missing-quantity"
-         ELSE "missing-rate"
+         ELSE IF input.rate = Missing THEN "missing-rate"
+         ELSE "invalid-rate"
     ELSE IF Classify(input) = "below-threshold" THEN "below-threshold"
     ELSE IF Classify(input) = "not-eligible" THEN "not-eligible"
     ELSE "priced"
@@ -368,6 +369,9 @@ NotAssessedHasNoSavings ==
     /\ Classify(NoRetryQty) = "not-assessed"
     /\ Classify(NoRecQty) = "not-assessed"
     /\ Classify(NoRate) = "not-assessed"
+    /\ Reason(NoRate) = "missing-rate"
+    /\ Classify(NegativeRate) = "not-assessed"
+    /\ Reason(NegativeRate) = "invalid-rate"
     /\ Classify(NegativeQty) = "not-assessed"
     /\ \A input \in AllInputs : Classify(input) = "not-assessed" => Savings(input) = 0
 
