@@ -1,9 +1,4 @@
-//! Immutable preparation shared by all accounts using the same selected catalog.
-//!
-//! Construction is bounded and fallible. Lookups and consumer iteration allocate
-//! no buffers. IDs belong to this index; persistent work keeps service, operation,
-//! and branch names. Binding topology is separate from row-triggered consumers:
-//! tag parents and wildcard parent identities retain their consumer semantics.
+
 
 mod adjacency;
 mod consumers;
@@ -115,11 +110,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
     }
 
     pub fn downstream_count(&self, stage: StageId) -> usize {
-        let children = self.dependents(stage);
-        children
-            .iter()
-            .map(|child| self.dependents(*child).len())
-            .fold(children.len(), usize::saturating_add)
+        self.graph.descendant_count(stage)
     }
 
     pub fn bootstrap(&self) -> &BootstrapPlans {

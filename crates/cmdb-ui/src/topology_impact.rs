@@ -9,7 +9,7 @@ use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use cmdb_view::Database;
-use inventory_read::model::GraphNode;
+use inventory_read::model::{GraphEdge, GraphNode};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 
 use crate::data::Graph;
@@ -58,8 +58,6 @@ impl TopologyImpact {
         self.invalidate_result();
     }
 
-    /// Hide completed evidence while retaining the selected root so the trace
-    /// can be run again after deliberately returning to neighborhood view.
     pub fn invalidate_result(&mut self) {
         self.report = None;
         if let Some(pending) = &mut self.pending {
@@ -138,71 +136,14 @@ pub(crate) async fn trace(database: &Database, root: &GraphNode) -> Result<Impac
     {
         return Err("The starting resource no longer exists in this inventory snapshot".to_owned());
     }
-    let mut seen = HashSet::from([root_key]);
-    let mut frontier = vec![root.clone()];
-    let mut witnesses = Vec::new();
-    let mut hops = [0_usize; MAX_HOPS];
-    let mut limited = false;
-    'traverse: for (depth, layer) in hops.iter_mut().enumerate() {
-        if frontier.is_empty() {
-            break;
-        }
-        let mut next = Vec::new();
-        for group in frontier.chunks(FRONTIER_BATCH) {
-            let pages = snapshot
-                .edge_frontier(group, MAX_EDGES_PER_NODE, EdgeDirection::Incoming)
-                .await
-                .map_err(|error| error.to_string())?;
-            for (edges, more) in pages {
-                limited |= more;
-                for edge in edges {
-                    let from = edge
-                        .from
-                        .resource_key()
-                        .map_err(|error| error.to_string())?;
-                    if seen.contains(&from) {
-                        continue;
-                    }
-                    if witnesses.len() >= MAX_DEPENDENTS {
-                        limited = true;
-                        break 'traverse;
-                    }
-                    seen.insert(from);
-                    *layer = layer.saturating_add(1);
-                    let distance = depth.saturating_add(1);
-                    next.push(edge.from.clone());
-                    witnesses.push((distance, edge));
-                }
-            }
-        }
-        frontier = next;
-    }
 
-    let describe =
-        |node: &GraphNode| format!("{}/{}/{}/{}", node.account, node.region, node.kind, node.id);
-    let count = witnesses.len();
-    let qualifier = if limited { "at least " } else { "" };
-    let distances = if limited { "observed " } else { "" };
-    let [first, second, third] = hops;
-    let status = format!(
-        "{qualifier}{count} reachable within 3 hops · {distances}H1 {first} / H2 {second} / H3 {third}{}",
-        if limited { " · scan limited" } else { "" }
-    );
-    let mut evidence = format!(
-        "Recorded incoming reachability for {}\n{status}\nMinimum observed distance | Source → Target | Relationship [provenance]\n",
-        describe(root)
-    );
-    for (distance, edge) in &witnesses {
-        writeln!(
-            evidence,
-            "{distance} | {} → {} | {} [{}]",
-            describe(&edge.from),
-            describe(&edge.to),
-            edge.relation,
-            edge.provenance
-        )
-        .map_err(|error| error.to_string())?;
-    }
+    let mut reader = FrontierReader(&mut snapshot);
+    let ImpactTrace {
+        witnesses,
+        status,
+        evidence,
+    } = impact_trace(root, &mut reader)
+    .await?;
     let mut graph = graph_from_edges(root, witnesses.into_iter().map(|(_, edge)| edge).collect())?;
     let keys = graph
         .nodes
@@ -228,6 +169,121 @@ pub(crate) async fn trace(database: &Database, root: &GraphNode) -> Result<Impac
         status,
         evidence,
     })
+}
+
+struct ImpactTrace {
+    witnesses: Vec<(usize, GraphEdge)>,
+    status: String,
+    evidence: String,
+}
+
+struct FrontierReader<'a>(&'a mut cmdb_view::DatabaseSnapshot);
+
+trait Frontier {
+    fn frontier(
+        &mut self,
+        nodes: &[GraphNode],
+        limit: usize,
+        direction: EdgeDirection,
+    ) -> impl std::future::Future<
+        Output = Result<Vec<(Vec<GraphEdge>, bool)>, cmdb_view::ViewError>,
+    > + Send;
+}
+
+impl<'a> Frontier for FrontierReader<'a> {
+    fn frontier(
+        &mut self,
+        nodes: &[GraphNode],
+        limit: usize,
+        direction: EdgeDirection,
+    ) -> impl std::future::Future<
+        Output = Result<Vec<(Vec<GraphEdge>, bool)>, cmdb_view::ViewError>,
+    > + Send {
+        self.0.edge_frontier(nodes, limit, direction)
+    }
+}
+
+async fn impact_trace<F: Frontier>(root: &GraphNode, reader: &mut F) -> Result<ImpactTrace, String> {
+    let root_key = root.resource_key().map_err(|error| error.to_string())?;
+    let mut seen = HashSet::from([root_key]);
+    let mut frontier = vec![root.clone()];
+    let mut witnesses = Vec::new();
+    let mut hops = [0_usize; MAX_HOPS];
+    let mut limited = false;
+    'traverse: for (depth, layer) in hops.iter_mut().enumerate() {
+        if frontier.is_empty() {
+            break;
+        }
+        let mut next = Vec::new();
+        for group in frontier.chunks(FRONTIER_BATCH) {
+            for (edges, more) in reader
+                .frontier(group, MAX_EDGES_PER_NODE, EdgeDirection::Incoming)
+                .await
+                .map_err(|error| error.to_string())?
+            {
+                limited |= more;
+                for edge in edges {
+                    let from = edge.from.resource_key().map_err(|error| error.to_string())?;
+                    if seen.contains(&from) {
+                        continue;
+                    }
+                    if witnesses.len() >= MAX_DEPENDENTS {
+                        limited = true;
+                        break 'traverse;
+                    }
+                    seen.insert(from);
+                    *layer = layer.saturating_add(1);
+                    let distance = depth.saturating_add(1);
+                    next.push(edge.from.clone());
+                    witnesses.push((distance, edge));
+                }
+            }
+        }
+        frontier = next;
+    }
+    let status = impact_status(witnesses.len(), hops, limited);
+    let evidence = impact_evidence(root, &status, &witnesses)?;
+    Ok(ImpactTrace {
+        witnesses,
+        status,
+        evidence,
+    })
+}
+
+fn impact_status(count: usize, hops: [usize; MAX_HOPS], limited: bool) -> String {
+    let qualifier = if limited { "at least " } else { "" };
+    let distances = if limited { "observed " } else { "" };
+    let [first, second, third] = hops;
+    format!(
+        "{qualifier}{count} reachable within 3 hops · {distances}H1 {first} / H2 {second} / H3 {third}{}",
+        if limited { " · scan limited" } else { "" }
+    )
+}
+
+fn impact_evidence(
+    root: &GraphNode,
+    status: &str,
+    witnesses: &[(usize, GraphEdge)],
+) -> Result<String, String> {
+    let describe = |node: &GraphNode| {
+        format!("{}/{}/{}/{}", node.account, node.region, node.kind, node.id)
+    };
+    let mut evidence = format!(
+        "Recorded incoming reachability for {}\n{status}\nMinimum observed distance | Source → Target | Relationship [provenance]\n",
+        describe(root)
+    );
+    for (distance, edge) in witnesses {
+        writeln!(
+            evidence,
+            "{distance} | {} → {} | {} [{}]",
+            describe(&edge.from),
+            describe(&edge.to),
+            edge.relation,
+            edge.provenance
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(evidence)
 }
 
 #[cfg(test)]
@@ -381,7 +437,7 @@ mod tests {
     fn launch_with_an_unreachable_database_surfaces_the_error_text() {
         let mut impact = TopologyImpact::default();
         let status = finished(&mut impact, MISSING_DB, endpoint("root"));
-        // The trace ran and reported that the database could not be reached.
+
         assert_eq!(status, "root · PostgreSQL connection failed");
         assert!(impact.graph().is_none());
     }
@@ -405,7 +461,7 @@ mod tests {
         );
         assert_eq!(impact.status(), before);
         assert!(settle(&mut impact));
-        // The refused launch left the pending trace's root in place.
+
         assert!(impact.status().starts_with("root · "));
     }
 
@@ -471,6 +527,177 @@ mod tests {
         );
     }
 
+    fn incoming(edges: Vec<GraphEdge>) -> std::collections::HashMap<String, Vec<GraphEdge>> {
+        let mut table: std::collections::HashMap<String, Vec<GraphEdge>> =
+            std::collections::HashMap::new();
+        for edge in edges {
+            table.entry(edge.to.id.clone()).or_default().push(edge);
+        }
+        table
+    }
+
+    struct TableReader(std::collections::HashMap<String, Vec<GraphEdge>>);
+
+    impl Frontier for TableReader {
+        fn frontier(
+            &mut self,
+            nodes: &[GraphNode],
+            _limit: usize,
+            _direction: EdgeDirection,
+        ) -> impl std::future::Future<
+            Output = Result<Vec<(Vec<GraphEdge>, bool)>, cmdb_view::ViewError>,
+        > + Send {
+            let mut edges = Vec::new();
+            for node in nodes {
+                if let Some(list) = self.0.get(&node.id) {
+                    edges.extend(list.iter().cloned());
+                }
+            }
+            std::future::ready(Ok(vec![(edges, false)]))
+        }
+    }
+
+    fn run_trace(root: &GraphNode, edges: Vec<GraphEdge>) -> Result<ImpactTrace, String> {
+        let table = incoming(edges);
+        let mut reader = TableReader(table);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map_err(|error| error.to_string())?;
+        runtime.block_on(impact_trace(root, &mut reader))
+    }
+
+    fn witness_distances(trace: &ImpactTrace) -> Vec<usize> {
+        trace.witnesses.iter().map(|(distance, _)| *distance).collect()
+    }
+
+    #[test]
+    fn impact_trace_assigns_each_dependent_to_its_hop() -> TestResult {
+        let root = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "root");
+        let level_one = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "l1");
+        let level_two = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "l2");
+        let edges = vec![
+            GraphEdge {
+                from: level_one.clone(),
+                to: root.clone(),
+                relation: "uses".to_owned(),
+                provenance: "model".to_owned(),
+            },
+            GraphEdge {
+                from: level_two.clone(),
+                to: level_one.clone(),
+                relation: "uses".to_owned(),
+                provenance: "scan".to_owned(),
+            },
+        ];
+
+        let trace = run_trace(&root, edges).map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
+
+        assert_eq!(witness_distances(&trace), vec![1, 2]);
+        assert_eq!(
+            trace.status,
+            "2 reachable within 3 hops · H1 1 / H2 1 / H3 0"
+        );
+        assert!(trace.evidence.contains("1 | ") && trace.evidence.contains("2 | "));
+        Ok(())
+    }
+
+    #[test]
+    fn impact_trace_stops_at_a_cycle_without_double_counting() -> TestResult {
+        let root = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "root");
+        let peer = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "peer");
+
+        let edges = vec![
+            GraphEdge {
+                from: peer.clone(),
+                to: root.clone(),
+                relation: "uses".to_owned(),
+                provenance: "model".to_owned(),
+            },
+            GraphEdge {
+                from: root.clone(),
+                to: peer.clone(),
+                relation: "uses".to_owned(),
+                provenance: "model".to_owned(),
+            },
+        ];
+
+        let trace = run_trace(&root, edges).map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
+
+        assert_eq!(witness_distances(&trace), vec![1]);
+        assert_eq!(
+            trace.status,
+            "1 reachable within 3 hops · H1 1 / H2 0 / H3 0"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn impact_trace_stops_at_the_dependent_limit_and_says_so() -> TestResult {
+        let root = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "root");
+
+        let edges: Vec<GraphEdge> = (0..(MAX_DEPENDENTS + 10))
+            .map(|index| GraphEdge {
+                from: fixtures::node(
+                    fixtures::ACCOUNT,
+                    fixtures::REGION,
+                    fixtures::KIND,
+                    &format!("dep{index:03}"),
+                ),
+                to: root.clone(),
+                relation: "uses".to_owned(),
+                provenance: "model".to_owned(),
+            })
+            .collect();
+
+        let trace = run_trace(&root, edges).map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
+
+        assert_eq!(trace.witnesses.len(), MAX_DEPENDENTS, "the cap bounds witnesses");
+        assert_eq!(
+            trace.status,
+            format!(
+                "at least {MAX_DEPENDENTS} reachable within 3 hops · observed H1 {MAX_DEPENDENTS} / H2 0 / H3 0 · scan limited"
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn impact_status_marks_a_truncated_scan() {
+        assert_eq!(
+            impact_status(3, [1, 2, 0], true),
+            "at least 3 reachable within 3 hops · observed H1 1 / H2 2 / H3 0 · scan limited"
+        );
+        assert_eq!(
+            impact_status(3, [1, 2, 0], false),
+            "3 reachable within 3 hops · H1 1 / H2 2 / H3 0"
+        );
+    }
+
+    #[test]
+    fn impact_evidence_lists_each_witness_with_distance_and_provenance() -> TestResult {
+        let root = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "root");
+        let source = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "src");
+        let status = impact_status(1, [1, 0, 0], false);
+        let witnesses = vec![(
+            1,
+            GraphEdge {
+                from: source,
+                to: root.clone(),
+                relation: "depends-on".to_owned(),
+                provenance: "scan".to_owned(),
+            },
+        )];
+
+        let evidence = impact_evidence(&root, &status, &witnesses)
+            .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
+
+        assert!(evidence.starts_with("Recorded incoming reachability for"));
+        assert!(evidence.contains(&status));
+        assert!(evidence.contains("1 | "));
+        assert!(evidence.contains("depends-on [scan]"));
+        Ok(())
+    }
+
     #[test]
     #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
     fn an_isolated_resource_has_no_reachable_dependents() -> TestResult {
@@ -532,8 +759,7 @@ mod tests {
             let graph = impact.graph().ok_or("report graph missing")?;
             assert_eq!(graph.nodes.len(), 3);
             assert_eq!(graph.edges.len(), 2);
-            // Each evidence row names the resources at that hop, the
-            // relationship and where it was recorded.
+
             let at = |id: &str| {
                 format!(
                     "{}/{}/{}/{}",
@@ -560,7 +786,7 @@ mod tests {
                 )),
                 "second hop: {evidence}"
             );
-            // Hop 2 does not skip the middle resource to reach the root.
+
             assert!(!evidence.contains(&format!("2 | {} → {}", at("level-2"), at("root"))));
             fixture.finish().await
         })

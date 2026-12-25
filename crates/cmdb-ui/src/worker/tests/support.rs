@@ -47,6 +47,8 @@ pub(crate) fn queued(
             revisions,
             shutdown,
             thread: Some(thread),
+            disconnect_reported: AtomicBool::new(false),
+            terminal_error_delivered: AtomicBool::new(false),
             pending_test_events: std::cell::RefCell::default(),
         },
         start,

@@ -1,10 +1,11 @@
 use super::RuntimeCatalogCompileError;
+use std::collections::BTreeSet;
 use crate::{
     kind_map::KindMap,
     overlay::{
         CallableOperation, CheckError, CheckedOverlays, Emission, Identity, ItemSelector,
-        KindClassification, MapKeyExclusion, MemberPath, OperationOverlay, ResourceProjection,
-        SkipEvidence,
+        KindClassification, MapKeyExclusion, MemberPath, OperationOverlay,
+        ResourceProjection, SkipEvidence,
     },
 };
 use inventory_core::catalog::runtime::{
@@ -293,16 +294,7 @@ fn validate_compiled_emissions(
             child.operation_name()
         ));
     }
-    if parent.routing() != child.routing()
-        || stages(parent).any(|(scope, region, emission)| {
-            emission != RuntimeEmission::EmitMetadata
-                || stages(child).any(|(child_scope, child_region, child_emission)| {
-                    child_emission != RuntimeEmission::EmitMetadata
-                        || child_scope != scope
-                        || child_region != region
-                })
-        })
-    {
+    if parent.routing() != child.routing() || stages_differ(parent, child) {
         return Err(format!(
             "skip {} branch resource scope or emission differs",
             child.operation_name()
@@ -318,18 +310,55 @@ fn validate_compiled_emissions(
     })
 }
 
+const METADATA_EMISSION_RANK: u8 = 0;
+
+fn stages_differ(parent: &CallablePlan<'_>, child: &CallablePlan<'_>) -> bool {
+    let parent_stages = stages(parent).collect::<BTreeSet<_>>();
+    let child_stages = stages(child).collect::<BTreeSet<_>>();
+    parent_stages != child_stages
+        || stages(parent)
+            .any(|(_, _, _, emission)| emission != METADATA_EMISSION_RANK)
+        || stages(child)
+            .any(|(_, _, _, emission)| emission != METADATA_EMISSION_RANK)
+}
+
 fn stages<'a>(
     plan: &'a CallablePlan<'_>,
-) -> impl Iterator<Item = (PlanScope, Option<&'a str>, RuntimeEmission)> {
-    std::iter::once((plan.scope(), None, plan.emission()))
-        .filter(move |_| plan.branches().is_empty())
-        .chain(plan.branches().iter().map(move |branch| {
-            (
-                branch.scope,
+) -> impl Iterator<Item = (u8, Option<&'a str>, &'a str, u8)> {
+    plan.branches()
+        .iter()
+        .map(Some)
+        .chain(plan.branches().is_empty().then_some(None))
+        .map(move |branch| match branch {
+            Some(branch) => (
+                scope_rank(branch.scope),
                 branch.request_region.as_deref(),
-                plan.effective_emission(Some(branch)),
-            )
-        }))
+                branch.discriminator.as_str(),
+                emission_rank(plan.effective_emission(Some(branch))),
+            ),
+            None => (
+                scope_rank(plan.scope()),
+                None,
+                "",
+                emission_rank(plan.emission()),
+            ),
+        })
+}
+
+fn scope_rank(scope: PlanScope) -> u8 {
+    match scope {
+        PlanScope::Region => 0,
+        PlanScope::Account => 1,
+        PlanScope::HomeRegion => 2,
+    }
+}
+
+fn emission_rank(emission: RuntimeEmission) -> u8 {
+    match emission {
+        RuntimeEmission::EmitMetadata => METADATA_EMISSION_RANK,
+        RuntimeEmission::DiscoveryOnly => 1,
+        RuntimeEmission::WorkOnly => 2,
+    }
 }
 
 fn validate_compiled_emission(
@@ -420,6 +449,271 @@ fn row_fields(fields: &[IdentityFieldPlan]) -> bool {
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kind_map::{ApiOnlyMapping, MappingSource, OperationMapping};
+    use crate::overlay::{
+        Binding, ExecutionBranch, OverlayClass, OperationName, Paginator, Scope, ServiceOverlay,
+    };
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+    use std::collections::BTreeMap;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    const SKIP_REGISTRY: &str = "Id\nItems\nCount\n";
+
+    const SKIP_KINDS: MappingSource<'static> = MappingSource {
+        version: 1,
+        reviewed: "2026-12-24",
+        reviewer: "Skip stage-set fixture",
+        default_unmapped_reason: None,
+        cfn: &[],
+        relations: &[],
+        parent_relations: &[],
+        compound_relations: &[],
+        additional_emissions: &[],
+        relation_targets: &[],
+        bootstraps: &[],
+        api_only: &[ApiOnlyMapping {
+            kind: "AWS::ApiOnly::Thing",
+            reason: "Skip stage-set fixture",
+        }],
+        operations: &[
+            OperationMapping {
+                service: "example",
+                operation: "ListThings",
+                kind: "AWS::ApiOnly::Thing",
+            },
+            OperationMapping {
+                service: "example",
+                operation: "DescribeThing",
+                kind: "AWS::ApiOnly::Thing",
+            },
+        ],
+    };
+
+    fn skip_model() -> serde_json::Value {
+        serde_json::json!({"smithy":"2.0","shapes":{
+            "n#Service":{"type":"service","version":"2020-01-01",
+                "operations":[{"target":"n#ListThings"},{"target":"n#DescribeThing"}],
+                "traits":{
+                    "aws.api#service":{"sdkId":"Example","endpointPrefix":"example","arnNamespace":"example"},
+                    "aws.auth#sigv4":{"name":"example"},
+                    "aws.protocols#restXml":{}}},
+            "n#ListThings":{"type":"operation","input":{"target":"n#ListInput"},
+                "output":{"target":"n#ListOutput"},
+                "traits":{"smithy.api#readonly":{},
+                    "smithy.api#http":{"method":"GET","uri":"/things"}}},
+            "n#DescribeThing":{"type":"operation","input":{"target":"n#DescribeInput"},
+                "output":{"target":"n#DescribeOutput"},
+                "traits":{"smithy.api#readonly":{},
+                    "smithy.api#http":{"method":"GET","uri":"/things/{Id}"}}},
+            "n#ListInput":{"type":"structure","members":{
+                "Id":{"target":"smithy.api#String"}}},
+            "n#DescribeInput":{"type":"structure","members":{
+                "Id":{"target":"smithy.api#String"}}},
+            "n#ListOutput":{"type":"structure","members":{
+                "Items":{"target":"n#Items"}}},
+            "n#DescribeOutput":{"type":"structure","members":{
+                "Items":{"target":"n#Items"}}},
+            "n#Items":{"type":"list","member":{"target":"n#Thing"}},
+            "n#Thing":{"type":"structure","members":{
+                "Id":{"target":"smithy.api#String"},
+                "Count":{"target":"smithy.api#Long"}}}
+        }})
+    }
+
+    fn skip_endpoint() -> Result<crate::endpoints::VerifiedEndpoint, Box<dyn std::error::Error>> {
+        let properties = serde_json::json!({"authSchemes":[{"name":"sigv4","signingName":"example","signingRegion":"us-east-1"}]});
+        let document = serde_json::json!({"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":"https://example.test","properties":properties}}]});
+        let rules = crate::endpoints::RuleSet::parse(
+            std::path::Path::new("skip-stage-endpoint.json"),
+            &document,
+        )?;
+        let cases: Vec<crate::endpoints::Case> = serde_json::from_value(
+            serde_json::json!([{"params":{"Region":"us-east-1"},"expect":{"endpoint":{"url":"https://example.test","properties":properties}}}]),
+        )?;
+        rules
+            .run_cases(&cases)?
+            .verified_endpoint(Some("example"))
+            .map_err(|_| "fixture endpoint evidence failed".into())
+    }
+
+    fn skip_branch(discriminator: &str, scope: Scope) -> ExecutionBranch {
+        ExecutionBranch {
+            discriminator: discriminator.to_owned(),
+            fixed: BTreeMap::new(),
+            bind: BTreeMap::new(),
+            emission: None,
+            row_policy: None,
+            scope,
+            request_region: None,
+        }
+    }
+
+    fn compile_skip_fixture(
+        parent_branches: Vec<ExecutionBranch>,
+        child_branches: Vec<ExecutionBranch>,
+        digest: Option<&str>,
+    ) -> Result<(Vec<u8>, CheckedOverlays), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let source = directory.path().join("source");
+        let model_dir = source.join("models/example/service/2020-01-01");
+        std::fs::create_dir_all(&model_dir)?;
+        std::fs::write(
+            model_dir.join("model.json"),
+            serde_json::to_vec(&skip_model())?,
+        )?;
+        let id = MemberPath::new("Id")?;
+        let skip = Vec::<OperationName>::new();
+        let skip_evidence = BTreeMap::new();
+        let (skip, skip_evidence) = match digest {
+            Some(digest) => (
+                vec![OperationName::new("DescribeThing")?],
+                BTreeMap::from([(
+                    OperationName::new("DescribeThing")?,
+                    SkipEvidence::new(
+                        "example",
+                        "ListThings",
+                        "DescribeThing",
+                        digest,
+                        "ListThings.Items[] == DescribeThing.Items[]",
+                        1,
+                        "2026-12-24",
+                    )?,
+                )]),
+            ),
+            None => (skip, skip_evidence),
+        };
+        let list_plan = OperationOverlay {
+            class: Some(OverlayClass::Enumerate),
+            scope: Some(Scope::Region),
+            items: Some(ItemSelector::parse("Items")?),
+            identity: Some(Identity::Key(vec![id.clone()])),
+            paginator: Some(Paginator::None),
+            branches: parent_branches,
+            skip,
+            skip_evidence,
+            ..OperationOverlay::default()
+        };
+        let describe_plan = OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            scope: Some(Scope::Region),
+            items: Some(ItemSelector::parse("Items")?),
+            identity: Some(Identity::Key(vec![id.clone()])),
+            paginator: Some(Paginator::None),
+            bind: BTreeMap::from([(
+                MemberPath::new("Id")?,
+                Binding::From {
+                    operation: OperationName::new("ListThings")?,
+                    path: MemberPath::new("Id")?,
+                },
+            )]),
+            branches: child_branches,
+            ..OperationOverlay::default()
+        };
+        let policies = [ServiceOverlay::new(
+            "example",
+            vec![("ListThings", list_plan), ("DescribeThing", describe_plan)],
+        )?];
+        let checked = crate::overlay::check_policies(
+            &source,
+            &policies,
+            &crate::classes::DenyList::builtin(),
+        )?;
+        let fields = crate::smithy::Registry::parse(SKIP_REGISTRY)?;
+        let base = crate::smithy::build_catalog(&source, &fields, "skip-stage-fixture")?;
+        let kinds = SKIP_KINDS.compile(&crate::names::Exceptions::none())?;
+        let endpoints = BTreeMap::from([("example".to_owned(), skip_endpoint()?)]);
+        let bytes = crate::runtime_catalog::augment(&base, &checked, &kinds, &endpoints)?;
+        Ok((bytes, checked))
+    }
+
+    fn validated_receipts(
+        parent_branches: Vec<ExecutionBranch>,
+        child_branches: Vec<ExecutionBranch>,
+    ) -> Result<(), String> {
+        let (base_bytes, _) =
+            compile_skip_fixture(parent_branches.clone(), child_branches.clone(), None)
+                .map_err(|error| error.to_string())?;
+        let base_catalog =
+            RuntimeCatalog::from_bytes(&base_bytes).map_err(|error| error.to_string())?;
+        let digest = SkipEvidence::fingerprint(&base_catalog, "example", "ListThings", "DescribeThing")
+            .map_err(|error| error.to_string())?;
+        let (bytes, checked) =
+            compile_skip_fixture(parent_branches, child_branches, Some(&digest))
+                .map_err(|error| error.to_string())?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes).map_err(|error| error.to_string())?;
+        validate_receipts(&catalog, &checked).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn given_missing_child_branch_when_stage_sets_compared_then_receipts_rejected() -> TestResult {
+        let error = validated_receipts(
+            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Region)],
+            vec![skip_branch("manual", Scope::Region)],
+        )
+        .err()
+        .ok_or("stage-set gap accepted")?;
+        assert!(error.contains("branch resource scope or emission differs"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn given_matching_stage_sets_when_receipts_validated_then_accepted() -> TestResult {
+        validated_receipts(
+            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Region)],
+            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Region)],
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn given_branch_scope_mismatch_when_stage_sets_compared_then_receipts_rejected()
+    -> TestResult {
+        let error = validated_receipts(
+            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Region)],
+            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Account)],
+        )
+        .err()
+        .ok_or("scope mismatch accepted")?;
+        assert!(error.contains("branch resource scope or emission differs"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn given_extra_parent_branch_when_stage_sets_compared_then_receipts_rejected()
+    -> TestResult {
+        let error = validated_receipts(
+            vec![
+                skip_branch("manual", Scope::Region),
+                skip_branch("automated", Scope::Region),
+                skip_branch("backup", Scope::Region),
+            ],
+            vec![skip_branch("manual", Scope::Region)],
+        )
+        .err()
+        .ok_or("extra parent branch accepted")?;
+        assert!(error.contains("branch resource scope or emission differs"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn given_branchless_parent_when_child_has_branches_then_receipts_rejected() -> TestResult {
+        let error = validated_receipts(vec![], vec![skip_branch("manual", Scope::Region)])
+            .err()
+            .ok_or("branchless/branched mismatch accepted")?;
+        assert!(error.contains("branch resource scope or emission differs"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn given_branchless_parent_and_child_when_stage_sets_compared_then_accepted() -> TestResult {
+        validated_receipts(vec![], vec![])?;
+        Ok(())
+    }
+}
 pub(crate) fn check_root(
     root: &std::path::Path,
     checked: &CheckedOverlays,

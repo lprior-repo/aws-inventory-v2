@@ -21,20 +21,21 @@ ASSUME Profiles # {} /\ Profiles \subseteq 1..9
 
 VARIABLES
   now,         \* environment clock (Millis)
-  phase,       \* "Idle" | "Pass" | "Stopped"          (enum Phase, scheduler.rs:82-87)
+  phase,       \* "Idle" | "Pass" | "Retry" | "Stopped"  (enum Phase, scheduler.rs:82-87)
   idleDue,     \* Phase::Idle { due }                  (scheduler.rs:84)
   nextDue,     \* Pass.next_due                         (scheduler.rs:61)
   passes,      \* Scheduler.passes                      (scheduler.rs:93)
   order,       \* Pass.order (sequence of profiles)     (scheduler.rs:59)
   cursor,      \* Pass.cursor, 1-based index into order (scheduler.rs:60)
-  deferred,    \* Pass.deferred                         (scheduler.rs:62)
+  deferred,    \* Scheduler.deferred (top-level)        (scheduler.rs:96)
   progressed,  \* Pass.progressed                       (scheduler.rs:63)
+  retryProfile,\* Phase::Retry { profile }              (scheduler.rs:85)
   last         \* Scheduler.last_completed; -1 = None   (scheduler.rs:92)
 
 vars == <<now, phase, idleDue, nextDue, passes, order, cursor, deferred,
-          progressed, last>>
+          progressed, retryProfile, last>>
 
-Phases == {"Idle", "Pass", "Stopped"}
+Phases == {"Idle", "Pass", "Retry", "Stopped"}
 
 TimeBound == MaxNow + (MaxPasses + 1) * Interval
 
@@ -50,6 +51,12 @@ SortRec(S, l) ==
 
 Stalest(l) == SortRec(Profiles, l)
 
+\* scheduler.rs:193-196 wake_owner removes the FIRST occurrence of `profile`
+\* from deferred (Vec::remove at position). Requires p \in deferred (guarded).
+RemoveFirst(s, p) ==
+  LET idx == CHOOSE i \in 1..Len(s) : s[i] = p IN
+  SubSeq(s, 1, idx - 1) \o SubSeq(s, idx + 1, Len(s))
+
 TypeOK ==
   /\ now \in 0..TimeBound
   /\ phase \in Phases
@@ -60,6 +67,7 @@ TypeOK ==
   /\ cursor \in 1..(Len(order) + 2)
   /\ deferred \in Seq(Profiles)
   /\ progressed \in BOOLEAN
+  /\ retryProfile \in Profiles
   /\ last \in [Profiles -> -1..TimeBound]
 
 Init ==
@@ -72,6 +80,7 @@ Init ==
   /\ cursor = 1
   /\ deferred = <<>>
   /\ progressed = FALSE
+  /\ retryProfile = CHOOSE p \in Profiles : TRUE
   /\ last = [p \in Profiles |-> -1]     \* seeded freshness simplified to "never"
 
 (* ---- clock (environment) ------------------------------------------------ *)
@@ -80,7 +89,7 @@ Tick ==                                  \* Environment::now advancing (serve.rs
   /\ now < MaxNow
   /\ now' = now + 1
   /\ UNCHANGED <<phase, idleDue, nextDue, passes, order, cursor, deferred,
-                 progressed, last>>
+                 progressed, retryProfile, last>>
 
 (* ---- scheduler transitions ---------------------------------------------- *)
 
@@ -96,7 +105,7 @@ StartPass ==
   /\ nextDue' = now + Interval                  \* scheduler.rs:190 (pass START + interval)
   /\ deferred' = <<>>
   /\ progressed' = FALSE
-  /\ UNCHANGED <<now, idleDue, last>>
+  /\ UNCHANGED <<now, idleDue, retryProfile, last>>
 
 \* scheduler.rs:168 (Idle, now < due) -> Action::Sleep{until}; serve.rs:62-66
 \* sleeps and, on Wake::Elapsed, the clock reaches `until`.
@@ -105,7 +114,7 @@ SleepUntilDue ==
   /\ now < idleDue
   /\ now' = idleDue
   /\ UNCHANGED <<phase, idleDue, nextDue, passes, order, cursor, deferred,
-                 progressed, last>>
+                 progressed, retryProfile, last>>
 
 \* scheduler.rs:174 (Pass, cursor has a profile) -> Action::Run{profile};
 \* serve.rs:67-70 runs it and calls record. The four record() arms follow.
@@ -118,14 +127,16 @@ CompleteRun ==
      /\ cursor' = cursor + 1                    \* scheduler.rs:138
      /\ progressed' = TRUE
      /\ last' = [last EXCEPT ![p] = now]
-     /\ UNCHANGED <<now, phase, idleDue, nextDue, passes, order, deferred>>
+     /\ UNCHANGED <<now, phase, idleDue, nextDue, passes, order, deferred,
+                     retryProfile>>
 
 \* scheduler.rs:146: Failed sets progressed only.
 FailRun ==
   /\ RunGuard
   /\ cursor' = cursor + 1
   /\ progressed' = TRUE
-  /\ UNCHANGED <<now, phase, idleDue, nextDue, passes, order, deferred, last>>
+  /\ UNCHANGED <<now, phase, idleDue, nextDue, passes, order, deferred,
+                 retryProfile, last>>
 
 \* scheduler.rs:147: NotOwner appends the profile to deferred.
 NotOwnerRun ==
@@ -133,14 +144,16 @@ NotOwnerRun ==
   /\ LET p == order[cursor] IN
      /\ cursor' = cursor + 1
      /\ deferred' = Append(deferred, p)
-     /\ UNCHANGED <<now, phase, idleDue, nextDue, passes, order, progressed, last>>
+     /\ UNCHANGED <<now, phase, idleDue, nextDue, passes, order, progressed,
+                     retryProfile, last>>
 
 \* scheduler.rs:148: Interrupted moves the phase to Stopped.
 InterruptRun ==
   /\ RunGuard
   /\ cursor' = cursor + 1
   /\ phase' = "Stopped"
-  /\ UNCHANGED <<now, idleDue, nextDue, passes, order, deferred, progressed, last>>
+  /\ UNCHANGED <<now, idleDue, nextDue, passes, order, deferred, progressed,
+                 retryProfile, last>>
 
 \* scheduler.rs:71-79 (requeue_deferred returns true) via scheduler.rs:176.
 \* Taken only when cursor is exhausted, some profile progressed, and deferred
@@ -154,7 +167,7 @@ RequeueDeferred ==
   /\ cursor' = 1
   /\ progressed' = FALSE
   /\ deferred' = <<>>
-  /\ UNCHANGED <<now, phase, idleDue, nextDue, passes, last>>
+  /\ UNCHANGED <<now, phase, idleDue, nextDue, passes, last, retryProfile>>
 
 \* scheduler.rs:175-178: pass exhausted and requeue_deferred() returned false
 \* -> phase = Idle{ due: pass.next_due }. Deferred work is dropped if no
@@ -165,7 +178,8 @@ EndPass ==
   /\ ~(progressed /\ deferred # <<>>)
   /\ phase' = "Idle"
   /\ idleDue' = nextDue
-  /\ UNCHANGED <<now, nextDue, passes, order, cursor, deferred, progressed, last>>
+  /\ UNCHANGED <<now, nextDue, passes, order, cursor, deferred, progressed,
+                 retryProfile, last>>
 
 \* scheduler.rs:153-155 request_stop, called from serve.rs:54-56 (stop flag)
 \* and serve.rs:63-65 (sleep woke with Wake::Stop). Any non-Stopped phase.
@@ -173,7 +187,52 @@ RequestStop ==
   /\ phase # "Stopped"
   /\ phase' = "Stopped"
   /\ UNCHANGED <<now, idleDue, nextDue, passes, order, cursor, deferred,
-                 progressed, last>>
+                 progressed, retryProfile, last>>
+
+\* scheduler.rs:186-198 wake_owner: an ownership hint for a deferred profile
+\* arrives before the due time. The environment supplies a specific profile
+\* (serve.rs:73 wait_for_owner); modeled non-deterministically over deferred.
+\* Removes that profile from deferred (first occurrence) and enters
+\* Phase::Retry { profile, due: idleDue }.
+WakeOwnerWith(p) ==
+  /\ phase = "Idle"
+  /\ now < idleDue
+  /\ Len(deferred) > 0
+  /\ p \in {deferred[i] : i \in 1..Len(deferred)}
+  /\ phase' = "Retry"
+  /\ retryProfile' = p
+  /\ deferred' = RemoveFirst(deferred, p)
+  /\ UNCHANGED <<now, idleDue, nextDue, passes, order, cursor, progressed, last>>
+
+WakeOwner == \E p \in Profiles : WakeOwnerWith(p)
+
+\* scheduler.rs:216 step in Retry emits Action::Run{profile}; serve.rs:71 runs
+\* retry_profile and calls record. The three record() arms follow (135-149).
+RetryGuard == phase = "Retry"
+
+\* scheduler.rs:143-147: Completed sets last[profile]=now and phase=Idle{due}.
+RetryComplete ==
+  /\ RetryGuard
+  /\ phase' = "Idle"
+  /\ idleDue' = idleDue
+  /\ last' = [last EXCEPT ![retryProfile] = now]
+  /\ UNCHANGED <<now, nextDue, passes, order, cursor, deferred, progressed,
+                 retryProfile>>
+
+\* scheduler.rs:144-145 + 153-155: Interrupted moves to Stopped (record sets
+\* phase=Idle{due} first, then request_stop overwrites with Stopped).
+RetryInterrupt ==
+  /\ RetryGuard
+  /\ phase' = "Stopped"
+  /\ UNCHANGED <<now, idleDue, nextDue, passes, order, cursor, deferred,
+                 progressed, retryProfile, last>>
+
+\* scheduler.rs:143: Failed leaves phase=Idle{due}, no other change.
+RetryFail ==
+  /\ RetryGuard
+  /\ phase' = "Idle"
+  /\ UNCHANGED <<now, idleDue, nextDue, passes, order, cursor, deferred,
+                 progressed, retryProfile, last>>
 
 \* scheduler.rs:167 (Stopped => Action::Stop) and serve.rs:58-61 return.
 Done ==
@@ -190,6 +249,10 @@ Next ==
   \/ InterruptRun
   \/ RequeueDeferred
   \/ EndPass
+  \/ WakeOwner
+  \/ RetryComplete
+  \/ RetryInterrupt
+  \/ RetryFail
   \/ RequestStop
   \/ Done
 

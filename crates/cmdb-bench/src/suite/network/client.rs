@@ -21,9 +21,7 @@ pub(super) struct Factory {
 
 impl Factory {
     pub(super) fn new(case: &Case, ca_pem: Option<&[u8]>) -> SuiteResult<Self> {
-        // The raw connector requires Smithy components but does not consult
-        // orchestrator/auth/retry providers. Prepare fixture plumbing outside
-        // every timed client-construction path.
+
         let components = RuntimeComponentsBuilder::for_tests()
             .with_time_source(Some(aws_smithy_async::time::SystemTimeSource::new()))
             .build()?;
@@ -105,6 +103,27 @@ async fn send(
     connector: Option<&SharedHttpConnector>,
     payload: &Bytes,
 ) -> SuiteResult<u64> {
+    send_timed(
+        request,
+        case,
+        factory,
+        connector,
+        payload,
+        async |received, status, id, protocol, payload| {
+            validate(received, status, id, protocol, payload)
+        },
+    )
+    .await
+}
+
+async fn send_timed(
+    request: Request,
+    case: &Case,
+    factory: &Factory,
+    connector: Option<&SharedHttpConnector>,
+    payload: &Bytes,
+    verify: impl AsyncFnOnce(Received, u16, &str, Protocol, &Bytes) -> SuiteResult,
+) -> SuiteResult<u64> {
     let started = Instant::now();
     let fresh;
     let connector = if case.pool == Pool::FreshClient {
@@ -116,15 +135,8 @@ async fn send(
     let received =
         tokio::time::timeout(Duration::from_secs(30), receive(connector, request.request))
             .await??;
-    let elapsed_ns = u64::try_from(started.elapsed().as_nanos())?;
-    validate(
-        received,
-        request.status,
-        &request.id,
-        case.protocol,
-        payload,
-    )?;
-    Ok(elapsed_ns)
+    verify(received, request.status, &request.id, case.protocol, payload).await?;
+    Ok(u64::try_from(started.elapsed().as_nanos())?)
 }
 
 struct Received {
@@ -191,6 +203,7 @@ fn validate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::Fault;
 
     fn response() -> Received {
         Received {
@@ -246,6 +259,51 @@ mod tests {
             "7",
             Protocol::Http1,
             &payload,
+        )?;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn latency_boundary_includes_response_validation() -> SuiteResult {
+        let case = Case {
+            protocol: Protocol::Http1,
+            pool: Pool::Warm,
+            fault: Fault::None,
+            concurrency: 1,
+            requests: 1,
+            payload_bytes: 1_024,
+            response_delay_ms: 0,
+            origins: 1,
+            connection_limit: 1,
+        };
+        let payload = crate::suite::network::server::payload(case.payload_bytes, 11);
+        let mut peer = crate::suite::network::server::Peer::start(&case, payload.clone()).await?;
+        let factory = Factory::new(&case, peer.ca_pem())?;
+        let connector = factory.build()?;
+        let address = peer
+            .addresses()
+            .first()
+            .ok_or("loopback peer bound no address")?;
+        let request = requests(std::slice::from_ref(address), &case, false)?
+            .into_iter()
+            .next()
+            .ok_or("no measured request built")?;
+        let latency = send_timed(
+            request,
+            &case,
+            &factory,
+            Some(&connector),
+            &payload,
+            async |received, status, id, protocol, payload| {
+                tokio::time::sleep(Duration::from_millis(40)).await;
+                validate(received, status, id, protocol, payload)
+            },
+        )
+        .await?;
+        peer.stop().await?;
+        crate::suite::check(
+            latency >= 40_000_000,
+            "latency must include the validation delay",
         )?;
         Ok(())
     }

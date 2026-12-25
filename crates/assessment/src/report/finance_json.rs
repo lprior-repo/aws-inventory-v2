@@ -8,7 +8,7 @@ use crate::finance::annualized_cost::{
     Annualization, AnnualizationUnavailable, FX_SCALE, ObservationWindow, SeriesAnnualization,
     SeriesUnavailable, recompute_annualized_units,
 };
-use crate::finance::attribution_coverage::AttributionCoverageState;
+use crate::finance::attribution_coverage::{AttributionCoverageState, attribution_state_for};
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
 use crate::finance::cost_trend::TrendScope;
 use crate::finance::gpu_sagemaker_spend::{
@@ -181,19 +181,24 @@ pub(super) fn validate(value: &Value) -> Result<(), JsonError> {
     let observed = bounded_count(evidence, "observed_lines")?;
     let matched = bounded_count(evidence, "matched_lines")?;
     let unresolved = bounded_count(evidence, "unresolved_lines")?;
+    let graph_coverage = validate_graph_coverage(object.get("graph_coverage"))?;
     if matched.checked_add(unresolved) != Some(observed)
-        || !state_matches_counts(state, observed, unresolved)
+        || !state_matches_counts(state, observed, unresolved, graph_coverage)
     {
         return Err(JsonError::InvalidField("finance_attribution.evidence"));
     }
-    let graph_coverage = validate_graph_coverage(object.get("graph_coverage"))?;
-    validate_complete_attribution(object.get("complete_attribution"), observed, unresolved)?;
+    validate_complete_attribution(
+        object.get("complete_attribution"),
+        observed,
+        unresolved,
+        graph_coverage,
+    )?;
     let keys = object
         .get("keys")
         .and_then(Value::as_array)
         .filter(|keys| keys.len() <= crate::finance::bill::MAX_BILL_LINES)
         .ok_or(JsonError::InvalidField("finance_attribution.keys"))?;
-    let (key_observed, key_matched, key_unresolved) = validate_keys(keys)?;
+    let (key_observed, key_matched, key_unresolved) = validate_keys(keys, graph_coverage)?;
     if (key_observed, key_matched, key_unresolved) != (observed, matched, unresolved) {
         return Err(JsonError::InvalidField("finance_attribution.keys"));
     }
@@ -201,12 +206,20 @@ pub(super) fn validate(value: &Value) -> Result<(), JsonError> {
         .get("totals")
         .and_then(Value::as_array)
         .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
-    validate_totals(totals, keys, (observed, matched, unresolved))?;
+    validate_totals(
+        totals,
+        keys,
+        (observed, matched, unresolved),
+        graph_coverage,
+    )?;
     validate_annualization(object.get("annualization"), keys)?;
     validate_source(object.get("source"), observed, state, graph_coverage)
 }
 
-fn validate_keys(keys: &[Value]) -> Result<(usize, usize, usize), JsonError> {
+fn validate_keys(
+    keys: &[Value],
+    graph_coverage: Option<&str>,
+) -> Result<(usize, usize, usize), JsonError> {
     let mut counts = (0usize, 0usize, 0usize);
     for value in keys {
         let key = value
@@ -218,7 +231,7 @@ fn validate_keys(keys: &[Value]) -> Result<(usize, usize, usize), JsonError> {
         if observed == 0 || matched.checked_add(unresolved) != Some(observed) {
             return Err(JsonError::InvalidField("finance_attribution.keys[]"));
         }
-        validate_key_fields(key)?;
+        validate_key(key, graph_coverage)?;
         validate_key_amounts(key)?;
         counts.0 = checked_count_sum(counts.0, observed)?;
         counts.1 = checked_count_sum(counts.1, matched)?;
@@ -227,7 +240,7 @@ fn validate_keys(keys: &[Value]) -> Result<(usize, usize, usize), JsonError> {
     Ok(counts)
 }
 
-fn validate_key_fields(key: &Map<String, Value>) -> Result<(), JsonError> {
+fn validate_key(key: &Map<String, Value>, graph_coverage: Option<&str>) -> Result<(), JsonError> {
     for field in [
         "payer_account",
         "usage_account",
@@ -262,7 +275,7 @@ fn validate_key_fields(key: &Map<String, Value>) -> Result<(), JsonError> {
     }
     let observed = bounded_count(key, "observed_lines")?;
     let unresolved = bounded_count(key, "unresolved_lines")?;
-    if !state_matches_counts(state, observed, unresolved) {
+    if !state_matches_counts(state, observed, unresolved, graph_coverage) {
         return Err(JsonError::InvalidField("finance_attribution.key.state"));
     }
     Ok(())
@@ -407,26 +420,35 @@ fn validate_complete_attribution(
     value: Option<&Value>,
     observed: usize,
     unresolved: usize,
+    graph_coverage: Option<&str>,
 ) -> Result<(), JsonError> {
     match (observed, value) {
         (0, Some(Value::Null)) => Ok(()),
         (0, _) => Err(JsonError::InvalidField(
             "finance_attribution.complete_attribution",
         )),
-        (_, Some(Value::Bool(complete))) if *complete == (unresolved == 0) => Ok(()),
+        (_, Some(Value::Bool(complete)))
+            if *complete == (unresolved == 0 && graph_coverage == Some("complete")) =>
+        {
+            Ok(())
+        }
         _ => Err(JsonError::InvalidField(
             "finance_attribution.complete_attribution",
         )),
     }
 }
 
-fn state_matches_counts(state: &str, observed: usize, unresolved: usize) -> bool {
-    match state {
-        "unknown" => observed == 0,
-        "partial" => observed > 0 && unresolved > 0,
-        "complete" => observed > 0 && unresolved == 0,
-        _ => false,
-    }
+fn state_matches_counts(
+    state: &str,
+    observed: usize,
+    unresolved: usize,
+    graph_coverage: Option<&str>,
+) -> bool {
+    coverage_state(attribution_state_for(
+        graph_coverage == Some("complete"),
+        observed,
+        unresolved,
+    )) == state
 }
 
 fn known_graph_status(value: &str) -> bool {
@@ -490,6 +512,7 @@ fn validate_totals(
     totals: &[Value],
     keys: &[Value],
     counts: (usize, usize, usize),
+    graph_coverage: Option<&str>,
 ) -> Result<(), JsonError> {
     let mut expected = BTreeMap::new();
     for key in keys {
@@ -550,7 +573,7 @@ fn validate_totals(
                 != (expected.observed, expected.matched, expected.unresolved)
             || matched_amount.checked_add(unresolved_amount) != Some(observed_amount)
             || matched.checked_add(unresolved) != Some(observed)
-            || !state_matches_counts(state, observed, unresolved)
+            || !state_matches_counts(state, observed, unresolved, graph_coverage)
         {
             return Err(JsonError::InvalidField("finance_attribution.totals[]"));
         }

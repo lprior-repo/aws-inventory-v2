@@ -1,9 +1,4 @@
-//! `aws-inventory cost`: one AWS Data Exports CUR 2.0 partition on local disk
-//! to a per-currency cost report, with no AWS calls.
-//!
-//! This file is the thin shell (file system and PostgreSQL); every decision
-//! lives in the pure modules below. The behaviour is specified by
-//! specs/tla/cost_command/CostCommand.tla.
+
 
 pub mod convert;
 pub mod fold;
@@ -22,6 +17,34 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+const MAX_PART_ROW_GROUP_BYTES: u64 = 64 * 1024 * 1024;
+
+const MAX_RETAINED_BYTES: u64 = 32 * 1024 * 1024;
+
+fn owned_row_bytes(row: &OwnedRow) -> u64 {
+    const OVERHEAD: u64 = 64;
+    let text = [
+        row.line_item_type.as_deref(),
+        row.reservation_arn.as_deref(),
+        row.period_start.as_deref(),
+        row.payer_account.as_deref(),
+        row.usage_account.as_deref(),
+        row.region.as_deref(),
+        row.service.as_deref(),
+        row.usage.as_deref(),
+        row.usage_start.as_deref(),
+        row.usage_end.as_deref(),
+        row.usage_amount.as_deref(),
+        row.amount.as_deref(),
+        row.currency.as_deref(),
+        row.resource_id.as_deref(),
+    ]
+    .into_iter()
+    .map(|field| field.map_or(0_u64, |text| u64::try_from(text.len()).unwrap_or(u64::MAX)))
+    .fold(0_u64, |total, bytes| total.saturating_add(bytes));
+    text.saturating_add(OVERHEAD)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Json,
@@ -30,24 +53,22 @@ pub enum Format {
 
 #[derive(Clone, Debug)]
 pub struct Request {
-    /// The export directory that holds `data/` and `metadata/`.
+
     pub cur_dir: PathBuf,
-    /// `YYYY-MM`, already checked by `BillingPeriod::parse`.
+
     pub period: String,
-    /// Environment variable that holds a PostgreSQL reader URL.
+
     pub database_env: Option<String>,
     pub format: Format,
 }
 
-/// Rows of one listed part, in read order.
 #[derive(Clone, Debug)]
 pub struct Part {
-    /// Path relative to `--cur-dir`; the ledger's file ID.
+
     pub file_id: String,
     pub rows: Vec<OwnedRow>,
 }
 
-/// Everything read from the export before the library runs.
 #[derive(Clone, Debug)]
 pub struct Export {
     pub parts: Vec<Part>,
@@ -59,7 +80,6 @@ impl Export {
         self.parts.iter().map(|part| part.rows.len()).sum()
     }
 
-    /// Global row numbers of cost lines whose shortest decimal was rounded.
     pub fn rounded_rows(&self) -> BTreeSet<usize> {
         self.parts
             .iter()
@@ -70,7 +90,6 @@ impl Export {
     }
 }
 
-/// Runs the command: the rendered report, or the refusal.
 pub async fn run(request: &Request) -> Result<String, Refusal> {
     let export = read_export(&request.cur_dir, &request.period)?;
     let stored = match &request.database_env {
@@ -84,7 +103,6 @@ pub async fn run(request: &Request) -> Result<String, Refusal> {
     })
 }
 
-/// `validate_counts` and the library ledger of `export`, handed to `use_ledger`.
 fn with_ledger<T>(
     export: &Export,
     use_ledger: impl FnOnce(&report::Ledger<'_, '_>) -> Result<T, Refusal>,
@@ -95,8 +113,7 @@ fn with_ledger<T>(
         .iter()
         .map(|part| part.rows.iter().map(OwnedRow::view).collect())
         .collect();
-    // One export per non-empty listed part: the library refuses an empty
-    // part without an authenticated source identity.
+
     let exports: Vec<BillExport<'_, '_, '_>> = export
         .parts
         .iter()
@@ -107,7 +124,6 @@ fn with_ledger<T>(
     use_ledger(&report::reconcile(&exports)?)
 }
 
-/// The distinct candidate keys of the export's lines, for the stored-key read.
 pub fn lookup_keys(export: &Export) -> Result<Vec<CandidateKey>, Refusal> {
     with_ledger(export, |ledger| {
         Ok(report::distinct_keys(&report::candidate_keys(
@@ -116,11 +132,6 @@ pub fn lookup_keys(export: &Export) -> Result<Vec<CandidateKey>, Refusal> {
     })
 }
 
-/// The pure pipeline of the command over an export already read: validated
-/// counts, the library ledger and its roll-up. `stored`, when given, is the
-/// set of stored resource keys the candidate join looks lines up in; `None`
-/// leaves the join absent. The client report passes every key of its one
-/// source, so its cost section equals this command's output.
 pub fn cost_report(
     export: &Export,
     period: &str,
@@ -140,8 +151,6 @@ pub fn cost_report(
     })
 }
 
-/// Reads the manifest and then every listed part, in manifest order.
-/// Unlisted files in the partition are never opened.
 pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
     let bytes = read_manifest(cur_dir, period)?;
     let plan = manifest::plan_manifest(&bytes, period)?;
@@ -177,9 +186,7 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|error| no_manifest(error.to_string()))?;
-        // Follows symbolic links; subdirectories (per-execution copies) do
-        // not count. An entry that cannot be inspected (a dangling link)
-        // counts, so it is refused rather than silently passed over.
+
         let is_file = std::fs::metadata(entry.path())
             .ok()
             .is_none_or(|metadata| metadata.is_file());
@@ -208,18 +215,13 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
     Ok(bytes)
 }
 
-/// Reads one listed part (`OpenPart` then `ReadRow` for each row). `count`
-/// is the number of rows read so far across parts; rows are numbered
-/// globally from 1 in manifest order (`GlobalRowNumbers`).
 pub fn read_part<R: ChunkReader + 'static>(
     source: R,
     file_id: &str,
     period: &str,
     count: &mut usize,
 ) -> Result<Vec<OwnedRow>, Refusal> {
-    // The Parquet crate asserts on some corrupt metadata (for example a
-    // negative column chunk offset) instead of returning an error. Such a
-    // part is unreadable: refuse it rather than abort without a reason.
+
     let mut read = *count;
     let rows = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         read_part_rows(source, file_id, period, &mut read)
@@ -243,12 +245,23 @@ fn read_part_rows<R: ChunkReader + 'static>(
     let unreadable = |why: String| refuse(Reason::UnreadablePart, format!("{file_id}: {why}"));
     let reader =
         SerializedFileReader::new(source).map_err(|error| unreadable(error.to_string()))?;
+
+    for group in reader.metadata().row_groups() {
+        let bytes = u64::try_from(group.total_byte_size())
+            .map_err(|_| unreadable("a row group reports a negative byte size".to_owned()))?;
+        if bytes > MAX_PART_ROW_GROUP_BYTES {
+            return Err(unreadable(format!(
+                "a row group holds {bytes} bytes, above the {MAX_PART_ROW_GROUP_BYTES} byte bound"
+            )));
+        }
+    }
     let projection = plan_projection(reader.metadata().file_metadata().schema_descr())
         .map_err(|refusal| refuse(refusal.reason, format!("{file_id}: {}", refusal.detail)))?;
     let rows = reader
         .get_row_iter(Some(projection.schema.clone()))
         .map_err(|error| unreadable(error.to_string()))?;
     let mut owned = Vec::new();
+    let mut retained = 0_u64;
     for row in rows {
         let row = row.map_err(|error| unreadable(error.to_string()))?;
         let number = count
@@ -263,14 +276,19 @@ fn read_part_rows<R: ChunkReader + 'static>(
                     ),
                 )
             })?;
-        owned.push(project_row(&row, &projection, period, number, file_id)?);
+        let projected = project_row(&row, &projection, period, number, file_id)?;
+        retained = retained.saturating_add(owned_row_bytes(&projected));
+        if retained > MAX_RETAINED_BYTES {
+            return Err(unreadable(format!(
+                "the projected rows retain {retained} bytes, above the {MAX_RETAINED_BYTES} byte bound"
+            )));
+        }
+        owned.push(projected);
         *count = number;
     }
     Ok(owned)
 }
 
-/// The candidate keys stored in the inventory, read in one read-only,
-/// repeatable-read snapshot (`ReadSnapshot`, `OneSnapshot`).
 async fn read_stored_keys(
     database_env: &str,
     keys: &[CandidateKey],
@@ -292,7 +310,7 @@ async fn read_stored_keys(
                 .iter()
                 .map(|(account, region, id)| (account.as_str(), region.as_str(), id.as_str()))
                 .collect();
-            // An error drops the snapshot, which rolls the transaction back.
+
             let found = snapshot
                 .stored_resource_ids(&ids)
                 .await

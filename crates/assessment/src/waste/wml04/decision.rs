@@ -132,15 +132,13 @@ pub(super) struct RateBinding {
     pub source_sha256: [u8; 32],
     pub quantity_scaled: i128,
     pub instance_type_digest: [u8; 32],
-    pub usd_micros_per_hour: i128,
+    pub usd_scaled_per_hour: i128,
 }
 
-/// Resolved on-demand USD microdollars per instance-hour. `None` means the
-/// quote was not resolved; a hygiene flag never claims billing on its own.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OnDemandRate {
-    pub usd_micros_per_hour: Option<i128>,
+    pub usd_scaled_per_hour: Option<i128>,
     #[cfg(not(inventory_verus))]
     pub(super) binding: Option<RateBinding>,
 }
@@ -150,11 +148,11 @@ impl OnDemandRate {
     /// Construct an unbound rate for pure classification only. The consuming
     /// report boundary rejects it for priced publication.
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == unbound_rate_spec(usd_micros_per_hour),
+        result == unbound_rate_spec(usd_scaled_per_hour),
     ))]
-    pub const fn unbound(usd_micros_per_hour: Option<i128>) -> Self {
+    pub const fn unbound(usd_scaled_per_hour: Option<i128>) -> Self {
         OnDemandRate {
-            usd_micros_per_hour,
+            usd_scaled_per_hour,
             #[cfg(not(inventory_verus))]
             binding: None,
         }
@@ -189,8 +187,8 @@ pub enum Classification {
 #[cfg(inventory_verus)]
 verus! {
 
-pub open spec fn unbound_rate_spec(usd_micros_per_hour: Option<i128>) -> OnDemandRate {
-    OnDemandRate { usd_micros_per_hour }
+pub open spec fn unbound_rate_spec(usd_scaled_per_hour: Option<i128>) -> OnDemandRate {
+    OnDemandRate { usd_scaled_per_hour }
 }
 
 pub open spec fn opt_nonneg_spec(value: Option<i128>) -> bool {
@@ -215,9 +213,18 @@ pub open spec fn quantities_valid_spec(e: WorkloadEvidence) -> bool {
 }
 
 pub open spec fn resolved_rate_spec(rate: OnDemandRate) -> Option<i128> {
-    match rate.usd_micros_per_hour {
+    match rate.usd_scaled_per_hour {
         Some(r) if r >= 0 => Some(r),
         _ => None,
+    }
+}
+
+pub open spec fn truncated_micros_spec(raw: int) -> int {
+    if raw >= 0int {
+        raw / 10_000int
+    } else {
+        0int - ((0int - (raw + 1int)) / 10_000int)
+            - (if (0int - (raw + 1int)) % 10_000int == 9_999int { 1int } else { 0int })
     }
 }
 
@@ -310,9 +317,10 @@ pub open spec fn classify_gpu_spec(
                                             None => Classification::NotAssessed(
                                                 NotAssessedReason::ArithmeticOverflow,
                                             ),
-                                            Some(delta) => {
-                                                threshold_classification_spec(delta, threshold)
-                                            },
+                                            Some(delta) => threshold_classification_spec(
+                                                truncated_micros_spec(delta as int) as i128,
+                                                threshold,
+                                            ),
                                         },
                                     }
                                 }
@@ -356,7 +364,10 @@ pub open spec fn classify_endpoint_spec(
                             None => Classification::NotAssessed(
                                 NotAssessedReason::ArithmeticOverflow,
                             ),
-                            Some(delta) => threshold_classification_spec(delta, threshold),
+                            Some(delta) => threshold_classification_spec(
+                                truncated_micros_spec(delta as int) as i128,
+                                threshold,
+                            ),
                         },
                     },
                 },
@@ -413,7 +424,7 @@ fn quantities_are_invalid(e: WorkloadEvidence) -> bool {
     result == resolved_rate_spec(rate),
 ))]
 fn resolved_rate(rate: OnDemandRate) -> Option<i128> {
-    match rate.usd_micros_per_hour {
+    match rate.usd_scaled_per_hour {
         Some(r) if r >= 0 => Some(r),
         _ => None,
     }
@@ -523,9 +534,10 @@ fn classify_gpu(e: WorkloadEvidence, rate: i128, threshold: i128) -> Classificat
                                                 None => Classification::NotAssessed(
                                                     NotAssessedReason::ArithmeticOverflow,
                                                 ),
-                                                Some(delta) => {
-                                                    threshold_classification(delta, threshold)
-                                                }
+                                                Some(delta) => threshold_classification(
+                                                    truncated_micros(delta),
+                                                    threshold,
+                                                ),
                                             }
                                         }
                                     }
@@ -565,11 +577,30 @@ fn classify_endpoint(e: WorkloadEvidence, rate: i128, threshold: i128) -> Classi
                     }
                     Some(_) => match checked_rate_delta(hours, rate) {
                         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                        Some(delta) => threshold_classification(delta, threshold),
+                        Some(delta) => threshold_classification(truncated_micros(delta), threshold),
                     },
                 },
             },
         },
         _ => Classification::NotEligible,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result as int == truncated_micros_spec(raw as int)))]
+#[allow(clippy::arithmetic_side_effects)]
+fn truncated_micros(raw: i128) -> i128 {
+    if raw < 0 {
+        let magnitude_minus_one = 0 - (raw + 1);
+        let quotient = magnitude_minus_one / 10_000;
+        let round_up = if magnitude_minus_one % 10_000 == 9_999 {
+            1
+        } else {
+            0
+        };
+        0 - quotient - round_up
+    } else {
+        raw / 10_000
     }
 }

@@ -16,6 +16,7 @@ mod decision;
 
 pub const MAX_ATTRIBUTION_COVERAGE_LINES: usize = MAX_BILL_LINES;
 
+pub(crate) use decision::attribution_state_for;
 pub use decision::{AttributionCoverageState, AttributionCoverageTotals};
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -123,7 +124,15 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
             ==> decision::currency_totals_conserve(result->Ok_0@[i]),
     ))]
     pub fn totals(&self) -> Result<Vec<AttributionCoverageTotals>, AttributionCoverageError> {
-        decision::aggregate_totals(&self.key_totals)
+        let mut totals = decision::aggregate_totals(&self.key_totals)?;
+        if matches!(self.graph_coverage, Some(graph) if graph != SnapshotCoverage::Complete) {
+            for total in &mut totals {
+                if total.evidence().observed_lines() > 0 {
+                    total.state = AttributionCoverageState::Partial;
+                }
+            }
+        }
+        Ok(totals)
     }
 
     pub const fn source(&self) -> AttributionCoverageSource<'source, 'rows, 'line> {
@@ -250,11 +259,15 @@ fn assess_reconciled_report<'source, 'bill: 'source, 'rows, 'line, 'snapshot>(
         return Err(AttributionCoverageError::InconsistentReport);
     }
     let graph_coverage = report.graph_coverage();
-    let state = decision::coverage_state(evidence.observed_lines, evidence.unresolved_lines);
+    let state = decision::attribution_state_for(
+        graph_coverage == SnapshotCoverage::Complete,
+        evidence.observed_lines,
+        evidence.unresolved_lines,
+    );
     if report.is_complete_attribution() != (state == AttributionCoverageState::Complete) {
         return Err(AttributionCoverageError::InconsistentReport);
     }
-    set_key_states(&mut key_totals);
+    set_key_states(&mut key_totals, graph_coverage);
 
     Ok(AttributionCoverage {
         state,
@@ -299,9 +312,11 @@ fn append_line_total<'line>(
     Ok(())
 }
 
-fn set_key_states(key_totals: &mut [BillKeyCoverage<'_>]) {
+fn set_key_states(key_totals: &mut [BillKeyCoverage<'_>], graph_coverage: SnapshotCoverage) {
+    let graph_complete = graph_coverage == SnapshotCoverage::Complete;
     for totals in key_totals {
-        totals.state = decision::coverage_state(
+        totals.state = decision::attribution_state_for(
+            graph_complete,
             totals.evidence.observed_lines,
             totals.evidence.unresolved_lines,
         );
@@ -345,7 +360,10 @@ fn report_counts_match(report: &AttributionReport<'_, '_, '_>, line_count: usize
             .matched_count()
             .checked_add(report.unresolved_count())
             == Some(line_count)
-        && report.is_complete_attribution() == (line_count > 0 && report.unresolved_count() == 0)
+        && report.is_complete_attribution()
+            == (line_count > 0
+                && report.unresolved_count() == 0
+                && report.graph_coverage() == SnapshotCoverage::Complete)
 }
 
 fn coverage_totals_reconcile(

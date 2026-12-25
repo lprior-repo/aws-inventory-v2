@@ -77,6 +77,45 @@ async fn given_unsupported_report_step_when_report_runs_then_preflight_rejects_b
     Ok(())
 }
 
+#[test]
+fn given_repeated_matching_rejections_when_ready_policy_runs_then_calls_stop_at_ready_attempts()
+-> TestResult {
+    assert_eq!(READY_ATTEMPTS, 50);
+    let code = "RequestLimitExceeded";
+    let mut calls = 0_u32;
+    let mut attempt = 1_u32;
+    loop {
+        calls = calls.saturating_add(1);
+        if ready_retry(attempt, code, Some(code)) {
+            attempt = attempt.saturating_add(1);
+        } else {
+            break;
+        }
+    }
+    assert_eq!(calls, READY_ATTEMPTS);
+    assert_eq!(attempt, READY_ATTEMPTS);
+    Ok(())
+}
+
+#[test]
+fn given_ready_retry_boundaries_when_policy_decides_then_only_matching_codes_within_bound_retry()
+-> TestResult {
+    assert!(ready_retry(1, "ThrottlingException", Some("ThrottlingException")));
+    assert!(ready_retry(
+        READY_ATTEMPTS.saturating_sub(1),
+        "ThrottlingException",
+        Some("ThrottlingException")
+    ));
+    assert!(!ready_retry(
+        READY_ATTEMPTS,
+        "ThrottlingException",
+        Some("ThrottlingException")
+    ));
+    assert!(!ready_retry(1, "ThrottlingException", Some("InternalFailure")));
+    assert!(!ready_retry(1, "ThrottlingException", None));
+    Ok(())
+}
+
 fn spec(identity: PreparedIdentity, scope: SeedScope) -> Result<PreparedResource, SeedError> {
     Ok(PreparedResource {
         kind: Kind::parse("AWS::Example::Resource")?,

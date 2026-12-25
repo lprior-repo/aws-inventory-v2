@@ -53,7 +53,7 @@ ExpectedQuoteAuthority(check, evidence) ==
      binding |-> ExpectedBinding(check, evidence),
      sku |-> "DDBREAD", dimension |-> "DDBREADDIM",
      unit |-> "ReadCapacityUnit-Hrs", partition |-> "aws"]
-FullRates == [known |-> TRUE, rate |-> 1,
+FullRates == [known |-> TRUE, rate |-> 10000,
               sku |-> "DDBREAD", dimension |-> "DDBREADDIM",
               unit |-> "ReadCapacityUnit-Hrs", currency |-> "USD",
               effective |-> TRUE, region |-> "us-east-1",
@@ -261,7 +261,7 @@ AllInputs == {TablePriced, TableStale, IndexPriced, TableBoundary, TableBelow, T
               IndexTableIdle, IndexYoung}
              \cup BindingAdverseInputs
 
-MonthlyCost(input) == input.ev.qty * input.rates.rate
+MonthlyCost(input) == (input.ev.qty * input.rates.rate) \div 10000
 
 RateTermsValid(input) ==
     /\ input.rates.known

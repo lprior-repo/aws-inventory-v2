@@ -28,9 +28,29 @@ fn harness(
         revisions: Arc::new(Revisions::default()),
         shutdown,
         thread: None,
+        disconnect_reported: AtomicBool::new(false),
+        terminal_error_delivered: AtomicBool::new(false),
         pending_test_events: std::cell::RefCell::default(),
     };
     (worker, receiver, events, cancellation)
+}
+
+#[test]
+fn given_worker_stops_without_publishing_then_disconnect_is_reported_once() -> TestResult {
+    let (worker, _receiver, events, _cancellation) = harness(4);
+    drop(events);
+    let drained = worker.drain();
+    let terminals = drained
+        .iter()
+        .filter(|event| matches!(event, WorkerEvent::Snapshot { error: Some(_), .. }))
+        .count();
+    if terminals != 1 {
+        return Err(format!("expected one terminal snapshot, got {terminals}").into());
+    }
+    if !worker.drain().is_empty() {
+        return Err("disconnect reported more than once".into());
+    }
+    Ok(())
 }
 
 fn page(revision: u64, total: u64) -> Output {

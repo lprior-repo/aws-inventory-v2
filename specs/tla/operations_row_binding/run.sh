@@ -6,7 +6,7 @@ jar="$(realpath -- "$TLA2TOOLS_JAR")"
 printf '%s  %s\n' 28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b "$jar" | sha256sum -c -
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-cp -- "$here"/{OperationsRowBinding.tla,Main.cfg,RebindingNoGuard.cfg,EpochNoGuard.cfg} "$work"
+cp -- "$here"/{OperationsRowBinding.tla,Main.cfg,RebindingNoGuard.cfg,EpochNoGuard.cfg,StaleNoGuard.cfg} "$work"
 cd "$work"
 check() {
     local config="$1" expected="$2" receipt="$3" status=0
@@ -21,3 +21,4 @@ check() {
 check Main 0 'No error has been found.'
 check RebindingNoGuard 12 'Invariant ScopeUnchanged is violated.'
 check EpochNoGuard 12 'Invariant ContextUnchanged is violated.'
+check StaleNoGuard 12 'Invariant ReportMatchesDatabase is violated.'

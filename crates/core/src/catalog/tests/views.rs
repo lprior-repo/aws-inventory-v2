@@ -161,3 +161,43 @@ fn service_with_shapes(shapes: Vec<Value>, offsets: Vec<u8>) -> Result<Vec<u8>, 
     );
     root(Value::Map(fields), CATALOG_VERSION)
 }
+fn service_with_no_error_wrapping(value: Value) -> Result<Vec<u8>, RecordError> {
+    let Value::Map(mut fields) = service()? else {
+        return Err(RecordError::NotMap);
+    };
+    fields.insert(Key::Field(CatalogKey::NoErrorWrapping.field()?), value);
+    root(Value::Map(fields), CATALOG_VERSION)
+}
+
+#[test]
+fn no_error_wrapping_validates_every_protocol_item_after_a_match() -> TestResult {
+
+    let bytes = service_with_no_error_wrapping(Value::List(vec![
+        Value::Text("aws.protocols#restJson1".into()),
+        Value::Int(5),
+    ]))?;
+    let service = Catalog::borrow(&bytes)?
+        .service("Example")?
+        .ok_or("service")?;
+    assert!(matches!(
+        service.no_error_wrapping("aws.protocols#restJson1"),
+        Err(CatalogError::Reference)
+    ));
+
+    let bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
+        "aws.protocols#restJson1".into(),
+    )]))?;
+    let service = Catalog::borrow(&bytes)?
+        .service("Example")?
+        .ok_or("service")?;
+    assert!(service.no_error_wrapping("aws.protocols#restJson1")?);
+
+    let bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
+        "aws.protocols#restJson1".into(),
+    )]))?;
+    let service = Catalog::borrow(&bytes)?
+        .service("Example")?
+        .ok_or("service")?;
+    assert!(!service.no_error_wrapping("aws.protocols#restJson2")?);
+    Ok(())
+}

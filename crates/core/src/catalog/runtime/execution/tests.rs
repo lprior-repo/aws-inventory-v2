@@ -19,6 +19,40 @@ fn disconnected_stages_remain_in_stable_topological_order() -> TestResult {
 }
 
 #[test]
+fn descendant_count_counts_each_stage_once_in_a_chain() -> TestResult {
+    let graph = graph::Graph::from_edges(
+        4,
+        vec![
+            (1, StageId::new(0)?),
+            (2, StageId::new(1)?),
+            (3, StageId::new(2)?),
+        ],
+    )?;
+    let counts: Vec<usize> = (0..4)
+        .map(|index| Ok::<_, super::ExecutionIndexError>(graph.descendant_count(StageId::new(index)?)))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(counts, vec![3, 2, 1, 0]);
+    Ok(())
+}
+
+#[test]
+fn descendant_count_does_not_double_count_shared_descendants() -> TestResult {
+    let graph = graph::Graph::from_edges(
+        4,
+        vec![
+            (1, StageId::new(0)?),
+            (2, StageId::new(0)?),
+            (3, StageId::new(1)?),
+            (3, StageId::new(2)?),
+        ],
+    )?;
+    assert_eq!(graph.descendant_count(StageId::new(0)?), 3);
+    assert_eq!(graph.descendant_count(StageId::new(1)?), 1);
+    assert_eq!(graph.descendant_count(StageId::new(3)?), 0);
+    Ok(())
+}
+
+#[test]
 fn duplicate_dependency_edges_are_one_obligation() -> TestResult {
     let parent = StageId::new(0)?;
     let graph = graph::Graph::from_edges(2, vec![(1, parent), (1, parent)])?;

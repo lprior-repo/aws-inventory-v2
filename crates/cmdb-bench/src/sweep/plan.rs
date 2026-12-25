@@ -25,46 +25,57 @@ pub(crate) fn plan(workspace: &Path, args: &SweepArgs) -> Result<Plan, String> {
     let recipes = selected
         .iter()
         .map(|path| {
-            path.file_stem()
+            let name = path
+                .file_stem()
                 .and_then(|stem| stem.to_str())
                 .map(str::to_owned)
-                .ok_or("non-UTF8 seed filename".to_string())
+                .ok_or("non-UTF8 seed filename".to_string())?;
+            let content = super::bounded::read_sync(path, super::bounded::RECIPE_LIMIT)?;
+            let scenario = inventory_seed::load(&content).map_err(text)?;
+            let step_services = scenario
+                .steps()
+                .iter()
+                .filter(|step| !step.kind.is_empty())
+                .map(|step| step.service.clone())
+                .collect();
+            Ok(ParsedRecipe { name, step_services })
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    if recipes.is_empty()
+        .collect::<Result<Vec<_>, String>>()?;
+    plan_recipes(seeds, args, recipes)
+}
+
+#[derive(Debug)]
+struct ParsedRecipe {
+    name: String,
+    step_services: Vec<String>,
+}
+
+fn plan_recipes(
+    seeds: PathBuf,
+    args: &SweepArgs,
+    recipes: Vec<ParsedRecipe>,
+) -> Result<Plan, String> {
+    let names: Vec<String> = recipes.iter().map(|recipe| recipe.name.clone()).collect();
+    if names.is_empty()
         || args
             .services
             .iter()
-            .any(|service| !recipes.contains(service))
+            .any(|service| !names.contains(service))
     {
         return Err("requested seed service has no recipe".into());
     }
     let services = if args.profile == Profile::Full && args.services.is_empty() {
         Vec::new()
     } else {
-        selected
-            .iter()
-            .try_fold(
-                recipes.iter().cloned().collect::<BTreeSet<_>>(),
-                |mut services, path| {
-                    let content = super::bounded::read_sync(path, super::bounded::RECIPE_LIMIT)?;
-                    let scenario = inventory_seed::load(&content).map_err(text)?;
-                    services.extend(
-                        scenario
-                            .steps()
-                            .iter()
-                            .filter(|step| !step.kind.is_empty())
-                            .map(|step| step.service.clone()),
-                    );
-                    Ok::<_, String>(services)
-                },
-            )?
-            .into_iter()
-            .collect()
+        let mut services = names.iter().cloned().collect::<BTreeSet<_>>();
+        for recipe in &recipes {
+            services.extend(recipe.step_services.iter().cloned());
+        }
+        services.into_iter().collect()
     };
     Ok(Plan {
         seeds,
-        recipes,
+        recipes: names,
         services,
     })
 }
@@ -126,6 +137,84 @@ fn text(error: impl std::fmt::Display) -> String {
 }
 #[cfg(test)]
 mod tests {
+    use super::{ParsedRecipe, plan_recipes};
+    use std::path::PathBuf;
+
+    fn parse_args(profile: &str, services: &[&str]) -> Result<super::super::args::SweepArgs, String> {
+        let mut words: Vec<String> = vec![
+            "--collector".into(),
+            "c".into(),
+            "--profile".into(),
+            profile.into(),
+        ];
+        for service in services {
+            words.push("--service".into());
+            words.push((*service).into());
+        }
+        super::super::args::parse(&mut words.into_iter())
+    }
+
+    #[test]
+    fn pure_planner_derives_services_from_recipes_and_steps() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let recipes = vec![
+            ParsedRecipe {
+                name: "s3".into(),
+                step_services: vec!["dynamodb".into(), "s3".into()],
+            },
+            ParsedRecipe {
+                name: "dynamodb".into(),
+                step_services: vec!["dynamodb".into()],
+            },
+        ];
+        let args = parse_args("thin", &["s3"])?;
+        let plan = plan_recipes(PathBuf::from("/seeds"), &args, recipes)?;
+        assert_eq!(plan.recipes, vec!["s3".to_string(), "dynamodb".to_string()]);
+        assert_eq!(
+            plan.services,
+            vec!["dynamodb".to_string(), "s3".to_string()]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn pure_planner_full_profile_defaults_to_empty_services() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let recipes = vec![ParsedRecipe {
+            name: "s3".into(),
+            step_services: vec!["dynamodb".into()],
+        }];
+        let args = parse_args("full", &[])?;
+        let plan = plan_recipes(PathBuf::from("/seeds"), &args, recipes)?;
+        assert_eq!(plan.services, Vec::<String>::new());
+        assert_eq!(plan.recipes, vec!["s3".to_string()]);
+        Ok(())
+    }
+
+    #[test]
+    fn pure_planner_rejects_service_without_recipe() -> Result<(), Box<dyn std::error::Error>> {
+        let recipes = vec![ParsedRecipe {
+            name: "s3".into(),
+            step_services: vec![],
+        }];
+        let args = parse_args("thin", &["ec2"])?;
+        let error = plan_recipes(PathBuf::from("/seeds"), &args, recipes)
+            .err()
+            .ok_or("missing-service recipe accepted")?;
+        assert_eq!(error, "requested seed service has no recipe");
+        Ok(())
+    }
+
+    #[test]
+    fn pure_planner_rejects_empty_recipe_set() -> Result<(), Box<dyn std::error::Error>> {
+        let args = parse_args("thin", &[])?;
+        let error = plan_recipes(PathBuf::from("/seeds"), &args, Vec::new())
+            .err()
+            .ok_or("empty recipe set accepted")?;
+        assert_eq!(error, "requested seed service has no recipe");
+        Ok(())
+    }
+
     #[test]
     fn oversized_seed_recipe_is_rejected_before_parsing() -> Result<(), Box<dyn std::error::Error>>
     {

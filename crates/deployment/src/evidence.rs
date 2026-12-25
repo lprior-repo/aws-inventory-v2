@@ -1,8 +1,4 @@
-//! What other records of a snapshot say about a record: a VPC's internet
-//! gateway and route tables, a security group's rules, a role's inline
-//! policies and a KMS key are AWS-created or owner-created according to the
-//! VPC, security group, role or alias records they belong to. Evidence only
-//! applies within the account and Region it was observed in.
+
 
 use super::{ClassifyError, Deployment, Stored, field, flag, text};
 use inventory_core::{
@@ -16,37 +12,28 @@ const SECURITY_GROUP: &str = "AWS::EC2::SecurityGroup";
 const ROLE: &str = "AWS::IAM::Role";
 const ALIAS: &str = "AWS::KMS::Alias";
 
-/// Role paths IAM reserves for roles AWS creates: service-linked roles and
-/// the roles IAM Identity Center provisions for permission sets.
 const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
 
-/// Roles (and same-named instance profiles) Systems Manager Quick Setup
-/// creates on the owner's behalf.
 pub(crate) const QUICK_SETUP_ROLES: &[&str] = &[
     "AmazonSSMRoleForInstancesQuickSetup",
     "AmazonSSMRoleForAutomationAssumeQuickSetup",
 ];
 
-/// Whether AWS created the role named `name` at `path`.
 pub(crate) fn aws_role(name: &str, path: &str) -> bool {
     AWS_ROLE_PATHS.iter().any(|prefix| path.starts_with(prefix))
         || QUICK_SETUP_ROLES.contains(&name)
 }
-/// Alias prefix KMS reserves for the keys AWS services create on first use.
+
 pub(crate) const AWS_ALIAS_PREFIX: &str = "alias/aws/";
 
-/// The VPCs, security groups, roles and key aliases of one snapshot,
-/// collected by a pass over its records before classifying the records that
-/// depend on them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Evidence {
-    /// Account to Region to what that account holds there.
+
     scopes: HashMap<String, HashMap<String, Scope>>,
-    /// The scope of an account and Region the snapshot holds no evidence for.
+
     empty: Scope,
 }
 
-/// A source record supporting an evidence-dependent classification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EvidenceSource {
     pub account: String,
@@ -55,7 +42,6 @@ pub struct EvidenceSource {
     pub id: String,
 }
 
-/// Family of external evidence supporting an evidence-dependent record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvidenceFamily {
     Vpc,
@@ -64,7 +50,6 @@ pub enum EvidenceFamily {
     KmsAlias,
 }
 
-/// Evidence linked to one classified record.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EvidenceProvenance {
     pub sources: Vec<EvidenceSource>,
@@ -79,7 +64,6 @@ pub struct EvidenceProvenance {
     pub unresolved_field: bool,
 }
 
-/// Whether one VPC is known to be default, owner-created, missing or ambiguous.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VpcEvidenceState {
     Missing,
@@ -95,7 +79,6 @@ pub(crate) struct LinkedFlag {
     pub(crate) source: EvidenceSource,
 }
 
-/// The evidence of one account and Region.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct VpcSources {
     default: Option<EvidenceSource>,
@@ -106,13 +89,13 @@ struct VpcSources {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Scope {
-    /// VPC id to one source for each independently supported status.
+
     vpc_sources: HashMap<String, VpcSources>,
-    /// Security group id to its AWS-default status and source record.
+
     pub(crate) security_groups: HashMap<String, LinkedFlag>,
-    /// Role name to its AWS-created status and source record.
+
     roles: HashMap<String, LinkedFlag>,
-    /// Key id to its AWS-alias status and source record.
+
     keys: HashMap<String, LinkedFlag>,
 }
 
@@ -208,13 +191,12 @@ fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
     }
 }
 impl Evidence {
-    /// The state of evidence that a VPC record establishes.
+
     #[must_use]
     pub fn vpc_state(&self, stored: Stored<'_>, vpc: &str) -> VpcEvidenceState {
         self.scope(stored).vpc_state(vpc)
     }
 
-    /// Source records referenced by an evidence-dependent row.
     pub fn provenance(&self, stored: Stored<'_>, catalog: Catalog<'_>) -> EvidenceProvenance {
         let mut result = EvidenceProvenance {
             family: evidence_family(stored.kind),
@@ -429,19 +411,11 @@ impl Evidence {
         }
     }
 
-    /// Whether [`Self::observe`] reads records of `kind`; callers can skip
-    /// decoding every other record during the collection pass.
     #[must_use]
     pub fn observes(kind: &str) -> bool {
         matches!(kind, VPC | SECURITY_GROUP | ROLE | ALIAS)
     }
 
-    /// Records the VPC, security group, role or key alias in
-    /// `stored`, if it is one, under the account and Region it was observed in.
-    ///
-    /// # Errors
-    /// Returns [`ClassifyError`] when the record is malformed or names a field
-    /// id the catalog does not define.
     pub fn observe(
         &mut self,
         stored: Stored<'_>,
@@ -528,7 +502,6 @@ impl Evidence {
         Ok(())
     }
 
-    /// The evidence of the account and Region `stored` was observed in.
     pub(crate) fn scope(&self, stored: Stored<'_>) -> &Scope {
         self.scopes
             .get(stored.account)
@@ -545,13 +518,12 @@ impl Evidence {
     }
 }
 
-/// Whether classifying a record of `kind` reads [`Evidence`]; such a record
-/// must be classified after every record of the snapshot was observed.
 #[must_use]
 pub fn needs_evidence(kind: &str) -> bool {
     matches!(
         kind,
-        "AWS::EC2::InternetGateway"
+        "AWS::EC2::VPC"
+            | "AWS::EC2::InternetGateway"
             | "AWS::EC2::RouteTable"
             | "AWS::ApiOnly::Ec2SecurityGroupRule"
             | "AWS::IAM::RolePolicy"
@@ -581,9 +553,6 @@ pub(super) fn role_policy(
     })
 }
 
-/// A KMS key: its own `KeyManager` decides when stored; otherwise an
-/// AWS-reserved alias marks an AWS managed key and only owner aliases an
-/// owner-created key. A key no alias names stays unclassified.
 pub(super) fn kms_key(
     root: MapRef<'_>,
     catalog: Catalog<'_>,

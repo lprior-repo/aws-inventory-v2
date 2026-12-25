@@ -224,17 +224,57 @@ fn features() -> Vec<String> {
     .collect()
 }
 
+const COMMAND_OUTPUT_LIMIT: usize = 1_048_576;
+
+#[derive(Debug)]
+struct CommandOutput {
+    stdout: Vec<u8>,
+    success: bool,
+    overflow: bool,
+}
+
 fn command(program: &str, args: &[&str]) -> Option<String> {
-    let output = std::process::Command::new(program)
-        .args(args)
-        .output()
-        .ok()?;
-    if !output.status.success() || output.stdout.len() > 1_048_576 {
+    let output = command_output(program, args)?;
+    if !output.success || output.overflow || output.stdout.len() > COMMAND_OUTPUT_LIMIT {
         return None;
     }
     String::from_utf8(output.stdout)
         .ok()
         .map(|value| value.trim().to_owned())
+}
+
+fn command_output(program: &str, args: &[&str]) -> Option<CommandOutput> {
+    use std::process::Stdio;
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let mut reader = std::io::BufReader::new(stdout);
+    let mut stdout_bytes = Vec::new();
+    let read = reader
+        .by_ref()
+        .take(u64::try_from(COMMAND_OUTPUT_LIMIT).ok()?.saturating_add(1))
+        .read_to_end(&mut stdout_bytes);
+    let overflow = read.is_err() || stdout_bytes.len() > COMMAND_OUTPUT_LIMIT;
+    if overflow {
+        let _kill = child.kill();
+        let _wait = child.wait();
+        return Some(CommandOutput {
+            stdout: stdout_bytes,
+            success: false,
+            overflow: true,
+        });
+    }
+    let status = child.wait().ok()?;
+    Some(CommandOutput {
+        stdout: stdout_bytes,
+        success: status.success(),
+        overflow: false,
+    })
 }
 
 fn optional_file(path: &str) -> Option<String> {
@@ -315,8 +355,7 @@ pub(super) fn counts(manifest: &Manifest, results: &[CaseResult]) -> SuiteResult
     let passed = count(Status::Passed);
     let failed = count(Status::Failed);
     let timed_out = count(Status::TimedOut);
-    // Include a cancelled worker that actually started, while excluding a
-    // scenario refused before spawn and pending scenarios after cancellation.
+
     let executed = results
         .iter()
         .filter(|result| result.process_wall_ns > 0)
@@ -383,4 +422,44 @@ pub(super) fn finish(report: &Report) -> SuiteResult {
     }
     output.sync_all()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::suite::check;
+
+    #[test]
+    fn oversized_child_output_is_rejected_after_bounded_read() -> SuiteResult {
+        let output = command_output("sh", &["-c", "head -c 3145728 /dev/zero"])
+            .ok_or("child failed to run")?;
+        check(output.overflow, "3 MiB child must overflow the cap")?;
+        check(
+            output.stdout.len() <= COMMAND_OUTPUT_LIMIT.saturating_add(1),
+            "bounded read must stop at the cap plus one byte",
+        )?;
+        check(
+            command("sh", &["-c", "head -c 3145728 /dev/zero"]).is_none(),
+            "oversized child output must be rejected",
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn small_successful_child_output_is_trimmed() -> SuiteResult {
+        check(
+            command("sh", &["-c", "printf hello"]).as_deref() == Some("hello"),
+            "small successful output must be returned trimmed",
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn failing_child_output_is_rejected() -> SuiteResult {
+        check(
+            command("sh", &["-c", "exit 3"]).is_none(),
+            "failing child output must be rejected",
+        )?;
+        Ok(())
+    }
 }

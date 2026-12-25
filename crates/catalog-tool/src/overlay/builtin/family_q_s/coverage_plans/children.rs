@@ -14,7 +14,7 @@ pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
                 &mut plan,
                 "fileSystemId",
                 "ListFileSystems",
-                "fileSystemArn",
+                "fileSystemId",
             )?;
             plan.queryable.push(path("fileSystemId")?);
             put(service, "ListAccessPoints", plan)

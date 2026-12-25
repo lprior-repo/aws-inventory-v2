@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 pub(super) fn may_claim(
     exhausted: &AtomicBool,
-    cancelled: impl FnOnce() -> bool,
+    mut cancelled: impl FnMut() -> bool,
     sample_expired: impl FnOnce() -> bool,
 ) -> bool {
     if exhausted.load(Relaxed) || cancelled() {
@@ -12,9 +12,8 @@ pub(super) fn may_claim(
         exhausted.store(true, Relaxed);
         return false;
     }
-    // This caller may already have sampled permission. It cannot make a
-    // newer expired sample disappear for subsequent callers or the summary.
-    true
+
+    !cancelled()
 }
 
 #[cfg(test)]
@@ -46,7 +45,7 @@ mod tests {
             assert!(!may_claim(exhausted, || false, || true));
             assert!(exhausted.load(Relaxed));
             assert!(resume.send(()).is_ok());
-            // An already-sampled permission remains valid for this predicate.
+
             assert!(matches!(early.join(), Ok(true)));
             assert!(exhausted.load(Relaxed));
             assert!(!may_claim(exhausted, || false, || false));

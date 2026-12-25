@@ -126,3 +126,12 @@ fn unused_index_rejects_inactive_parent_table() -> bool {
 fn unused_index_rejects_negative_table_reads() -> bool {
     decision::unused_index_candidate_admitted(true, 336, 336, 0, -1, 0)
 }
+
+#[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
+fn truncated_micros_boundaries() -> bool {
+    decision::truncated_micros(81_000_000_000_000) == 8_100_000_000
+        && decision::truncated_micros(9_999) == 0
+        && decision::truncated_micros(10_000) == 1
+        && decision::truncated_micros(-9_999) == 0
+        && decision::truncated_micros(-10_000) == -1
+}

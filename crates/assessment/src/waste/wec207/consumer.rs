@@ -491,7 +491,7 @@ pub(crate) mod consumer_tests {
                         safe,
                         finding,
                         unmatched_evidence(None, None, true),
-                        OnDemandRate::unbound(Some(2_188)),
+                        OnDemandRate::unbound(Some(21_880_000)),
                         1_000_000,
                     ),
                     Err(SavingsProjectionError::NotPriced(_))
@@ -508,7 +508,7 @@ pub(crate) mod consumer_tests {
                             safe,
                             stale,
                             off_hours_evidence(161, Some(744), 160),
-                            OnDemandRate::unbound(Some(1_234_567)),
+                            OnDemandRate::unbound(Some(12_345_670_000)),
                             1_000_000,
                         ))
                     },
@@ -582,7 +582,7 @@ pub(crate) mod consumer_tests {
                                 safe,
                                 foreign,
                                 off_hours_evidence(161, Some(744), 160),
-                                OnDemandRate::unbound(Some(1_234_567)),
+                                OnDemandRate::unbound(Some(12_345_670_000)),
                                 1_000_000,
                             ),
                             Err(SavingsProjectionError::NotCurrentFinding)
@@ -635,7 +635,7 @@ pub(crate) mod consumer_tests {
                             CheckId::OffHoursNonprodRuntime,
                             finding,
                             off_hours_evidence(161, Some(744), 160),
-                            OnDemandRate::unbound(Some(1_234_567)),
+                            OnDemandRate::unbound(Some(12_345_670_000)),
                             1_000_000,
                         )],
                     ),

@@ -70,7 +70,22 @@ pub fn refresh(root: &Path, date: &str) -> Result<(), Error> {
     let bytes = std::fs::read(root.join("catalog/aws-api.catalog"))?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let mappings: Mappings = toml::from_str(&crate::report::read_text(&root.join(MAPPINGS_PATH))?)?;
-    let mut prefixes: BTreeSet<String> = operations(&catalog)?
+    let prefixes = derive_prefixes(&catalog, &mappings)?;
+    let rows = fetch_rows(&prefixes)?;
+    let text = render_artifact(&rows, date);
+    parse(&text)?;
+    Ok(crate::report::publish(
+        &root.join(REFERENCE_PATH),
+        &text,
+        ReportMode::Write,
+    )?)
+}
+
+fn derive_prefixes(
+    catalog: &RuntimeCatalog<'_>,
+    mappings: &Mappings,
+) -> Result<BTreeSet<String>, Error> {
+    let mut prefixes: BTreeSet<String> = operations(catalog)?
         .iter()
         .map(|op| op.prefix.to_owned())
         .collect();
@@ -90,17 +105,14 @@ pub fn refresh(root: &Path, date: &str) -> Result<(), Error> {
         .for_each(|(prefix, _)| {
             prefixes.insert(prefix.to_owned());
         });
-    let rows = fetch_rows(&prefixes)?;
-    let text = format!(
+    Ok(prefixes)
+}
+
+fn render_artifact(rows: &BTreeSet<String>, date: &str) -> String {
+    format!(
         "# Source: {SOURCE}\n# Retrieved: {date}\n# service\taction\taccess\n{}",
-        rows.into_iter().collect::<String>()
-    );
-    parse(&text)?;
-    Ok(crate::report::publish(
-        &root.join(REFERENCE_PATH),
-        &text,
-        ReportMode::Write,
-    )?)
+        rows.iter().cloned().collect::<String>()
+    )
 }
 
 fn fetch_rows(prefixes: &BTreeSet<String>) -> Result<BTreeSet<String>, Error> {
@@ -207,6 +219,7 @@ fn service_document(entry: &Entry, bytes: &[u8]) -> Result<Service, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     #[test]
     fn given_calendar_dates_when_validated_then_invalid_dates_fail() {
@@ -249,6 +262,132 @@ mod tests {
             url: entry.url,
         };
         assert!(service_document(&wrong, bytes).is_err());
+        Ok(())
+    }
+
+    type FixtureResult = Result<(), Box<dyn std::error::Error>>;
+
+    const PREFIX_REGISTRY: &str = "Id\nItems\n";
+
+    const PREFIX_KINDS: crate::kind_map::MappingSource<'static> = crate::kind_map::MappingSource {
+        version: 1,
+        reviewed: "2026-12-24",
+        reviewer: "Prefix derivation fixture",
+        default_unmapped_reason: None,
+        cfn: &[],
+        relations: &[],
+        parent_relations: &[],
+        compound_relations: &[],
+        additional_emissions: &[],
+        relation_targets: &[],
+        bootstraps: &[],
+        api_only: &[crate::kind_map::ApiOnlyMapping {
+            kind: "AWS::ApiOnly::Thing",
+            reason: "Prefix derivation fixture",
+        }],
+        operations: &[crate::kind_map::OperationMapping {
+            service: "example",
+            operation: "ListThings",
+            kind: "AWS::ApiOnly::Thing",
+        }],
+    };
+
+    fn prefix_model() -> serde_json::Value {
+        serde_json::json!({"smithy":"2.0","shapes":{
+            "n#Service":{"type":"service","version":"2020-01-01",
+                "operations":[{"target":"n#ListThings"}],
+                "traits":{
+                    "aws.api#service":{"sdkId":"Example","endpointPrefix":"example","arnNamespace":"example"},
+                    "aws.auth#sigv4":{"name":"example"},
+                    "aws.protocols#restXml":{}}},
+            "n#ListThings":{"type":"operation","input":{"target":"n#Input"},
+                "output":{"target":"n#Output"},
+                "traits":{"smithy.api#readonly":{},
+                    "smithy.api#http":{"method":"GET","uri":"/things"}}},
+            "n#Input":{"type":"structure","members":{
+                "Id":{"target":"smithy.api#String"}}},
+            "n#Output":{"type":"structure","members":{
+                "Items":{"target":"n#Items"}}},
+            "n#Items":{"type":"list","member":{"target":"n#Thing"}},
+            "n#Thing":{"type":"structure","members":{
+                "Id":{"target":"smithy.api#String"}}}
+        }})
+    }
+
+    fn prefix_endpoint() -> Result<crate::endpoints::VerifiedEndpoint, Box<dyn std::error::Error>> {
+        let properties = serde_json::json!({"authSchemes":[{"name":"sigv4","signingName":"example","signingRegion":"us-east-1"}]});
+        let document = serde_json::json!({"version":"1.0","parameters":{"Region":{"type":"string"}},"rules":[{"type":"endpoint","conditions":[],"endpoint":{"url":"https://example.test","properties":properties}}]});
+        let rules = crate::endpoints::RuleSet::parse(
+            std::path::Path::new("prefix-derivation-endpoint.json"),
+            &document,
+        )?;
+        let cases: Vec<crate::endpoints::Case> = serde_json::from_value(
+            serde_json::json!([{"params":{"Region":"us-east-1"},"expect":{"endpoint":{"url":"https://example.test","properties":properties}}}]),
+        )?;
+        rules
+            .run_cases(&cases)?
+            .verified_endpoint(Some("example"))
+            .map_err(|_| "fixture endpoint evidence failed".into())
+    }
+
+    #[test]
+    fn given_reference_rows_when_rendered_then_artifact_is_deterministic_and_round_trips()
+    -> Result<(), Error> {
+        let rows = BTreeSet::from([
+            "ec2\tDescribeInstances\tread\n".to_owned(),
+            "s3\tListBuckets\tread\n".to_owned(),
+        ]);
+        let first = render_artifact(&rows, "2026-11-24");
+        assert_eq!(first, render_artifact(&rows, "2026-11-24"));
+        assert!(first.starts_with(&format!(
+            "# Source: {SOURCE}\n# Retrieved: 2026-11-24\n# service\taction\taccess\n"
+        )));
+        let parsed = parse(&first)?;
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed.get("ec2:DescribeInstances"), Some(&"read"));
+        assert_eq!(parsed.get("s3:ListBuckets"), Some(&"read"));
+        Ok(())
+    }
+
+    #[test]
+    fn given_catalog_and_mappings_when_prefixes_derived_then_signing_arn_and_mapping_merge()
+    -> FixtureResult {
+        let directory = tempfile::tempdir()?;
+        let source = directory.path().join("source");
+        let model_dir = source.join("models/example/service/2020-01-01");
+        std::fs::create_dir_all(&model_dir)?;
+        std::fs::write(model_dir.join("model.json"), serde_json::to_vec(&prefix_model())?)?;
+        let plan = crate::overlay::OperationOverlay {
+            class: Some(crate::overlay::OverlayClass::Enumerate),
+            scope: Some(crate::overlay::Scope::Region),
+            items: Some(crate::overlay::ItemSelector::parse("Items")?),
+            identity: Some(crate::overlay::Identity::Key(vec![
+                crate::overlay::MemberPath::new("Id")?,
+            ])),
+            paginator: Some(crate::overlay::Paginator::None),
+            ..crate::overlay::OperationOverlay::default()
+        };
+        let policies = [crate::overlay::ServiceOverlay::new(
+            "example",
+            vec![("ListThings", plan)],
+        )?];
+        let checked = crate::overlay::check_policies(
+            &source,
+            &policies,
+            &crate::classes::DenyList::builtin(),
+        )?;
+        let fields = crate::smithy::Registry::parse(PREFIX_REGISTRY)?;
+        let base = crate::smithy::build_catalog(&source, &fields, "prefix-fixture")?;
+        let kinds = PREFIX_KINDS.compile(&crate::names::Exceptions::none())?;
+        let endpoints = std::collections::BTreeMap::from([("example".to_owned(), prefix_endpoint()?)]);
+        let bytes = crate::runtime_catalog::augment(&base, &checked, &kinds, &endpoints)?;
+        let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+        let mappings: Mappings = toml::from_str("[operation]\n\"ec2/RunInstances\" = \"ec2:RunInstances\"\n")?;
+        let prefixes = derive_prefixes(&catalog, &mappings)?;
+        assert_eq!(
+            prefixes,
+            BTreeSet::from(["example".to_owned(), "ec2".to_owned()])
+        );
         Ok(())
     }
 }

@@ -13,7 +13,7 @@ pub use outcome::{
     accept as validate_collector_outcome, accept_database as validate_database_outcome,
 };
 use stack::Stack;
-use std::{path::PathBuf, time::Instant};
+use std::{collections::BTreeSet, path::PathBuf, time::Instant};
 use workflow::{Session, Stage};
 
 pub fn workspace_root() -> PathBuf {
@@ -110,6 +110,12 @@ impl Run {
             &seed::selected_recipes(&self.args)
                 .map_err(|error| HarnessError::invalid(format!("seed recipes: {error}")))?,
         )?;
+        let enabled_regions: BTreeSet<String> = self
+            .stack
+            .enabled_regions()
+            .await?
+            .into_iter()
+            .collect();
         verify::counts_with_report(
             self.database.url(),
             &self.args.work,
@@ -119,6 +125,7 @@ impl Run {
                 requested: &self.args.services,
                 executed: &self.collector_services,
             },
+            &enabled_regions,
         )
         .await?;
         reject_recorded_failure(self.failed)

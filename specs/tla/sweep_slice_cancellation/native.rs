@@ -2,11 +2,12 @@ mod drain {
     #[path = "../exact.rs"]
     mod slice_latch;
     #[test]
-    fn cancellation_after_clear_sample_does_not_revoke_permission() {
+    fn cancellation_during_clear_sample_revokes_permission() {
         use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
         let exhausted = AtomicBool::new(false);
         let cancelled = AtomicBool::new(false);
-        assert!(slice_latch::may_claim(
+
+        assert!(!slice_latch::may_claim(
             &exhausted,
             || cancelled.load(Relaxed),
             || {
@@ -14,11 +15,13 @@ mod drain {
                 false
             }
         ));
+
         assert!(!slice_latch::may_claim(
             &exhausted,
             || cancelled.load(Relaxed),
             || panic!("cancelled before sampling")
         ));
+
         assert!(!exhausted.load(Relaxed));
     }
 

@@ -44,7 +44,8 @@ pub(super) fn no_error_wrapping(
         Some(ValueRef::List(values)) => values,
         _ => return Err(CatalogError::Field(CatalogKey::NoErrorWrapping)),
     };
-    texts(values)?.try_fold(false, |found, value| Ok(found || value? == protocol))
+    texts(values)?
+        .try_fold(false, |found, value| Ok(value? == protocol || found))
 }
 
 pub(in crate::catalog::views) fn validate<'a>(

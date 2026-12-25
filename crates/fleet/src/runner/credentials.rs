@@ -20,9 +20,6 @@ struct Key {
     region: String,
 }
 
-/// Configuration loading is single-flight and reused across targets with the
-/// same profile and regional STS endpoint. The cache never exceeds the active
-/// account window; evicting an entry does not revoke credentials already cloned.
 pub(super) struct Sources {
     entries: Mutex<BTreeMap<Key, Arc<OnceCell<ProfileCredentials>>>>,
     maximum: usize,
@@ -219,7 +216,6 @@ impl ProvideCredentials for TargetCredentials {
     }
 }
 
-/// Keeps the redacted throttle marker that sdk-runtime classifies as Throttled.
 fn provider_error(error: CredentialError) -> CredentialsError {
     error.into_provider()
 }
@@ -232,7 +228,6 @@ mod tests {
     use aws_credential_types::provider::error::CredentialsError;
     use inventory_aws::model_credentials::CredentialError;
 
-    /// Display matches `aws-sdk-sts` `AssumeRoleError::Unhandled`.
     #[derive(Debug)]
     struct UnhandledSts(&'static str);
 
@@ -271,5 +266,109 @@ mod tests {
             CredentialsError::not_loaded_no_source(),
         ));
         assert!(matches!(absent, CredentialsError::InvalidConfiguration(_)));
+    }
+
+    use std::sync::Arc;
+
+    use aws_credential_types::provider::ProvideCredentials;
+    use inventory_fleet_core::{FleetPlan, Outcome};
+    use inventory_sweep::CredentialSource;
+
+    type TestResult = Result<(), Box<dyn Error>>;
+
+    const HOST: inventory_fleet_core::Host = inventory_fleet_core::Host {
+        memory: inventory_fleet_core::HostMemory {
+            bytes: inventory_fleet_core::FALLBACK_PAGE_MEMORY,
+            source: inventory_fleet_core::MemorySource::Fallback,
+        },
+        parallelism: inventory_fleet_core::Parallelism::Unavailable,
+    };
+
+    fn role_target(
+        external_id_env: Option<&str>,
+    ) -> Result<inventory_fleet_core::Target, Box<dyn Error>> {
+        let credentials = match external_id_env {
+            Some(name) => format!(
+                r#"credentials = {{ kind = "role", arn = "arn:aws:iam::123456789012:role/fleet-reader", external_id_env = "{name}" }}"#
+            ),
+            None => r#"credentials = { kind = "role", arn = "arn:aws:iam::123456789012:role/fleet-reader" }"#
+                .to_owned(),
+        };
+        let plan = FleetPlan::from_toml(
+            format!(
+                r#"version = 1
+targets = [{{ account = "123456789012", home_region = "us-east-1", {credentials} }}]"#
+            )
+            .as_bytes(),
+            &HOST,
+        )?;
+        plan.targets()
+            .first()
+            .cloned()
+            .ok_or_else(|| "missing target".into())
+    }
+
+    #[tokio::test]
+    async fn role_credentials_load_through_the_assume_role_spec() -> TestResult {
+        let sources = super::Sources::new(2, 0)?;
+        let tracker = Arc::new(super::CredentialRefreshTracker::new());
+        let credentials = sources
+            .target(&role_target(None)?, tracker, &super::CancellationToken::new())
+            .await?;
+        assert_eq!(credentials.region(), "us-east-1");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn role_credentials_reject_a_missing_external_id_environment_name() -> TestResult {
+        let sources = super::Sources::new(2, 0)?;
+        let tracker = Arc::new(super::CredentialRefreshTracker::new());
+        let error = sources
+            .target(
+                &role_target(Some("FLEET_ROLE_EXTERNAL_ID_UNIT_9QX4T7"))?,
+                tracker,
+                &super::CancellationToken::new(),
+            )
+            .await
+            .err()
+            .ok_or("missing external ID was not rejected")?;
+        assert_eq!(error.code, "external_id_environment");
+        assert_eq!(error.outcome, Outcome::Failed);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cancelled_role_credential_refresh_fails_the_provider_lookup() -> TestResult {
+        let cancel = super::CancellationToken::new();
+        cancel.cancel();
+        let sources = super::Sources::new(2, 0)?;
+        let tracker = Arc::new(super::CredentialRefreshTracker::new());
+        let error = sources
+            .target(&role_target(None)?, Arc::clone(&tracker), &cancel)
+            .await
+            .err()
+            .ok_or("cancellation was ignored during source load")?;
+        assert_eq!(error.code, "credential_cancelled");
+        assert_eq!(error.outcome, Outcome::Cancelled);
+
+        let profile = super::ProfileCredentials::load(None, Some("us-east-1")).await?;
+        let token = super::CancellationToken::new();
+        token.cancel();
+        let credentials = super::TargetCredentials {
+            profile,
+            credential_refresh: tracker,
+            cancel: token,
+        };
+        let error = credentials
+            .provide_credentials()
+            .await
+            .err()
+            .ok_or("cancelled refresh did not fail the provider lookup")?;
+        assert!(
+            causes(&error)
+                .iter()
+                .any(|cause| cause == "credential refresh cancelled")
+        );
+        Ok(())
     }
 }

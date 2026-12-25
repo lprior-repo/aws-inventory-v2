@@ -1,5 +1,6 @@
 ClaimWithRetire.cfg	13	Action property RetireSeparately is violated.
 DropCancelEvent.cfg	12	Invariant RunningCancelHasEvent is violated.
+QueuedCancel.cfg	0	Queued cancellation settles terminal with its cancel_requested event.
 ReachProgress.cfg	12	Invariant NoRetireThenOtherClaim is violated.
 ReachQueued.cfg	12	Invariant NoQueuedExhaustedAfterLower is violated.
 ReachRunningCancel.cfg	12	Invariant NoRunningCancel is violated.

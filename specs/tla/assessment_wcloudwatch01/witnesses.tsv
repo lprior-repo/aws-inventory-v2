@@ -1,0 +1,6 @@
+AssessmentWcloudwatch01.happy.expect-violation.cfg	12	Invariant NotReachedPositive is violated.
+AssessmentWcloudwatch01.edge.expect-violation.cfg	12	Invariant NotReachedNearMiss is violated.
+AssessmentWcloudwatch01.failure.expect-violation.cfg	12	Invariant NotReachedInsufficient is violated.
+AssessmentWcloudwatch01.authority.expect-violation.cfg	12	Invariant NotReachedProtected is violated.
+AssessmentWcloudwatch01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentWcloudwatch01.window-end-mismatch.expect-violation.cfg	12	Invariant NotReachedWindowEndMismatch is violated.

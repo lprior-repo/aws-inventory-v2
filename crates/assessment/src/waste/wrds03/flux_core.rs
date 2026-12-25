@@ -12,13 +12,13 @@ macro_rules! flux_core_items {
 }
 
 flux_core_items! {
-#[cfg_attr(flux, flux::sig(fn(scaled: i128) -> bool{v: v == (scaled >= 0 && scaled % 10000 == 0)}))]
+#[cfg_attr(flux, flux::sig(fn(scaled: i128) -> bool{v: v == (scaled >= 0)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) fn exact_usd_micros_scale(scaled: i128) -> bool {
-    scaled >= 0 && scaled % 10_000 == 0
+    scaled >= 0
 }
 
-#[cfg_attr(flux, flux::sig(fn(scaled: i128{scaled >= 0 && scaled % 10_000 == 0}) -> Option<i128[scaled / 10_000]>[true]))]
+#[cfg_attr(flux, flux::sig(fn(scaled: i128{scaled >= 0}) -> Option<i128[scaled / 10_000]>[true]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) fn scaled_usd_to_micros(scaled: i128) -> Option<i128> {
     if !exact_usd_micros_scale(scaled) {

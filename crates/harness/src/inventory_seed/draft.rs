@@ -161,11 +161,44 @@ fn validate_output(path: &Path) -> Result<(), SeedError> {
                 .ok_or(SeedError::Invalid("draft output has no file name"))?,
         )
     };
-    if destination.starts_with(seeds) {
+    if destination.starts_with(&seeds) {
         return Err(SeedError::Invalid(
             "draft output must be outside crates/harness/seeds",
         ));
     }
+    if metadata.is_some() {
+        rejects_shared_seed_inode(&destination, &seeds)?;
+    }
+    Ok(())
+}
+
+const SEED_SCAN_BOUND: usize = 4_096;
+
+fn rejects_shared_seed_inode(destination: &Path, seeds: &Path) -> Result<(), SeedError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::metadata(destination)?;
+        let identity = (metadata.dev(), metadata.ino());
+        let mut scanned = 0_usize;
+        for entry in std::fs::read_dir(seeds)? {
+            let entry = entry?;
+            let other = std::fs::metadata(entry.path())?;
+            if (other.dev(), other.ino()) == identity {
+                return Err(SeedError::Invalid(
+                    "draft output shares an inode with a checked-in seed",
+                ));
+            }
+            scanned = scanned.saturating_add(1);
+            if scanned > SEED_SCAN_BOUND {
+                return Err(SeedError::Invalid(
+                    "seeds directory exceeds the shared-inode scan bound",
+                ));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (destination, seeds);
     Ok(())
 }
 

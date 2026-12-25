@@ -120,7 +120,9 @@ impl<'bill, 'line, 'data> AttributionReport<'bill, 'line, 'data> {
     }
 
     pub fn is_complete_attribution(&self) -> bool {
-        !self.contributions.is_empty() && self.unresolved_count == 0
+        self.graph_coverage == SnapshotCoverage::Complete
+            && !self.contributions.is_empty()
+            && self.unresolved_count == 0
     }
 
     pub const fn source_status(&self) -> BillCalculationStatus {
@@ -269,11 +271,6 @@ fn attribute_one<'data, 'scope>(
             return Ok(Attribution::Unresolved(UnresolvedReason::Identity(reason)));
         }
     };
-    if graph.coverage() != SnapshotCoverage::Complete {
-        return Ok(Attribution::Unresolved(
-            UnresolvedReason::IncompleteNeighborhood,
-        ));
-    }
     let attribution = resolve_unique_node(&key, service_kinds, graph, index)?;
     let Attribution::Unresolved(UnresolvedReason::NoResourceMatch) = attribution else {
         return Ok(attribution);
@@ -583,7 +580,9 @@ fn resolve_unique_node<'data, 'scope>(
 fn plan_emits_resource(plan: &inventory_core::catalog::runtime::CallablePlan<'_>) -> bool {
     if matches!(
         plan.purpose(),
-        PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery | PlanPurpose::RegionDiscovery { .. }
+        PlanPurpose::TagEndpoint(_)
+            | PlanPurpose::EndpointDiscovery
+            | PlanPurpose::RegionDiscovery { .. }
     ) {
         return false;
     }

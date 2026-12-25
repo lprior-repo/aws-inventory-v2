@@ -66,6 +66,10 @@ pub enum RenderError {
     Allocation,
     #[error("scene contains an invalid route")]
     InvalidScene,
+    #[error(
+        "HTML export requires a graph-only scene; financial projections use the Mermaid exporter"
+    )]
+    FinancialProjectionUnsupported,
     #[error("path panel could not be rendered: {0}")]
     PathPanel(#[source] HtmlPathRenderError),
 }
@@ -87,6 +91,9 @@ fn render_html_with_document(
     limits: RenderLimits,
     selection: Option<&HtmlPathSelection<'_>>,
 ) -> Result<String, RenderError> {
+    if scene.financial().is_some() {
+        return Err(RenderError::FinancialProjectionUnsupported);
+    }
     admitted_scene(scene, selection)?;
     let limits = limits.bounded();
     let nodes = scene.layout().positions().len();

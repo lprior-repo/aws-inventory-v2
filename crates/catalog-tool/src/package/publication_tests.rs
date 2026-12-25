@@ -94,3 +94,29 @@ fn given_non_utf8_destination_when_receipt_fails_then_sentinel_is_preserved() ->
     assert_eq!(entries(fixture.path())?, before);
     Ok(())
 }
+
+#[test]
+fn given_non_utf8_file_name_when_packaged_then_path_error_names_the_component() -> TestResult {
+    let fixture = tempfile::tempdir()?;
+    let root = fixture.path().join("source");
+    fs::create_dir(&root)?;
+    fs::write(root.join("a.txt"), b"precious\n")?;
+    let bad_name = std::ffi::OsString::from_vec(vec![
+        b'b', b'a', b'd', 0xff, b'.', b't', b'x', b't',
+    ]);
+    fs::write(root.join(&bad_name), b"payload\n")?;
+    let destination = fixture.path().join("out.zip");
+
+    let error = package(&root, &destination)
+        .err()
+        .ok_or("non-UTF-8 file name accepted")?;
+
+    let io_error = error
+        .downcast_ref::<std::io::Error>()
+        .ok_or("package failure was not an io error")?;
+    assert_eq!(io_error.kind(), std::io::ErrorKind::InvalidData);
+    assert!(io_error.to_string().contains("not valid UTF-8"));
+    assert!(!root.join("MANIFEST.sha256").exists());
+    assert!(!destination.exists());
+    Ok(())
+}

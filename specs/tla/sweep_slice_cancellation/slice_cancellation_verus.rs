@@ -23,9 +23,15 @@ spec fn check(s: View, cancelled: bool) -> View {
     } else { s }
 }
 
-spec fn sample(s: View, expired: bool, _cancelled_after_check: bool) -> View {
+spec fn sample(s: View, expired: bool, cancelled_after_check: bool) -> View {
     if s.phase is Sample {
-        View { phase: if expired { Phase::Publish } else { Phase::Allow },
+        View { phase: if expired {
+                  Phase::Publish
+              } else if cancelled_after_check {
+                  Phase::Stop
+              } else {
+                  Phase::Allow
+              },
                observed_cancel: s.observed_cancel, samples: s.samples + 1 }
     } else { s }
 }
@@ -41,9 +47,9 @@ proof fn local_projection(s: View, latched: bool, cancelled: bool, expired: bool
             ((s.phase is Check) && cancelled) ==> (check(s, cancelled).phase is Stop)
 {}
 
-proof fn late_clear_check_is_not_revoked()
+proof fn late_cancel_during_clear_sample_stops_authorization()
     ensures sample(check(View { phase: Phase::Check, observed_cancel: false, samples: 0 },
-                         false), false, true).phase is Allow
+                         false), false, true).phase is Stop
 {}
 }
 

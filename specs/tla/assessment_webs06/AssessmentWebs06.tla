@@ -13,7 +13,7 @@ Checks == {"ebs.legacy_magnetic_rate_gap", "ebs.oversized_filesystem_guest"}
 VolumeTypes == {"standard", "gp2", "gp3", "io1", "io2"}
 Classifications == {"priced", "below-threshold", "not-assessed", "no-finding", "not-eligible"}
 MissingRate == -1
-RateDomain == {MissingRate, 8, 10}
+RateDomain == {MissingRate, 80000, 100000}
 Threshold == 0
 MaxModeledObservationHours == 720
 
@@ -27,8 +27,8 @@ PriceIndexDigest == "price-index-sha256"
 PricePublicationTimestamp == "2026-12-20T00:00:00Z"
 PriceSourceDate == "2026-12-20"
 Rates(magnetic, gp3) == [magnetic |-> magnetic, gp3 |-> gp3, currency |-> "USD", unit |-> "GB-Mo", region |-> "us-east-1", term |-> "OnDemand", effective |-> TRUE, index_digest |-> PriceIndexDigest, publication_timestamp |-> PricePublicationTimestamp, source_date |-> PriceSourceDate]
-FullRates == Rates(10, 8)
-NoMagneticRates == Rates(MissingRate, 8)
+FullRates == Rates(100000, 80000)
+NoMagneticRates == Rates(MissingRate, 80000)
 WrongCurrencyRates == [FullRates EXCEPT !.currency = "EUR"]
 WrongUnitRates == [FullRates EXCEPT !.unit = "hours"]
 PriceEvidenceOK(rates) == rates.currency = "USD" /\ rates.unit = "GB-Mo" /\ rates.region = "us-east-1" /\ rates.term = "OnDemand" /\ rates.effective = TRUE
@@ -64,11 +64,11 @@ RatesPresent(input) ==
          /\ input.rates.gp3 # MissingRate
     ELSE input.rates.gp3 # MissingRate
 
-LegacyDelta(input) == input.vol.gib * (input.rates.magnetic - input.rates.gp3)
+LegacyDelta(input) == (input.vol.gib * (input.rates.magnetic - input.rates.gp3)) \div 10000
 
 MaxOf(a, b) == IF a >= b THEN a ELSE b
 Removable(input) == MaxOf(input.vol.gib - input.vol.supported_target, 0)
-OversizedDelta(input) == Removable(input) * input.rates.gp3
+OversizedDelta(input) == (Removable(input) * input.rates.gp3) \div 10000
 
 Delta(input) ==
     IF input.check = "ebs.legacy_magnetic_rate_gap"
@@ -146,7 +146,7 @@ IncompleteExclusions == <<"no", "unknown", "no", "no", "no", "no">>
 ExcludedResource == <<"no", "no", "no", "no", "no", "yes">>
 MagneticInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), FullRates)
 BoundaryInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), FullRates)
-BelowBoundaryInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), [FullRates EXCEPT !.magnetic = 8])
+BelowBoundaryInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), [FullRates EXCEPT !.magnetic = 80000])
 NoMagneticInput == Input("ebs.legacy_magnetic_rate_gap", StandardVol(100, 24, "yes"), NoMagneticRates)
 UnboundMagneticInput == [MagneticInput EXCEPT !.finding.subject = "vol-other"]
 WrongDigestInput == [MagneticInput EXCEPT !.finding.evidence_reference = "different-price-index-sha256"]
@@ -393,7 +393,7 @@ ThresholdEitherSide ==
      /\ Classify(BelowBoundaryInput) = "below-threshold"
      /\ PricedSavings(BelowBoundaryInput) = 0
      /\ Classify(OversizedInput) = "priced"
-     /\ Delta(OversizedInput) = Removable(OversizedInput) * FullRates.gp3
+     /\ Delta(OversizedInput) = (Removable(OversizedInput) * FullRates.gp3) \div 10000
      /\ PricedSavings(OversizedInput) = 6400
 
 PriceEvidenceRejectsInvalidOffers ==

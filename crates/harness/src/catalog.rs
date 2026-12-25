@@ -22,6 +22,17 @@ pub const ARCHIVE: &str = "catalog/upstream/cloudformation-us-east-1-2026-11-12.
 
 pub const ARCHIVE_SHA256: &str = "8226b9cd82f432997fe3918b134ef155245636f35ac37f8006de5abe88dd54a8";
 
+pub const ARCHIVE_URL: &str =
+    "https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip";
+
+const ARCHIVE_BYTES: usize = 3_335_713;
+
+const ARCHIVE_ETAG: &str = "\"83581a97fcd3079ad782ec6fb2c23287\"";
+
+const ARCHIVE_LAST_MODIFIED: &str = "Thu, 12 Nov 2026 13:29:08 GMT";
+
+const ARCHIVE_RETRIEVED_AT: &str = "2026-11-12T15:31:46.572550+00:00";
+
 pub const ADDITIONS: &str = "catalog/cloudcontrol-regional-additions.toml";
 
 pub const ROOT_CATALOG: &str = "catalog/cloudcontrol-resources.toml";
@@ -46,7 +57,7 @@ pub fn reproduce(root: &Path) -> Result<Vec<Report>, HarnessError> {
     let resources_text = toml_doc::render(&resources.to_serde()?)?;
     let resources_sha256 = sha256_hex(resources_text.as_bytes());
     let matrix = capabilities::build(&archive, &resources, &resources_sha256)?;
-    let manifest = upstream_manifest(root)?;
+    let manifest = upstream_manifest();
     let parents = parent::build(root, &archive)?;
     Ok(vec![
         Report {
@@ -140,24 +151,23 @@ fn first_difference_line(expected: &str, actual: &[u8]) -> usize {
     1_usize.saturating_add(prefix.iter().filter(|byte| **byte == b'\n').count())
 }
 
-fn upstream_manifest(root: &Path) -> Result<Json, HarnessError> {
-    let text = std::fs::read_to_string(root.join(UPSTREAM_MANIFEST))?;
-    let mut manifest = Json::from_serde(&toml_doc::parse(&text)?);
-    let name = archive::name();
-    manifest.set("sources", Json::array(matching_sources(&manifest, name)));
-    manifest.set("discarded_acquisitions", discarded_acquisitions());
-    Ok(manifest)
+fn upstream_manifest() -> Json {
+    Json::object(vec![
+        ("retrieved_at", Json::string(ARCHIVE_RETRIEVED_AT)),
+        ("sources", Json::array(vec![archive_source()])),
+        ("discarded_acquisitions", discarded_acquisitions()),
+    ])
 }
 
-fn matching_sources(manifest: &Json, name: &str) -> Vec<Json> {
-    manifest
-        .get("sources")
-        .and_then(Json::as_array)
-        .unwrap_or_default()
-        .iter()
-        .filter(|entry| entry.get("file").and_then(Json::as_str) == Some(name))
-        .cloned()
-        .collect()
+fn archive_source() -> Json {
+    Json::object(vec![
+        ("file", Json::string(archive::name())),
+        ("url", Json::string(ARCHIVE_URL)),
+        ("bytes", Json::count(ARCHIVE_BYTES)),
+        ("sha256", Json::string(ARCHIVE_SHA256)),
+        ("etag", Json::string(ARCHIVE_ETAG)),
+        ("last_modified", Json::string(ARCHIVE_LAST_MODIFIED)),
+    ])
 }
 
 fn discarded_acquisitions() -> Json {

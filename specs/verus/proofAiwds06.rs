@@ -45,10 +45,10 @@ pub open spec fn some_hours(hours: i128) -> Option<i128> {
 
 pub open spec fn rates_all() -> ClassRates {
     ClassRates {
-        base_rate_per_hour: Some(240),
-        premium_rate_per_hour: Some(60),
-        previous_rate_per_hour: Some(300),
-        current_rate_per_hour: Some(120),
+        base_rate_per_hour: Some(2_400_000),
+        premium_rate_per_hour: Some(600_000),
+        previous_rate_per_hour: Some(3_000_000),
+        current_rate_per_hour: Some(1_200_000),
     }
 }
 
@@ -78,10 +78,10 @@ fn witness_extended_support_kernel_priced()
         generation_class: GenerationClass::Current,
     };
     let rates = ClassRates {
-        base_rate_per_hour: Some(240),
-        premium_rate_per_hour: Some(60),
-        previous_rate_per_hour: Some(300),
-        current_rate_per_hour: Some(120),
+        base_rate_per_hour: Some(2_400_000),
+        premium_rate_per_hour: Some(600_000),
+        previous_rate_per_hour: Some(3_000_000),
+        current_rate_per_hour: Some(1_200_000),
     };
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.check == 0);
@@ -89,8 +89,8 @@ fn witness_extended_support_kernel_priced()
     assert(input.running_hours == 720);
     assert(input.extended);
     assert(input.generation == 0);
-    assert(input.base_rate == 240);
-    assert(input.premium_rate == 60);
+    assert(input.base_rate == 2_400_000);
+    assert(input.premium_rate == 600_000);
     let actual = wrds06::classify_values_exec(input);
     assert(actual == (0u8, 43200i128));
     assert(classify(check, evidence, rates, 100) == Classification::Priced {
@@ -127,18 +127,18 @@ fn witness_previous_generation_kernel_priced()
         generation_class: GenerationClass::Previous,
     };
     let rates = ClassRates {
-        base_rate_per_hour: Some(240),
-        premium_rate_per_hour: Some(60),
-        previous_rate_per_hour: Some(300),
-        current_rate_per_hour: Some(120),
+        base_rate_per_hour: Some(2_400_000),
+        premium_rate_per_hour: Some(600_000),
+        previous_rate_per_hour: Some(3_000_000),
+        current_rate_per_hour: Some(1_200_000),
     };
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.check == 1);
     assert(input.lookback_hours == 720);
     assert(input.running_hours == 720);
     assert(input.generation == 1);
-    assert(input.previous_rate == 300);
-    assert(input.current_rate == 120);
+    assert(input.previous_rate == 3_000_000);
+    assert(input.current_rate == 1_200_000);
     let actual = wrds06::classify_values_exec(input);
     assert(actual == (0u8, 129600i128));
     assert(classify(check, evidence, rates, 100) == Classification::Priced {
@@ -166,10 +166,10 @@ fn witness_missing_premium_not_assessed()
             Some(720),
             true,
             0,
-            Some(240),
+            Some(2_400_000),
             None,
-            Some(300),
-            Some(120),
+            Some(3_000_000),
+            Some(1_200_000),
             100,
         ) == (16u8, 0i128),
 {
@@ -181,10 +181,10 @@ fn witness_missing_premium_not_assessed()
         generation_class: GenerationClass::Current,
     };
     let rates = ClassRates {
-        base_rate_per_hour: Some(240),
+        base_rate_per_hour: Some(2_400_000),
         premium_rate_per_hour: None,
-        previous_rate_per_hour: Some(300),
-        current_rate_per_hour: Some(120),
+        previous_rate_per_hour: Some(3_000_000),
+        current_rate_per_hour: Some(1_200_000),
     };
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.has_premium == false);
@@ -203,7 +203,7 @@ pub open spec fn evidence_without_lookback(running: i128) -> RdsEvidence {
 
 fn witness_missing_lookback_not_assessed()
     ensures
-        classify_core_spec(1, None, Some(720), false, 1, None, None, Some(300), Some(120), 100) == (
+        classify_core_spec(1, None, Some(720), false, 1, None, None, Some(3_000_000), Some(1_200_000), 100) == (
             13u8,
             0i128,
         ),
@@ -216,10 +216,10 @@ fn witness_missing_lookback_not_assessed()
         generation_class: GenerationClass::Previous,
     };
     let rates = ClassRates {
-        base_rate_per_hour: Some(240),
-        premium_rate_per_hour: Some(60),
-        previous_rate_per_hour: Some(300),
-        current_rate_per_hour: Some(120),
+        base_rate_per_hour: Some(2_400_000),
+        premium_rate_per_hour: Some(600_000),
+        previous_rate_per_hour: Some(3_000_000),
+        current_rate_per_hour: Some(1_200_000),
     };
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.has_lookback == false);
@@ -272,10 +272,10 @@ fn witness_missing_running_hours_not_assessed()
             None,
             true,
             0,
-            Some(240),
-            Some(60),
-            Some(300),
-            Some(120),
+            Some(2_400_000),
+            Some(600_000),
+            Some(3_000_000),
+            Some(1_200_000),
             100,
         ) == (12u8, 0i128),
 {
@@ -287,10 +287,10 @@ fn witness_missing_running_hours_not_assessed()
         generation_class: GenerationClass::Current,
     };
     let rates = ClassRates {
-        base_rate_per_hour: Some(240),
-        premium_rate_per_hour: Some(60),
-        previous_rate_per_hour: Some(300),
-        current_rate_per_hour: Some(120),
+        base_rate_per_hour: Some(2_400_000),
+        premium_rate_per_hour: Some(600_000),
+        previous_rate_per_hour: Some(3_000_000),
+        current_rate_per_hour: Some(1_200_000),
     };
     let input = wrds06::core_classification_input(check, evidence, rates, 100);
     assert(input.has_running == false);
@@ -306,10 +306,10 @@ fn witness_current_generation_not_eligible()
             Some(720),
             false,
             0,
-            Some(240),
-            Some(60),
-            Some(300),
-            Some(120),
+            Some(2_400_000),
+            Some(600_000),
+            Some(3_000_000),
+            Some(1_200_000),
             100,
         ) == (2u8, 0i128),
         classify_core_spec(
@@ -318,18 +318,18 @@ fn witness_current_generation_not_eligible()
             Some(720),
             false,
             2,
-            Some(240),
-            Some(60),
-            Some(300),
-            Some(120),
+            Some(2_400_000),
+            Some(600_000),
+            Some(3_000_000),
+            Some(1_200_000),
             100,
         ) == (2, 0),
 {
     let rates = ClassRates {
-        base_rate_per_hour: Some(240),
-        premium_rate_per_hour: Some(60),
-        previous_rate_per_hour: Some(300),
-        current_rate_per_hour: Some(120),
+        base_rate_per_hour: Some(2_400_000),
+        premium_rate_per_hour: Some(600_000),
+        previous_rate_per_hour: Some(3_000_000),
+        current_rate_per_hour: Some(1_200_000),
     };
     let current_input = wrds06::core_classification_input(
         CheckId::PreviousGenerationDelta,
@@ -369,10 +369,10 @@ fn witness_without_window_not_eligible()
             Some(720),
             false,
             0,
-            Some(240),
-            Some(60),
-            Some(300),
-            Some(120),
+            Some(2_400_000),
+            Some(600_000),
+            Some(3_000_000),
+            Some(1_200_000),
             100,
         ) == (2u8, 0i128),
 {
@@ -385,10 +385,10 @@ fn witness_without_window_not_eligible()
             generation_class: GenerationClass::Current,
         },
         ClassRates {
-            base_rate_per_hour: Some(240),
-            premium_rate_per_hour: Some(60),
-            previous_rate_per_hour: Some(300),
-            current_rate_per_hour: Some(120),
+            base_rate_per_hour: Some(2_400_000),
+            premium_rate_per_hour: Some(600_000),
+            previous_rate_per_hour: Some(3_000_000),
+            current_rate_per_hour: Some(1_200_000),
         },
         100,
     );
@@ -435,10 +435,10 @@ fn witness_interval_exceeded_invalid()
             Some(800),
             true,
             0,
-            Some(240),
-            Some(60),
-            Some(300),
-            Some(120),
+            Some(2_400_000),
+            Some(600_000),
+            Some(3_000_000),
+            Some(1_200_000),
             100,
         ) == (14u8, 0i128),
 {
@@ -451,10 +451,10 @@ fn witness_interval_exceeded_invalid()
             generation_class: GenerationClass::Current,
         },
         ClassRates {
-            base_rate_per_hour: Some(240),
-            premium_rate_per_hour: Some(60),
-            previous_rate_per_hour: Some(300),
-            current_rate_per_hour: Some(120),
+            base_rate_per_hour: Some(2_400_000),
+            premium_rate_per_hour: Some(600_000),
+            previous_rate_per_hour: Some(3_000_000),
+            current_rate_per_hour: Some(1_200_000),
         },
         100,
     );
@@ -470,18 +470,18 @@ fn witness_negative_rate_invalid()
             Some(720),
             true,
             0,
-            Some(240),
-            Some(-60i128),
-            Some(300),
-            Some(120),
+            Some(2_400_000),
+            Some(-600_000i128),
+            Some(3_000_000),
+            Some(1_200_000),
             100,
         ) == (11u8, 0i128),
 {
     let rates = ClassRates {
-        base_rate_per_hour: Some(240),
-        premium_rate_per_hour: Some(-60),
-        previous_rate_per_hour: Some(300),
-        current_rate_per_hour: Some(120),
+        base_rate_per_hour: Some(2_400_000),
+        premium_rate_per_hour: Some(-600_000),
+        previous_rate_per_hour: Some(3_000_000),
+        current_rate_per_hour: Some(1_200_000),
     };
     let input = wrds06::core_classification_input(
         CheckId::ExtendedSupportPremium,
@@ -496,6 +496,38 @@ fn witness_negative_rate_invalid()
     );
     let result = wrds06::classify_values_exec(input);
     assert(result == (11, 0));
+}
+
+fn witness_fractional_micro_rate_truncates_once()
+    ensures
+        classify(
+            CheckId::ExtendedSupportPremium,
+            deployed(true, GenerationClass::Current),
+            ClassRates {
+                base_rate_per_hour: Some(2_400_000),
+                premium_rate_per_hour: Some(10_123_456_789),
+                previous_rate_per_hour: Some(3_000_000),
+                current_rate_per_hour: Some(1_200_000),
+            },
+            10,
+        ) == (Classification::Priced { monthly_savings: 728_888_888 }),
+{
+    let check = CheckId::ExtendedSupportPremium;
+    let evidence = RdsEvidence {
+        lookback_hours: Some(720),
+        observed_running_hours: Some(720),
+        extended_support_observed: true,
+        generation_class: GenerationClass::Current,
+    };
+    let rates = ClassRates {
+        base_rate_per_hour: Some(2_400_000),
+        premium_rate_per_hour: Some(10_123_456_789),
+        previous_rate_per_hour: Some(3_000_000),
+        current_rate_per_hour: Some(1_200_000),
+    };
+    let input = wrds06::core_classification_input(check, evidence, rates, 10);
+    let actual = wrds06::classify_values_exec(input);
+    assert(actual == (0u8, 728_888_888i128));
 }
 
 fn witness_core_missing_untrusted_usage_is_unpriced()

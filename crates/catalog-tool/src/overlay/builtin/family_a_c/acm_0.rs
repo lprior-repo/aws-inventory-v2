@@ -1,5 +1,11 @@
 use super::support::*;
-use crate::overlay::{TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndpointSelector};
+use crate::overlay::{
+    ExecutionBranch,
+    TagEndpoint,
+    TagEndpointParent,
+    TagEndpointRequest,
+    TagEndpointSelector,
+};
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
@@ -153,6 +159,34 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 .into_iter()
                 .collect(),
                 queryable: vec![path("CertificateArn")?],
+                branches: vec![
+                    ExecutionBranch {
+                        discriminator: "default_hierarchy".to_owned(),
+                        fixed: Default::default(),
+                        bind: Default::default(),
+                        emission: None,
+                        row_policy: None,
+                        scope: Scope::Region,
+                        request_region: None,
+                    },
+                    ExecutionBranch {
+                        discriminator: "amazon_n2".to_owned(),
+                        fixed: [(
+                            path("RootHierarchyTypes")?,
+                            FixedValue::Strings(vec![
+                                "N2_AMAZON_MANAGED".to_owned(),
+                                "N2_SFG2_AMAZON_MANAGED".to_owned(),
+                            ]),
+                        )]
+                        .into_iter()
+                        .collect(),
+                        bind: Default::default(),
+                        emission: None,
+                        row_policy: None,
+                        scope: Scope::Region,
+                        request_region: None,
+                    },
+                ],
                 ..super::regional_arn(
                     "CertificateSummaryList",
                     "CertificateArn",
@@ -235,3 +269,89 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateAcmeEndpoint",
     "UpdateCertificateOptions",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::overlay::MemberPath;
+    use std::collections::BTreeSet;
+
+    fn list_certificates() -> Result<OperationOverlay, NameError> {
+        super::part_1()?
+            .into_iter()
+            .find(|(name, _)| *name == "ListCertificates")
+            .map(|(_, overlay)| overlay)
+            .ok_or_else(|| NameError {
+                value: "ListCertificates absent from acm part_1".to_owned(),
+            })
+    }
+
+    #[test]
+    fn list_certificates_covers_default_and_n2_hierarchy_streams() -> Result<(), NameError> {
+        let certificates = list_certificates()?;
+        assert_eq!(certificates.class, Some(OverlayClass::Enumerate));
+        assert_eq!(
+            certificates
+                .branches
+                .iter()
+                .map(|branch| branch.discriminator.as_str())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["default_hierarchy", "amazon_n2"])
+        );
+        assert_eq!(
+            certificates
+                .fixed
+                .get(&MemberPath::selected("Includes.keyTypes")?),
+            Some(&FixedValue::Strings(vec![
+                "RSA_1024".to_owned(),
+                "RSA_2048".to_owned(),
+                "RSA_3072".to_owned(),
+                "RSA_4096".to_owned(),
+                "EC_prime256v1".to_owned(),
+                "EC_secp384r1".to_owned(),
+                "EC_secp521r1".to_owned(),
+            ]))
+        );
+        assert_eq!(
+            certificates
+                .fixed
+                .get(&MemberPath::selected("CertificateKeyPairOrigins")?),
+            Some(&FixedValue::Strings(vec![
+                "AWS_MANAGED".to_owned(),
+                "CUSTOMER_PROVIDED".to_owned(),
+                "ACME".to_owned(),
+            ]))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn list_certificates_n2_stream_pins_both_n2_root_hierarchy_types() -> Result<(), NameError> {
+        let certificates = list_certificates()?;
+        let n2 = certificates
+            .branches
+            .iter()
+            .find(|branch| branch.discriminator == "amazon_n2")
+            .ok_or_else(|| NameError {
+                value: "amazon_n2 branch absent".to_owned(),
+            })?;
+        assert_eq!(
+            n2.fixed.get(&MemberPath::selected("RootHierarchyTypes")?),
+            Some(&FixedValue::Strings(vec![
+                "N2_AMAZON_MANAGED".to_owned(),
+                "N2_SFG2_AMAZON_MANAGED".to_owned(),
+            ]))
+        );
+        assert_eq!(n2.scope, Scope::Region);
+        let default = certificates
+            .branches
+            .iter()
+            .find(|branch| branch.discriminator == "default_hierarchy")
+            .ok_or_else(|| NameError {
+                value: "default_hierarchy branch absent".to_owned(),
+            })?;
+        assert!(default.fixed.is_empty());
+        assert_eq!(default.scope, Scope::Region);
+        Ok(())
+    }
+}

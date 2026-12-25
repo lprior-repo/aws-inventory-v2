@@ -792,7 +792,7 @@ mod consumer {
 
         let scalar_only = assess_dynamodb(
             &valid_view,
-            &request(vec![valid_input], DynamoDbRates::resolved(1)),
+            &request(vec![valid_input], DynamoDbRates::resolved(10_000)),
         );
         assert!(scalar_only.publication().is_empty());
         assert_eq!(scalar_only.priced_total_monthly_savings(), 0);
@@ -970,7 +970,7 @@ mod consumer {
         let recovered =
             quoted_test_rates(&input, finding, "0.000001", "0.000001", "USD", "2024-01-01")
                 .unwrap_or_else(|_| panic!("exact quote resolves"));
-        assert_eq!(recovered.read_rate_per_unit_hour, Some(1));
+        assert_eq!(recovered.read_rate_per_unit_hour, Some(10_000));
         assert_eq!(recovered.write_rate_per_unit_hour, None);
         assert!(recovered.authority.is_some());
     }
@@ -1177,7 +1177,7 @@ mod consumer {
         let index_evidence_reference = index_input.binding.evidence_reference;
         let index_assessment = assess_dynamodb(
             &index_view,
-            &request(vec![index_input], DynamoDbRates::resolved(1)),
+            &request(vec![index_input], DynamoDbRates::resolved(10_000)),
         );
         let index_recommendations = current_recommendations(&index_view, &index_assessment);
         assert_eq!(index_recommendations.len(), 1);
@@ -1232,7 +1232,7 @@ mod consumer {
             view_for(&active_findings, &active_keys).unwrap_or_else(|_| panic!("active view"));
         let active = assess_dynamodb(
             &active_view,
-            &request(vec![active_input], DynamoDbRates::resolved(1)),
+            &request(vec![active_input], DynamoDbRates::resolved(10_000)),
         );
         assert!(current_recommendations(&table_view, &active).is_empty());
     }
@@ -1244,7 +1244,7 @@ fn positive_table_and_index_isolate_their_ids() {
         savings_threshold: 0,
         ..DynamoDbPolicy::default_policy()
     };
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     let table = table_ev(true, 10, 45);
     assert_eq!(
         classify(CheckId::IdleProvisionedTable, table, policy, rates),
@@ -1281,7 +1281,7 @@ fn positive_table_and_index_isolate_their_ids() {
 #[test]
 fn on_demand_table_is_not_eligible_for_idle_provisioned() {
     let policy = DynamoDbPolicy::default_policy();
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     let mut evidence = table_ev(true, 10, 45);
     evidence.billing_mode = BillingMode::OnDemand;
     assert_eq!(
@@ -1420,7 +1420,7 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
 #[test]
 fn on_demand_index_is_not_eligible_for_unused_secondary_index() {
     let policy = DynamoDbPolicy::default_policy();
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     let mut evidence = index_ev(true, 0, 1, 45);
     evidence.billing_mode = BillingMode::OnDemand;
     assert_eq!(
@@ -1432,7 +1432,7 @@ fn on_demand_index_is_not_eligible_for_unused_secondary_index() {
 #[test]
 fn near_miss_threshold_either_side() {
     let policy = DynamoDbPolicy::default_policy();
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     assert_eq!(
         classify(
             CheckId::IdleProvisionedTable,
@@ -1478,7 +1478,7 @@ fn near_miss_threshold_either_side() {
 #[test]
 fn retention_lookback_boundary_blocks_guidance() {
     let policy = DynamoDbPolicy::default_policy();
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     assert_eq!(
         classify(
             CheckId::IdleProvisionedTable,
@@ -1532,7 +1532,7 @@ fn retention_lookback_boundary_blocks_guidance() {
 #[test]
 fn missing_fields_are_not_assessed_with_explicit_reasons() {
     let policy = DynamoDbPolicy::default_policy();
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     let mut evidence = table_ev(true, 100, 45);
     evidence.deployed_resource_digest = None;
     assert_eq!(
@@ -1627,7 +1627,7 @@ fn missing_fields_are_not_assessed_with_explicit_reasons() {
             CheckId::IdleProvisionedTable,
             evidence,
             policy,
-            DynamoDbRates::resolved(2),
+            DynamoDbRates::resolved(20_000),
         ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
@@ -1652,7 +1652,7 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         savings_threshold: 100,
         ..DynamoDbPolicy::default_policy()
     };
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
 
     for (quantity, expected) in [
         (99, Classification::BelowThreshold { monthly_cost: 99 }),
@@ -2001,7 +2001,7 @@ proptest! {
 #[test]
 fn duplicate_evidence_yields_one_item_per_subject_and_check() {
     let policy = DynamoDbPolicy::default_policy();
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     let input = table_input("tb-0dup1234", 100);
     let request = DynamoDbRequest {
         inputs: vec![input.clone(), input.clone(), input.clone()],
@@ -2021,7 +2021,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_check() {
 #[test]
 fn batch_preserves_independent_ids_without_scalar_rate_authority() {
     let policy = DynamoDbPolicy::default_policy();
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     let table = table_input("tb-0abc1234", 100);
     let index = index_input_named("tb-0abc1234", 200, "gsi-independent");
     let request = DynamoDbRequest {
@@ -2044,7 +2044,7 @@ fn batch_preserves_independent_ids_without_scalar_rate_authority() {
 #[test]
 fn scalar_rates_without_quote_authority_never_publish() {
     let policy = DynamoDbPolicy::default_policy();
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     let valid_input = table_input("tb-0abc1234", 100);
     let independent_authority = table_input("tb-0abc1234", 100);
     let valid = assess_against(
@@ -2090,7 +2090,7 @@ fn scalar_rates_without_quote_authority_never_publish() {
 
 #[test]
 fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     let valid = table_input("tb-0commit123", 100);
     let finding =
         consumer::dynamodb_finding_for_input(&valid).unwrap_or_else(|_| panic!("bound finding"));
@@ -2259,7 +2259,7 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
 #[test]
 fn invalid_binding_never_reaches_publication() {
     let policy = DynamoDbPolicy::default_policy();
-    let rates = DynamoDbRates::resolved(1);
+    let rates = DynamoDbRates::resolved(10_000);
     let mut input = table_input("tb-0ghost000", 100);
     input.binding.resource = dynamodb_resource("AWS::DynamoDB::Table", "tb-0ghost000")
         .unwrap_or_else(|_| panic!("resource key"));
@@ -2274,5 +2274,34 @@ fn invalid_binding_never_reaches_publication() {
     assert_eq!(
         at(assessment.items(), 0).classification,
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+}
+
+#[test]
+fn fractional_micro_capacity_rate_truncates_after_sum() {
+    let policy = DynamoDbPolicy {
+        savings_threshold: 0,
+        ..DynamoDbPolicy::default_policy()
+    };
+    let rates = DynamoDbRates::resolved(15_000);
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            table_ev(true, 100, 45),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 150
+        }
+    );
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            table_ev(true, 1, 45),
+            policy,
+            DynamoDbRates::resolved(1)
+        ),
+        Classification::BelowThreshold { monthly_cost: 0 }
     );
 }

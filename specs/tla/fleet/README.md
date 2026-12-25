@@ -10,7 +10,7 @@ control flow, not proofs of Rust or PostgreSQL implementation behavior.
 
 | Model | Runtime path |
 |---|---|
-| `FleetCoordination.TryAcquire`, `RetrySameOwner`, `Busy`, `ExternalTakeover`, `Renew`, `ReleaseCoordinator` | `crates/fleet/src/runner.rs::run_account` and `claim_account_run`; `crates/fleet/src/runner/lease.rs::{maintain,finish}`; durable operations in `crates/engine/src/inventory/postgres/fleet/coordinate.rs::{claim_fleet,renew_fleet,release_fleet}`. Coordinator ownership, epoch, and deadline are the persisted `FleetLease` fence. |
+| `FleetCoordination.TryAcquire`, `RetrySameOwner`, `Busy`, `ExternalTakeover`, `Renew`, `ReleaseCoordinator` | `crates/fleet/src/runner.rs::run_account` and `claim_account_run`; renewal and release run in `crates/fleet/src/runner/lease.rs::{maintain,finish}` for a single execution worker, and in `crates/fleet/src/runner/lease/independent.rs::maintain` (re-exported as `maintain_scoped`) with the independently polled renewal task in `crates/fleet/src/runner/lease/renewal.rs` when `account_execution_workers > 1`; durable operations in `crates/engine/src/inventory/postgres/fleet/coordinate.rs::{claim_fleet,renew_fleet,release_fleet}`. Coordinator ownership, epoch, and deadline are the persisted `FleetLease` fence. |
 | `ClaimWork`, `RenewWorkLease`, `TakeWorkLease`, `ReleaseWorkLease` | `crates/engine/src/inventory/postgres/fleet/wrapper.rs` delegates to guarded store operations; claim and page lease generations/deadlines are in `crates/engine/src/inventory/postgres/lease.rs`. |
 | `StartPage`, `CommitPage`, `CommitStalePage`, `AbortStalePage` | `crates/sweep/src/execution/draining.rs::{claim,run_worker}` and `draining/admission.rs` stage/settle page work; `execution/page.rs::commit_page` commits it through the guarded fleet store. The normal page path checks coordinator identity and live work lease before durable writes. |
 | `ReserveQuota`, `RetainQuota`, `ReturnReservedQuota`, `EvictQuota` | `crates/fleet/src/runner/quota.rs::States` and `crates/sweep/src/execution/quota.rs::AccountQuotaState` reuse per-account API admission state; capacity and retained key permits are implemented in `crates/engine/src/limiter/retained.rs` and `limiter/registry.rs`. |
@@ -53,7 +53,13 @@ timing, credentials, and database transaction internals are abstracted.
 Run the target lane with `scripts/verify-tla.sh specs/tla/fleet` (the directory
 also contains the credentials and deadline models). TLC 1.8.0 logs are in
 `target/tla/fleet/`; the focused run summary is recorded in
-`.local/runs/ship-check/fleet-fix.log`.
+`.local/runs/ship-check/fleet-fix.log`. The credentials harness is checked in
+two instantiations: `FleetCredentialsHarness.cfg` keeps `RolesEnabled = FALSE`,
+and `FleetCredentialsHarnessRoles.cfg` enables `RolesEnabled = TRUE` so
+`RoleSucceeded`, `RoleFailed`, and `CancelRoleLoad` are exercised against
+`Safety` and `EveryStartedTargetSettles`;
+`FleetCredentialsHarness.evict-loading.expect-violation.cfg` remains the
+cache-eviction witness with roles disabled.
 
 | Config | Result |
 |---|---|

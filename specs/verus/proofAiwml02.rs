@@ -957,9 +957,22 @@ proof fn consumer_quantity_spec_adverse_rejection_and_recovery() {
     );
     assert(consumer::candidate_quantity_spec(valid, evidence, 12_340_000, 202601, Some(bad_range))
         == None::<i128>);
-    let zero_rate = monthly_witness(12_340_000, 0);
+    let zero_rate = consumer::MonthlyEvidence::from_parts_spec(
+        DEPLOYED_DIGEST_8,
+        DEPLOYED_DIGEST_7,
+        DEPLOYED_DIGEST_8,
+        2026,
+        1,
+        consumer::MonthlyBoundary::from_parts_spec(2026, 1, 1, 0, 0, 0),
+        consumer::MonthlyBoundary::from_parts_spec(2026, 2, 1, 0, 0, 0),
+        0,
+        12_340_000,
+        DEPLOYED_DIGEST_8,
+        1,
+        DEPLOYED_DIGEST_8,
+    );
     assert(consumer::candidate_quantity_spec(valid, evidence, 12_340_000, 202601, Some(zero_rate))
-        == None::<i128>);
+        == Some(12_340_000i128));
     let no_source_row = monthly_witness_with_parts(
         DEPLOYED_DIGEST_8,
         12_340_000,

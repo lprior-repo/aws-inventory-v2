@@ -1,5 +1,5 @@
 use super::{Record, RecordError, TestResult};
-use crate::record::{FieldId, Key, Value, ValueRef};
+use crate::record::{FieldId, Key, ListRef, Value, ValueRef};
 use minicbor::data::Type;
 use std::collections::BTreeMap;
 
@@ -157,6 +157,17 @@ fn allocation_free_skip_keeps_supported_container_headers_and_sibling_positions(
 }
 
 #[test]
+fn list_ref_rejects_structurally_malformed_items_that_skip_would_swallow() {
+
+    assert!(matches!(
+        ListRef::from_bytes(&[0x81, 0xBF, 0x01, 0xFF]),
+        Err(RecordError::Malformed { .. })
+    ));
+
+    assert!(ListRef::from_bytes(&[0x81, 0xBF, 0x01, 0x02, 0xFF]).is_ok());
+}
+
+#[test]
 fn map_view_round_trips_original_encoded_bytes() -> TestResult {
     let record = Record::from_bytes(vec![0xa1, 1, 2])?;
     assert_eq!(record.root().as_bytes()?, record.as_bytes());
@@ -263,7 +274,6 @@ fn canonical_prefix_fast_path_covers_all_scalar_types() -> TestResult {
 fn fast_copy_refuses_ambiguous_map_keys_and_noncanonical_encodings() {
     use crate::record::{MapRef, extract::canonical_bytes};
 
-    // Exercise the fast path's own guards independently of view construction.
     for bytes in [
         &[0xa2, 1, 0, 1, 0][..],
         &[0xa2, 2, 0, 1, 0],

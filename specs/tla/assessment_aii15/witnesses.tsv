@@ -4,4 +4,4 @@ AssessmentAii15.stale.expect-violation.cfg	12	Invariant PublishedReflectsCurrent
 AssessmentAii15.unknown-failed.expect-violation.cfg	12	Invariant NotReachedUnknownFailed is violated.
 AssessmentAii15.unknown-unobserved.expect-violation.cfg	12	Invariant NotReachedUnknownUnobserved is violated.
 AssessmentAii15.unmanaged.expect-violation.cfg	12	Invariant NotReachedUnmanaged is violated.
-AssessmentAii15.unverified-blocks.expect-violation.cfg	12	Invariant NotReachedUnverifiedBlocked is violated. Initial state and first transition reach exact identity, unverified relationship, complete coverage, adoption unknown.
+AssessmentAii15.unverified-blocks.expect-violation.cfg	12	Invariant NotReachedUnverifiedBlocked is violated.

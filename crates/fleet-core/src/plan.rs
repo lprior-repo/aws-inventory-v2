@@ -88,7 +88,6 @@ impl FleetPlan {
         Self::new(toml::from_str(text)?, host)
     }
 
-    /// Validates `spec`; host-derived budget defaults resolve against `host`.
     pub fn new(mut spec: PlanSpec, host: &Host) -> Result<Self> {
         if spec.version != bounds::PLAN_VERSION {
             return Err(Error::Version(spec.version));
@@ -220,16 +219,47 @@ fn validate_target(spec: &mut TargetSpec, index: usize) -> Result<()> {
         .validate(&spec.account, spec.partition, index)
 }
 
+struct BoundedWriter {
+    bytes: Vec<u8>,
+    maximum: usize,
+    crossed: bool,
+}
+
+impl std::io::Write for BoundedWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if data.len() > self.maximum.saturating_sub(self.bytes.len()) {
+            self.crossed = true;
+            return Err(std::io::Error::other(
+                "fleet plan exceeds the byte limit",
+            ));
+        }
+        self.bytes.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn fingerprint(spec: &PlanSpec) -> Result<[u8; 32]> {
-    let bytes = serde_json::to_vec(spec)?;
-    if bytes.len() > bounds::MAX_PLAN_BYTES {
-        return Err(Error::PlanBytes {
-            maximum: bounds::MAX_PLAN_BYTES,
-        });
+    let mut writer = BoundedWriter {
+        bytes: Vec::new(),
+        maximum: bounds::MAX_PLAN_BYTES,
+        crossed: false,
+    };
+    let mut serializer = serde_json::Serializer::new(&mut writer);
+    if let Err(error) = spec.serialize(&mut serializer) {
+        if writer.crossed {
+            return Err(Error::PlanBytes {
+                maximum: bounds::MAX_PLAN_BYTES,
+            });
+        }
+        return Err(Error::Json(error));
     }
     let mut hash = blake3::Hasher::new();
     hash.update(b"inventory-fleet-plan-v1\0");
-    hash.update(&bytes);
+    hash.update(&writer.bytes);
     Ok(*hash.finalize().as_bytes())
 }
 

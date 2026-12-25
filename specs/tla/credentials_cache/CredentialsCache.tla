@@ -31,6 +31,7 @@ CONSTANTS
   Backoff,       \* failure_backoff (ticks)
   RB,            \* refresh_before_expiry (ticks)
   NonExpTTL,     \* non_expiring_ttl (ticks)
+  CapT,          \* refresh TTL cap (ticks); cache.rs:52 caps ttl at 86_400s
   MaxWaiters,    \* max_refresh_waiters
   MaxOps,        \* resolve calls per caller
   Skews,         \* allowed values of skew; actual (wall - monotonic) = skew - SkewBase
@@ -56,10 +57,11 @@ vars == <<m, skew, jumps, cache, pc, dl, ops, res, holder, servedExpired>>
 Wall == m + skew - SkewBase
 
 \* Cache record. st in {"Empty","Ready","Failed"}.
-\* Ready:  exp (provider expiry or NOEXP), refM (monotonic refresh_at),
-\*         wallRef (expiry - refresh_before_expiry, or NOEXP)
+\* Ready:  exp (provider expiry or NOEXP), pubM (monotonic time published),
+\*         refM (monotonic refresh_at), wallRef (expiry -
+\*         refresh_before_expiry, or NOEXP)
 \* Failed: fkind (error kind replayed to readers), retryAt (monotonic)
-NoEntry == [st |-> "Empty", exp |-> 0, refM |-> 0, wallRef |-> 0,
+NoEntry == [st |-> "Empty", exp |-> 0, pubM |-> 0, refM |-> 0, wallRef |-> 0,
             retryAt |-> 0, fkind |-> "none"]
 
 \* cache.rs:64-66  Cached::fresh
@@ -77,22 +79,25 @@ Lookup ==
 Adm == {c \in Callers : pc[c] \in {"Waiting", "Fetching"}}
 
 \* cache.rs:118-145  Cache::publish, Err branch
-FailCache(k) == [st |-> "Failed", exp |-> 0, refM |-> 0, wallRef |-> 0,
-                 retryAt |-> m + Backoff, fkind |-> k]
+FailCache(k) == [st |-> "Failed", exp |-> 0, pubM |-> m, refM |-> 0,
+                 wallRef |-> 0, retryAt |-> m + Backoff, fkind |-> k]
 
 \* cache.rs:36-56  Cached::new expiry and TTL computation.
 \* Ok iff no expiry, or expiry - RB is strictly after local wall time
 \* (checked_sub / duration_since / non-zero ttl filters).
 ValidExp(e) == e = NOEXP \/ e - RB > Wall
 
-\* cache.rs:53-56, 118-130  Cached::new Ok branch then publish Ok branch.
+\* cache.rs:44-56, 118-130  Cached::new Ok branch then publish Ok branch.
 \* refM = m + ttl where ttl = wallRef - Wall (wall-derived), so the monotonic
-\* bound is computed from the wall reading taken at fetch time.
+\* bound is computed from the wall reading taken at fetch time; cache.rs:52
+\* caps ttl at CapT (86_400s) before adding it to the monotonic clock.
 ReadyCache(e) ==
   IF e = NOEXP
-  THEN [st |-> "Ready", exp |-> NOEXP, refM |-> m + NonExpTTL,
+  THEN [st |-> "Ready", exp |-> NOEXP, pubM |-> m,
+        refM |-> m + (IF NonExpTTL < CapT THEN NonExpTTL ELSE CapT),
         wallRef |-> NOEXP, retryAt |-> 0, fkind |-> "none"]
-  ELSE [st |-> "Ready", exp |-> e, refM |-> m + (e - RB - Wall),
+  ELSE [st |-> "Ready", exp |-> e, pubM |-> m,
+        refM |-> m + (IF e - RB - Wall < CapT THEN e - RB - Wall ELSE CapT),
         wallRef |-> e - RB, retryAt |-> 0, fkind |-> "none"]
 
 \* Ghost check on serving: credentials handed out with true time >= expiry.
@@ -256,6 +261,7 @@ TypeOK ==
   /\ skew \in Skews
   /\ jumps \in 0..MaxJumps
   /\ cache.st \in {"Empty", "Ready", "Failed"}
+  /\ cache.pubM \in 0..MaxT
   /\ pc \in [Callers -> {"Idle", "Waiting", "Fetching", "Finishing"}]
   /\ ops \in [Callers -> 0..MaxOps]
   /\ res \in [Callers -> {"none", "Served", "Busy", "Timeout", "Expired",
@@ -265,6 +271,11 @@ TypeOK ==
 
 \* Safety 1: no credentials are ever handed out at or after their true expiry.
 NoExpiredServe == ~servedExpired
+
+\* Safety 1b: the monotonic freshness window of a Ready entry never exceeds
+\* the cache.rs:52 TTL cap (ttl is min()'d with 86_400s before being added
+\* to the monotonic clock).
+FreshWindowBound == cache.st = "Ready" => cache.refM - cache.pubM <= CapT
 
 \* Safety 2: at most one provider call in flight (refresh permit = 1).
 SingleRefresh == Cardinality({c \in Callers : pc[c] = "Fetching"}) <= 1

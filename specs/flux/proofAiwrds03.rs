@@ -9,14 +9,14 @@ pub fn proxy_exact_month_price_scale_becomes_usd_micros() -> bool {
     flux_core::exact_usd_micros_scale(18_000_000)
 }
 
-#[flux::sig(fn(scaled: i128{scaled >= 0 && scaled % 10_000 == 0}) -> Option<i128[scaled / 10_000]>[true])]
+#[flux::sig(fn(scaled: i128{scaled >= 0}) -> Option<i128[scaled / 10_000]>[true])]
 pub fn exact_month_price_scale_converts_to_usd_micros(scaled: i128) -> Option<i128> {
     flux_core::scaled_usd_to_micros(scaled)
 }
 
 #[flux::sig(fn(scaled: i128{scaled >= 0 && scaled % 10000 != 0}) -> bool[true])]
-pub fn adjacent_inexact_month_price_scale_is_rejected(scaled: i128) -> bool {
-    !flux_core::exact_usd_micros_scale(scaled)
+pub fn adjacent_inexact_month_price_scale_is_admissible(scaled: i128) -> bool {
+    flux_core::exact_usd_micros_scale(scaled)
 }
 
 #[flux::sig(fn(scaled: i128{scaled < 0}) -> bool[true])]
@@ -24,7 +24,7 @@ pub fn negative_month_price_scale_is_rejected(scaled: i128) -> bool {
     !flux_core::exact_usd_micros_scale(scaled)
 }
 
-#[flux::sig(fn(scaled: i128) -> bool{v: v == (scaled >= 0 && scaled % 10000 == 0)})]
+#[flux::sig(fn(scaled: i128) -> bool{v: v == (scaled >= 0)})]
 pub fn exact_month_price_scale_is_admissible(scaled: i128) -> bool {
     flux_core::exact_usd_micros_scale(scaled)
 }

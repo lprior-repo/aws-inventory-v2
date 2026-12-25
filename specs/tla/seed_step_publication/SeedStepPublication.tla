@@ -2,7 +2,7 @@
 EXTENDS FiniteSets, Naturals
 CONSTANTS Reporting, Fault
 Steps == 1..3
-MaxAttempts == 2
+MaxAttempts == 50
 Deps(i) == IF i = 3 THEN {2} ELSE {}
 VARIABLES phase, status, tries, keys, effects
 vars == <<phase, status, tries, keys, effects>>

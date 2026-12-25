@@ -3,8 +3,6 @@ use parquet::schema::parser::parse_message_type;
 
 const STRING: &str = "BYTE_ARRAY";
 
-/// A CUR 2.0-shaped schema: the projected columns with their documented
-/// types, plus a map column and extra columns the reader ignores.
 fn cur_schema(overrides: &[(&str, &str)], drop: &[&str]) -> Result<SchemaDescriptor, String> {
     let mut lines = Vec::new();
     lines.push("OPTIONAL BYTE_ARRAY identity_line_item_id (STRING);".to_owned());
@@ -291,7 +289,7 @@ fn row_refusals_follow_the_spec_order() {
         project(&[(Slot::PeriodStart, Field::TimestampMillis(FEB))]).err(),
         Some(Reason::WrongPeriod)
     );
-    // wrong_period is checked before the cost conversion.
+
     assert_eq!(
         project(&[
             (Slot::PeriodStart, Field::TimestampMillis(FEB)),
@@ -313,10 +311,14 @@ fn row_refusals_follow_the_spec_order() {
         Some(Reason::OutOfRange)
     );
     assert_eq!(
+        project(&[(Slot::UsageAmount, Field::Double(f64::NAN))]).err(),
+        Some(Reason::Nonfinite)
+    );
+    assert_eq!(
         project(&[(Slot::UsageAmount, Field::Double(f64::INFINITY))]).err(),
         Some(Reason::Nonfinite)
     );
-    // A huge usage amount has no line bound here; the library judges it.
+
     assert!(project(&[(Slot::UsageAmount, Field::Double(1e300))]).is_ok());
     assert_eq!(
         project(&[(Slot::Amount, Field::Str("1".to_owned()))]).err(),

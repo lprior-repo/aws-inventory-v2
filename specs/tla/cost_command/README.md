@@ -101,9 +101,10 @@ Then:
 `MAX_LINE_UNITS` (10^15 currency units, i.e. 10^25 scaled units) keeps
 `MAX_BILL_LINES * MAX_LINE_UNITS` = 10^30 inside `i128`, so neither the
 library's charge/credit sums nor any bucket can overflow
-(`OverflowUnreachable`). The same rule writes `line_item_usage_amount`
-(no line bound: the library refuses an oversized usage amount as
-`invalid_line`). Timestamps are written as
+(`OverflowUnreachable`). The same non-finite check (step 1) writes
+`line_item_usage_amount`, but without the per-line bound (step 2): the
+library refuses an oversized usage amount as `invalid_line`, so the command
+does not bound it. Timestamps are written as
 `YYYY-MM-DDTHH:MM:SS[.fraction]Z`, with the exact fraction for the unit and
 no fraction when it is zero (`cur2_adapter/pipeline/text.rs`).
 
@@ -131,7 +132,7 @@ refusal. `out` is `[written |-> FALSE]` until `Emit`.
 |---|---|---|
 | `ReadManifest` | Find exactly one `*Manifest.json` directly under `metadata/BILLING_PERIOD=P/` that is not a directory (an entry that cannot be inspected, such as a dangling link, counts; none: `no_manifest`; more than one: `ambiguous_manifest`). Parse `dataFiles` and `additionalInfo.rowCount`; malformed JSON or a missing or non-integer field is `bad_manifest`. A data file that is not `.parquet` is `unsupported_format`. Each `dataFiles` URI must contain `/data/BILLING_PERIOD=P/` and maps to the local path after it; a different period, an empty, absolute or `..` component is `bad_data_file`. A URI listed twice is `duplicate_part`. More than `MAX_BILL_FILES` parts is `too_many_parts`; `rowCount > MAX_BILL_LINES` is `too_many_rows`. | `src/cost_command.rs` (`read_manifest`, shell); `src/cost_command/manifest.rs` (`select_manifest`, `plan_manifest`, `local_part`, pure) |
 | `OpenPart` | Open the next listed part in manifest order. A missing file is `part_missing`; a file that is not valid Parquet (truncated sync, bad footer, unsupported codec) is `unreadable_part`. A required projected column that is absent is `missing_column`, and one with an unexpected physical or logical type is `bad_column_type`. Unlisted files in the directory are never opened. | `src/cost_command.rs` (`read_export`, `read_part`, Parquet I/O); `src/cost_command/projection.rs` (`plan_projection`, `column_kind`, pure) |
-| `ReadRow` | Project one row. In order, refuse `too_many_rows` (the bounded read stops at row `MAX_BILL_LINES + 1`), `wrong_period` (start date month is not `P`), then the `Conv` refusals. Rows are numbered 1..n across parts in manifest order (`GlobalRowNumbers`). | `src/cost_command.rs` (`read_part`: row bound and global numbering); `src/cost_command/projection.rs` (`project_row`, `check_period`); `src/cost_command/convert.rs` (`cost_to_decimal`, `double_to_decimal`, `timestamp_text`, pure) |
+| `ReadRow` | Project one row. In order, refuse `too_many_rows` (the bounded read stops at row `MAX_BILL_LINES + 1`), `wrong_period` (start date month is not `P`), then the `Conv` refusals on cost and the non-finite check on the usage amount. Rows are numbered 1..n across parts in manifest order (`GlobalRowNumbers`). | `src/cost_command.rs` (`read_part`: row bound and global numbering); `src/cost_command/projection.rs` (`project_row`, `check_period`); `src/cost_command/convert.rs` (`cost_to_decimal`, `double_to_decimal`, `timestamp_text`, pure) |
 | `Validate` | Rows read must equal `rowCount` (`row_count_mismatch`). Zero rows is `empty_period`. Then `reconcile_bill_exports` over one `BillExport` per non-empty listed part: any `Cur2AdapterError` or `BillError` is `invalid_line` (with the library's message). | `src/cost_command/report.rs` (`validate_counts`, `reconcile`, pure); `finance::bill`, `account_allocation`, `region_allocation` |
 | `ReadSnapshot` | `--database-env` only: one `READ ONLY, REPEATABLE READ` transaction. It reads the stored keys matching the bill's distinct candidate keys (at most `MAX_BILL_LINES`). Failure is `db_unavailable`. | `src/cost_command.rs` (`read_stored_keys`, shell); `inventory_read::pg::Snapshot::stored_resource_ids` |
 | `Fold` | `allocate_accounts`, `allocate_bill_regions`, `classify_cur_line` and the candidate join, then a pure roll-up of account, region and category totals and the rounded-line counts. Any order gives the same totals. | `finance::account_allocation`, `region_allocation`, `charge_category`, `resource_identity`; `src/cost_command/report.rs` (`candidate_keys`, `verdicts`, `build_report`, pure); `src/cost_command/fold.rs` (`add`, `add_category`, `count_verdicts`) |
@@ -192,7 +193,7 @@ unknown line item type (`unclassified`) are all in the conservation pool.
 
 TLC (tla2tools 2026.12.16) with 2 workers, exhaustive.
 `TLA2TOOLS_JAR=... TLC_WORKERS=2 scripts/verify-tla.sh
-specs/tla/cost_command` runs all 38 configurations in about 3.5 minutes.
+specs/tla/cost_command` runs all 40 configurations in about 3.5 minutes.
 
 | Config | Bounds | Result |
 |---|---|---|
@@ -226,7 +227,10 @@ region, an unallocated account and a rounded line (`rich-report`), a report
 with commitment and unclassified lines and a rejected region code
 (`category-report`), a report that kept its snapshot while the database
 changed (`snapshot-isolation`), and a report without `--database-env`
-(`report-without-db`). `witnesses.tsv` lists each expected diagnostic.
+(`report-without-db`). The usage amount gets its own non-finite witness:
+`usage-nan` and `usage-inf` refuse a row whose cost is finite but whose
+usage amount is not, proving the refusal comes from the usage conversion
+and not the cost one. `witnesses.tsv` lists each expected diagnostic.
 
 ## Not modelled
 
@@ -238,10 +242,16 @@ changed (`snapshot-isolation`), and a report without `--database-env`
   catches a changed row count; same-count changes are undetectable because
   the manifest carries no per-file checksums.
 - Byte-level Parquet decoding and partial stdout writes after `Emit` starts
-  (a write error exits non-zero). The only bound on a part is the global
-  row bound: there is no bound on a part's file, row-group or page size,
-  so a corrupt part that declares a huge page can exhaust memory (an
-  allocation failure aborts; it is not caught as `unreadable_part`).
+  (a write error exits non-zero). The implementation bounds a part before
+  and during materialisation: a compressed row-group byte bound
+  (`MAX_PART_ROW_GROUP_BYTES`, 64 MiB) checked before any row is decoded,
+  and a cumulative retained-byte bound (`MAX_RETAINED_BYTES`, 32 MiB) on the
+  projected rows; either pass refuses the part as `unreadable_part`, so a
+  corrupt part that declares a huge page no longer exhausts memory. The
+  model itself has no byte-level bounds: it starts from the row bound alone.
+  Bytes below those bounds remain unbounded — one row under the retained
+  bound is fully materialised, and the Parquet reader's per-column-chunk and
+  dictionary limits are not modelled.
   A listed part is opened through symbolic links like any file under
   `--cur-dir`; only `..`, empty and absolute components are refused.
   Multiple environment faults in one run are not modelled; a single fault

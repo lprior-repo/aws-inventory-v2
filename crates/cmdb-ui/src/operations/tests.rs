@@ -16,8 +16,6 @@ fn given_a_report_already_loaded_then_no_request_is_made() -> TestResult {
     Ok(())
 }
 
-/// A database address rejected before any connection is opened, so a report
-/// against it fails at once.
 const UNREACHABLE_DB: &str = "postgres://nobody@127.0.0.1:1/absent?sslmode=invalid";
 
 fn row(outcome: &'static str) -> FreshnessRow {
@@ -185,6 +183,8 @@ fn worker_queue_distinguishes_full_from_disconnect() -> Result<(), &'static str>
         commands,
         results: None,
         thread: None,
+        cancel: Arc::new(Notify::new()),
+        cancelled: Arc::new(AtomicBool::new(false)),
     };
     let old = view(OutcomeFilter::All, "old");
     let new = view(OutcomeFilter::Failed, "new");
@@ -262,6 +262,8 @@ mod native_frame {
                 commands,
                 results: Some(results),
                 thread: None,
+                cancel: Arc::new(Notify::new()),
+                cancelled: Arc::new(AtomicBool::new(false)),
             });
             Self {
                 cx,
@@ -494,7 +496,7 @@ mod native_frame {
                 "sweep-1 · Never completed".to_owned(),
             )
         );
-        // Rebind the same portal slot without a hint. It must lose the previous reason.
+
         ui.apply(2, Ok(report(QueueView::default(), 1, 1, 1)));
         ui.draw();
         let (issue, outcome, _, _) = ui.shown_status();
@@ -805,8 +807,7 @@ mod native_frame {
             panel.status_text(),
             "Operations data unavailable · Operations worker stopped"
         );
-        // A later refresh would replace a finished worker by itself, so that
-        // proves nothing about the poll; releasing the worker is the whole proof.
+
         assert!(
             panel.worker.is_none(),
             "the panel must release the worker whose thread ended"
@@ -822,8 +823,7 @@ mod native_frame {
         panel.set_database(&mut scene.cx, Some(UNREACHABLE_DB));
         panel.start_worker_for_test(1 << 20)?;
         assert!(panel.stop_worker_thread_for_test());
-        // Deliberately not polled first: the panel still holds the worker whose
-        // thread ended, so `refresh` has to notice and replace it.
+
         panel.refresh(&mut scene.cx);
         assert_eq!(panel.status_text(), "Loading API checks…");
         Ok(())
@@ -836,18 +836,15 @@ mod native_frame {
         let mut panel = scene.root.borrow_mut::<OperationsPanel>().expect("panel");
         panel.set_database(&mut scene.cx, Some(UNREACHABLE_DB));
         panel.start_worker_for_test(1 << 20)?;
-        // A load starts, then a refresh during it is coalesced.
+
         panel.refresh(&mut scene.cx);
         assert_eq!(panel.next_request, 1, "the first refresh starts one load");
         panel.refresh(&mut scene.cx);
         assert_eq!(panel.next_request, 1, "a refresh during a load starts none");
-        // The worker dies with that refresh still owed, without answering the
-        // load it was given.
+
         assert!(panel.lose_worker_thread_for_test());
         panel.poll(&mut scene.cx);
-        // The owed refresh must start on a new worker rather than be dropped.
-        // A load in flight proves a live worker took it; the count alone would
-        // also rise if the request number were taken and no worker started.
+
         assert_eq!(
             panel.in_flight,
             Some(2),
@@ -904,8 +901,7 @@ fn empty_queue_suggests_clearing_search_or_filter_when_searching() {
 #[test]
 fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_returned() -> TestResult
 {
-    // 1 EiB is beyond any address space the operating system can reserve for a
-    // thread, so this is a real refusal and not a modelled one.
+
     let Err(error) = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 60) else {
         return Err("a refused thread must not start a worker".into());
     };
@@ -917,8 +913,6 @@ fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_retur
     Ok(())
 }
 
-/// Hands `worker`'s first result to `job` and returns what `job` returns, or
-/// fails when no result arrives before the report timeout.
 fn first_result<T>(worker: &OperationsWorker, job: impl FnOnce(ResultEvent) -> T) -> TestResult<T> {
     let deadline = std::time::Instant::now() + REPORT_TIMEOUT + Duration::from_secs(5);
     loop {
@@ -939,8 +933,7 @@ fn first_result<T>(worker: &OperationsWorker, job: impl FnOnce(ResultEvent) -> T
 #[test]
 fn given_a_stack_size_the_system_allows_when_a_refresh_is_queued_then_the_worker_serves_it()
 -> TestResult {
-    // The database address is rejected before any connection is opened, so the
-    // served refresh is answered at once with the database's own error.
+
     let worker = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 20)?;
     worker.refresh(UNREACHABLE_DB.to_owned(), 1, view(OutcomeFilter::All, ""))?;
     let (request, result) = first_result(&worker, |event| (event.request, event.result))?;
@@ -958,8 +951,6 @@ fn given_a_stack_size_the_system_allows_when_a_refresh_is_queued_then_the_worker
     Ok(())
 }
 
-/// Waits for the worker's connection to `listener`, or fails when none
-/// arrives within a few seconds. Leaves the listener non-blocking.
 fn accept_worker(listener: &std::net::TcpListener) -> TestResult<std::net::TcpStream> {
     listener.set_nonblocking(true)?;
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -979,14 +970,11 @@ fn accept_worker(listener: &std::net::TcpListener) -> TestResult<std::net::TcpSt
 #[test]
 fn given_a_worker_mid_refresh_when_two_more_refreshes_arrive_then_the_third_is_refused()
 -> TestResult {
-    // Declared before the listener so the listener closes before the worker is
-    // joined: the queued second refresh then gets a refused connection.
+
     let worker = OperationsWorker::start(SignalToUI::default())?;
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let target = format!("postgres://nobody@{}/absent", listener.local_addr()?);
-    // The worker takes the first refresh and opens a database at a listener
-    // that accepts and never answers, so it stays busy: the next refresh waits
-    // in the one-slot queue and one more finds it full.
+
     worker.refresh(target.clone(), 1, view(OutcomeFilter::All, ""))?;
     let held_socket = accept_worker(&listener)?;
     worker.refresh(target.clone(), 2, view(OutcomeFilter::All, ""))?;
@@ -1002,16 +990,39 @@ fn given_a_worker_mid_refresh_when_two_more_refreshes_arrive_then_the_third_is_r
 }
 
 #[test]
+fn given_a_worker_mid_refresh_when_the_panel_goes_away_then_drop_is_prompt() -> TestResult {
+
+    let worker = OperationsWorker::start(SignalToUI::default())?;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let target = format!("postgres://nobody@{}/absent", listener.local_addr()?);
+    worker.refresh(target.clone(), 1, view(OutcomeFilter::All, ""))?;
+    let held_socket = accept_worker(&listener)?;
+
+    worker.refresh(target, 2, view(OutcomeFilter::All, ""))?;
+
+    let started = std::time::Instant::now();
+    drop(worker);
+    let elapsed = started.elapsed();
+    drop(held_socket);
+
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "dropping a mid-refresh worker must not wait out the report timeout: {elapsed:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_worker_whose_thread_never_started_reports_that_it_stopped() {
-    // This is the state `OperationsWorker::start` holds when the operating
-    // system refuses its thread: no thread, and the receiving end of the
-    // command channel gone with the closure that was never started.
+
     let (commands, receiver) = mpsc::sync_channel(1);
     drop(receiver);
     let worker = OperationsWorker {
         commands,
         results: None,
         thread: None,
+        cancel: Arc::new(Notify::new()),
+        cancelled: Arc::new(AtomicBool::new(false)),
     };
     assert!(matches!(
         worker.refresh("sweep-1".to_owned(), 1, view(OutcomeFilter::All, "")),

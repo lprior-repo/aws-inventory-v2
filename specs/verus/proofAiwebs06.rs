@@ -96,8 +96,8 @@ fn gp3_vol(gib: i128, used: Option<i128>, protection: Protection) -> (r: VolumeE
 
 fn rates_all() -> (r: EbsRates)
     ensures
-        webs06::spec_ebs_magnetic_rate(r) == Some(100_000i128),
-        webs06::spec_ebs_gp3_rate(r) == Some(80_000i128),
+        webs06::spec_ebs_magnetic_rate_scaled(r) == Some(100_000i128),
+        webs06::spec_ebs_gp3_rate_scaled(r) == Some(80_000i128),
 {
     webs06::proof_rates_all()
 }
@@ -107,7 +107,7 @@ fn witness_legacy_priced() {
     let rates = rates_all();
     let result = classify(CheckId::LegacyMagneticRateGap, vol, rates, 100i128);
     assert(result == Classification::Priced {
-        monthly_savings: 2_000_000i128,
+        monthly_savings: 200i128,
         guidance: Guidance::Actionable,
     });
 }
@@ -116,7 +116,7 @@ fn witness_lookback_above_model_boundary() {
     let vol = VolumeEvidence { lookback_hours: 721i128, ..standard_vol(100i128) };
     let result = classify(CheckId::LegacyMagneticRateGap, vol, rates_all(), 100i128);
     assert(result == Classification::Priced {
-        monthly_savings: 2_000_000i128,
+        monthly_savings: 200i128,
         guidance: Guidance::Actionable,
     });
 }
@@ -125,7 +125,7 @@ fn witness_public_legacy_priced() {
     let volume = VolumeEvidence { volume_id: VolumeId(0x0abc1234i128), ..standard_vol(100i128) };
     let result = classify(CheckId::LegacyMagneticRateGap, volume, rates_all(), 100i128);
     assert(result == Classification::Priced {
-        monthly_savings: 2_000_000i128,
+        monthly_savings: 200i128,
         guidance: Guidance::Actionable,
     });
 }
@@ -137,7 +137,7 @@ fn witness_public_oversized_priced() {
     };
     let result = classify(CheckId::OversizedFilesystem, volume, rates_all(), 100i128);
     assert(result == Classification::Priced {
-        monthly_savings: 72_000_000i128,
+        monthly_savings: 7200i128,
         guidance: Guidance::Actionable,
     });
 }
@@ -149,7 +149,7 @@ fn witness_oversized_priced() {
     };
     let result = classify(CheckId::OversizedFilesystem, vol, rates_all(), 100i128);
     assert(result == Classification::Priced {
-        monthly_savings: 72_000_000i128,
+        monthly_savings: 7200i128,
         guidance: Guidance::Actionable,
     });
 }
@@ -268,7 +268,7 @@ fn witness_public_supported_target_controls() {
         100i128,
     );
     assert(independent == Classification::Priced {
-        monthly_savings: 64_000_000i128,
+        monthly_savings: 6400i128,
         guidance: Guidance::Actionable,
     });
     assert(below_usage == Classification::NotAssessed(NotAssessedReason::UnsupportedTargetSize));
@@ -298,7 +298,7 @@ fn witness_legacy_documented_performance_controls() {
     assert(missing == Classification::NotAssessed(NotAssessedReason::ObservationIncomplete));
     assert(incompatible == Classification::NotEligible);
     assert(compatible == Classification::Priced {
-        monthly_savings: 2_000_000i128,
+        monthly_savings: 200i128,
         guidance: Guidance::Actionable,
     });
 }
@@ -321,7 +321,7 @@ fn witness_exclusion_evidence_controls() {
     assert(incomplete == Classification::NotAssessed(NotAssessedReason::ExcludedResource));
     assert(excluded == Classification::NotEligible);
     assert(eligible == Classification::Priced {
-        monthly_savings: 2_000_000i128,
+        monthly_savings: 200i128,
         guidance: Guidance::Actionable,
     });
 }
@@ -355,7 +355,7 @@ fn witness_public_classifier_complete_guest_accepts_then_rejects_and_recovers() 
     let rates = rates_all();
     let accepted = classify(CheckId::OversizedFilesystem, volume, rates, 100i128);
     assert(accepted == Classification::Priced {
-        monthly_savings: 72_000_000i128,
+        monthly_savings: 7200i128,
         guidance: Guidance::Actionable,
     });
 
@@ -368,7 +368,7 @@ fn witness_public_classifier_complete_guest_accepts_then_rejects_and_recovers() 
 
     let recovered = classify(CheckId::OversizedFilesystem, volume, rates, 100i128);
     assert(recovered == Classification::Priced {
-        monthly_savings: 72_000_000i128,
+        monthly_savings: 7200i128,
         guidance: Guidance::Actionable,
     });
 }

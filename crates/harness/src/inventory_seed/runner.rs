@@ -279,6 +279,10 @@ async fn prepare_output(
 const READY_ATTEMPTS: u32 = 50;
 const READY_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 
+fn ready_retry(attempt: u32, code: &str, retry_on: Option<&str>) -> bool {
+    attempt < READY_ATTEMPTS && retry_on.is_some_and(|expected| expected == code)
+}
+
 async fn call_until_ready(
     step: &PreparedStep<'_>,
     context: &SeedContext<'_, '_>,
@@ -288,7 +292,7 @@ async fn call_until_ready(
     loop {
         match call_step(step, context, inputs).await {
             Err(SeedError::Rejected { code, .. })
-                if attempt < READY_ATTEMPTS && step.retry_on.as_deref() == Some(code.as_str()) =>
+                if ready_retry(attempt, code.as_str(), step.retry_on.as_deref()) =>
             {
                 attempt = attempt.saturating_add(1);
                 tokio::time::sleep(READY_DELAY).await;

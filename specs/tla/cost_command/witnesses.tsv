@@ -32,4 +32,6 @@ CostCommand.snapshot-isolation.expect-violation.cfg	12	Invariant NotReachedSnaps
 CostCommand.truncate-digits-bound.expect-violation.cfg	12	Invariant RoundingBounded is violated.
 CostCommand.truncate-digits.expect-violation.cfg	12	Invariant ExactAmounts is violated.
 CostCommand.truncate.expect-violation.cfg	12	Invariant NoTruncation is violated.
+CostCommand.usage-inf.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
+CostCommand.usage-nan.expect-violation.cfg	12	Invariant NotReachedRefusal is violated.
 CostCommand.wrong-period.expect-violation.cfg	12	Invariant OnlyTargetPeriod is violated.

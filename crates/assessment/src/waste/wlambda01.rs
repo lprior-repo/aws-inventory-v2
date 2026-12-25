@@ -82,12 +82,12 @@ pub fn resolve_published_rate(
     let Some(rate_scaled_usd) = selected else {
         return unpriced();
     };
-    let Some(rate_micros_per_gb_second) = decision::rate_micros_per_gb_second(rate_scaled_usd)
+    let Some(rate_scaled_per_gb_second) = decision::rate_scaled_per_gb_second(rate_scaled_usd)
     else {
         return unpriced();
     };
     ResolvedRate::from_published_quote(
-        rate_micros_per_gb_second,
+        rate_scaled_per_gb_second,
         memory_mib,
         binding,
         *index.source_sha256(),

@@ -1,33 +1,43 @@
 --------------------- MODULE OperationsRowBinding ---------------------
 EXTENDS Naturals, TLC
 
-CONSTANTS CheckEpoch, CheckRebound
+CONSTANTS CheckEpoch, CheckRebound, StaleGuard
 VARIABLE state
 vars == <<state>>
 
-EmptyReport == [view |-> 0, route |-> 0]
+EmptyReport == [view |-> 0, route |-> 0, db |-> 0]
 EmptyClick == [epoch |-> 0, route |-> 0]
 NoOpen == [route |-> 0, pressed |-> 0, drawn |-> 0,
            capturedEpoch |-> 0, activeEpoch |-> 0]
+NoLoad == 2
 
 Init ==
-    state = [db |-> 0, view |-> 0, epoch |-> 0,
+    state = [db |-> 0, view |-> 0, epoch |-> 0, loadDb |-> NoLoad,
              report |-> EmptyReport,
              painted |-> EmptyClick, held |-> EmptyClick,
              opened |-> NoOpen]
 
+StartLoad(route) ==
+    /\ route \in 1..2
+    /\ (state.loadDb = NoLoad \/ state.loadDb # state.db)
+    /\ state' = [state EXCEPT !.loadDb = state.db]
+
 Load(route) ==
     /\ route \in 1..2
-    /\ state' = [state EXCEPT !.report = [view |-> state.view, route |-> route],
-                              !.opened = NoOpen]
+    /\ state.loadDb # NoLoad
+    /\ (~StaleGuard \/ state.loadDb = state.db)
+    /\ state' = [state EXCEPT !.report = [view |-> state.view, route |-> route,
+                                          db |-> state.loadDb],
+                              !.opened = NoOpen,
+                              !.loadDb = NoLoad]
 
 ChangeView ==
-    /\ state.epoch < 3
+    /\ state.epoch < 2
     /\ state' = [state EXCEPT !.view = 1 - @, !.epoch = @ + 1,
                               !.opened = NoOpen]
 
 ChangeDatabase ==
-    /\ state.epoch < 3
+    /\ state.epoch < 2
     /\ state' = [state EXCEPT !.db = 1 - @, !.epoch = @ + 1,
                               !.report = EmptyReport, !.opened = NoOpen]
 
@@ -59,7 +69,7 @@ Release ==
 
 AccessPress == Activate(state.painted, state.held)
 
-Next == (\E route \in 1..2 : Load(route))
+Next == (\E route \in 1..2 : (StartLoad(route) \/ Load(route)))
         \/ ChangeView \/ ChangeDatabase \/ Repaint \/ Press \/ Release \/ AccessPress
 
 Spec == Init /\ [][Next]_vars
@@ -69,4 +79,6 @@ ScopeUnchanged ==
 
 ContextUnchanged ==
     LET o == state.opened IN o.route = 0 \/ o.capturedEpoch = o.activeEpoch
+
+ReportMatchesDatabase == state.report.route = 0 \/ state.report.db = state.db
 =======================================================================

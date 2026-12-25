@@ -546,12 +546,25 @@ fn unresolved_rate_is_not_resolved() {
 }
 
 #[test]
-fn negative_rate_is_not_resolved() {
-    let rates = LambdaRates {
+fn negative_rate_is_invalid_not_missing() {
+    let negative = LambdaRates {
         usd_scaled_per_gb_second: Some(-1),
     };
-    assert_eq!(
-        classify(CheckId::HighRetrySpend, retry_priced(), policy(), rates),
-        na(NotAssessedReason::MissingRate)
-    );
+    for (check, evidence) in [
+        (CheckId::HighRetrySpend, retry_priced()),
+        (CheckId::RecursiveInvocationCost, recursion_priced()),
+    ] {
+        assert_eq!(
+            classify(check, evidence, policy(), negative),
+            na(NotAssessedReason::InvalidRate)
+        );
+        assert_eq!(
+            classify(check, evidence, policy(), LambdaRates::unresolved()),
+            na(NotAssessedReason::MissingRate)
+        );
+        assert_eq!(
+            classify(check, evidence, policy(), LambdaRates::resolved(0)),
+            below(0)
+        );
+    }
 }

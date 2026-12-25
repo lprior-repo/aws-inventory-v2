@@ -1,0 +1,17 @@
+# config	expectation	witness
+# Each terminal witness is asserted in both safety and expected-violation configurations.
+# Public unresolved-rate calls reach not-assessed results without priced publication; raw priced obligations remain separate.
+AssessmentWcontainers06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+# Public unresolved-rate calls exercise missing observation and missing-rate outcomes without priced recovery.
+AssessmentWcontainers06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+# Edge path reaches the configured threshold/retention boundary scenario.
+AssessmentWcontainers06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+# Precedence path checks missing observations and protected-service ordering.
+AssessmentWcontainers06.precedence.expect-violation.cfg	12	Invariant NotReachedPrecedence is violated.
+# Public unresolved-rate calls withhold unknown scope and produce no priced publication.
+AssessmentWcontainers06.scope.expect-violation.cfg	12	Invariant NotReachedScope is violated.
+# Public unresolved-rate calls withhold mismatched periods and reach no priced publication.
+# Executable failure-witness invariant is checked in safety and expected-violation runs.
+AssessmentWcontainers06.period.expect-violation.cfg	12	Invariant NotReachedPeriod is violated.
+# Public unresolved-rate calls withhold mismatched evidence references and produce no priced publication.
+AssessmentWcontainers06.observation.expect-violation.cfg	12	Invariant NotReachedObservation is violated.

@@ -38,7 +38,7 @@ proof fn priced_off_hours_implies_proven_delta(
 )
     requires
         e.workload_class == WorkloadClass::NonProduction,
-        rate.usd_micros_per_hour == Some(1_000i128),
+        rate.usd_scaled_per_hour == Some(10_000_000i128),
         threshold == 500,
         e.observed_running_hours == some_hours(2_000),
         e.lookback_hours == some_hours(2_500),
@@ -50,7 +50,7 @@ proof fn priced_off_hours_implies_proven_delta(
             Classification::Priced { monthly_savings } => {
                 monthly_savings > 0
                     && monthly_savings >= threshold
-                    && monthly_savings == (2_000 - 1_000) * 1_000
+                    && monthly_savings == (2_000 - 1_000) * 10_000_000 / 10_000
             }
             _ => false,
         },
@@ -58,9 +58,10 @@ proof fn priced_off_hours_implies_proven_delta(
     reveal(decision::checked_excess_hours_spec);
     reveal(decision::checked_rate_delta_spec);
     assert(decision::quantities_valid_spec(e));
-    assert(decision::classify_off_hours_spec(e, 1_000, threshold)
+    assert(decision::classify_off_hours_spec(e, 10_000_000, threshold)
         == (Classification::Priced { monthly_savings: 1_000_000 }));
-    assert(decision::off_hours_delta_spec(2_000, 1_000, 1_000) == 1_000_000);
+    assert(decision::off_hours_delta_spec(2_000, 1_000, 10_000_000) == 10_000_000_000);
+    assert(decision::truncated_micros_spec(10_000_000_000) == 1_000_000);
     assert(decision::threshold_classification_spec(1_000_000, 500)
         == (Classification::Priced { monthly_savings: 1_000_000 }));
 }
@@ -72,7 +73,7 @@ proof fn priced_unmatched_implies_observed_signals(
     threshold: i128,
 )
     requires
-        rate.usd_micros_per_hour == Some(1_000i128),
+        rate.usd_scaled_per_hour == Some(10_000_000i128),
         threshold == 500,
         decision::quantities_valid_spec(e),
         e.observed_running_hours == some_hours(1),
@@ -93,9 +94,10 @@ proof fn priced_unmatched_implies_observed_signals(
             _ => false,
         },
 {
-    assert(decision::classify_unmatched_spec(e, 1_000, threshold)
+    assert(decision::classify_unmatched_spec(e, 10_000_000, threshold)
         == (Classification::Priced { monthly_savings: 1_000 }));
-    assert(decision::unmatched_delta_spec(1, 1_000) == 1_000);
+    assert(decision::unmatched_delta_spec(1, 10_000_000) == 10_000_000);
+    assert(decision::truncated_micros_spec(10_000_000) == 1_000);
     assert(decision::threshold_classification_spec(1_000, 500)
         == (Classification::Priced { monthly_savings: 1_000 }));
 }
@@ -118,7 +120,7 @@ proof fn witness_off_hours_priced(
     reveal(decision::checked_excess_hours_spec);
     reveal(decision::checked_rate_delta_spec);
     assert(decision::quantities_valid_spec(e));
-    assert(decision::classify_off_hours_spec(e, 1_000, 500)
+    assert(decision::classify_off_hours_spec(e, 10_000_000, 500)
         == (Classification::Priced { monthly_savings: 1_000_000 }));
     assert(result == (Classification::Priced { monthly_savings: 1_000_000 }));
 }
@@ -141,7 +143,7 @@ pub open spec fn witness_off_hours_evidence(
 }
 
 pub open spec fn witness_resolved_rate() -> OnDemandRate {
-    decision::unbound_rate_spec(Some(1_000i128))
+    decision::unbound_rate_spec(Some(10_000_000i128))
 }
 
 proof fn witness_missing_rate_not_assessed(
@@ -289,7 +291,7 @@ fn exec_witness_off_hours_priced() -> (result: Classification)
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1_000)),
+        OnDemandRate::unbound(Some(10_000_000)),
         500,
     )
 }
@@ -311,7 +313,7 @@ fn exec_witness_unmatched_priced() -> (result: Classification)
             on_demand_line_observed: true,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1_000)),
+        OnDemandRate::unbound(Some(10_000_000)),
         500,
     )
 }
@@ -337,7 +339,7 @@ fn exec_witness_off_hours_below_threshold() -> (result: Classification)
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -359,7 +361,7 @@ fn exec_witness_unmatched_below_threshold() -> (result: Classification)
             on_demand_line_observed: true,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -385,7 +387,7 @@ fn exec_witness_off_hours_at_threshold() -> (result: Classification)
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -407,7 +409,7 @@ fn exec_witness_unmatched_at_threshold() -> (result: Classification)
             on_demand_line_observed: true,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -476,7 +478,7 @@ fn exec_witness_missing_running_hours_not_assessed() -> (result: Classification)
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -498,7 +500,7 @@ fn exec_witness_missing_lookback_hours_not_assessed() -> (result: Classification
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -520,7 +522,7 @@ fn exec_witness_missing_window_hours_not_assessed() -> (result: Classification)
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -542,7 +544,7 @@ fn exec_witness_missing_instance_type_not_assessed() -> (result: Classification)
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -564,7 +566,7 @@ fn exec_witness_missing_deployed_identity_not_assessed() -> (result: Classificat
             on_demand_line_observed: false,
             deployed_resource_digest: None,
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -586,7 +588,7 @@ fn exec_witness_invalid_quantity_not_assessed() -> (result: Classification)
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -634,7 +636,7 @@ fn exec_witness_wrong_class_not_eligible() -> (result: Classification)
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -656,7 +658,7 @@ fn exec_witness_missing_coverage_not_assessed() -> (result: Classification)
             on_demand_line_observed: true,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -678,7 +680,7 @@ fn exec_witness_mismatched_reservation_scope_not_assessed() -> (result: Classifi
             on_demand_line_observed: true,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -700,7 +702,7 @@ fn exec_witness_missing_on_demand_line_not_assessed() -> (result: Classification
             on_demand_line_observed: false,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }
@@ -744,7 +746,7 @@ fn exec_witness_unmatched_invalid_quantity_not_assessed() -> (result: Classifica
             on_demand_line_observed: true,
             deployed_resource_digest: Some([8; 32]),
         },
-        OnDemandRate::unbound(Some(1)),
+        OnDemandRate::unbound(Some(10_000)),
         100,
     )
 }

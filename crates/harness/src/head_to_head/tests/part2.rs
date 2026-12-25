@@ -216,6 +216,47 @@ async fn given_signal_ready_on_final_cleanup_poll_then_finishing_returns_error()
     assert!(matches!(result, Err(HarnessError::Invalid(_))));
 }
 
+#[tokio::test]
+async fn given_signal_after_final_cleanup_poll_when_published_then_report_is_not_ready() -> TestResult
+{
+    let polls = Cell::new(0_usize);
+    let signal = future::poll_fn(|_| {
+        let count = polls.get().saturating_add(1);
+        polls.set(count);
+        if count <= 2 {
+            Poll::Pending
+        } else {
+            Poll::Ready(Ok(()))
+        }
+    });
+    tokio::pin!(signal);
+    let result = finish_stop(
+        ControlFlow::Continue(Ok(())),
+        future::ready(Ok(())),
+        signal.as_mut(),
+    )
+    .await;
+    assert!(result.is_ok());
+    let result = merge_interrupt(
+        result.map(|()| json!({})),
+        signal.now_or_never().map(stop_error),
+    );
+    assert!(matches!(result, Err(HarnessError::Invalid(_))));
+    let work = tempfile::tempdir()?;
+    let error = write_outcome(work.path(), result, &CleanupFailures::default())
+        .err()
+        .ok_or("expected an interrupted publication")?;
+    assert_eq!(error.to_string(), "head-to-head run interrupted");
+    let persisted: Value =
+        serde_json::from_str(&std::fs::read_to_string(work.path().join("report.json"))?)?;
+    assert_eq!(persisted.get("comparison_ready"), Some(&json!(false)));
+    assert_eq!(
+        persisted.get("error"),
+        Some(&json!("head-to-head run interrupted"))
+    );
+    Ok(())
+}
+
 #[test]
 fn given_seeded_kind_below_oracle_when_both_tools_agree_then_samples_fail_without_timing()
 -> TestResult {

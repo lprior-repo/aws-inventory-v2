@@ -368,6 +368,91 @@ fn given_complete_and_partial_regions_for_one_operation_then_report_and_strict_c
     )?;
     Ok(())
 }
+#[test]
+fn given_enabled_region_without_persisted_context_when_coverage_is_reported_then_missing_region_stays_an_obligation()
+-> TestResult {
+    let mut coverage = scope_coverage();
+    coverage.callable.remove("AWS::S3::Bucket");
+    coverage.scope_plans.remove("s3:ListBuckets");
+    let expected = oracle_keys("resource\tAWS::EC2::VPC\t123456789012\tus-east-1\teast\n")?;
+    let selection = super::super::coverage_status::Selection::default();
+
+    let contexts = BTreeSet::from([("123456789012".into(), "us-east-1".into())]);
+    let enabled_regions = BTreeSet::from(["us-east-1".into(), "us-west-2".into()]);
+    let obligations = coverage.scope_obligations(
+        &expected,
+        selection,
+        "us-east-1",
+        &contexts,
+        &enabled_regions,
+    )?;
+    let scopes = obligations
+        .get("ec2:DescribeVpcs")
+        .ok_or("missing VPC obligations")?;
+    assert_eq!(scopes.len(), 2);
+
+    let derived: BTreeSet<String> = contexts
+        .iter()
+        .map(|(_, region)| region.clone())
+        .filter(|region| region != "global")
+        .collect();
+    assert_eq!(derived.len(), 1);
+    let derived_obligations = coverage.scope_obligations(
+        &expected,
+        selection,
+        "us-east-1",
+        &contexts,
+        &derived,
+    )?;
+    assert_eq!(derived_obligations["ec2:DescribeVpcs"].len(), 1);
+
+    let east = ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVpcs")?,
+        None,
+    )?;
+    let west = ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-west-2")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVpcs")?,
+        None,
+    )?;
+    let mut partial = super::super::coverage_status::Evidence::default();
+    partial.set_obligations(obligations.clone());
+    partial.scope_probe(
+        east.clone(),
+        super::super::coverage_status::Probe::Complete,
+    );
+    partial.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    let work = tempfile::tempdir()?;
+    let report = work.path().join("strict.report");
+    super::super::coverage_status::publish(&report, &coverage.callable, &partial, selection)?;
+    let error = super::super::coverage_status::publish_strict(
+        &report,
+        &coverage.callable,
+        &partial,
+        selection,
+    )
+    .err()
+    .ok_or("strict coverage accepted the enabled region without a persisted scope")?;
+    assert!(error.to_string().contains("planned scope is not complete"));
+
+    let mut complete = super::super::coverage_status::Evidence::default();
+    complete.set_obligations(obligations);
+    complete.scope_probe(east, super::super::coverage_status::Probe::Complete);
+    complete.scope_probe(west, super::super::coverage_status::Probe::Complete);
+    complete.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    super::super::coverage_status::publish_strict(
+        &report,
+        &coverage.callable,
+        &complete,
+        selection,
+    )?;
+    Ok(())
+}
 
 #[tokio::test]
 async fn given_only_deferred_seeded_kinds_when_counted_then_no_database_is_queried() -> TestResult {

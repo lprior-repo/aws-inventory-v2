@@ -9,8 +9,8 @@ NodeIds == {"node-a", "node-b", "node-c", "node-outsider", "node-other-kind", "m
 AccountIds == {"123456789012", "210987654321"}
 Regions == {"us-east-1", "us-west-2"}
 Kinds == {"aws::ec2::instance", "aws::s3::bucket"}
-ResourceIdentities == {<<account, region, kind, id>> :
-    account \in AccountIds /\ region \in Regions /\ kind \in Kinds /\ id \in NodeIds}
+AllTuples == AccountIds \X Regions \X Kinds \X NodeIds
+ResourceIdentities == {<<t[1], t[2], t[3], t[4]>> : t \in AllTuples}
 EvidenceStates == {"Fresh", "Stale", "Partial", "NoCoverage", "Unreadable"}
 SnapshotCoverages == {"Complete", "Partial"}
 EdgeIds == {"edge-resolved", "edge-unresolved"}
@@ -27,7 +27,7 @@ MemberIds(nodes) == NodeIdentitySet(TargetMembers(nodes))
 PassthroughIds(nodes) == NodeIdentitySet(nodes \ TargetMembers(nodes))
 EdgeIdSet(edges) == {edge.id : edge \in edges}
 EvidenceIdSet(rows) == {row.id : row \in rows}
-EvidenceIdsFor(rows, status) == {row.id : row \in rows /\ row.coverage = status}
+EvidenceIdsFor(rows, status) == {row.id : row \in {r \in rows : r.coverage = status}}
 EvidenceSummary(rows) ==
     [fresh |-> Cardinality(EvidenceIdsFor(rows, "Fresh")),
      stale |-> Cardinality(EvidenceIdsFor(rows, "Stale")),
@@ -36,7 +36,7 @@ EvidenceSummary(rows) ==
      unreadable |-> Cardinality(EvidenceIdsFor(rows, "Unreadable"))]
 UnresolvedEdges(edges) == {edge \in edges : edge.resolution = "Unresolved"}
 UnresolvedEdgeIds(edges) == {edge.id : edge \in UnresolvedEdges(edges)}
-NonFreshEvidenceIds(rows) == {row.id : row \in rows /\ row.coverage # "Fresh"}
+NonFreshEvidenceIds(rows) == {row.id : row \in {r \in rows : r.coverage # "Fresh"}}
 
 AggregateResult(nodes, edges, rows, coverage) ==
     LET members == TargetMembers(nodes)
@@ -295,4 +295,52 @@ ReachedEdge ==
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
 NotReachedEdge == ~ReachedEdge
+
+HappyNodes1 == { [id |-> "node-a", account |-> "123456789012", region |-> "us-east-1", kind |-> "aws::ec2::instance"],
+                 [id |-> "node-b", account |-> "123456789012", region |-> "us-east-1", kind |-> "aws::ec2::instance"],
+                 [id |-> "node-c", account |-> "123456789012", region |-> "us-east-1", kind |-> "aws::ec2::instance"],
+                 [id |-> "node-outsider", account |-> "210987654321", region |-> "us-east-1", kind |-> "aws::s3::bucket"],
+                 [id |-> "node-other-kind", account |-> "123456789012", region |-> "us-east-1", kind |-> "aws::s3::bucket"] }
+HappyEdges1 == { [id |-> "edge-resolved",
+                  source |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-a">>,
+                  target |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-b">>,
+                  resolution |-> "Resolved"] }
+HappyEvidence1 == { [id |-> "fact-a", coverage |-> "Fresh"],
+                     [id |-> "fact-b", coverage |-> "Fresh"],
+                     [id |-> "fact-c", coverage |-> "Fresh"] }
+
+EdgeNodes1 == { [id |-> "node-a", account |-> "123456789012", region |-> "us-east-1", kind |-> "aws::ec2::instance"] }
+EdgeEdges1 == { [id |-> "edge-resolved",
+                 source |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-a">>,
+                 target |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-a">>,
+                 resolution |-> "Resolved"],
+                [id |-> "edge-unresolved",
+                 source |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-a">>,
+                 target |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "missing-target">>,
+                 resolution |-> "Unresolved"] }
+EdgeEvidence1 == { [id |-> "fact-a", coverage |-> "Fresh"],
+                    [id |-> "fact-b", coverage |-> "Partial"] }
+
+FailureNodes1 == { [id |-> "node-a", account |-> "123456789012", region |-> "us-east-1", kind |-> "aws::ec2::instance"],
+                   [id |-> "node-b", account |-> "123456789012", region |-> "us-east-1", kind |-> "aws::ec2::instance"],
+                   [id |-> "node-c", account |-> "123456789012", region |-> "us-east-1", kind |-> "aws::ec2::instance"] }
+FailureNodes2 == FailureNodes1
+FailureEdges1 == { [id |-> "edge-resolved",
+                     source |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-a">>,
+                     target |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-b">>,
+                     resolution |-> "Resolved"] }
+FailureEdges2 == { [id |-> "edge-resolved",
+                     source |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-a">>,
+                     target |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-c">>,
+                     resolution |-> "Resolved"],
+                    [id |-> "edge-unresolved",
+                     source |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "node-c">>,
+                     target |-> <<"123456789012", "us-east-1", "aws::ec2::instance", "missing-target">>,
+                     resolution |-> "Unresolved"] }
+FailureEvidence1 == { [id |-> "fact-a", coverage |-> "Fresh"],
+                       [id |-> "fact-b", coverage |-> "Fresh"],
+                       [id |-> "fact-c", coverage |-> "Fresh"] }
+FailureEvidence2 == { [id |-> "fact-a", coverage |-> "Partial"],
+                       [id |-> "fact-b", coverage |-> "NoCoverage"],
+                       [id |-> "fact-c", coverage |-> "Fresh"] }
 ====

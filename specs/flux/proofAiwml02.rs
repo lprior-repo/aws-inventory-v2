@@ -306,7 +306,7 @@ pub fn production_positive_spend_boundary() -> bool {
     production_positive_spend_gate(1) && !production_positive_spend_gate(0)
 }
 
-#[flux::sig(fn(scaled_amount: i128) -> Option<i128[scaled_amount / 10_000]>[scaled_amount >= 0 && scaled_amount % 10_000 == 0])]
+#[flux::sig(fn(scaled_amount: i128) -> Option<i128[scaled_amount / 10_000]>[scaled_amount >= 0])]
 pub fn production_monthly_spend_scale(scaled_amount: i128) -> Option<i128> {
     wml02_flux_core::monthly_spend_usd_micros(scaled_amount)
 }
@@ -359,9 +359,20 @@ pub fn production_rate_exact_micro_per_unit() -> bool {
     }
 }
 
-#[flux::sig(fn() -> bool[false])]
-pub fn production_rate_rejects_nonintegral_scale() -> bool {
-    wml02_flux_core::usage_rate_usd_micros(1, 3).is_some()
+#[flux::sig(fn() -> bool[true])]
+pub fn production_rate_floors_nonintegral_scale() -> bool {
+    match wml02_flux_core::usage_rate_usd_micros(1, 3) {
+        Some(rate) => rate == 333_333,
+        None => false,
+    }
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn production_monthly_spend_floors_sub_micro() -> bool {
+    match wml02_flux_core::monthly_spend_usd_micros(9_999) {
+        Some(amount) => amount == 0,
+        None => false,
+    }
 }
 
 #[flux::sig(fn() -> bool[true])]

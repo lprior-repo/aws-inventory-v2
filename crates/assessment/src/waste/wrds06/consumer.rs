@@ -330,7 +330,7 @@ fn hourly_micros(
         crate::prices::p07::HourBasis::Instance => 1i128,
         crate::prices::p07::HourBasis::Vcpu => i128::from(query.cores),
     };
-    let per_instance_rate = super::flux_core::per_instance_rate_micros(scaled, basis_multiplier)
+    let per_instance_rate = super::flux_core::per_instance_rate_scaled(scaled, basis_multiplier)
         .ok_or(SavingsProjectionError::Unpriced)?;
     let expected_usage_hours_scaled =
         super::flux_core::quote_usage_hours_scaled(lookback_hours, basis_multiplier)
@@ -342,7 +342,6 @@ fn hourly_micros(
         || quote.rate_date() > index.source_date()
         || index.source_sha256() == &[0; 32]
         || scaled <= 0
-        || scaled % 10_000 != 0
         || !super::flux_core::quote_amount_matches(
             scaled,
             quote.usage_hours_scaled(),

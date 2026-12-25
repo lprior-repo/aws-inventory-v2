@@ -1,5 +1,3 @@
-//!
-
 use std::cmp::Reverse;
 use std::io;
 use std::mem;

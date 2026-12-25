@@ -8,7 +8,7 @@ use crate::classes::{DenyList, DenyReason};
 use crate::overlay::{
     self, Binding, ContextSource, FixedValue, Identity, IdentityField, ItemSelector, MemberPath,
     OperationName, OperationOverlay, OverlayClass, Paginator, RequestRouting, Scope,
-    ServiceOverlay, TokenPair,
+    ServiceOverlay, TagEndpointRequest, TagEndpointSelector, TokenPair,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -529,5 +529,87 @@ fn s3_files_mount_targets_expand_from_file_systems_never_from_access_points() ->
             .get(&MemberPath::selected("accessPointId")?),
         None
     );
+    Ok(())
+}
+
+#[test]
+fn sagemaker_list_associations_enumerate_without_context_source_binding() -> TestResult {
+    let policies = super::overlays()?;
+    let associations = operation(&policies, "sagemaker", "ListAssociations")?;
+    assert_eq!(associations.class, Some(OverlayClass::Enumerate));
+    assert!(associations.bind.is_empty());
+    assert_eq!(
+        associations.identity,
+        Some(Identity::Key(vec![
+            MemberPath::selected("SourceArn")?,
+            MemberPath::selected("DestinationArn")?,
+            MemberPath::selected("AssociationType")?,
+        ]))
+    );
+    assert_eq!(
+        associations.items,
+        Some(ItemSelector::parse("AssociationSummaries")?)
+    );
+    assert_eq!(
+        associations.paginator,
+        Some(Paginator::Token(TokenPair::new(
+            MemberPath::selected("NextToken")?,
+            MemberPath::selected("NextToken")?,
+        )))
+    );
+    Ok(())
+}
+
+#[test]
+fn s3_files_access_points_bind_canonical_file_system_id() -> TestResult {
+    let policies = super::overlays()?;
+    let access_points = operation(&policies, "s3files", "ListAccessPoints")?;
+    assert_eq!(access_points.class, Some(OverlayClass::Expand));
+    assert_eq!(access_points.scope, Some(Scope::Region));
+    assert_eq!(
+        access_points
+            .bind
+            .get(&MemberPath::selected("fileSystemId")?),
+        Some(&Binding::From {
+            operation: OperationName::new("ListFileSystems")?,
+            path: MemberPath::selected("fileSystemId")?,
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn route53resolver_tags_use_key_value_selector_and_all_resource_parents() -> TestResult {
+    let policies = super::overlays()?;
+    let tags = operation(&policies, "route53resolver", "ListTagsForResource")?;
+    assert_eq!(tags.class, Some(OverlayClass::Expand));
+    assert_eq!(tags.items, Some(ItemSelector::Root));
+    assert_eq!(tags.identity, None);
+    assert!(tags.bind.is_empty());
+    let endpoint = tags
+        .tag_endpoint
+        .as_ref()
+        .ok_or("route53resolver ListTagsForResource lost its tag endpoint")?;
+    assert_eq!(
+        endpoint.selector,
+        TagEndpointSelector::List {
+            path: MemberPath::selected("Tags")?,
+            key: MemberPath::selected("Key")?,
+            value: MemberPath::selected("Value")?,
+        }
+    );
+    assert_eq!(endpoint.parents.len(), 6);
+    let expected_request = TagEndpointRequest::Member {
+        input: MemberPath::selected("ResourceArn")?,
+        parent: MemberPath::selected("Arn")?,
+    };
+    for parent in &endpoint.parents {
+        assert_eq!(parent.request, expected_request);
+    }
+    let list_endpoints = OperationName::new("ListResolverEndpoints")?;
+    assert!(endpoint
+        .parents
+        .iter()
+        .any(|parent| parent.operation == list_endpoints));
     Ok(())
 }

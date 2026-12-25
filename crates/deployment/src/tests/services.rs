@@ -1,10 +1,7 @@
-//! Account-level service records (DHCP option sets, Config rules, GuardDuty,
-//! Security Hub, KMS keys) with the shapes the saved sweep stored. Each test
-//! names the exact decision so a regressed rule fails it.
+
 
 use super::*;
 
-/// Classifies one record alone in the test account and Region.
 fn decide(kind: &str, value: &Value) -> Result<Deployment> {
     let catalog = Catalog::open(include_bytes!("../../../../catalog/aws-api.catalog"))?;
     let record = Record::encode(value)?;
@@ -113,14 +110,15 @@ fn dhcp(configurations: &[(&str, &[&str])]) -> Value {
 #[test]
 fn dhcp_options_aws_default_excluded_owner_configured_deployed() -> Result<()> {
     let kind = "AWS::EC2::DHCPOptions";
-    for domain in ["ap-northeast-1.compute.internal", "ec2.internal"] {
+
+    for domain in ["ec2.internal", "us-east-1.compute.internal"] {
         let default = dhcp(&[
             ("domain-name", &[domain]),
             ("domain-name-servers", &["AmazonProvidedDNS"]),
         ]);
         assert_eq!(decide(kind, &default)?, Deployment::Excluded, "{domain}");
     }
-    let owner_sets: [&[(&str, &[&str])]; 4] = [
+    let owner_sets: [&[(&str, &[&str])]; 6] = [
         &[
             ("domain-name", &["corp.example.com"]),
             ("domain-name-servers", &["AmazonProvidedDNS"]),
@@ -135,6 +133,16 @@ fn dhcp_options_aws_default_excluded_owner_configured_deployed() -> Result<()> {
             ("ntp-servers", &["169.254.169.123"]),
         ],
         &[("domain-name-servers", &["AmazonProvidedDNS"])],
+
+        &[
+            ("domain-name", &["corp.compute.internal"]),
+            ("domain-name-servers", &["AmazonProvidedDNS"]),
+        ],
+
+        &[
+            ("domain-name", &["ap-northeast-1.compute.internal"]),
+            ("domain-name-servers", &["AmazonProvidedDNS"]),
+        ],
     ];
     for set in owner_sets {
         assert_eq!(decide(kind, &dhcp(set))?, Deployment::Deployed, "{set:?}");
@@ -236,9 +244,6 @@ fn security_hub_standards_and_product_subscriptions_are_excluded() -> Result<()>
     Ok(())
 }
 
-/// The sweep's six keys with neither a `KeyManager` nor any alias naming
-/// them: nothing proves who created them, so they stay unclassified rather
-/// than counted or hidden.
 #[test]
 fn kms_keys_without_alias_or_key_manager_stay_unclassified() -> Result<()> {
     let ids = [
@@ -417,9 +422,6 @@ fn api_gateway_welcome_log_group_is_excluded() -> Result<()> {
     Ok(())
 }
 
-/// Quick Setup's roles, their instance profile, inline policies and
-/// `SystemAssociationFor*` associations are AWS-provisioned; same-shaped
-/// owner resources stay deployed.
 #[test]
 fn systems_manager_quick_setup_artifacts_are_excluded() -> Result<()> {
     let quick = "AmazonSSMRoleForAutomationAssumeQuickSetup";

@@ -1,11 +1,4 @@
-//! One deployment rule shared by every consumer of stored inventory records.
-//!
-//! A stored record is *deployed* when it is a resource its owner created in
-//! the account, *excluded* when AWS created it (default VPCs and their network
-//! parts, service-created log streams, managed policies, catalog entries),
-//! when it is an account setting, observation, terminal lifecycle state, or
-//! another account's object, and *unclassified* when the rule has no evidence
-//! either way.
+
 
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]
@@ -25,7 +18,6 @@ use inventory_core::{
 };
 use rules::{Engine, Rule, rule};
 
-/// How the shared rule classifies one stored record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Deployment {
     Deployed,
@@ -33,7 +25,6 @@ pub enum Deployment {
     Unclassified,
 }
 
-/// A stored record or catalog the rule could not read.
 #[derive(Debug, thiserror::Error)]
 pub enum ClassifyError {
     #[error(transparent)]
@@ -44,25 +35,20 @@ pub enum ClassifyError {
     InvalidField { field: &'static str },
 }
 
-/// One stored record and where it was observed.
 #[derive(Clone, Copy, Debug)]
 pub struct Stored<'a> {
-    /// The account the record was observed in.
+
     pub account: &'a str,
-    /// The Region the record was observed in (`global` for global services).
+
     pub region: &'a str,
-    /// The record's resource kind.
+
     pub kind: &'a str,
-    /// The record's stored id.
+
     pub id: &'a str,
-    /// The stored CBOR record.
+
     pub record: &'a [u8],
 }
 
-/// Classifies a record from its kind alone, when the kind decides it.
-///
-/// `None` means the record's fields decide; call [`classify`] with its bytes.
-/// Callers holding an encoded record can skip decoding it when this returns `Some`.
 #[must_use]
 pub fn classify_kind(kind: &str) -> Option<Deployment> {
     match rule(kind) {
@@ -72,16 +58,6 @@ pub fn classify_kind(kind: &str) -> Option<Deployment> {
     }
 }
 
-/// Classifies one stored record.
-///
-/// `catalog` is the reviewed catalog the record was written with, used to
-/// resolve numeric field ids. `evidence` must hold every VPC, security group,
-/// role and key alias of the snapshot when [`needs_evidence`] is true for the
-/// record's kind; only evidence from the record's own account and Region applies.
-///
-/// # Errors
-/// Returns [`ClassifyError`] when the record is malformed or names a field id
-/// the catalog does not define.
 pub fn classify(
     stored: Stored<'_>,
     catalog: Catalog<'_>,
@@ -173,7 +149,7 @@ fn decide(
                 _ => Deployment::Unclassified,
             }
         }
-        Rule::DhcpOptions => dhcp_options(root, catalog)?,
+        Rule::DhcpOptions => dhcp_options(root, catalog, stored.region)?,
         Rule::Present {
             field: name,
             present,
@@ -259,10 +235,11 @@ fn network_interface(
     })
 }
 
-/// Excluded when it holds exactly what AWS puts in each Region's default DHCP
-/// option set (the Region's internal domain and Amazon-provided DNS); deployed
-/// when its owner configured anything else.
-fn dhcp_options(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment, ClassifyError> {
+fn dhcp_options(
+    root: MapRef<'_>,
+    catalog: Catalog<'_>,
+    region: &str,
+) -> Result<Deployment, ClassifyError> {
     let Some(ValueRef::List(configurations)) = field(root, "DhcpConfigurations", catalog)? else {
         return Ok(Deployment::Unclassified);
     };
@@ -293,8 +270,10 @@ fn dhcp_options(root: MapRef<'_>, catalog: Catalog<'_>) -> Result<Deployment, Cl
             match key {
                 "domain-name" => {
                     domain_seen = true;
-                    default_domain &=
-                        value == "ec2.internal" || value.ends_with(".compute.internal");
+                    default_domain &= value == "ec2.internal"
+                        || value
+                            .strip_suffix(".compute.internal")
+                            .is_some_and(|region_prefix| region_prefix == region);
                 }
                 "domain-name-servers" if value == "AmazonProvidedDNS" => amazon_dns = true,
                 _ => other = true,

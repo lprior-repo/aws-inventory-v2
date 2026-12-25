@@ -82,6 +82,7 @@ pub(crate) fn coverage_result_is_complete(
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == (subject_matches && account_matches && region_matches),
 ))]
+#[cfg_attr(flux, flux::sig(fn(subject_matches: bool, account_matches: bool, region_matches: bool) -> bool[subject_matches && account_matches && region_matches]))]
 pub(crate) fn coverage_scope_matches(
     subject_matches: bool,
     account_matches: bool,
@@ -95,6 +96,7 @@ pub(crate) fn coverage_scope_matches(
     result.0 == (has_matching_scope || scope_matches),
     result.1 == (all_matching_complete && (!scope_matches || scope_complete)),
 ))]
+#[cfg_attr(flux, flux::sig(fn(has_matching_scope: bool, all_matching_complete: bool, scope_matches: bool, scope_complete: bool) -> (bool[has_matching_scope || scope_matches], bool[all_matching_complete && (!scope_matches || scope_complete)])))]
 pub(crate) fn coverage_scope_step(
     has_matching_scope: bool,
     all_matching_complete: bool,

@@ -40,6 +40,16 @@ verus! {
     pub closed spec fn observation_key_fields(key: ObservationKey) -> ([u8; STABLE_ID_BYTES], u64) {
         (key.stable_id, key.period)
     }
+
+    pub fn observation_key_from_parts(stable_id: [u8; STABLE_ID_BYTES], period: u64) -> (result: ObservationKey)
+        ensures
+            observation_key_fields(result) == (stable_id, period),
+    {
+        proof {
+            reveal(observation_key_fields);
+        }
+        ObservationKey { stable_id, period }
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_spec(equal => ensures

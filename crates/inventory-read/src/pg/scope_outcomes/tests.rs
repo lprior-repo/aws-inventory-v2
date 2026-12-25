@@ -297,9 +297,6 @@ const OUTCOMES: [&str; 6] = [
     "unobserved",
 ];
 
-/// 2,100 distinct keys: roots and children, branches, two accounts, three
-/// regions, five operations (one a byte prefix of another), one to three
-/// observations each, some tied.
 fn corpus() -> TestResult<Vec<ScopeKey>> {
     let mut keys = Vec::new();
     for account in [A, B] {
@@ -336,8 +333,7 @@ async fn insert_corpus(pool: &PgPool, keys: &[ScopeKey]) -> TestResult {
         let bytes = encoded_key(scope)?;
         let observations = (index % 3).saturating_add(1);
         for sweep in 0..observations {
-            // Every eighth key is complete in every tied sweep, which
-            // `latest_scope_observation` demotes to unobserved.
+
             let outcome = if index % 8 == 0 {
                 &"complete"
             } else {
@@ -350,7 +346,7 @@ async fn insert_corpus(pool: &PgPool, keys: &[ScopeKey]) -> TestResult {
                     )
                     .ok_or("outcome")?
             };
-            // Every fourth key ties its last two observations.
+
             let observed = if index % 4 == 0 && sweep > 0 {
                 100
             } else {
@@ -421,7 +417,7 @@ async fn postgres_pages_more_than_a_thousand_keys_once_each_with_latest_observat
             .collect::<Vec<_>>(),
         expected
     );
-    // Differential: every outcome is latest_scope_observation's.
+
     let by_bytes = keys
         .iter()
         .map(|scope| Ok((encoded_key(scope)?, scope)))
@@ -499,8 +495,7 @@ async fn postgres_pages_more_than_a_thousand_keys_once_each_with_latest_observat
         assert!(expected.len() < all.len() || !filter.roots_only);
         assert_eq!(selected, expected, "{filter:?}");
     }
-    // `DescribeInstanceStatus` starts with `DescribeInstances`' bytes but is
-    // never selected by it.
+
     assert!(
         every_page(&mut snapshot, &filters[2], 1_000)
             .await?
@@ -533,8 +528,7 @@ async fn postgres_pages_see_only_their_snapshot_while_writers_commit_between_pag
     let mut before = reader.snapshot().await?;
     let expected = every_page(&mut before, &ScopeOutcomeFilter::default(), 1_000).await?;
     before.finish().await?;
-    // A key sorting after the cursor, and a newer observation of a key not
-    // yet read, both committed between pages.
+
     let late = encoded_key(&key(B, "us-west-2", "zzz", "ListLate", false, None)?)?;
     let pending = keys
         .iter()
@@ -612,7 +606,7 @@ async fn postgres_refuses_a_malformed_key_even_when_a_filter_would_skip_it() -> 
             Err(StoreError::StoredRow)
         ));
     }
-    // After the malformed keys, the cursor reads on normally.
+
     let page = snapshot
         .latest_scope_outcomes(&ScopeOutcomeFilter::default(), Some(&good), 10)
         .await?;
@@ -657,10 +651,153 @@ async fn postgres_refuses_a_bad_parent_flag_under_roots_only() -> TestResult {
     Ok(())
 }
 
-/// The planner must not inline the chained offset computations into one
-/// expression: inlined, the filter grows to hundreds of kilobytes and costs
-/// tens of microseconds per stored observation, so a selective scope read
-/// over a large history passes the statement timeout.
+fn head_key(account: &str, region: &str, service: &str, operation: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for field in [account, region, service, operation] {
+        let len = u32::try_from(field.len()).unwrap_or(u32::MAX);
+        bytes.extend(len.to_be_bytes());
+        bytes.extend(field.as_bytes());
+    }
+    bytes.push(0);
+    bytes
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_would_hide() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',1)",
+    )
+    .bind(head_key("xxxxxxxxxxxx", "us-east-1", "ec2", "DescribeVpcs"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let account = AccountId::parse(A)?;
+    assert!(matches!(
+        snapshot
+            .latest_scope_outcomes(
+                &ScopeOutcomeFilter {
+                    account: Some(&account),
+                    ..ScopeOutcomeFilter::default()
+                },
+                None,
+                1_000,
+            )
+            .await,
+        Err(StoreError::StoredRow)
+    ));
+    snapshot.finish().await?;
+    reader.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_would_hide() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',1)",
+    )
+    .bind(head_key("111111111111", "us-east", "ec2", "DescribeVpcs"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let region = Region::parse("us-east-1")?;
+    assert!(matches!(
+        snapshot
+            .latest_scope_outcomes(
+                &ScopeOutcomeFilter {
+                    region: Some(&region),
+                    ..ScopeOutcomeFilter::default()
+                },
+                None,
+                1_000,
+            )
+            .await,
+        Err(StoreError::StoredRow)
+    ));
+    snapshot.finish().await?;
+    reader.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_would_hide() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',1)",
+    )
+    .bind(head_key("111111111111", "us-east-1", "EC2", "DescribeVpcs"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let operations = [(ServiceId::parse("ec2")?, OperationId::parse("DescribeVpcs")?)];
+    assert!(matches!(
+        snapshot
+            .latest_scope_outcomes(
+                &ScopeOutcomeFilter {
+                    operations: &operations,
+                    ..ScopeOutcomeFilter::default()
+                },
+                None,
+                1_000,
+            )
+            .await,
+        Err(StoreError::StoredRow)
+    ));
+    snapshot.finish().await?;
+    reader.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_would_hide() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES('s1',$1,'complete',1)",
+    )
+    .bind(head_key("111111111111", "us-east-1", "ec2", "Describe-Vpcs"))
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let operations = [(ServiceId::parse("ec2")?, OperationId::parse("DescribeVpcs")?)];
+    assert!(matches!(
+        snapshot
+            .latest_scope_outcomes(
+                &ScopeOutcomeFilter {
+                    operations: &operations,
+                    ..ScopeOutcomeFilter::default()
+                },
+                None,
+                1_000,
+            )
+            .await,
+        Err(StoreError::StoredRow)
+    ));
+    snapshot.finish().await?;
+    reader.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_page_plan_keeps_the_key_offsets_small() -> TestResult {

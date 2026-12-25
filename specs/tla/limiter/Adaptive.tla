@@ -100,6 +100,7 @@ ASSUME MaxAttempts >= 1
 ASSUME MaxTimeouts >= 1
 ASSUME MaxGrowths >= 1
 ASSUME MaxCutsPerGen >= 1
+ASSUME FenceOn => MaxEpoch >= NumWorkers * (MaxThrottleRetries + 1)
 
 WORKERS  == 1 .. NumWorkers
 EPOCHS   == 0 .. MaxEpoch

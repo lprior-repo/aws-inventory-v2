@@ -1,3 +1,6 @@
+#![no_main]
+#![forbid(unsafe_code)]
+
 use inventory_assessment::finance::b27::{CurManifest, ReadBounds, ReadPlanError, plan_cur2_read};
 use inventory_assessment::finance::cur_line::BillingPeriod;
 use libfuzzer_sys::fuzz_target;

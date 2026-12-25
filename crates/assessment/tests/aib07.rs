@@ -479,24 +479,24 @@ fn partial_graph_rejects_stale_complete_report_then_recovers() -> Result<(), Box
         let coverage = assess_attribution_coverage(AttributionCoverageInput::Reconciled(&report))?;
         assert_eq!(coverage.graph_coverage(), Some(SnapshotCoverage::Partial));
         assert_eq!(coverage.state(), AttributionCoverageState::Partial);
-        assert_eq!(coverage.evidence().matched_lines(), 0);
-        assert_eq!(coverage.evidence().unresolved_lines(), 2);
+        assert_eq!(coverage.evidence().matched_lines(), 2);
+        assert_eq!(coverage.evidence().unresolved_lines(), 0);
         assert_eq!(coverage.key_totals().len(), 1);
         assert_eq!(coverage.is_complete_attribution(), Some(false));
         assert_published_coverage(
             &coverage,
             (
                 AttributionCoverageState::Partial,
-                0,
                 2,
                 0,
                 800_000_000_000,
+                0,
                 800_000_000_000,
             ),
         )?;
         Ok(())
     });
-    assert!(matches!(rejected, Ok(())));
+    assert!(matches!(rejected, Ok(())), "{rejected:?}");
     with_complete_graph(|catalog, graph, index| {
         let rows = complete_rows();
         run_bill_case(

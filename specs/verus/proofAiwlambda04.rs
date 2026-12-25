@@ -125,6 +125,60 @@ exec fn recursion_window_quantity_is_unpriced_without_resolved_rate(e: LambdaEvi
     result
 }
 
+exec fn retry_window_quantity_with_negative_rate_is_invalid_rate(e: LambdaEvidence, rate: i128) -> (result:
+    Classification)
+    requires
+        rate < 0,
+        decision::quantities_valid_spec(e),
+        e.function_class == FunctionClass::DeployedFunction,
+        e.deployed_identity.is_some(),
+        e.retries_observed == Some(true),
+        e.retry_count >= 100,
+        e.dlq_async_complete == Some(true),
+        e.retry_gb_seconds == Some(10_000),
+        e.lookback_days == Some(1),
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
+{
+    let rates = LambdaRates::resolved(rate);
+    assert(rates.usd_scaled_per_gb_second == Some(rate));
+    let result = decision::classify(CheckId::HighRetrySpend, e, POLICY, rates);
+    proof! {
+        reveal(decision::classify_retry_spec);
+        reveal(decision::signal_gate_spec);
+        reveal(decision::resolved_rate_spec);
+        assert(result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
+    }
+    result
+}
+
+exec fn recursion_window_quantity_with_negative_rate_is_invalid_rate(e: LambdaEvidence, rate: i128) -> (result:
+    Classification)
+    requires
+        rate < 0,
+        decision::quantities_valid_spec(e),
+        e.function_class == FunctionClass::DeployedFunction,
+        e.deployed_identity.is_some(),
+        e.recursion_observed == Some(true),
+        e.recursive_chain_depth >= 10,
+        e.recursion_guard_complete == Some(true),
+        e.recursive_gb_seconds == Some(10_000),
+        e.lookback_days == Some(1),
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
+{
+    let rates = LambdaRates::resolved(rate);
+    assert(rates.usd_scaled_per_gb_second == Some(rate));
+    let result = decision::classify(CheckId::RecursiveInvocationCost, e, POLICY, rates);
+    proof! {
+        reveal(decision::classify_recursion_spec);
+        reveal(decision::signal_gate_spec);
+        reveal(decision::resolved_rate_spec);
+        assert(result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
+    }
+    result
+}
+
 exec fn retry_missing_quantity_is_not_assessed(e: LambdaEvidence) -> (result: Classification)
     requires
         decision::quantities_valid_spec(e),

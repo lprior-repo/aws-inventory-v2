@@ -13,7 +13,7 @@ Kinds == {"AWS::EC2::Instance", "other"}
 Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
 Missing == -1
 HoursDomain == {Missing, 0, 160, 200, 744, 745}
-RateDomain == {Missing, 1, 1000, 100000}
+RateDomain == {Missing, 10000, 10000000, 1000000000}
 Threshold == 40000
 
 Base(check, class, hours, lookback, window, reservation, uncovered, line, rate, threshold) ==
@@ -25,22 +25,22 @@ Base(check, class, hours, lookback, window, reservation, uncovered, line, rate, 
      subject |-> "i-0abc1234", evidence |-> check, period |-> 7]
 
 OffHours == Base("off-hours-nonprod-runtime", "nonprod", 200, 744, 160,
-                 Missing, Missing, FALSE, 1000, Threshold)
+                 Missing, Missing, FALSE, 10000000, Threshold)
 AtThreshold == Base("off-hours-nonprod-runtime", "nonprod", 200, 744, 160,
-                    Missing, Missing, FALSE, 1000, 40000)
+                    Missing, Missing, FALSE, 10000000, 40000)
 NoLookback == Base("off-hours-nonprod-runtime", "nonprod", 200, Missing, 160,
-                   Missing, Missing, FALSE, 1000, Threshold)
+                   Missing, Missing, FALSE, 10000000, Threshold)
 Unmatched == Base("unmatched-reserved-instance", "other", 200, 744, Missing,
-                  7, 7, TRUE, 1000, Threshold)
+                  7, 7, TRUE, 10000000, Threshold)
 NoRate == Base("off-hours-nonprod-runtime", "nonprod", 200, 744, 160,
                Missing, Missing, FALSE, Missing, Threshold)
 NoCoverage == Base("unmatched-reserved-instance", "other", 200, 744, Missing,
-                   7, 8, TRUE, 1000, Threshold)
+                   7, 8, TRUE, 10000000, Threshold)
 PartialUnmatched == [Unmatched EXCEPT !.hours = Missing, !.lookback = Missing]
 NoInstance == [Unmatched EXCEPT !.instance_type_digest = Missing]
 NoDeployed == [Unmatched EXCEPT !.deployed_resource_digest = Missing]
 OtherClass == Base("off-hours-nonprod-runtime", "other", 200, 744, 160,
-                   Missing, Missing, FALSE, 1000, Threshold)
+                   Missing, Missing, FALSE, 10000000, Threshold)
 OtherKind == [OffHours EXCEPT !.kind = "other"]
 
 AllInputs == {OffHours, AtThreshold, NoLookback, Unmatched, NoRate,
@@ -72,8 +72,8 @@ RequiredPresent(input) ==
 
 Delta(input) ==
     IF input.check = "off-hours-nonprod-runtime"
-    THEN (input.hours - input.window) * input.rate
-    ELSE input.hours * input.rate
+    THEN ((input.hours - input.window) * input.rate) \div 10000
+    ELSE (input.hours * input.rate) \div 10000
 
 Classify(input) ==
     IF ~Eligible(input) THEN "not-eligible"
@@ -205,7 +205,7 @@ HappyWitness ==
     /\ Len(history) = 2
     /\ history[1] = Result(OffHours) /\ history[1].savings = 40000
     /\ history[2] = Result(Unmatched) /\ history[2].savings = 200000
-    /\ Delta(Unmatched) = Unmatched.hours * Unmatched.rate
+    /\ Delta(Unmatched) = (Unmatched.hours * Unmatched.rate) \div 10000
     /\ public_result = history[2] /\ consumer_result = history[2]
     /\ publication = <<200000>>
 

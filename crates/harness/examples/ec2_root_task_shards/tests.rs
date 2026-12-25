@@ -1,6 +1,9 @@
-use super::{Page, Replay, Walk, compare_sample, page_next, replay_verdict, safe_error_code};
+use super::{
+    Page, Replay, Walk, compare_sample, continuation, page_matches, page_next, page_rows,
+    probe_count, replay_verdict, safe_error_code,
+};
 use aws_sdk_ec2::types::{ReplaceRootVolumeTask, ReplaceRootVolumeTaskState};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 fn task(
     task_id: &str,
@@ -147,6 +150,51 @@ fn empty_or_repeated_continuation_token_is_rejected() {
 }
 
 #[test]
+fn continuation_rejects_an_explicitly_empty_token() {
+    assert_eq!(continuation(None), Ok(None));
+    assert_eq!(
+        continuation(Some("walk-a".to_owned())),
+        Ok(Some("walk-a".to_owned()))
+    );
+    assert_eq!(
+        continuation(Some(String::new())),
+        Err("empty continuation token".to_owned())
+    );
+}
+
+#[test]
+fn page_rows_reject_missing_empty_and_duplicate_task_ids() {
+    assert_eq!(
+        page_rows(vec![ReplaceRootVolumeTask::builder().build()]),
+        Err("missing task id".to_owned())
+    );
+    assert_eq!(
+        page_rows(vec![ReplaceRootVolumeTask::builder()
+            .replace_root_volume_task_id("")
+            .build()]),
+        Err("missing task id".to_owned())
+    );
+    let row = task(
+        "replace-root-vol-1",
+        Some("i-1"),
+        ReplaceRootVolumeTaskState::Pending,
+    );
+    assert_eq!(
+        page_rows(vec![row.clone(), row]),
+        Err("duplicate task id".to_owned())
+    );
+    let single = task(
+        "replace-root-vol-2",
+        Some("i-2"),
+        ReplaceRootVolumeTaskState::Succeeded,
+    );
+    assert_eq!(
+        page_rows(vec![single.clone()]),
+        Ok(BTreeMap::from([("replace-root-vol-2".to_owned(), single)]))
+    );
+}
+
+#[test]
 fn empty_candidate_or_missing_reference_never_proves_complete_coverage() {
     let row = task(
         "replace-root-vol-1",
@@ -227,7 +275,7 @@ fn a_fast_error_or_a_slow_match_cannot_win() {
 fn recorded(request: Option<&str>, next: Option<&str>) -> Page {
     Page {
         request: request.map(str::to_owned),
-        ids: Vec::new(),
+        rows: BTreeMap::new(),
         next: next.map(str::to_owned),
         micros: 0,
     }
@@ -267,6 +315,93 @@ fn parallel_walk_needs_identical_tokens_and_matching_replays() {
         replay_verdict(&single, &single, &replayed(true), &replayed(true)),
         Err("single page")
     );
+}
+
+#[test]
+fn replay_page_comparison_sees_modeled_payload_drift_under_the_same_task_id() {
+    let known = Page {
+        request: None,
+        rows: BTreeMap::from([(
+            "replace-root-vol-1".to_owned(),
+            task(
+                "replace-root-vol-1",
+                Some("i-1"),
+                ReplaceRootVolumeTaskState::Pending,
+            ),
+        )]),
+        next: None,
+        micros: 0,
+    };
+    let drifted = Page {
+        request: None,
+        rows: BTreeMap::from([(
+            "replace-root-vol-1".to_owned(),
+            task(
+                "replace-root-vol-1",
+                Some("i-1"),
+                ReplaceRootVolumeTaskState::Succeeded,
+            ),
+        )]),
+        next: None,
+        micros: 9,
+    };
+    assert_eq!(page_matches(&known, &drifted), false);
+    let identical = Page {
+        request: None,
+        rows: known.rows.clone(),
+        next: None,
+        micros: 3,
+    };
+    assert_eq!(page_matches(&known, &identical), true);
+}
+
+#[test]
+fn replay_verdict_rejects_payload_drift_under_identical_task_ids() {
+    let page = |state: ReplaceRootVolumeTaskState, next: Option<&str>| Page {
+        request: next.map(str::to_owned),
+        rows: BTreeMap::from([(
+            "replace-root-vol-1".to_owned(),
+            task("replace-root-vol-1", Some("i-1"), state),
+        )]),
+        next: next.map(str::to_owned),
+        micros: 0,
+    };
+    let first = vec![
+        page(ReplaceRootVolumeTaskState::Pending, Some("walk-a")),
+        page(ReplaceRootVolumeTaskState::Succeeded, None),
+    ];
+    let drifted = vec![
+        page(ReplaceRootVolumeTaskState::Pending, Some("walk-a")),
+        page(ReplaceRootVolumeTaskState::Failed, None),
+    ];
+    assert_eq!(
+        replay_verdict(&first, &drifted, &replayed(true), &replayed(true)),
+        Err("rows changed between walks")
+    );
+    assert_eq!(
+        replay_verdict(&first, &first, &replayed(true), &replayed(true)),
+        Ok(())
+    );
+}
+
+#[test]
+fn probe_count_rejects_negative_sizes_and_keeps_the_zero_and_range_contract() {
+    assert_eq!(
+        probe_count("-1"),
+        Err("probe size out of range -1".to_owned())
+    );
+    assert_eq!(
+        probe_count("-51"),
+        Err("probe size out of range -51".to_owned())
+    );
+    assert_eq!(probe_count("0"), Ok(None));
+    assert_eq!(probe_count("25"), Ok(Some(25)));
+    assert_eq!(probe_count("50"), Ok(Some(50)));
+    assert_eq!(
+        probe_count("51"),
+        Err("probe size out of range 51".to_owned())
+    );
+    assert_eq!(probe_count("abc"), Err("bad probe size abc".to_owned()));
 }
 
 #[path = "../support/ec2_peer.rs"]

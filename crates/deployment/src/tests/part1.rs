@@ -461,3 +461,43 @@ fn managed_policy_rule_matches_aws_owned_arns_in_every_partition() -> Result<()>
     assert!(!test.matches("arn:aws:iam::000000000000:policy/aws:x", ACCOUNT));
     Ok(())
 }
+
+#[test]
+fn vpc_records_need_evidence_so_the_shared_rule_reads_scoped_state() {
+    for kind in [
+        "AWS::EC2::VPC",
+        "AWS::EC2::InternetGateway",
+        "AWS::EC2::RouteTable",
+        "AWS::ApiOnly::Ec2SecurityGroupRule",
+        "AWS::IAM::RolePolicy",
+        "AWS::KMS::Key",
+    ] {
+        assert!(
+            needs_evidence(kind),
+            "{kind} must be classified after the evidence pass"
+        );
+    }
+    assert!(!needs_evidence("AWS::S3::Bucket"));
+}
+
+#[test]
+fn conflicting_same_id_vpc_evidence_is_unclassified_in_either_order() -> Result<()> {
+    let vpc = |default: bool| {
+        map(vec![
+            ("VpcId", text_value("vpc-shared")),
+            ("IsDefault", Value::Bool(default)),
+        ])
+    };
+    for first in [true, false] {
+        let rows = [
+            ("AWS::EC2::VPC", "first", vpc(first)),
+            ("AWS::EC2::VPC", "second", vpc(!first)),
+        ];
+        let (counts, deployed) = run(&rows)?;
+        assert_eq!(counts.unclassified, 2, "{first:?}");
+        assert_eq!(counts.excluded, 0, "{first:?}");
+        assert_eq!(counts.deployed, 0, "{first:?}");
+        assert!(deployed.is_empty(), "{first:?}");
+    }
+    Ok(())
+}

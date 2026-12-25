@@ -44,9 +44,7 @@ pub struct AccountReport {
     pub account: String,
     pub outcome: Outcome,
     pub elapsed_ms: u64,
-    /// False after cancellation or a fatal error, when counters cannot prove
-    /// everything committed before interruption. Aggregate counts are then a
-    /// lower bound, not evidence that no resources were written.
+
     pub counts_complete: bool,
     pub rows: u64,
     pub resource_writes: u64,
@@ -65,6 +63,7 @@ pub struct AccountReport {
 #[derive(Clone, Debug)]
 pub struct AccountOutcome {
     target: TargetId,
+    plan: [u8; 32],
     report: AccountReport,
 }
 
@@ -99,7 +98,11 @@ impl AccountOutcome {
         {
             return Err(Error::Setting("error code exceeds bounds"));
         }
-        Ok(Self { target, report })
+        Ok(Self {
+            target,
+            plan: *plan.fingerprint(),
+            report,
+        })
     }
     pub fn target(&self) -> TargetId {
         self.target
@@ -134,13 +137,30 @@ pub struct FleetTotals {
     pub api_retries: u64,
     pub api_throttles: u64,
     #[serde(skip)]
+    plan: Option<[u8; 32]>,
+    #[serde(skip)]
     recorded: Vec<u64>,
     #[serde(skip)]
     reported: usize,
 }
 
 impl FleetTotals {
+
+    pub fn new(plan: &FleetPlan) -> Self {
+        Self {
+            plan: Some(*plan.fingerprint()),
+            ..Self::default()
+        }
+    }
+
     pub fn record(&mut self, outcome: &AccountOutcome) -> Result<()> {
+        if let Some(plan) = self.plan
+            && plan != outcome.plan
+        {
+            return Err(Error::PlanMismatch);
+        }
+
+        self.plan.get_or_insert(outcome.plan);
         let ordinal = outcome.target.ordinal();
         let word = usize::try_from(ordinal / 64).map_err(|_| Error::Overflow("result bitset"))?;
         let mask = 1_u64
@@ -153,8 +173,7 @@ impl FleetTotals {
         {
             return Err(Error::DuplicateResult);
         }
-        // Copy only counters. Cloning the accumulated account set
-        // here would make a fleet of N accounts require O(N²) bookkeeping.
+
         let mut next = self.counters();
         next.accumulate(&outcome.report)?;
         next.reported = self
@@ -204,6 +223,7 @@ impl FleetTotals {
             api_attempts: self.api_attempts,
             api_retries: self.api_retries,
             api_throttles: self.api_throttles,
+            plan: self.plan,
             recorded: Vec::new(),
             reported: 0,
         }
@@ -333,6 +353,34 @@ targets = [
         }
     }
 
+    fn failed(error_code: Option<String>) -> AccountReport {
+        AccountReport {
+            outcome: Outcome::Failed,
+            error_code,
+            ..report("111111111111", 0, None)
+        }
+    }
+
+    fn complete_with_code(code: &str) -> AccountReport {
+        AccountReport {
+            outcome: Outcome::Complete,
+            work_remaining: 0,
+            error_code: Some(code.to_owned()),
+            ..report("111111111111", 0, None)
+        }
+    }
+
+    fn exceeds_bounds(result: Result<AccountOutcome>) -> bool {
+        matches!(result, Err(Error::Setting("error code exceeds bounds")))
+    }
+
+    fn setting_message(result: Result<AccountOutcome>) -> Option<&'static str> {
+        match result {
+            Err(Error::Setting(message)) => Some(message),
+            _ => None,
+        }
+    }
+
     #[test]
     fn breakdowns_sum_per_field_across_reports() -> Result<()> {
         let plan = plan()?;
@@ -398,6 +446,62 @@ targets = [
             before.scopes_incomplete_unclassified,
         );
         assert_eq!(totals.reported_accounts(), before.reported_accounts());
+        Ok(())
+    }
+
+    #[test]
+    fn error_code_at_size_limit_is_accepted() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let code = "e".repeat(128);
+        let outcome = AccountOutcome::new(&plan, target.id(), failed(Some(code.clone())))?;
+        assert_eq!(outcome.report().error_code.as_deref(), Some(code.as_str()));
+        Ok(())
+    }
+
+    #[test]
+    fn error_codes_outside_bounds_are_refused() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let long = "x".repeat(129);
+        for code in [long.as_str(), "", "boom\u{7}"] {
+            let row = failed(Some(code.to_owned()));
+            let result = AccountOutcome::new(&plan, target.id(), row);
+            assert!(exceeds_bounds(result));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_report_without_error_code_is_accepted() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let outcome = AccountOutcome::new(&plan, target.id(), failed(None))?;
+        assert!(outcome.report().error_code.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn complete_report_with_error_code_is_refused() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let result = AccountOutcome::new(&plan, target.id(), complete_with_code("short"));
+        assert_eq!(
+            setting_message(result),
+            Some("complete account report contains unfinished work or an error"),
+        );
         Ok(())
     }
 }

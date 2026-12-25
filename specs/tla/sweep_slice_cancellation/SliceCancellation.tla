@@ -1,6 +1,6 @@
 ---- MODULE SliceCancellation ----
 EXTENDS Naturals
-CONSTANT CheckCancellation
+CONSTANT CheckCancellation, RecheckCancel
 VARIABLES p, cancelled, expired, latched, sampleCount, stoppedByCancel, lateAllow
 vars == <<p, cancelled, expired, latched, sampleCount, stoppedByCancel, lateAllow>>
 W == {1,2}
@@ -19,9 +19,11 @@ Check(w) ==
  /\ UNCHANGED <<cancelled,expired,latched,sampleCount,lateAllow>>
 Sample(w) ==
  /\ p[w] = "Sample"
- /\ p' = [p EXCEPT ![w] = IF expired THEN "Publish" ELSE "Allow"]
+ /\ p' = [p EXCEPT ![w] = IF expired THEN "Publish"
+                          ELSE IF RecheckCancel /\ cancelled THEN "Stop"
+                          ELSE "Allow"]
  /\ sampleCount' = [sampleCount EXCEPT ![w] = @ + 1]
- /\ lateAllow' = (lateAllow \/ (cancelled /\ ~expired))
+ /\ lateAllow' = (lateAllow \/ (cancelled /\ p'[w] = "Allow"))
  /\ UNCHANGED <<cancelled,expired,latched,stoppedByCancel>>
 Publish(w) ==
  /\ p[w] = "Publish"

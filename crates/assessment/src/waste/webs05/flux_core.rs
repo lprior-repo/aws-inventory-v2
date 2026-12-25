@@ -1,6 +1,7 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::{
-    OptionAdditionalFns, SpecEq, SpecMul, SpecNeg, SpecOrd, int, verus_spec, verus_verify,
+    OptionAdditionalFns, SpecEq, SpecMul, SpecNeg, SpecOrd, View, int, proof, verus, verus_spec,
+    verus_verify,
 };
 
 #[cfg_attr(flux, flux::sig(fn() -> i128[31]))]
@@ -159,4 +160,205 @@ pub fn checked_monthly_micros(quantity: i128, rate: i128) -> Option<i128> {
 #[cfg_attr(flux, flux::sig(fn(rate: i128) -> bool[rate > 0]))]
 pub fn positive_rate(rate: i128) -> bool {
     rate > 0
+}
+
+#[cfg(inventory_verus)]
+verus! {
+
+pub open spec fn spec_same_volume(a: VolumeIdentity<'_>, b: VolumeIdentity<'_>) -> bool {
+    a.kind@ == b.kind@ && a.account@ == b.account@ && a.region@ == b.region@ && a.id@ == b.id@
+}
+
+pub open spec fn spec_relation_binds(
+    stopped_check: bool,
+    target: VolumeIdentity<'_>,
+    relation: Relation<'_>,
+) -> bool {
+    match relation {
+        Relation::Attachment { instance_account, instance_region, volume_id } => stopped_check
+            && instance_account@ == target.account@
+            && instance_region@ == target.region@
+            && volume_id@ == target.id@,
+        Relation::Claim { cluster, namespace, uid, volume_handle } => !stopped_check
+            && cluster@.len() > 0
+            && namespace@.len() > 0
+            && uid@.len() > 0
+            && volume_handle@ == target.id@,
+    }
+}
+
+}
+
+#[cfg(not(inventory_verus))]
+macro_rules! kernel_type {
+    ($item:item) => {
+        $item
+    };
+}
+
+#[cfg(inventory_verus)]
+macro_rules! kernel_type {
+    ($item:item) => {
+        verus! { $item }
+    };
+}
+
+kernel_type! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct VolumeIdentity<'a> {
+        pub kind: &'a [u8],
+        pub account: &'a [u8],
+        pub region: &'a [u8],
+        pub id: &'a [u8],
+    }
+}
+
+kernel_type! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Relation<'a> {
+        Attachment {
+            instance_account: &'a [u8],
+            instance_region: &'a [u8],
+            volume_id: &'a [u8],
+        },
+        Claim {
+            cluster: &'a [u8],
+            namespace: &'a [u8],
+            uid: &'a [u8],
+            volume_handle: &'a [u8],
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (left@ == right@),
+))]
+fn bytes_equal(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            left.len() == right.len(),
+            index <= left.len(),
+            forall|i: int| 0 <= i < index ==> left@[i] == right@[i],
+        decreases left.len().saturating_sub(index),
+    ))]
+    while index < left.len() {
+        let (Some(left_byte), Some(right_byte)) = (left.get(index), right.get(index)) else {
+            return false;
+        };
+        if *left_byte != *right_byte {
+            return false;
+        }
+        index = index.saturating_add(1);
+    }
+    #[cfg(inventory_verus)]
+    proof! { assert(left@ =~= right@); }
+    true
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == spec_same_volume(a, b)
+))]
+pub fn same_volume(a: VolumeIdentity<'_>, b: VolumeIdentity<'_>) -> bool {
+    bytes_equal(a.kind, b.kind)
+        && bytes_equal(a.account, b.account)
+        && bytes_equal(a.region, b.region)
+        && bytes_equal(a.id, b.id)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == spec_relation_binds(stopped_check, target, relation)
+))]
+pub fn relation_binds_target(
+    stopped_check: bool,
+    target: VolumeIdentity<'_>,
+    relation: Relation<'_>,
+) -> bool {
+    match relation {
+        Relation::Attachment {
+            instance_account,
+            instance_region,
+            volume_id,
+        } => {
+            stopped_check
+                && bytes_equal(instance_account, target.account)
+                && bytes_equal(instance_region, target.region)
+                && bytes_equal(volume_id, target.id)
+        }
+        Relation::Claim {
+            cluster,
+            namespace,
+            uid,
+            volume_handle,
+        } => {
+            !stopped_check
+                && !cluster.is_empty()
+                && !namespace.is_empty()
+                && !uid.is_empty()
+                && bytes_equal(volume_handle, target.id)
+        }
+    }
+}
+
+kernel_type! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Binding<'a> {
+        pub resource: VolumeIdentity<'a>,
+        pub subject: &'a [u8],
+        pub rule_id: &'a [u8],
+        pub rule_version: &'a [u8],
+        pub period: u64,
+    }
+}
+
+kernel_type! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SignalFacts<'a> {
+        pub target: VolumeIdentity<'a>,
+        pub relation: Relation<'a>,
+        pub reference: &'a [u8],
+        pub observed_at_ms: u64,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (spec_same_volume(assessment.resource, finding.resource)
+        && assessment.subject@ == finding.subject@
+        && assessment.rule_id@ == finding.rule_id@
+        && assessment.rule_version@ == finding.rule_version@
+        && assessment.period == finding.period),
+))]
+pub fn identity_gate(assessment: Binding<'_>, finding: Binding<'_>) -> bool {
+    same_volume(assessment.resource, finding.resource)
+        && bytes_equal(assessment.subject, finding.subject)
+        && bytes_equal(assessment.rule_id, finding.rule_id)
+        && bytes_equal(assessment.rule_version, finding.rule_version)
+        && assessment.period == finding.period
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (spec_same_volume(assessment_resource, signal.target)
+        && spec_relation_binds(stopped_check, signal.target, signal.relation)
+        && finding_reference@ == signal.reference@
+        && finding_observed_at_ms == signal.observed_at_ms),
+))]
+pub fn relation_gate(
+    stopped_check: bool,
+    assessment_resource: VolumeIdentity<'_>,
+    signal: SignalFacts<'_>,
+    finding_reference: &[u8],
+    finding_observed_at_ms: u64,
+) -> bool {
+    same_volume(assessment_resource, signal.target)
+        && relation_binds_target(stopped_check, signal.target, signal.relation)
+        && bytes_equal(finding_reference, signal.reference)
+        && finding_observed_at_ms == signal.observed_at_ms
 }

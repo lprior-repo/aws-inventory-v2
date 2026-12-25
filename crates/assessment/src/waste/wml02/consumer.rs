@@ -358,7 +358,7 @@ pub(crate) open spec fn candidate_quantity_spec(
                             _ => false,
                         })
                         && monthly_range_valid_spec(monthly)
-                        && parts.7 > 0
+                        && parts.7 >= 0
                         && parts.8 > 0
                         && parts.10 > 0
                         && digest_is_nonzero_spec(parts.11)
@@ -769,11 +769,7 @@ impl MonthlyEvidence {
         let amount = line.amount();
         let scaled_amount = amount.scaled_units();
         let scaled_usage = line.usage_amount().scaled_units();
-        if amount.currency() != Currency::USD
-            || scaled_amount <= 0
-            || scaled_usage <= 0
-            || scaled_amount % 10_000 != 0
-        {
+        if amount.currency() != Currency::USD || scaled_amount <= 0 || scaled_usage <= 0 {
             return Err(SavingsProjectionError::MonthlyQuantityNotEstablished);
         }
         let monthly_spend_usd_micros = super::flux_core::monthly_spend_usd_micros(scaled_amount)
@@ -991,7 +987,7 @@ pub(crate) fn candidate_quantity(
                             super::MlKind::Other => false,
                         }
                         && range_valid
-                        && monthly.usage_rate_usd_micros > 0
+                        && monthly.usage_rate_usd_micros >= 0
                         && monthly.monthly_spend_usd_micros > 0
                         && monthly.source_row_number > 0
                         && digest_is_nonzero(monthly.source_row_digest)

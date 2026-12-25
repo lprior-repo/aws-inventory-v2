@@ -65,6 +65,7 @@ fn cache(nodes: Vec<NodeEvidence>) -> CacheInput {
         nodes,
         protected: false,
         retention_locked: false,
+        standby: Some(false),
     }
 }
 
@@ -72,16 +73,16 @@ fn zeros_count() -> [u64; 30] {
     [0; 30]
 }
 
-fn redshift_cpu(values: &[u32]) -> Series {
+fn redshift_queries(values: &[u64]) -> Series {
     Series {
-        identity: MetricIdentity::CpuUtilization,
-        unit: MetricUnit::Percent,
-        statistic: MetricStatistic::Maximum,
+        identity: MetricIdentity::QueriesCompleted,
+        unit: MetricUnit::Count,
+        statistic: MetricStatistic::Sum,
         scope: MetricScope::Cluster,
         scope_id: REDSHIFT_ID.to_owned(),
         owner_cluster_id: REDSHIFT_ID.to_owned(),
         region_id: REGION.to_owned(),
-        samples: percent_samples(values),
+        samples: samples(values),
     }
 }
 
@@ -104,10 +105,11 @@ fn redshift() -> RedshiftInput {
         region_id: REGION.to_owned(),
         window_start_ms: START,
         lookback_days: 30,
-        cpu: redshift_cpu(&[0; 30]),
+        queries: redshift_queries(&[0; 30]),
         connections: redshift_connections(&[0; 30]),
         protected: false,
         retention_locked: false,
+        reserved_or_dr: Some(false),
     }
 }
 
@@ -141,9 +143,10 @@ fn table_exposes_stable_eligible_kind_signal_lookback_and_remediation() {
     assert_eq!(redshift_policy.signals.len(), 2);
     assert_eq!(
         redshift_policy.signals[0].identity,
-        MetricIdentity::CpuUtilization
+        MetricIdentity::QueriesCompleted
     );
-    assert_eq!(redshift_policy.signals[0].unit, MetricUnit::Percent);
+    assert_eq!(redshift_policy.signals[0].unit, MetricUnit::Count);
+    assert_eq!(redshift_policy.signals[0].statistic, MetricStatistic::Sum);
     assert_eq!(
         redshift_policy.signals[1].identity,
         MetricIdentity::DatabaseConnections
@@ -178,7 +181,37 @@ fn idle_cache_yields_only_its_evidence_and_explicit_unpriced_reason() {
 }
 
 #[test]
-fn idle_redshift_requires_both_cluster_level_series_and_yields_only_its_id() {
+fn idle_redshift_requires_both_cluster_level_series_yielding_only_its_id() {
+    let mut partial_connections = redshift();
+    partial_connections.connections.samples.pop();
+    assert_eq!(
+        wother01::classify_redshift(&partial_connections),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::PartialWindow,
+        }
+    );
+
+    let mut misplaced_connections = redshift();
+    misplaced_connections.connections.scope = MetricScope::CacheNode;
+    assert_eq!(
+        wother01::classify_redshift(&misplaced_connections),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::WrongScope,
+        }
+    );
+
+    let mut misplaced_queries = redshift();
+    misplaced_queries.queries.scope = MetricScope::CacheNode;
+    assert_eq!(
+        wother01::classify_redshift(&misplaced_queries),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::WrongScope,
+        }
+    );
+
     let result = wother01::classify_redshift(&redshift());
     assert_eq!(
         result,
@@ -186,7 +219,7 @@ fn idle_redshift_requires_both_cluster_level_series_and_yields_only_its_id() {
             finding: wother01::Finding {
                 check: CheckId::IdleRedshiftCluster,
                 evidence: Evidence::RedshiftCluster {
-                    cpu_days: 30,
+                    query_days: 30,
                     connection_days: 30,
                 },
                 unpriced_reason: UnpricedReason::NoProvenBillableQuantity,
@@ -274,7 +307,7 @@ fn metric_scope_identity_statistics_and_units_are_validated() {
     );
 
     let mut input = redshift();
-    input.cpu.scope = MetricScope::CacheNode;
+    input.queries.scope = MetricScope::CacheNode;
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -462,7 +495,7 @@ fn bounded_input_caps_are_enforced() {
     );
 
     let mut redshift_input = redshift();
-    redshift_input.cpu.samples.resize(
+    redshift_input.queries.samples.resize(
         MAX_DAILY_POINTS + 1,
         Sample {
             timestamp_ms: START,
@@ -497,7 +530,7 @@ fn check_ids_are_stable_and_separate() {
 #[test]
 fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
     let mut input = redshift();
-    input.cpu.samples.pop();
+    input.queries.samples.pop();
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -507,7 +540,7 @@ fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
     );
 
     let mut input = redshift();
-    input.cpu.owner_cluster_id = "another-cluster".to_owned();
+    input.queries.owner_cluster_id = "another-cluster".to_owned();
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -517,7 +550,7 @@ fn redshift_partial_coverage_and_identity_mismatch_are_not_assessed() {
     );
 
     let mut input = redshift();
-    input.cpu.region_id = "us-west-2".to_owned();
+    input.queries.region_id = "us-west-2".to_owned();
     assert_eq!(
         wother01::classify_redshift(&input),
         Classification::NotAssessed {
@@ -543,3 +576,158 @@ fn mixed_evidence_never_duplicates_subject_or_check() {
     );
     assert_ne!(finding.check, CheckId::IdleRedshiftCluster);
 }
+
+#[test]
+fn standby_cache_is_not_idle_and_unknown_standby_is_not_assessed() {
+    let mut input = cache(vec![
+        node(CACHE_NODE_A, &zeros_count()),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    input.standby = Some(true);
+    assert_eq!(
+        wother01::classify_cache(&input),
+        Classification::NotEligible {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: IneligibleReason::Standby,
+        }
+    );
+    input.standby = None;
+    assert_eq!(
+        wother01::classify_cache(&input),
+        Classification::NotAssessed {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: NotAssessedReason::ExclusionEvidenceMissing,
+        }
+    );
+}
+
+#[test]
+fn reserved_or_dr_redshift_is_not_idle_and_unknown_designation_is_not_assessed() {
+    let mut input = redshift();
+    input.reserved_or_dr = Some(true);
+    assert_eq!(
+        wother01::classify_redshift(&input),
+        Classification::NotEligible {
+            check: CheckId::IdleRedshiftCluster,
+            reason: IneligibleReason::ReservedOrDisasterRecovery,
+        }
+    );
+    input.reserved_or_dr = None;
+    assert_eq!(
+        wother01::classify_redshift(&input),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::ExclusionEvidenceMissing,
+        }
+    );
+}
+
+#[test]
+fn one_query_on_any_day_blocks_redshift_idle() {
+    let mut queries = [0_u64; 30];
+    queries[14] = 1;
+    let mut input = redshift();
+    input.queries = redshift_queries(&queries);
+    assert_eq!(
+        wother01::classify_redshift(&input),
+        Classification::NoFinding {
+            check: CheckId::IdleRedshiftCluster,
+        }
+    );
+}
+
+#[test]
+fn redshift_cpu_series_is_not_query_evidence() {
+    let mut input = redshift();
+    input.queries.identity = MetricIdentity::CpuUtilization;
+    input.queries.unit = MetricUnit::Percent;
+    input.queries.statistic = MetricStatistic::Maximum;
+    input.queries.samples = percent_samples(&[0; 30]);
+    assert_eq!(
+        wother01::classify_redshift(&input),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::WrongMetric,
+        }
+    );
+}
+
+#[test]
+fn active_and_incomplete_cache_evidence_report_consistent_classification() {
+    let mut commands = zeros_count();
+    commands[19] = 1;
+    let active = node(CACHE_NODE_A, &commands);
+    let partial = node(CACHE_NODE_B, &zeros_count()[..29]);
+    let expected = Classification::NotAssessed {
+        check: CheckId::IdleElastiCacheCluster,
+        reason: NotAssessedReason::PartialWindow,
+    };
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![partial.clone(), active.clone()])),
+        expected
+    );
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![active, partial])),
+        expected
+    );
+}
+
+#[test]
+fn active_cache_node_does_not_hide_a_malformed_node_in_either_order() {
+    let mut commands = zeros_count();
+    commands[19] = 1;
+    let active = node(CACHE_NODE_A, &commands);
+    let mut malformed = node(CACHE_NODE_B, &zeros_count());
+    malformed.processed_commands.unit = MetricUnit::Percent;
+    let expected = Classification::NotAssessed {
+        check: CheckId::IdleElastiCacheCluster,
+        reason: NotAssessedReason::WrongUnit,
+    };
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![active.clone(), malformed.clone()])),
+        expected
+    );
+    assert_eq!(
+        wother01::classify_cache(&cache(vec![malformed, active])),
+        expected
+    );
+}
+
+#[test]
+fn missing_workload_history_is_not_assessed_for_both_checks() {
+    let mut cache_input = cache(vec![
+        node(CACHE_NODE_A, &zeros_count()),
+        node(CACHE_NODE_B, &zeros_count()),
+    ]);
+    cache_input.nodes[0].processed_commands.samples.clear();
+    assert_eq!(
+        wother01::classify_cache(&cache_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleElastiCacheCluster,
+            reason: NotAssessedReason::EmptySeries,
+        }
+    );
+
+    let mut redshift_input = redshift();
+    redshift_input.queries.samples.clear();
+    assert_eq!(
+        wother01::classify_redshift(&redshift_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::EmptySeries,
+        }
+    );
+
+    let mut redshift_input = redshift();
+    redshift_input.connections.samples.clear();
+    assert_eq!(
+        wother01::classify_redshift(&redshift_input),
+        Classification::NotAssessed {
+            check: CheckId::IdleRedshiftCluster,
+            reason: NotAssessedReason::EmptySeries,
+        }
+    );
+}
+
+#[path = "aiwother01/consumer.rs"]
+mod consumer;

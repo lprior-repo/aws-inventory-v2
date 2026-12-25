@@ -70,6 +70,14 @@ pub fn decode_root(
     let mut owned = false;
     let mut document = false;
     for member in &shape.members {
+        if context.excluded(member) {
+            match &member.binding {
+                Binding::Payload => owned = true,
+                Binding::Document | Binding::Query(_) | Binding::QueryParams => document = true,
+                _ => {}
+            }
+            continue;
+        }
         let value = match &member.binding {
             Binding::Header(name) => header(context, member, name.as_str(), response.headers)?,
             Binding::PrefixHeaders(prefix) => {
@@ -86,9 +94,7 @@ pub fn decode_root(
             }
             _ => continue,
         };
-        if let Some(value) = value
-            && !context.excluded(member)
-        {
+        if let Some(value) = value {
             fields.insert(Key::Field(member.field), value);
         }
     }
@@ -384,9 +390,6 @@ fn payload(
     member: &MemberIr,
     body: &[u8],
 ) -> Result<Option<Value>, DecodeError> {
-    if context.excluded(member) {
-        return Ok(None);
-    }
     let target = context.shape(member.target)?;
     if member.streaming || target.streaming {
         return match target.kind {

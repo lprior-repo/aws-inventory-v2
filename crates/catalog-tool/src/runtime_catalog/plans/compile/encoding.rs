@@ -71,7 +71,7 @@ fn emit_value(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let has_bound_expansion = review.callable().iter().any(|candidate| {
         candidate.class() == crate::overlay::EffectiveClass::Expand
-            && has_binding_to(candidate, callable)
+            && has_binding_to(candidate.plan(), candidate.service(), callable.operation())
     });
     emission_value(
         callable.plan().emission,
@@ -124,7 +124,7 @@ fn should_emit_work(
     }
     let mut expansions = review.callable().iter().filter(|candidate| {
         candidate.class() == crate::overlay::EffectiveClass::Expand
-            && has_binding_to(candidate, callable)
+            && has_binding_to(candidate.plan(), candidate.service(), callable.operation())
     });
     let Some(expansion) = expansions.next() else {
         return Ok(false);
@@ -342,15 +342,49 @@ fn selected_field_uses_member(field: &crate::overlay::IdentityField, member: &st
     }
 }
 
-fn has_binding_to(expansion: &CallableOperation, enumerate: &CallableOperation) -> bool {
-    expansion.plan().bind.iter().any(|(_, binding)| {
-        matches!(binding, crate::overlay::Binding::From { operation, .. }
-            if operation.as_str() == enumerate.operation())
-            || matches!(binding, crate::overlay::Binding::Context { operation, .. }
-                if operation.as_str() == enumerate.operation())
-            || matches!(binding, crate::overlay::Binding::FromBranch { operation, .. }
-                if operation.as_str() == enumerate.operation())
-    })
+fn has_binding_to(expansion: &OperationOverlay, service: &str, operation: &str) -> bool {
+    expansion
+        .branches
+        .iter()
+        .map(Some)
+        .chain(expansion.branches.is_empty().then_some(None))
+        .any(|branch| {
+            expansion
+                .bind
+                .iter()
+                .filter(|(path, _)| {
+                    !branch.is_some_and(|branch| {
+                        branch.fixed.contains_key(*path) || branch.bind.contains_key(*path)
+                    })
+                })
+                .map(|(_, binding)| binding)
+                .chain(branch.into_iter().flat_map(|branch| branch.bind.values()))
+                .any(|binding| binding_references(binding, service, operation))
+        })
+}
+
+fn binding_references(binding: &Binding, service: &str, operation: &str) -> bool {
+    match binding {
+        Binding::Transformed { binding, .. } => binding_references(binding, service, operation),
+        Binding::FromService {
+            service: producer,
+            operation: name,
+            ..
+        } => producer == service && name.as_str() == operation,
+        Binding::FromAny(alternatives) => alternatives
+            .iter()
+            .any(|alternative| alternative.operation.as_str() == operation),
+        Binding::From { operation: name, .. }
+        | Binding::FromArn { operation: name, .. }
+        | Binding::FromUrl { operation: name, .. }
+        | Binding::Context { operation: name, .. }
+        | Binding::FromBranch { operation: name, .. }
+        | Binding::ContextFromBranch { operation: name, .. } => name.as_str() == operation,
+        Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList => false,
+    }
 }
 
 fn routing(
@@ -548,8 +582,12 @@ fn pagination(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overlay::{Emission, Identity, ItemSelector, MemberPath};
+    use crate::overlay::{
+        ArnResourceKind, Binding, BindingAlternative, BindingTransform, ContextSource, Emission,
+        ExecutionBranch, Identity, ItemSelector, MemberPath, OperationName, Scope, UrlResourceKind,
+    };
     use inventory_core::catalog::{Catalog, Service, Target};
+    use std::collections::BTreeMap;
     use std::error::Error;
 
     type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -743,5 +781,192 @@ mod tests {
         assert!(
             matches!(result, Err(RuntimeCatalogCompileError::Path { path }) if path == "modeled item")
         );
+    }
+
+    fn binding_branch(
+        discriminator: &str,
+        bind: BTreeMap<MemberPath, Binding>,
+    ) -> ExecutionBranch {
+        ExecutionBranch {
+            discriminator: discriminator.to_owned(),
+            fixed: BTreeMap::new(),
+            bind,
+            emission: None,
+            row_policy: None,
+            scope: Scope::Region,
+            request_region: None,
+        }
+    }
+
+    #[test]
+    fn given_top_level_bindings_when_matched_then_expansion_binds() -> TestResult {
+        let id = MemberPath::new("Id")?;
+        let arn = MemberPath::new("Arn")?;
+        let overlay = OperationOverlay {
+            bind: BTreeMap::from([
+                (
+                    id.clone(),
+                    Binding::From {
+                        operation: OperationName::new("ListThings")?,
+                        path: id,
+                    },
+                ),
+                (
+                    arn.clone(),
+                    Binding::FromArn {
+                        operation: OperationName::new("DescribeThing")?,
+                        path: arn,
+                        arn_service: "example".to_owned(),
+                        resource_kind: ArnResourceKind::SqsQueue,
+                    },
+                ),
+            ]),
+            ..OperationOverlay::default()
+        };
+        assert!(has_binding_to(&overlay, "example", "ListThings"));
+        assert!(has_binding_to(&overlay, "example", "DescribeThing"));
+        assert!(!has_binding_to(&overlay, "example", "ListOther"));
+        Ok(())
+    }
+
+    #[test]
+    fn given_branch_level_context_binding_when_matched_then_expansion_binds() -> TestResult {
+        let id = MemberPath::new("Id")?;
+        let overlay = OperationOverlay {
+            branches: vec![binding_branch(
+                "manual",
+                BTreeMap::from([(
+                    id.clone(),
+                    Binding::ContextFromBranch {
+                        operation: OperationName::new("ListThings")?,
+                        branch: "manual".to_owned(),
+                        source: ContextSource::Response,
+                        path: id,
+                    },
+                )]),
+            )],
+            ..OperationOverlay::default()
+        };
+        assert!(has_binding_to(&overlay, "example", "ListThings"));
+        assert!(!has_binding_to(&overlay, "example", "DescribeThing"));
+        Ok(())
+    }
+
+    #[test]
+    fn given_from_service_binding_when_service_differs_then_expansion_does_not_bind()
+    -> TestResult {
+        let id = MemberPath::new("Id")?;
+        let overlay = OperationOverlay {
+            bind: BTreeMap::from([(
+                id.clone(),
+                Binding::FromService {
+                    service: "ec2".to_owned(),
+                    operation: OperationName::new("ListThings")?,
+                    path: id,
+                },
+            )]),
+            ..OperationOverlay::default()
+        };
+        assert!(has_binding_to(&overlay, "ec2", "ListThings"));
+        assert!(!has_binding_to(&overlay, "example", "ListThings"));
+        Ok(())
+    }
+
+    #[test]
+    fn given_from_any_and_transformed_bindings_when_alternative_matches_then_expansion_binds()
+    -> TestResult {
+        let id = MemberPath::new("Id")?;
+        let alternatives = vec![BindingAlternative {
+            operation: OperationName::new("ListThings")?,
+            source: ContextSource::SelectedItem,
+            path: id.clone(),
+        }];
+        let overlay_any = OperationOverlay {
+            bind: BTreeMap::from([(id.clone(), Binding::FromAny(alternatives))]),
+            ..OperationOverlay::default()
+        };
+        assert!(has_binding_to(&overlay_any, "example", "ListThings"));
+        assert!(!has_binding_to(&overlay_any, "example", "ListOther"));
+        let overlay_wrapped = OperationOverlay {
+            bind: BTreeMap::from([(
+                id.clone(),
+                Binding::Transformed {
+                    binding: Box::new(Binding::FromUrl {
+                        operation: OperationName::new("ListThings")?,
+                        path: id,
+                        resource_kind: UrlResourceKind::SqsQueue,
+                    }),
+                    transform: BindingTransform::StripPrefix("https://sqs.".to_owned()),
+                },
+            )]),
+            ..OperationOverlay::default()
+        };
+        assert!(has_binding_to(&overlay_wrapped, "example", "ListThings"));
+        Ok(())
+    }
+
+    #[test]
+    fn given_branch_shadowing_top_level_binding_when_matched_then_effective_binding_wins()
+    -> TestResult {
+        let id = MemberPath::new("Id")?;
+        let overlay = OperationOverlay {
+            bind: BTreeMap::from([(
+                id.clone(),
+                Binding::From {
+                    operation: OperationName::new("ListThings")?,
+                    path: id.clone(),
+                },
+            )]),
+            branches: vec![binding_branch(
+                "manual",
+                BTreeMap::from([(
+                    id.clone(),
+                    Binding::From {
+                        operation: OperationName::new("ListOther")?,
+                        path: id,
+                    },
+                )]),
+            )],
+            ..OperationOverlay::default()
+        };
+        assert!(!has_binding_to(&overlay, "example", "ListThings"));
+        assert!(has_binding_to(&overlay, "example", "ListOther"));
+        Ok(())
+    }
+
+    #[test]
+    fn given_branch_bound_expansion_when_emission_value_computed_then_work_is_selected()
+    -> TestResult {
+        let id = MemberPath::new("Id")?;
+        let overlay = OperationOverlay {
+            branches: vec![binding_branch(
+                "manual",
+                BTreeMap::from([(
+                    id.clone(),
+                    Binding::ContextFromBranch {
+                        operation: OperationName::new("ListThings")?,
+                        branch: "manual".to_owned(),
+                        source: ContextSource::Response,
+                        path: id,
+                    },
+                )]),
+            )],
+            ..OperationOverlay::default()
+        };
+        let bound = has_binding_to(&overlay, "example", "ListThings");
+        assert!(bound);
+        assert!(matches!(
+            emission_value(Emission::WorkOnly, true, true, bound, || Ok(false)),
+            Ok(Value::Int(1))
+        ));
+        assert!(matches!(
+            emission_value(Emission::EmitMetadata, false, true, bound, || Ok(true)),
+            Ok(Value::Int(1))
+        ));
+        assert!(matches!(
+            emission_value(Emission::EmitMetadata, false, true, false, || Ok(false)),
+            Ok(Value::Int(0))
+        ));
+        Ok(())
     }
 }

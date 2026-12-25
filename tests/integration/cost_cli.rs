@@ -1,6 +1,4 @@
-//! `aws-inventory cost` over real-shaped CUR 2.0 exports: the pipeline in
-//! process, the binary end to end, and the candidate join against a
-//! disposable PostgreSQL database.
+
 
 #[path = "cost_cli/fixture.rs"]
 mod fixture;
@@ -19,10 +17,6 @@ fn request(dir: &ExportDir, format: Format, database_env: Option<&str>) -> Reque
     }
 }
 
-/// Two listed parts and an unlisted leftover chunk, covering two currencies,
-/// a rounded cost, an empty region, a global line, an unallocated account,
-/// a reservation fee, AWS's `FlateRateSubscription`, a credit, and resource
-/// IDs for the candidate join.
 fn rich_export() -> Result<ExportDir> {
     let dir = ExportDir::new()?;
     let mut tax = usage(ACCOUNT_B, -0.5);
@@ -42,9 +36,9 @@ fn rich_export() -> Result<ExportDir> {
     flat.kind = "FlateRateSubscription";
     flat.currency = "EUR";
     let mut stored = usage(ACCOUNT_A, 2.0);
-    stored.resource = Some("i-0123456789abcdef0");
+    stored.resource = Some("i-0123456789abcdef0".to_owned());
     let mut not_stored = usage(ACCOUNT_A, 1.0);
-    not_stored.resource = Some("i-0fedcba9876543210");
+    not_stored.resource = Some("i-0fedcba9876543210".to_owned());
     write_part(
         &dir.data("cost-export-00001.snappy.parquet"),
         &[stored, tax, credit],
@@ -55,7 +49,7 @@ fn rich_export() -> Result<ExportDir> {
         &[negation, fee, flat, not_stored],
         Variant::Micros,
     )?;
-    // Left over from a larger earlier refresh; the manifest no longer lists it.
+
     write_part(
         &dir.data("cost-export-00003.snappy.parquet"),
         &[usage(ACCOUNT_A, 1000.0)],
@@ -95,7 +89,7 @@ async fn the_pipeline_totals_a_real_shaped_export() -> Result {
     check_eq!(report["lines"], 7);
     check_eq!(report["candidate_match"], Value::Null);
     let usd = currency(&report, "USD");
-    // The credit -1.7e-10 rounds half to even at the tenth digit to -2e-10.
+
     check_eq!(usd["total"], "3.2499999998");
     check_eq!(usd["lines"], 5);
     check_eq!(usd["rounded_lines"], 1);
@@ -124,7 +118,7 @@ async fn the_pipeline_totals_a_real_shaped_export() -> Result {
         bucket(eur, "categories", "category", "tax")["total"],
         "-0.5"
     );
-    // The unlisted leftover part's 1000 USD never appears.
+
     check!(!text.contains("1000"), "an unlisted part was read: {text}");
     let csv = run(&request(&dir, Format::Csv, None)).await?;
     check!(
@@ -138,7 +132,7 @@ async fn the_pipeline_totals_a_real_shaped_export() -> Result {
         "{csv}"
     );
     check!(csv.ends_with("candidate_match,,absent,,\n"), "{csv}");
-    // Deterministic: a second run is byte-identical.
+
     check_eq!(run(&request(&dir, Format::Json, None)).await?, text);
     Ok(())
 }
@@ -206,11 +200,11 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
     check_eq!(refusal(&dir).await, Some(Reason::AmbiguousManifest));
 
     let dir = ExportDir::new()?;
-    // A per-execution copy in a subdirectory is not a second manifest.
+
     std::fs::create_dir_all(dir.path().join(format!(
         "metadata/BILLING_PERIOD={PERIOD}/run-1/x-Manifest.json"
     )))?;
-    // Nor is a directory, even one whose own name ends in Manifest.json.
+
     std::fs::create_dir_all(dir.path().join(format!(
         "metadata/BILLING_PERIOD={PERIOD}/run-2-Manifest.json"
     )))?;
@@ -234,7 +228,7 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
     padded.resize(16 * 1024 * 1024 - 2, b' ');
     padded.extend_from_slice(b"\"}");
     std::fs::write(&manifest, &padded)?;
-    // Exactly at the bound the manifest is read (and lists no rows).
+
     check_eq!(refusal(&dir).await, Some(Reason::EmptyPeriod));
     padded.insert(padded.len() - 2, b' ');
     std::fs::write(&manifest, &padded)?;
@@ -353,8 +347,7 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
 
 #[tokio::test]
 async fn a_part_the_parquet_reader_panics_on_is_unreadable() -> Result {
-    // Found by the cost_part fuzz target: parquet 60.2 asserts on a negative
-    // column chunk offset instead of returning an error.
+
     let dir = ExportDir::new()?;
     std::fs::write(
         dir.data("bad.snappy.parquet"),
@@ -375,8 +368,7 @@ async fn a_part_the_parquet_reader_panics_on_is_unreadable() -> Result {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_manifest_entry_that_cannot_be_inspected_still_counts() -> Result {
-    // A dangling symbolic link named like a manifest is directly under the
-    // metadata directory: it must not be skipped in favour of another one.
+
     let dir = ExportDir::new()?;
     dir.manifest(&[ExportDir::uri("cost-export-00001.snappy.parquet")], 1)?;
     std::os::unix::fs::symlink(
@@ -425,6 +417,44 @@ async fn more_rows_than_the_bound_are_refused_not_truncated() -> Result {
     write_part(&dir.data("big.snappy.parquet"), &rows, Variant::NoOptional)?;
     dir.manifest(&[ExportDir::uri("big.snappy.parquet")], 100_000)?;
     check_eq!(refusal(&dir).await, Some(Reason::TooManyRows));
+    Ok(())
+}
+
+fn random_ascii(len: usize, seed: u32) -> String {
+    let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(0x9E37_79B9);
+    let mut out = Vec::with_capacity(len);
+    for _ in 0..len {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        out.push(b' '.wrapping_add(u8::try_from(state % 95).unwrap_or(0)));
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn an_oversized_resource_string_is_refused_not_retained() -> Result {
+    let dir = ExportDir::new()?;
+    let mut row = usage(ACCOUNT_A, 1.0);
+
+    row.resource = Some(random_ascii(48 * 1024 * 1024, 0x0C0F_EE5));
+    write_part(&dir.data("wide.snappy.parquet"), &[row], Variant::Documented)?;
+    dir.manifest(&[ExportDir::uri("wide.snappy.parquet")], 1)?;
+    check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_oversized_decoded_page_is_refused_before_reading_rows() -> Result {
+    let dir = ExportDir::new()?;
+
+    let mut rows = Vec::with_capacity(4_000);
+    for index in 0..4_000_u32 {
+        let mut row = usage(ACCOUNT_A, 1.0);
+        row.resource = Some(random_ascii(25 * 1024, index + 1));
+        rows.push(row);
+    }
+    write_part(&dir.data("tall.snappy.parquet"), &rows, Variant::Documented)?;
+    dir.manifest(&[ExportDir::uri("tall.snappy.parquet")], 4_000)?;
+    check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
     Ok(())
 }
 
@@ -489,8 +519,6 @@ async fn the_binary_writes_the_report_once_and_refusals_write_nothing() -> Resul
     Ok(())
 }
 
-/// Creates a fresh database with the inventory tables the candidate join
-/// reads, from the admin URL in `INVENTORY_POSTGRES_URL`.
 async fn disposable_inventory(admin_url: &str) -> Result<(String, String)> {
     use sqlx::Executor;
     let name = format!("cost_e2e_{}", uuid::Uuid::new_v4().simple());
@@ -546,7 +574,7 @@ async fn the_binary_matches_bill_lines_against_one_inventory_snapshot() -> Resul
             String::from_utf8_lossy(&output.stderr)
         );
         let report: Value = serde_json::from_slice(&output.stdout)?;
-        // One stored resource ID; the other is stored only in another region.
+
         check_eq!(report["candidate_match"]["matched"], 1);
         check_eq!(report["candidate_match"]["unmatched"], 6);
         let without: Value = serde_json::from_str(&run(&request(&dir, Format::Json, None)).await?)?;
@@ -579,8 +607,6 @@ async fn the_binary_matches_bill_lines_against_one_inventory_snapshot() -> Resul
     outcome
 }
 
-/// Writes seed parts for the `cost_part` fuzz target into
-/// `$COST_FUZZ_SEED_DIR` (run with `--ignored`).
 #[test]
 #[ignore = "writes fuzz seeds when COST_FUZZ_SEED_DIR is set"]
 fn write_fuzz_seeds() -> Result {
