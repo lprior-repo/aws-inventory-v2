@@ -621,9 +621,15 @@ fn deployed_network_examples_are_isolated_and_repeat_through_the_public_consumer
     );
     assert_eq!(
         firewall_result.decision(),
-        CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
+        CoreDecision::Priced { amount: 100 }
     );
-    assert_no_savings(firewall_result);
+    assert_eq!(firewall_result.savings(), Some(100));
+    assert_eq!(
+        firewall_result
+            .component()
+            .map(|component| component.amount()),
+        Some(100)
+    );
     assert!(!firewall_result.sources().is_empty());
     assert!(firewall_result.provenance().is_some());
     assert!(!accelerator_result.sources().is_empty());
@@ -764,7 +770,7 @@ fn adverse_network_cases_publish_no_savings_and_recovery_restores_the_same_resul
         let result = at(&rejected, 0)?;
         assert_eq!(
             result.decision(),
-            CoreDecision::NoMatch(NoMatchReason::ActiveCounterexample)
+            CoreDecision::NotAssessed(NotAssessedReason::MissingProvenance)
         );
         assert_no_savings(result);
         assert_eq!(evaluated(&[valid])?, original);
@@ -787,27 +793,11 @@ fn network_threshold_duplicates_and_protection_control_cleanup_guidance()
             let input = with_rate(policy, valid, rate)?;
             let result = evaluated(&[input])?;
             let assessment = at(&result, 0)?;
-            let expected = if policy.id == CheckId::FirewallEndpoint {
-                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
-            } else {
-                decision
-            };
-            assert_eq!(assessment.decision(), expected);
-            assert_eq!(
-                assessment.savings(),
-                if policy.id == CheckId::Accelerator {
-                    savings
-                } else {
-                    None
-                }
-            );
+            assert_eq!(assessment.decision(), decision);
+            assert_eq!(assessment.savings(), savings);
             assert_eq!(
                 assessment.component().map(|component| component.amount()),
-                if policy.id == CheckId::Accelerator {
-                    Some(rate)
-                } else {
-                    None
-                }
+                Some(rate)
             );
         }
     }
@@ -825,27 +815,11 @@ fn network_threshold_duplicates_and_protection_control_cleanup_guidance()
             let mut protected = evidence(policy, 100)?;
             protected.protection = Some(protection);
             let assessment = assess(&protected);
-            let expected = if policy.id == CheckId::FirewallEndpoint {
-                CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
-            } else {
-                CoreDecision::Priced { amount: 100 }
-            };
-            assert_eq!(assessment.decision(), expected);
-            assert_eq!(
-                assessment.savings(),
-                if policy.id == CheckId::Accelerator {
-                    Some(100)
-                } else {
-                    None
-                }
-            );
+            assert_eq!(assessment.decision(), CoreDecision::Priced { amount: 100 });
+            assert_eq!(assessment.savings(), Some(100));
             assert_eq!(
                 assessment.cleanup_guidance(),
-                if policy.id == CheckId::FirewallEndpoint {
-                    CleanupGuidance::Withheld
-                } else {
-                    CleanupGuidance::Blocked(block)
-                }
+                CleanupGuidance::Blocked(block)
             );
         }
     }
@@ -853,8 +827,7 @@ fn network_threshold_duplicates_and_protection_control_cleanup_guidance()
 }
 
 #[test]
-fn public_report_projection_prices_accelerator_and_explains_unpriced_firewall()
--> Result<(), Box<dyn Error>> {
+fn public_report_projection_prices_firewall_and_accelerator() -> Result<(), Box<dyn Error>> {
     let amount = 10_000_000_000;
     for (policy, quantity) in [
         (FIREWALL_POLICY, HOUR),
@@ -875,35 +848,22 @@ fn public_report_projection_prices_accelerator_and_explains_unpriced_firewall()
         let keys = [key];
         let (view, safe) = live_network_report(&findings, &keys)?;
         let projected = evaluate_savings_batch(&view, &safe, &[input, input]);
-        match policy.id {
-            CheckId::Accelerator => {
-                let csv = projected?;
-                assert_eq!(csv.lines().count(), 2);
-                let expected_amount = amount * (quantity / HOUR);
-                assert!(csv.contains(&format!(
-                    "123456789012,{},USD,weekly,known",
-                    decimal(expected_amount)
-                )));
-                assert!(!csv.contains("daily"));
-                let assessments = evaluated(&[input])?;
-                let component = required(
-                    at(&assessments, 0)?.component(),
-                    "missing bound accelerator price",
-                )?;
-                assert_eq!(component.quantity_scaled(), quantity);
-                assert_eq!(component.amount(), expected_amount);
-            }
-            CheckId::FirewallEndpoint => {
-                assert_eq!(
-                    projected.err(),
-                    Some(
-                        inventory_assessment::waste::wnetwork04::ReportProjectionError::NotPriced(
-                            CoreDecision::NotAssessed(NotAssessedReason::UnknownSignal)
-                        )
-                    )
-                );
-            }
-        }
+        let csv = projected?;
+        assert_eq!(csv.lines().count(), 2);
+        let expected_amount = amount * (quantity / HOUR);
+        let (period, other_period) = match policy.id {
+            CheckId::FirewallEndpoint => ("daily", "monthly"),
+            CheckId::Accelerator => ("monthly", "daily"),
+        };
+        assert!(csv.contains(&format!(
+            "123456789012,{},USD,{period},known",
+            decimal(expected_amount)
+        )));
+        assert!(!csv.contains(other_period));
+        let assessments = evaluated(&[input])?;
+        let component = required(at(&assessments, 0)?.component(), "missing bound price")?;
+        assert_eq!(component.quantity_scaled(), quantity);
+        assert_eq!(component.amount(), expected_amount);
     }
     Ok(())
 }
