@@ -65,6 +65,7 @@ scripts/verify-tla.sh specs/tla/{fleet/FleetService,work-queue/WorkQueue,sweep-e
 |---|---|---|
 | [fleet_page_admission](fleet_page_admission/) | Shared capacity and account-local cancellation | `crates/sweep/src/execution/shared.rs` |
 | [sweep_page_slots](sweep_page_slots/) | Reservation, claim coalescing and permit return | `crates/sweep/src/execution/draining.rs` |
+| [limiter](limiter/) | AIMD concurrency controller, admission queue, server-paced cooldown and epoch fence | `crates/engine/src/limiter/` |
 | `control_job_lifecycle/` | Fleet control job lifecycle + service lease fencing | `crates/control/src/store/` |
 | `work_queue_lease/` | Postgres work_queue claim / lease / resume | `crates/engine/src/inventory/postgres/lease.rs`, `work/` |
 | `commit_lifecycle/` | Group-commit writer lifecycle (Decided/Deferred/Contended) | `crates/engine/src/inventory/postgres/commit/` |
