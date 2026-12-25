@@ -56,6 +56,7 @@ pub mod waste {
     pub mod wbackup02;
     pub mod wbackup03;
     pub mod wbackup04;
+    pub mod wbackup05;
     pub mod wbackup06;
     pub mod wbalancing01;
     pub mod wbalancing02;

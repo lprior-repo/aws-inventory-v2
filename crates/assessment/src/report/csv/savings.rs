@@ -418,8 +418,10 @@ fn safe_finding_identity_matches(
     }
 }
 
-fn safe_findings_at<'report, 'data>(
-    safe_report: &'report ShareSafeReport<'data>,
+/// Maps each wanted ordinal to whether its safe row is bound to it and whether
+/// that row shows the account.
+fn safe_findings_at(
+    safe_report: &ShareSafeReport<'_>,
     wanted: &[usize],
 ) -> Result<HashMap<usize, (bool, bool)>, SavingsProjectionError> {
     let mut matched = HashMap::new();
@@ -430,14 +432,13 @@ fn safe_findings_at<'report, 'data>(
         .try_reserve(wanted.len())
         .map_err(|_| SavingsProjectionError::Allocation)?;
     for ordinal in wanted.iter().copied() {
-        matched.entry(ordinal).or_insert((false, false));
+        // Two recommendations for one finding would count its savings twice.
+        if matched.insert(ordinal, (false, false)).is_some() {
+            return Err(SavingsProjectionError::UnboundEvidence);
+        }
     }
     let redacted_identity = safe_report.applied_redactions().category_mask() != 0;
-    for (ordinal, finding) in safe_report
-        .findings()
-        .take(MAX_FINDING_SCAN)
-        .enumerate()
-    {
+    for (ordinal, finding) in safe_report.findings().take(MAX_FINDING_SCAN).enumerate() {
         let Some(flags) = matched.get_mut(&ordinal) else {
             continue;
         };
