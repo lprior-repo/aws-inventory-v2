@@ -44,51 +44,92 @@ fn lambda_price_index_with_amounts(
     x86_amount: &str,
     arm_amount: &str,
 ) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
+    let x86 = [("0", "Inf", x86_amount)];
+    let arm = [("0", "Inf", arm_amount)];
+    let mut offers = vec![LambdaOffer {
+        sku: "LAMBDA-X86-SKU",
+        group: "AWS-Lambda-Duration",
+        usage_type: "Lambda-GB-Second",
+        region,
+        tiers: &x86,
+    }];
+    if include_arm {
+        offers.push(LambdaOffer {
+            sku: "LAMBDA-ARM-SKU",
+            group: "AWS-Lambda-Duration-ARM",
+            usage_type: "Lambda-GB-Second-ARM",
+            region,
+            tiers: &arm,
+        });
+    }
+    lambda_offer_index(region, &offers)
+}
+
+/// One Lambda product as the AWS Price List publishes it. There is no
+/// architecture attribute: `group` and `usagetype` carry it.
+struct LambdaOffer<'a> {
+    sku: &'a str,
+    group: &'a str,
+    usage_type: &'a str,
+    region: &'a str,
+    /// (beginRange, endRange, USD per GB-second)
+    tiers: &'a [(&'a str, &'a str, &'a str)],
+}
+
+fn lambda_offer_index(
+    index_region: &str,
+    offers: &[LambdaOffer<'_>],
+) -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
     let mut products = serde_json::Map::new();
     let mut sku_terms = serde_json::Map::new();
-    for (sku, architecture, amount) in [
-        ("LAMBDA-X86-SKU", "x86_64", x86_amount),
-        ("LAMBDA-ARM-SKU", "arm64", arm_amount),
-    ] {
-        if architecture == "arm64" && !include_arm {
-            continue;
-        }
+    for offer in offers {
+        let sku = offer.sku;
         let term_key = format!("{sku}.OnDemand");
-        let dimension_code = format!("{term_key}.SharedRate");
         products.insert(
             sku.to_owned(),
             json!({
                 "sku": sku,
+                "productFamily": "Serverless",
                 "attributes": {
-                    "location": "US East (N. Virginia)",
-                    "regionCode": region,
                     "servicecode": "AWSLambda",
-                    "processorArchitecture": architecture
+                    "location": if offer.region.is_empty() { "Any" } else { "US East (N. Virginia)" },
+                    "locationType": "AWS Region",
+                    "group": offer.group,
+                    "usagetype": offer.usage_type,
+                    "operation": "",
+                    "regionCode": offer.region,
+                    "servicename": "AWS Lambda"
                 }
             }),
         );
-        let mut offer = serde_json::Map::new();
-        offer.insert(
+        let mut dimensions = serde_json::Map::new();
+        for (tier, (begin, end, amount)) in offer.tiers.iter().enumerate() {
+            let code = format!("{term_key}.TIER{tier}");
+            dimensions.insert(
+                code.clone(),
+                json!({
+                    "rateCode": code,
+                    "description": "Lambda GB-second",
+                    "unit": "Lambda-GB-Second",
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": amount}
+                }),
+            );
+        }
+        let mut term = serde_json::Map::new();
+        term.insert(
             term_key,
             json!({
                 "sku": sku,
                 "offerTermCode": "OnDemand",
                 "effectiveDate": "2025-01-01T00:00:00Z",
                 "termAttributes": {},
-                "priceDimensions": {
-                    (dimension_code.clone()): {
-                        "rateCode": dimension_code,
-                        "description": "Lambda GB-second",
-                        "unit": "Lambda-GB-Second",
-                        "beginRange": "0",
-                        "endRange": "Inf",
-                        "appliesTo": [],
-                        "pricePerUnit": {"USD": amount}
-                    }
-                }
+                "priceDimensions": dimensions
             }),
         );
-        sku_terms.insert(sku.to_owned(), serde_json::Value::Object(offer));
+        sku_terms.insert(sku.to_owned(), serde_json::Value::Object(term));
     }
     let source = serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -96,8 +137,43 @@ fn lambda_price_index_with_amounts(
         "products": products,
         "terms": {"OnDemand": sku_terms}
     }))?;
-    let index = ingest_offer_file(Partition::Aws, Region::parse(region)?, &source)?;
+    let index = ingest_offer_file(Partition::Aws, Region::parse(index_region)?, &source)?;
     Ok((index, source))
+}
+
+/// Tiers and prices of the us-east-1 offer published 2026-12-10.
+const X86_TIERS: [(&str, &str, &str); 3] = [
+    ("0", "6000000000", "0.0000166667"),
+    ("6000000000", "15000000000", "0.0000150000"),
+    ("15000000000", "Inf", "0.0000133334"),
+];
+const ARM_TIERS: [(&str, &str, &str); 3] = [
+    ("0", "7500000000", "0.0000133334"),
+    ("7500000000", "18750000000", "0.0000120001"),
+    ("18750000000", "Inf", "0.0000106667"),
+];
+
+fn tiered_duration_offers<'a>(
+    region: &'a str,
+    x86_usage: &'a str,
+    arm_usage: &'a str,
+) -> Vec<LambdaOffer<'a>> {
+    vec![
+        LambdaOffer {
+            sku: "LAMBDA-X86-SKU",
+            group: "AWS-Lambda-Duration",
+            usage_type: x86_usage,
+            region,
+            tiers: &X86_TIERS,
+        },
+        LambdaOffer {
+            sku: "LAMBDA-ARM-SKU",
+            group: "AWS-Lambda-Duration-ARM",
+            usage_type: arm_usage,
+            region,
+            tiers: &ARM_TIERS,
+        },
+    ]
 }
 macro_rules! require {
     ($condition:expr, $($message:tt)+) => {{
@@ -300,6 +376,7 @@ fn request_for(
                 stable_id: finding.stable_id(),
                 evidence_reference: finding.selected_provenance().evidence_reference(),
                 period: finding.period(),
+                observed_architecture: Some(evidence.architecture),
                 observed_architecture_compatible: evidence.architecture_compatible,
                 observed_duration_gb_seconds: evidence.duration_gb_seconds,
                 observed_requests: evidence.requests,
@@ -323,6 +400,7 @@ fn request(finding: &Finding, resource: &ResourceKey) -> LambdaRequest {
 }
 
 fn bind_arch_observation(input: &mut LambdaInput) {
+    input.binding.observed_architecture = Some(input.evidence.architecture);
     input.binding.observed_architecture_compatible = input.evidence.architecture_compatible;
     input.binding.observed_duration_gb_seconds = input.evidence.duration_gb_seconds;
     input.binding.observed_requests = input.evidence.requests;
@@ -761,12 +839,12 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
     assert_eq!(assessment.items().len(), 2);
     let arch_result = assert_at(assessment.items(), 0)?;
     let alias_result = assert_at(assessment.items(), 1)?;
-    assert_eq!(arch_result.evidence.duration_gb_seconds, Some(200));
+    assert_eq!(arch_result.evidence.duration_gb_seconds, None);
     assert_eq!(arch_result.binding.resource, resource);
     assert_eq!(
         arch_result.classification,
         inventory_assessment::waste::wlambda05::Classification::NotAssessed(
-            NotAssessedReason::MissingRate,
+            NotAssessedReason::ConflictingEvidence,
         )
     );
     assert_eq!(alias_result.check, CheckId::ExpiredTestAlias);
@@ -791,7 +869,7 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
     assert_eq!(
         arch_recommendation.outcome,
         SavingsOutcome::NotPriced {
-            reason: NotAssessedReason::MissingRate,
+            reason: NotAssessedReason::ConflictingEvidence,
         }
     );
     Ok(())
@@ -1485,5 +1563,256 @@ fn consumer_scope_conflicts_reject_in_both_orders_for_both_ids() -> Result<(), B
             );
         }
     }
+    Ok(())
+}
+
+const FULL_RATES: LambdaRates = LambdaRates::resolved(1_000_000, 900_000);
+
+fn conflicting_evidence() -> inventory_assessment::waste::wlambda05::Classification {
+    inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+        NotAssessedReason::ConflictingEvidence,
+    )
+}
+
+/// Every order of `rows`.
+fn permutations(rows: &[LambdaInput]) -> Vec<Vec<LambdaInput>> {
+    let Some((first, rest)) = rows.split_first() else {
+        return vec![Vec::new()];
+    };
+    let mut orders = Vec::new();
+    for order in permutations(rest) {
+        for position in 0..=order.len() {
+            let mut extended = order.clone();
+            extended.insert(position, first.clone());
+            orders.push(extended);
+        }
+    }
+    orders
+}
+
+#[test]
+fn disagreeing_rows_fail_closed_identically_in_every_order() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = finding(60, 90)?;
+    let view = view_for(&finding, &resource)?;
+    let first = assert_at(&request(&finding, &resource).inputs, 0)?.clone();
+    let with_duration = |duration| {
+        let mut row = first.clone();
+        row.evidence.duration_gb_seconds = duration;
+        bind_arch_observation(&mut row);
+        row
+    };
+    let larger = with_duration(Some(400));
+    let unknown = with_duration(None);
+    let mut ineligible = first.clone();
+    ineligible.evidence.architecture_compatible = Some(false);
+    bind_arch_observation(&mut ineligible);
+    let mut arm = first.clone();
+    arm.evidence.architecture = Architecture::Arm64;
+    bind_arch_observation(&mut arm);
+    let not_eligible = inventory_assessment::waste::wlambda05::Classification::NotEligible;
+
+    for (rows, expected) in [
+        (vec![first.clone(), larger.clone()], conflicting_evidence()),
+        (
+            vec![first.clone(), first.clone(), larger.clone()],
+            conflicting_evidence(),
+        ),
+        (
+            vec![first.clone(), larger.clone(), unknown.clone()],
+            conflicting_evidence(),
+        ),
+        (
+            vec![first.clone(), larger.clone(), unknown, larger.clone()],
+            conflicting_evidence(),
+        ),
+        (vec![first.clone(), arm], not_eligible),
+        (vec![first.clone(), larger, ineligible], not_eligible),
+    ] {
+        let mut outcomes = Vec::new();
+        for inputs in permutations(&rows) {
+            let assessment = assess_lambda(
+                &view,
+                &LambdaRequest {
+                    inputs,
+                    policy: LambdaPolicy::default_policy(),
+                    rates: FULL_RATES,
+                },
+            );
+            require_eq!(assessment.items().len(), 1);
+            require_eq!(assert_at(assessment.items(), 0)?.classification, expected);
+            require!(
+                current_recommendations(&view, &assessment)
+                    .iter()
+                    .all(|row| row.priced_monthly_savings_micros().is_none())
+            );
+            outcomes.push(assessment);
+        }
+        require!(
+            outcomes
+                .iter()
+                .all(|outcome| Some(outcome) == outcomes.first())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_duplicates_and_unbound_rows_keep_the_bound_result_in_every_order()
+-> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = finding(61, 91)?;
+    let view = view_for(&finding, &resource)?;
+    let bound = assert_at(&request(&finding, &resource).inputs, 0)?.clone();
+    let mut stale = bound.clone();
+    stale.binding.evidence_reference = EvidenceReference::from_bytes([99; 32]);
+    stale.evidence.duration_gb_seconds = Some(400);
+    bind_arch_observation(&mut stale);
+    let expected = classify_batch(
+        &view,
+        std::slice::from_ref(&bound),
+        LambdaPolicy::default_policy(),
+        FULL_RATES,
+    );
+    for inputs in permutations(&[bound.clone(), bound, stale]) {
+        require_eq!(
+            classify_batch(&view, &inputs, LambdaPolicy::default_policy(), FULL_RATES),
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn conflicting_alias_rows_give_no_cleanup_guidance() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = alias_finding(62, 92)?;
+    let view = view_for(&finding, &resource)?;
+    let first = assert_at(&alias_request(&finding, &resource).inputs, 0)?.clone();
+    let mut renamed = first.clone();
+    set_alias_evidence(&mut renamed, alias_evidence("test-other", None));
+    for inputs in permutations(&[first, renamed]) {
+        let assessment = assess_lambda(
+            &view,
+            &LambdaRequest {
+                inputs,
+                policy: LambdaPolicy::default_policy(),
+                rates: LambdaRates::unpriced(),
+            },
+        );
+        require_eq!(
+            assert_at(assessment.items(), 0)?.classification,
+            conflicting_evidence()
+        );
+        require!(current_recommendations(&view, &assessment).is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn architecture_must_match_the_bound_observation() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = finding(63, 93)?;
+    let view = view_for(&finding, &resource)?;
+    for observed in [None, Some(Architecture::Arm64)] {
+        let mut row = assert_at(&request(&finding, &resource).inputs, 0)?.clone();
+        row.binding.observed_architecture = observed;
+        let results = classify_batch(&view, &[row], LambdaPolicy::default_policy(), FULL_RATES);
+        require_eq!(
+            assert_at(&results, 0)?.classification,
+            inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+                NotAssessedReason::InvalidBinding,
+            )
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn tiered_duration_offers_resolve_to_their_first_tier() -> Result<(), Box<dyn Error>> {
+    let expected = LambdaRates::resolved(166_667, 133_334);
+    for (region, x86_usage, arm_usage) in [
+        ("us-east-1", "Lambda-GB-Second", "Lambda-GB-Second-ARM"),
+        (
+            "us-west-2",
+            "USW2-Lambda-GB-Second",
+            "USW2-Lambda-GB-Second-ARM",
+        ),
+    ] {
+        let offers = tiered_duration_offers(region, x86_usage, arm_usage);
+        let (index, _source) = lambda_offer_index(region, &offers)?;
+        require_eq!(LambdaRates::from_price_index(&index), Ok(expected));
+    }
+    Ok(())
+}
+
+#[test]
+fn other_gb_second_offers_do_not_collide_with_standard_duration() -> Result<(), Box<dyn Error>> {
+    let flat = |amount| [("0", "Inf", amount)];
+    let edge = flat("0.0000500100");
+    let provisioned = flat("0.0000097222");
+    let provisioned_arm = flat("0.0000077778");
+    let concurrency = flat("0.0000041667");
+    let concurrency_arm = flat("0.0000033334");
+    let free = [("0", "400000", "0.0000000000")];
+    let mut offers =
+        tiered_duration_offers(PRICE_REGION, "Lambda-GB-Second", "Lambda-GB-Second-ARM");
+    for (sku, group, usage_type, region, tiers) in [
+        (
+            "EDGE",
+            "AWS-Lambda-Edge-Duration",
+            "Lambda-Edge-GB-Second",
+            PRICE_REGION,
+            &edge,
+        ),
+        (
+            "PROVISIONED",
+            "AWS-Lambda-Duration-Provisioned",
+            "Lambda-Provisioned-GB-Second",
+            PRICE_REGION,
+            &provisioned,
+        ),
+        (
+            "PROVISIONED-ARM",
+            "AWS-Lambda-Duration-Provisioned-ARM",
+            "Lambda-Provisioned-GB-Second-ARM",
+            PRICE_REGION,
+            &provisioned_arm,
+        ),
+        (
+            "CONCURRENCY",
+            "AWS-Lambda-Provisioned-Concurrency",
+            "Lambda-Provisioned-Concurrency",
+            PRICE_REGION,
+            &concurrency,
+        ),
+        (
+            "CONCURRENCY-ARM",
+            "AWS-Lambda-Provisioned-Concurrency-ARM",
+            "Lambda-Provisioned-Concurrency-ARM",
+            PRICE_REGION,
+            &concurrency_arm,
+        ),
+        (
+            "FREE",
+            "AWS-Lambda-Duration",
+            "Global-Lambda-GB-Second",
+            "",
+            &free,
+        ),
+    ] {
+        offers.push(LambdaOffer {
+            sku,
+            group,
+            usage_type,
+            region,
+            tiers,
+        });
+    }
+    let (index, _source) = lambda_offer_index(PRICE_REGION, &offers)?;
+    require_eq!(
+        LambdaRates::from_price_index(&index),
+        Ok(LambdaRates::resolved(166_667, 133_334))
+    );
     Ok(())
 }

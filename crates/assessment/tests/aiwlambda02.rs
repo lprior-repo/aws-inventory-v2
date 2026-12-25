@@ -861,8 +861,9 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
         assert_eq!(assessment.results().len(), 1);
         assert_eq!(
             assessment.results()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
         );
+        assert!(assessment.recommendations().is_empty());
         assert!(assessment.publication().is_empty());
         assert!(bound.is_empty());
         assert!(publication.is_empty());

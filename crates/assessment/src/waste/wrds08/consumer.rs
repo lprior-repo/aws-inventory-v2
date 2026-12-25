@@ -1,4 +1,4 @@
-use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
+use inventory_core::inventory::ResourceKey;
 
 use super::{AssessmentItem, Classification, Guidance, NoSavingsReason, POLICY};
 use crate::evidence::fact::{
@@ -14,7 +14,7 @@ use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv,
 };
-use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
+use crate::report::redaction::{AppliedRedactions, RedactionError, RedactionPolicy, share_view};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnpricedObservation<'a> {
@@ -41,6 +41,8 @@ pub enum EconomicEffect {
     NoEconomicClaim(NoSavingsReason),
 }
 
+/// `savings_csv` is the share-safe output. `finding` keeps its raw identity and
+/// must not be shared without its own redaction pass.
 #[derive(Clone, Debug)]
 pub struct UnpricedPublication {
     pub finding: Finding,
@@ -51,6 +53,10 @@ pub struct UnpricedPublication {
     pub default_resources: ResourceDenominator,
     pub expected_scopes: ScopeDenominator,
     pub savings_csv: String,
+    /// Categories the caller's policy removed from the shared report.
+    pub applied_redactions: AppliedRedactions,
+    /// Whether the caller's policy consented to sharing cost data.
+    pub cost_consent: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -79,9 +85,13 @@ pub enum PublishError {
     Redaction(#[from] RedactionError),
 }
 
+/// Publishes one unpriced finding under the caller's redaction policy. The view
+/// is built here, so the policy is applied to it here: a report shared from
+/// another view would not match. Cost consent is only ever the caller's.
 pub fn publish_unpriced(
     observation: UnpricedObservation<'_>,
     item: &AssessmentItem,
+    redaction: &RedactionPolicy<'_>,
 ) -> Result<UnpricedPublication, PublishError> {
     let Classification::FindingUnpriced { guidance, reason } = item.classification else {
         return Err(PublishError::NotUnpriced);
@@ -168,11 +178,7 @@ pub fn publish_unpriced(
         "USD",
         BillingPeriod::Monthly,
     )?];
-    let accounts: [AccountId; 0] = [];
-    let resources: [ResourceId; 0] = [];
-    let contacts: [&str; 0] = [];
-    let redaction = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    let safe = share_view(&view, &redaction)?;
+    let safe = share_view(&view, redaction)?;
     let savings_csv = encode_savings_csv(&view, &safe, &recommendations)?;
     Ok(UnpricedPublication {
         finding,
@@ -183,5 +189,7 @@ pub fn publish_unpriced(
         default_resources,
         expected_scopes,
         savings_csv,
+        applied_redactions: safe.applied_redactions(),
+        cost_consent: safe.cost_consent(),
     })
 }

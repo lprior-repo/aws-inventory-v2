@@ -875,3 +875,37 @@ fn consumer_rejects_over_bound_rows() {
         Some(ConsumerError::TooManyRows)
     );
 }
+
+#[test]
+fn consumer_keeps_first_row_order_with_interleaved_duplicates() {
+    let evidence = available(VolumeType::Gp3, 100, None, 31);
+    let other = available(VolumeType::Gp3, 200, None, 31);
+    let rows = [
+        ("vol-c", evidence),
+        ("vol-a", evidence),
+        ("vol-c", evidence),
+        ("vol-b", evidence),
+        ("vol-a", other),
+        ("vol-a", evidence),
+    ];
+    let out = assess_ebs(&rows, full_rates()).must("bounded rows");
+    let emitted: Vec<_> = out
+        .iter()
+        .map(|item| {
+            let conflicting = item.classification
+                == Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+            (item.subject, item.check, conflicting)
+        })
+        .collect();
+    assert_eq!(
+        emitted,
+        [
+            ("vol-c", CheckId::UnattachedVolume, false),
+            ("vol-c", CheckId::DetachedStaleIops, false),
+            ("vol-a", CheckId::UnattachedVolume, true),
+            ("vol-a", CheckId::DetachedStaleIops, true),
+            ("vol-b", CheckId::UnattachedVolume, false),
+            ("vol-b", CheckId::DetachedStaleIops, false),
+        ]
+    );
+}

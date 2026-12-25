@@ -365,6 +365,8 @@ pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -
         return Classification::NotAssessed(NotAssessedReason::MissingQuoteBinding);
     }
     match paired_delta(quote, configured, alternative) {
+        // Equal quotes: the alternative saves nothing, so there is no finding.
+        Ok(0) => Classification::NotEligible,
         Ok(monthly_savings_micros) => Classification::Priced {
             monthly_savings_micros,
         },
