@@ -270,6 +270,9 @@ FreshDeployedFindingKeys ==
 CurrentFindingMatches(input) == FindingKey(input) \in FreshDeployedFindingKeys
 
 AcceptedOutcome(input) ==
+    IF CurrentFindingMatches(input) THEN ConsumerOutcome(input) ELSE NoResult
+
+PublicationOutcome(input) ==
     IF CurrentFindingMatches(input) /\ Classify(input) # "not-eligible"
     THEN ConsumerOutcome(input)
     ELSE NoResult
@@ -367,7 +370,7 @@ ExactRetry(left, right) == left = right
 
 DeduplicateBatch(inputs, accepted) ==
     IF Len(inputs) = 0 THEN accepted
-    ELSE LET current == AcceptedOutcome(Head(inputs))
+    ELSE LET current == PublicationOutcome(Head(inputs))
          IN IF (current = NoResult) \/ InSequence(current, accepted)
             THEN DeduplicateBatch(Tail(inputs), accepted)
             ELSE DeduplicateBatch(Tail(inputs), Append(accepted, current))
