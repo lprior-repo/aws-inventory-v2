@@ -29,7 +29,9 @@ fn descendant_count_counts_each_stage_once_in_a_chain() -> TestResult {
         ],
     )?;
     let counts: Vec<usize> = (0..4)
-        .map(|index| Ok::<_, super::ExecutionIndexError>(graph.descendant_count(StageId::new(index)?)))
+        .map(|index| {
+            Ok::<_, super::ExecutionIndexError>(graph.descendant_count(StageId::new(index)?))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(counts, vec![3, 2, 1, 0]);
     Ok(())

@@ -89,12 +89,8 @@ fn is_current(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
     matches.next().is_some() && matches.next().is_none() && !is_historical(view, finding)
 }
 
-fn expected_check(row: BoundDeployedDb<'_>) -> Option<CheckId> {
-    super::decision::report_check_for_lifecycle(row.deployed.lifecycle)
-}
-
 fn validate_binding(view: &AssessmentView<'_>, row: BoundDeployedDb<'_>) -> bool {
-    let Some(check) = expected_check(row) else {
+    let Some(check) = super::decision::report_check_for_lifecycle(row.deployed.lifecycle) else {
         return false;
     };
     let finding = row.finding;
@@ -113,9 +109,10 @@ fn deduplicate_rows<'view>(
         .try_reserve_exact(rows.len())
         .map_err(|_| ReportAssessmentError::Allocation)?;
     for row in rows {
-        let check = expected_check(*row).ok_or(ReportAssessmentError::NotCurrentFinding)?;
+        let check = super::decision::report_check_for_lifecycle(row.deployed.lifecycle)
+            .ok_or(ReportAssessmentError::NotCurrentFinding)?;
         if let Some(previous) = unique.iter().find(|previous: &&BoundDeployedDb<'view>| {
-            expected_check(**previous) == Some(check)
+            super::decision::report_check_for_lifecycle(previous.deployed.lifecycle) == Some(check)
                 && previous.deployed.subject == row.deployed.subject
         }) {
             if previous.deployed != row.deployed || !same_finding(previous.finding, row.finding) {

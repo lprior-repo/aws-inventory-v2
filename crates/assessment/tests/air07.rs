@@ -13,17 +13,12 @@ use inventory_assessment::report::redaction::{
     AppliedRedactions, PolicyError, RedactionCategory, RedactionError, RedactionPolicy, share_view,
     share_view_json, share_view_with_ownership,
 };
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
 use proptest::prelude::*;
 
-fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
-    Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse("AWS::EC2::Instance")?,
-        id: ResourceId::parse(id)?,
-    })
-}
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::ec2_resource as resource;
 
 fn finding(subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
     Ok(Finding::new(

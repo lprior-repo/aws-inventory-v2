@@ -1253,7 +1253,6 @@ dependencies = [
 name = "cmdb-view"
 version = "0.6.0"
 dependencies = [
- "futures-util",
  "inventory-core",
  "inventory-engine",
  "inventory-graph",
@@ -1262,7 +1261,6 @@ dependencies = [
  "redis",
  "sha2 0.11.1",
  "sqlx",
- "tempfile",
  "thiserror",
  "tokio",
 ]
@@ -2315,7 +2313,6 @@ dependencies = [
  "aws-types",
  "base16ct",
  "blake3",
- "ciborium",
  "idna",
  "inventory-core",
  "inventory-deployment",
@@ -2650,7 +2647,6 @@ dependencies = [
  "aws-smithy-xml",
  "aws-types",
  "bytes",
- "catalog-tool",
  "criterion",
  "http",
  "inventory-core",
@@ -2659,7 +2655,6 @@ dependencies = [
  "minicbor",
  "percent-encoding",
  "serde_json",
- "tempfile",
  "thiserror",
  "tokio",
  "tokio-util",

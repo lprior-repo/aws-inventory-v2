@@ -43,51 +43,59 @@ pub(crate) fn with_unverified_graph<T>(
     visit(&graph)
 }
 
-pub(crate) fn with_cross_scope_graph<T>(
+pub(crate) fn with_two_endpoint_graph<T>(
+    first: (&str, &str, &str),
+    second: (&str, &str, &str),
     visit: impl FnOnce(&CanonicalGraph<'_>) -> Result<T, Box<dyn Error>>,
 ) -> Result<T, Box<dyn Error>> {
-    let account = AccountId::parse("123456789012")?;
-    let east = Region::parse("us-east-1")?;
-    let west = Region::parse("us-west-2")?;
-    let east_target = Endpoint::new(account.as_str(), east.as_str(), KIND, "bucket-1")?;
-    let west_target = Endpoint::new(account.as_str(), west.as_str(), KIND, "bucket-1")?;
-    let east_reference = Reference::new(
-        east_target.account(),
-        east_target.region(),
-        east_target.kind(),
+    let first_account = AccountId::parse(first.0)?;
+    let first_region = Region::parse(first.1)?;
+    let second_account = AccountId::parse(second.0)?;
+    let second_region = Region::parse(second.1)?;
+    let first_target = Endpoint::new(first_account.as_str(), first_region.as_str(), KIND, first.2)?;
+    let second_target = Endpoint::new(
+        second_account.as_str(),
+        second_region.as_str(),
+        KIND,
+        second.2,
+    )?;
+    let first_reference = Reference::new(
+        first_target.account(),
+        first_target.region(),
+        first_target.kind(),
         RelationTargetMode::CanonicalId,
         &[],
-        east_target.id(),
+        first_target.id(),
         &[KIND],
     )?;
-    let west_reference = Reference::new(
-        west_target.account(),
-        west_target.region(),
-        west_target.kind(),
+    let second_reference = Reference::new(
+        second_target.account(),
+        second_target.region(),
+        second_target.kind(),
         RelationTargetMode::CanonicalId,
         &[],
-        west_target.id(),
+        second_target.id(),
         &[KIND],
     )?;
     let edges = [
         edge_support::resolved_outcome_for(
-            east_target,
+            first_target,
             "owns",
             EdgeSource::ReviewedRule,
-            east_reference,
-            east_target,
+            first_reference,
+            first_target,
             EVIDENCE,
         )?,
         edge_support::resolved_outcome_for(
-            west_target,
+            second_target,
             "owns",
             EdgeSource::ReviewedRule,
-            west_reference,
-            west_target,
+            second_reference,
+            second_target,
             EVIDENCE,
         )?,
     ];
-    let nodes = [east_target.resource_key()?, west_target.resource_key()?];
+    let nodes = [first_target.resource_key()?, second_target.resource_key()?];
     let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
         coverage: SnapshotCoverage::Complete,
         nodes: &nodes,
@@ -97,58 +105,24 @@ pub(crate) fn with_cross_scope_graph<T>(
     visit(&graph)
 }
 
+pub(crate) fn with_cross_scope_graph<T>(
+    visit: impl FnOnce(&CanonicalGraph<'_>) -> Result<T, Box<dyn Error>>,
+) -> Result<T, Box<dyn Error>> {
+    with_two_endpoint_graph(
+        ("123456789012", "us-east-1", "bucket-1"),
+        ("123456789012", "us-west-2", "bucket-1"),
+        visit,
+    )
+}
+
 pub(crate) fn with_cross_account_graph<T>(
     visit: impl FnOnce(&CanonicalGraph<'_>) -> Result<T, Box<dyn Error>>,
 ) -> Result<T, Box<dyn Error>> {
-    let first_account = AccountId::parse("123456789012")?;
-    let second_account = AccountId::parse("210987654321")?;
-    let region = Region::parse("us-east-1")?;
-    let first = Endpoint::new(first_account.as_str(), region.as_str(), KIND, "bucket-1")?;
-    let second = Endpoint::new(second_account.as_str(), region.as_str(), KIND, "bucket-1")?;
-    let first_reference = Reference::new(
-        first.account(),
-        first.region(),
-        first.kind(),
-        RelationTargetMode::CanonicalId,
-        &[],
-        first.id(),
-        &[KIND],
-    )?;
-    let second_reference = Reference::new(
-        second.account(),
-        second.region(),
-        second.kind(),
-        RelationTargetMode::CanonicalId,
-        &[],
-        second.id(),
-        &[KIND],
-    )?;
-    let edges = [
-        edge_support::resolved_outcome_for(
-            first,
-            "owns",
-            EdgeSource::ReviewedRule,
-            first_reference,
-            first,
-            EVIDENCE,
-        )?,
-        edge_support::resolved_outcome_for(
-            second,
-            "owns",
-            EdgeSource::ReviewedRule,
-            second_reference,
-            second,
-            EVIDENCE,
-        )?,
-    ];
-    let nodes = [first.resource_key()?, second.resource_key()?];
-    let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
-        coverage: SnapshotCoverage::Complete,
-        nodes: &nodes,
-        edges: &edges,
-        evidence: &[],
-    })?;
-    visit(&graph)
+    with_two_endpoint_graph(
+        ("123456789012", "us-east-1", "bucket-1"),
+        ("210987654321", "us-east-1", "bucket-1"),
+        visit,
+    )
 }
 
 pub(crate) fn with_cross_kind_graph<T>(

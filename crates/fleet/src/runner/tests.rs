@@ -122,7 +122,10 @@ fn report_mapping_passes_the_supplied_elapsed_value_and_settles_every_outcome() 
         assert_eq!(mapped.elapsed_ms, u64::MAX);
         assert_eq!(mapped.outcome, expected);
         assert_eq!(mapped.scopes_complete, outcomes.complete);
-        assert_eq!(mapped.scopes_incomplete, outcomes.incomplete_count().ok_or("count overflow")?);
+        assert_eq!(
+            mapped.scopes_incomplete,
+            outcomes.incomplete_count().ok_or("count overflow")?
+        );
     }
     let overflow = AccountSweepSummary {
         outcomes: ScopeOutcomes {

@@ -1,7 +1,8 @@
+use super::checks::printable_key_character;
 use super::{MAX_TOKEN, TfStateError, decision};
 use idna::uts46::{AsciiDenyList, DnsLength, Hyphens, Uts46};
 use std::borrow::Cow;
-use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
+use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 const MAX_MODULE: usize = 1024;
 const MAX_DECLARED_ADDRESS: usize = MAX_MODULE + 2 * MAX_TOKEN + 16;
@@ -688,16 +689,6 @@ impl KeySpelling {
             Self::Unicode(character) => push_unicode_escape(output, character),
         }
     }
-}
-
-fn printable_key_character(character: char) -> bool {
-    if character.is_ascii() {
-        return !character.is_ascii_control();
-    }
-    !matches!(
-        character.general_category_group(),
-        GeneralCategoryGroup::Separator | GeneralCategoryGroup::Other
-    )
 }
 
 fn push_unicode_escape(output: &mut String, character: char) {

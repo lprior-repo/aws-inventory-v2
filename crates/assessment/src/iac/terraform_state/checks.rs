@@ -485,7 +485,7 @@ fn unicode_key_escape(value: &str, digits: usize, syntax: QuotedKeySyntax) -> Op
     Some((character, tail))
 }
 
-fn printable_key_character(character: char) -> bool {
+pub(super) fn printable_key_character(character: char) -> bool {
     if character.is_ascii() {
         return !character.is_ascii_control();
     }

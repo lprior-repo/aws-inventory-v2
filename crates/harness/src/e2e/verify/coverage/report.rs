@@ -24,13 +24,8 @@ impl Coverage {
     ) -> Result<(), HarnessError> {
         let sweep = super::super::latest_sweep_id(database).await?;
         let contexts = scope_contexts(database, &sweep).await?;
-        let obligations = self.scope_obligations(
-            expected,
-            selection,
-            home_region,
-            &contexts,
-            enabled_regions,
-        )?;
+        let obligations =
+            self.scope_obligations(expected, selection, home_region, &contexts, enabled_regions)?;
         let mut evidence = self
             .report_with_obligations(database, expected, obligations, selection, &sweep)
             .await?;

@@ -318,6 +318,31 @@ fn real_p06_consumer_preserves_evidenced_unpriced_result() -> FixtureResult<()> 
 }
 
 #[test]
+fn missing_kind_precedes_interval_mismatch_on_single_and_report_paths() -> FixtureResult<()> {
+    let fixture = RealFixture::new()?;
+    let mut evidence = observation(17, Some(ABOVE_THRESHOLD));
+    evidence.kind = None;
+    evidence.assessment_at_unix_ms += 1;
+    let bound = fixture.bound(evidence);
+    let expected = Assessment::NotAssessed {
+        subject: 17,
+        reason: NotAssessedReason::MissingEligibleKind,
+    };
+    ensure_eq(
+        assess_networking(bound, &fixture.index, None),
+        expected,
+        "single path validates kind before interval",
+    )?;
+    let report = assess_report(&[bound], &fixture.index, &BTreeMap::new());
+    ensure_eq(
+        report.items().first().map(|item| item.assessment()),
+        Some(expected),
+        "report path agrees with the single path",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn resource_and_subject_kinds_must_match_before_pricing() -> FixtureResult<()> {
     let fixture = RealFixture::new()?;
     let nat_input = fixture.input(Some(ABOVE_THRESHOLD))?;

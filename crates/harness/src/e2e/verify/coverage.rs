@@ -66,8 +66,15 @@ impl Coverage {
         let work = oracle
             .parent()
             .ok_or_else(|| HarnessError::invalid("oracle path has no work directory"))?;
-        self.report(database, work, &expected, selection, home_region, enabled_regions)
-            .await
+        self.report(
+            database,
+            work,
+            &expected,
+            selection,
+            home_region,
+            enabled_regions,
+        )
+        .await
     }
 
     pub async fn verify_scope_coverage_for_sweep(

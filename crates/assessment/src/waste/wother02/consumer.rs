@@ -6,9 +6,9 @@
 //! production core and typed item-price query API.
 
 use super::{
-    AwsSource, CheckId, Classification, ControlScope, Currency, DependencyScope, EvidenceScope,
-    Guidance, MoneyThreshold, NotAssessedReason, QuoteUsageUnit, RateUnit, Region,
-    ResourceEvidence, ScopedRate, SignalKind, assess_scoped_optional, policy_guidance_for,
+    AwsSource, CheckId, Classification, Currency, DependencyScope, EvidenceScope, Guidance,
+    MoneyThreshold, NotAssessedReason, QuoteUsageUnit, RateUnit, Region, ResourceEvidence,
+    ScopedRate, SignalKind, assess_scoped_optional, policy_guidance_for,
     scoped_rate_from_quote_amount,
 };
 use crate::prices::{
@@ -466,7 +466,6 @@ pub const fn dependency(account_id: u64, region: Region) -> DependencyScope {
 pub const OPENSEARCH_SOURCE: AwsSource = AwsSource::OpenSearchDescribeDomains;
 pub const EFS_SOURCE: AwsSource = AwsSource::EfsDescribeFileSystems;
 pub const SIGNAL_SOURCE: AwsSource = AwsSource::CloudWatchGetMetricData;
-pub const UNPROTECTED: ControlScope = ControlScope::None;
 
 #[cfg(test)]
 mod tests {
@@ -476,7 +475,7 @@ mod tests {
         quote::{ItemRateError, RateCandidate, UnpricedReason},
     };
     use crate::waste::wother02::{
-        DeployedQuantity, Measurement, NoEconomicClaimReason, NoFindingReason,
+        ControlScope, DeployedQuantity, Measurement, NoEconomicClaimReason, NoFindingReason,
         PolicySignalEvidence, ResourceKind, SignalCoverage,
     };
     use inventory_core::inventory::Region as PriceRegion;

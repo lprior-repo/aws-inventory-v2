@@ -579,6 +579,7 @@ fn resolve_component(
     if rate.amount().currency() != Currency::USD
         || rate.amount().scaled_units() < 0
         || rate.end_range() != "Inf"
+        || rate.begin_range().is_empty()
         || rate.begin_range().bytes().any(|byte| byte != b'0')
         || !role_matches
     {
@@ -982,12 +983,14 @@ fn add_bucket_section<'s>(
     match section.state {
         BucketSectionState::Published { .. } | BucketSectionState::NoFinding => {
             let subject_key = resource.id.as_str().as_bytes();
+            let context = account_context(resource)?;
             let findings: Vec<&Finding> = match section.state {
                 BucketSectionState::Published { rule_id, period } => log
                     .entries()
                     .iter()
                     .filter(|finding| {
                         finding.subject_key() == subject_key
+                            && finding.envelope().context() == context
                             && finding.rule_id() == rule_id
                             && finding.rule_version() == RULE_VERSION
                             && finding.period() == period
@@ -1001,9 +1004,15 @@ fn add_bucket_section<'s>(
                 true,
                 evidence_source,
             )];
-            let amounts_known = findings.iter().all(|finding| {
-                matches!(finding.envelope().amount_basis(), AmountBasis::Gross { .. })
-            });
+            let amounts_known = match section.state {
+                BucketSectionState::Published { .. } => {
+                    !findings.is_empty()
+                        && findings.iter().all(|finding| {
+                            matches!(finding.envelope().amount_basis(), AmountBasis::Gross { .. })
+                        })
+                }
+                BucketSectionState::NoFinding | BucketSectionState::Unavailable => true,
+            };
             let bindings: Vec<FindingResourceBinding<'s>> = findings
                 .iter()
                 .map(|finding| FindingResourceBinding::new(finding, resource))
@@ -1415,6 +1424,13 @@ fn classify_bound_evidence(
     })
 }
 
+fn account_context(resource: &ResourceKey) -> Result<EvidenceContext, FactError> {
+    let mut account_scope = [0_u8; 16];
+    account_scope[..4].copy_from_slice(b"aws/");
+    account_scope[4..].copy_from_slice(resource.account.as_str().as_bytes());
+    EvidenceContext::known(Eligibility::Eligible, &account_scope)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn publish_assessment(
     log: &mut FindingLog,
@@ -1443,9 +1459,6 @@ fn publish_assessment(
     };
     let (publication, state) = match amount_basis {
         Some(amount_basis) => {
-            let mut account_scope = [0_u8; 16];
-            account_scope[..4].copy_from_slice(b"aws/");
-            account_scope[4..].copy_from_slice(resource.account.as_str().as_bytes());
             let dedup = log.record_observation(ObservationInput {
                 rule_id,
                 rule_version: RULE_VERSION,
@@ -1453,7 +1466,7 @@ fn publish_assessment(
                 evidence_source,
                 evidence_reference: assessed.evidence_reference,
                 period,
-                context: EvidenceContext::known(Eligibility::Eligible, &account_scope)?,
+                context: account_context(resource)?,
                 coverage_class: CoverageClass::Fresh,
                 reason_code: ReasonCode::None,
                 observed_at_ms,
@@ -1537,11 +1550,8 @@ impl BucketFindingIdentity<'_> {
             && finding.rule_version() == self.rule_version
             && finding.period() == self.period
             && finding.subject_key() == self.resource.id.as_str().as_bytes()
-            && matches!(
-                finding.envelope().context().scope(),
-                ResourceScope::Known(_)
-            )
-            && finding.envelope().context().eligibility() == Eligibility::Eligible
+            && account_context(self.resource)
+                .is_ok_and(|context| finding.envelope().context() == context)
     }
 }
 
@@ -1564,8 +1574,6 @@ pub fn current_savings_recommendation<'a>(
     identity: &BucketFindingIdentity<'_>,
     section_id: &str,
     amount_buffer: &'a mut String,
-    currency: &'a str,
-    billing_period: BillingPeriod,
 ) -> Result<SavingsRecommendationInput<'a>, BucketProjectionError> {
     let section = builder
         .section(section_id)
@@ -1578,12 +1586,15 @@ pub fn current_savings_recommendation<'a>(
         .ok_or(BucketProjectionError::IdentityNotBound)?;
     let amount =
         priced_amount_micros(finding.finding()).ok_or(BucketProjectionError::NoPricedAmount)?;
+    if section.status() != SectionStatus::Complete {
+        return Err(BucketProjectionError::SectionNotCurrent);
+    }
     write_dollars(amount_buffer, amount)?;
     SavingsRecommendationInput::new(
         finding,
         Some(amount_buffer.as_str()),
-        currency,
-        billing_period,
+        "USD",
+        BillingPeriod::Monthly,
     )
     .map_err(|_| BucketProjectionError::NoPricedAmount)
 }

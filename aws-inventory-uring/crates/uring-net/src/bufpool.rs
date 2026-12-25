@@ -461,12 +461,6 @@ impl OwnedBuf {
 
     #[inline]
     #[must_use]
-    pub const fn write_pos(&self) -> usize {
-        self.len
-    }
-
-    #[inline]
-    #[must_use]
     pub fn readable(&self) -> &[u8] {
         unsafe {
             let base = self.pool.slot_ptr(self.buf_index);
@@ -491,25 +485,10 @@ impl OwnedBuf {
 
     #[inline]
     #[must_use]
-    pub fn as_mut_slice(&mut self) -> &mut [u8] {
-        self.readable_mut()
-    }
-
-    #[inline]
-    #[must_use]
     pub fn writable_mut(&mut self) -> &mut [u8] {
         unsafe {
             let base = self.pool.slot_ptr(self.buf_index);
             std::slice::from_raw_parts_mut(base.add(self.len), self.pool.buf_size - self.len)
-        }
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn as_full_mut(&mut self) -> &mut [u8] {
-        unsafe {
-            let base = self.pool.slot_ptr(self.buf_index);
-            std::slice::from_raw_parts_mut(base, self.pool.buf_size)
         }
     }
 

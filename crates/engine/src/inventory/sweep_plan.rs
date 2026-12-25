@@ -98,26 +98,6 @@ impl SweepSelection {
         Ok(selection)
     }
 
-    pub fn from_predicates(
-        account: AccountId,
-        partition: SweepPartition,
-        regions: Option<Vec<Region>>,
-        service_selectors: &[String],
-    ) -> Result<Self, StoreError> {
-        let mode = if regions.is_some() || !service_selectors.is_empty() {
-            SweepSelectionMode::Selected
-        } else {
-            SweepSelectionMode::Full
-        };
-        Self::from_dimensions(
-            mode,
-            account,
-            partition,
-            regions.unwrap_or_default(),
-            service_selectors,
-        )
-    }
-
     pub fn from_dimensions(
         mode: SweepSelectionMode,
         account: AccountId,

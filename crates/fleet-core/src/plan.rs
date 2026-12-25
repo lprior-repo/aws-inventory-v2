@@ -229,9 +229,7 @@ impl std::io::Write for BoundedWriter {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         if data.len() > self.maximum.saturating_sub(self.bytes.len()) {
             self.crossed = true;
-            return Err(std::io::Error::other(
-                "fleet plan exceeds the byte limit",
-            ));
+            return Err(std::io::Error::other("fleet plan exceeds the byte limit"));
         }
         self.bytes.extend_from_slice(data);
         Ok(data.len())

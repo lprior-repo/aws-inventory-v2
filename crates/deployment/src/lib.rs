@@ -1,5 +1,3 @@
-
-
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]
 
@@ -37,7 +35,6 @@ pub enum ClassifyError {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Stored<'a> {
-
     pub account: &'a str,
 
     pub region: &'a str,

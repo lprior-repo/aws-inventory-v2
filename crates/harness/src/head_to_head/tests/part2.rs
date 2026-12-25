@@ -217,8 +217,8 @@ async fn given_signal_ready_on_final_cleanup_poll_then_finishing_returns_error()
 }
 
 #[tokio::test]
-async fn given_signal_after_final_cleanup_poll_when_published_then_report_is_not_ready() -> TestResult
-{
+async fn given_signal_after_final_cleanup_poll_when_published_then_report_is_not_ready()
+-> TestResult {
     let polls = Cell::new(0_usize);
     let signal = future::poll_fn(|_| {
         let count = polls.get().saturating_add(1);

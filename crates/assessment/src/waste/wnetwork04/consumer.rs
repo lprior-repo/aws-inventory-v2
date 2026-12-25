@@ -1,0 +1,1527 @@
+use super::decision::{
+    CheckId, CoreDecision, CoreGuidance, CoreInput, CoreInterval, EvidenceState, NetworkKind,
+    Policy, PriceState, Protection, ProtectionBlock, QuantityState, ScopeState, evaluate_core,
+    guidance, policy, savings_amount,
+};
+#[cfg(not(inventory_verus))]
+use crate::evidence::view::ScopeOutcomeEvidence;
+#[cfg(not(inventory_verus))]
+use crate::maps::vpc::{MAX_ROUTE_ROWS, RouteCollection, RouteFactStatus, RouteTableFields};
+#[cfg(not(inventory_verus))]
+use inventory_core::inventory::{Observation, ResourceKey, ScopeOutcome};
+#[cfg(not(inventory_verus))]
+use inventory_core::record::{FieldId, ValueRef};
+
+#[cfg(not(inventory_verus))]
+#[path = "consumer/batch.rs"]
+mod batch;
+#[cfg(not(inventory_verus))]
+#[path = "consumer/price.rs"]
+mod price;
+#[cfg(not(inventory_verus))]
+#[path = "consumer/report.rs"]
+mod report;
+#[path = "consumer/signal.rs"]
+#[cfg(not(inventory_verus))]
+mod signal;
+#[cfg(not(inventory_verus))]
+pub use batch::evaluate;
+#[cfg(not(inventory_verus))]
+pub use report::{ReportProjectionError, evaluate_savings_batch};
+#[cfg(not(inventory_verus))]
+use signal::{core_signal, effective_signal, related_path_valid};
+
+pub const MAX_BATCH_EVIDENCE: usize = 4096;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RelatedResources<'a> {
+    pub firewall_id: Option<&'a str>,
+    pub vpc_endpoint_id: Option<&'a str>,
+    pub listener_id: Option<&'a str>,
+    pub endpoint_group_id: Option<&'a str>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Subject<'a> {
+    pub account: &'a str,
+    pub region: &'a str,
+    pub resource_id: &'a str,
+    pub kind: NetworkKind,
+    pub related: RelatedResources<'a>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Interval {
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttachmentState {
+    Unattached,
+    Attached,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcceleratorState {
+    Unused,
+    Active,
+    Reserved,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    Firewall(AttachmentState),
+    Accelerator(AcceleratorState),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObservationRejection {
+    MissingSource,
+    InvalidSource,
+    MissingScope,
+    InvalidProvenance,
+    InvalidInterval,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcceleratorTrafficEvidence {
+    pub traffic_observed: bool,
+    pub standby_or_burst_reserve: Option<bool>,
+}
+
+impl AcceleratorTrafficEvidence {
+    pub(crate) const fn from_validated(
+        traffic_observed: bool,
+        standby_or_burst_reserve: Option<bool>,
+    ) -> Self {
+        Self {
+            traffic_observed,
+            standby_or_burst_reserve,
+        }
+    }
+
+    pub const fn state(&self) -> AcceleratorState {
+        if self.traffic_observed {
+            AcceleratorState::Active
+        } else {
+            match self.standby_or_burst_reserve {
+                None => AcceleratorState::Unknown,
+                Some(true) => AcceleratorState::Reserved,
+                Some(false) => AcceleratorState::Unused,
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoundObservation<'a> {
+    check_id: CheckId,
+    kind: NetworkKind,
+    account: &'a str,
+    region: &'a str,
+    resource_id: &'a str,
+    related: RelatedResources<'a>,
+    interval: Interval,
+    source_mask: u8,
+    scope: ScopeState,
+    provenance: [u8; 32],
+    provenance_valid: bool,
+    observed_attachment: Option<AttachmentState>,
+    accelerator_traffic: Option<AcceleratorTrafficEvidence>,
+}
+
+impl<'a> BoundObservation<'a> {
+    #[cfg(not(inventory_verus))]
+    pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
+        self.check_id.eq(&check_id)
+            && self.kind == subject.kind
+            && self.account.eq(subject.account)
+            && self.region.eq(subject.region)
+            && self.resource_id.eq(subject.resource_id)
+            && self.related.eq(&subject.related)
+    }
+
+    pub const fn interval(&self) -> Interval {
+        self.interval
+    }
+
+    pub const fn source_mask(&self) -> u8 {
+        self.source_mask
+    }
+
+    pub const fn is_provenance_valid(&self) -> bool {
+        self.provenance_valid
+    }
+
+    pub const fn evidence_interval(&self) -> Interval {
+        self.interval
+    }
+
+    pub const fn scope(&self) -> ScopeState {
+        self.scope
+    }
+
+    pub const fn provenance(&self) -> [u8; 32] {
+        self.provenance
+    }
+
+    fn matches_interval(&self, interval: Interval) -> bool {
+        self.interval.start_ms == interval.start_ms && self.interval.end_ms == interval.end_ms
+    }
+}
+
+impl BoundObservation<'_> {
+    pub const fn observed_attachment(&self) -> Option<AttachmentState> {
+        self.observed_attachment
+    }
+
+    pub const fn provenance_is_valid(&self) -> bool {
+        self.provenance_valid
+    }
+
+    pub const fn accelerator_state(&self) -> AcceleratorState {
+        match self.accelerator_traffic {
+            Some(traffic) => traffic.state(),
+            None => AcceleratorState::Unknown,
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+pub struct ObservationRecordFields {
+    pub association_fields: Option<(FieldId, FieldId)>,
+    pub accelerator_arn_field: Option<FieldId>,
+    pub listener_arn_field: Option<FieldId>,
+    pub route_table_fields: Option<RouteTableFields>,
+}
+
+#[cfg(not(inventory_verus))]
+pub const TRAFFIC_DAYS: usize = 30;
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrafficMetric {
+    NewFlowCount,
+    ActiveFlowCount,
+    ProcessedBytesIn,
+    ProcessedBytesOut,
+}
+
+#[cfg(not(inventory_verus))]
+impl TrafficMetric {
+    const fn index(self) -> u32 {
+        match self {
+            Self::NewFlowCount => 0,
+            Self::ActiveFlowCount => 1,
+            Self::ProcessedBytesIn => 2,
+            Self::ProcessedBytesOut => 3,
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrafficDimension {
+    Accelerator,
+    Listener,
+    EndpointGroup,
+}
+
+#[cfg(not(inventory_verus))]
+impl TrafficDimension {
+    const fn index(self) -> u32 {
+        match self {
+            Self::Accelerator => 0,
+            Self::Listener => 1,
+            Self::EndpointGroup => 2,
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+pub struct TrafficSeries {
+    pub metric: TrafficMetric,
+    pub dimension: TrafficDimension,
+    pub daily_sums: [Option<u64>; TRAFFIC_DAYS],
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+pub struct AcceleratorTraffic<'a> {
+    pub accelerator_id: &'a str,
+    pub interval: Interval,
+    pub series: &'a [TrafficSeries],
+    pub standby_or_burst_reserve: Option<bool>,
+}
+
+#[cfg(not(inventory_verus))]
+fn accelerator_traffic_evidence(
+    traffic: AcceleratorTraffic<'_>,
+) -> Option<AcceleratorTrafficEvidence> {
+    const ALL_SERIES: u32 = 0x0fff;
+    let mut seen = 0u32;
+    let mut observed = false;
+    for series in traffic.series {
+        let slot = series
+            .metric
+            .index()
+            .checked_mul(3)?
+            .checked_add(series.dimension.index())?;
+        let bit = 1u32.checked_shl(slot)?;
+        if seen & bit != 0 {
+            return None;
+        }
+        seen |= bit;
+        for day in series.daily_sums {
+            let sum = day?;
+            observed |= sum > 0;
+        }
+    }
+    if seen != ALL_SERIES {
+        return None;
+    }
+    Some(AcceleratorTrafficEvidence::from_validated(
+        observed,
+        traffic.standby_or_burst_reserve,
+    ))
+}
+
+#[cfg(not(inventory_verus))]
+const TRAFFIC_METRICS: [TrafficMetric; 4] = [
+    TrafficMetric::NewFlowCount,
+    TrafficMetric::ActiveFlowCount,
+    TrafficMetric::ProcessedBytesIn,
+    TrafficMetric::ProcessedBytesOut,
+];
+
+#[cfg(not(inventory_verus))]
+const TRAFFIC_DIMENSIONS: [TrafficDimension; 3] = [
+    TrafficDimension::Accelerator,
+    TrafficDimension::Listener,
+    TrafficDimension::EndpointGroup,
+];
+
+#[cfg(not(inventory_verus))]
+fn hash_accelerator_traffic(
+    hasher: &mut blake3::Hasher,
+    traffic: AcceleratorTraffic<'_>,
+    evidence: AcceleratorTrafficEvidence,
+) {
+    hash_bytes(hasher, b"accelerator-traffic\0");
+    hasher.update(&[u8::from(evidence.traffic_observed)]);
+    hasher.update(&[match evidence.standby_or_burst_reserve {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    }]);
+    for metric in TRAFFIC_METRICS {
+        for dimension in TRAFFIC_DIMENSIONS {
+            for series in traffic
+                .series
+                .iter()
+                .filter(|series| series.metric == metric && series.dimension == dimension)
+            {
+                hasher.update(&metric.index().to_le_bytes());
+                hasher.update(&dimension.index().to_le_bytes());
+                for day in series.daily_sums {
+                    if let Some(sum) = day {
+                        hasher.update(&[1]);
+                        hasher.update(&sum.to_le_bytes());
+                    } else {
+                        hasher.update(&[0]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObservationEvidence<'a> {
+    MissingProvenance,
+    Rejected(ObservationRejection),
+    Bound(BoundObservation<'a>),
+}
+
+#[cfg(not(inventory_verus))]
+fn hash_bytes(hasher: &mut blake3::Hasher, bytes: &[u8]) {
+    let Ok(len) = u64::try_from(bytes.len()) else {
+        return;
+    };
+    hasher.update(&len.to_le_bytes());
+    hasher.update(bytes);
+}
+
+#[cfg(not(inventory_verus))]
+fn hash_optional(hasher: &mut blake3::Hasher, value: Option<&str>) {
+    hasher.update(&[u8::from(value.is_some())]);
+    if let Some(value) = value {
+        hash_bytes(hasher, value.as_bytes());
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ParentIdentity {
+    Subject,
+    Firewall,
+    VpcEndpoint,
+    Listener,
+    Regional,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct SourceSpec {
+    bit: u8,
+    service: &'static str,
+    kind: &'static str,
+    parent: ParentIdentity,
+}
+
+#[cfg(not(inventory_verus))]
+fn records_have_complete_endpoint_group_scopes(
+    subject: Subject<'_>,
+    records: Option<&[Observation]>,
+    accelerator_arn_field: Option<FieldId>,
+    listener_arn_field: Option<FieldId>,
+    scopes: &[ScopeOutcomeEvidence<'_>],
+) -> Option<()> {
+    let records = records?;
+    let accelerator_arn_field = accelerator_arn_field?;
+    let listener_arn_field = listener_arn_field?;
+    let mut listener_count = 0usize;
+    let mut subject_listener_present = false;
+
+    for listener in records.iter().filter(|record| {
+        let key = record.key();
+        key.account.as_str() == subject.account
+            && key.region.as_str() == subject.region
+            && key.kind.as_str() == "AWS::GlobalAccelerator::Listener"
+    }) {
+        let Some(ValueRef::Text(accelerator_arn)) = listener
+            .record()
+            .root()
+            .get_field(accelerator_arn_field)
+            .ok()
+            .flatten()
+        else {
+            return None;
+        };
+        if accelerator_arn != subject.resource_id {
+            continue;
+        }
+        listener_count = listener_count.checked_add(1)?;
+        let listener_id = listener.key().id.as_str();
+        subject_listener_present |= subject.related.listener_id == Some(listener_id);
+        let mut matching_scope = None;
+        let mut matching_count = 0usize;
+        for evidence in scopes {
+            let scope = evidence.scope();
+            if scope.operation().as_str() == "ListEndpointGroups"
+                && scope.service().as_str() == "global-accelerator"
+                && scope.parent().is_some_and(|parent| {
+                    parent.account.as_str() == subject.account
+                        && parent.region.as_str() == subject.region
+                        && parent.kind.as_str() == "AWS::GlobalAccelerator::Listener"
+                        && parent.id.as_str() == listener_id
+                })
+            {
+                matching_scope = Some(evidence);
+                matching_count = matching_count.saturating_add(1);
+            }
+        }
+        if matching_count != 1 {
+            return None;
+        }
+        let evidence = matching_scope?;
+        let scope = evidence.scope();
+        let context = scope.context()?;
+        if scope.account().as_str() != subject.account
+            || scope.region().as_str() != subject.region
+            || scope.service().as_str() != "global-accelerator"
+            || scope.parent().is_none_or(|parent| {
+                parent.account.as_str() != subject.account
+                    || parent.region.as_str() != subject.region
+                    || parent.kind.as_str() != "AWS::GlobalAccelerator::Listener"
+                    || parent.id.as_str() != listener_id
+            })
+            || evidence.outcome() != ScopeOutcome::Complete
+            || evidence.evidence_source() != context.as_bytes()
+        {
+            return None;
+        }
+    }
+
+    let child_scope_count = scopes
+        .iter()
+        .filter(|evidence| evidence.scope().operation().as_str() == "ListEndpointGroups")
+        .count();
+    if child_scope_count != listener_count
+        || subject.related.listener_id.is_some() && !subject_listener_present
+    {
+        return None;
+    }
+
+    let mut subject_endpoint_group_present = false;
+    for endpoint_group in records.iter().filter(|record| {
+        let key = record.key();
+        key.account.as_str() == subject.account
+            && key.region.as_str() == subject.region
+            && key.kind.as_str() == "AWS::GlobalAccelerator::EndpointGroup"
+    }) {
+        let Some(ValueRef::Text(listener_arn)) = endpoint_group
+            .record()
+            .root()
+            .get_field(listener_arn_field)
+            .ok()
+            .flatten()
+        else {
+            return None;
+        };
+        let mut belongs_to_accelerator = false;
+        let mut listener_record_present = false;
+        for listener in records.iter().filter(|record| {
+            let key = record.key();
+            key.account.as_str() == subject.account
+                && key.region.as_str() == subject.region
+                && key.kind.as_str() == "AWS::GlobalAccelerator::Listener"
+                && key.id.as_str() == listener_arn
+        }) {
+            listener_record_present = true;
+            let Some(ValueRef::Text(accelerator_arn)) = listener
+                .record()
+                .root()
+                .get_field(accelerator_arn_field)
+                .ok()
+                .flatten()
+            else {
+                return None;
+            };
+            belongs_to_accelerator |= accelerator_arn == subject.resource_id;
+        }
+        if !listener_record_present {
+            return None;
+        }
+        if belongs_to_accelerator
+            && subject
+                .related
+                .listener_id
+                .is_none_or(|listener_id| listener_id == listener_arn)
+        {
+            subject_endpoint_group_present |=
+                subject.related.endpoint_group_id == Some(endpoint_group.key().id.as_str());
+        }
+    }
+    if subject.related.endpoint_group_id.is_some() && !subject_endpoint_group_present {
+        return None;
+    }
+    Some(())
+}
+
+#[cfg(not(inventory_verus))]
+fn source_spec(check_id: CheckId, service: &str, operation: &str) -> Option<SourceSpec> {
+    Some(match (check_id, service, operation) {
+        (CheckId::FirewallEndpoint, "network-firewall", "ListFirewalls") => SourceSpec {
+            bit: 1,
+            service: "network-firewall",
+            kind: "AWS::NetworkFirewall::Firewall",
+            parent: ParentIdentity::Firewall,
+        },
+        (CheckId::FirewallEndpoint, "network-firewall", "ListVpcEndpointAssociations") => {
+            SourceSpec {
+                bit: 2,
+                service: "network-firewall",
+                kind: "AWS::NetworkFirewall::VpcEndpointAssociation",
+                parent: ParentIdentity::Subject,
+            }
+        }
+        (CheckId::FirewallEndpoint, "ec2", "DescribeVpcEndpoints") => SourceSpec {
+            bit: 4,
+            service: "ec2",
+            kind: "AWS::EC2::VPCEndpoint",
+            parent: ParentIdentity::VpcEndpoint,
+        },
+        (CheckId::FirewallEndpoint, "ec2", "DescribeRouteTables") => SourceSpec {
+            bit: 8,
+            service: "ec2",
+            kind: "AWS::EC2::RouteTable",
+            parent: ParentIdentity::Regional,
+        },
+        (CheckId::Accelerator, "global-accelerator", "ListAccelerators") => SourceSpec {
+            bit: 1,
+            service: "global-accelerator",
+            kind: "AWS::GlobalAccelerator::Accelerator",
+            parent: ParentIdentity::Subject,
+        },
+        (CheckId::Accelerator, "global-accelerator", "DescribeAccelerator") => SourceSpec {
+            bit: 2,
+            service: "global-accelerator",
+            kind: "AWS::GlobalAccelerator::Accelerator",
+            parent: ParentIdentity::Subject,
+        },
+        (CheckId::Accelerator, "global-accelerator", "ListListeners") => SourceSpec {
+            bit: 4,
+            service: "global-accelerator",
+            kind: "AWS::GlobalAccelerator::Accelerator",
+            parent: ParentIdentity::Subject,
+        },
+        (CheckId::Accelerator, "global-accelerator", "ListEndpointGroups") => SourceSpec {
+            bit: 8,
+            service: "global-accelerator",
+            kind: "AWS::GlobalAccelerator::Listener",
+            parent: ParentIdentity::Listener,
+        },
+        _ => return None,
+    })
+}
+
+#[cfg(not(inventory_verus))]
+fn firewall_attachment_from_records(
+    subject: Subject<'_>,
+    scope: ScopeState,
+    records: &[Observation],
+    firewall_arn_field: FieldId,
+    vpc_endpoint_id_field: FieldId,
+    route_table_fields: Option<RouteTableFields>,
+) -> Option<AttachmentState> {
+    if scope != ScopeState::Complete {
+        return None;
+    }
+    let firewall_id = subject.related.firewall_id?;
+    let endpoint_id = subject.related.vpc_endpoint_id?;
+    let mut endpoint_count = 0usize;
+    let mut associated = false;
+    let firewall_suffix = format!(":firewall/{firewall_id}");
+    for record in records {
+        let key = record.key();
+        if key.account.as_str() != subject.account || key.region.as_str() != subject.region {
+            continue;
+        }
+        match key.kind.as_str() {
+            "AWS::EC2::VPCEndpoint" if key.id.as_str() == endpoint_id => {
+                endpoint_count = endpoint_count.checked_add(1)?;
+            }
+            "AWS::NetworkFirewall::VpcEndpointAssociation" => {
+                let root = record.record().root();
+                let firewall_arn = match root.get_field(firewall_arn_field).ok()?? {
+                    ValueRef::Text(value) => value,
+                    _ => return None,
+                };
+                let association_endpoint = match root.get_field(vpc_endpoint_id_field).ok()?? {
+                    ValueRef::Text(value) => value,
+                    _ => return None,
+                };
+                associated |= association_endpoint == endpoint_id
+                    && (firewall_arn == firewall_id
+                        || firewall_arn.ends_with(firewall_suffix.as_str()));
+            }
+            _ => {}
+        }
+    }
+    if endpoint_count != 1 {
+        return None;
+    }
+    if associated {
+        return Some(AttachmentState::Attached);
+    }
+    route_attachment(subject, records, route_table_fields, endpoint_id)
+}
+
+#[cfg(not(inventory_verus))]
+fn route_attachment(
+    subject: Subject<'_>,
+    records: &[Observation],
+    fields: Option<RouteTableFields>,
+    endpoint_id: &str,
+) -> Option<AttachmentState> {
+    let mut route_tables = records
+        .iter()
+        .filter(|record| {
+            let key = record.key();
+            key.account.as_str() == subject.account
+                && key.region.as_str() == subject.region
+                && key.kind.as_str() == "AWS::EC2::RouteTable"
+        })
+        .peekable();
+    if route_tables.peek().is_none() {
+        return Some(AttachmentState::Unattached);
+    }
+    let fields = fields?;
+    let mut row_budget = MAX_ROUTE_ROWS;
+    let mut referenced = false;
+    let mut excluded = false;
+    for route_table in route_tables {
+        let vpc_id = fields.route_table_vpc_id(route_table).ok()??;
+        let (_, routes, status) = fields.parse(route_table, vpc_id, &mut row_budget);
+        if routes != RouteCollection::Present {
+            return None;
+        }
+        let RouteFactStatus::Observed { routes, .. } = status else {
+            return None;
+        };
+        for route in routes.iter() {
+            if route.target_kind != "gateway" || route.target_id != endpoint_id {
+                continue;
+            }
+            if matches!(route.destination, "0.0.0.0/0" | "::/0") || route.state != Some("active") {
+                excluded = true;
+            } else {
+                referenced = true;
+            }
+        }
+    }
+    Some(if referenced {
+        AttachmentState::Attached
+    } else if excluded {
+        AttachmentState::Unknown
+    } else {
+        AttachmentState::Unattached
+    })
+}
+
+fn parent_id<'a>(subject: Subject<'a>, parent: ParentIdentity) -> Option<&'a str> {
+    match parent {
+        ParentIdentity::Subject => Some(subject.resource_id),
+        ParentIdentity::Firewall => subject.related.firewall_id,
+        ParentIdentity::VpcEndpoint => subject.related.vpc_endpoint_id,
+        ParentIdentity::Listener => subject.related.listener_id,
+        ParentIdentity::Regional => None,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&ResourceKey>) -> bool {
+    if matches!(spec.parent, ParentIdentity::Regional) {
+        return parent.is_none();
+    }
+    let (Some(parent), Some(expected_id)) = (parent, parent_id(subject, spec.parent)) else {
+        return false;
+    };
+    parent.account.as_str() == subject.account
+        && parent.region.as_str() == subject.region
+        && parent.kind.as_str() == spec.kind
+        && parent.id.as_str() == expected_id
+}
+
+pub const CLOUDWATCH_TRAFFIC_BIT: u8 = 16;
+
+pub const fn required_source_mask(check_id: CheckId) -> u8 {
+    match check_id {
+        CheckId::FirewallEndpoint => 15,
+        CheckId::Accelerator => 15 | CLOUDWATCH_TRAFFIC_BIT,
+    }
+}
+
+const fn scope_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) -> u8 {
+    match check_id {
+        CheckId::Accelerator if subject.related.listener_id.is_none() => 7,
+        CheckId::Accelerator | CheckId::FirewallEndpoint => 15,
+    }
+}
+
+pub const fn required_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) -> u8 {
+    let scope = scope_source_mask_for_subject(check_id, subject);
+    match check_id {
+        CheckId::Accelerator => scope | CLOUDWATCH_TRAFFIC_BIT,
+        CheckId::FirewallEndpoint => scope,
+    }
+}
+
+fn expected_source_mask(check_id: CheckId, subject: Option<Subject<'_>>) -> u8 {
+    match subject {
+        Some(subject) => required_source_mask_for_subject(check_id, subject),
+        None => required_source_mask(check_id),
+    }
+}
+
+fn sources_for_subject(check_id: CheckId, subject: Subject<'_>) -> &'static [&'static str] {
+    match check_id {
+        CheckId::Accelerator if subject.related.listener_id.is_none() => &[
+            "global-accelerator:ListAccelerators",
+            "global-accelerator:DescribeAccelerator",
+            "global-accelerator:ListListeners",
+            "cloudwatch:GetMetricData",
+        ],
+        _ => policy(check_id).sources(),
+    }
+}
+
+pub fn valid_absolute_interval(policy: Policy, interval: Interval) -> bool {
+    interval.start_ms >= 0
+        && interval.end_ms > interval.start_ms
+        && i128::from(interval.end_ms).checked_sub(i128::from(interval.start_ms))
+            == Some(i128::from(policy.lookback_ms))
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> ObservationEvidence<'a> {
+    pub fn from_scopes(
+        check_id: CheckId,
+        subject: Subject<'a>,
+        interval: Interval,
+        scopes: &[ScopeOutcomeEvidence<'_>],
+    ) -> Self {
+        Self::from_scopes_inner(
+            check_id,
+            subject,
+            interval,
+            scopes,
+            None,
+            ObservationRecordFields {
+                association_fields: None,
+                accelerator_arn_field: None,
+                listener_arn_field: None,
+                route_table_fields: None,
+            },
+            None,
+        )
+    }
+
+    pub fn from_scopes_with_records(
+        check_id: CheckId,
+        subject: Subject<'a>,
+        interval: Interval,
+        scopes: &[ScopeOutcomeEvidence<'_>],
+        records: &[Observation],
+        record_fields: ObservationRecordFields,
+        accelerator_traffic: Option<AcceleratorTraffic<'_>>,
+    ) -> Self {
+        Self::from_scopes_inner(
+            check_id,
+            subject,
+            interval,
+            scopes,
+            Some(records),
+            record_fields,
+            accelerator_traffic,
+        )
+    }
+
+    fn from_scopes_inner(
+        check_id: CheckId,
+        subject: Subject<'a>,
+        interval: Interval,
+        scopes: &[ScopeOutcomeEvidence<'_>],
+        records: Option<&[Observation]>,
+        record_fields: ObservationRecordFields,
+        traffic: Option<AcceleratorTraffic<'_>>,
+    ) -> Self {
+        let policy = policy(check_id);
+        if !valid_absolute_interval(policy, interval) {
+            return Self::Rejected(ObservationRejection::InvalidInterval);
+        }
+        if !related_path_valid(check_id, subject) {
+            return Self::Rejected(ObservationRejection::InvalidSource);
+        }
+        let required_sources = sources_for_subject(check_id, subject);
+        let expected = scope_source_mask_for_subject(check_id, subject);
+        let mut seen = 0u8;
+        let mut scope_state = ScopeState::Complete;
+        for evidence in scopes {
+            let scope = evidence.scope();
+            let Some(spec) = source_spec(
+                check_id,
+                scope.service().as_str(),
+                scope.operation().as_str(),
+            ) else {
+                return Self::Rejected(ObservationRejection::InvalidSource);
+            };
+            if scope.account().as_str() != subject.account
+                || scope.region().as_str() != subject.region
+                || scope.service().as_str() != spec.service
+            {
+                return Self::Rejected(ObservationRejection::InvalidSource);
+            }
+            if !parent_is_valid(subject, spec, scope.parent()) {
+                return Self::Rejected(ObservationRejection::InvalidSource);
+            }
+            if expected & spec.bit == 0 || seen & spec.bit != 0 {
+                return Self::Rejected(ObservationRejection::InvalidSource);
+            }
+            let Some(context) = scope.context() else {
+                return Self::Rejected(ObservationRejection::InvalidProvenance);
+            };
+            if evidence.evidence_source().len() != 32
+                || evidence.evidence_source() != &context.as_bytes()[..]
+            {
+                return Self::Rejected(ObservationRejection::InvalidProvenance);
+            }
+            match evidence.outcome() {
+                ScopeOutcome::Complete => {}
+                ScopeOutcome::Partial => {
+                    if scope_state == ScopeState::Complete {
+                        scope_state = ScopeState::Partial;
+                    }
+                }
+                _ => scope_state = ScopeState::Unknown,
+            }
+            seen |= spec.bit;
+        }
+        if seen != expected {
+            return Self::Rejected(ObservationRejection::MissingSource);
+        }
+        let accelerator_traffic = if check_id == CheckId::Accelerator {
+            if records_have_complete_endpoint_group_scopes(
+                subject,
+                records,
+                record_fields.accelerator_arn_field,
+                record_fields.listener_arn_field,
+                scopes,
+            )
+            .is_none()
+            {
+                return Self::Rejected(ObservationRejection::MissingScope);
+            }
+            let Some(traffic) = traffic else {
+                return Self::Rejected(ObservationRejection::MissingScope);
+            };
+            if traffic.accelerator_id != subject.resource_id || traffic.interval != interval {
+                return Self::Rejected(ObservationRejection::InvalidSource);
+            }
+            let Some(evidence) = accelerator_traffic_evidence(traffic) else {
+                return Self::Rejected(ObservationRejection::MissingScope);
+            };
+            Some((traffic, evidence))
+        } else {
+            None
+        };
+        if check_id == CheckId::Accelerator && scope_state != ScopeState::Complete {
+            return Self::Rejected(ObservationRejection::MissingScope);
+        }
+        let cloudwatch_bit = if check_id == CheckId::Accelerator {
+            CLOUDWATCH_TRAFFIC_BIT
+        } else {
+            0
+        };
+        let observed_attachment = if check_id == CheckId::FirewallEndpoint {
+            match (record_fields.association_fields, records) {
+                (Some((firewall_arn_field, vpc_endpoint_id_field)), Some(records)) => {
+                    firewall_attachment_from_records(
+                        subject,
+                        scope_state,
+                        records,
+                        firewall_arn_field,
+                        vpc_endpoint_id_field,
+                        record_fields.route_table_fields,
+                    )
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+
+        let mut hasher = blake3::Hasher::new();
+        hash_bytes(&mut hasher, b"aws-inventory-v2/wnetwork04/observation/v9\0");
+        hash_bytes(&mut hasher, check_id.stable_id().as_bytes());
+        hash_bytes(&mut hasher, subject.account.as_bytes());
+        hash_bytes(&mut hasher, subject.region.as_bytes());
+        hash_bytes(&mut hasher, subject.kind.aws_kind().as_bytes());
+        hash_bytes(&mut hasher, subject.resource_id.as_bytes());
+        match accelerator_traffic {
+            Some((traffic, evidence)) => hash_accelerator_traffic(&mut hasher, traffic, evidence),
+            None => hash_bytes(&mut hasher, b"accelerator-traffic-missing\0"),
+        }
+        hash_optional(&mut hasher, subject.related.firewall_id);
+        hash_optional(&mut hasher, subject.related.vpc_endpoint_id);
+        hash_optional(&mut hasher, subject.related.listener_id);
+        hash_optional(&mut hasher, subject.related.endpoint_group_id);
+        hasher.update(&interval.start_ms.to_le_bytes());
+        hasher.update(&interval.end_ms.to_le_bytes());
+        if let Some(attachment) = observed_attachment {
+            hash_bytes(
+                &mut hasher,
+                match attachment {
+                    AttachmentState::Unattached => b"attachment:unattached",
+                    AttachmentState::Attached => b"attachment:attached",
+                    AttachmentState::Unknown => b"attachment:unknown",
+                },
+            );
+        }
+        for source in required_sources {
+            let Some((service, operation)) = source.split_once(':') else {
+                return Self::Rejected(ObservationRejection::InvalidSource);
+            };
+            if (service, operation) == ("cloudwatch", "GetMetricData") {
+                continue;
+            }
+            let Some(evidence) = scopes.iter().find(|evidence| {
+                let scope = evidence.scope();
+                scope.service().as_str() == service && scope.operation().as_str() == operation
+            }) else {
+                return Self::Rejected(ObservationRejection::MissingSource);
+            };
+            let scope = evidence.scope();
+            let parent = scope.parent();
+            hash_bytes(&mut hasher, scope.service().as_str().as_bytes());
+            hash_bytes(&mut hasher, scope.operation().as_str().as_bytes());
+            match parent {
+                Some(parent) => {
+                    hash_bytes(&mut hasher, b"parent\0");
+                    hash_bytes(&mut hasher, parent.account.as_str().as_bytes());
+                    hash_bytes(&mut hasher, parent.region.as_str().as_bytes());
+                    hash_bytes(&mut hasher, parent.kind.as_str().as_bytes());
+                    hash_bytes(&mut hasher, parent.id.as_str().as_bytes());
+                }
+                None => hash_bytes(&mut hasher, b"no-parent\0"),
+            }
+            hash_bytes(&mut hasher, evidence.outcome().as_str().as_bytes());
+            hash_bytes(&mut hasher, evidence.evidence_source());
+        }
+        Self::Bound(BoundObservation {
+            check_id,
+            kind: subject.kind,
+            account: subject.account,
+            region: subject.region,
+            resource_id: subject.resource_id,
+            related: subject.related,
+            interval,
+            source_mask: seen | cloudwatch_bit,
+            scope: scope_state,
+            provenance: *hasher.finalize().as_bytes(),
+            provenance_valid: true,
+            observed_attachment,
+            accelerator_traffic: accelerator_traffic.map(|(_, evidence)| evidence),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriceRejection {
+    InvalidUnit,
+    InvalidPrice,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoundPrice<'a> {
+    check_id: CheckId,
+    kind: NetworkKind,
+    account: &'a str,
+    region: &'a str,
+    resource_id: &'a str,
+    interval: Interval,
+    amount: i128,
+    quantity_scaled: i128,
+    rate_scaled: i128,
+    rate_date_key: i32,
+    effective_start_ms: i64,
+    effective_end_ms: Option<i64>,
+    source_sha256: [u8; 32],
+    source_row: usize,
+    unit_valid: bool,
+    amount_valid: bool,
+}
+
+impl<'a> BoundPrice<'a> {
+    #[cfg(not(inventory_verus))]
+    pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
+        self.check_id.eq(&check_id)
+            && self.kind == subject.kind
+            && self.account.eq(subject.account)
+            && self.region.eq(subject.region)
+            && self.resource_id.eq(subject.resource_id)
+    }
+
+    pub const fn amount(&self) -> i128 {
+        self.amount
+    }
+
+    pub const fn quantity_scaled(&self) -> i128 {
+        self.quantity_scaled
+    }
+
+    pub const fn rate_scaled(&self) -> i128 {
+        self.rate_scaled
+    }
+
+    pub const fn rate_date_key(&self) -> i32 {
+        self.rate_date_key
+    }
+
+    pub const fn effective_start_ms(&self) -> i64 {
+        self.effective_start_ms
+    }
+
+    pub const fn effective_end_ms(&self) -> Option<i64> {
+        self.effective_end_ms
+    }
+
+    pub const fn source_sha256(&self) -> &[u8; 32] {
+        &self.source_sha256
+    }
+
+    pub const fn source_row(&self) -> usize {
+        self.source_row
+    }
+
+    #[cfg(not(inventory_verus))]
+    fn matches_interval(&self, interval: Interval) -> bool {
+        self.interval.start_ms == interval.start_ms && self.interval.end_ms == interval.end_ms
+    }
+
+    fn rate_covers(&self, interval: Interval) -> bool {
+        self.effective_start_ms <= interval.start_ms
+            && match self.effective_end_ms {
+                Some(end) => interval.end_ms <= end,
+                None => true,
+            }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriceEvidence<'a> {
+    MissingQuantity,
+    MissingPrice,
+    Rejected(PriceRejection),
+    Bound(BoundPrice<'a>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkEvidence<'a> {
+    pub check_id: CheckId,
+    pub subject: Option<Subject<'a>>,
+    pub signal: Option<Signal>,
+    pub observation: Option<ObservationEvidence<'a>>,
+    pub interval: Option<Interval>,
+    pub protection: Option<Protection>,
+    pub price: Option<PriceEvidence<'a>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PricedComponent<'a> {
+    check_id: CheckId,
+    subject: Subject<'a>,
+    interval: Interval,
+    price: BoundPrice<'a>,
+}
+
+impl<'a> PricedComponent<'a> {
+    pub const fn check_id(&self) -> CheckId {
+        self.check_id
+    }
+
+    pub const fn amount(&self) -> i128 {
+        self.price.amount
+    }
+
+    pub const fn quantity_scaled(&self) -> i128 {
+        self.price.quantity_scaled
+    }
+
+    pub const fn rate_scaled(&self) -> i128 {
+        self.price.rate_scaled
+    }
+
+    pub const fn rate_date_key(&self) -> i32 {
+        self.price.rate_date_key
+    }
+
+    pub const fn effective_start_ms(&self) -> i64 {
+        self.price.effective_start_ms
+    }
+
+    pub const fn effective_end_ms(&self) -> Option<i64> {
+        self.price.effective_end_ms
+    }
+
+    pub const fn source_sha256(&self) -> &[u8; 32] {
+        &self.price.source_sha256
+    }
+
+    pub const fn source_row(&self) -> usize {
+        self.price.source_row
+    }
+
+    pub const fn subject(&self) -> Subject<'a> {
+        self.subject
+    }
+
+    pub const fn interval(&self) -> Interval {
+        self.interval
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CleanupGuidance<'a> {
+    Allowed(&'a str),
+    Blocked(ProtectionBlock),
+    Withheld,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Assessment<'a> {
+    check_id: CheckId,
+    subject: Option<Subject<'a>>,
+    signal: Option<Signal>,
+    interval: Option<Interval>,
+    observation: Option<ObservationEvidence<'a>>,
+    protection: Option<Protection>,
+    price: Option<PriceEvidence<'a>>,
+    decision: CoreDecision,
+    cleanup_guidance: CleanupGuidance<'a>,
+    evaluation: CoreInput,
+}
+
+impl<'a> Assessment<'a> {
+    #[cfg(not(inventory_verus))]
+    pub const fn check_id(&self) -> CheckId {
+        self.check_id
+    }
+
+    pub const fn stable_id(&self) -> &'static str {
+        self.check_id.stable_id()
+    }
+
+    pub const fn subject(&self) -> Option<Subject<'a>> {
+        self.subject
+    }
+
+    pub const fn signal(&self) -> Option<Signal> {
+        self.signal
+    }
+
+    pub const fn interval(&self) -> Option<Interval> {
+        self.interval
+    }
+
+    #[cfg(not(inventory_verus))]
+    pub const fn decision(&self) -> CoreDecision {
+        self.decision
+    }
+
+    #[cfg(not(inventory_verus))]
+    pub const fn decision_ref(&self) -> CoreDecision {
+        self.decision
+    }
+
+    pub const fn cleanup_guidance(&self) -> CleanupGuidance<'a> {
+        self.cleanup_guidance
+    }
+
+    pub fn sources(&self) -> &'static [&'static str] {
+        let expected = expected_source_mask(self.check_id, self.subject);
+        match self.observation {
+            Some(ObservationEvidence::Bound(observation))
+                if observation.source_mask == expected =>
+            {
+                match self.subject {
+                    Some(subject) => sources_for_subject(self.check_id, subject),
+                    None => policy(self.check_id).sources(),
+                }
+            }
+            _ => &[],
+        }
+    }
+
+    #[cfg(not(inventory_verus))]
+    pub fn provenance(&self) -> Option<[u8; 32]> {
+        match self.observation {
+            Some(ObservationEvidence::Bound(observation)) if observation.provenance_valid => {
+                Some(observation.provenance())
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(not(inventory_verus))]
+    pub fn component(&self) -> Option<PricedComponent<'a>> {
+        let amount = match self.decision {
+            CoreDecision::Priced { amount } | CoreDecision::BelowThreshold { amount } => amount,
+            CoreDecision::CredibleZero => 0,
+            _ => return None,
+        };
+        match (self.subject, self.interval, self.price) {
+            (Some(subject), Some(interval), Some(PriceEvidence::Bound(price)))
+                if price.amount == amount
+                    && price.matches_identity(self.check_id, subject)
+                    && price.matches_interval(interval)
+                    && price.rate_covers(interval)
+                    && price.unit_valid
+                    && price.amount_valid =>
+            {
+                Some(PricedComponent {
+                    check_id: self.check_id,
+                    subject,
+                    interval,
+                    price,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(not(inventory_verus))]
+    pub fn savings(&self) -> Option<i128> {
+        match (savings_amount(self.decision), self.component()) {
+            (Some(amount), Some(component)) if component.amount() == amount => Some(amount),
+            _ => None,
+        }
+    }
+}
+
+#[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatchError<'a> {
+    #[cfg_attr(
+        not(inventory_verus),
+        error("network evidence batch exceeds the consumer limit")
+    )]
+    TooManyEvidence,
+    #[cfg_attr(
+        not(inventory_verus),
+        error("network evidence batch contains conflicting subject evidence")
+    )]
+    ConflictingEvidence {
+        check_id: CheckId,
+        subject: Option<Subject<'a>>,
+    },
+    #[cfg_attr(
+        not(inventory_verus),
+        error("network evidence batch allocation failed")
+    )]
+    AllocationFailed,
+}
+
+pub const fn policy_for_kind(kind: NetworkKind) -> Option<Policy> {
+    match kind {
+        NetworkKind::FirewallEndpoint => Some(super::decision::FIREWALL_POLICY),
+        NetworkKind::Accelerator => Some(super::decision::ACCELERATOR_POLICY),
+        NetworkKind::Other => None,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn observation_states(
+    check_id: CheckId,
+    subject: Option<Subject<'_>>,
+    observation: Option<ObservationEvidence<'_>>,
+) -> (EvidenceState, EvidenceState, Option<ScopeState>) {
+    match observation {
+        None => (EvidenceState::Missing, EvidenceState::Missing, None),
+        Some(ObservationEvidence::MissingProvenance) => (
+            EvidenceState::Valid,
+            EvidenceState::Missing,
+            Some(ScopeState::Complete),
+        ),
+        Some(ObservationEvidence::Rejected(reason)) => match reason {
+            ObservationRejection::MissingSource => {
+                (EvidenceState::Missing, EvidenceState::Missing, None)
+            }
+            ObservationRejection::InvalidSource => {
+                (EvidenceState::Invalid, EvidenceState::Missing, None)
+            }
+            ObservationRejection::MissingScope => {
+                (EvidenceState::Valid, EvidenceState::Valid, None)
+            }
+            ObservationRejection::InvalidProvenance => (
+                EvidenceState::Valid,
+                EvidenceState::Invalid,
+                Some(ScopeState::Complete),
+            ),
+            ObservationRejection::InvalidInterval => (
+                EvidenceState::Valid,
+                EvidenceState::Valid,
+                Some(ScopeState::Complete),
+            ),
+        },
+        Some(ObservationEvidence::Bound(observation)) => {
+            let related_valid = match subject {
+                Some(subject) => related_path_valid(check_id, subject),
+                None => false,
+            };
+            let source = if related_valid
+                && observation.source_mask == expected_source_mask(check_id, subject)
+            {
+                EvidenceState::Valid
+            } else {
+                EvidenceState::Invalid
+            };
+            let provenance = if observation.is_provenance_valid() {
+                match subject {
+                    Some(subject) if observation.matches_identity(check_id, subject) => {
+                        EvidenceState::Valid
+                    }
+                    _ => EvidenceState::Invalid,
+                }
+            } else {
+                EvidenceState::Invalid
+            };
+            (source, provenance, Some(observation.scope()))
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn core_interval(
+    policy: Policy,
+    interval: Option<Interval>,
+    observation: Option<ObservationEvidence<'_>>,
+    price: Option<PriceEvidence<'_>>,
+) -> Option<CoreInterval> {
+    let interval = interval?;
+    let observation_mismatch = match observation {
+        Some(ObservationEvidence::Bound(observation)) => !observation.matches_interval(interval),
+        Some(ObservationEvidence::Rejected(ObservationRejection::InvalidInterval)) => true,
+        _ => false,
+    };
+    let price_mismatch = match price {
+        Some(PriceEvidence::Bound(price)) => !price.matches_interval(interval),
+        _ => false,
+    };
+    if !valid_absolute_interval(policy, interval) || observation_mismatch || price_mismatch {
+        Some(CoreInterval {
+            start_ms: 0,
+            end_ms: 0,
+        })
+    } else {
+        Some(CoreInterval {
+            start_ms: interval.start_ms,
+            end_ms: interval.end_ms,
+        })
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn price_states(
+    check_id: CheckId,
+    subject: Option<Subject<'_>>,
+    interval: Option<Interval>,
+    price: Option<PriceEvidence<'_>>,
+) -> (QuantityState, PriceState, Option<i128>) {
+    match price {
+        None | Some(PriceEvidence::MissingPrice) => {
+            (QuantityState::Valid, PriceState::Missing, None)
+        }
+        Some(PriceEvidence::MissingQuantity) => (QuantityState::Missing, PriceState::Missing, None),
+        Some(PriceEvidence::Rejected(PriceRejection::InvalidUnit)) => {
+            (QuantityState::InvalidUnit, PriceState::Invalid, None)
+        }
+        Some(PriceEvidence::Rejected(PriceRejection::InvalidPrice)) => {
+            (QuantityState::Valid, PriceState::Invalid, None)
+        }
+        Some(PriceEvidence::Bound(price)) => {
+            if !price.unit_valid {
+                return (
+                    QuantityState::InvalidUnit,
+                    PriceState::Invalid,
+                    Some(price.amount),
+                );
+            }
+            let identity = match subject {
+                Some(subject) => price.matches_identity(check_id, subject),
+                None => false,
+            };
+            let interval_matches = match interval {
+                Some(interval) => price.matches_interval(interval) && price.rate_covers(interval),
+                None => false,
+            };
+            let valid = identity
+                && interval_matches
+                && price.amount_valid
+                && price.amount >= 0
+                && price.quantity_scaled >= 0
+                && price.rate_scaled >= 0;
+            (
+                QuantityState::Valid,
+                if valid {
+                    PriceState::Valid
+                } else {
+                    PriceState::Invalid
+                },
+                Some(price.amount),
+            )
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn evaluated_signal(evidence: &NetworkEvidence<'_>) -> Option<Signal> {
+    let (source, provenance, scope) =
+        observation_states(evidence.check_id, evidence.subject, evidence.observation);
+    effective_signal(evidence, source, provenance, scope)
+}
+
+#[cfg(not(inventory_verus))]
+pub fn make_core_input<'a>(evidence: &NetworkEvidence<'a>) -> CoreInput {
+    let policy = policy(evidence.check_id);
+    let (source, provenance, scope) =
+        observation_states(evidence.check_id, evidence.subject, evidence.observation);
+    let signal = effective_signal(evidence, source, provenance, scope);
+    let (quantity, price, amount) = price_states(
+        evidence.check_id,
+        evidence.subject,
+        evidence.interval,
+        evidence.price,
+    );
+    CoreInput {
+        subject_present: match evidence.subject {
+            Some(subject) => {
+                !subject.account.is_empty()
+                    && !subject.region.is_empty()
+                    && !subject.resource_id.is_empty()
+            }
+            None => false,
+        },
+        kind: match evidence.subject {
+            Some(subject) => subject.kind,
+            None => NetworkKind::Other,
+        },
+        signal: signal.map(core_signal),
+        source,
+        provenance,
+        interval: core_interval(
+            policy,
+            evidence.interval,
+            evidence.observation,
+            evidence.price,
+        ),
+        scope,
+        protection: evidence.protection,
+        quantity,
+        price,
+        amount,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn assessment_with_decision<'a>(
+    evidence: &NetworkEvidence<'a>,
+    evaluation: CoreInput,
+    decision: CoreDecision,
+) -> Assessment<'a> {
+    let policy = policy(evidence.check_id);
+    let cleanup_guidance = match (decision, evidence.protection) {
+        (CoreDecision::Priced { .. }, Some(protection)) => match guidance(protection) {
+            CoreGuidance::Allowed => CleanupGuidance::Allowed(policy.remediation()),
+            CoreGuidance::Protected => CleanupGuidance::Blocked(ProtectionBlock::Protected),
+            CoreGuidance::Retained => CleanupGuidance::Blocked(ProtectionBlock::Retained),
+            CoreGuidance::Unknown => CleanupGuidance::Blocked(ProtectionBlock::Unknown),
+        },
+        _ => CleanupGuidance::Withheld,
+    };
+    Assessment {
+        check_id: evidence.check_id,
+        subject: evidence.subject,
+        signal: evaluated_signal(evidence),
+        interval: evidence.interval,
+        observation: evidence.observation,
+        protection: evidence.protection,
+        price: evidence.price,
+        decision,
+        cleanup_guidance,
+        evaluation,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+pub fn assess<'a>(evidence: &NetworkEvidence<'a>) -> Assessment<'a> {
+    let policy = policy(evidence.check_id);
+    let input = make_core_input(evidence);
+    let decision = evaluate_core(policy, input);
+    assessment_with_decision(evidence, input, decision)
+}

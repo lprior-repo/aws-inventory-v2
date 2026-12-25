@@ -100,11 +100,6 @@ impl WirePresenceMask {
     }
 
     #[inline(always)]
-    pub const fn is_present(self, index: usize) -> bool {
-        self.contains(index)
-    }
-
-    #[inline(always)]
     pub fn record_name(&mut self, wire_name: &[u8], members: &[&[u8]]) -> bool {
         let mut matched = false;
         let mut i = 0;
@@ -643,16 +638,6 @@ impl<'a, const SIMD: bool> JsonCursor<'a, SIMD> {
     }
 
     #[inline(always)]
-    pub fn try_null(&mut self) -> Result<bool, DecodeError> {
-        if self.peek()? == b'n' {
-            self.literal(b"null")?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
-    }
-
-    #[inline(always)]
     pub fn try_key(&mut self, lit: &[u8]) -> bool {
         match self.b.get(self.i..self.i + lit.len()) {
             Some(x) if x == lit => {
@@ -1132,49 +1117,35 @@ pub const REPLACEMENT: &[u8] = "\u{FFFD}".as_bytes();
 
 #[inline(always)]
 pub fn needs_text_check(raw: &[u8]) -> bool {
-    bytes_flagged::<false>(raw)
-}
-
-#[inline(always)]
-pub fn needs_jsonb_fix(raw: &[u8]) -> bool {
-    bytes_flagged::<true>(raw)
+    bytes_flagged(raw)
 }
 
 #[cfg(all(feature = "simd", target_arch = "x86_64"))]
 #[inline(always)]
-fn bytes_flagged<const SLASH: bool>(raw: &[u8]) -> bool {
+fn bytes_flagged(raw: &[u8]) -> bool {
     use std::arch::x86_64::{
-        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8,
+        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128,
         _mm_setzero_si128,
     };
     let n = raw.len();
     let mut i = 0;
     unsafe {
         let zero = _mm_setzero_si128();
-        let slash = _mm_set1_epi8(b'\\' as i8);
         while i + 16 <= n {
             let v: __m128i = _mm_loadu_si128(raw.as_ptr().add(i).cast());
-            let mut f = _mm_or_si128(v, _mm_cmpeq_epi8(v, zero));
-            if SLASH {
-                f = _mm_or_si128(f, _mm_cmpeq_epi8(v, slash));
-            }
+            let f = _mm_or_si128(v, _mm_cmpeq_epi8(v, zero));
             if _mm_movemask_epi8(f) != 0 {
                 return true;
             }
             i += 16;
         }
     }
-    raw[i..]
-        .iter()
-        .any(|&b| b == 0 || b >= 0x80 || (SLASH && b == b'\\'))
+    raw[i..].iter().any(|&b| b == 0 || b >= 0x80)
 }
 
 #[cfg(not(all(feature = "simd", target_arch = "x86_64")))]
 #[inline(always)]
-fn bytes_flagged<const SLASH: bool>(raw: &[u8]) -> bool {
-    if SLASH && memchr::memchr(b'\\', raw).is_some() {
-        return true;
-    }
+fn bytes_flagged(raw: &[u8]) -> bool {
     span_bad::<false>(raw)
 }
 

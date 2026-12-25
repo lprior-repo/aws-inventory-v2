@@ -430,7 +430,6 @@ fn dispatch_failure_kind(
 }
 
 pub(crate) fn is_name_resolution_error(source: &(dyn Error + 'static)) -> bool {
-
     std::iter::successors(Some(source), |&cause| cause.source())
         .any(|cause| is_name_resolution_message(&cause.to_string()))
 }
@@ -496,7 +495,6 @@ fn fits_significand(value: i64, digits: u32) -> bool {
 }
 
 pub fn narrow_f32(value: f64) -> Option<f32> {
-
     if !value.is_finite() {
         return None;
     }

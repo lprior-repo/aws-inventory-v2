@@ -112,10 +112,6 @@ impl Credentials {
             None => false,
         }
     }
-
-    pub fn needs_refresh(&self, margin: Duration) -> bool {
-        self.needs_refresh_at(SystemTime::now(), margin)
-    }
 }
 
 impl fmt::Debug for Credentials {
@@ -238,14 +234,6 @@ impl CredentialProvider {
         Self::with_config(CredentialProviderConfig::default())
     }
 
-    pub fn with_profile(profile: impl Into<String>) -> Self {
-        let config = CredentialProviderConfig {
-            profile: Some(profile.into()),
-            ..CredentialProviderConfig::default()
-        };
-        Self::with_config(config)
-    }
-
     pub fn with_config(config: CredentialProviderConfig) -> Self {
         Self {
             static_creds: None,
@@ -307,10 +295,6 @@ impl CredentialProvider {
             source,
         });
         Ok(credentials)
-    }
-
-    pub fn force_refresh(&self) -> Result<Credentials, CredsError> {
-        self.force_refresh_arc().map(|arc| (*arc).clone())
     }
 
     pub fn source(&self) -> Result<Option<CredentialSource>, CredsError> {

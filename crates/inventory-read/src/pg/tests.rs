@@ -191,7 +191,8 @@ async fn postgres_separates_unfinished_work_from_observed_history() -> TestResul
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_freshness_reports_a_tied_failure_over_a_complete_without_retained_order() -> TestResult {
+async fn postgres_freshness_reports_a_tied_failure_over_a_complete_without_retained_order()
+-> TestResult {
     use inventory_core::inventory::{
         AccountId, OperationId, Region, ScopeKey, ScopeOutcome, ServiceId,
     };

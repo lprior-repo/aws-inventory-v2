@@ -182,29 +182,6 @@ pub fn preflight_svg_dimensions(
     metrics::preflight_canvas_size(graph, graph.evidence())
 }
 
-pub fn measure_svg(
-    graph: &CanonicalGraph<'_>,
-    limits: RenderLimits,
-) -> Result<(usize, usize), RenderError> {
-    let limits = limits.bounded();
-    let (scene, dimensions) = prepare_svg(graph, limits)?;
-    let mut counter = ByteCounter::default();
-    render_document(
-        &mut counter,
-        &scene,
-        graph.evidence(),
-        graph.coverage(),
-        dimensions,
-    )?;
-    if !decision::within_limit(counter.0, limits.max_output_bytes) {
-        return Err(RenderError::OutputLimitExceeded {
-            actual: counter.0,
-            limit: limits.max_output_bytes,
-        });
-    }
-    Ok((dimensions.0, dimensions.1))
-}
-
 fn prepare_svg<'g>(
     graph: &CanonicalGraph<'g>,
     limits: RenderLimits,

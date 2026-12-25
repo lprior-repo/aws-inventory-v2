@@ -5,10 +5,12 @@ use inventory_core::inventory::{AccountId, EdgeSource, Region, Relation, Resourc
 use super::{
     CapacityCoverageState, CapacityDirection, CapacityInventoryError, CapacityMeasure,
     CapacityResource, CapacityTotalState, CapacityUnit, CapacityUnknownReason, TotalIssue,
-    reserve, total_issue, coverage_state_for,
+    coverage_state_for, reserve, total_issue,
 };
 use crate::evidence::edge::{EdgeIndex, ScopeState};
-use crate::snapshot::s05::{Endpoint, EvidenceEdge, ReferenceOutcome, Resolution, ResolutionStatus};
+use crate::snapshot::s05::{
+    Endpoint, EvidenceEdge, ReferenceOutcome, Resolution, ResolutionStatus,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RelationshipCoverageState {
@@ -49,7 +51,13 @@ pub(super) fn unresolved_capacity(
     relation: Option<Relation>,
     resolution: Option<ResolutionStatus>,
 ) -> UnresolvedCapacity {
-    UnresolvedCapacity { resource, unit, reason, relation, resolution }
+    UnresolvedCapacity {
+        resource,
+        unit,
+        reason,
+        relation,
+        resolution,
+    }
 }
 
 impl UnresolvedCapacity {
@@ -177,7 +185,9 @@ pub(super) fn collect_memberships(
     let mut memberships = Vec::new();
     reserve(
         &mut memberships,
-        reserve_count.checked_mul(2).ok_or(CapacityInventoryError::InputLimitExceeded)?,
+        reserve_count
+            .checked_mul(2)
+            .ok_or(CapacityInventoryError::InputLimitExceeded)?,
     )?;
     for resource in resources {
         let source = super::endpoint(&resource.key)?;
@@ -242,7 +252,9 @@ fn append_membership_or_unresolved(
             issues.push(total_issue(&resource.key, resource.unit));
             return Ok(());
         }
-        let resource_scope = index.neighborhood(super::endpoint(&resource.key)?).scope_state();
+        let resource_scope = index
+            .neighborhood(super::endpoint(&resource.key)?)
+            .scope_state();
         let from_scope = index.neighborhood(edge.from()).scope_state();
         let to_scope = index.neighborhood(edge.to()).scope_state();
         if resource_scope != ScopeState::Complete
@@ -266,8 +278,14 @@ fn append_verified_membership(
     unresolved: &mut Vec<UnresolvedCapacity>,
     issues: &mut Vec<TotalIssue>,
 ) -> Result<(), CapacityInventoryError> {
-    let from = edge.from().resource_key().map_err(|_| CapacityInventoryError::InvalidEndpoint)?;
-    let to = edge.to().resource_key().map_err(|_| CapacityInventoryError::InvalidEndpoint)?;
+    let from = edge
+        .from()
+        .resource_key()
+        .map_err(|_| CapacityInventoryError::InvalidEndpoint)?;
+    let to = edge
+        .to()
+        .resource_key()
+        .map_err(|_| CapacityInventoryError::InvalidEndpoint)?;
     let provenance = edge.provenance();
     let relation = match Relation::parse(edge.relation()) {
         Ok(relation) => relation,
@@ -394,14 +412,27 @@ pub(super) fn build_relationship_totals(
     reserve(&mut result, memberships.len())?;
     let mut cursor = 0;
     while cursor < memberships.len() {
-        let first = memberships.get(cursor).ok_or(CapacityInventoryError::InputLimitExceeded)?;
+        let first = memberships
+            .get(cursor)
+            .ok_or(CapacityInventoryError::InputLimitExceeded)?;
         let start = cursor;
-        cursor = cursor.checked_add(1).ok_or(CapacityInventoryError::InputLimitExceeded)?;
-        while memberships.get(cursor).is_some_and(|next| same_membership_group(first, next)) {
-            cursor = cursor.checked_add(1).ok_or(CapacityInventoryError::InputLimitExceeded)?;
+        cursor = cursor
+            .checked_add(1)
+            .ok_or(CapacityInventoryError::InputLimitExceeded)?;
+        while memberships
+            .get(cursor)
+            .is_some_and(|next| same_membership_group(first, next))
+        {
+            cursor = cursor
+                .checked_add(1)
+                .ok_or(CapacityInventoryError::InputLimitExceeded)?;
         }
-        let rows = memberships.get(start..cursor).ok_or(CapacityInventoryError::InputLimitExceeded)?;
-        result.push(build_relationship_group(first, rows, resources, coverage, issues)?);
+        let rows = memberships
+            .get(start..cursor)
+            .ok_or(CapacityInventoryError::InputLimitExceeded)?;
+        result.push(build_relationship_group(
+            first, rows, resources, coverage, issues,
+        )?);
     }
     Ok(result)
 }
@@ -504,8 +535,20 @@ fn relationship_measures(
     let [first_known, second_known] = known;
     let [first_overflow, second_overflow] = overflow;
     [
-        relationship_measure(first_measure, first_sum, first_known, first_overflow, partial),
-        relationship_measure(second_measure, second_sum, second_known, second_overflow, partial),
+        relationship_measure(
+            first_measure,
+            first_sum,
+            first_known,
+            first_overflow,
+            partial,
+        ),
+        relationship_measure(
+            second_measure,
+            second_sum,
+            second_known,
+            second_overflow,
+            partial,
+        ),
     ]
 }
 

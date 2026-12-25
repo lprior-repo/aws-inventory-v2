@@ -206,7 +206,6 @@ const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
     count(*) FILTER (WHERE state=1) AS leased FROM inventory.work_queue WHERE state IN (0,1)";
 
 impl Snapshot {
-
     pub async fn scope_coverage(
         &mut self,
         now_ms: i64,

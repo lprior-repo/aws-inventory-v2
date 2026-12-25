@@ -477,7 +477,7 @@ pub fn record_containers_observation(
             context,
         };
         let outcome = intake.log.record_observation(input)?;
-        let finding = recorded_finding(&intake.log, observation, false)?;
+        let finding = recorded_finding(&intake.log, observation)?;
         if matches!(outcome, DedupOutcome::Duplicate { .. }) {
             intake.add_duplicate_coverage(section_id, observation)?;
         } else {
@@ -508,7 +508,7 @@ pub fn record_containers_observation(
         amount_basis,
     };
     let dedup = intake.log.record_observation(input)?;
-    let finding = recorded_finding(&intake.log, observation, false)?;
+    let finding = recorded_finding(&intake.log, observation)?;
     intake.replace_current(section_id, observation, Some(finding), false)?;
     Ok(match dedup {
         DedupOutcome::Duplicate { .. } => ContainersIntakeOutcome::Duplicate,
@@ -555,7 +555,6 @@ fn record_unknown_observation(
 fn recorded_finding(
     log: &FindingLog,
     observation: ContainersObservation<'_>,
-    unknown: bool,
 ) -> Result<Finding, ContainersIntakeError> {
     let subject_key = observation.resource.id.as_str().as_bytes();
     match log.entries().iter().find(|finding| {
@@ -563,7 +562,7 @@ fn recorded_finding(
             && finding.rule_version() == RULE_VERSION
             && finding.subject_key() == subject_key
             && finding.period() == observation.period
-            && (unknown || finding_scope_matches(finding, observation.resource))
+            && finding_scope_matches(finding, observation.resource)
     }) {
         Some(finding) => Ok(*finding),
         None => Err(ContainersIntakeError::InternalState),
@@ -648,10 +647,7 @@ pub(crate) mod tests_plain {
     pub(crate) use crate::report::csv::savings::BillingPeriod;
     pub(crate) use crate::report::csv::savings::encode_savings_csv;
     pub(crate) use crate::report::redaction::{RedactionPolicy, share_view};
-    pub(crate) use crate::waste::wcontainers01::{
-        CheckId, Classification, ContainersEvidence, SubjectKind,
-    };
-    pub(crate) use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    pub(crate) use inventory_core::inventory::ResourceKey;
 }
 
 pub fn resource_key(
