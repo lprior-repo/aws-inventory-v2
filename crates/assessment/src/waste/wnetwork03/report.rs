@@ -246,7 +246,7 @@ impl ReportConsumer {
                 finding,
                 amount.as_deref(),
                 currency,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             )?);
         }
         Ok(encode_savings_csv(&view, &safe, &recommendations)?)

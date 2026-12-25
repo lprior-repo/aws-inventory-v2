@@ -751,7 +751,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
         assert_eq!(ids.len(), 1);
         assert_eq!(ids.first().map(|(id, _)| *id), Some(policy));
         assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
-        assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["hourly"]);
+        assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["monthly"]);
 
         if policy == PolicyId::VpnSustainedIdle {
             let (mut observation, rate) = report_evidence(policy, &resource);
@@ -1054,9 +1054,9 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() {
 }
 
 #[test]
-fn hourly_report_savings_project_billed_total_not_rate() {
+fn report_savings_project_monthly_billed_total_not_rate() {
     let policy = PolicyId::EmptyTransitGateway;
-    let resource = resource_for(policy, "tgw-hourly-savings");
+    let resource = resource_for(policy, "tgw-monthly-savings");
     let base = report_request(policy, resource.clone());
     let mut observation = base.request.observation;
     observation.quantity.as_mut().unwrap().amount_scaled = 2 * PRICE_SCALE;
@@ -1074,7 +1074,7 @@ fn hourly_report_savings_project_billed_total_not_rate() {
                 && amount.quantity_scaled() == 2 * PRICE_SCALE
     ));
     assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["10"]);
-    assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["hourly"]);
+    assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["monthly"]);
 }
 
 #[test]
