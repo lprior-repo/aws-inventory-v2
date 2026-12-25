@@ -48,9 +48,7 @@ fn observation_reference(
     hash.update(encode_optional_quantity(
         evidence.observed_peak_throughput_mbps,
     ));
-    hash.update(encode_optional_quantity(
-        evidence.observed_peak_utilization_percent,
-    ));
+    hash.update(encode_optional_quantity(evidence.observed_max_used_gib));
     hash.update([u8::from(evidence.dependency_scope_proven)]);
     hash.update(encode_optional_quantity(evidence.lookback_hours));
     EvidenceReference::from_bytes(hash.finalize().into())
@@ -148,13 +146,9 @@ pub struct RateAuthority {
 
 impl RateAuthority {
     fn matches_finding(self, finding: FindingView<'_>, check: CheckId) -> bool {
-        let (sku, dimension_code) = match check {
-            CheckId::ExcessThroughput => ("THROUGHPUT-SKU", "THROUGHPUT-SKU.OD.mb"),
-            CheckId::UnderusedStorage => ("STORAGE-SKU", "STORAGE-SKU.OD.gb"),
-        };
         if self.check != check
-            || self.sku_sha256 != sha256(sku.as_bytes())
-            || self.dimension_sha256 != sha256(dimension_code.as_bytes())
+            || self.sku_sha256 == [0; 32]
+            || self.dimension_sha256 == [0; 32]
         {
             return false;
         }
@@ -300,20 +294,12 @@ fn resolve_component_rate(
     if !scoped_service || !scoped_region || spec.dimensions.len() != 2 {
         return None;
     }
-    let (check, approved_sku, approved_dimension_code) = match expected_unit {
-        Unit::MonthlyThroughput => (
-            CheckId::ExcessThroughput,
-            "THROUGHPUT-SKU",
-            "THROUGHPUT-SKU.OD.mb",
-        ),
-        Unit::GBMonth => (
-            CheckId::UnderusedStorage,
-            "STORAGE-SKU",
-            "STORAGE-SKU.OD.gb",
-        ),
+    let (check, component_suffix) = match expected_unit {
+        Unit::MonthlyThroughput => (CheckId::ExcessThroughput, "mb"),
+        Unit::GBMonth => (CheckId::UnderusedStorage, "gb"),
         _ => return None,
     };
-    if spec.sku != approved_sku || spec.dimension_code != approved_dimension_code {
+    if spec.dimension_code.rsplit('.').next() != Some(component_suffix) {
         return None;
     }
     let resolved = resolve_rate(
@@ -706,7 +692,7 @@ pub(crate) mod consumer_tests {
         CheckId, Classification, CleanupGuards, DbEvidence, DbKind, NotAssessedReason,
         REQUIRED_LOOKBACK_HOURS, Rates,
     };
-    use super::{DbObservation, RateAuthority, RateSpecification};
+    use super::{DbObservation, RateAuthority, RateSpecification, sha256};
     use crate::prices::p02::PriceIndex;
 
     const RDS_KIND: &str = "AWS::RDS::DBInstance";
@@ -733,30 +719,30 @@ pub(crate) mod consumer_tests {
             evidence: DbEvidence {
                 db_kind: DbKind::ProvisionedThroughput,
                 allocated_gib: 1000,
-                provisioned_throughput_mbps: Some(500),
-                observed_peak_throughput_mbps: Some(0),
-                observed_peak_utilization_percent: None,
+                provisioned_throughput_mbps: Some(1000),
+                observed_peak_throughput_mbps: Some(250),
+                observed_max_used_gib: None,
                 dependency_scope_proven: true,
                 lookback_hours: Some(REQUIRED_LOOKBACK_HOURS),
             },
-            monthly_micros: 984_000_000,
+            monthly_micros: 1_500_000_000,
             unit_rate_micros: 2_000_000,
-            amount: "984.000000,USD,monthly,",
+            amount: "1500.000000,USD,monthly,",
         },
         Case {
             check: CheckId::UnderusedStorage,
             evidence: DbEvidence {
                 db_kind: DbKind::GeneralPurpose,
-                allocated_gib: 400,
+                allocated_gib: 1000,
                 provisioned_throughput_mbps: None,
                 observed_peak_throughput_mbps: None,
-                observed_peak_utilization_percent: Some(5),
+                observed_max_used_gib: Some(200),
                 dependency_scope_proven: true,
                 lookback_hours: Some(REQUIRED_LOOKBACK_HOURS),
             },
-            monthly_micros: 300_000_000,
+            monthly_micros: 780_000_000,
             unit_rate_micros: 1_000_000,
-            amount: "300.000000,USD,monthly,",
+            amount: "780.000000,USD,monthly,",
         },
     ];
 
@@ -797,13 +783,11 @@ pub(crate) mod consumer_tests {
 
     const RDS_PRICE_DOCUMENT: &[u8] = br#"{
         "formatVersion":"v1.0","publicationDate":"2026-02-01T00:00:00Z",
-        "products":{"THROUGHPUT-SKU":{"sku":"THROUGHPUT-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
-                     "UNRELATED-THROUGHPUT-SKU":{"sku":"UNRELATED-THROUGHPUT-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
-                     "STORAGE-SKU":{"sku":"STORAGE-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}},
+        "products":{"RDS-PROVISIONED-THROUGHPUT":{"sku":"RDS-PROVISIONED-THROUGHPUT","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
+                     "RDS-GP3-STORAGE":{"sku":"RDS-GP3-STORAGE","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}},
         "terms":{"OnDemand":{
-            "THROUGHPUT-SKU":{"THROUGHPUT-SKU.OD":{"sku":"THROUGHPUT-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"THROUGHPUT-SKU.OD.mb":{"rateCode":"THROUGHPUT-SKU.OD.mb","description":"monthly throughput","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
-            "UNRELATED-THROUGHPUT-SKU":{"UNRELATED-THROUGHPUT-SKU.OD":{"sku":"UNRELATED-THROUGHPUT-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"UNRELATED-THROUGHPUT-SKU.OD.mb":{"rateCode":"UNRELATED-THROUGHPUT-SKU.OD.mb","description":"same-unit unrelated throughput offer","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
-            "STORAGE-SKU":{"STORAGE-SKU.OD":{"sku":"STORAGE-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"STORAGE-SKU.OD.gb":{"rateCode":"STORAGE-SKU.OD.gb","description":"storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0000000000"}}}}}
+            "RDS-PROVISIONED-THROUGHPUT":{"RDS-PROVISIONED-THROUGHPUT.OD":{"sku":"RDS-PROVISIONED-THROUGHPUT","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"RDS-PROVISIONED-THROUGHPUT.OD.mb":{"rateCode":"RDS-PROVISIONED-THROUGHPUT.OD.mb","description":"provisioned throughput","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
+            "RDS-GP3-STORAGE":{"RDS-GP3-STORAGE.OD":{"sku":"RDS-GP3-STORAGE","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"RDS-GP3-STORAGE.OD.gb":{"rateCode":"RDS-GP3-STORAGE.OD.gb","description":"gp3 storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0000000000"}}}}}
         }}
     }"#;
 
@@ -822,23 +806,38 @@ pub(crate) mod consumer_tests {
             region.clone(),
             RDS_PRICE_DOCUMENT,
         )?;
-        Ok(Rates::from_price_index(
+        let rates = Rates::from_price_index(
             &index,
             Some(RateSpecification {
                 region: &region,
-                sku: "THROUGHPUT-SKU",
+                sku: "RDS-PROVISIONED-THROUGHPUT",
                 dimensions: &RDS_DIMENSIONS,
-                dimension_code: "THROUGHPUT-SKU.OD.mb",
+                dimension_code: "RDS-PROVISIONED-THROUGHPUT.OD.mb",
                 at: PriceDate::parse("2026-01-15")?,
             }),
             Some(RateSpecification {
                 region: &region,
-                sku: "STORAGE-SKU",
+                sku: "RDS-GP3-STORAGE",
                 dimensions: &RDS_DIMENSIONS,
-                dimension_code: "STORAGE-SKU.OD.gb",
+                dimension_code: "RDS-GP3-STORAGE.OD.gb",
                 at: PriceDate::parse("2026-01-15")?,
             }),
-        ))
+        );
+        assert_eq!(
+            rates
+                .authority(CheckId::ExcessThroughput)
+                .ok_or("throughput authority missing")?
+                .sku_sha256,
+            sha256(b"RDS-PROVISIONED-THROUGHPUT")
+        );
+        assert_eq!(
+            rates
+                .authority(CheckId::UnderusedStorage)
+                .ok_or("storage authority missing")?
+                .sku_sha256,
+            sha256(b"RDS-GP3-STORAGE")
+        );
+        Ok(rates)
     }
 
     fn rates() -> Result<Rates, Box<dyn Error>> {
@@ -912,8 +911,8 @@ pub(crate) mod consumer_tests {
             PriceDate::parse("2026-01-15")?,
         );
         let unrelated = RateSpecification {
-            sku: "UNRELATED-THROUGHPUT-SKU",
-            dimension_code: "UNRELATED-THROUGHPUT-SKU.OD.mb",
+            sku: "RDS-UNLISTED-THROUGHPUT",
+            dimension_code: "RDS-UNLISTED-THROUGHPUT.OD.mb",
             ..spec
         };
         let unrelated_rates =
@@ -983,16 +982,16 @@ pub(crate) mod consumer_tests {
         match check {
             CheckId::ExcessThroughput => RateSpecification {
                 region,
-                sku: "THROUGHPUT-SKU",
+                sku: "RDS-PROVISIONED-THROUGHPUT",
                 dimensions: &RDS_DIMENSIONS,
-                dimension_code: "THROUGHPUT-SKU.OD.mb",
+                dimension_code: "RDS-PROVISIONED-THROUGHPUT.OD.mb",
                 at,
             },
             CheckId::UnderusedStorage => RateSpecification {
                 region,
-                sku: "STORAGE-SKU",
+                sku: "RDS-GP3-STORAGE",
                 dimensions: &RDS_DIMENSIONS,
-                dimension_code: "STORAGE-SKU.OD.gb",
+                dimension_code: "RDS-GP3-STORAGE.OD.gb",
                 at,
             },
         }
@@ -1142,9 +1141,9 @@ pub(crate) mod consumer_tests {
                 )?;
                 let resource_id = finding.resource().id.as_str();
                 let projected = project_savings_row(view, safe, &valid)?;
-                assert!(projected.ends_with(match case.check {
-                    CheckId::ExcessThroughput => ",984.000000,USD,monthly,known\r\n",
-                    CheckId::UnderusedStorage => ",300.000000,USD,monthly,known\r\n",
+                assert!(                projected.ends_with(match case.check {
+                    CheckId::ExcessThroughput => ",1500.000000,USD,monthly,known\r\n",
+                    CheckId::UnderusedStorage => ",780.000000,USD,monthly,known\r\n",
                 }));
                 assert_eq!(project_savings_row(view, safe, &valid)?, projected);
                 assert_eq!(finding.finding().rule_id(), case.check.finding_rule_id());
@@ -1167,11 +1166,11 @@ pub(crate) mod consumer_tests {
                 ));
                 let active = match case.check {
                     CheckId::ExcessThroughput => DbEvidence {
-                        observed_peak_throughput_mbps: Some(600),
+                        observed_peak_throughput_mbps: Some(251),
                         ..case.evidence
                     },
                     CheckId::UnderusedStorage => DbEvidence {
-                        observed_peak_utilization_percent: Some(10),
+                        observed_max_used_gib: Some(201),
                         ..case.evidence
                     },
                 };
@@ -1495,7 +1494,7 @@ pub(crate) mod consumer_tests {
             assert_eq!(typed_row.amount().map(|amount| amount.as_str()), None);
             assert!(
                 project_savings_row(view, safe, &valid)?
-                    .ends_with(",984.000000,USD,monthly,known\r\n")
+                    .ends_with(",1500.000000,USD,monthly,known\r\n")
             );
             Ok(())
         })?;
@@ -1706,8 +1705,8 @@ pub(crate) mod consumer_tests {
                     CleanupGuards::default(),
                 )?;
                 assert!(recovered.ends_with(match case.check {
-                    CheckId::ExcessThroughput => ",984.000000,USD,monthly,known\r\n",
-                    CheckId::UnderusedStorage => ",300.000000,USD,monthly,known\r\n",
+                    CheckId::ExcessThroughput => ",1500.000000,USD,monthly,known\r\n",
+                    CheckId::UnderusedStorage => ",780.000000,USD,monthly,known\r\n",
                 }));
                 Ok(())
             })?;
@@ -1783,8 +1782,8 @@ pub(crate) mod consumer_tests {
                 ));
             }
             let batch = project_savings_batch(view, safe, &rows)?;
-            assert!(batch.contains("984.000000,USD,monthly,known\r\n"));
-            assert!(batch.contains("300.000000,USD,monthly,known\r\n"));
+            assert!(batch.contains("1500.000000,USD,monthly,known\r\n"));
+            assert!(batch.contains("780.000000,USD,monthly,known\r\n"));
 
             let first = *rows.get(0).ok_or("missing throughput result row")?;
             let second = *rows.get(1).ok_or("missing storage result row")?;

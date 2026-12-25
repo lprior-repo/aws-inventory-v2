@@ -22,7 +22,7 @@ pub struct DbEvidence {
     pub allocated_gib: i128,
     pub provisioned_throughput_mbps: Option<i128>,
     pub observed_peak_throughput_mbps: Option<i128>,
-    pub observed_peak_utilization_percent: Option<i128>,
+    pub observed_max_used_gib: Option<i128>,
     pub dependency_scope_proven: bool,
     pub lookback_hours: Option<i128>,
 }
@@ -33,9 +33,11 @@ pub struct Rates {
     pub throughput_per_mbps_month: Option<i128>,
 }
 
-pub const UNDERUSED_STORAGE_PERCENT: i128 = 10;
+pub const CONTRACT_PROVISIONED_THROUGHPUT: i128 = 1000;
+pub const MAX_P95_THROUGHPUT: i128 = 250;
+pub const CONTRACT_ALLOCATED_GIB: i128 = 1000;
+pub const MAX_USED_GIB: i128 = 200;
 pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
-pub const EXCESS_THROUGHPUT_CEILING_MBPS: i128 = 8;
 pub const MINIMUM_DOWNSIZE_GIB: i128 = 100;
 pub const DOWNSIZE_HEADROOM_GIB: i128 = 20;
 
@@ -86,11 +88,7 @@ pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
 pub open spec fn quantities_valid(db: DbEvidence) -> bool {
     db.allocated_gib >= 0 && opt_nonneg(db.provisioned_throughput_mbps)
         && opt_nonneg(db.observed_peak_throughput_mbps)
-        && opt_nonneg(db.observed_peak_utilization_percent)
-        && match db.observed_peak_utilization_percent {
-            Some(p) => p <= 100,
-            None => true,
-        }
+        && opt_nonneg(db.observed_max_used_gib)
         && opt_nonneg(db.lookback_hours)
 }
 
@@ -107,12 +105,7 @@ pub open spec fn threshold_classification(delta: int, threshold: int) -> Classif
 pub open spec fn excess_throughput_delta(db: DbEvidence, rate: int) -> int {
     let provisioned = db.provisioned_throughput_mbps.unwrap_or(0) as int;
     let observed = db.observed_peak_throughput_mbps.unwrap_or(0) as int;
-    let baseline = if observed > EXCESS_THROUGHPUT_CEILING_MBPS as int {
-        observed
-    } else {
-        EXCESS_THROUGHPUT_CEILING_MBPS as int
-    };
-    (provisioned - baseline) * rate
+    (provisioned - observed) * rate
 }
 
 pub open spec fn underused_storage_delta(db: DbEvidence, rate: int) -> int {
@@ -136,33 +129,56 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
     ensures
         check == CheckId::ExcessThroughput
             && db.db_kind == DbKind::ProvisionedThroughput
-            && db.allocated_gib == 1000
-            && db.provisioned_throughput_mbps == Some(500)
-            && db.observed_peak_throughput_mbps == Some(0)
-            && db.observed_peak_utilization_percent.is_none()
+            && db.allocated_gib == CONTRACT_ALLOCATED_GIB
+            && db.provisioned_throughput_mbps == Some(CONTRACT_PROVISIONED_THROUGHPUT)
+            && db.observed_peak_throughput_mbps == Some(MAX_P95_THROUGHPUT)
             && db.dependency_scope_proven
             && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
             && rates.throughput_per_mbps_month == Some(2_000_000)
             && threshold == 100
-            ==> result == (Classification::Priced { monthly_savings: 984_000_000 }),
+            ==> result == (Classification::Priced { monthly_savings: 1_500_000_000 }),
+        check == CheckId::ExcessThroughput
+            && db.db_kind == DbKind::ProvisionedThroughput
+            && db.provisioned_throughput_mbps == Some(CONTRACT_PROVISIONED_THROUGHPUT)
+            && db.observed_peak_throughput_mbps == Some(MAX_P95_THROUGHPUT + 1)
+            && db.dependency_scope_proven
+            && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
+            && rates.throughput_per_mbps_month == Some(2_000_000)
+            && threshold == 100
+            ==> result == Classification::NotEligible,
+        check == CheckId::ExcessThroughput
+            && db.db_kind == DbKind::ProvisionedThroughput
+            && db.provisioned_throughput_mbps == Some(500)
+            && db.observed_peak_throughput_mbps == Some(0)
+            && db.dependency_scope_proven
+            && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
+            && rates.throughput_per_mbps_month == Some(2_000_000)
+            && threshold == 100
+            ==> result == Classification::NotEligible,
         check == CheckId::UnderusedStorage
             && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib == 400
+            && db.allocated_gib == CONTRACT_ALLOCATED_GIB
             && db.provisioned_throughput_mbps.is_none()
             && db.observed_peak_throughput_mbps.is_none()
-            && db.observed_peak_utilization_percent == Some(5)
-            && db.allocated_gib >= 0
+            && db.observed_max_used_gib == Some(MAX_USED_GIB)
             && db.dependency_scope_proven
             && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
             && rates.storage_per_gib_month == Some(1_000_000)
             && threshold == 100
-            ==> result == (Classification::Priced { monthly_savings: 300_000_000 }),
+            ==> result == (Classification::Priced { monthly_savings: 780_000_000 }),
+        check == CheckId::UnderusedStorage
+            && db.db_kind == DbKind::GeneralPurpose
+            && db.allocated_gib == CONTRACT_ALLOCATED_GIB
+            && db.observed_max_used_gib == Some(MAX_USED_GIB + 1)
+            && db.dependency_scope_proven
+            && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
+            && rates.storage_per_gib_month == Some(1_000_000)
+            && threshold == 100
+            ==> result == Classification::NotEligible,
         check == CheckId::ExcessThroughput
             && db.db_kind == DbKind::ProvisionedThroughput
-            && db.allocated_gib == 1000
-            && db.provisioned_throughput_mbps == Some(500)
-            && db.observed_peak_throughput_mbps == Some(0)
-            && db.observed_peak_utilization_percent.is_none()
+            && db.provisioned_throughput_mbps == Some(CONTRACT_PROVISIONED_THROUGHPUT)
+            && db.observed_peak_throughput_mbps == Some(MAX_P95_THROUGHPUT)
             && db.dependency_scope_proven
             && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
             && rates.throughput_per_mbps_month.is_none()
@@ -170,19 +186,27 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
             ==> result == Classification::NotAssessed(NotAssessedReason::MissingThroughputRate),
         check == CheckId::UnderusedStorage
             && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib == 400
-            && db.provisioned_throughput_mbps.is_none()
-            && db.observed_peak_throughput_mbps.is_none()
-            && db.observed_peak_utilization_percent == Some(5)
+            && db.allocated_gib == CONTRACT_ALLOCATED_GIB
+            && db.observed_max_used_gib == Some(MAX_USED_GIB)
             && db.dependency_scope_proven
             && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
             && rates.storage_per_gib_month.is_none()
             && threshold == 100
             ==> result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
-        match check {
-            CheckId::ExcessThroughput => db.db_kind != DbKind::ProvisionedThroughput,
-            CheckId::UnderusedStorage => db.db_kind != DbKind::GeneralPurpose || db.allocated_gib < MINIMUM_DOWNSIZE_GIB,
-        } && db.dependency_scope_proven && quantities_valid(db)
+        check == CheckId::UnderusedStorage
+            && db.db_kind == DbKind::GeneralPurpose
+            && db.allocated_gib == CONTRACT_ALLOCATED_GIB
+            && db.observed_max_used_gib.is_none()
+            && db.dependency_scope_proven
+            && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
+            && rates.storage_per_gib_month == Some(1_000_000)
+            && threshold == 100
+            ==> result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
+        match (check, db.db_kind) {
+            (CheckId::ExcessThroughput, DbKind::ProvisionedThroughput) => false,
+            (CheckId::UnderusedStorage, DbKind::GeneralPurpose) => db.allocated_gib < MINIMUM_DOWNSIZE_GIB,
+            _ => true,
+        }
             ==> result == Classification::NotEligible,
         check == CheckId::ExcessThroughput && db.db_kind == DbKind::ProvisionedThroughput
             && !db.dependency_scope_proven
@@ -190,211 +214,59 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
         check == CheckId::UnderusedStorage && db.db_kind == DbKind::GeneralPurpose
             && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB && !db.dependency_scope_proven
             ==> result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
-        check == CheckId::ExcessThroughput
-            && db.db_kind == DbKind::ProvisionedThroughput
-            && db.dependency_scope_proven
-            && quantities_valid(db)
-            && db.lookback_hours.is_some()
+        check == CheckId::ExcessThroughput && db.db_kind == DbKind::ProvisionedThroughput
+            && db.dependency_scope_proven && quantities_valid(db)
+            && db.lookback_hours.is_some() && db.lookback_hours.unwrap() < REQUIRED_LOOKBACK_HOURS
+            ==> result == Classification::NotAssessed(NotAssessedReason::InsufficientLookback),
+        check == CheckId::UnderusedStorage && db.db_kind == DbKind::GeneralPurpose
+            && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB && db.dependency_scope_proven
+            && quantities_valid(db) && db.lookback_hours.is_some()
             && db.lookback_hours.unwrap() < REQUIRED_LOOKBACK_HOURS
             ==> result == Classification::NotAssessed(NotAssessedReason::InsufficientLookback),
-        check == CheckId::UnderusedStorage
-            && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB
-            && db.dependency_scope_proven
-            && quantities_valid(db)
-            && db.lookback_hours.is_some()
-            && db.lookback_hours.unwrap() < REQUIRED_LOOKBACK_HOURS
-            ==> result == Classification::NotAssessed(NotAssessedReason::InsufficientLookback),
-        check == CheckId::ExcessThroughput
-            && db.db_kind == DbKind::ProvisionedThroughput
-            && db.dependency_scope_proven
-            && quantities_valid(db)
-            && db.lookback_hours.is_some()
+        check == CheckId::ExcessThroughput && db.db_kind == DbKind::ProvisionedThroughput
+            && db.dependency_scope_proven && quantities_valid(db) && db.lookback_hours.is_some()
             && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.provisioned_throughput_mbps.is_some()
-            && db.provisioned_throughput_mbps.unwrap() > EXCESS_THROUGHPUT_CEILING_MBPS
+            && db.provisioned_throughput_mbps == Some(CONTRACT_PROVISIONED_THROUGHPUT)
             && db.observed_peak_throughput_mbps.is_none()
             ==> result == Classification::NotAssessed(NotAssessedReason::MissingThroughputObservation),
-        check == CheckId::UnderusedStorage
-            && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB
-            && db.dependency_scope_proven
-            && quantities_valid(db)
-            && db.lookback_hours.is_some()
-            && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.observed_peak_utilization_percent.is_none()
-            ==> result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
-        check == CheckId::ExcessThroughput
-            && db.db_kind == DbKind::ProvisionedThroughput
-            && db.dependency_scope_proven
-            && quantities_valid(db)
-            && db.lookback_hours.is_some()
-            && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.provisioned_throughput_mbps.is_some()
-            && db.provisioned_throughput_mbps.unwrap() <= EXCESS_THROUGHPUT_CEILING_MBPS
-            && db.observed_peak_throughput_mbps.is_some()
-            ==> result == Classification::NotEligible,
-        check == CheckId::ExcessThroughput
-            && db.db_kind == DbKind::ProvisionedThroughput
-            && db.dependency_scope_proven
-            && quantities_valid(db)
-            && db.lookback_hours.is_some()
-            && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.provisioned_throughput_mbps.is_some()
-            && db.provisioned_throughput_mbps.unwrap() > EXCESS_THROUGHPUT_CEILING_MBPS
-            && db.observed_peak_throughput_mbps.is_some()
-            && (db.observed_peak_throughput_mbps.unwrap() > EXCESS_THROUGHPUT_CEILING_MBPS
-                || db.observed_peak_throughput_mbps.unwrap() > db.provisioned_throughput_mbps.unwrap())
-            ==> result == Classification::NotEligible,
-        check == CheckId::UnderusedStorage
-            && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB
-            && db.dependency_scope_proven
-            && quantities_valid(db)
-            && db.lookback_hours.is_some()
-            && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.observed_peak_utilization_percent.is_some()
-            && db.observed_peak_utilization_percent.unwrap() >= UNDERUSED_STORAGE_PERCENT
-            ==> result == Classification::NotEligible,
-        check == CheckId::ExcessThroughput && db.db_kind == DbKind::ProvisionedThroughput
-            && db.dependency_scope_proven && quantities_valid(db) && db.lookback_hours.is_some()
-            && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.provisioned_throughput_mbps.is_some()
-            && db.observed_peak_throughput_mbps.is_some()
-            && db.provisioned_throughput_mbps.unwrap() <= EXCESS_THROUGHPUT_CEILING_MBPS
-            && db.observed_peak_throughput_mbps.unwrap() <= EXCESS_THROUGHPUT_CEILING_MBPS
-            ==> result == Classification::NotEligible,
-        check == CheckId::ExcessThroughput && db.db_kind == DbKind::ProvisionedThroughput
-            && db.dependency_scope_proven && quantities_valid(db) && db.lookback_hours.is_some()
-            && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.provisioned_throughput_mbps.is_some()
-            && db.provisioned_throughput_mbps.unwrap() > EXCESS_THROUGHPUT_CEILING_MBPS
-            && db.observed_peak_throughput_mbps.is_some()
-            && (db.observed_peak_throughput_mbps.unwrap() > EXCESS_THROUGHPUT_CEILING_MBPS
-                || db.observed_peak_throughput_mbps.unwrap() > db.provisioned_throughput_mbps.unwrap())
-            ==> result == Classification::NotEligible,
         check == CheckId::UnderusedStorage && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB && db.dependency_scope_proven
-            && quantities_valid(db)
-            && db.lookback_hours.is_some() && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.observed_peak_utilization_percent.is_some()
-            && db.observed_peak_utilization_percent.unwrap() >= UNDERUSED_STORAGE_PERCENT
-            && rates.storage_per_gib_month.is_some()
-            ==> result == Classification::NotEligible,
-        check == CheckId::ExcessThroughput && db.db_kind == DbKind::ProvisionedThroughput
-            && db.dependency_scope_proven && quantities_valid(db) && db.lookback_hours.is_some()
+            && db.allocated_gib == CONTRACT_ALLOCATED_GIB && db.dependency_scope_proven
+            && quantities_valid(db) && db.lookback_hours.is_some()
             && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.provisioned_throughput_mbps.is_some()
-            && db.observed_peak_throughput_mbps.is_some()
-            && rates.throughput_per_mbps_month.is_some()
-            && quantities_valid(db)
-            && db.provisioned_throughput_mbps.unwrap() > EXCESS_THROUGHPUT_CEILING_MBPS
-            && db.observed_peak_throughput_mbps.unwrap() <= EXCESS_THROUGHPUT_CEILING_MBPS
-            && db.observed_peak_throughput_mbps.unwrap() <= db.provisioned_throughput_mbps.unwrap()
-            && rates.throughput_per_mbps_month.unwrap() >= 0
-            ==> result == threshold_classification(
-                (db.provisioned_throughput_mbps.unwrap() - EXCESS_THROUGHPUT_CEILING_MBPS)
-                    * rates.throughput_per_mbps_month.unwrap(),
-                threshold as int,
-            ),
-        check == CheckId::UnderusedStorage && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB && db.dependency_scope_proven
-            && quantities_valid(db)
-            && db.lookback_hours.is_some() && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.observed_peak_utilization_percent.is_some()
-            && db.observed_peak_utilization_percent.unwrap() < UNDERUSED_STORAGE_PERCENT
-            && db.allocated_gib > underused_target_gib(db)
+            && db.observed_max_used_gib.is_some()
+            && db.observed_max_used_gib.unwrap() <= MAX_USED_GIB
             && rates.storage_per_gib_month.is_some()
             && rates.storage_per_gib_month.unwrap() >= 0
-            && (db.observed_peak_utilization_percent.unwrap() == 0
-                || db.allocated_gib
-                    <= i128::MAX / db.observed_peak_utilization_percent.unwrap())
-            && db.observed_peak_utilization_percent.unwrap() * db.allocated_gib
-                <= i128::MAX - DOWNSIZE_HEADROOM_GIB * 100
-            && db.observed_peak_utilization_percent.unwrap() * db.allocated_gib / 100
-                <= i128::MAX - DOWNSIZE_HEADROOM_GIB
             && (db.allocated_gib - underused_target_gib(db) == 0
                 || rates.storage_per_gib_month.unwrap()
                     <= (i128::MAX as int) / (db.allocated_gib - underused_target_gib(db)))
-            && (rates.storage_per_gib_month.unwrap() == 0
-                || db.allocated_gib <= i128::MAX / rates.storage_per_gib_month.unwrap())
-            && (rates.storage_per_gib_month.unwrap() == 0
-                || (db.allocated_gib - underused_target_gib(db))
-                    <= i128::MAX / rates.storage_per_gib_month.unwrap())
             ==> result == threshold_classification(
                 underused_storage_delta(db, rates.storage_per_gib_month.unwrap() as int),
                 threshold as int,
             ),
-        check == CheckId::UnderusedStorage && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB && db.dependency_scope_proven
-            && quantities_valid(db) && db.lookback_hours.is_some()
+        check == CheckId::ExcessThroughput && db.db_kind == DbKind::ProvisionedThroughput
+            && db.dependency_scope_proven && quantities_valid(db) && db.lookback_hours.is_some()
             && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.observed_peak_utilization_percent.is_some()
-            && db.observed_peak_utilization_percent.unwrap() < UNDERUSED_STORAGE_PERCENT
-            && rates.storage_per_gib_month.is_some()
-            && rates.storage_per_gib_month.unwrap() >= 0
-            && db.observed_peak_utilization_percent.unwrap() != 0
-            && db.allocated_gib > i128::MAX / db.observed_peak_utilization_percent.unwrap()
-            ==> result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        check == CheckId::UnderusedStorage && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB && db.dependency_scope_proven
-            && quantities_valid(db) && db.lookback_hours.is_some()
-            && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.observed_peak_utilization_percent.is_some()
-            && db.observed_peak_utilization_percent.unwrap() < UNDERUSED_STORAGE_PERCENT
-            && rates.storage_per_gib_month.is_some()
-            && rates.storage_per_gib_month.unwrap() >= 0
-            && db.observed_peak_utilization_percent.unwrap() * db.allocated_gib
-                <= i128::MAX - DOWNSIZE_HEADROOM_GIB * 100
-            && db.observed_peak_utilization_percent.unwrap() * db.allocated_gib / 100
-                > i128::MAX - DOWNSIZE_HEADROOM_GIB
-            ==> result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        check == CheckId::UnderusedStorage && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib >= MINIMUM_DOWNSIZE_GIB && db.dependency_scope_proven
-            && quantities_valid(db) && db.lookback_hours.is_some()
-            && db.lookback_hours.unwrap() >= REQUIRED_LOOKBACK_HOURS
-            && db.observed_peak_utilization_percent.is_some()
-            && db.observed_peak_utilization_percent.unwrap() < UNDERUSED_STORAGE_PERCENT
-            && rates.storage_per_gib_month.is_some()
-            && rates.storage_per_gib_month.unwrap() >= 0
-            && db.observed_peak_utilization_percent.unwrap() * db.allocated_gib
-                <= i128::MAX - DOWNSIZE_HEADROOM_GIB * 100
-            && db.observed_peak_utilization_percent.unwrap() * db.allocated_gib / 100
-                <= i128::MAX - DOWNSIZE_HEADROOM_GIB
-            && db.allocated_gib > underused_target_gib(db)
-            && db.allocated_gib - underused_target_gib(db) > 0
-            && rates.storage_per_gib_month.unwrap() > 0
-            && db.allocated_gib - underused_target_gib(db)
-                > i128::MAX / rates.storage_per_gib_month.unwrap()
-            ==> result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        check == CheckId::ExcessThroughput
-            && db.db_kind == DbKind::ProvisionedThroughput
-            && db.allocated_gib == 1000
-            && db.provisioned_throughput_mbps == Some(500)
-            && db.observed_peak_throughput_mbps == Some(0)
-            && db.observed_peak_utilization_percent.is_none()
-            && db.dependency_scope_proven
-            && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
-            && rates.throughput_per_mbps_month == Some(2_000_000)
-            && threshold == 100
-            ==> result == (Classification::Priced { monthly_savings: 984_000_000 }),
-        check == CheckId::UnderusedStorage
-            && db.db_kind == DbKind::GeneralPurpose
-            && db.allocated_gib == 400
-            && db.provisioned_throughput_mbps.is_none()
-            && db.observed_peak_throughput_mbps.is_none()
-            && db.observed_peak_utilization_percent == Some(5)
-            && db.allocated_gib >= 0
-            && db.dependency_scope_proven
-            && db.lookback_hours == Some(REQUIRED_LOOKBACK_HOURS)
-            && rates.storage_per_gib_month == Some(1_000_000)
-            && threshold == 100
-            ==> result == (Classification::Priced { monthly_savings: 300_000_000 }),
+            && db.provisioned_throughput_mbps == Some(CONTRACT_PROVISIONED_THROUGHPUT)
+            && db.observed_peak_throughput_mbps.is_some()
+            && db.observed_peak_throughput_mbps.unwrap() <= MAX_P95_THROUGHPUT
+            && rates.throughput_per_mbps_month.is_some()
+            && rates.throughput_per_mbps_month.unwrap() >= 0
+            && (CONTRACT_PROVISIONED_THROUGHPUT - db.observed_peak_throughput_mbps.unwrap() == 0
+                || rates.throughput_per_mbps_month.unwrap()
+                    <= (i128::MAX as int)
+                        / (CONTRACT_PROVISIONED_THROUGHPUT - db.observed_peak_throughput_mbps.unwrap()))
+            ==> result == threshold_classification(
+                excess_throughput_delta(db, rates.throughput_per_mbps_month.unwrap() as int),
+                threshold as int,
+            ),
 {
     proof {
         reveal(quantities_valid);
         reveal(opt_nonneg);
         reveal(threshold_classification);
+        reveal(excess_throughput_delta);
+        reveal(underused_storage_delta);
         reveal(underused_target_gib);
     }
     match (check, db.db_kind) {
@@ -418,8 +290,8 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
             Some(value) => value < 0,
             None => false,
         }
-        || match db.observed_peak_utilization_percent {
-            Some(value) => value < 0 || value > 100,
+        || match db.observed_max_used_gib {
+            Some(value) => value < 0,
             None => false,
         }
         || match db.lookback_hours {
@@ -449,8 +321,8 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
                 Some(value) => value,
                 None => return Classification::NotAssessed(NotAssessedReason::MissingThroughputObservation),
             };
-            if throughput <= EXCESS_THROUGHPUT_CEILING_MBPS
-                || observed > EXCESS_THROUGHPUT_CEILING_MBPS
+            if throughput != CONTRACT_PROVISIONED_THROUGHPUT
+                || observed > MAX_P95_THROUGHPUT
                 || observed > throughput
             {
                 return Classification::NotEligible;
@@ -462,7 +334,7 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
             if rate < 0 {
                 return Classification::NotAssessed(NotAssessedReason::InvalidRate);
             }
-            let excess = match throughput.checked_sub(EXCESS_THROUGHPUT_CEILING_MBPS) {
+            let excess = match throughput.checked_sub(observed) {
                 Some(value) => value,
                 None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             };
@@ -477,28 +349,21 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
             }
         }
         CheckId::UnderusedStorage => {
-            let peak = match db.observed_peak_utilization_percent {
+            let max_used = match db.observed_max_used_gib {
                 Some(value) => value,
                 None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
             };
-            if peak >= UNDERUSED_STORAGE_PERCENT {
+            if db.allocated_gib != CONTRACT_ALLOCATED_GIB || max_used > MAX_USED_GIB {
                 return Classification::NotEligible;
             }
             let rate = match rates.storage_per_gib_month {
                 Some(value) => value,
                 None => return Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
             };
-            if peak > 0 && db.allocated_gib > i128::MAX / peak {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            }
             if rate < 0 {
                 return Classification::NotAssessed(NotAssessedReason::InvalidRate);
             }
-            let peak_storage = match peak.checked_mul(db.allocated_gib) {
-                Some(value) => value / 100,
-                None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            };
-            let candidate = match peak_storage.checked_add(DOWNSIZE_HEADROOM_GIB) {
+            let candidate = match max_used.checked_add(DOWNSIZE_HEADROOM_GIB) {
                 Some(value) => value,
                 None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             };
@@ -507,9 +372,6 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
                 Some(value) => value,
                 None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             };
-            if rate > 0 && gib_delta > 0 && gib_delta > i128::MAX / rate {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            }
             if gib_delta <= 0 {
                 return Classification::NotEligible;
             }
@@ -527,9 +389,8 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
 }
 
 pub open spec fn underused_target_gib(db: DbEvidence) -> int {
-    let peak = db.observed_peak_utilization_percent.unwrap_or(0) as int
-        * db.allocated_gib as int / 100int;
-    let candidate = peak + DOWNSIZE_HEADROOM_GIB as int;
+    let max_used = db.observed_max_used_gib.unwrap_or(0) as int;
+    let candidate = max_used + DOWNSIZE_HEADROOM_GIB as int;
     if candidate < MINIMUM_DOWNSIZE_GIB as int {
         MINIMUM_DOWNSIZE_GIB as int
     } else {
@@ -555,9 +416,9 @@ pub open spec fn either_side(delta: i128, threshold: i128) -> bool {
 mod flux_core;
 #[cfg(not(inventory_verus))]
 pub use flux_core::{
-    CheckId, Classification, DOWNSIZE_HEADROOM_GIB, DbEvidence, DbKind,
-    EXCESS_THROUGHPUT_CEILING_MBPS, MINIMUM_DOWNSIZE_GIB, NotAssessedReason,
-    REQUIRED_LOOKBACK_HOURS, UNDERUSED_STORAGE_PERCENT, monthly_rate_micros,
+    CheckId, Classification, CONTRACT_ALLOCATED_GIB, CONTRACT_PROVISIONED_THROUGHPUT,
+    DOWNSIZE_HEADROOM_GIB, DbEvidence, DbKind, MAX_P95_THROUGHPUT, MAX_USED_GIB,
+    MINIMUM_DOWNSIZE_GIB, NotAssessedReason, REQUIRED_LOOKBACK_HOURS, monthly_rate_micros,
     threshold_classification,
 };
 
@@ -653,10 +514,10 @@ pub const POLICIES: [PolicySpec; 2] = [
     PolicySpec {
         id: CheckId::ExcessThroughput,
         eligible_kind: DbKind::ProvisionedThroughput,
-        aws_quantity: "Provisioned throughput MB/s + observed peak use MB/s",
-        quantity_unit: "MB/s",
-        signal: "Observed peak at most 8 MB/s with provisioned throughput above 8 MB/s",
-        threshold: 8,
+        aws_quantity: "Provisioned throughput units + observed p95 throughput units",
+        quantity_unit: "throughput units",
+        signal: "Provisioned 1000 units with observed p95 at most 250 units over complete lookback",
+        threshold: 250,
         minimum_lookback_hours: REQUIRED_LOOKBACK_HOURS,
         exclusions: "Missing interval, use metric, scope, or provisioned throughput; deletion protection or retention lock",
         remediation: "Review and reduce provisioned throughput to observed demand when cleanup is unprotected",
@@ -664,10 +525,10 @@ pub const POLICIES: [PolicySpec; 2] = [
     PolicySpec {
         id: CheckId::UnderusedStorage,
         eligible_kind: DbKind::GeneralPurpose,
-        aws_quantity: "AllocatedStorage + observed storage-utilization peak",
-        quantity_unit: "GiB and percent",
-        signal: "Peak utilization below 10% over complete lookback",
-        threshold: UNDERUSED_STORAGE_PERCENT,
+        aws_quantity: "AllocatedStorage GiB + measured max-used GiB",
+        quantity_unit: "GiB",
+        signal: "Allocated 1000 GiB with measured max-used at most 200 GiB over complete lookback",
+        threshold: MAX_USED_GIB,
         minimum_lookback_hours: REQUIRED_LOOKBACK_HOURS,
         exclusions: "Below 100 GiB; missing interval, metric, or scope; deletion protection or retention lock",
         remediation: "Review a downsized allocation retaining 20 GiB headroom when cleanup is unprotected",

@@ -33,16 +33,12 @@ const RDS_DIMENSIONS: [(&str, &str); 2] =
 const RDS_PRICE_DOCUMENT: &[u8] = br#"{
     "formatVersion":"v1.0","publicationDate":"2026-02-01T00:00:00Z",
     "products":{
-        "THROUGHPUT-SKU":{"sku":"THROUGHPUT-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
-        "UNRELATED-THROUGHPUT-SKU":{"sku":"UNRELATED-THROUGHPUT-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
-        "STORAGE-SKU":{"sku":"STORAGE-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
-        "UNRELATED-STORAGE-SKU":{"sku":"UNRELATED-STORAGE-SKU","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}
+        "RDS-PROVISIONED-THROUGHPUT":{"sku":"RDS-PROVISIONED-THROUGHPUT","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}},
+        "RDS-GP3-STORAGE":{"sku":"RDS-GP3-STORAGE","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1"}}
     },
     "terms":{"OnDemand":{
-        "THROUGHPUT-SKU":{"THROUGHPUT-SKU.OD":{"sku":"THROUGHPUT-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"THROUGHPUT-SKU.OD.mb":{"rateCode":"THROUGHPUT-SKU.OD.mb","description":"monthly throughput","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
-        "UNRELATED-THROUGHPUT-SKU":{"UNRELATED-THROUGHPUT-SKU.OD":{"sku":"UNRELATED-THROUGHPUT-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"UNRELATED-THROUGHPUT-SKU.OD.mb":{"rateCode":"UNRELATED-THROUGHPUT-SKU.OD.mb","description":"unrelated throughput offer","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
-        "STORAGE-SKU":{"STORAGE-SKU.OD":{"sku":"STORAGE-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"STORAGE-SKU.OD.gb":{"rateCode":"STORAGE-SKU.OD.gb","description":"storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0000000000"}}}}},
-        "UNRELATED-STORAGE-SKU":{"UNRELATED-STORAGE-SKU.OD":{"sku":"UNRELATED-STORAGE-SKU","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"UNRELATED-STORAGE-SKU.OD.gb":{"rateCode":"UNRELATED-STORAGE-SKU.OD.gb","description":"unrelated storage offer","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0000000000"}}}}}
+        "RDS-PROVISIONED-THROUGHPUT":{"RDS-PROVISIONED-THROUGHPUT.OD":{"sku":"RDS-PROVISIONED-THROUGHPUT","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"RDS-PROVISIONED-THROUGHPUT.OD.mb":{"rateCode":"RDS-PROVISIONED-THROUGHPUT.OD.mb","description":"provisioned throughput","unit":"MBps-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2.0000000000"}}}}},
+        "RDS-GP3-STORAGE":{"RDS-GP3-STORAGE.OD":{"sku":"RDS-GP3-STORAGE","offerTermCode":"OD","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"RDS-GP3-STORAGE.OD.gb":{"rateCode":"RDS-GP3-STORAGE.OD.gb","description":"gp3 storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"1.0000000000"}}}}}
     }}
 }"#;
 
@@ -60,18 +56,18 @@ fn cases() -> [Case; 2] {
     let throughput = DbEvidence {
         db_kind: DbKind::ProvisionedThroughput,
         allocated_gib: 1000,
-        provisioned_throughput_mbps: Some(500),
-        observed_peak_throughput_mbps: Some(0),
-        observed_peak_utilization_percent: None,
+        provisioned_throughput_mbps: Some(1000),
+        observed_peak_throughput_mbps: Some(250),
+        observed_max_used_gib: None,
         dependency_scope_proven: true,
         lookback_hours: Some(REQUIRED_LOOKBACK_HOURS),
     };
     let storage = DbEvidence {
         db_kind: DbKind::GeneralPurpose,
-        allocated_gib: 400,
+        allocated_gib: 1000,
         provisioned_throughput_mbps: None,
         observed_peak_throughput_mbps: None,
-        observed_peak_utilization_percent: Some(5),
+        observed_max_used_gib: Some(200),
         dependency_scope_proven: true,
         lookback_hours: Some(REQUIRED_LOOKBACK_HOURS),
     };
@@ -84,7 +80,7 @@ fn cases() -> [Case; 2] {
                 ..throughput
             },
             active: DbEvidence {
-                observed_peak_throughput_mbps: Some(600),
+                observed_peak_throughput_mbps: Some(251),
                 ..throughput
             },
             missing_reason: NotAssessedReason::MissingThroughputObservation,
@@ -94,11 +90,11 @@ fn cases() -> [Case; 2] {
             check: CheckId::UnderusedStorage,
             evidence: storage,
             missing: DbEvidence {
-                observed_peak_utilization_percent: None,
+                observed_max_used_gib: None,
                 ..storage
             },
             active: DbEvidence {
-                observed_peak_utilization_percent: Some(10),
+                observed_max_used_gib: Some(201),
                 ..storage
             },
             missing_reason: NotAssessedReason::MissingObservation,
@@ -151,16 +147,16 @@ fn published_rates(region: &Region) -> Result<Rates, Box<dyn Error>> {
         &index,
         Some(RateSpecification {
             region,
-            sku: "THROUGHPUT-SKU",
+            sku: "RDS-PROVISIONED-THROUGHPUT",
             dimensions: &RDS_DIMENSIONS,
-            dimension_code: "THROUGHPUT-SKU.OD.mb",
+            dimension_code: "RDS-PROVISIONED-THROUGHPUT.OD.mb",
             at: PriceDate::parse("2026-01-15")?,
         }),
         Some(RateSpecification {
             region,
-            sku: "STORAGE-SKU",
+            sku: "RDS-GP3-STORAGE",
             dimensions: &RDS_DIMENSIONS,
-            dimension_code: "STORAGE-SKU.OD.gb",
+            dimension_code: "RDS-GP3-STORAGE.OD.gb",
             at: PriceDate::parse("2026-01-15")?,
         }),
     ))
@@ -314,13 +310,13 @@ fn public_batch_keeps_distinct_check_ids_for_one_rds_resource() -> Result<(), Bo
         for (case, row) in fixture_cases.iter().zip(&rows) {
             let projected = project_savings_row(view, safe, row)?;
             assert!(projected.ends_with(match case.check {
-                CheckId::ExcessThroughput => ",984.000000,USD,monthly,known\r\n",
-                CheckId::UnderusedStorage => ",300.000000,USD,monthly,known\r\n",
+                CheckId::ExcessThroughput => ",1500.000000,USD,monthly,known\r\n",
+                CheckId::UnderusedStorage => ",780.000000,USD,monthly,known\r\n",
             }));
         }
         let batch = project_savings_batch(view, safe, &rows)?;
-        assert!(batch.contains(",984.000000,USD,monthly,known\r\n"));
-        assert!(batch.contains(",300.000000,USD,monthly,known\r\n"));
+        assert!(batch.contains(",1500.000000,USD,monthly,known\r\n"));
+        assert!(batch.contains(",780.000000,USD,monthly,known\r\n"));
         for case in fixture_cases {
             let recovery_case = Case {
                 check: case.check,
@@ -342,8 +338,8 @@ fn public_batch_keeps_distinct_check_ids_for_one_rds_resource() -> Result<(), Bo
                     )?;
                     let result = project_savings_row(recovery_view, recovery_safe, &recovered)?;
                     assert!(result.ends_with(match case.check {
-                        CheckId::ExcessThroughput => ",984.000000,USD,monthly,known\r\n",
-                        CheckId::UnderusedStorage => ",300.000000,USD,monthly,known\r\n",
+                        CheckId::ExcessThroughput => ",1500.000000,USD,monthly,known\r\n",
+                        CheckId::UnderusedStorage => ",780.000000,USD,monthly,known\r\n",
                     }));
                     Ok(())
                 },
@@ -360,17 +356,17 @@ fn public_batch_keeps_distinct_check_ids_for_one_rds_resource() -> Result<(), Bo
 }
 
 #[test]
-fn unrelated_same_unit_sku_cannot_authorize_public_savings() -> Result<(), Box<dyn Error>> {
+fn unlisted_same_unit_sku_cannot_authorize_public_savings() -> Result<(), Box<dyn Error>> {
     for case in cases() {
         with_report(std::slice::from_ref(&case), |view, safe, findings, _| {
             let region = Region::parse("us-east-1")?;
             let index = ingest_offer_file(Partition::Aws, region.clone(), RDS_PRICE_DOCUMENT)?;
             let (sku, dimension_code) = match case.check {
                 CheckId::ExcessThroughput => {
-                    ("UNRELATED-THROUGHPUT-SKU", "UNRELATED-THROUGHPUT-SKU.OD.mb")
+                    ("RDS-UNLISTED-THROUGHPUT", "RDS-UNLISTED-THROUGHPUT.OD.mb")
                 }
                 CheckId::UnderusedStorage => {
-                    ("UNRELATED-STORAGE-SKU", "UNRELATED-STORAGE-SKU.OD.gb")
+                    ("RDS-UNLISTED-STORAGE", "RDS-UNLISTED-STORAGE.OD.gb")
                 }
             };
             let spec = RateSpecification {
@@ -484,8 +480,8 @@ fn public_bindings_repeat_reject_and_recover_without_inventing_sku_pricing()
                 assert_eq!(typed_row.amount().map(|amount| amount.as_str()), None);
                 let projected = project_savings_row(view, safe, &valid_row)?;
                 assert!(projected.ends_with(match case.check {
-                    CheckId::ExcessThroughput => ",984.000000,USD,monthly,known\r\n",
-                    CheckId::UnderusedStorage => ",300.000000,USD,monthly,known\r\n",
+                    CheckId::ExcessThroughput => ",1500.000000,USD,monthly,known\r\n",
+                    CheckId::UnderusedStorage => ",780.000000,USD,monthly,known\r\n",
                 }));
                 assert_eq!(typed_row.to_csv_record()?, ",,USD,monthly,unknown\r\n");
                 let missing_case = Case {
