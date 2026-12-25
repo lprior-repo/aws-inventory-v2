@@ -129,8 +129,7 @@ ClassifyWithLookback(check, ev, rate, lookback) ==
     THEN "not-assessed-missing"
          ELSE IF ev.status = "missing" \/ ev.protection = "missing" \/ ev.retention = "missing"
              \/ IsMissingInt(ev.start) \/ IsMissingInt(ev.end)
-             \/ (check = OrphanID /\ (ev.locked \in {"missing", "unknown"}
-                 \/ ev.storageClass = NoStorageClass \/ IsMissingInt(ev.gib)))
+             \/ (check = OrphanID /\ ev.locked \in {"missing", "unknown"})
          THEN "not-assessed-missing"
          ELSE IF ~IntervalCovers(ev, lookback)
               THEN "not-assessed-missing"
@@ -168,6 +167,8 @@ ClassifyWithLookback(check, ev, rate, lookback) ==
                                   THEN "unpriced-missing-charge"
                                   ELSE IF ev.quoteRef = NoSourceRef
                                   THEN "unpriced-missing-quote"
+                                  ELSE IF ev.storageClass = NoStorageClass \/ IsMissingInt(ev.gib)
+                                  THEN "not-assessed-missing"
                                   ELSE IF ~RatePresent(rate)
                                        THEN "not-assessed-price"
                                   ELSE IF ev.gib < 0 \/ ev.storageClass \notin StorageClasses

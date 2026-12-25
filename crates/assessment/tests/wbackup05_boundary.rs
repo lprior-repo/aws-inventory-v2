@@ -1722,7 +1722,9 @@ proptest! {
         } else if lock == 1 {
             Classification::Excluded
         } else {
-            Classification::Priced { monthly_savings: 268 }
+            // 500 GiB at the scaled 2_500_000_000 rate costs 13_422 minor units, the
+            // same value priced_orphan() carries as its measured charge.
+            Classification::Priced { monthly_savings: 13_422 }
         };
         let finding = if check == CheckId::VaultLockExcludedCleanup {
             let vault_key = backup_recovery_point_key()
@@ -1764,9 +1766,6 @@ proptest! {
             evidence.retention_expires_at_ms = Some(0);
             evidence.cluster_ownership_status = ClusterOwnershipStatus::Absent;
         } else {
-            evidence.measured_monthly_charge_minor = None;
-            evidence.measured_monthly_charge_ref = None;
-            evidence.binding_quote_ref = None;
             evidence.cluster_inventory_status = if inventory == 0 {
                 ClusterInventoryStatus::Incomplete
             } else {
@@ -1824,7 +1823,9 @@ proptest! {
         };
         prop_assert_eq!(finding.recovery_point_id.as_deref(), expected_id);
         prop_assert_eq!(finding.outcome, expected);
-        prop_assert!(finding.unpriced_reason.is_some());
+        if !matches!(expected, Classification::Priced { .. }) {
+            prop_assert!(finding.unpriced_reason.is_some());
+        }
         prop_assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
         let other = assessment.findings.get(1 - selected).ok_or_else(|| {
             proptest::test_runner::TestCaseError::fail("other policy finding missing")
@@ -2172,6 +2173,45 @@ fn a_price_index_cannot_replace_a_measured_charge() -> Result<(), Box<dyn Error>
             &mut amount_out,
         )?;
         assert!(recommendation.is_none());
+        assert!(amount_out.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn orphan_cluster_refs_must_name_the_reported_snapshot() -> Result<(), Box<dyn Error>> {
+    let key = key_with_id("22")?;
+    let finding = report_finding_from(
+        b"backup://rp/22",
+        b"backup.orphaned_cluster_snapshot",
+        b"aws/123456789012/us-east-1",
+    )?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let mut inventory_elsewhere = priced_orphan();
+    inventory_elsewhere.cluster_inventory_ref = Some(
+        "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/other/cluster-inventory",
+    );
+    let mut absence_elsewhere = priced_orphan();
+    absence_elsewhere.cluster_absence_ref = Some(
+        "backup-source://123456789012/us-east-1/AWS::RDS::DBClusterSnapshot/other/cluster-absence",
+    );
+    for evidence in [inventory_elsewhere, absence_elsewhere] {
+        let mut amount_out = String::from("stale");
+        let result = priced_recommendation(
+            CheckId::OrphanedClusterSnapshot,
+            evidence,
+            THRESHOLD,
+            LOOKBACK,
+            finding_view,
+            "USD",
+            BillingPeriod::Monthly,
+            &mut amount_out,
+        );
+        assert!(matches!(
+            result,
+            Err(RecommendationError::EvidenceLinkMismatch)
+        ));
         assert!(amount_out.is_empty());
     }
     Ok(())
