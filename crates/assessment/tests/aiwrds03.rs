@@ -579,7 +579,7 @@ fn public_aurora_consumer_preserves_unpriced_reason_and_recovery() -> Result<(),
 }
 
 #[test]
-fn public_proxy_contract_miss_does_not_price() -> Result<(), Box<dyn Error>> {
+fn public_proxy_p95_ratio_above_capacity_is_not_priced() -> Result<(), Box<dyn Error>> {
     macro_rules! assert_eq {
         ($left:expr, $right:expr $(,)?) => {{
             let left = &$left;
@@ -617,18 +617,13 @@ fn public_proxy_contract_miss_does_not_price() -> Result<(), Box<dyn Error>> {
             assert_eq!(assessment.items().len(), 1);
             assert!(assessment.publication().is_empty());
             assert_eq!(assessment.priced_total_monthly_savings(), 0);
+            assert_eq!(required_entry(assessment.items())?.unpriced_reason(), None);
             assert_eq!(
-                required_entry(assessment.items())?.unpriced_reason(),
-                Some(NotAssessedReason::ProxyCapacityNotAtContractMaximum)
+                required_entry(assessment.items())?.priced_monthly_savings_micros(),
+                None
             );
             let recommendations = current_recommendations(view, &assessment);
-            assert_eq!(recommendations.len(), 1);
-            assert_eq!(
-                required_entry(&recommendations)?.outcome(),
-                SavingsOutcome::NotPriced {
-                    reason: NotAssessedReason::ProxyCapacityNotAtContractMaximum
-                }
-            );
+            assert_eq!(recommendations.len(), 0);
             Ok(())
         },
     )?;

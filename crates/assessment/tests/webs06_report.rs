@@ -622,18 +622,17 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         return Err("CSV must retain the exact bound amount and coverage".into());
     }
 
-    let undersized_boundary = VolumeEvidence {
+    let half_size = VolumeEvidence {
         provisioned_gib: 50,
         ..volume
     };
     ensure(
-        classify(
-            CheckId::LegacyMagneticRateGap,
-            undersized_boundary,
-            rates,
-            0,
-        ) == Classification::NotEligible,
-        "legacy rate-gap policy requires exactly 100 GiB",
+        classify(CheckId::LegacyMagneticRateGap, half_size, rates, 0)
+            == Classification::Priced {
+                monthly_savings: 1_000_000,
+                guidance: Guidance::Actionable,
+            },
+        "legacy rate-gap policy scales savings with any non-negative volume size",
     )?;
 
     let mut rejected_amount = String::new();
