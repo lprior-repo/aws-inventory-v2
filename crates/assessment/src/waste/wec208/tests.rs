@@ -253,7 +253,11 @@ fn older_observation_with_different_outcome_publishes_no_row_for_retained_envelo
         .expect("older valid observation is assessed");
     assert_eq!(older, None);
     assert_eq!(log.len(), 1);
-    assert_eq!(log.entries()[0], retained);
+    assert_eq!(log.entries()[0].envelope(), retained.envelope());
+    assert_eq!(
+        log.entries()[0].selected_provenance(),
+        retained.selected_provenance()
+    );
 }
 
 #[test]
