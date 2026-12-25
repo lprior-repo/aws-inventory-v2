@@ -258,8 +258,8 @@ impl LambdaRates {
 
 #[cfg(not(inventory_verus))]
 impl LambdaRates {
-    /// Resolved billed rate in USD micros per GB-second. Only
-    /// `resolve_published_rate` builds one from a published quote.
+    /// Resolved billed rate per GB-second in `MONEY_SCALE` units (`10^-10` USD).
+    /// Only `resolve_published_rate` builds one from a published quote.
     pub(super) const fn resolved(usd_scaled_per_gb_second: i128) -> Self {
         Self {
             usd_scaled_per_gb_second: Some(usd_scaled_per_gb_second),

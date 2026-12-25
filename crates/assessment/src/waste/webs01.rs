@@ -144,7 +144,8 @@ pub struct VolumeEvidence {
     /// interval is unknown, never zero.
     #[cfg_attr(flux, flux::field(Option<i128>[days_present]))]
     pub unattached_days: Option<i128>,
-    /// Retention/protection lock; blocks cleanup guidance but not pricing.
+    /// Retention/protection lock. A volume that would otherwise be priced is
+    /// [`Classification::Protected`]: no savings amount and no cleanup guidance.
     pub retention_locked: bool,
     /// Dependency scope that produced the evidence; unknown fails closed.
     pub scope: DependencyScope,
@@ -623,7 +624,7 @@ pub(super) fn classify_unattached(
         Some(rate) => rate,
         None => return Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
     };
-    if vol.provisioned_gib < 0 || storage_rate < 0 {
+    if storage_rate < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
     if !threshold_met(days, stale_threshold(CheckId::UnattachedVolume)) {
