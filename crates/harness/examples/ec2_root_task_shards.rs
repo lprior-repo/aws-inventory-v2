@@ -1,5 +1,3 @@
-
-
 use aws_config::{BehaviorVersion, Region, retry::RetryConfig};
 use aws_sdk_ec2::{
     Client,

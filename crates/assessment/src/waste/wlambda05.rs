@@ -300,11 +300,7 @@ fn duration_tiers(
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
-        for rate in product
-            .rates()
-            .iter()
-            .filter(|rate| is_duration_rate(rate))
-        {
+        for rate in product.rates().iter().filter(|rate| is_duration_rate(rate)) {
             let (begin, end) = parse_tier_bounds(rate.begin_range(), rate.end_range())?;
             let point = tier_point(begin, end)?;
             let Some(resolved) = resolve_duration_tier(
@@ -488,12 +484,7 @@ impl LambdaRates {
                     .checked_add(moved_scaled)
                     .ok_or(LambdaPriceError::InvalidRate)?;
                 let tiers = duration_tiers(index, ARM_DURATION)?;
-                Some(select_span_rate(
-                    &tiers,
-                    measured_scaled,
-                    end,
-                    false,
-                )?)
+                Some(select_span_rate(&tiers, measured_scaled, end, false)?)
             }
             None => first_tier_duration_rate(index, ARM_DURATION)?,
         };

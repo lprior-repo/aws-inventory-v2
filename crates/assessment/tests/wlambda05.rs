@@ -1819,7 +1819,6 @@ fn other_gb_second_offers_do_not_collide_with_standard_duration() -> Result<(), 
     Ok(())
 }
 
-
 #[test]
 fn usage_spans_price_the_duration_tiers_they_reach() -> Result<(), Box<dyn Error>> {
     let offers = tiered_duration_offers(PRICE_REGION, "Lambda-GB-Second", "Lambda-GB-Second-ARM");
@@ -1828,9 +1827,8 @@ fn usage_spans_price_the_duration_tiers_they_reach() -> Result<(), Box<dyn Error
         x86_gb_seconds: Some(x86),
         arm_gb_seconds: Some(arm),
     };
-    let quote = |usage| {
-        LambdaRates::from_price_index_for_usage(&index, usage, Some(200), Some(10_000))
-    };
+    let quote =
+        |usage| LambdaRates::from_price_index_for_usage(&index, usage, Some(200), Some(10_000));
     require_eq!(
         quote(usage(2_000_000_000, 8_000_000_000)),
         Ok(LambdaRates::resolved(166_667, 120_001))
@@ -1862,7 +1860,11 @@ fn usage_boundaries_and_zero_move_use_half_open_tiers() -> Result<(), Box<dyn Er
         Ok(LambdaRates::resolved(166_667, 120_001))
     );
     require_eq!(
-        quote(usage(15_000_000_000, 18_750_000_000), Some(200), Some(10_000)),
+        quote(
+            usage(15_000_000_000, 18_750_000_000),
+            Some(200),
+            Some(10_000)
+        ),
         Ok(LambdaRates::resolved(150_000, 106_667))
     );
     require_eq!(
@@ -1877,8 +1879,8 @@ fn usage_boundaries_and_zero_move_use_half_open_tiers() -> Result<(), Box<dyn Er
 }
 
 #[test]
-fn a_span_across_a_boundary_quotes_lowest_x86_and_highest_arm_rates()
--> Result<(), Box<dyn Error>> {
+fn a_span_across_a_boundary_quotes_lowest_x86_and_highest_arm_rates() -> Result<(), Box<dyn Error>>
+{
     let offers = tiered_duration_offers(PRICE_REGION, "Lambda-GB-Second", "Lambda-GB-Second-ARM");
     let (index, _source) = lambda_offer_index(PRICE_REGION, &offers)?;
     let usage = AccountDurationUsage {
@@ -1952,7 +1954,10 @@ fn contradictory_usage_and_broken_tier_spans_fail_closed() -> Result<(), Box<dyn
         ("0", "7500000000", "0.0000133334"),
         ("7500000000", "Inf", "0.0000120001"),
     ];
-    let gap = [("0", "1000000000", "0.0000166667"), ("2000000000", "Inf", "0.0000150000")];
+    let gap = [
+        ("0", "1000000000", "0.0000166667"),
+        ("2000000000", "Inf", "0.0000150000"),
+    ];
     let (gap_index, _source) = index_of(&gap, &arm_tiers)?;
     let usage = |x86: u64, arm: u64| AccountDurationUsage {
         x86_gb_seconds: Some(x86),

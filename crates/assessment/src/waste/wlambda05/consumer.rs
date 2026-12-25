@@ -127,12 +127,8 @@ where
 {
     let mut results: Vec<LambdaResult> = Vec::new();
     for input in inputs {
-        let input_classification = super::classify_with_price_result(
-            input.check,
-            input.evidence,
-            policy,
-            rates(input),
-        );
+        let input_classification =
+            super::classify_with_price_result(input.check, input.evidence, policy, rates(input));
         let mut result = LambdaResult {
             binding: input.binding.clone(),
             check: input.check,
