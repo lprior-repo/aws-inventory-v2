@@ -226,7 +226,7 @@ async fn given_two_owners_per_family_when_safe_child_pages_resume_then_accesspoi
             "ListAccessPoints" => {
                 let query = wire.uri().query().ok_or("filesystem selector absent")?;
                 let fs = if query.contains("fs-a") { "fs-a" } else { "fs-b" };
-                assert!(query.contains("fileSystemId=arn%3Aaws%3As3files"));
+                assert!(query.contains(&format!("fileSystemId={fs}")), "{query}");
                 json!({"accessPoints":[{"accessPointArn":format!("arn:aws:s3files:us-east-1:123456789012:access-point/{fs}-{page}"),"accessPointId":format!("{fs}-{page}"),"fileSystemId":fs,"status":"available","ownerId":"123456789012"}]})
             }
             "ListImages" => return bytes(json!({"Images":[image("image-a"),image("image-b")]})),

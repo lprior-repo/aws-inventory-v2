@@ -8,6 +8,7 @@ use inventory_core::{
     catalog::runtime::{CallablePlan, RequestRouting, ResolvedEndpoint, RuntimeCatalog},
     record::{Record, ValueRef},
 };
+use inventory_engine::limiter::{ApiError, ApiExecutor};
 pub(crate) use lease::lease;
 use std::{sync::Arc, time::Duration};
 
@@ -41,17 +42,30 @@ pub(super) async fn resolve(
         context.account.as_str(),
         &endpoint.signing_region,
     );
-    let url = context
-        .endpoints
-        .resolve_borrowed(&key, context.bootstrap.client.cancellation(), || async {
+    let discovered = context.endpoints.resolve_borrowed(
+        &key,
+        context.bootstrap.client.cancellation(),
+        || async {
             let response = discover(context, plan, operation, &endpoint).await?;
             endpoint_lease(plan, &response.record, &endpoint.signing_region)
-        })
-        .await?;
+        },
+    );
+    let url = until_cancelled(context.bootstrap.executor, discovered).await?;
     Ok(RequestEndpoint {
         modeled: endpoint,
         discovered_url: Some(url),
     })
+}
+
+async fn until_cancelled<T>(
+    executor: &ApiExecutor,
+    work: impl Future<Output = Result<T, SweepError>>,
+) -> Result<T, SweepError> {
+    tokio::select! {
+        biased;
+        () = executor.cancelled() => Err(ApiError::Cancelled.into()),
+        result = work => result,
+    }
 }
 
 async fn discover(

@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
         LazyLock,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
 };
 
@@ -30,9 +30,12 @@ pub(super) const ENDPOINT_ABSENT_DETAIL: &str =
 type AbsentByRegion = SkipMap<String, SkipSet<String>>;
 type AbsentByService = SkipMap<String, AbsentByRegion>;
 
+const MAX_KNOWN_ABSENT_ENDPOINTS: usize = 16_384;
+
 #[derive(Default)]
 pub(crate) struct KnownAbsentEndpoints {
     entries: AbsentByService,
+    recorded: AtomicUsize,
     skipped_scopes: AtomicU64,
 }
 
@@ -49,6 +52,9 @@ impl KnownAbsentEndpoints {
     }
 
     pub(crate) fn insert(&self, scope: &ScopeKey, endpoint: &str) {
+        if self.contains(scope, endpoint) || !self.reserve() {
+            return;
+        }
         let service = scope.service().as_str();
         let region = scope.region().as_str();
         self.entries
@@ -57,6 +63,14 @@ impl KnownAbsentEndpoints {
             .get_or_insert_with(region.to_owned(), SkipSet::new)
             .value()
             .get_or_insert(endpoint.to_owned());
+    }
+
+    fn reserve(&self) -> bool {
+        self.recorded
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                (count < MAX_KNOWN_ABSENT_ENDPOINTS).then(|| count.saturating_add(1))
+            })
+            .is_ok()
     }
 
     pub(crate) fn skipped_scope(&self) {
@@ -647,6 +661,31 @@ mod tests {
                 return Err(format!("incorrect absence for {endpoint}").into());
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_full_absence_cache_keeps_its_entries_and_ignores_new_ones()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use inventory_core::inventory::{AccountId, OperationId, RegionId, ServiceId};
+
+        let scope = ScopeKey::new(
+            AccountId::parse("123456789012")?,
+            Region::Regional(RegionId::parse("us-east-1")?),
+            ServiceId::parse("ec2")?,
+            OperationId::parse("ListThings")?,
+            None,
+        )?;
+        let endpoint = |ordinal: usize| format!("https://endpoint-{ordinal}.example");
+        let absent = KnownAbsentEndpoints::default();
+        for ordinal in 0..MAX_KNOWN_ABSENT_ENDPOINTS {
+            absent.insert(&scope, &endpoint(0));
+            absent.insert(&scope, &endpoint(ordinal));
+        }
+        assert!(absent.contains(&scope, &endpoint(MAX_KNOWN_ABSENT_ENDPOINTS - 1)));
+        absent.insert(&scope, &endpoint(MAX_KNOWN_ABSENT_ENDPOINTS));
+        assert!(!absent.contains(&scope, &endpoint(MAX_KNOWN_ABSENT_ENDPOINTS)));
+        assert!(absent.contains(&scope, &endpoint(0)));
         Ok(())
     }
 
