@@ -336,12 +336,16 @@ pub open spec fn classify_spec(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantities_valid(ev)))]
 fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
-    let result = (match ev.duration_gb_seconds { Some(value) => value >= 0, None => true })
-        && (match ev.requests { Some(value) => value >= 0, None => true })
-        && (match ev.arch_share_scaled {
-            Some(share) => flux_core::architecture_share_valid(share),
-            None => true,
-        });
+    let result = (match ev.duration_gb_seconds {
+        Some(value) => value >= 0,
+        None => true,
+    }) && (match ev.requests {
+        Some(value) => value >= 0,
+        None => true,
+    }) && (match ev.arch_share_scaled {
+        Some(share) => flux_core::architecture_share_valid(share),
+        None => true,
+    });
     #[cfg(inventory_verus)]
     proof! {
         reveal(quantities_valid);
@@ -355,8 +359,13 @@ fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == rates_valid(rates)))]
 fn rates_valid_exec(rates: LambdaRates) -> bool {
-    (match rates.x86_rate_per_gb_second { Some(value) => value >= 0, None => true })
-        && (match rates.arm_rate_per_gb_second { Some(value) => value >= 0, None => true })
+    (match rates.x86_rate_per_gb_second {
+        Some(value) => value >= 0,
+        None => true,
+    }) && (match rates.arm_rate_per_gb_second {
+        Some(value) => value >= 0,
+        None => true,
+    })
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -376,7 +385,9 @@ fn arch_delta_classification(duration: i128, share: i128, x86: i128, arm: i128) 
                 Some(raw) => {
                     let cost = flux_core::truncated_micros(raw);
                     if cost > 0 {
-                        Classification::Priced { monthly_savings: cost }
+                        Classification::Priced {
+                            monthly_savings: cost,
+                        }
                     } else {
                         Classification::BelowThreshold { monthly_cost: cost }
                     }
@@ -419,14 +430,23 @@ fn classify_arch_with_price_result(
                                     }
                                     Ok(rates) => {
                                         if !rates_valid_exec(rates) {
-                                            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                                            Classification::NotAssessed(
+                                                NotAssessedReason::InvalidRate,
+                                            )
                                         } else {
-                                            match (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second) {
+                                            match (
+                                                rates.x86_rate_per_gb_second,
+                                                rates.arm_rate_per_gb_second,
+                                            ) {
                                                 (None, _) | (Some(_), None) => {
-                                                    Classification::NotAssessed(NotAssessedReason::MissingRate)
+                                                    Classification::NotAssessed(
+                                                        NotAssessedReason::MissingRate,
+                                                    )
                                                 }
                                                 (Some(x86), Some(arm)) => {
-                                                    arch_delta_classification(duration, share, x86, arm)
+                                                    arch_delta_classification(
+                                                        duration, share, x86, arm,
+                                                    )
                                                 }
                                             }
                                         }
@@ -482,7 +502,12 @@ fn classify_alias(ev: FunctionEvidence, _policy: LambdaPolicy) -> Classification
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == alias_name_is_test_spec(*name)))]
 fn alias_name_is_test_exec(name: &[u8; 128]) -> bool {
-    name[0] == 116 && name[1] == 101 && name[2] == 115 && name[3] == 116 && name[4] == 45 && name[5] != 0
+    name[0] == 116
+        && name[1] == 101
+        && name[2] == 115
+        && name[3] == 116
+        && name[4] == 45
+        && name[5] != 0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -718,7 +743,13 @@ mod tests {
             assert_eq!(
                 classify_with_rates(
                     CheckId::ExpiredTestAlias,
-                    alias_evidence(Some(name), Some(0i128), Some(true), Some(false), Some(false)),
+                    alias_evidence(
+                        Some(name),
+                        Some(0i128),
+                        Some(true),
+                        Some(false),
+                        Some(false)
+                    ),
                     policy,
                     LambdaRates::unpriced()
                 ),
