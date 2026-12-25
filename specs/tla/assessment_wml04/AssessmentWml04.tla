@@ -83,7 +83,7 @@ Delta(input) ==
     IF input.check = "gpu-inference-headroom"
     THEN LET headroom == input.peak - input.min
              scaled == headroom * input.lookback
-         IN ((scaled \div 100) * input.rate) \div 10000
+         IN (((scaled \div 100) * input.rate) \div 10000)
     ELSE (input.hours * input.rate) \div 10000
 
 Classify(input) ==
