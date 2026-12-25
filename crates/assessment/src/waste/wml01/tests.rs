@@ -303,16 +303,8 @@ fn only_bound_paired_quotes_create_avoidable_delta_and_exclusions_apply() {
 
 #[test]
 fn classify_rejects_quote_priced_for_another_instance_type() {
-    let binding = super::decision::QuoteBinding::new(
-        [7; 32],
-        [10; 32],
-        [8; 32],
-        30,
-        [5; 32],
-        4,
-        0,
-    )
-    .unwrap_or_else(|| panic!("test fixture quantities must produce a binding"));
+    let binding = super::decision::QuoteBinding::new([7; 32], [10; 32], [8; 32], 30, [5; 32], 4, 0)
+        .unwrap_or_else(|| panic!("test fixture quantities must produce a binding"));
     let other_instance = RateQuote::paired(
         binding,
         4_000,
