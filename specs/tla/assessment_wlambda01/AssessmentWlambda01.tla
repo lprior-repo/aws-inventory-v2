@@ -38,9 +38,9 @@ Base(id, provisioned, hours, invocations, peak, memory, metered, requiredFloor, 
      rateRegion |-> PriceRegion, rateDate |-> PriceDate,
      rateSku |-> PriceSku, rateOffer |-> PriceOffer, rateGroup |-> PriceGroup]
 Idle == Base("lambda.idle_provisioned_concurrency", 10, 720, 0, Missing, 128,
-             3240000, HasRequiredFloor, 1)
+             3240000, HasRequiredFloor, 10000)
 Excess == Base("lambda.excess_provisioned_concurrency", 10, 720, Missing, 8, 128,
-               648000, HasRequiredFloor, 1)
+               648000, HasRequiredFloor, 10000)
 LargerExcessBatch == <<[Idle EXCEPT !.metered = 648000],
                         [Excess EXCEPT !.metered = 3240000]>>
 WrongSubject == [Idle EXCEPT !.deployed = OtherSubject]
@@ -108,7 +108,7 @@ Required(x) == x.provisioned >= 0 /\ x.hours = MonthlyHours
              /\ PriceAuthorityBound(x)
              /\ IF x.id = "lambda.idle_provisioned_concurrency"
                 THEN x.invocations >= 0 ELSE x.peak >= 0
-Delta(x) == x.metered * x.rate
+Delta(x) == (x.metered * x.rate) \div 10000
 Classify(x) == IF ~Eligible(x) THEN "not-eligible"
                ELSE IF ~Required(x) THEN "not-assessed"
                ELSE IF x.requiredFloor THEN "not-eligible"

@@ -96,7 +96,7 @@ impl LambdaPolicy {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResolvedRate {
-    pub(crate) usd_micros_per_gb_second: Option<i128>,
+    pub(crate) usd_scaled_per_gb_second: Option<i128>,
     pub(crate) memory_mib: Option<i128>,
     pub(crate) region_digest: Option<[u8; 32]>,
     pub(crate) source_digest: Option<[u8; 32]>,
@@ -116,7 +116,7 @@ impl ResolvedRate {
         resolved_rate_spec(result) == if rate >= 0 && memory_mib > 0 { Some(rate) } else { None },
         result.memory_mib == Some(memory_mib),
         result.region_digest == Some(region_digest),
-        result.usd_micros_per_gb_second == Some(rate),
+        result.usd_scaled_per_gb_second == Some(rate),
         result.quote_memory_mib == Some(memory_mib),
         result.quote_region_digest == Some(region_digest),
         result.quote_source_digest == Some(source_digest),
@@ -133,7 +133,7 @@ impl ResolvedRate {
     ) -> Self {
         let valid_quote = rate >= 0 && memory_mib > 0;
         let result = Self {
-            usd_micros_per_gb_second: Some(rate),
+            usd_scaled_per_gb_second: Some(rate),
             memory_mib: Some(memory_mib),
             region_digest: Some(region_digest),
             source_digest: Some(source_digest),
@@ -155,7 +155,7 @@ impl ResolvedRate {
 
     pub const fn unpriced(memory_mib: Option<i128>, region_digest: Option<[u8; 32]>) -> Self {
         Self {
-            usd_micros_per_gb_second: None,
+            usd_scaled_per_gb_second: None,
             memory_mib,
             region_digest,
             source_digest: None,
@@ -180,7 +180,7 @@ impl ResolvedRate {
         source_digest: Option<[u8; 32]>,
     ) -> Self {
         Self {
-            usd_micros_per_gb_second: rate,
+            usd_scaled_per_gb_second: rate,
             memory_mib,
             region_digest,
             source_digest,
@@ -255,7 +255,7 @@ pub open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
 
 pub closed spec fn resolved_rate_spec(rate: ResolvedRate) -> Option<i128> {
     match (
-        rate.usd_micros_per_gb_second,
+        rate.usd_scaled_per_gb_second,
         rate.source_digest,
         rate.quote_authority,
         rate.quote_unit,
@@ -272,6 +272,15 @@ pub closed spec fn resolved_rate_spec(rate: ResolvedRate) -> Option<i128> {
 
 pub open spec fn excess_delta_spec(metered_gb_seconds: i128, rate: i128) -> int {
     metered_gb_seconds * rate
+}
+
+pub open spec fn truncated_micros_spec(raw: int) -> int {
+    if raw >= 0int {
+        raw / 10_000int
+    } else {
+        0int - ((0int - (raw + 1int)) / 10_000int)
+            - (if (0int - (raw + 1int)) % 10_000int == 9_999int { 1int } else { 0int })
+    }
 }
 
 pub open spec fn positive_pricing_classification_spec(delta: i128) -> Classification {
@@ -291,7 +300,7 @@ pub open spec fn priced_gate_spec(e: LambdaEvidence, rate: i128) -> Classificati
     match (e.lookback_hours, e.metered_gb_seconds) {
         (Some(720), Some(metered)) => match checked_rate_delta_spec(metered, rate) {
             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            Some(delta) => positive_pricing_classification_spec(delta),
+            Some(delta) => positive_pricing_classification_spec(truncated_micros_spec(delta)),
         },
         (None, _) => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
         (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingMeteredQuantity),
@@ -347,7 +356,7 @@ pub open spec fn classify_excess_spec(e: LambdaEvidence, rate: i128) -> Classifi
 
 pub closed spec fn rate_invalid_spec(rate: ResolvedRate, e: LambdaEvidence) -> bool {
     rate.memory_mib != e.memory_mib || rate.region_digest != e.region_digest
-        || rate.usd_micros_per_gb_second.is_some() && resolved_rate_spec(rate).is_none()
+        || rate.usd_scaled_per_gb_second.is_some() && resolved_rate_spec(rate).is_none()
 }
 
 pub(super) proof fn prove_rate_valid_for_evidence(rate: ResolvedRate, e: LambdaEvidence)
@@ -461,7 +470,7 @@ fn quantities_are_invalid(e: LambdaEvidence) -> bool {
 ))]
 pub(super) fn resolved_rate(rate: ResolvedRate) -> Option<i128> {
     match (
-        rate.usd_micros_per_gb_second,
+        rate.usd_scaled_per_gb_second,
         rate.source_digest,
         rate.quote_authority,
         rate.quote_unit,
@@ -489,7 +498,7 @@ pub(super) fn resolved_rate(rate: ResolvedRate) -> Option<i128> {
 pub(super) fn rate_is_invalid(rate: ResolvedRate, e: LambdaEvidence) -> bool {
     rate.memory_mib != e.memory_mib
         || rate.region_digest != e.region_digest
-        || rate.usd_micros_per_gb_second.is_some() && resolved_rate(rate).is_none()
+        || rate.usd_scaled_per_gb_second.is_some() && resolved_rate(rate).is_none()
 }
 
 #[cfg_attr(flux, flux::sig(fn(delta: i128) -> Classification))]
@@ -532,7 +541,7 @@ fn priced_gate(e: LambdaEvidence, rate: i128) -> Classification {
     let result = match (e.lookback_hours, e.metered_gb_seconds) {
         (Some(720), Some(metered)) => match checked_rate_delta(metered, rate) {
             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            Some(delta) => positive_pricing_classification(delta),
+            Some(delta) => positive_pricing_classification(truncated_micros(delta)),
         },
         (None, _) => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
         (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingMeteredQuantity),
@@ -586,20 +595,36 @@ pub(super) fn excess_capacity_is_reducible(
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(rate_scaled_usd: i128) -> Option<i128[rate_scaled_usd / 10_000]>[rate_scaled_usd >= 0 && rate_scaled_usd % 10_000 == 0]))]
+#[cfg_attr(flux, flux::sig(fn(rate_scaled_usd: i128) -> Option<i128[rate_scaled_usd]>[rate_scaled_usd >= 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() ==> result->Some_0 as int == rate_scaled_usd as int / 10_000,
-    result.is_some() == (rate_scaled_usd >= 0 && rate_scaled_usd % 10_000 == 0),
+    result.is_some() ==> result->Some_0 as int == rate_scaled_usd as int,
+    result.is_some() == (rate_scaled_usd >= 0),
 ))]
-pub(super) fn rate_micros_per_gb_second(rate_scaled_usd: i128) -> Option<i128> {
+pub(super) fn rate_scaled_per_gb_second(rate_scaled_usd: i128) -> Option<i128> {
     if rate_scaled_usd < 0 {
         return None;
     }
-    if rate_scaled_usd % 10_000 != 0 {
-        return None;
+    Some(rate_scaled_usd)
+}
+
+#[cfg_attr(flux, flux::sig(fn(raw: i128) -> i128[if raw >= 0 { raw / 10_000 } else { 0 - ((0 - (raw + 1)) / 10_000) - if ((0 - (raw + 1)) % 10_000 == 9_999) { 1 } else { 0 } }]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == truncated_micros_spec(raw as int)))]
+#[allow(clippy::arithmetic_side_effects)]
+pub(super) fn truncated_micros(raw: i128) -> i128 {
+    if raw < 0 {
+        let magnitude_minus_one = 0 - (raw + 1);
+        let quotient = magnitude_minus_one / 10_000;
+        let round_up = if magnitude_minus_one % 10_000 == 9_999 {
+            1
+        } else {
+            0
+        };
+        0 - quotient - round_up
+    } else {
+        raw / 10_000
     }
-    Some(rate_scaled_usd / 10_000)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

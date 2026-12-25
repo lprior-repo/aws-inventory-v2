@@ -12,11 +12,11 @@ verus! {
 use decision::*;
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    decision::resolved_rate_spec(result) == Some(2_500),
+    decision::resolved_rate_spec(result) == Some(25_000_000),
     result.memory_mib == Some(128),
 ))]
 exec fn rate() -> (result: ResolvedRate) {
-    ResolvedRate::from_published_quote(2_500, 128, [4u8; 32], [5u8; 32])
+    ResolvedRate::from_published_quote(25_000_000, 128, [4u8; 32], [5u8; 32])
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -62,7 +62,7 @@ exec fn idle_exact_metered_quantity() {
     assert(item.memory_mib == Some(128));
     assert(item.memory_mib == quote.memory_mib);
     assert(item.region_digest == quote.region_digest);
-    assert(decision::resolved_rate_spec(quote) == Some(2_500));
+    assert(decision::resolved_rate_spec(quote) == Some(25_000_000));
     proof! { decision::prove_rate_valid_for_evidence(quote, item); }
     assert(decision::quantities_valid_spec(item)) by {
         reveal(decision::quantities_valid_spec);
@@ -75,7 +75,8 @@ exec fn idle_exact_metered_quantity() {
         quote,
     );
     assert(result == Classification::Priced { monthly_savings: 8_100_000_000 }) by {
-        assert(3_240_000i128.checked_mul(2_500i128) == Some(8_100_000_000i128));
+        assert(3_240_000i128.checked_mul(25_000_000i128) == Some(81_000_000_000_000i128));
+        assert(decision::truncated_micros(81_000_000_000_000i128) == 8_100_000_000i128);
         reveal(decision::classify_spec);
         reveal(decision::classify_idle_spec);
         reveal(decision::priced_gate_spec);
@@ -108,7 +109,8 @@ exec fn excess_uses_two_unit_minimum_without_invocation_evidence() {
         quote,
     );
     assert(result == Classification::Priced { monthly_savings: 1_620_000_000 }) by {
-        assert(648_000i128.checked_mul(2_500i128) == Some(1_620_000_000i128));
+        assert(648_000i128.checked_mul(25_000_000i128) == Some(16_200_000_000_000i128));
+        assert(decision::truncated_micros(16_200_000_000_000i128) == 1_620_000_000i128);
         reveal(decision::classify_spec);
         reveal(decision::classify_excess_spec);
         reveal(decision::priced_gate_spec);
@@ -171,7 +173,8 @@ exec fn no_unstated_savings_floor() {
         quote,
     );
     assert(result == Classification::Priced { monthly_savings: 2_500 }) by {
-        assert(1i128.checked_mul(2_500i128) == Some(2_500i128));
+        assert(1i128.checked_mul(25_000_000i128) == Some(25_000_000i128));
+        assert(decision::truncated_micros(25_000_000i128) == 2_500i128);
         reveal(decision::classify_spec);
         reveal(decision::classify_idle_spec);
         reveal(decision::priced_gate_spec);
