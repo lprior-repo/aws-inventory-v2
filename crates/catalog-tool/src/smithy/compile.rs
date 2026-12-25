@@ -68,7 +68,7 @@ pub enum CompileError {
     SourceModified(std::path::PathBuf),
 
     #[error(
-        "model file {0} differs from the pinned commit bytes; Git line-ending conversion (core.autocrlf or core.eol) rewrites checkouts on Windows. Run `git -C .local/aws-models config core.autocrlf false` and check out the pinned commit again"
+        "model source has uncommitted changes: {0}; if it was not edited, Git line-ending conversion (core.autocrlf or core.eol) rewrote it: run `git -C .local/aws-models config core.autocrlf false` and check out the pinned commit again"
     )]
     ModelBytesChanged(std::path::PathBuf),
 
