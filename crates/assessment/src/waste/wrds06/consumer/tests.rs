@@ -447,9 +447,10 @@ fn public_projection_matches_bounded_independent_rds_pricing_oracle()
                         CheckId::ExtendedSupportPremium => 600_000,
                         CheckId::PreviousGenerationDelta => 3_000_000 - 1_200_000,
                     };
-                    let expected_delta = running.checked_mul(delta_per_hour).ok_or_else(|| {
+                    let expected_raw = running.checked_mul(delta_per_hour).ok_or_else(|| {
                         TestCaseError::fail("bounded RDS oracle multiplication overflowed")
                     })?;
+                    let expected_delta = expected_raw / 10_000;
                     let result = project_savings_row(
                         view,
                         safe,
