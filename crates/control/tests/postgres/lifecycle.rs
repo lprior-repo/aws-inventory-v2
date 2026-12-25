@@ -24,6 +24,36 @@ async fn queued_cancellation_is_terminal_without_ever_being_claimed() -> TestRes
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn released_owner_still_reports_running_until_recovery_requeues() -> TestResult {
+
+    let fixture = Fixture::new(OptionsSpec::default()).await?;
+    let lease = fixture.store.acquire().await?;
+    let (job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;
+    let claim = fixture.store.claim(&lease).await?.ok_or("claim missing")?;
+    assert_eq!(claim.job.id, job.id);
+    let running = fixture.store.status().await?;
+    assert_eq!((running.queued, running.running, running.retained), (0, 1, 1));
+    fixture.store.release(&lease).await?;
+    let after_release = fixture.store.status().await?;
+    assert_eq!((after_release.queued, after_release.running, after_release.retained), (0, 1, 1));
+    let replacement = fixture.store.acquire().await?;
+    let recovered = fixture.store.status().await?;
+    assert_eq!((recovered.queued, recovered.running, recovered.retained), (1, 0, 1));
+    let claim = fixture.store.claim(&replacement).await?.ok_or("requeued claim missing")?;
+    assert_eq!(claim.job.id, job.id);
+    assert_eq!(claim.job.attempt, 2);
+    fixture
+        .store
+        .finish(&replacement, &claim, JobState::Complete, None, None)
+        .await?;
+    let finished = fixture.store.status().await?;
+    assert_eq!((finished.queued, finished.running, finished.retained), (0, 0, 1));
+    fixture.store.release(&replacement).await?;
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn cancel_before_completion_wins_and_completion_before_cancel_is_preserved() -> TestResult {
     let fixture = Fixture::new(OptionsSpec::default()).await?;
     let lease = fixture.store.acquire().await?;
@@ -186,7 +216,7 @@ async fn legacy_json_report_converts_to_cbor_without_touching_stored_row() -> Te
         fixture.store.convert_legacy_report(&job.id, &header).await,
         Err(Error::Protocol(_))
     ));
-    // A previously valid header can outlive its backing report.
+
     let cleared = sqlx::query(
         "UPDATE inventory.fleet_control_jobs SET report=NULL, report_hash=NULL, report_bytes=0 WHERE service=$1 AND id=$2",
     )

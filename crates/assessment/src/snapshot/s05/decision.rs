@@ -592,6 +592,12 @@ pub(crate) struct VerifiedEndpoint<'a> {
     key: EndpointKey<'a>,
 }
 
+impl VerifiedEndpoint<'_> {
+    pub(super) fn same_verified_endpoint(&self, other: &Self) -> bool {
+        endpoint_eq(self.source, other.source) && endpoint_eq(self.key, other.key)
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_spec(same => ensures same == same_endpoint_key(left, right),))]
 fn endpoint_eq(left: EndpointKey<'_>, right: EndpointKey<'_>) -> bool {
     left.0 == right.0 && left.1 == right.1 && left.2 == right.2 && left.3 == right.3

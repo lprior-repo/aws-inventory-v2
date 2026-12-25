@@ -1,6 +1,4 @@
-//! Writes real-shaped AWS Data Exports CUR 2.0 exports: typed Parquet parts
-//! (timestamps, doubles, strings, a map column, unprojected columns) and an
-//! AWS-style manifest.
+
 
 use parquet::basic::Compression;
 use parquet::data_type::{ByteArray, ByteArrayType, DoubleType, Int64Type};
@@ -30,7 +28,7 @@ pub struct CurRow {
     pub usage_amount: Option<f64>,
     pub cost: Option<f64>,
     pub reservation: Option<&'static str>,
-    pub resource: Option<&'static str>,
+    pub resource: Option<String>,
 }
 
 pub fn usage(account: &'static str, cost: f64) -> CurRow {
@@ -50,15 +48,15 @@ pub fn usage(account: &'static str, cost: f64) -> CurRow {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {
-    /// The documented CUR 2.0 types, millisecond timestamps.
+
     Documented,
-    /// Microsecond timestamps.
+
     Micros,
-    /// The cost column written as a string.
+
     StringCost,
-    /// No line_item_unblended_cost column.
+
     NoCost,
-    /// No optional reservation and resource columns.
+
     NoOptional,
 }
 
@@ -119,7 +117,6 @@ fn strings(values: &[Option<String>]) -> (Vec<ByteArray>, Vec<i16>) {
     )
 }
 
-/// Writes one SNAPPY Parquet part with `rows`.
 pub fn write_part(path: &Path, rows: &[CurRow], variant: Variant) -> Result {
     let schema = Arc::new(parse_message_type(&schema(variant))?);
     let properties = Arc::new(
@@ -180,7 +177,7 @@ pub fn write_part(path: &Path, rows: &[CurRow], variant: Variant) -> Result {
                     .write_batch(&present, Some(&defs), None)?;
             }
             "key" | "value" => {
-                // Empty product maps: defined map, no entries.
+
                 let defs = vec![1i16; rows.len()];
                 let reps = vec![0i16; rows.len()];
                 column
@@ -231,12 +228,11 @@ fn string_value(name: &str, position: usize, row: &CurRow) -> Option<String> {
         "product_region_code" => row.region.map(str::to_owned),
         "line_item_unblended_cost" => row.cost.map(|cost| cost.to_string()),
         "reservation_reservation_a_r_n" => row.reservation.map(str::to_owned),
-        "line_item_resource_id" => row.resource.map(str::to_owned),
+        "line_item_resource_id" => row.resource.clone(),
         _ => None,
     }
 }
 
-/// An export directory under construction.
 pub struct ExportDir {
     pub root: tempfile::TempDir,
 }
@@ -266,7 +262,6 @@ impl ExportDir {
         format!("s3://billing-bucket/cur/cost-export/data/BILLING_PERIOD={PERIOD}/{name}")
     }
 
-    /// Writes `cost-export-Manifest.json` in the AWS layout.
     pub fn manifest(&self, files: &[String], row_count: usize) -> Result {
         self.manifest_named("cost-export-Manifest.json", files, row_count)
     }

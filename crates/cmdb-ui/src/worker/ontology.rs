@@ -1,4 +1,4 @@
-//! The ontology tab's one bounded read of stored relationships.
+
 
 use super::WorkerEvent;
 use super::WorkerSource;
@@ -10,13 +10,10 @@ use inventory_read::model::{GraphEdge, MAX_PAGE_LIMIT};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// Real endpoint pairs kept per relation type for the side panel.
 const PAIRS_PER_RELATION: usize = 10;
 
 type Triple = (String, String, String);
 
-/// Folds stored edges as they arrive, up to `cap` edges and `budget` of time, keeping a
-/// few real pairs per relation. Nothing else is held: the edges are never buffered.
 pub(super) struct EdgeScan {
     cap: usize,
     budget: Duration,
@@ -38,9 +35,6 @@ impl EdgeScan {
         }
     }
 
-    /// Folds one edge. `elapsed` is the time since the pass started. Returns `false`
-    /// to stop the read, once the edge cap or the time budget is reached; the edge
-    /// that stops it is not folded, and `truncated` says so.
     pub(super) fn accept(&mut self, edge: &GraphEdge, elapsed: Duration) -> bool {
         if self.fold.edges_scanned() >= self.cap {
             self.truncated = true;
@@ -87,13 +81,10 @@ impl EdgeScan {
     }
 }
 
-/// Whole seconds to report once `elapsed` has reached `budget`; `None` while it holds.
 fn budget_stop(elapsed: Duration, budget: Duration) -> Option<u64> {
     (elapsed >= budget).then_some(elapsed.as_secs())
 }
 
-/// Reads stored relationships in batches on the worker thread, folds them into
-/// the schema model and keeps a few real pairs per relation.
 pub(super) async fn ontology_pass(
     state: &WorkerState,
     kind_counts: &[(String, usize)],
@@ -107,6 +98,7 @@ pub(super) async fn ontology_pass(
     };
     let started = Instant::now();
     let mut scan = EdgeScan::new(kind_counts, MAX_EDGES_SCANNED, SCAN_BUDGET);
+
     let read = snapshot
         .visit_edges(MAX_PAGE_LIMIT, |edge| scan.accept(edge, started.elapsed()))
         .await;

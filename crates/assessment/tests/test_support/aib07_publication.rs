@@ -298,7 +298,9 @@ fn assert_summary(
             Some(u64::try_from(count)?)
         );
     }
-    let complete = (counts.observed_lines() > 0).then_some(expected.2 == 0);
+    let complete = (counts.observed_lines() > 0).then_some(
+        expected.2 == 0 && coverage.graph_coverage() == Some(SnapshotCoverage::Complete),
+    );
     assert_eq!(
         report.get("complete_attribution").and_then(Value::as_bool),
         complete
