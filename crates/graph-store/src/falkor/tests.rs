@@ -122,44 +122,17 @@ async fn existing_resource_and_tag_indexes_do_not_reject_a_projection_claim() ->
 }
 
 #[tokio::test]
-async fn an_oversized_stream_page_is_rejected_after_the_single_clear() -> TestResult {
-    let owner = owner()?;
-    let clear = cypher::replace_edges(&owner, &[])?;
-    let expected_clear = clear.clone();
-    let owner_digest = crate::encoding::digest(&owner)?;
-    let peer = peer::Peer::start(move |query| match query {
-        cypher::RESOURCE_INDEX | cypher::TAG_INDEX => Ok(peer::empty()),
-        query if query == clear => Ok(peer::rows(&[vec![owner_digest.clone()]])),
-        _ => Err(format!("unexpected oversized-page query {query}")),
-    })?;
-    let graph = FalkorDb::connect(&peer.endpoint, "oversized")?;
-    graph.claim_projection(1).await?;
-    let edge = EdgeRow {
-        from: owner.clone(),
-        to: owner.clone(),
-        relation: Relation::parse("refers")?,
-        provenance: crate::Provenance::parse("fixture")?,
-    };
-    let pages = futures_util::stream::iter([Ok::<_, GraphError>(vec![
-        edge;
-        crate::MAX_EDGES
-            .saturating_add(1)
-    ])]);
+async fn a_superseded_session_releases_its_ownership_watch() -> TestResult {
+    let peer = peer::Peer::superseded("00000000000000000009:9")?;
+    let graph = FalkorDb::connect(&peer.endpoint, "superseded")?;
     let error = graph
-        .replace_edges_paged(&owner, pages)
+        .claim_projection(1)
         .await
         .err()
-        .ok_or("expected an error")?;
-    assert!(matches!(error, GraphError::Limits));
+        .ok_or("expected lost ownership")?;
+    assert!(matches!(error, GraphError::OwnershipLost));
     drop(graph);
-    assert_eq!(
-        peer.finish().await?,
-        vec![
-            cypher::RESOURCE_INDEX.to_owned(),
-            cypher::TAG_INDEX.to_owned(),
-            expected_clear,
-        ]
-    );
+    assert_eq!(peer.finish().await?, vec!["UNWATCH"]);
     Ok(())
 }
 

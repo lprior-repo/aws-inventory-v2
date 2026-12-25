@@ -146,11 +146,12 @@ pub fn price_item_quantity<'index, 'query>(
     quantity: UsageQuantity,
 ) -> Result<PricedItemRate<'index, 'query>, ItemPricingError> {
     let selected = resolve_item_rate_for_quantity(index, query, quantity.unit())?;
-    if !selected
-        .rate()
-        .begin_range()
-        .bytes()
-        .all(|byte| byte == b'0')
+    if selected.rate().begin_range().is_empty()
+        || !selected
+            .rate()
+            .begin_range()
+            .bytes()
+            .all(|byte| byte == b'0')
         || selected.rate().end_range() != "Inf"
     {
         return Err(ItemPricingError::ProgressiveTierTotalRequired);

@@ -160,13 +160,25 @@ impl FalkorDb {
     }
 }
 
+fn validate_replacement(owner: &NodeKey, edges: &[EdgeRow]) -> Result<(), GraphError> {
+    if edges.len() > crate::MAX_EDGES {
+        return Err(GraphError::Limits);
+    }
+    if edges
+        .iter()
+        .any(|edge| &edge.from != owner && &edge.to != owner)
+    {
+        return Err(GraphError::UnrelatedEdge);
+    }
+    Ok(())
+}
+
 impl GraphBackend for FalkorDb {
     fn target_identity(&self) -> Option<(&str, &str)> {
         Some((&self.endpoint, &self.graph))
     }
 
     async fn claim_projection(&self, generation: i64) -> Result<(), GraphError> {
-
         let _claims = self.claims.lock().await;
         let session = tokio::time::timeout(Duration::from_secs(5), async {
             let connection = self
@@ -216,15 +228,7 @@ impl GraphBackend for FalkorDb {
     }
 
     async fn replace_edges(&self, key: &NodeKey, edges: &[EdgeRow]) -> Result<(), GraphError> {
-        if edges.len() > crate::MAX_EDGES {
-            return Err(GraphError::Limits);
-        }
-        if edges
-            .iter()
-            .any(|edge| &edge.from != key && &edge.to != key)
-        {
-            return Err(GraphError::UnrelatedEdge);
-        }
+        validate_replacement(key, edges)?;
         let one_relation = edges
             .first()
             .is_none_or(|first| edges.iter().all(|edge| edge.relation == first.relation));
@@ -241,12 +245,14 @@ impl GraphBackend for FalkorDb {
         E: From<GraphError> + Send,
     {
         use futures_util::TryStreamExt;
-        self.apply_edge_chunks(key, &[], true).await?;
+        let mut pages = std::pin::pin!(pages);
+        let Some(first) = pages.try_next().await? else {
+            return Ok(self.replace_edges(key, &[]).await?);
+        };
+        self.replace_edges(key, &first).await?;
         pages
             .try_for_each(|edges| async move {
-                if edges.len() > crate::MAX_EDGES {
-                    return Err(E::from(GraphError::Limits));
-                }
+                validate_replacement(key, &edges)?;
                 self.apply_edge_chunks(key, &edges, false)
                     .await
                     .map_err(E::from)

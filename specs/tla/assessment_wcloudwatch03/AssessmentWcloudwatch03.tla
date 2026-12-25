@@ -22,6 +22,7 @@ MinRetentionDays == 15
 MaxBillableUnits == 100000
 MetricsGate == 10000
 AlarmsGate == 10000
+ScaledPerMicro == 10
 MaxLookback == 90
 MaxCount == 100
 
@@ -55,69 +56,72 @@ Input(check, ev) == [check |-> check, ev |-> ev, billing_period |-> "monthly",
                                  THEN "metric-a" ELSE "alarm-a"]
 
 MetricPricedInput == Input("unused-custom-metrics",
-    Metric(40, 0, 0, 90, 2000000, 0, 1))
+    Metric(40, 0, 0, 90, 20000000, 0, 1))
 AlarmPricedInput == Input("orphaned-paid-alarms",
-    Alarm("standard", 0, 3, 0, 14, 10000000, 0))
+    Alarm("standard", 0, 3, 0, 14, 100000000, 0))
 
 AlarmAnnualProjectionInput == [AlarmPricedInput EXCEPT !.billing_period = "annual"]
 MetricNoRateInput == [Input("unused-custom-metrics",
     Metric(40, 0, 0, 90, MissingValue, 0, 1)) EXCEPT !.ev.rate_failure = MissingRateReason]
 MetricExcludedInput == Input("unused-custom-metrics",
-    Metric(40, 0, 0, 90, 2000000, 1, 1))
+    Metric(40, 0, 0, 90, 20000000, 1, 1))
 MetricRecoveryInput == Input("unused-custom-metrics",
-    Metric(50, 0, 0, 90, 2000000, 0, 1))
+    Metric(50, 0, 0, 90, 20000000, 0, 1))
 MetricSiblingPricedInput == [MetricPricedInput EXCEPT !.subject = "metric-b"]
 AlarmNoRateInput == [Input("orphaned-paid-alarms",
     Alarm("standard", 0, 3, 0, 14, MissingValue, 0)) EXCEPT !.ev.rate_failure = CurrencyAbsentReason]
 AlarmRecoveryInput == Input("orphaned-paid-alarms",
-    Alarm("standard", 0, 1, 0, 14, 10000000, 0))
+    Alarm("standard", 0, 1, 0, 14, 100000000, 0))
 AlarmExcludedInput == Input("orphaned-paid-alarms",
-    Alarm("standard", 0, 3, 0, 14, 10000000, 1))
+    Alarm("standard", 0, 3, 0, 14, 100000000, 1))
 MetricWrongUnitInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.unit = "Alarms"])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.unit = "Alarms"])
 MetricWrongCurrencyInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.currency = "EUR"])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.currency = "EUR"])
 MetricWrongRegionInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.region = "eu-west-1"])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.region = "eu-west-1"])
 MetricUndatedQuoteInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.catalog_date = 20250101,
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.catalog_date = 20250101,
         !.effective_date = 20260101])
 MetricUnknownSkuInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.sku = ""])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.sku = ""])
 MetricUnknownDimensionInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.dimension = ""])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.dimension = ""])
 MetricWrongSkuInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.sku = "unrelated-sku"])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.sku = "unrelated-sku"])
 MetricWrongDimensionInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.dimension = "unrelated-dimension"])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.dimension = "unrelated-dimension"])
 MetricWrongServiceInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.service = "AmazonEC2"])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.service = "AmazonEC2"])
 MetricStaleEvaluationInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.resolved_on = 20261219])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.resolved_on = 20261219])
 MetricExpiredQuoteInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.effective_date = 20261221])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.effective_date = 20261221])
  MetricFutureCatalogInput == Input("unused-custom-metrics",
-     [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.catalog_date = 20261221])
+     [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.catalog_date = 20261221])
 MetricWrongSourceInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.source = "sha256:other-catalog"])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.source = "sha256:other-catalog"])
 MetricMissingSourceInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.source = ""])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.source = ""])
 MetricImpossibleDateInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.resolved_on = 20250229])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.resolved_on = 20250229])
 MetricWrongTermInput == Input("unused-custom-metrics",
-    [Metric(40, 0, 0, 90, 2000000, 0, 1) EXCEPT !.term = "Reserved"])
+    [Metric(40, 0, 0, 90, 20000000, 0, 1) EXCEPT !.term = "Reserved"])
 MetricBoundaryInput == Input("unused-custom-metrics",
-    Metric(1, 0, 0, 90, 10000, 0, 1))
+    Metric(1, 0, 0, 90, 100000, 0, 1))
+MetricSubMicroInput == Input("unused-custom-metrics",
+    Metric(40, 0, 0, 90, 2505, 0, 1))
 MetricBelowBoundaryInput == Input("unused-custom-metrics",
-    Metric(0, 0, 0, 90, 10000, 0, 1))
+    Metric(0, 0, 0, 90, 100000, 0, 1))
 AlarmZeroCountInput == Input("orphaned-paid-alarms",
-    Alarm("standard", 0, 0, 0, 14, 10000000, 0))
+    Alarm("standard", 0, 0, 0, 14, 100000000, 0))
 AlarmBoundaryInput == Input("orphaned-paid-alarms",
-    Alarm("standard", 0, 1, 0, 14, 10000, 0))
+    Alarm("standard", 0, 1, 0, 14, 100000, 0))
 
 AllInputs == {MetricPricedInput, MetricSiblingPricedInput, AlarmPricedInput, MetricNoRateInput,
                MetricRecoveryInput, MetricExcludedInput, AlarmNoRateInput,
                AlarmRecoveryInput, AlarmExcludedInput, MetricBoundaryInput, MetricBelowBoundaryInput,
+               MetricSubMicroInput,
                AlarmBoundaryInput, AlarmZeroCountInput, MetricWrongUnitInput,
                MetricWrongCurrencyInput, MetricWrongRegionInput,
                MetricUndatedQuoteInput, MetricUnknownSkuInput, MetricUnknownDimensionInput,
@@ -181,8 +185,8 @@ RatesPresent(input) == RateAuthorized(input)
 
 Cost(input) ==
     IF input.check = "unused-custom-metrics"
-    THEN input.ev.count * input.ev.rate
-    ELSE input.ev.orphaned * input.ev.rate
+    THEN (input.ev.count * input.ev.rate) \div ScaledPerMicro
+    ELSE (input.ev.orphaned * input.ev.rate) \div ScaledPerMicro
 MonthlyCost(input) == IF RatesPresent(input) THEN Cost(input) ELSE 0
 
 CountInRange(input) ==
@@ -330,7 +334,7 @@ EvidenceTypes ==
         /\ input.ev.points \in 0..MaxCount
         /\ input.ev.refs \in 0..MaxCount
         /\ input.ev.lookback \in 0..MaxLookback
-        /\ input.ev.rate \in {MissingValue, 1, 2, 10, 10000, 2000000, 10000000}
+        /\ input.ev.rate \in {MissingValue, 2505, 100000, 20000000, 100000000}
         /\ input.ev.rate_failure \in {"none", MissingRateReason, CurrencyAbsentReason}
         /\ input.ev.protection \in {0, 1}
         /\ input.ev.retention \in 0..MaxLookback
@@ -362,6 +366,8 @@ ThresholdEitherSide ==
     /\ Classify(MetricBelowBoundaryInput) = "not-eligible"
     /\ Classify(AlarmZeroCountInput) = "not-eligible"
     /\ MonthlyCost(AlarmBoundaryInput) = AlarmsGate
+    /\ MonthlyCost(MetricSubMicroInput) = 10020
+    /\ Classify(MetricSubMicroInput) = "priced"
     /\ Classify(AlarmBoundaryInput) = "priced"
 
 NotAssessedHasNoSavings ==

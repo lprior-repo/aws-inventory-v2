@@ -51,9 +51,19 @@ fn test_first<T>(values: &[T]) -> &T {
 }
 
 fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
-    let (sku, unit, amount) = match check {
-        CheckId::UnusedCustomMetrics => ("CW-METRIC-SKU", "Metrics", "2"),
-        CheckId::OrphanedPaidAlarms => ("CW-ALARM-SKU", "Alarms", "10"),
+    quote_at(
+        check,
+        match check {
+            CheckId::UnusedCustomMetrics => "2",
+            CheckId::OrphanedPaidAlarms => "10",
+        },
+    )
+}
+
+fn quote_at(check: CheckId, amount: &str) -> CloudWatchRateQuote {
+    let (sku, unit) = match check {
+        CheckId::UnusedCustomMetrics => ("CW-METRIC-SKU", "Metrics"),
+        CheckId::OrphanedPaidAlarms => ("CW-ALARM-SKU", "Alarms"),
     };
     let dimension = format!("{sku}.CW-OD.SharedRate");
     let source = test_ok(serde_json::to_vec(&serde_json::json!({
@@ -159,6 +169,27 @@ fn alarm_evidence(count: i128) -> CloudWatchEvidence {
 fn policy() -> CloudWatchPolicy {
     CloudWatchPolicy::default_policy()
 }
+
+#[test]
+fn a_rate_below_one_micro_dollar_is_rounded_after_the_quantity() {
+    let mut metrics = metric_evidence(40);
+    metrics.rate_quote = Some(quote_at(CheckId::UnusedCustomMetrics, "0.0002505"));
+    assert_eq!(
+        classify(CheckId::UnusedCustomMetrics, metrics, policy()),
+        Classification::Priced {
+            monthly_savings: 10_020
+        }
+    );
+    let mut alarms = alarm_evidence(3);
+    alarms.rate_quote = Some(quote_at(CheckId::OrphanedPaidAlarms, "0.0033333333"));
+    assert_eq!(
+        classify(CheckId::OrphanedPaidAlarms, alarms, policy()),
+        Classification::BelowThreshold {
+            monthly_cost: 9_999
+        }
+    );
+}
+
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 
 fn finding(id: &str, check: &'static str, savings: i128) -> bool {

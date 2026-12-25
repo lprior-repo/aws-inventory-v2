@@ -86,7 +86,7 @@ pub struct CloudWatchRateQuote {
     pub check: CheckId,
     pub region: [u8; 32],
     pub region_len: u8,
-    pub usd_micros_per_unit_month: i128,
+    pub scaled_units_per_month: i128,
     pub effective_date: (u16, u8, u8),
     pub catalog_date: (u16, u8, u8),
     pub resolved_on: (u16, u8, u8),
@@ -176,13 +176,12 @@ impl CloudWatchRateQuote {
         let dimension_bytes = selected.dimension_code.as_bytes();
         let service_bytes = service_code.as_bytes();
         let unit_bytes = rate.unit().as_bytes();
-        let micros = scaled.checked_div(10_000)?;
         if rate.unit() != expected_unit
             || rate.term_type() != "OnDemand"
             || amount.currency() != crate::prices::p01::Currency::USD
-            || scaled % 10_000 != 0
             || rate.dimension_code() != selected.dimension_code
             || offer.sku() != selected.sku
+            || rate.begin_range().is_empty()
             || !rate.begin_range().bytes().all(|byte| byte == b'0')
             || rate.end_range() != "Inf"
             || sku_bytes.len() > 256
@@ -231,7 +230,7 @@ impl CloudWatchRateQuote {
             check,
             region,
             region_len,
-            usd_micros_per_unit_month: micros,
+            scaled_units_per_month: scaled,
             effective_date: (date.year(), date.month(), date.day()),
             catalog_date: (
                 catalog_date.year(),
@@ -351,7 +350,7 @@ fn valid_price_date_exec(date: (u16, u8, u8)) -> bool {
 
 impl CloudWatchRateQuote {
     #[cfg(test)]
-    pub(crate) fn test_fixture(check: CheckId, region: &str, rate: i128) -> Self {
+    pub(crate) fn test_fixture(check: CheckId, region: &str, usd_micros: i128) -> Self {
         let mut region_bytes = [0; 32];
         let bytes = region.as_bytes();
         let length = bytes.len().min(region_bytes.len());
@@ -368,7 +367,7 @@ impl CloudWatchRateQuote {
             check,
             region: region_bytes,
             region_len,
-            usd_micros_per_unit_month: rate,
+            scaled_units_per_month: usd_micros.saturating_mul(10_000),
             effective_date: (2025, 1, 1),
             catalog_date: (2025, 1, 1),
             resolved_on: (2025, 1, 1),
@@ -416,8 +415,8 @@ impl CloudWatchRateQuote {
     pub const fn check(self) -> CheckId {
         self.check
     }
-    pub const fn usd_micros_per_unit_month(self) -> i128 {
-        self.usd_micros_per_unit_month
+    pub const fn scaled_units_per_month(self) -> i128 {
+        self.scaled_units_per_month
     }
     pub const fn effective_date(self) -> (u16, u8, u8) {
         self.effective_date
@@ -666,9 +665,9 @@ pub open spec fn lookback_valid_spec(observed: Option<i128>, required: i128) -> 
     }
 }
 
-pub open spec fn checked_mul_spec(left: i128, right: i128) -> Option<i128> {
-    if i128::MIN as int <= left as int * right as int <= i128::MAX as int {
-        Some((left as int * right as int) as i128)
+pub open spec fn monthly_micros_spec(count: i128, scaled_rate: i128) -> Option<i128> {
+    if 0 <= count as int * scaled_rate as int <= i128::MAX as int {
+        Some(((count as int * scaled_rate as int) / 10_000) as i128)
     } else {
         None
     }
@@ -693,12 +692,12 @@ pub open spec fn metric_cost_spec(ev: CloudWatchEvidence, policy: CloudWatchPoli
                     Some(quote) if !quote_valid_for(CheckId::UnusedCustomMetrics, quote) => {
                         Classification::NotAssessed(NotAssessedReason::MissingRate)
                     }
-                    Some(quote) if quote.usd_micros_per_unit_month < 0 => {
+                    Some(quote) if quote.scaled_units_per_month < 0 => {
                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
                     }
-                    Some(quote) => match checked_mul_spec(
+                    Some(quote) => match monthly_micros_spec(
                         ev.unused_metric_count,
-                        quote.usd_micros_per_unit_month,
+                        quote.scaled_units_per_month,
                     ) {
                         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                         Some(cost) => {
@@ -798,12 +797,12 @@ pub open spec fn alarm_cost_spec(ev: CloudWatchEvidence, policy: CloudWatchPolic
                     (Some(_), Some(quote)) if !quote_valid_for(CheckId::OrphanedPaidAlarms, quote) => {
                         Classification::NotAssessed(NotAssessedReason::MissingRate)
                     }
-                    (Some(_), Some(quote)) if quote.usd_micros_per_unit_month < 0 => {
+                    (Some(_), Some(quote)) if quote.scaled_units_per_month < 0 => {
                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
                     }
-                    (Some(count), Some(quote)) => match checked_mul_spec(
+                    (Some(count), Some(quote)) => match monthly_micros_spec(
                         count,
-                        quote.usd_micros_per_unit_month,
+                        quote.scaled_units_per_month,
                     ) {
                         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                         Some(cost) => {
@@ -1064,12 +1063,12 @@ fn metric_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificati
                     Some(quote) if !quote.valid_for(CheckId::UnusedCustomMetrics) => {
                         Classification::NotAssessed(NotAssessedReason::MissingRate)
                     }
-                    Some(quote) if quote.usd_micros_per_unit_month < 0 => {
+                    Some(quote) if quote.scaled_units_per_month < 0 => {
                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
                     }
-                    Some(quote) => match flux_core::checked_mul_i128(
+                    Some(quote) => match flux_core::monthly_micros(
                         ev.unused_metric_count,
-                        quote.usd_micros_per_unit_month,
+                        quote.scaled_units_per_month,
                     ) {
                         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                         Some(cost) => threshold_classification(cost, policy.metrics_flag_threshold),
@@ -1155,11 +1154,11 @@ fn alarm_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificatio
                     (Some(_), Some(quote)) if !quote.valid_for(CheckId::OrphanedPaidAlarms) => {
                         Classification::NotAssessed(NotAssessedReason::MissingRate)
                     }
-                    (Some(_), Some(quote)) if quote.usd_micros_per_unit_month < 0 => {
+                    (Some(_), Some(quote)) if quote.scaled_units_per_month < 0 => {
                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
                     }
                     (Some(count), Some(quote)) => {
-                        match flux_core::checked_mul_i128(count, quote.usd_micros_per_unit_month) {
+                        match flux_core::monthly_micros(count, quote.scaled_units_per_month) {
                             None => {
                                 Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
                             }

@@ -402,7 +402,14 @@ where
         .try_reserve_exact(recommendations.len())
         .map_err(|_| SavingsProjectionError::Allocation)?;
     let redacted_identity = safe_report.applied_redactions().category_mask() != 0;
-    for recommendation in recommendations {
+    for (index, recommendation) in recommendations.iter().enumerate() {
+        if recommendations
+            .iter()
+            .take(index)
+            .any(|earlier| earlier.finding == recommendation.finding)
+        {
+            return Err(SavingsProjectionError::UnboundEvidence);
+        }
         let (finding_index, finding, current_finding) = matching_view_finding(view, recommendation)
             .ok_or(SavingsProjectionError::UnboundEvidence)?;
         let Some(view_ordinal) = u32::try_from(finding_index).ok() else {
