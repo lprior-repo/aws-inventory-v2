@@ -642,32 +642,39 @@ fn findings_that_differ_only_in_coverage_keep_their_own_local_ids() -> Result<()
         fresh.evidence_source(),
     )];
     let source_links = [(&key, fresh.evidence_source())];
-    let findings = [&fresh, &stale];
     let mut builder = ViewBuilder::new();
-    builder.add_section(SectionInput {
-        id: "inventory",
-        status: SectionStatus::Partial,
-        findings: &findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: 1,
-            observed: 1,
-        },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &source_links,
-        scope_explanations: &[],
-        observed_at_ms: 1_735_689_600_000,
-    })?;
+    for (id, findings) in [("inventory", &[&fresh]), ("retired", &[&stale])] {
+        builder.add_section(SectionInput {
+            id,
+            status: SectionStatus::Partial,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        })?;
+    }
     let view = builder.finish();
     let accounts = [AccountId::parse("123456789012")?];
     let safe = share_view(&view, &redaction_policy(&accounts, &[], &[]))?;
     let sources: Vec<_> = view.findings().collect();
-    assert_eq!(sources.len(), 2);
+    assert_eq!(
+        sources
+            .iter()
+            .map(|source| source.rank())
+            .collect::<Vec<_>>(),
+        [1, 1]
+    );
     for (local_id, source) in (0_u32..).zip(&sources) {
         assert!(safe.finding_matches(local_id, source.finding(), source.resource(), source.rank()));
     }
