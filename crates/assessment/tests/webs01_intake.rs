@@ -2304,3 +2304,149 @@ fn identity_digest(
     };
     identity.stable_digest_of(source).must("bounded fields")
 }
+
+fn unsupported_observation<'a>(
+    resource: &'a ResourceKey,
+    check: CheckId,
+    observed_at_ms: u64,
+) -> Webs01Observation<'a> {
+    Webs01Observation {
+        evidence_source: b"ec2:DescribeVolumesSnapshot",
+        ..observation(resource, check, 1, observed_at_ms)
+    }
+}
+
+/// Resource id and evidence source of each source link.
+type SectionLinks = Vec<(String, Vec<u8>)>;
+
+/// Records both observations, then publishes each one in its own call.
+fn section_after_separate_updates(
+    first: Webs01Observation<'_>,
+    second: Webs01Observation<'_>,
+) -> (SectionLinks, Vec<String>, u64) {
+    let check = first.check;
+    let mut log = FindingLog::new();
+    let (first, _) = record_volume_observation(&mut log, first);
+    let (second, _) = record_volume_observation(&mut log, second);
+    let mut builder = ViewBuilder::new();
+    publish_observations(&log, &mut builder, &[first]).must("first update");
+    publish_observations(&log, &mut builder, &[second]).must("second update");
+    let section = builder.section(section_id(check)).must("current section");
+    let mut links: Vec<_> = section
+        .source_links()
+        .iter()
+        .map(|link| {
+            (
+                link.resource().id.as_str().to_owned(),
+                link.evidence_source().to_vec(),
+            )
+        })
+        .collect();
+    links.sort();
+    let mut coverage: Vec<_> = section
+        .resource_coverage()
+        .iter()
+        .map(|item| item.resource().id.as_str().to_owned())
+        .collect();
+    coverage.sort();
+    (links, coverage, section.observed_at_ms())
+}
+
+#[test]
+fn coverage_only_resources_keep_one_source_link_across_later_updates() {
+    let invalidated = key_for("vol-a");
+    let priced = key_for("vol-b");
+    let expected_links = vec![
+        ("vol-a".to_owned(), SOURCE.to_vec()),
+        ("vol-b".to_owned(), SOURCE.to_vec()),
+    ];
+    let expected_coverage = vec!["vol-a".to_owned(), "vol-b".to_owned()];
+    for check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
+        let denied = unsupported_observation(&invalidated, check, 1_000);
+        let accepted = observation(&priced, check, 1, 1_000);
+        let also_denied = unsupported_observation(&priced, check, 1_000);
+        for (first, second) in [
+            (denied, accepted),
+            (accepted, denied),
+            (denied, also_denied),
+            (also_denied, denied),
+        ] {
+            let (links, coverage, _) = section_after_separate_updates(first, second);
+            assert_eq!(links, expected_links);
+            assert_eq!(coverage, expected_coverage);
+        }
+        // Repeating the subject replaces its link instead of adding one.
+        let (links, coverage, _) = section_after_separate_updates(denied, denied);
+        assert_eq!(links, [("vol-a".to_owned(), SOURCE.to_vec())]);
+        assert_eq!(coverage, ["vol-a"]);
+    }
+}
+
+#[test]
+fn a_later_update_never_moves_the_section_observation_time_backward() {
+    let first_key = key_for("vol-a");
+    let second_key = key_for("vol-b");
+    for check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
+        for (earlier, later) in [
+            (
+                observation(&first_key, check, 1, 1_000),
+                observation(&second_key, check, 1, 5_000),
+            ),
+            (
+                unsupported_observation(&first_key, check, 1_000),
+                observation(&second_key, check, 1, 5_000),
+            ),
+            (
+                observation(&first_key, check, 1, 1_000),
+                unsupported_observation(&second_key, check, 5_000),
+            ),
+            (
+                unsupported_observation(&first_key, check, 1_000),
+                unsupported_observation(&second_key, check, 5_000),
+            ),
+        ] {
+            assert_eq!(section_after_separate_updates(earlier, later).2, 5_000);
+            assert_eq!(section_after_separate_updates(later, earlier).2, 5_000);
+        }
+    }
+}
+
+#[test]
+fn coverage_only_sections_reject_another_account_or_region() {
+    let local = key_for("vol-a");
+    let other_region = resource_key("123456789012", "us-west-2", "AWS::EC2::Volume", "vol-b")
+        .must("other region key");
+    let other_account = resource_key("210987654321", "us-east-1", "AWS::EC2::Volume", "vol-b")
+        .must("other account key");
+    for section_check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
+        for update_check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
+            for other in [&other_region, &other_account] {
+                for (published, incoming) in [(&local, other), (other, &local)] {
+                    let mut log = FindingLog::new();
+                    let (denied, _) = record_volume_observation(
+                        &mut log,
+                        unsupported_observation(published, section_check, 1_000),
+                    );
+                    let (accepted, _) = record_volume_observation(
+                        &mut log,
+                        observation(incoming, update_check, 1, 2_000),
+                    );
+                    let mut builder = ViewBuilder::new();
+                    publish_observations(&log, &mut builder, &[denied])
+                        .must("publish coverage-only section");
+                    assert!(
+                        builder
+                            .section(section_id(section_check))
+                            .must("coverage-only section")
+                            .findings()
+                            .is_empty()
+                    );
+                    assert_eq!(
+                        publish_observations(&log, &mut builder, &[accepted]),
+                        Err(Webs01IntakeError::MixedResourceScope)
+                    );
+                }
+            }
+        }
+    }
+}

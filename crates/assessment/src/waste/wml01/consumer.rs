@@ -1,9 +1,10 @@
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{
-    BillingPeriod, MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
-    SavingsInputError, SavingsRecommendationInput, encode_savings_csv,
+    BillingPeriod, MAX_SAVINGS_RECOMMENDATIONS, SavingsInputError, SavingsProjectionError,
+    SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
+use std::collections::{HashMap, HashSet};
 
 use super::decision::{
     CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, RateQuote, classify,
@@ -39,26 +40,53 @@ pub enum ProjectionError {
     #[error(transparent)]
     SavingsInput(#[from] SavingsInputError),
     #[error(transparent)]
-    Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
+    Projection(#[from] SavingsProjectionError),
 }
 
-fn current_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>) -> Option<u32> {
-    let ordinal = view.findings().position(|candidate| {
-        candidate.stable_id() == requested.stable_id()
-            && candidate.finding() == requested.finding()
-            && candidate.resource() == requested.resource()
-            && candidate.rank() == requested.rank()
-            && candidate.finding().period() == requested.finding().period()
-            && candidate
+fn same_finding(candidate: FindingView<'_>, requested: FindingView<'_>) -> bool {
+    candidate.stable_id() == requested.stable_id()
+        && candidate.finding() == requested.finding()
+        && candidate.resource() == requested.resource()
+        && candidate.rank() == requested.rank()
+        && candidate.finding().period() == requested.finding().period()
+        && candidate
+            .finding()
+            .selected_provenance()
+            .evidence_reference()
+            == requested
                 .finding()
                 .selected_provenance()
                 .evidence_reference()
-                == requested
-                    .finding()
-                    .selected_provenance()
-                    .evidence_reference()
-    })?;
-    u32::try_from(ordinal).ok()
+}
+
+/// Current findings and their ordinals, by stable ID, so a batch does not scan
+/// the view once per row.
+struct CurrentFindings<'view>(HashMap<[u8; 32], Vec<(usize, FindingView<'view>)>>);
+
+impl<'view> CurrentFindings<'view> {
+    fn of(view: &AssessmentView<'view>) -> Result<Self, ProjectionError> {
+        let mut by_id: HashMap<[u8; 32], Vec<(usize, FindingView<'view>)>> = HashMap::new();
+        for (ordinal, finding) in view.findings().enumerate() {
+            by_id
+                .try_reserve(1)
+                .map_err(|_| ProjectionError::AmountNotRepresentable)?;
+            let findings = by_id.entry(*finding.stable_id().as_bytes()).or_default();
+            findings
+                .try_reserve(1)
+                .map_err(|_| ProjectionError::AmountNotRepresentable)?;
+            findings.push((ordinal, finding));
+        }
+        Ok(Self(by_id))
+    }
+
+    fn ordinal(&self, requested: FindingView<'_>) -> Option<u32> {
+        let (ordinal, _) = self
+            .0
+            .get(requested.stable_id().as_bytes())?
+            .iter()
+            .find(|(_, candidate)| same_finding(*candidate, requested))?;
+        u32::try_from(*ordinal).ok()
+    }
 }
 
 fn amount_text(amount: i128) -> Result<String, ProjectionError> {
@@ -87,15 +115,18 @@ fn amount_text(amount: i128) -> Result<String, ProjectionError> {
     Ok(text)
 }
 
-fn project_one(
+/// Validates one row and returns its savings amount.
+fn validated_amount(
     check: CheckId,
-    view: &AssessmentView<'_>,
+    current: &CurrentFindings<'_>,
     safe_report: &ShareSafeReport<'_>,
     finding: FindingView<'_>,
     evidence: EndpointEvidence,
     quote: RateQuote,
 ) -> Result<String, ProjectionError> {
-    let ordinal = current_ordinal(view, finding).ok_or(ProjectionError::NotCurrentFinding)?;
+    let ordinal = current
+        .ordinal(finding)
+        .ok_or(ProjectionError::NotCurrentFinding)?;
     if finding.finding().rule_id() != check.finding_rule_id() {
         return Err(ProjectionError::FindingRuleMismatch);
     }
@@ -166,61 +197,82 @@ fn project_one(
     ) {
         return Err(ProjectionError::NotCurrentFinding);
     }
-    let amount = amount_text(monthly_savings_micros)?;
-    let recommendation = SavingsRecommendationInput::new(
-        finding,
-        Some(amount.as_str()),
-        "USD",
-        BillingPeriod::Monthly,
-    )?;
-    encode_savings_csv(view, safe_report, &[recommendation]).map_err(ProjectionError::Projection)
+    amount_text(monthly_savings_micros)
 }
 
-pub fn project_savings_row(
-    check: CheckId,
-    view: &AssessmentView<'_>,
+type SavingsBatchRow<'data> = (CheckId, FindingView<'data>, EndpointEvidence, RateQuote);
+
+/// Appends each valid row's finding and amount to `validated`, stopping at the
+/// first rejected row.
+fn validate_rows<'data>(
+    view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
+    rows: &[SavingsBatchRow<'data>],
+    validated: &mut Vec<(FindingView<'data>, String)>,
+) -> Result<(), ProjectionError> {
+    validated
+        .try_reserve_exact(rows.len())
+        .map_err(|_| ProjectionError::AmountNotRepresentable)?;
+    let mut seen = HashSet::new();
+    seen.try_reserve(rows.len())
+        .map_err(|_| ProjectionError::AmountNotRepresentable)?;
+    let current = CurrentFindings::of(view)?;
+    for (check, finding, evidence, quote) in rows {
+        if !seen.insert(*finding.resource().digest().as_bytes()) {
+            return Err(ProjectionError::DuplicateBinding);
+        }
+        let amount = validated_amount(*check, &current, safe_report, *finding, *evidence, *quote)?;
+        validated.push((*finding, amount));
+    }
+    Ok(())
+}
+
+fn encode_rows<'data>(
+    view: &AssessmentView<'data>,
+    safe_report: &ShareSafeReport<'_>,
+    validated: &[(FindingView<'data>, String)],
+) -> Result<String, ProjectionError> {
+    let mut recommendations = Vec::new();
+    recommendations
+        .try_reserve_exact(validated.len())
+        .map_err(|_| ProjectionError::AmountNotRepresentable)?;
+    for (finding, amount) in validated {
+        recommendations.push(SavingsRecommendationInput::new(
+            *finding,
+            Some(amount.as_str()),
+            "USD",
+            BillingPeriod::Monthly,
+        )?);
+    }
+    encode_savings_csv(view, safe_report, &recommendations).map_err(|error| match error {
+        SavingsProjectionError::OutputTooLarge => ProjectionError::OutputTooLarge,
+        other => ProjectionError::Projection(other),
+    })
+}
+
+pub fn project_savings_row<'data>(
+    check: CheckId,
+    view: &AssessmentView<'data>,
+    safe_report: &ShareSafeReport<'_>,
+    finding: FindingView<'data>,
     evidence: EndpointEvidence,
     quote: RateQuote,
 ) -> Result<String, ProjectionError> {
-    project_one(check, view, safe_report, finding, evidence, quote)
+    project_savings_batch(view, safe_report, &[(check, finding, evidence, quote)])
 }
 
-pub fn project_savings_batch(
-    view: &AssessmentView<'_>,
+pub fn project_savings_batch<'data>(
+    view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'_>,
-    rows: &[(CheckId, FindingView<'_>, EndpointEvidence, RateQuote)],
+    rows: &[SavingsBatchRow<'data>],
 ) -> Result<String, ProjectionError> {
     if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(ProjectionError::TooManyRows);
     }
-    let mut seen: Vec<[u8; 32]> = Vec::new();
-    seen.try_reserve_exact(rows.len())
-        .map_err(|_| ProjectionError::AmountNotRepresentable)?;
-    let mut csv = String::new();
-    csv.try_reserve_exact(SAVINGS_CSV_HEADER.len())
-        .map_err(|_| ProjectionError::AmountNotRepresentable)?;
-    csv.push_str(SAVINGS_CSV_HEADER);
-    for (check, finding, evidence, quote) in rows {
-        let key = *finding.resource().digest().as_bytes();
-        if seen.contains(&key) {
-            return Err(ProjectionError::DuplicateBinding);
-        }
-        let document = project_one(*check, view, safe_report, *finding, *evidence, *quote)?;
-        let body = document
-            .strip_prefix(SAVINGS_CSV_HEADER)
-            .ok_or(ProjectionError::NotCurrentFinding)?;
-        csv.len()
-            .checked_add(body.len())
-            .filter(|length| *length <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
-            .ok_or(ProjectionError::OutputTooLarge)?;
-        csv.try_reserve(body.len())
-            .map_err(|_| ProjectionError::AmountNotRepresentable)?;
-        csv.push_str(body);
-        seen.try_reserve(1)
-            .map_err(|_| ProjectionError::AmountNotRepresentable)?;
-        seen.push(key);
-    }
-    Ok(csv)
+    let mut validated = Vec::new();
+    let outcome = validate_rows(view, safe_report, rows, &mut validated);
+    // Encoding the accepted prefix before reporting a rejected row keeps errors
+    // in row order: an earlier row's encoding failure is returned first.
+    let csv = encode_rows(view, safe_report, &validated)?;
+    outcome.map(|()| csv)
 }

@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod tests;
 mod versions;
 use crate::SweepError;
 use inventory_core::{

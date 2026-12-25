@@ -92,6 +92,8 @@ impl LambdaAssessment {
     pub fn results(&self) -> &[LambdaResult] {
         &self.results
     }
+    /// Actionable results only: flagged or priced. Unassessed subjects are in
+    /// [`Self::results`].
     pub fn recommendations(&self) -> &[LambdaRecommendation] {
         &self.recommendations
     }
@@ -122,7 +124,7 @@ fn merge_conflicting(current: Classification, new: Classification) -> Classifica
     {
         Classification::NotEligible
     } else {
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
     }
 }
 
@@ -162,7 +164,12 @@ pub fn assess(inputs: &[LambdaInput], min_lookback_days: i128) -> LambdaAssessme
     }
     let recommendations: Vec<_> = results
         .iter()
-        .filter(|r| !matches!(r.classification, Classification::NotEligible))
+        .filter(|r| {
+            matches!(
+                r.classification,
+                Classification::Flagged | Classification::Priced { .. }
+            )
+        })
         .map(|r| LambdaRecommendation {
             subject: r.subject,
             check: r.check,
@@ -380,14 +387,8 @@ where
     if currency != "USD" {
         return Err(SavingsInputError::InvalidCurrency);
     }
-    if monthly_savings <= 0 {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let expected = format!(
-        "{}.{:06}",
-        monthly_savings / 1_000_000,
-        monthly_savings % 1_000_000
-    );
+    let expected =
+        monthly_amount_text(monthly_savings).map_err(|_| SavingsInputError::InvalidAmount)?;
     if amount != Some(expected.as_str()) {
         return Err(SavingsInputError::InvalidAmount);
     }
@@ -458,9 +459,10 @@ mod tests {
         let failure = assess(&[missing], 30);
         assert!(failure.publication().is_empty());
         assert_eq!(
-            failure.recommendations()[0].classification,
+            failure.results()[0].classification,
             Classification::NotAssessed(NotAssessedReason::MissingAliasReferences)
         );
+        assert!(failure.recommendations().is_empty());
         let recovered = assess(&[accepted], 30);
         assert!(recovered.publication().is_empty());
         assert_eq!(
@@ -490,8 +492,12 @@ mod tests {
         assert_eq!(failure.results().len(), 2);
         assert_eq!(
             failure.results()[0].classification,
-            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
         );
+        assert!(matches!(
+            failure.recommendations(),
+            [only] if only.subject == version.subject
+        ));
         assert_eq!(failure.results()[1].classification, Classification::Flagged);
 
         let recovered = assess(&[function, version], 30);
@@ -504,6 +510,32 @@ mod tests {
             recovered.results()[1].classification,
             Classification::Flagged
         );
+    }
+
+    #[test]
+    fn conflicts_are_reported_the_same_in_every_order_and_never_recommended() {
+        let accepted = input([13; 32], CheckId::UnreferencedPublishedVersion, false);
+        let mut missing = accepted;
+        missing.evidence.alias_references = None;
+        let mut sized = accepted;
+        sized.evidence.version_size_kib = Some(1);
+        for rows in [
+            vec![accepted, missing],
+            vec![missing, accepted],
+            vec![accepted, missing, sized],
+            vec![sized, missing, accepted],
+            vec![accepted, sized, accepted],
+            vec![accepted, accepted, sized],
+        ] {
+            let assessment = assess(&rows, 30);
+            assert!(matches!(
+                assessment.results(),
+                [only] if only.classification
+                    == Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+            ));
+            assert!(assessment.recommendations().is_empty());
+            assert!(assessment.publication().is_empty());
+        }
     }
 
     #[test]

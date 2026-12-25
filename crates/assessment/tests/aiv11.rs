@@ -4,19 +4,17 @@ use inventory_assessment::maps::ownership::{
 };
 use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{AccountId, EdgeSource, ResourceKey};
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 
 fn account(value: &str) -> Result<AccountId, inventory_core::inventory::InventoryError> {
     AccountId::parse(value)
 }
 
 fn key(account: &str, id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse("aws::ec2::instance")?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(account, "us-east-1", "aws::ec2::instance", id)
 }
 
 fn ownership_edge()

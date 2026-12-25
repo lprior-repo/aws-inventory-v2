@@ -43,16 +43,9 @@ fn fixture() -> TestValue<(NodeKey, [EdgeRow; 2], EdgeRow)> {
 }
 
 fn stateful_peer(owner: &NodeKey, edges: &[EdgeRow; 2], state: Edges) -> TestValue<peer::Peer> {
-    let clear = cypher::replace_edges(owner, &[])?;
-    let writes = edges
-        .iter()
-        .map(|edge| {
-            Ok((
-                cypher::append_edges(owner, std::slice::from_ref(edge))?,
-                edge.clone(),
-            ))
-        })
-        .collect::<Result<Vec<_>, GraphError>>()?;
+    let [first, second] = edges.clone();
+    let replace = cypher::replace_edges(owner, std::slice::from_ref(&first))?;
+    let append = cypher::append_edges(owner, std::slice::from_ref(&second))?;
     let digest = crate::encoding::digest(owner)?;
     let owner = owner.clone();
     peer::Peer::start(move |query| {
@@ -60,14 +53,13 @@ fn stateful_peer(owner: &NodeKey, edges: &[EdgeRow; 2], state: Edges) -> TestVal
             return Ok(peer::empty());
         }
         let mut stored = state.lock().map_err(|error| error.to_string())?;
-        if query == clear {
+        if query == replace {
             stored.retain(|edge| edge.from != owner && edge.to != owner);
+            stored.push(first.clone());
+        } else if query == append {
+            stored.push(second.clone());
         } else {
-            let (_, edge) = writes
-                .iter()
-                .find(|(expected, _)| query == expected)
-                .ok_or_else(|| format!("unexpected paged query {query}"))?;
-            stored.push(edge.clone());
+            return Err(format!("unexpected paged query {query}"));
         }
         Ok(peer::rows(&[vec![digest.clone()]]))
     })
@@ -106,9 +98,74 @@ async fn replay_after(failure: Failure) -> TestResult {
     );
     drop(graph);
     let queries = peer.finish().await?;
+    let replace = cypher::replace_edges(&owner, std::slice::from_ref(first))?;
+    assert_eq!(queries.iter().filter(|query| **query == replace).count(), 2);
+    assert_eq!(queries.len(), 5);
+    Ok(())
+}
+
+async fn rejected_first_page_keeps_stored_edges(failure: Failure) -> TestResult {
+    let (owner, edges, foreign) = fixture()?;
+    let state = Arc::new(Mutex::new(edges.to_vec()));
+    let peer = stateful_peer(&owner, &edges, Arc::clone(&state))?;
+    let graph = FalkorDb::connect(&peer.endpoint, "paged-first")?;
+    graph.claim_projection(1).await?;
+    let [_, second] = &edges;
+    let error = graph
+        .replace_edges_paged(
+            &owner,
+            futures_util::stream::iter([failure.page(second, &foreign)]),
+        )
+        .await
+        .err()
+        .ok_or("expected page 1 failure")?;
+    assert_eq!(error.to_string(), failure.message());
+    assert_eq!(
+        *state.lock().map_err(|error| error.to_string())?,
+        edges.to_vec()
+    );
+    drop(graph);
+    assert_eq!(
+        peer.finish().await?,
+        vec![cypher::RESOURCE_INDEX, cypher::TAG_INDEX]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_oversized_first_page_deletes_nothing() -> TestResult {
+    rejected_first_page_keeps_stored_edges(Failure::Limits).await
+}
+
+#[tokio::test]
+async fn a_failed_first_fetch_deletes_nothing() -> TestResult {
+    rejected_first_page_keeps_stored_edges(Failure::Transport).await
+}
+
+#[tokio::test]
+async fn an_unrelated_first_page_deletes_nothing() -> TestResult {
+    rejected_first_page_keeps_stored_edges(Failure::Unrelated).await
+}
+
+#[tokio::test]
+async fn an_empty_stream_clears_the_owners_edges() -> TestResult {
+    let (owner, _, _) = fixture()?;
     let clear = cypher::replace_edges(&owner, &[])?;
-    assert_eq!(queries.iter().filter(|query| **query == clear).count(), 2);
-    assert_eq!(queries.len(), 7);
+    let reply = peer::rows(&[vec![crate::encoding::digest(&owner)?]]);
+    let peer = peer::Peer::start(move |query| match query {
+        cypher::RESOURCE_INDEX | cypher::TAG_INDEX => Ok(peer::empty()),
+        _ => Ok(reply.clone()),
+    })?;
+    let graph = FalkorDb::connect(&peer.endpoint, "paged-empty")?;
+    graph.claim_projection(1).await?;
+    graph
+        .replace_edges_paged(
+            &owner,
+            futures_util::stream::iter(Vec::<Result<Vec<EdgeRow>, GraphError>>::new()),
+        )
+        .await?;
+    drop(graph);
+    assert_eq!(peer.finish().await?.last(), Some(&clear));
     Ok(())
 }
 

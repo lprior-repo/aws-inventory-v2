@@ -120,15 +120,16 @@ impl Cache {
         result: Result<Cached, CredentialError>,
         now: Now,
         backoff: Duration,
-    ) -> Result<(), CredentialError> {
+    ) -> Result<aws_credential_types::Credentials, CredentialError> {
         let mut state = self
             .state
             .write()
             .map_err(|_| CredentialError::CacheUnavailable)?;
         match result {
             Ok(value) => {
+                let raw = value.raw.clone();
                 *state = State::Ready(value);
-                Ok(())
+                Ok(raw)
             }
             Err(error) => {
                 let retry_at = now

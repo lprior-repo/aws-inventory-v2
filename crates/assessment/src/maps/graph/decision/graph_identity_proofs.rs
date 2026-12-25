@@ -1,5 +1,5 @@
-use super::*;
 use super::identity_proofs::*;
+use super::*;
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;

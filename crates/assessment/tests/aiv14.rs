@@ -1,7 +1,7 @@
 use inventory_assessment::maps::aggregation::{
     AGGREGATION_MEMBER_THRESHOLD, AggregateError, AggregatedItem, AggregationPolicy, aggregate_view,
 };
-use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
+use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage};
 use inventory_assessment::maps::layout::{Layout, layout_graph};
 use inventory_assessment::maps::scene::{
     ExportScene, prepare_aggregated_scene, prepare_published_aggregated_scene, prepare_scene,
@@ -10,6 +10,9 @@ use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome}
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, ResourceKey};
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "ais05/support.rs"]
 mod edge_verification_fixtures;
 
@@ -31,12 +34,7 @@ fn key_in_scope(
     kind: &str,
     id: &str,
 ) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: inventory_core::inventory::AccountId::parse(account)?,
-        region: inventory_core::inventory::Region::parse(region)?,
-        kind: inventory_core::inventory::Kind::parse(kind)?,
-        id: inventory_core::inventory::ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(account, region, kind, id)
 }
 fn endpoint_in_scope<'a>(
     account: &'a str,
@@ -44,7 +42,7 @@ fn endpoint_in_scope<'a>(
     kind: &'a str,
     id: &'a str,
 ) -> Result<Endpoint<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new(account, region, kind, id)
+    aiv_common::endpoint_with(account, region, kind, id)
 }
 
 fn fixture_context<T, E: std::fmt::Display>(
@@ -254,12 +252,7 @@ fn graph<'a>(
     edges: &'a [ReferenceOutcome<'a>],
     coverage: SnapshotCoverage,
 ) -> Result<CanonicalGraph<'a>, Box<dyn std::error::Error>> {
-    Ok(CanonicalGraph::from_snapshot(&SnapshotEvidence {
-        coverage,
-        nodes,
-        edges,
-        evidence: &[],
-    })?)
+    Ok(aiv_common::canonical_graph(nodes, edges, coverage)?)
 }
 
 fn layout_signature(layout: &Layout<'_>) -> Vec<(String, usize, usize)> {

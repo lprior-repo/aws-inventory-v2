@@ -208,13 +208,13 @@ fn valid_then_rejected_then_recovered_publishes_no_stale_result() {
             (active, rates, None),
             (wrong_dimension, rates, None),
         ];
-        for (rejected_input, rejected_rates, reason) in adverse {
-            let valid = assess_dynamodb(&view, &request(vec![valid_input.clone()], rates));
-            assert_eq!(valid.publication().len(), 1);
-            assert_eq!(valid.priced_total_monthly_savings(), 7_300);
-            let valid_recs = current_recommendations(&view, &valid);
-            assert_eq!(valid_recs.len(), 1);
+        let valid = assess_dynamodb(&view, &request(vec![valid_input.clone()], rates));
+        assert_eq!(valid.publication().len(), 1);
+        assert_eq!(valid.priced_total_monthly_savings(), 7_300);
+        let valid_recs = current_recommendations(&view, &valid);
+        assert_eq!(valid_recs.len(), 1);
 
+        for (rejected_input, rejected_rates, reason) in adverse {
             let rejected = assess_dynamodb(&view, &request(vec![rejected_input], rejected_rates));
             assert!(rejected.publication().is_empty());
             assert_eq!(rejected.priced_total_monthly_savings(), 0);

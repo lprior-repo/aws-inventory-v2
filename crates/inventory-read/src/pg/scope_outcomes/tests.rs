@@ -5,12 +5,10 @@
 
 use super::*;
 use crate::pg::Database;
-use crate::postgres_support::catalog;
+use crate::pg::tests::database;
 use inventory_core::inventory::{
     Kind, ResourceId, ResourceKey, ScopeKey, page_charge::encode_scope_key,
 };
-use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig};
-use inventory_harness::postgres::{TestDatabase, admin_url};
 use proptest::prelude::*;
 use sqlx::PgPool;
 use std::collections::{BTreeMap, BTreeSet};
@@ -275,19 +273,6 @@ proptest! {
     }
 }
 
-async fn database() -> TestResult<TestDatabase> {
-    let database = TestDatabase::create(&admin_url()?).await?;
-    let (registry, _) = catalog::registry(1, None)?;
-    let store = PgStore::create(
-        &DatabaseUrl::parse(database.url())?,
-        registry,
-        PgWriteConfig::default(),
-    )
-    .await?;
-    store.close().await;
-    Ok(database)
-}
-
 const OUTCOMES: [&str; 6] = [
     "complete",
     "partial",
@@ -333,7 +318,6 @@ async fn insert_corpus(pool: &PgPool, keys: &[ScopeKey]) -> TestResult {
         let bytes = encoded_key(scope)?;
         let observations = (index % 3).saturating_add(1);
         for sweep in 0..observations {
-
             let outcome = if index % 8 == 0 {
                 &"complete"
             } else {
@@ -664,7 +648,8 @@ fn head_key(account: &str, region: &str, service: &str, operation: &str) -> Vec<
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_would_hide() -> TestResult {
+async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_would_hide()
+-> TestResult {
     let database = database().await?;
     let writer = PgPool::connect(database.url()).await?;
     sqlx::query(
@@ -698,7 +683,8 @@ async fn postgres_refuses_a_semantically_invalid_account_field_that_a_filter_wou
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_would_hide() -> TestResult {
+async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_would_hide()
+-> TestResult {
     let database = database().await?;
     let writer = PgPool::connect(database.url()).await?;
     sqlx::query(
@@ -732,7 +718,8 @@ async fn postgres_refuses_a_semantically_invalid_region_field_that_a_filter_woul
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_would_hide() -> TestResult {
+async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_would_hide()
+-> TestResult {
     let database = database().await?;
     let writer = PgPool::connect(database.url()).await?;
     sqlx::query(
@@ -743,7 +730,10 @@ async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_wou
     .await?;
     let reader = Database::open(database.url()).await?;
     let mut snapshot = reader.snapshot().await?;
-    let operations = [(ServiceId::parse("ec2")?, OperationId::parse("DescribeVpcs")?)];
+    let operations = [(
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVpcs")?,
+    )];
     assert!(matches!(
         snapshot
             .latest_scope_outcomes(
@@ -766,7 +756,8 @@ async fn postgres_refuses_a_semantically_invalid_service_field_that_a_filter_wou
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_would_hide() -> TestResult {
+async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_would_hide()
+-> TestResult {
     let database = database().await?;
     let writer = PgPool::connect(database.url()).await?;
     sqlx::query(
@@ -777,7 +768,10 @@ async fn postgres_refuses_a_semantically_invalid_operation_field_that_a_filter_w
     .await?;
     let reader = Database::open(database.url()).await?;
     let mut snapshot = reader.snapshot().await?;
-    let operations = [(ServiceId::parse("ec2")?, OperationId::parse("DescribeVpcs")?)];
+    let operations = [(
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVpcs")?,
+    )];
     assert!(matches!(
         snapshot
             .latest_scope_outcomes(

@@ -145,6 +145,18 @@ struct ScopeTotals {
 
 type ScopeCalls = [Mutex<Map<ScopeTotals>>; 16];
 
+const SCOPES_PER_SHARD: usize = 4_096;
+const OTHER_SCOPES: Key<'static> = Key("other", "other", "other");
+
+fn scope_totals<'a>(calls: &'a mut Map<ScopeTotals>, key: Key<'_>) -> &'a mut ScopeTotals {
+    match calls.entry_ref(&key) {
+        hashbrown::hash_map::EntryRef::Occupied(entry) => entry.into_mut(),
+        hashbrown::hash_map::EntryRef::Vacant(entry) => {
+            entry.insert_with_key(Owned::from(&key), ScopeTotals::default())
+        }
+    }
+}
+
 const PHASE_NOT_RECORDED: u64 = u64::MAX;
 
 struct PhaseInstants {
@@ -208,26 +220,31 @@ impl Accumulators {
         phase: PhaseKind,
         elapsed_ns: u64,
     ) {
-        let key = Key(service, operation, region);
-        let shard = phase_shard(service, operation, region);
-        let Some(calls) = self.scope_calls.get(shard) else {
-            return;
-        };
-        let mut calls = lock(calls);
-        let totals = match calls.entry_ref(&key) {
-            hashbrown::hash_map::EntryRef::Occupied(entry) => entry.into_mut(),
-            hashbrown::hash_map::EntryRef::Vacant(entry) => {
-                entry.insert_with_key(Owned::from(&key), ScopeTotals::default())
+        self.update_scope(Key(service, operation, region), |totals| {
+            let Some(totals) = totals.phases.get_mut(phase_index(phase)) else {
+                return;
+            };
+            let bucket = phase_bucket(elapsed_ns);
+            totals.samples = totals.samples.saturating_add(1);
+            totals.max_ns = totals.max_ns.max(elapsed_ns);
+            if let Some(count) = totals.buckets.get_mut(bucket) {
+                *count = count.saturating_add(1);
             }
-        };
-        let Some(totals) = totals.phases.get_mut(phase_index(phase)) else {
+        });
+    }
+
+    fn update_scope(&self, key: Key<'_>, update: impl FnOnce(&mut ScopeTotals)) {
+        let Some(shard) = self.scope_calls.get(phase_shard(key)) else {
             return;
         };
-        let bucket = phase_bucket(elapsed_ns);
-        totals.samples = totals.samples.saturating_add(1);
-        totals.max_ns = totals.max_ns.max(elapsed_ns);
-        if let Some(count) = totals.buckets.get_mut(bucket) {
-            *count = count.saturating_add(1);
+        let mut calls = lock(shard);
+        if calls.len() < SCOPES_PER_SHARD || calls.contains_key(&key) {
+            update(scope_totals(&mut calls, key));
+            return;
+        }
+        drop(calls);
+        if let Some(shard) = self.scope_calls.get(phase_shard(OTHER_SCOPES)) {
+            update(scope_totals(&mut lock(shard), OTHER_SCOPES));
         }
     }
 
@@ -285,22 +302,11 @@ impl Accumulators {
         pages: u64,
         retries: u64,
     ) {
-        let key = Key(service, operation, region);
-        // Split by operation and region without allocating a composite key.
-        let index = phase_shard(service, operation, region);
-        let Some(shard) = self.scope_calls.get(index) else {
-            return;
-        };
-        let mut calls = lock(shard);
-        let totals = match calls.entry_ref(&key) {
-            hashbrown::hash_map::EntryRef::Occupied(entry) => entry.into_mut(),
-            hashbrown::hash_map::EntryRef::Vacant(entry) => {
-                entry.insert_with_key(Owned::from(&key), ScopeTotals::default())
-            }
-        };
-        totals.wall_ns = totals.wall_ns.saturating_add(wall_ns);
-        totals.pages = totals.pages.saturating_add(pages);
-        totals.retries = totals.retries.saturating_add(retries);
+        self.update_scope(Key(service, operation, region), |totals| {
+            totals.wall_ns = totals.wall_ns.saturating_add(wall_ns);
+            totals.pages = totals.pages.saturating_add(pages);
+            totals.retries = totals.retries.saturating_add(retries);
+        });
     }
 
     pub(crate) fn decoded(&self, started: Instant) {
@@ -445,11 +451,9 @@ fn phase_index(phase: PhaseKind) -> usize {
     }
 }
 
-fn phase_shard(service: &str, operation: &str, region: &str) -> usize {
+fn phase_shard(key: Key<'_>) -> usize {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    service.hash(&mut hasher);
-    operation.hash(&mut hasher);
-    region.hash(&mut hasher);
+    key.hash(&mut hasher);
     usize::try_from(hasher.finish() % 16).unwrap_or(0)
 }
 

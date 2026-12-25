@@ -68,8 +68,22 @@ pub fn run_projection<S: ProjectionStore, G: GraphBackend>(
             .await
             .map_err(delivery_error)?;
         let result = run_owned_projection(store, graph, batch_limit, ownership.generation()).await;
-        ownership.release().await.map_err(delivery_error)?;
-        result
+        let released = ownership.release().await.map_err(delivery_error);
+        settle(result, released)
+    }
+}
+
+fn settle<T>(
+    result: Result<T, ProjectionError>,
+    released: Result<(), ProjectionError>,
+) -> Result<T, ProjectionError> {
+    match (result, released) {
+        (result, Ok(())) => result,
+        (Ok(_), Err(release)) => Err(release),
+        (Err(primary), Err(release)) => {
+            tracing::error!(error = %release, "projection delivery release failed after a projection error");
+            Err(primary)
+        }
     }
 }
 

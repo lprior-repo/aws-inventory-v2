@@ -322,14 +322,6 @@ pub(crate) fn clear_page() -> &'static str {
 }
 
 pub mod diagnostics {
-    pub const RESOURCE_COUNT: &str = "MATCH (r:Resource) RETURN count(r)";
-    pub const NODE_COUNT: &str = "MATCH (n) RETURN count(n)";
-    pub const RESOURCE_NODE_COUNT: &str = "MATCH (n:Resource) RETURN count(n)";
-    pub const SCAN_STATE: &str = "MATCH (s:InventoryScan) RETURN s.state";
-    pub const LEGACY_EDGE_COUNT: &str = "MATCH ()-[e:RELATES_TO]->() RETURN count(e)";
-    pub const LEGACY_RELATION_COUNT: &str = "MATCH ()-[r:RELATES_TO]->() RETURN count(r)";
-    pub const LEGACY_NAME: &str =
-        "MATCH (r:Resource) WHERE r.unresolved=false RETURN r.name LIMIT 1";
     pub const NODE_LABELS: &str = "MATCH (n) RETURN labels(n)[0]";
     pub const NODE_IDS: &str = "MATCH (n) RETURN n.id";
     pub const SORTED_RESOURCE_IDS: &str = "MATCH (r:Resource) RETURN r.id ORDER BY r.id";
@@ -352,42 +344,11 @@ pub mod diagnostics {
     pub const RELATION_TYPES: &str = "MATCH ()-[r]->() RETURN type(r)";
     #[cfg(any(test, feature = "test-fixtures"))]
     pub const CORRUPT_ACCOUNT: &str = "MATCH (n:Resource) SET n.account='invalid'";
-    #[cfg(any(test, feature = "test-fixtures"))]
-    pub const NON_IDEMPOTENT_RESOURCE_FIXTURE: &str =
-        "CREATE (r:Resource {id:'custom-non-idempotent'})";
     pub const TAG_MERGE: &str = "MERGE (t:Tag";
     pub const NODE_MERGE: &str = "MERGE (n:Resource";
     pub const NODE_UPSERT_PATTERN: &str = "MERGE (n:Resource {key:$key})";
-    pub const TAG_UPSERT_PATTERN: &str = "MERGE (t:Tag {key:$tag})";
-    pub const TAG_LINK_UPSERT_PATTERN: &str = "MERGE (r)-[:HAS_TAG {provenance:$provenance}]->(t)";
     #[cfg(any(test, feature = "test-fixtures"))]
     pub const HOSTILE_TAG_VALUE: &str = "'\\%_`) MATCH (n) DETACH DELETE n //";
-    #[cfg(any(test, feature = "test-fixtures"))]
-    pub const HOSTILE_PROPERTY: &str = "x\"}) MATCH (n) DETACH DELETE n //";
-
-    pub fn legacy_nodes(limit: usize) -> String {
-        format!(
-            "MATCH (r:Resource) RETURN r.id,r.scan_id,CASE WHEN r.unresolved=true THEN 'unresolved' WHEN r.unresolved=false THEN 'observed' ELSE 'invalid' END,r.key,r.kind,r.account_id,r.region,r.name,r.properties_json,r.tags_json,r.source,r.observed_at,size(keys(r)),size(labels(r)) ORDER BY r.id LIMIT {limit}"
-        )
-    }
-
-    pub fn legacy_edges(limit: usize) -> String {
-        format!(
-            "MATCH (a)-[e]->(b) WHERE type(e) <> 'HAS_TAG' RETURN a.id,b.id,type(e),e.kind,e.source,a.scan_id,b.scan_id,e.observed_at,e.properties_json,size(keys(e)),a.key,b.key ORDER BY a.id,b.id,e.kind,e.source LIMIT {limit}"
-        )
-    }
-
-    pub fn legacy_tags(limit: usize) -> String {
-        format!(
-            "MATCH (r:Resource)-[e:HAS_TAG]->(t:Tag) RETURN r.id,r.key,t.account,t.region,t.tag_key,t.tag_value,e.provenance ORDER BY r.key,t.tag_key,t.tag_value,e.provenance LIMIT {limit}"
-        )
-    }
-
-    pub fn legacy_marker(limit: usize) -> String {
-        format!(
-            "MATCH (s:InventoryScan) RETURN s.id,s.state,s.resources,s.edges,size(keys(s)),size(labels(s)) LIMIT {limit}"
-        )
-    }
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn resource_fixture<'a>(
         nodes: &'a [super::NodeRow],

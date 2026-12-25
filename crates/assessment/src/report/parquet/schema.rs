@@ -108,10 +108,6 @@ impl<'a> Schema<'a> {
     pub const fn columns(&self) -> &'a [Column] {
         self.columns
     }
-
-    pub fn is_compatible_with(&self, candidate: Schema<'_>) -> bool {
-        self.columns == candidate.columns
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -295,10 +291,6 @@ pub const PARQUET_SCHEMA_V1: ParquetSchemaSpec = ParquetSchemaSpec {
 };
 
 pub const CURRENT_PARQUET_SCHEMA: ParquetSchemaSpec = PARQUET_SCHEMA_V1;
-pub const RESOURCE_SCHEMA: Schema<'static> = PARQUET_SCHEMA_V1.resource;
-pub const FINDING_SCHEMA: Schema<'static> = PARQUET_SCHEMA_V1.finding;
-pub const FINDING_SUMMARY_SCHEMA: Schema<'static> = PARQUET_SCHEMA_V1.finding_summary;
-pub const COVERAGE_SCHEMA: Schema<'static> = PARQUET_SCHEMA_V1.coverage;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ParquetBatch<'view, 'data> {

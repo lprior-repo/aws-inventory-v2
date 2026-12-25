@@ -138,8 +138,6 @@ pub enum BackupIntakeError {
     Capacity { limit: usize },
     #[error("resource identity is ambiguous for this finding key")]
     AmbiguousResourceIdentity,
-    #[error("classified monthly savings do not fit the ledger's USD-micros amount")]
-    ClassifiedAmountOutOfRange,
     #[error("backup intake arena state is inconsistent")]
     ArenaInvariant,
 }
@@ -515,11 +513,6 @@ impl BackupIntake {
                     && entry.period() == observation.period
                     && finding_scope_matches(observation.resource, entry)
                 {
-                    if entry.provenance().iter().any(|provenance| {
-                        !scope_matches(observation.resource, provenance.context())
-                    }) {
-                        return Err(BackupIntakeError::AmbiguousResourceIdentity);
-                    }
                     matched.push(*entry);
                 }
             }
@@ -595,10 +588,6 @@ pub enum BackupProjectionError {
     SectionNotCurrent,
     #[error("current section carries no finding for the bound identity")]
     IdentityNotBound,
-    #[error("savings amount text allocation failed")]
-    Allocation,
-    #[error("savings decimal formatting invariant failed")]
-    DecimalInvariant,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -633,7 +622,6 @@ pub fn current_savings_recommendation<'a>(
     builder: &ViewBuilder<'a>,
     identity: &BackupFindingIdentity<'_>,
     section_id: &str,
-    _amount_buffer: &'a mut String,
     currency: &'a str,
     billing_period: BillingPeriod,
 ) -> Result<SavingsRecommendationInput<'a>, BackupProjectionError> {

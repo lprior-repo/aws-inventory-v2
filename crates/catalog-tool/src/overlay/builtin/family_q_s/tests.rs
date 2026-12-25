@@ -607,9 +607,11 @@ fn route53resolver_tags_use_key_value_selector_and_all_resource_parents() -> Tes
         assert_eq!(parent.request, expected_request);
     }
     let list_endpoints = OperationName::new("ListResolverEndpoints")?;
-    assert!(endpoint
-        .parents
-        .iter()
-        .any(|parent| parent.operation == list_endpoints));
+    assert!(
+        endpoint
+            .parents
+            .iter()
+            .any(|parent| parent.operation == list_endpoints)
+    );
     Ok(())
 }

@@ -2,7 +2,7 @@ use super::{
     SnapshotIdentity, s01, s01::VerifiedSection, s02::SweepSnapshot, s04::TagHistory,
     s07::FrameValidationError, s08,
 };
-use inventory_core::inventory::{ResourceId, ResourceKey, ScopeKey, ScopeOutcome, TagSource};
+use inventory_core::inventory::{ResourceId, ResourceKey, ScopeKey, ScopeOutcome};
 use inventory_engine::inventory::PageCommit;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -205,42 +205,6 @@ impl<'a> Snapshot<'a> {
             dedicated.map(|history| (history.history(), history.sweep_id())),
         )?;
         super::s17::history_reconciliation_observation(result)
-    }
-
-    pub fn reconcile_resource_tags(
-        &self,
-        resource: &ResourceKey,
-    ) -> Result<Option<super::s17::TagReconciliation>, super::s17::TagReconcileError> {
-        let mut listing = None;
-        let mut dedicated = None;
-        for history in self
-            .tag_histories()
-            .map_err(|_| super::s17::TagReconcileError::InvalidHistory)?
-        {
-            let history = history.map_err(|_| super::s17::TagReconcileError::InvalidHistory)?;
-            if history.resource() != resource {
-                continue;
-            }
-            let slot = match history.source() {
-                TagSource::Inline => &mut listing,
-                TagSource::Dedicated => &mut dedicated,
-            };
-            if slot.replace(history).is_some() {
-                return Err(super::s17::TagReconcileError::InvalidHistory);
-            }
-        }
-        let Some(listing) = listing else {
-            return if dedicated.is_some() {
-                Err(super::s17::TagReconcileError::InvalidListingSource)
-            } else {
-                Ok(None)
-            };
-        };
-        let listing = super::s17::SweepTagHistory::new(listing, Arc::clone(&self.sweep));
-        let dedicated = dedicated
-            .map(|history| super::s17::SweepTagHistory::new(history, Arc::clone(&self.sweep)));
-        self.reconcile_tag_histories(&listing, dedicated.as_ref())
-            .map(Some)
     }
 }
 

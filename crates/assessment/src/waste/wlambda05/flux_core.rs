@@ -100,6 +100,7 @@ pub enum NotAssessedReason {
     MissingArchShare,
     MissingRate,
     ArithmeticOverflow,
+    ConflictingEvidence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

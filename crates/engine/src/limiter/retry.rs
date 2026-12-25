@@ -61,7 +61,10 @@ impl ApiExecutor {
             && carries_pressure(&primary_error)
         {
             let primary_result: Result<(), ApiError> = Err(primary_error);
-            self.feedback(bucket, &primary_result, policy, epoch, service_epoch)?;
+            let pressure = self.feedback(bucket, &primary_result, policy, epoch, service_epoch);
+            if result.is_err() {
+                pressure?;
+            }
         }
         // A throttled hedge, or one carrying a server retry directive, still
         // tells the send gate that AWS pushed back, so its pressure is not
@@ -69,13 +72,16 @@ impl ApiExecutor {
         if let Some((hedge_result, hedge_permit)) = hedge
             && hedge_result.as_ref().err().is_some_and(carries_pressure)
         {
-            self.feedback(
+            let pressure = self.feedback(
                 bucket,
                 &hedge_result,
                 policy,
                 hedge_permit.epoch(),
                 hedge_permit.service_epoch(),
-            )?;
+            );
+            if result.is_err() {
+                pressure?;
+            }
         }
         result
     }
@@ -445,6 +451,44 @@ mod tests {
                 .first()
                 .is_some_and(|limit| limit.cooldown_remaining_ms > 0)
         );
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_rejected_retry_hint_on_either_racer_keeps_the_successful_response()
+    -> Result<(), ApiError> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        for (failing_call, primary_ms, hedge_ms) in [(1, 3_100, 1), (0, 3_050, 100)] {
+            let executor = ApiExecutor::new(ExecutorConfig {
+                max_attempts: 1,
+                attempt_timeout_ms: 5_000,
+                max_backoff_ms: 1,
+            })?
+            .with_hedging();
+            let calls = AtomicUsize::new(0);
+            let result = executor
+                .execute("hedged-rejected-hint", || {
+                    let call = calls.fetch_add(1, Ordering::Relaxed);
+                    async move {
+                        let delay = if call == 0 { primary_ms } else { hedge_ms };
+                        sleep(Duration::from_millis(delay)).await;
+                        if call == failing_call {
+                            Err::<u64, _>(ApiError::RetryAfter {
+                                kind: RetryKind::Throttled,
+                                message: "slow down".into(),
+                                retry_after: RetryAfter::Invalid,
+                            })
+                        } else {
+                            Ok(7_u64)
+                        }
+                    }
+                })
+                .await?;
+            assert_eq!(result, 7);
+            assert_eq!(calls.load(Ordering::Relaxed), 2);
+            assert_eq!(executor.stats().rejected_retry_hints, 1);
+        }
         Ok(())
     }
 

@@ -1,5 +1,5 @@
 pub(super) use self::list_vocabularies as list_medical_vocabularies;
-use super::{bind, inventory, path, paths, token};
+use super::{bind, inventory, keyed_listing, path, paths, token};
 use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
 
 pub(super) fn describe_language_model() -> Result<OperationOverlay, NameError> {
@@ -148,13 +148,7 @@ pub(super) fn list_vocabulary_filters() -> Result<OperationOverlay, NameError> {
 }
 
 fn paged_list(items: &str, key: &str, queryable: &[&str]) -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        items,
-        Identity::Key(paths(&[key])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(queryable)?;
+    let mut operation = keyed_listing(items, key, queryable)?;
     operation.page_size = Some(100);
     Ok(operation)
 }

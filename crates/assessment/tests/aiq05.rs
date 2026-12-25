@@ -6,20 +6,14 @@ use inventory_assessment::{
         ResourceRow, SourceProvenance, query_analytical_rows,
     },
 };
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use std::error::Error;
 use tokio_util::sync::CancellationToken;
 
-type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::ec2_resource as resource;
 
-fn resource(id: &str) -> TestResult<ResourceKey> {
-    Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse("AWS::EC2::Instance")?,
-        id: ResourceId::parse(id)?,
-    })
-}
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 fn provenance(id: &str) -> TestResult<SourceProvenance<'_>> {
     Ok(SourceProvenance::new("fixture", id)?)

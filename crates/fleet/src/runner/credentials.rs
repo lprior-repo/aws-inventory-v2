@@ -313,7 +313,11 @@ targets = [{{ account = "123456789012", home_region = "us-east-1", {credentials}
         let sources = super::Sources::new(2, 0)?;
         let tracker = Arc::new(super::CredentialRefreshTracker::new());
         let credentials = sources
-            .target(&role_target(None)?, tracker, &super::CancellationToken::new())
+            .target(
+                &role_target(None)?,
+                tracker,
+                &super::CancellationToken::new(),
+            )
             .await?;
         assert_eq!(credentials.region(), "us-east-1");
         Ok(())

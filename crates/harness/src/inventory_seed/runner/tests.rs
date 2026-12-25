@@ -100,7 +100,11 @@ fn given_repeated_matching_rejections_when_ready_policy_runs_then_calls_stop_at_
 #[test]
 fn given_ready_retry_boundaries_when_policy_decides_then_only_matching_codes_within_bound_retry()
 -> TestResult {
-    assert!(ready_retry(1, "ThrottlingException", Some("ThrottlingException")));
+    assert!(ready_retry(
+        1,
+        "ThrottlingException",
+        Some("ThrottlingException")
+    ));
     assert!(ready_retry(
         READY_ATTEMPTS.saturating_sub(1),
         "ThrottlingException",
@@ -111,7 +115,11 @@ fn given_ready_retry_boundaries_when_policy_decides_then_only_matching_codes_wit
         "ThrottlingException",
         Some("ThrottlingException")
     ));
-    assert!(!ready_retry(1, "ThrottlingException", Some("InternalFailure")));
+    assert!(!ready_retry(
+        1,
+        "ThrottlingException",
+        Some("InternalFailure")
+    ));
     assert!(!ready_retry(1, "ThrottlingException", None));
     Ok(())
 }

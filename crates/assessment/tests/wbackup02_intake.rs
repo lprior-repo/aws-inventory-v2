@@ -101,12 +101,10 @@ fn classified_backup_observation_is_hygiene_only_and_emits_no_savings_amount() {
         resource: &key,
         period: 1,
     };
-    let mut amount_buffer = String::new();
     let recommendation = current_savings_recommendation(
         &builder,
         &identity,
         "wbackup02.current",
-        &mut amount_buffer,
         "USD",
         BillingPeriod::Monthly,
     )
@@ -175,12 +173,10 @@ fn redundant_copy_uses_separate_rule_identity_and_hygiene_effect() {
         resource: &key,
         period: 1,
     };
-    let mut amount_buffer = String::new();
     let recommendation = current_savings_recommendation(
         &builder,
         &identity,
         "wbackup02.redundant",
-        &mut amount_buffer,
         "USD",
         BillingPeriod::Monthly,
     )
@@ -255,7 +251,6 @@ fn rejected_classification_retires_a_previously_published_section() {
             &builder,
             &identity,
             "wbackup02.current",
-            &mut String::new(),
             "USD",
             BillingPeriod::Monthly,
         ),
@@ -380,7 +375,6 @@ fn current_savings_projection_requires_a_published_matching_finding() {
             &builder,
             &identity,
             "missing",
-            &mut String::new(),
             "USD",
             BillingPeriod::Monthly,
         ),

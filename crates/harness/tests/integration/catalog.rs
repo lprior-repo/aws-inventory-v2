@@ -275,10 +275,7 @@ fn given_tampered_upstream_manifest_when_checked_then_rejects_pinned_acquisition
             "url = \"https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip\"",
             "url = \"https://schema.cloudformation.us-east-1.amazonaws.com/TamperedSchema.zip\"",
         ),
-        (
-            "bytes = 3335713",
-            "bytes = 3335712",
-        ),
+        ("bytes = 3335713", "bytes = 3335712"),
         (
             "retrieved_at = \"2026-11-12T15:31:46.572550+00:00\"",
             "retrieved_at = \"2026-11-12T15:31:47.572550+00:00\"",

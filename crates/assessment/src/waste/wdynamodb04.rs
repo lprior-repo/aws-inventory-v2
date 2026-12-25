@@ -1,6 +1,8 @@
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::EvidenceReference;
 #[cfg(not(inventory_verus))]
+use crate::waste::live_consumer::hash_option_i128;
+#[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
 
 #[cfg(not(inventory_verus))]
@@ -55,19 +57,6 @@ pub fn dynamodb_evidence_reference(
     hash_option_i128(&mut hasher, evidence.active_consumer_count);
     hash_option_i128(&mut hasher, evidence.iterator_age_ms);
     EvidenceReference::from_bytes(*hasher.finalize().as_bytes())
-}
-
-#[cfg(not(inventory_verus))]
-fn hash_option_i128(hasher: &mut blake3::Hasher, value: Option<i128>) {
-    match value {
-        Some(value) => {
-            hasher.update(&[1]);
-            hasher.update(&value.to_le_bytes());
-        }
-        None => {
-            hasher.update(&[0]);
-        }
-    }
 }
 
 #[cfg(not(inventory_verus))]

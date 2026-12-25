@@ -79,19 +79,49 @@ fn price_unit_is_gb_month(unit: PriceUnit) -> bool {
     }
 }
 
+#[cfg_attr(inventory_verus, verifier::loop_isolation(false))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == array_eq_spec(left, right),
 ))]
 fn array_equals<const N: usize>(left: [u8; N], right: [u8; N]) -> bool {
-    let result = left == right;
+    #[cfg(not(inventory_verus))]
+    {
+        left == right
+    }
     #[cfg(inventory_verus)]
-    proof! {
-        if result {
+    {
+        let mut index = 0usize;
+        verus_exec_expr! {
+            while index < N
+                invariant
+                    index <= N,
+                    forall|i: int| 0 <= i < index ==> left[i] == right[i],
+                decreases N - index,
+            {
+                let Some(left_byte) = left.get(index) else { return false; };
+                let Some(right_byte) = right.get(index) else { return false; };
+                proof! {
+                    assert(left[index as int] == *left_byte);
+                    assert(right[index as int] == *right_byte);
+                }
+                if left_byte != right_byte {
+                    proof! {
+                        assert(left[index as int] != right[index as int]);
+                        assert(!(left@ =~= right@));
+                    }
+                    return false;
+                }
+                index = index.saturating_add(1);
+            }
+        }
+        proof! {
+            assert forall|i: int| 0 <= i < N implies left[i] == right[i] by {
+            }
             assert(left@ =~= right@);
         }
+        true
     }
-    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -106,6 +136,11 @@ fn storage_type_eq(left: StorageType, right: StorageType) -> bool {
             | (StorageType::Io1, StorageType::Io1)
             | (StorageType::Io2, StorageType::Io2)
             | (StorageType::Magnetic, StorageType::Magnetic)
+            | (StorageType::Aurora, StorageType::Aurora)
+            | (
+                StorageType::AuroraIoOptimized,
+                StorageType::AuroraIoOptimized
+            )
     );
     #[cfg(inventory_verus)]
     proof! {
@@ -280,6 +315,10 @@ pub enum StorageType {
     Io1,
     Io2,
     Magnetic,
+    /// Aurora cluster storage, `aurora` in DescribeDBClusters.
+    Aurora,
+    /// Aurora I/O-Optimized cluster storage, `aurora-iopt1`.
+    AuroraIoOptimized,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -294,18 +333,125 @@ pub enum DatabaseEngine {
     SqlServer,
 }
 
+/// The attribute values that identify one storage product in the AWS Price List.
 #[cfg(not(inventory_verus))]
-fn storage_type_usage(storage_type: StorageType, deployment: Deployment) -> Option<&'static str> {
-    if deployment != Deployment::Instance {
-        return None;
-    }
-    Some(match storage_type {
-        StorageType::Gp2 => "RDS:GP2-Storage",
-        StorageType::Gp3 => "RDS:GP3-Storage",
-        StorageType::Io1 | StorageType::Io2 => "RDS:PIOPS-Storage",
-        StorageType::Magnetic => "RDS:Storage",
+#[derive(Clone, Copy)]
+struct StorageOffer {
+    /// Without the billing region prefix (`USW2-`) carried outside us-east-1.
+    usage_type: &'static str,
+    database_engine: &'static str,
+    deployment_option: &'static str,
+}
+
+/// The storage product for an observed database, as published in the
+/// `AmazonRDS` offer files. A combination AWS does not sell has no offer.
+#[cfg(not(inventory_verus))]
+fn storage_offer(
+    storage_type: StorageType,
+    engine: DatabaseEngine,
+    deployment: Deployment,
+) -> Option<StorageOffer> {
+    use DatabaseEngine as Engine;
+    use StorageType as Storage;
+
+    let is_aurora = matches!(engine, Engine::AuroraMySql | Engine::AuroraPostgres);
+    let (deployment_option, usage_type) = match deployment {
+        Deployment::Instance if !is_aurora => (
+            "Single-AZ",
+            match storage_type {
+                Storage::Gp2 => "RDS:GP2-Storage",
+                Storage::Gp3 => "RDS:GP3-Storage",
+                Storage::Io1 => "RDS:PIOPS-Storage",
+                Storage::Io2 => "RDS:PIOPS-Storage-IO2",
+                Storage::Magnetic => "RDS:StorageUsage",
+                Storage::Aurora | Storage::AuroraIoOptimized => return None,
+            },
+        ),
+        // SQL Server standbys are sold as mirrors. Its plain "Multi-AZ" offers
+        // are RDS Custom only.
+        Deployment::MultiAzInstance if engine == Engine::SqlServer => (
+            "Multi-AZ (SQL Server Mirror)",
+            match storage_type {
+                Storage::Gp2 => "RDS:Mirror-GP2-Storage",
+                Storage::Gp3 => "RDS:Mirror-GP3-Storage",
+                Storage::Io1 => "RDS:Mirror-PIOPS-Storage",
+                Storage::Io2 => "RDS:Mirror-PIOPS-Storage-IO2",
+                Storage::Magnetic => "RDS:Mirror-StorageUsage",
+                Storage::Aurora | Storage::AuroraIoOptimized => return None,
+            },
+        ),
+        Deployment::MultiAzInstance if !is_aurora => (
+            "Multi-AZ",
+            match storage_type {
+                Storage::Gp2 => "RDS:Multi-AZ-GP2-Storage",
+                Storage::Gp3 => "RDS:Multi-AZ-GP3-Storage",
+                Storage::Io1 => "RDS:Multi-AZ-PIOPS-Storage",
+                Storage::Io2 => "RDS:Multi-AZ-PIOPS-Storage-IO2",
+                Storage::Magnetic => "RDS:Multi-AZ-StorageUsage",
+                Storage::Aurora | Storage::AuroraIoOptimized => return None,
+            },
+        ),
+        Deployment::MultiAzCluster if matches!(engine, Engine::MySql | Engine::Postgres) => (
+            "Multi-AZ (readable standbys)",
+            match storage_type {
+                Storage::Gp3 => "RDS:Multi-AZCluster-GP3-Storage",
+                Storage::Io1 => "RDS:Multi-AZCluster-PIOPS-Storage",
+                Storage::Io2 => "RDS:Multi-AZCluster-PIOPS-Storage-IO2",
+                Storage::Gp2 | Storage::Magnetic | Storage::Aurora | Storage::AuroraIoOptimized => {
+                    return None;
+                }
+            },
+        ),
+        Deployment::Aurora if is_aurora => (
+            "Single-AZ",
+            match storage_type {
+                Storage::Aurora => "Aurora:StorageUsage",
+                Storage::AuroraIoOptimized => "Aurora:IO-OptimizedStorageUsage",
+                Storage::Gp2 | Storage::Gp3 | Storage::Io1 | Storage::Io2 | Storage::Magnetic => {
+                    return None;
+                }
+            },
+        ),
+        Deployment::Instance
+        | Deployment::MultiAzInstance
+        | Deployment::MultiAzCluster
+        | Deployment::Aurora => return None,
+    };
+    // Aurora MySQL standard storage has no SKU of its own, only the
+    // engine-neutral one.
+    let database_engine = match (engine, storage_type) {
+        (Engine::AuroraMySql, Storage::Aurora) => "Any",
+        _ => engine.indexed(),
+    };
+    Some(StorageOffer {
+        usage_type,
+        database_engine,
+        deployment_option,
     })
 }
+
+#[cfg(not(inventory_verus))]
+impl StorageOffer {
+    /// Checks the attributes that identify the product. Real offers carry more
+    /// (location, volume type, edition, ...), which do not change the match. A
+    /// `deploymentModel` marks RDS Custom, which the evidence cannot establish.
+    fn matches(self, dimensions: &[(String, String)], region: &str) -> bool {
+        let dimension = |name: &str| {
+            dimensions
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        dimension("regionCode") == Some(region)
+            && dimension("usagetype")
+                .and_then(|offered| offered.strip_suffix(self.usage_type))
+                .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('-'))
+            && dimension("databaseEngine") == Some(self.database_engine)
+            && dimension("deploymentOption") == Some(self.deployment_option)
+            && dimension("deploymentModel").is_none()
+    }
+}
+
 impl DatabaseEngine {
     #[cfg(not(inventory_verus))]
     const fn indexed(self) -> &'static str {
@@ -328,18 +474,6 @@ pub enum Deployment {
     MultiAzInstance,
     Aurora,
     MultiAzCluster,
-}
-
-impl Deployment {
-    #[cfg(not(inventory_verus))]
-    const fn indexed(self) -> &'static str {
-        match self {
-            Self::Instance => "Single-AZ",
-            Self::MultiAzInstance => "Multi-AZ",
-            Self::Aurora => "Aurora",
-            Self::MultiAzCluster => "Multi-AZ DB Cluster",
-        }
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -499,7 +633,7 @@ pub fn price_admission_admitted(facts: PriceAdmissionFacts) -> bool {
             && price.scope_digest_spec() == scope_digest
             && price.rate_spec() == Some(usd_micros_per_unit)
             && price.identity_verified_spec()
-            && price.currency_spec() == *b"USD"
+            && price.currency_spec() == [85u8, 83u8, 68u8] // USD
             && price.unit_spec() == PriceUnit::GbMonth,
         None => true,
     },
@@ -550,7 +684,7 @@ pub(crate) fn price_evidence_if_admitted(
     result.effective_at_spec() == effective_at,
     result.effective_until_spec() == effective_until,
     result.identity_verified_spec(),
-    result.currency_spec() == *b"USD",
+    result.currency_spec() == [85u8, 83u8, 68u8], // USD
     result.storage_type_spec() == storage_type,
     result.database_engine_spec() == database_engine,
     result.deployment_spec() == deployment,
@@ -582,7 +716,7 @@ pub(crate) fn construct_admitted_price_evidence(
         effective_at,
         effective_until,
         identity_verified: true,
-        currency: *b"USD",
+        currency: [85u8, 83u8, 68u8], // USD
         storage_type,
         database_engine,
         deployment,
@@ -606,9 +740,10 @@ impl PriceEvidence {
         let storage_type = evidence.storage_type;
         let database_engine = evidence.database_engine;
         let deployment = evidence.deployment;
-        let usage_type = storage_type
+        let storage_offer = storage_type
+            .zip(database_engine)
             .zip(deployment)
-            .and_then(|(storage, deploy)| storage_type_usage(storage, deploy));
+            .and_then(|((storage, engine), deployment)| storage_offer(storage, engine, deployment));
         let scope = evidence.dependency_scope;
         let interval = evidence.observation;
         let interval_valid = interval.is_some_and(|interval| {
@@ -655,25 +790,12 @@ impl PriceEvidence {
                 .is_some_and(|(start, ended_at)| {
                     effective_window_contains_observation(start, effective_until, ended_at)
                 });
-        let dimensions = offer.dimensions();
-        let dimension = |name: &str| {
-            dimensions
-                .iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value.as_str())
-        };
         let identity_matches = resolved_identity_matches(
             index.region() == region,
             index.partition().accepts_region(region.as_str()),
             offer.product_family() == Some("Database Storage"),
-            dimensions.len() == 4
-                && usage_type.is_some()
-                && database_engine.is_some()
-                && deployment.is_some()
-                && dimension("regionCode") == Some(region.as_str())
-                && dimension("usagetype") == usage_type
-                && dimension("databaseEngine") == database_engine.map(DatabaseEngine::indexed)
-                && dimension("deploymentOption") == deployment.map(Deployment::indexed),
+            storage_offer
+                .is_some_and(|expected| expected.matches(offer.dimensions(), region.as_str())),
             rate.is_some_and(|rate| {
                 resolved_rate.term_type() == "OnDemand"
                     && resolved_rate.effective_interval().starts_at().date() == rate.rate_date()
@@ -707,7 +829,7 @@ impl PriceEvidence {
             storage_type_present: storage_type.is_some(),
             database_engine_present: database_engine.is_some(),
             deployment_present: deployment.is_some(),
-            usage_type_present: usage_type.is_some(),
+            usage_type_present: storage_offer.is_some(),
             scope_present: scope.is_some(),
             interval_present: interval.is_some(),
             interval_valid,
@@ -1007,10 +1129,16 @@ impl PriceEvidence {
         result == resource_bound_spec(self, evidence),
     ))]
     pub fn resource_bound_to(self, evidence: RdsEvidence) -> bool {
-        let result = evidence.resource_digest == Some(self.resource_digest);
+        let result = match evidence.resource_digest {
+            Some(digest) => array_equals(digest, self.resource_digest),
+            None => false,
+        };
         #[cfg(inventory_verus)]
         proof! {
             reveal(resource_bound_spec);
+            if let Some(digest) = evidence.resource_digest {
+                assert(array_eq_spec(digest, self.resource_digest) ==> digest == self.resource_digest);
+            }
             assert(result == resource_bound_spec(self, evidence));
         }
         result
@@ -1020,10 +1148,16 @@ impl PriceEvidence {
         result == region_bound_spec(self, evidence),
     ))]
     pub fn region_bound_to(self, evidence: RdsEvidence) -> bool {
-        let result = evidence.region_digest == Some(self.region_digest);
+        let result = match evidence.region_digest {
+            Some(digest) => array_equals(digest, self.region_digest),
+            None => false,
+        };
         #[cfg(inventory_verus)]
         proof! {
             reveal(region_bound_spec);
+            if let Some(digest) = evidence.region_digest {
+                assert(array_eq_spec(digest, self.region_digest) ==> digest == self.region_digest);
+            }
             assert(result == region_bound_spec(self, evidence));
         }
         result
@@ -1102,11 +1236,12 @@ impl PriceEvidence {
         let source_digest = self.source_digest_for_verus();
         let source_date = self.source_date_for_verus();
         let effective_date = self.effective_date_for_verus();
-        let currency_matches = array_equals(currency, *b"USD");
+        let currency_matches = array_equals(currency, [85u8, 83u8, 68u8]); // USD
         let unit_matches = price_unit_is_gb_month(unit);
         let source_digest_nonzero = !digest_is_zero(source_digest);
-        let source_date_present = source_date != (0, 0, 0);
-        let effective_date_present = effective_date != (0, 0, 0);
+        let source_date_present = source_date.0 != 0 || source_date.1 != 0 || source_date.2 != 0;
+        let effective_date_present =
+            effective_date.0 != 0 || effective_date.1 != 0 || effective_date.2 != 0;
         let date_order_valid = effective_date_not_after_source(effective_date, source_date);
         let result = identity_valid
             && currency_matches
@@ -1128,7 +1263,7 @@ impl PriceEvidence {
             reveal(effective_date_not_after_source_spec);
             assert(identity_valid == self.identity_verified_spec());
             assert(currency == self.currency_spec());
-            assert(currency_matches == array_eq_spec(currency, *b"USD"));
+            assert(currency_matches == array_eq_spec(currency, [85u8, 83u8, 68u8])); // USD
             assert(unit == self.unit_spec());
             reveal(price_unit_is_gb_month_spec);
             assert(unit_matches == price_unit_is_gb_month_spec(unit));
@@ -1143,7 +1278,7 @@ impl PriceEvidence {
             ));
             assert(result
                 == (identity_valid
-                    && array_eq_spec(currency, *b"USD")
+                    && array_eq_spec(currency, [85u8, 83u8, 68u8]) // USD
                     && price_unit_is_gb_month_spec(unit)
                     && !digest_is_zero_spec(source_digest)
                     && source_date != (0u16, 0u8, 0u8)
@@ -1194,6 +1329,8 @@ verus! {
             StorageType::Io1 => match right { StorageType::Io1 => true, _ => false },
             StorageType::Io2 => match right { StorageType::Io2 => true, _ => false },
             StorageType::Magnetic => match right { StorageType::Magnetic => true, _ => false },
+            StorageType::Aurora => match right { StorageType::Aurora => true, _ => false },
+            StorageType::AuroraIoOptimized => match right { StorageType::AuroraIoOptimized => true, _ => false },
         }
     }
 
@@ -1259,7 +1396,7 @@ verus! {
     }
 
     pub closed spec fn quote_metadata_valid_spec(price: PriceEvidence) -> bool {
-        price.identity_verified_spec() && array_eq_spec(price.currency_spec(), *b"USD")
+        price.identity_verified_spec() && array_eq_spec(price.currency_spec(), [85u8, 83u8, 68u8]) // USD
             && price_unit_is_gb_month_spec(price.unit_spec())
             && !digest_is_zero_spec(price.source_digest_spec())
             && price.source_date_spec() != (0u16, 0u8, 0u8)
@@ -1337,7 +1474,7 @@ verus! {
             scope.scope_digest == price.scope_digest_spec(),
             scope.resource_digest == price.resource_digest_spec(),
             price.identity_verified_spec(),
-            array_eq_spec(price.currency_spec(), *b"USD"),
+            array_eq_spec(price.currency_spec(), [85u8, 83u8, 68u8]), // USD
             price.unit_spec() == PriceUnit::GbMonth,
             !digest_is_zero_spec(price.source_digest_spec()),
             price.source_date_spec() != (0u16, 0u8, 0u8),
@@ -1542,7 +1679,6 @@ pub enum NotAssessedReason {
     MissingPrice,
     InvalidPrice,
     PriceBindingMismatch,
-    ArithmeticOverflow,
     ConflictingDuplicateEvidence,
 }
 
@@ -1920,17 +2056,25 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
     };
     if !scope.complete
-        || scope.resource_digest != resource.0
+        || !array_equals(scope.resource_digest, resource.0)
         || scope.observed_through < interval.ended_at
         || digest_is_zero(scope.scope_digest)
     {
         #[cfg(inventory_verus)]
         proof! {
             reveal(classify_trusted_price_evidence_spec);
+            assert(!array_eq_spec(scope.resource_digest, resource.0)
+                ==> scope.resource_digest != resource.0);
             assert(classify_trusted_price_evidence_spec(evidence, price)
                 == Classification::NotAssessed(NotAssessedReason::InvalidDependencyScope));
         }
         return Classification::NotAssessed(NotAssessedReason::InvalidDependencyScope);
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(array_eq_spec(scope.resource_digest, resource.0)
+            ==> scope.resource_digest == resource.0);
+        assert(scope.resource_digest == resource.0);
     }
     if scope.dependent_count != 0 {
         #[cfg(inventory_verus)]

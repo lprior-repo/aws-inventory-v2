@@ -8,7 +8,6 @@ use thiserror::Error;
 
 mod decision;
 
-pub const MAX_ANNUALIZATION_MONTHS: u8 = 12;
 pub const FX_SCALE: i128 = 10_000_000_000;
 pub const MAX_ANNUALIZED_SERIES: usize = 100_000;
 pub const MAX_FX_RATES: usize = 128;

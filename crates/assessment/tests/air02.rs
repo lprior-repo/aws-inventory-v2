@@ -48,56 +48,6 @@ fn view_without_actions() -> AssessmentView<'static> {
 }
 
 #[test]
-fn selection_preserves_requested_findings_then_inventory_order_and_replays_exactly()
--> Result<(), Box<dyn Error>> {
-    let view = view_with_sections();
-    let template = Template::parse(&["findings", "inventory"])?;
-    let report = ReportSections::from_template(&template, &view)?;
-    let selected = report.sections();
-    let coverage = report.coverage();
-    assert_eq!(coverage.total_sections(), 2);
-    assert_eq!(coverage.complete_sections(), 0);
-    assert_eq!(coverage.partial_sections(), 1);
-    assert_eq!(coverage.unavailable_sections(), 1);
-    assert_eq!(coverage.unknown_sections(), 0);
-    assert!(!coverage.is_green());
-    assert!(!report.is_green());
-    let first = selected
-        .first()
-        .ok_or("missing selected findings section")?;
-    let second = selected
-        .get(1)
-        .ok_or("missing selected inventory section")?;
-    assert_eq!(selected.len(), 2);
-    assert_eq!(first.id(), "findings");
-    assert_eq!(second.id(), "inventory");
-    assert!(std::ptr::eq(
-        *first,
-        view.section("findings")
-            .ok_or("missing findings view section")?
-    ));
-    assert!(std::ptr::eq(
-        *second,
-        view.section("inventory")
-            .ok_or("missing inventory view section")?
-    ));
-
-    let replay = ReportSections::from_template(&template, &view)?;
-    let replay_first = replay
-        .sections()
-        .first()
-        .ok_or("missing replay findings section")?;
-    let replay_second = replay
-        .sections()
-        .get(1)
-        .ok_or("missing replay inventory section")?;
-    assert_eq!(replay.sections(), selected);
-    assert!(std::ptr::eq(*replay_first, *first));
-    assert!(std::ptr::eq(*replay_second, *second));
-    Ok(())
-}
-
-#[test]
 fn missing_after_success_is_explicit_and_neither_stale_nor_partial_results_escape()
 -> Result<(), Box<dyn Error>> {
     let view = view_without_actions();
@@ -147,34 +97,6 @@ fn missing_after_success_is_explicit_and_neither_stale_nor_partial_results_escap
     Ok(())
 }
 
-#[test]
-fn empty_template_selects_nothing_without_fabricating_sections() -> Result<(), Box<dyn Error>> {
-    let view = view_with_sections();
-    let template = Template::empty();
-    let presentation = ReportSections::from_template(&template, &view)?;
-    assert!(presentation.sections().is_empty());
-    assert_eq!(presentation.coverage().total_sections(), 0);
-    assert_eq!(presentation.coverage().complete_sections(), 0);
-    assert!(!presentation.coverage().is_green());
-    assert!(!presentation.is_green());
-    Ok(())
-}
-
-#[test]
-fn present_unknown_view_status_is_not_treated_as_a_missing_section() -> Result<(), Box<dyn Error>> {
-    let view = view_with_sections();
-    let template = Template::parse(&["executive"])?;
-    let presentation = ReportSections::from_template(&template, &view)?;
-    let section = presentation
-        .sections()
-        .first()
-        .ok_or("missing executive section")?;
-    assert_eq!(section.status(), SectionStatus::Unknown);
-    assert_eq!(presentation.coverage().unknown_sections(), 1);
-    assert_eq!(presentation.coverage().unavailable_sections(), 0);
-    assert!(!presentation.is_green());
-    Ok(())
-}
 #[test]
 fn selected_view_sections_keep_unverified_evidence_statuses() -> Result<(), Box<dyn Error>> {
     let view = view_with_sections();

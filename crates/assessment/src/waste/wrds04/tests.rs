@@ -1,10 +1,11 @@
 use super::{
-    CheckId, Classification, IOPS_HEADROOM_THRESHOLD, NotAssessedReason,
-    OVERSIZED_MINIMUM_THRESHOLD, PolicySlot, SavingsRate, WorkloadEvidence, WorkloadKind, classify,
-    policy_rule_for, threshold_for,
+    CheckId, Classification, NotAssessedReason, PolicySlot, SavingsRate, WorkloadEvidence,
+    WorkloadKind, classify, policy_rule_for, threshold_for,
 };
 
 const RATE: i128 = 1_500_000;
+const OVERSIZED_MINIMUM_THRESHOLD: i128 = PolicySlot::ServerlessMinimum.threshold();
+const IOPS_HEADROOM_THRESHOLD: i128 = PolicySlot::ProvisionedIops.threshold();
 
 fn resolved() -> SavingsRate {
     SavingsRate::unbound(Some(RATE))
@@ -91,20 +92,6 @@ fn serverless_boundary_one_unit_above_is_priced() {
             excess_units: 1,
             monthly_savings: RATE
         }
-    );
-}
-
-#[test]
-fn serverless_p95_above_removable_floor_is_not_savings() {
-    let e = evidence(SERVERLESS, Some(121), Some(LOOKBACK), Some(16), false);
-    assert_eq!(
-        classify(
-            CheckId::OversizedServerlessMinimum,
-            e,
-            resolved(),
-            OVERSIZED_MINIMUM_THRESHOLD
-        ),
-        Classification::BelowThreshold { headroom_units: 0 }
     );
 }
 

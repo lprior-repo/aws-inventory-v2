@@ -8,6 +8,9 @@ use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome}
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
 use inventory_core::inventory::{EdgeSource, ResourceKey};
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv09/support.rs"]
 mod support;
 
@@ -18,16 +21,11 @@ const STORE_KIND: &str = "aws::efs::filesystem";
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn endpoint(id: &str) -> TestResult<Endpoint<'_>> {
-    Ok(Endpoint::new(ACCOUNT, REGION, STORE_KIND, id)?)
+    Ok(aiv_common::endpoint_with(ACCOUNT, REGION, STORE_KIND, id)?)
 }
 
 fn key_at(account: &str, region: &str, kind: &str, id: &str) -> TestResult<ResourceKey> {
-    Ok(ResourceKey {
-        account: inventory_core::inventory::AccountId::parse(account)?,
-        region: inventory_core::inventory::Region::parse(region)?,
-        kind: inventory_core::inventory::Kind::parse(kind)?,
-        id: inventory_core::inventory::ResourceId::parse(id)?,
-    })
+    Ok(aiv_common::key_with(account, region, kind, id)?)
 }
 
 fn target<'a>(endpoint: Endpoint<'a>) -> TestResult<Reference<'a>> {
@@ -59,12 +57,7 @@ fn input<'a>(
     nodes: &'a [ResourceKey],
     edges: &'a [ReferenceOutcome<'a>],
 ) -> SnapshotEvidence<'a> {
-    SnapshotEvidence {
-        coverage,
-        nodes,
-        edges,
-        evidence: &[],
-    }
+    aiv_common::snapshot_evidence(nodes, edges, coverage)
 }
 
 #[test]

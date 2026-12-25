@@ -234,7 +234,7 @@ pub const CHECKS: &[Check] = &[
     check!("other.idle_workspace", ["AWS::WorkSpaces::Workspace"], "workspace identity"; "complete daily 30-day connection metrics, assignment and billed workspace-hours"),
     check!("other.stale_codepipeline", ["AWS::CodePipeline::Pipeline"], "pipeline identity"; "complete 90-day executions, source connections and release role"),
     check!("other.stale_fsx_capacity", ["AWS::FSx::FileSystem"], "file system identity and allocated capacity"; "complete 30-day used capacity, replicas and performance floor"),
-    check!("other.unused_directory_service", ["AWS::DirectoryService::MicrosoftAD", "AWS::DirectoryService::SimpleAD"], "directory identity"; "complete dependent WorkSpaces, application and shared-identity inventory"),
+    check!("other.unused_directory_service", ["AWS::DirectoryService::ADConnector", "AWS::DirectoryService::MicrosoftAD", "AWS::DirectoryService::SimpleAD"], "directory identity"; "complete dependent WorkSpaces, application and shared-identity inventory"),
     check!("other.unused_dms_instance", ["AWS::DMS::ReplicationInstance"], "replication instance identity"; "complete 30-day task and byte history, billed instance-hours and standby role"),
     check!("other.unused_efs_throughput", ["AWS::EFS::FileSystem"], "file system throughput mode"; "complete 30-day used throughput p95, mount consumers and required minimum"),
     check!("rds.excess_throughput", ["AWS::RDS::DBInstance"], "DB instance storage configuration"; "complete 30-day throughput p95 and replication headroom"),
@@ -976,7 +976,7 @@ mod tests {
             ),
             (
                 "other.unused_directory_service",
-                "AWS::DirectoryService::MicrosoftAD, AWS::DirectoryService::SimpleAD",
+                "AWS::DirectoryService::ADConnector, AWS::DirectoryService::MicrosoftAD, AWS::DirectoryService::SimpleAD",
                 "directory identity; complete dependent WorkSpaces, application and shared-identity inventory",
             ),
             (

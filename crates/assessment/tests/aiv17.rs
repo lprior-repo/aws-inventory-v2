@@ -14,14 +14,12 @@ const ACCOUNT: &str = "123456789012";
 const REGION: &str = "us-east-1";
 const KIND: &str = "aws::ec2::instance";
 const CANDIDATE_KINDS: &[&str] = &[KIND];
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: inventory_core::inventory::AccountId::parse(ACCOUNT)?,
-        region: inventory_core::inventory::Region::parse(REGION)?,
-        kind: inventory_core::inventory::Kind::parse(KIND)?,
-        id: inventory_core::inventory::ResourceId::parse(id)?,
-    })
+    aiv_common::instance_key(id)
 }
 
 fn unverified_edge<'a>(
@@ -29,25 +27,7 @@ fn unverified_edge<'a>(
     to: &'a str,
     relation: &'a str,
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    let from = Endpoint::new(ACCOUNT, REGION, KIND, from)?;
-    let to = Endpoint::new(ACCOUNT, REGION, KIND, to)?;
-    let reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
-        RelationTargetMode::CanonicalId,
-        &[],
-        to.id(),
-        CANDIDATE_KINDS,
-    )?;
-    ReferenceOutcome::resolved(
-        from,
-        relation,
-        EdgeSource::ReviewedRule,
-        reference,
-        to,
-        &["instance-id"],
-    )
+    aiv_common::instance_edge(from, to, relation)
 }
 
 fn selected_fields_edge() -> Result<ReferenceOutcome<'static>, Box<dyn Error>> {
@@ -64,23 +44,14 @@ fn selected_fields_edge() -> Result<ReferenceOutcome<'static>, Box<dyn Error>> {
 mod reference_support;
 
 fn expect(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
-    if condition {
-        Ok(())
-    } else {
-        Err(message.into())
-    }
+    aiv_common::expect(condition, message)
 }
 
 fn scene<'a>(
     nodes: &'a [ResourceKey],
     edges: &'a [ReferenceOutcome<'a>],
 ) -> Result<ExportScene<'a>, Box<dyn Error>> {
-    let evidence = SnapshotEvidence {
-        coverage: SnapshotCoverage::Complete,
-        nodes,
-        edges,
-        evidence: &[],
-    };
+    let evidence = aiv_common::snapshot_evidence(nodes, edges, SnapshotCoverage::Complete);
     let graph = CanonicalGraph::from_snapshot(&evidence)?;
     Ok(prepare_scene(&graph)?)
 }

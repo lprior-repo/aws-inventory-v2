@@ -170,9 +170,6 @@ impl CompiledReadPlan {
     pub fn output_schema(&self) -> &[ColumnSchema] {
         &self.output_schema
     }
-    pub fn bound_params(&self) -> &[Scalar] {
-        &self.parameters
-    }
     pub fn sources(&self) -> impl Iterator<Item = (&str, &str)> {
         self.sources
             .iter()
@@ -204,9 +201,6 @@ impl CompiledReadPlan {
         self.order_by
             .iter()
             .map(|item| (&item.expression, item.descending))
-    }
-    pub fn limit_offset(&self) -> (Option<usize>, usize) {
-        (self.limit, self.offset)
     }
     pub fn has_aggregates(&self) -> bool {
         self.projection

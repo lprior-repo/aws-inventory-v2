@@ -1,20 +1,19 @@
 use inventory_assessment::query::{
     library::{
-        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib10,
+        self, InventoryLibrary, LibraryRunError, Question, ailib10,
         projection::{
             CapturedDetail, CapturedInventory, CapturedResource, DetailMissingReason, Subject,
             SubjectFieldPath,
         },
     },
     q03::{
-        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-        SnapshotTables,
+        EvalRow, QueryBudget, Scalar, ScalarType as Q03ScalarType, SnapshotSchema, SnapshotTables,
     },
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, Kind, KindSchema, Region, ResourceId, ResourceKey, ScalarType},
-    record::{FieldId, KeyRef, Record, RecordBuilder, ValueRef},
+    record::{FieldId, KeyRef, RecordBuilder, ValueRef},
 };
 use proptest::prelude::*;
 use std::{error::Error, sync::Arc};
@@ -23,6 +22,12 @@ use tokio_util::sync::CancellationToken;
 #[path = "../test_support/inventory_questions.rs"]
 mod inventory_questions;
 
+#[path = "../test_support/ailib_common.rs"]
+mod ailib_common;
+
+use ailib_common::{
+    assert_rows, expected_name, expected_schema, run_consumer, run_pack, text_record,
+};
 use inventory_questions::{CapturedQuestionFixture, FixtureResult};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -50,19 +55,6 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     )?);
     let path = vec![status];
     Ok((schema, path))
-}
-
-fn cluster_record(status: Option<&str>, status_path: &[FieldId]) -> TestResult<Record> {
-    let field = status_path
-        .first()
-        .ok_or_else(|| std::io::Error::other("EKS cluster status path is empty"))?;
-    let mut builder = RecordBuilder::new(1024, 16, 4)?;
-    builder.begin_map(None)?;
-    if let Some(status) = status {
-        builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(status))?;
-    }
-    builder.end()?;
-    Ok(builder.finish()?)
 }
 
 fn resource(
@@ -102,7 +94,7 @@ fn resource_with_status(
     };
     Ok(CapturedResource::new(
         key,
-        cluster_record(status, status_path)?,
+        text_record(status_path, status, "EKS cluster status path is empty")?,
         detail,
     ))
 }
@@ -301,103 +293,6 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
     }
 }
 
-fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
-    let (names, scalar) = match question {
-        Question::Identifiers => (vec!["account_id", "region", "resource_id"], "text"),
-        Question::CountByAccount => (vec!["account_id", "resource_count"], "count"),
-        Question::CountByRegion => (vec!["region", "resource_count"], "count"),
-        Question::ByState => (
-            vec!["account_id", "region", "state", "resource_count"],
-            "state",
-        ),
-        Question::MissingDetails => (
-            vec![
-                "account_id",
-                "region",
-                "resource_id",
-                "detail_missing_reason",
-            ],
-            "missing",
-        ),
-    };
-    names
-        .into_iter()
-        .map(|name| {
-            let (scalar_type, nullable) = match (scalar, name) {
-                ("count", "resource_count") => (Q03ScalarType::Integer, false),
-                (_, "resource_count") => (Q03ScalarType::Integer, false),
-                ("state", "state") => (Q03ScalarType::Text, true),
-                ("missing", "detail_missing_reason") => (Q03ScalarType::Text, true),
-                _ => (Q03ScalarType::Text, false),
-            };
-            (name, scalar_type, nullable)
-        })
-        .collect()
-}
-
-fn assert_rows(
-    outcome: QueryOutcome,
-    question: Question,
-    expected_rows: Vec<EvalRow>,
-) -> TestResult {
-    let expected_columns = expected(question).0;
-    match outcome {
-        QueryOutcome::Complete { columns, rows, .. } => {
-            assert_eq!(
-                columns
-                    .iter()
-                    .map(|column| column.name.as_str())
-                    .collect::<Vec<_>>(),
-                expected_columns
-            );
-            assert_eq!(rows, expected_rows);
-            Ok(())
-        }
-        other => Err(std::io::Error::other(format!(
-            "expected complete {question:?} result, received {other:?}"
-        ))
-        .into()),
-    }
-}
-
-async fn run_pack(
-    pack: &InventoryPack<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    pack.run(
-        question,
-        projection,
-        account,
-        region,
-        QueryBudget::default(),
-        &CancellationToken::new(),
-    )
-    .await
-}
-
-async fn run_consumer(
-    consumer: &InventoryLibrary<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    consumer
-        .run(
-            Subject::Clusters,
-            question,
-            projection,
-            account,
-            region,
-            QueryBudget::default(),
-            &CancellationToken::new(),
-        )
-        .await
-}
-
 fn inventory_rows(tables: &SnapshotTables) -> TestResult<&[Vec<Scalar>]> {
     tables
         .tables()
@@ -487,12 +382,28 @@ async fn assert_status_consumer_answers(
     recovered: bool,
 ) -> TestResult {
     assert_rows(
-        run_consumer(consumer, Question::Identifiers, projection, None, None).await?,
+        run_consumer(
+            consumer,
+            Subject::Clusters,
+            Question::Identifiers,
+            projection,
+            None,
+            None,
+        )
+        .await?,
         Question::Identifiers,
         status_identifiers(),
     )?;
     assert_rows(
-        run_consumer(consumer, Question::CountByAccount, projection, None, None).await?,
+        run_consumer(
+            consumer,
+            Subject::Clusters,
+            Question::CountByAccount,
+            projection,
+            None,
+            None,
+        )
+        .await?,
         Question::CountByAccount,
         vec![
             row(vec![text(ACCOUNT_A), integer(2)]),
@@ -500,7 +411,15 @@ async fn assert_status_consumer_answers(
         ],
     )?;
     assert_rows(
-        run_consumer(consumer, Question::ByState, projection, None, None).await?,
+        run_consumer(
+            consumer,
+            Subject::Clusters,
+            Question::ByState,
+            projection,
+            None,
+            None,
+        )
+        .await?,
         Question::ByState,
         status_groups(recovered),
     )
@@ -610,7 +529,15 @@ async fn all_five_cluster_questions_match_independent_native_fixture_answers() -
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&library, question, &projection, None, None).await?,
+            run_consumer(
+                &library,
+                Subject::Clusters,
+                question,
+                &projection,
+                None,
+                None,
+            )
+            .await?,
             question,
             rows,
         )?;
@@ -643,16 +570,6 @@ async fn all_five_cluster_questions_match_independent_native_fixture_answers() -
     Ok(())
 }
 
-fn expected_name(question: Question) -> &'static str {
-    match question {
-        Question::Identifiers => "identifiers",
-        Question::CountByAccount => "count_by_account",
-        Question::CountByRegion => "count_by_region",
-        Question::ByState => "by_state",
-        Question::MissingDetails => "missing_details",
-    }
-}
-
 #[tokio::test]
 async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results_then_recovers()
 -> TestResult {
@@ -664,6 +581,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     assert_rows(
         run_consumer(
             &library,
+            Subject::Clusters,
             Question::CountByAccount,
             &baseline,
             Some(ACCOUNT_A),
@@ -680,7 +598,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&library, question, &adverse, None, None).await,
+            run_consumer(&library, Subject::Clusters, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
@@ -691,6 +609,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     assert!(matches!(
         run_consumer(
             &library,
+            Subject::Clusters,
             Question::CountByAccount,
             &adverse,
             Some(ACCOUNT_A),
@@ -702,6 +621,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     assert!(matches!(
         run_consumer(
             &library,
+            Subject::Clusters,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_A),
@@ -713,6 +633,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     assert_rows(
         run_consumer(
             &library,
+            Subject::Clusters,
             Question::CountByAccount,
             &adverse,
             Some(ACCOUNT_B),
@@ -725,6 +646,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     assert_rows(
         run_consumer(
             &library,
+            Subject::Clusters,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_B),
@@ -747,13 +669,22 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     let single_parts = single_scope.project(Subject::Clusters)?.into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&library, question, &single_parts, None, None).await,
+            run_consumer(
+                &library,
+                Subject::Clusters,
+                question,
+                &single_parts,
+                None,
+                None
+            )
+            .await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
     assert!(matches!(
         run_consumer(
             &library,
+            Subject::Clusters,
             Question::CountByAccount,
             &single_parts,
             Some(ACCOUNT_A),
@@ -765,6 +696,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     assert_rows(
         run_consumer(
             &library,
+            Subject::Clusters,
             Question::CountByAccount,
             &single_parts,
             Some(ACCOUNT_B),
@@ -777,6 +709,7 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     assert_rows(
         run_consumer(
             &library,
+            Subject::Clusters,
             Question::Identifiers,
             &single_parts,
             Some(ACCOUNT_B),
@@ -794,7 +727,15 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_consumer(&library, question, &recovered, None, None).await?,
+            run_consumer(
+                &library,
+                Subject::Clusters,
+                question,
+                &recovered,
+                None,
+                None,
+            )
+            .await?,
             question,
             rows.clone(),
         )?;
@@ -938,9 +879,9 @@ proptest! {
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 let direct_after = run_pack(&pack, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumer_before = run_consumer(&consumer, question, &base, None, None).await
+                let consumer_before = run_consumer(&consumer, Subject::Clusters, question, &base, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumer_after = run_consumer(&consumer, question, &permuted, None, None).await
+                let consumer_after = run_consumer(&consumer, Subject::Clusters, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct_before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct_after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

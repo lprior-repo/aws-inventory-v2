@@ -245,11 +245,10 @@ pub fn publish<'a>(
     if !decision::text_is_present(evidence.subject_key) {
         return Ok(None);
     }
-    match assess(id, evidence) {
-        Outcome::NotEligible => return Ok(None),
-        Outcome::Finding(_) | Outcome::NoFinding(_) | Outcome::NotAssessed(_) => {}
-    }
     let outcome = assess(id, evidence);
+    if outcome == Outcome::NotEligible {
+        return Ok(None);
+    }
     let (coverage, reason, basis, confidence, eligibility) = match outcome {
         Outcome::Finding(EconomicEffect::IncurredCost { usd_micros }) => (
             CoverageClass::Fresh,

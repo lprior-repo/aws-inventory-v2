@@ -142,6 +142,7 @@ pub fn sql_name(type_name: &str, exceptions: &Exceptions) -> Result<SqlName, Nam
     derive_name(type_name, exceptions, &mut [])
 }
 
+#[cfg(test)]
 pub fn sql_name_used(
     type_name: &str,
     exceptions: &Exceptions,

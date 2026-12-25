@@ -54,6 +54,9 @@ pub struct ComponentCost {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl ComponentCost {
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.usd_micros_per_month.is_none() && result.scaled_units_per_month.is_none(),
+    ))]
     pub const fn unpriced() -> Self {
         Self {
             usd_micros_per_month: None,
@@ -65,34 +68,21 @@ impl ComponentCost {
 
     #[cfg(any(test, kani, inventory_verus))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.usd_micros_per_month == usd_micros_per_month
-            && result.scaled_units_per_month == match usd_micros_per_month {
-                Some(v) => Some(if v as int * 10_000int > i128::MAX as int {
-                    i128::MAX
-                } else if v as int * 10_000int < i128::MIN as int {
-                    i128::MIN
-                } else {
-                    (v as int * 10_000int) as i128
-                }),
-                None => None,
-            },
+        result.usd_micros_per_month
+                == Self::unbound_spec(usd_micros_per_month).usd_micros_per_month
+            && result.scaled_units_per_month
+                == Self::unbound_spec(usd_micros_per_month).scaled_units_per_month,
     ))]
     pub const fn unbound(usd_micros_per_month: Option<i128>) -> Self {
+        let Some(usd_micros) = usd_micros_per_month else {
+            return Self::unpriced();
+        };
+        let Some(scaled_units) = usd_micros.checked_mul(10_000) else {
+            return Self::unpriced();
+        };
         Self {
-            scaled_units_per_month: match usd_micros_per_month {
-                Some(v) => Some(match v.checked_mul(10_000) {
-                    Some(scaled) => scaled,
-                    None => {
-                        if v > 0 {
-                            i128::MAX
-                        } else {
-                            i128::MIN
-                        }
-                    }
-                }),
-                None => None,
-            },
-            usd_micros_per_month,
+            usd_micros_per_month: Some(usd_micros),
+            scaled_units_per_month: Some(scaled_units),
             #[cfg(not(inventory_verus))]
             pricing_binding: None,
         }
@@ -135,18 +125,12 @@ verus! {
 
 impl ComponentCost {
     pub open spec fn unbound_spec(usd_micros_per_month: Option<i128>) -> Self {
-        Self {
-            usd_micros_per_month,
-            scaled_units_per_month: match usd_micros_per_month {
-                Some(v) => Some(if v as int * 10_000int > i128::MAX as int {
-                    i128::MAX
-                } else if v as int * 10_000int < i128::MIN as int {
-                    i128::MIN
-                } else {
-                    (v as int * 10_000int) as i128
-                }),
-                None => None,
+        match usd_micros_per_month {
+            Some(v) if i128::MIN as int <= v as int * 10_000int <= i128::MAX as int => Self {
+                usd_micros_per_month,
+                scaled_units_per_month: Some((v as int * 10_000int) as i128),
             },
+            _ => Self { usd_micros_per_month: None, scaled_units_per_month: None },
         }
     }
 }

@@ -262,8 +262,25 @@ fn proxy_negative_capacity_is_invalid() {
 fn proxy_overflow_is_not_assessed_not_panicked() {
     let e = proxy_evidence(Some(100), Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(i128::MAX),),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(i128::MAX / 10_000),
+        ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    );
+}
+
+#[test]
+fn a_cost_too_large_to_scale_is_unpriced_in_both_units() {
+    for usd_micros in [i128::MAX, i128::MIN, i128::MAX / 10_000 + 1] {
+        assert_eq!(cost(usd_micros), ComponentCost::unpriced());
+    }
+    let largest = cost(i128::MAX / 10_000);
+    assert_eq!(largest.usd_micros_per_month, Some(i128::MAX / 10_000));
+    assert_eq!(
+        largest.scaled_units_per_month,
+        Some(i128::MAX / 10_000 * 10_000)
     );
 }
 

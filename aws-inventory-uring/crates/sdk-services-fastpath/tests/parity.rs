@@ -49,10 +49,10 @@ fn xml_decode_and_presence_parity_scalar_vs_simd() {
     ];
 
     let scanned_mask = xml::scan_presence(payload, members, false).expect("xml scan_presence");
-    assert!(scanned_mask.is_present(0), "requestId present");
-    assert!(scanned_mask.is_present(1), "reservationSet present");
-    assert!(scanned_mask.is_present(2), "nextToken present");
-    assert!(!scanned_mask.is_present(3), "absentField not present");
+    assert!(scanned_mask.contains(0), "requestId present");
+    assert!(scanned_mask.contains(1), "reservationSet present");
+    assert!(scanned_mask.contains(2), "nextToken present");
+    assert!(!scanned_mask.contains(3), "absentField not present");
     assert_eq!(scanned_mask.count(), 3);
 
     fn decode_xml<const SIMD: bool>(
@@ -115,9 +115,9 @@ fn json_decode_and_presence_parity_scalar_vs_simd() {
     let members: &[&[u8]] = &[b"Functions", b"NextMarker", b"Truncated"];
 
     let scanned_mask = json::scan_presence(payload, members).expect("json scan_presence");
-    assert!(scanned_mask.is_present(0));
-    assert!(scanned_mask.is_present(1));
-    assert!(!scanned_mask.is_present(2));
+    assert!(scanned_mask.contains(0));
+    assert!(scanned_mask.contains(1));
+    assert!(!scanned_mask.contains(2));
     assert_eq!(scanned_mask.count(), 2);
 
     fn decode_json<const SIMD: bool>(
@@ -224,10 +224,10 @@ fn cbor_decode_and_presence_parity_with_json_reference() {
     let json_mask = json::scan_presence(&jsonb_out, members).expect("json presence");
     assert_eq!(mask_a, mask_b);
     assert_eq!(mask_a, json_mask);
-    assert!(mask_a.is_present(0));
-    assert!(mask_a.is_present(1));
-    assert!(mask_a.is_present(2));
-    assert!(!mask_a.is_present(3));
+    assert!(mask_a.contains(0));
+    assert!(mask_a.contains(1));
+    assert!(mask_a.contains(2));
+    assert!(!mask_a.contains(3));
 }
 
 #[test]

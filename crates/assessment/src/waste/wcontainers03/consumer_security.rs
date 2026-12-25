@@ -32,7 +32,7 @@ fn assert_same_id_transfer_denied<'view>(
 
 #[test]
 fn historical_finding_never_prices_even_when_still_current() {
-    let key = containers_resource("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
+    let key = resource_key("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
     let old = containers_finding(
         CheckId::UnattachedVolume.as_str().as_bytes(),
         "vol-0abc1234",
@@ -55,8 +55,7 @@ fn historical_finding_never_prices_even_when_still_current() {
         18,
     )
     .expect("new finding");
-    let other_key =
-        containers_resource("AWS::EC2::Volume", "vol-0abc0000").expect("other resource key");
+    let other_key = resource_key("AWS::EC2::Volume", "vol-0abc0000").expect("other resource key");
     let other = containers_finding(
         CheckId::UnattachedVolume.as_str().as_bytes(),
         "vol-0abc0000",
@@ -172,7 +171,7 @@ fn historical_finding_never_prices_even_when_still_current() {
 
 #[test]
 fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
-    let key = containers_resource("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
+    let key = resource_key("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
     let finding = containers_finding(
         CheckId::UnattachedVolume.as_str().as_bytes(),
         "vol-0abc1234",
@@ -238,7 +237,7 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
 
 #[test]
 fn stale_amounts_are_rejected_after_authentic_repricing() {
-    let key = containers_resource("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
+    let key = resource_key("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
     let finding = containers_finding(
         CheckId::UnattachedVolume.as_str().as_bytes(),
         "vol-0abc1234",
@@ -307,7 +306,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
 
 #[test]
 fn same_id_cross_account_and_source_cannot_transfer_finding() {
-    let key = containers_resource("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
+    let key = resource_key("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
     let finding = containers_finding(
         CheckId::UnattachedVolume.as_str().as_bytes(),
         "vol-0abc1234",
@@ -356,7 +355,7 @@ fn same_id_cross_account_and_source_cannot_transfer_finding() {
 
 #[test]
 fn same_id_cross_region_and_kind_cannot_transfer_finding() {
-    let key = containers_resource("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
+    let key = resource_key("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
     let finding = containers_finding(
         CheckId::UnattachedVolume.as_str().as_bytes(),
         "vol-0abc1234",
@@ -393,7 +392,7 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() {
 
 #[test]
 fn same_id_different_stable_evidence_cannot_transfer_finding() {
-    let key = containers_resource("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
+    let key = resource_key("AWS::EC2::Volume", "vol-0abc1234").expect("resource key");
     let finding = containers_finding(
         CheckId::UnattachedVolume.as_str().as_bytes(),
         "vol-0abc1234",
@@ -502,7 +501,7 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
             CheckId::UnattachedVolume => ("AWS::EC2::Volume", "vol-0abc1234", 23, 17, 10),
             CheckId::EmptyCluster => ("AWS::EKS::Cluster", "cl-0abc1234", 24, 18, 24),
         };
-        let key = containers_resource(kind, subject).expect("resource key");
+        let key = resource_key(kind, subject).expect("resource key");
         let finding = containers_finding(
             check.as_str().as_bytes(),
             subject,
