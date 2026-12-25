@@ -25,4 +25,6 @@ pub enum Error {
     UnknownTarget,
     #[error("account result was already recorded")]
     DuplicateResult,
+    #[error("account result belongs to a different fleet plan")]
+    PlanMismatch,
 }

@@ -203,6 +203,31 @@ fn report_consumer_rejects_conflicting_duplicate_resources() {
 }
 
 #[test]
+fn identical_duplicate_observations_collapse_and_conflicts_reject_in_either_order()
+-> Result<(), String> {
+    let duplicate = orphan_task();
+    let same =
+        assess_current(&[duplicate, duplicate], NOW).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(same.len(), 1);
+    assert!(matches!(only(&same).decision, Decision::Finding { .. }));
+
+    let Observation::FargateTask(mut changed) = orphan_task() else {
+        return Err("unexpected fixture variant".to_owned());
+    };
+    changed.billed_ephemeral_bytes_per_hour = Some(2);
+    let changed = Observation::FargateTask(changed);
+    for observations in [[duplicate, changed], [changed, duplicate]] {
+        let result = assess_current(&observations, NOW).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(result.len(), 1);
+        assert_eq!(
+            only(&result).decision,
+            Decision::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn unknown_empty_population_is_only_valid_for_unobserved_expected_scopes() {
     use inventory_assessment::evidence::view::{
         ResourceDenominator, ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence,

@@ -1,6 +1,6 @@
 use serde::{
     Deserializer,
-    de::{IgnoredAny, MapAccess, Visitor},
+    de::{Error, IgnoredAny, MapAccess, Visitor},
 };
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt};
@@ -20,7 +20,13 @@ impl<'de> Visitor<'de> for Traits {
         formatter.write_str("a Smithy trait map")
     }
     fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
-        std::iter::from_fn(|| next_entry(&mut access).transpose()).collect()
+        let mut traits = BTreeMap::new();
+        while let Some((name, value)) = next_entry(&mut access)? {
+            if traits.insert(name.clone(), value).is_some() {
+                return Err(Error::custom(format!("duplicate trait {name:?}")));
+            }
+        }
+        Ok(traits)
     }
 }
 fn next_entry<'de, A: MapAccess<'de>>(access: &mut A) -> Result<Option<(String, Value)>, A::Error> {

@@ -1,8 +1,7 @@
 use super::{
     Assessment, AssessmentBatch, AssessmentBatchError, ConsumerSnapshot, Evidence, FSX_KIND,
-    FSX_SOURCE,
-    KINESIS_KIND, KINESIS_SOURCE, Observation, StreamMode, assess, assess_capture_batch,
-    finding_binding_matches,
+    FSX_SOURCE, KINESIS_KIND, KINESIS_SOURCE, Observation, StreamMode, assess,
+    assess_capture_batch, finding_binding_matches,
 };
 use crate::evidence::fact::{EvidenceReference, Finding};
 use crate::evidence::meter::{
@@ -577,18 +576,14 @@ fn prepare_capture<'a, 'metrics>(
             interval_complete: metrics_complete,
             dependency_scope_complete: capture.dependency_scope_complete,
             consumer_days: super::consumer_days_from_snapshots(
-                capture
-                    .consumer_samples
-                    .iter()
-                    .copied()
-                    .chain(
-                        optional_u32(fields.consumer_count, "ConsumerCount")?.map(|count| {
-                            super::ConsumerSnapshot {
-                                observed_at_ms: interval_end_ms,
-                                count,
-                            }
-                        }),
-                    ),
+                capture.consumer_samples.iter().copied().chain(
+                    optional_u32(fields.consumer_count, "ConsumerCount")?.map(|count| {
+                        super::ConsumerSnapshot {
+                            observed_at_ms: interval_end_ms,
+                            count,
+                        }
+                    }),
+                ),
                 interval_start_ms,
                 interval_end_ms,
             ),

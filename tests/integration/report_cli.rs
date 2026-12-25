@@ -1,9 +1,4 @@
-//! `aws-inventory report` end to end against a disposable PostgreSQL 18
-//! database with the production schema of the embedded catalog: the
-//! database source and a `.snap` source the snapshot command wrote, with a
-//! cost section and library queries, in every format; refusals leave no
-//! output; an existing output is never replaced
-//! (specs/tla/client_report).
+
 
 #![allow(
     clippy::indexing_slicing,
@@ -39,7 +34,7 @@ const EAST: &str = "us-east-1";
 const ENV: &str = "REPORT_TEST_DATABASE_URL";
 const INSTANCE: &str = "AWS::EC2::Instance";
 const VOLUME: &str = "AWS::EC2::Volume";
-/// The bill's stored resource (`cost_cli`'s rich export uses it in A).
+
 const BILLED: &str = "i-0123456789abcdef0";
 
 #[tokio::test]
@@ -93,7 +88,6 @@ const INSTANCE_ROOTS: [(&str, &str); 2] = [
 ];
 const VOLUME_ROOTS: [(&str, &str); 1] = [("ec2", "DescribeVolumes")];
 
-/// A record with `path` set to `state` (nested maps for longer paths).
 fn record(path: &[u32], state: &str) -> TestResult<Record> {
     let mut builder = RecordBuilder::new(4_096, 16, 4)?;
     builder.begin_map(None)?;
@@ -220,7 +214,6 @@ impl Fixture {
         self.report(&args)
     }
 
-    /// The parent of every output holds only what a successful run left.
     fn out_entries(&self) -> TestResult<Vec<String>> {
         let mut names = fs::read_dir(self.files.path().join("out"))?
             .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
@@ -240,7 +233,6 @@ fn published(output: &Output) -> TestResult {
     Ok(())
 }
 
-/// A refusal: exit 3, nothing on standard output, the reason on stderr.
 fn refusal(output: &Output) -> TestResult<String> {
     check_eq!(output.status.code(), Some(3), "{output:?}");
     check!(
@@ -310,9 +302,9 @@ fn rich_export() -> TestResult<cost_fixture::ExportDir> {
     use cost_fixture::*;
     let dir = ExportDir::new().map_err(|error| anyhow::anyhow!("{error}"))?;
     let mut stored = usage(ACCOUNT_A, 2.0);
-    stored.resource = Some(BILLED);
+    stored.resource = Some(BILLED.to_owned());
     let mut not_stored = usage(ACCOUNT_B, 1.0);
-    not_stored.resource = Some("i-0fedcba9876543210");
+    not_stored.resource = Some("i-0fedcba9876543210".to_owned());
     let mut eur = usage(ACCOUNT_B, 0.35);
     eur.currency = "EUR";
     write_part(
@@ -355,7 +347,7 @@ async fn setup(url: &str, pool: &PgPool) -> TestResult<Fixture> {
     let catalog = files.path().join("catalog");
     fs::write(&catalog, bytes)?;
     let other_catalog = files.path().join("other-catalog");
-    // A valid catalog, but not the inventory's reviewed one.
+
     let (_, other_bytes) = super::read_support::catalog::registry(2, None)
         .map_err(|error| anyhow::anyhow!("{error}"))?;
     fs::write(&other_catalog, other_bytes)?;
@@ -385,7 +377,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     let cost = fixture.cost_args()?;
     let cost: Vec<&str> = cost.iter().map(String::as_str).collect();
 
-    // Database source, JSON, with cost and queries.
     let path = fixture.out("db.json");
     let mut extra = cost.clone();
     extra.extend([
@@ -416,7 +407,7 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         "scopes {}",
         client["scopes"]
     );
-    // The cost section is the cost command's, on the same data.
+
     let expected: Value = serde_json::from_str(&cost_command(&fixture, "json")?)?;
     check_eq!(client["cost"], expected);
     check_eq!(
@@ -424,7 +415,7 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         json!({"matched": 1, "unmatched": 2})
     );
     check_eq!(client["cost_scope"], json!("all accounts"));
-    // Answers equal `query execute` on the same data; Q31 has nothing swept.
+
     let queries = client["queries"].as_array().cloned().unwrap_or_default();
     check_eq!(
         queries
@@ -443,7 +434,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(queries[2]["rows"], json!([[A, EAST, "vol-1"]]));
     check_eq!(queries[3]["reason"], json!("not_swept"));
 
-    // --account: the section is the account; the cost stays all accounts.
     let path_b = fixture.out("b.json");
     let mut extra_b = cost.clone();
     extra_b.extend(["--account", B, "--query", "Q11"]);
@@ -453,7 +443,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(client_b["cost"], expected);
     check_eq!(client_b["queries"][0]["rows"], json!([[B, EAST, "i-3"]]));
 
-    // CSV bundle: every file, cost.csv exactly the cost command's CSV.
     let bundle = fixture.out("bundle");
     let mut extra_csv = cost.clone();
     extra_csv.extend(["--query", "Q12"]);
@@ -490,7 +479,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         "queries.csv"
     );
 
-    // PDF: opens and holds the appendix.
     let pdf = fixture.out("db.pdf");
     published(&fixture.database("pdf", &pdf, &cost)?)?;
     let text = pdf_text(&pdf)?;
@@ -505,13 +493,12 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     }
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let lines = pdf_cost_lines(&expected)?;
-    // USD and EUR, each with a total, accounts, regions and categories.
+
     check!(lines.len() >= 9, "too few cost lines to compare: {lines:?}");
     for line in lines {
         check!(words.contains(&line), "{line:?} missing from the PDF text");
     }
 
-    // Never overwrite; the existing output keeps its bytes.
     let before = fs::read(&path)?;
     check_eq!(
         refusal(&fixture.database("json", &path, &[])?)?,
@@ -523,7 +510,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         "output_exists"
     );
 
-    // Refusals leave nothing behind.
     let entries = fixture.out_entries()?;
     let none = fixture.out("none.json");
     check_eq!(
@@ -565,7 +551,7 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         ENV,
     ])?;
     check_eq!(refusal(&wrong)?, "catalog");
-    // A query subject the catalog cannot register refuses before any read.
+
     let unregistered = fixture.report(&[
         "--format",
         "json",
@@ -596,7 +582,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(refusal(&unreachable)?, "db_unavailable");
     check_eq!(fixture.out_entries()?, entries);
 
-    // The same data through a .snap file the snapshot command wrote.
     let written = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .args(["snapshot", "--database-env", ENV, "--catalog"])
         .arg(&fixture.catalog)
@@ -657,7 +642,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     );
     check_eq!(fixture.out_entries()?, entries);
 
-    // A partial root scope makes the section partial and withholds the query.
     observe(pool, B, &INSTANCE_ROOTS[..1], "partial").await?;
     let partial = fixture.out("partial.json");
     published(&fixture.database("json", &partial, &["--query", "Q11"])?)?;
@@ -678,7 +662,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-/// Every amount of the cost command's JSON as the PDF's cost page words it.
 fn pdf_cost_lines(cost: &Value) -> TestResult<Vec<String>> {
     let text = |value: &Value| {
         value
@@ -734,7 +717,6 @@ fn pdf_text(path: &Path) -> TestResult<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-/// Inserts `count` instances `prefix-NNNNN` in `account`, records included.
 async fn bulk(pool: &PgPool, account: &str, prefix: &str, count: i32) -> TestResult {
     let record = record(&[26_130, 17_136], "running")?;
     let hash = record.content_hash(&Exclusions::none())?;
@@ -782,7 +764,7 @@ async fn bounds_refuse_whole_and_account_splits_the_section() -> TestResult {
 
 async fn bounds(url: &str, pool: &PgPool) -> TestResult {
     let fixture = setup(url, pool).await?;
-    // A holds 2 + 4,094 = 4,096 instances and a volume: 4,097 resources.
+
     bulk(pool, A, "i-bulk-", 4_094).await?;
     let entries = fixture.out_entries()?;
     let whole = fixture.out("whole.json");
@@ -799,7 +781,7 @@ async fn bounds(url: &str, pool: &PgPool) -> TestResult {
     let only_b = fixture.out("b.json");
     published(&fixture.database("json", &only_b, &["--account", B])?)?;
     check_eq!(json_report(&only_b)?["estate"]["resources"], json!(1));
-    // At exactly 4,096 the section is written; the PDF of it refuses.
+
     sqlx::query("DELETE FROM inventory.resources WHERE kind=$1")
         .bind(VOLUME)
         .execute(pool)
@@ -814,7 +796,7 @@ async fn bounds(url: &str, pool: &PgPool) -> TestResult {
         "output_too_large"
     );
     check_eq!(fixture.out_entries()?, entries);
-    // More than 16,384 stored records: the read refuses, whatever --account.
+
     bulk(pool, B, "i-many-", 12_290).await?;
     check_eq!(
         refusal(&fixture.database("json", &whole, &["--account", B])?)?,
@@ -856,7 +838,6 @@ async fn the_byte_bound_counts_record_bytes_only_and_refuses_by_name() -> TestRe
     result
 }
 
-/// An instance record of about `bytes` bytes.
 fn large_record(bytes: usize) -> TestResult<Record> {
     let mut builder = RecordBuilder::new(bytes + 1_024, 16, 4)?;
     builder.begin_map(None)?;
@@ -872,8 +853,7 @@ fn large_record(bytes: usize) -> TestResult<Record> {
 async fn byte_bound(url: &str, pool: &PgPool) -> TestResult {
     const MIB: usize = 1_048_576;
     let fixture = setup(url, pool).await?;
-    // One resource the reader rejects on its own cannot be read in halves:
-    // the run ends with an error and writes nothing.
+
     let max_tags = i32::try_from(inventory_core::inventory::MAX_RESOURCE_TAGS)?;
     sqlx::query(
         "INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value)
@@ -894,8 +874,7 @@ async fn byte_bound(url: &str, pool: &PgPool) -> TestResult {
     sqlx::query("DELETE FROM inventory.tags WHERE id='vol-1'")
         .execute(pool)
         .await?;
-    // 60 MiB of records is within the 64 MiB bound. The tags of the same
-    // page, which the report does not use, must not count against it.
+
     for index in 0..5 {
         let id = format!("vol-large-{index}");
         store(pool, VOLUME, A, &id, &large_record(12 * MIB)?).await?;
@@ -912,7 +891,7 @@ async fn byte_bound(url: &str, pool: &PgPool) -> TestResult {
     let within = fixture.out("within.json");
     published(&fixture.database("json", &within, &[])?)?;
     check_eq!(json_report(&within)?["estate"]["resources"], json!(309));
-    // One more large record passes the bound: refused by name, not exit 1.
+
     store(pool, VOLUME, A, "vol-large-5", &large_record(12 * MIB)?).await?;
     let entries = fixture.out_entries()?;
     check_eq!(
@@ -923,7 +902,6 @@ async fn byte_bound(url: &str, pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-/// Waits until a session of the test database waits for a relation lock.
 async fn wait_until_blocked(pool: &PgPool) -> TestResult {
     for _ in 0..600 {
         let blocked: bool = sqlx::query_scalar(
@@ -942,8 +920,7 @@ async fn wait_until_blocked(pool: &PgPool) -> TestResult {
 
 async fn one_source(url: &str, pool: &PgPool) -> TestResult {
     let fixture = setup(url, pool).await?;
-    // `OneSource`: hold the report between its key page and its record page,
-    // commit a new resource and a partial scope, then let it go on.
+
     let table: String = sqlx::query_scalar("SELECT table_name FROM inventory.kinds WHERE kind=$1")
         .bind(INSTANCE)
         .fetch_one(pool)
@@ -982,7 +959,7 @@ async fn one_source(url: &str, pool: &PgPool) -> TestResult {
         client["scopes"]
     );
     check_eq!(client["queries"][0]["rows"], json!([[A, 2], [B, 1]]));
-    // The next run sees the commit; its PDF names the partial scope's place.
+
     let after = fixture.out("after.pdf");
     published(&fixture.database("pdf", &after, &["--query", "Q12"])?)?;
     let text = pdf_text(&after)?;
@@ -994,7 +971,6 @@ async fn one_source(url: &str, pool: &PgPool) -> TestResult {
         check!(text.contains(needle), "{needle} missing from {text}");
     }
 
-    // A swept account without volumes: answered, no rows, one CSV row.
     observe(pool, NOBODY, &VOLUME_ROOTS, "complete").await?;
     let zero = fixture.out("zero");
     published(&fixture.database("csv", &zero, &["--account", NOBODY, "--query", "Q21"])?)?;
@@ -1005,7 +981,6 @@ async fn one_source(url: &str, pool: &PgPool) -> TestResult {
         "{queries}"
     );
 
-    // A name the publisher rejects fails before any source is opened.
     let entries = fixture.out_entries()?;
     let named = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .args(["report", "--format", "json", "--output"])

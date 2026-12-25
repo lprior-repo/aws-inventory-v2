@@ -120,7 +120,7 @@ fn validate_quantities(db: DbEvidence) -> Result<(), NotAssessedReason> {
             None => false,
         }
         || match db.observed_peak_utilization_percent {
-            Some(percent) => percent < 0 || percent > 100,
+            Some(percent) => !(0..=100).contains(&percent),
             None => false,
         }
         || match db.observed_peak_throughput_mbps {

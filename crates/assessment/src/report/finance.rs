@@ -3,6 +3,7 @@ use crate::finance::annualized_cost::{
 };
 use crate::finance::attribution_coverage::{
     AttributionCoverage, AttributionCoverageState, AttributionCoverageTotals, BillKeyCoverage,
+    attribution_state_for,
 };
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification, BillSourceEvidence};
 use crate::finance::cost_trend::{
@@ -245,8 +246,11 @@ impl<'key> FinanceAttributionReport<'key> {
             if source_amount != total.spend().scaled_units() {
                 return Err(inconsistent_source());
             }
-            source_total.state =
-                compute_coverage_state(source_total.observed_lines, source_total.unresolved_lines);
+            source_total.state = attribution_state_for(
+                coverage.graph_coverage() == SnapshotCoverage::Complete,
+                source_total.observed_lines,
+                source_total.unresolved_lines,
+            );
             source_total.observed = total.spend().scaled_units();
             compute_totals.push(source_total);
         }
@@ -276,7 +280,11 @@ impl<'key> FinanceAttributionReport<'key> {
                     .unresolved
                     .checked_add(total.unresolved)
                     .ok_or_else(amount_overflow)?;
-                last.state = compute_coverage_state(last.observed_lines, last.unresolved_lines);
+                last.state = attribution_state_for(
+                    coverage.graph_coverage() == SnapshotCoverage::Complete,
+                    last.observed_lines,
+                    last.unresolved_lines,
+                );
             } else {
                 merged_compute_totals.push(total);
             }
@@ -288,7 +296,11 @@ impl<'key> FinanceAttributionReport<'key> {
             observed_lines = checked_report_count(observed_lines, key.observed_lines)?;
             matched_lines = checked_report_count(matched_lines, key.matched_lines)?;
             unresolved_lines = checked_report_count(unresolved_lines, key.unresolved_lines)?;
-            key.state = compute_coverage_state(key.observed_lines, key.unresolved_lines);
+            key.state = attribution_state_for(
+                coverage.graph_coverage() == SnapshotCoverage::Complete,
+                key.observed_lines,
+                key.unresolved_lines,
+            );
         }
         if observed_lines != coverage.observed_lines()
             || matched_lines != coverage.matched_lines()
@@ -312,7 +324,11 @@ impl<'key> FinanceAttributionReport<'key> {
             .try_reserve_exact(files.len())
             .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
         source_files.extend(files.into_iter().map(|(_, file)| file));
-        let state = compute_coverage_state(observed_lines, unresolved_lines);
+        let state = attribution_state_for(
+            coverage.graph_coverage() == SnapshotCoverage::Complete,
+            observed_lines,
+            unresolved_lines,
+        );
         Ok(FinanceAttributionReport {
             state,
             observed_lines,
@@ -329,7 +345,10 @@ impl<'key> FinanceAttributionReport<'key> {
                 files: source_files,
             },
             graph_coverage: Some(coverage.graph_coverage()),
-            complete_attribution: Some(state == AttributionCoverageState::Complete),
+            complete_attribution: Some(
+                state == AttributionCoverageState::Complete
+                    && coverage.graph_coverage() == SnapshotCoverage::Complete,
+            ),
             annualization: None,
         })
     }
@@ -655,16 +674,6 @@ fn append_compute_source_file(
         },
     ));
     Ok(())
-}
-
-fn compute_coverage_state(observed: usize, unresolved: usize) -> AttributionCoverageState {
-    if observed == 0 {
-        AttributionCoverageState::Unknown
-    } else if unresolved == 0 {
-        AttributionCoverageState::Complete
-    } else {
-        AttributionCoverageState::Partial
-    }
 }
 
 fn checked_report_count(left: usize, right: usize) -> Result<usize, FinanceAttributionReportError> {

@@ -40,17 +40,17 @@ VARIABLES
     jep,         \* jobs.owner_epoch (0 = NULL)                  schema.sql:20
     nextSeq,     \* next jobs.sequence identity value            schema.sql:12
     lease,       \* per-process Lease.epoch (0 = none)          store.rs:24-28, built at lease.rs:30-34
-    cl           \* per-process Claim {seq, att, ep}            jobs.rs:127-131
+    cl           \* per-process Claim {seq, att, ep}            jobs.rs:140-144
 
 vars == <<epoch, live, held, accepting, st, fin, key, att, creq, jep, nextSeq, lease, cl>>
 
 \* ---------- derived sets ----------
-Retained  == {s \in Seqs : st[s] \notin {"absent", "gone"}}  \* row present (jobs.rs:71 count)
-Pending   == {s \in Seqs : st[s] \in {"queued", "running"}}  \* jobs.rs:62 state<2
+Retained  == {s \in Seqs : st[s] \notin {"absent", "gone"}}  \* row present (jobs.rs:69 count)
+Pending   == {s \in Seqs : st[s] \in {"queued", "running"}}  \* jobs.rs:63 state<2
 RunSet    == {s \in Seqs : st[s] = "running"}                \* schema.sql:37 unique index
 Queued    == {s \in Seqs : st[s] = "queued"}
-Exhausted == {s \in Queued : att[s] >= MaxAttempt}           \* jobs.rs:137 attempt>=max
-Evictable == {s \in Seqs : st[s] \in Terminal}               \* jobs.rs:79, jobs.rs:261
+Exhausted == {s \in Queued : att[s] >= MaxAttempt}           \* jobs.rs:179 attempt>=max
+Evictable == {s \in Seqs : st[s] \in Terminal}               \* jobs.rs:91, jobs.rs:304
 
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 
@@ -139,17 +139,17 @@ Drain(p) ==
     /\ accepting' = FALSE
     /\ UNCHANGED <<epoch, live, held, st, fin, key, att, creq, jep, nextSeq, lease, cl>>
 
-\* ---------- submit (jobs.rs:9-49, admit jobs.rs:51-86) ----------
+\* ---------- submit (jobs.rs:13-53, admit jobs.rs:55-98, admission.rs) ----------
 
 \* Common guards for a new (non-deduplicated) submission.
 SubmitCommon(p, k) ==
-    /\ Fence(p)                                       \* jobs.rs:12
-    /\ ~(\E s \in Retained : key[s] = k)              \* jobs.rs:17-31 dedup: returns existing job, no write
-    /\ accepting                                      \* jobs.rs:52-60 admit: Draining
-    /\ Cardinality(Pending) < QueueCap                \* jobs.rs:61-69 QueueFull
+    /\ Fence(p)                                       \* jobs.rs:16
+    /\ ~(\E s \in Retained : key[s] = k)              \* jobs.rs:21-35 dedup: returns existing job, no write
+    /\ accepting                                      \* admission.rs Draining (jobs.rs:56-62)
+    /\ Cardinality(Pending) < QueueCap                \* admission.rs QueueFull (jobs.rs:62-68)
     /\ nextSeq <= MaxSeq
 
-\* jobs.rs:76 retained < bound: no eviction. Insert at state 0 (jobs.rs:35 VALUES(...,0)).
+\* admission.rs retained < bound: no eviction. Insert at state 0 (jobs.rs:39 VALUES(...,0)).
 SubmitNoEvict(p, k) ==
     /\ SubmitCommon(p, k)
     /\ Cardinality(Retained) < RetainBound
@@ -158,8 +158,9 @@ SubmitNoEvict(p, k) ==
     /\ nextSeq' = nextSeq + 1
     /\ UNCHANGED <<epoch, live, held, accepting, fin, att, creq, jep, lease, cl>>
 
-\* jobs.rs:76-84 retained >= bound: delete the oldest terminal row (exactly one,
-\* else QueueFull at jobs.rs:81), then insert. Only reachable when retained == bound.
+\* admission.rs retained >= bound: delete the oldest terminal row (exactly one,
+\* jobs.rs:91; else QueueFull at admission.rs / jobs.rs:93-95), then insert.
+\* Only reachable when retained == bound.
 SubmitEvict(p, k) ==
     /\ SubmitCommon(p, k)
     /\ Cardinality(Retained) = RetainBound
@@ -170,24 +171,24 @@ SubmitEvict(p, k) ==
     /\ nextSeq' = nextSeq + 1
     /\ UNCHANGED <<epoch, live, held, accepting, fin, att, creq, jep, lease, cl>>
 
-\* ---------- claim (jobs.rs:88-150) ----------
+\* ---------- claim (jobs.rs:100-145) ----------
 
-\* jobs.rs:90-104: fence, accepting, Busy if any running job.
+\* jobs.rs:109-121: fence, accepting, Busy if any running job.
 ClaimGuard(p) ==
     /\ Fence(p)
-    /\ accepting                    \* jobs.rs:97 Draining
-    /\ RunSet = {}                  \* jobs.rs:100-103 Busy
+    /\ accepting                    \* jobs.rs:113 Draining
+    /\ RunSet = {}                  \* jobs.rs:115-117 Busy
 
-\* jobs.rs:105 retire_exhausted(): retires the lowest-sequence exhausted queued
-\* job to failed/recovery_exhausted (jobs.rs:137). Claim returns None (no claim).
+\* jobs.rs:118 retire_exhausted(): retires the lowest-sequence exhausted queued
+\* job to failed/recovery_exhausted (jobs.rs:179). Claim returns None (jobs.rs:100-106).
 ClaimRetire(p) ==
     /\ ClaimGuard(p)
     /\ Exhausted /= {}
     /\ st' = [st EXCEPT ![Min(Exhausted)] = "failed"]
-    /\ fin' = [fin EXCEPT ![Min(Exhausted)] = TRUE]     \* jobs.rs:137 finished_ms set
+    /\ fin' = [fin EXCEPT ![Min(Exhausted)] = TRUE]     \* jobs.rs:179 finished_ms set
     /\ UNCHANGED <<epoch, live, held, accepting, key, att, creq, jep, nextSeq, lease, cl>>
 
-\* jobs.rs:109-131: lowest-sequence queued job (FIFO) -> running, attempt+1,
+\* jobs.rs:123: lowest-sequence queued job (FIFO) -> running, attempt+1,
 \* owner=lease, owner_epoch=epoch. Only when no exhausted job exists (else retire wins).
 ClaimNext(p) ==
     /\ ClaimGuard(p)
@@ -200,10 +201,10 @@ ClaimNext(p) ==
          /\ cl' = [cl EXCEPT ![p] = [seq |-> s, att |-> att[s] + 1, ep |-> epoch]]
     /\ UNCHANGED <<epoch, live, held, accepting, fin, key, creq, nextSeq, lease>>
 
-\* ---------- finish (jobs.rs:154-208) ----------
+\* ---------- finish (jobs.rs:196-251) ----------
 
-\* jobs.rs:176-179 fence + claim.epoch == lease.epoch; jobs.rs:180-181 UPDATE WHERE
-\* state=1 AND owner_epoch=claim.epoch AND attempt=claim.attempt. Zero rows -> LeaseLost.
+\* jobs.rs:217-220 fence + claim.epoch == lease.epoch; jobs.rs:223 UPDATE WHERE
+\* state=1 AND owner_epoch=claim.epoch AND attempt=claim.attempt. Zero rows -> LeaseLost (jobs.rs:240).
 \* state = CASE WHEN cancellation_requested THEN cancelled ELSE outcome.
 Finish(p, o) ==
     LET c == cl[p] IN
@@ -214,14 +215,14 @@ Finish(p, o) ==
     /\ jep[c.seq] = c.ep
     /\ att[c.seq] = c.att
     /\ st' = [st EXCEPT ![c.seq] = IF creq[c.seq] THEN "cancelled" ELSE o]
-    /\ fin' = [fin EXCEPT ![c.seq] = TRUE]              \* jobs.rs:181 finished_ms set
+    /\ fin' = [fin EXCEPT ![c.seq] = TRUE]              \* jobs.rs:223 finished_ms set
     /\ jep' = [jep EXCEPT ![c.seq] = 0]
     /\ UNCHANGED <<epoch, live, held, accepting, key, att, creq, nextSeq, lease, cl>>
 
-\* ---------- cancel (jobs.rs:210-247; server.rs:189-193) ----------
+\* ---------- cancel (jobs.rs:253-290; server.rs:189-193) ----------
 
-\* jobs.rs:212 fence; jobs.rs:224 terminal or already-requested is a no-op.
-\* Queued: becomes cancelled immediately (jobs.rs:229 CASE state=0).
+\* jobs.rs:255 fence; jobs.rs:265-268 terminal or already-requested is a no-op.
+\* Queued: becomes cancelled immediately (jobs.rs:272 CASE state=0).
 \* Running: only the flag is set; the worker's finish or recover resolves it.
 Cancel(p, s) ==
     /\ Fence(p)
@@ -229,10 +230,10 @@ Cancel(p, s) ==
     /\ ~creq[s]
     /\ creq' = [creq EXCEPT ![s] = TRUE]
     /\ st' = IF st[s] = "queued" THEN [st EXCEPT ![s] = "cancelled"] ELSE st
-    /\ fin' = IF st[s] = "queued" THEN [fin EXCEPT ![s] = TRUE] ELSE fin   \* jobs.rs:229 finished_ms CASE
+    /\ fin' = IF st[s] = "queued" THEN [fin EXCEPT ![s] = TRUE] ELSE fin   \* jobs.rs:272 finished_ms CASE
     /\ UNCHANGED <<epoch, live, held, accepting, key, att, jep, nextSeq, lease, cl>>
 
-\* ---------- prune (jobs.rs:257-265) ----------
+\* ---------- prune (jobs.rs:300-309) ----------
 
 \* Fenced. Deletes terminal rows only. Modelled as one lowest-sequence terminal row
 \* per step (the SQL deletes a sequence-ordered prefix up to LIMIT, which is the same
@@ -303,13 +304,13 @@ FinishedIffTerminal == \A s \in Retained : (st[s] \in Terminal) <=> fin[s]
 \* schema.sql:18 attempt BETWEEN 0 AND 10 (plus options bound).
 AttemptBounded == \A s \in Seqs : att[s] <= MaxAttempt
 
-\* schema.sql:33-34 / jobs.rs:53 cap: retained rows never exceed retained_jobs
-\* and pending never exceeds queue_capacity (jobs.rs:61, jobs.rs:76).
+\* schema.sql:33-34 / admission.rs cap: retained rows never exceed retained_jobs
+\* and pending never exceeds queue_capacity (jobs.rs:63, jobs.rs:69).
 RetainedBounded == Cardinality(Retained) <= RetainBound
 PendingBounded  == Cardinality(Pending) <= QueueCap
 
 \* A running job is owned by a process whose claim matches the row exactly
-\* (jobs.rs:127-131 Claim carries owner/epoch/attempt from the lease and row).
+\* (jobs.rs:140-144 Claim carries owner/epoch/attempt from the lease and row).
 RunningHasClaimant == \A s \in RunSet :
     \E p \in Procs : /\ cl[p].seq = s
                      /\ cl[p].att = att[s]
@@ -319,8 +320,8 @@ RunningHasClaimant == \A s \in RunSet :
 KeyUniqueRetained == \A s, t \in Retained : (s /= t) => key[s] /= key[t]
 
 \* Eviction never leaves admission unable to proceed: with retained == bound and
-\* pending < bound (options.rs:48), a terminal row always exists (jobs.rs:79).
-\* Implied by PendingBounded and the ASSUME; kept as a direct check of jobs.rs:81.
+\* pending < bound (options.rs:48), a terminal row always exists (admission.rs).
+\* Implied by PendingBounded and the ASSUME; kept as a direct check of admission.rs QueueFull.
 EvictionAlwaysPossible == Cardinality(Retained) = RetainBound => Evictable /= {}
 
 \* ---------- action (temporal) properties ----------
@@ -350,7 +351,7 @@ EpochChangeRecovers == [][
     (epoch' # epoch) => (\A s \in Seqs : st'[s] # "running")
 ]_vars
 
-\* Attempts only grow while a row exists (jobs.rs:110 attempt+1 only on claim).
+\* Attempts only grow while a row exists (jobs.rs:123 attempt+1 only on claim).
 AttemptMonotonic == [][
     \A s \in Seqs : (st[s] # "absent") => (att'[s] >= att[s])
 ]_vars

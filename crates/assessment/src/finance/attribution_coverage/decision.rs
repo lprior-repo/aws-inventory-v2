@@ -11,7 +11,7 @@ use super::{AttributionCoverageError, AttributionCoverageEvidence, BillKeyCovera
 
 #[path = "decision/state.rs"]
 mod state;
-pub use state::{AttributionCoverageState, coverage_state};
+pub use state::{AttributionCoverageState, attribution_state_for, coverage_state};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

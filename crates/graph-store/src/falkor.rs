@@ -34,6 +34,8 @@ pub struct FalkorDb {
     graph: String,
     requests: Semaphore,
     endpoint: String,
+
+    claims: Mutex<()>,
     session: Mutex<Option<crate::fence::Session>>,
 }
 
@@ -54,14 +56,11 @@ impl FalkorDb {
             graph: graph.to_owned(),
             requests: Semaphore::new(16),
             endpoint: endpoint.to_owned(),
+            claims: Mutex::new(()),
             session: Mutex::new(None),
         })
     }
 
-    /// Read the neighborhood and root tags on one read connection and deadline.
-    ///
-    /// # Errors
-    /// Returns a graph error if either read fails or the tag limit is invalid.
     pub async fn neighbors_with_tags(
         &self,
         key: &NodeKey,
@@ -167,6 +166,8 @@ impl GraphBackend for FalkorDb {
     }
 
     async fn claim_projection(&self, generation: i64) -> Result<(), GraphError> {
+
+        let _claims = self.claims.lock().await;
         let session = tokio::time::timeout(Duration::from_secs(5), async {
             let connection = self
                 .client
@@ -333,9 +334,6 @@ impl ReadSession<'_> {
     }
 }
 
-/// FalkorDB reports its own budget expiry as a `Query timed out` error reply.
-/// Redis parses the first word as the code, so both the `ERR` and bare forms
-/// must map to the local timeout instead of a generic command failure.
 fn is_query_timeout(error: &redis::RedisError) -> bool {
     matches!(
         (error.code(), error.detail()),

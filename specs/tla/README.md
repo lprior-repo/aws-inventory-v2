@@ -65,11 +65,14 @@ scripts/verify-tla.sh specs/tla/{fleet/FleetService,work-queue/WorkQueue,sweep-e
 |---|---|---|
 | [fleet_page_admission](fleet_page_admission/) | Shared capacity and account-local cancellation | `crates/sweep/src/execution/shared.rs` |
 | [sweep_page_slots](sweep_page_slots/) | Reservation, claim coalescing and permit return | `crates/sweep/src/execution/draining.rs` |
+| [limiter](limiter/) | AIMD concurrency controller, admission queue, server-paced cooldown and epoch fence | `crates/engine/src/limiter/` |
 | `control_job_lifecycle/` | Fleet control job lifecycle + service lease fencing | `crates/control/src/store/` |
 | `work_queue_lease/` | Postgres work_queue claim / lease / resume | `crates/engine/src/inventory/postgres/lease.rs`, `work/` |
 | `commit_lifecycle/` | Group-commit writer lifecycle (Decided/Deferred/Contended) | `crates/engine/src/inventory/postgres/commit/` |
 | `writer_owner/` | In-process writer task ownership and shutdown | `crates/inventory-writer/src/owner.rs` |
 | [assessment_aio09](assessment_aio09/) | EKS extended-support lifecycle pricing, evidence admission and rate recovery | `crates/assessment/src/ops/eks_extended_cost.rs` |
+| [head_to_head_stop](head_to_head_stop/) | Head-to-head stop boundary: dataset snapshot, stack startup, comparison, cleanup, final signal poll and report publication | `crates/harness/src/head_to_head.rs` |
+| [record_builder](record_builder/) | Record builder node stack: map/list frames under byte, node, depth and operation budgets; failures are terminal unless the bug knob suppresses them | `crates/core/src/record/builder.rs` |
 | [cost_command](cost_command/) | `cost` command: CUR 2.0 export read, exact cost conversion, per-currency conservation and candidate join | `src/cost_command.rs` (planned) |
 | [query_library](query_library/) | `query list/show/execute` and MCP `named_query` over the 100 library questions: one-snapshot capture, honest scope coverage, refuse-not-truncate | `src/query_command.rs`, `src/mcp_command.rs` (planned) |
 | [client_report](client_report/) | `report --format json\|csv\|pdf`: one source (PostgreSQL snapshot or as-of `.snap`), estate classification, cost section and library query answers, refuse-not-truncate, no-replace atomic output | `src/report_command.rs` (planned) |

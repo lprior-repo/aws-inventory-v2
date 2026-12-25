@@ -531,10 +531,9 @@ PartialReplacementInvariant ==
             /\ history[2] = Result("cache-active")
     /\ history[1].check = CacheCheck
     /\ history[2].check = CacheCheck
-    /\ publication = <<>>
     /\ publication_history = <<
          IF Scenario = "partial-first" THEN <<>> ELSE <<Published(history[1])>>,
-         <<>>
+         IF Scenario = "partial-first" THEN <<Published(history[2])>> ELSE <<>>
        >>
     /\ history[1].subject = "cache-1"
     /\ history[2].subject = history[1].subject

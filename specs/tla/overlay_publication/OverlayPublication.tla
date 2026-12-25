@@ -23,7 +23,7 @@ vars == <<disk, snapshot, phase, pos, temp, faults>>
 Init == /\ disk = Old /\ snapshot = Old /\ phase = "new" /\ pos = 1
         /\ temp = {} /\ faults = 0
 
-\* generate.rs:32-37 reads a snapshot before generating output.
+\* generate.rs:38 reads a snapshot before generating output.
 \* Represent a completed snapshot of a quiet starting/restarting writer.
 Start == /\ phase \in {"new", "failed"} /\ phase' = "ready"
          /\ snapshot' = disk /\ pos' = 1

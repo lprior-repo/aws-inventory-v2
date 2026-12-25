@@ -11,34 +11,40 @@ ASSUME /\ Accounts # {}
 VARIABLES available, held, cancelled, drained
 vars == <<available, held, cancelled, drained>>
 
+(* A permit token identifies one in-flight page by the account holding it and
+   a slot index. One account may hold several distinct tokens at once, mirroring
+   reserve_batch merging up to CLAIM_BATCH permits and Reservation::split. *)
+Permits == [account: Accounts, slot: 1..Capacity]
+
 Init ==
   /\ available = Capacity
   /\ held = {}
   /\ cancelled = [a \in Accounts |-> FALSE]
   /\ drained = {}
 
-StartPage(a) ==
+StartPage(a, s) ==
   /\ a \in Accounts
-  /\ a \notin held
+  /\ s \in 1..Capacity
   /\ ~cancelled[a]
   /\ a \notin drained
-  /\ (FaultSharedAdmission \/ Cardinality(held) < Capacity)
+  /\ [account |-> a, slot |-> s] \notin held
+  /\ (FaultSharedAdmission \/ available > 0)
   /\ available' = IF available > 0 THEN available - 1 ELSE available
-  /\ held' = held \cup {a}
+  /\ held' = held \cup { [account |-> a, slot |-> s] }
   /\ UNCHANGED <<cancelled, drained>>
 
-FinishPage(a) ==
-  /\ a \in held
+FinishPage(a, s) ==
+  /\ [account |-> a, slot |-> s] \in held
   /\ available' = available + 1
-  /\ held' = held \ {a}
+  /\ held' = held \ { [account |-> a, slot |-> s] }
   /\ UNCHANGED <<cancelled, drained>>
 
 DrainAccount(a) ==
   /\ a \in Accounts
   /\ cancelled[a]
   /\ a \notin drained
-  /\ available' = available + IF a \in held THEN 1 ELSE 0
-  /\ held' = held \ {a}
+  /\ available' = available + Cardinality({ p \in held : p.account = a })
+  /\ held' = { p \in held : p.account # a }
   /\ drained' = drained \cup {a}
   /\ UNCHANGED cancelled
 
@@ -51,22 +57,27 @@ CancelTarget ==
 
 Next ==
   \/ CancelTarget
-  \/ \E a \in Accounts : StartPage(a) \/ FinishPage(a) \/ DrainAccount(a)
+  \/ \E a \in Accounts : \E s \in 1..Capacity :
+       StartPage(a, s) \/ FinishPage(a, s) \/ DrainAccount(a)
 
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
-  /\ held \subseteq Accounts
+  /\ held \subseteq Permits
   /\ cancelled \in [Accounts -> BOOLEAN]
   /\ available \in 0..Capacity
   /\ drained \subseteq Accounts
 
+(* Total held permits, summed over every account, plus available equals the
+   shared capacity. Cardinality counts tokens, so an account holding several
+   pages contributes several permits. *)
 SharedCapacityBound == available + Cardinality(held) = Capacity
 
 CancellationIsAccountLocal ==
   \A a \in Accounts : a # Target => ~cancelled[a]
 
-DrainedAccountHasNoPermit == drained \cap held = {}
+DrainedAccountHasNoPermit ==
+  { p \in held : p.account \in drained } = {}
 
 DrainRequiresCancellation == \A a \in drained : cancelled[a]
 
