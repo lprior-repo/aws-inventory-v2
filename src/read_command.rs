@@ -138,7 +138,7 @@ fn query(options: &ReadSourceArgs) -> Result<QuerySpec> {
             "query-file is mutually exclusive with inline filter flags"
         );
         let mut bytes = Vec::new();
-        std::fs::File::open(path)?
+        crate::catalog::open_regular(path)?
             .take(65_537)
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= 65_536, "query file exceeds 64 KiB");

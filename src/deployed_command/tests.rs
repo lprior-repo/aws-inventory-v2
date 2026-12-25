@@ -97,6 +97,31 @@ fn run_export(source: &[u8], digest: &str) -> Result<(Counts, Vec<u8>)> {
 }
 
 #[test]
+fn spool_bound_aborts_before_any_bytes_are_published() -> Result<()> {
+    let catalog = Catalog::open(include_bytes!("../../catalog/aws-api.catalog"))?;
+    let (source, _) = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;
+    let evidence = snapshot_evidence(source.as_slice(), catalog, "test")?;
+    let mut output = Vec::new();
+    let result = write_verified_export_bounded(
+        source.as_slice(),
+        &mut output,
+        catalog,
+        &evidence,
+        "test",
+        1,
+    );
+    assert!(
+        result
+            .err()
+            .context("over-bound export succeeded")?
+            .chain()
+            .any(|cause| cause.to_string().contains("staging size limit"))
+    );
+    assert!(output.is_empty(), "over-bound export leaked selected bytes");
+    Ok(())
+}
+
+#[test]
 fn late_fatal_row_never_publishes_valid_prefix() -> Result<()> {
     let catalog = Catalog::open(include_bytes!("../../catalog/aws-api.catalog"))?;
     let (mut source, _) = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;

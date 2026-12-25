@@ -1,5 +1,37 @@
 use clap::{Args, Parser, Subcommand};
-use std::path::PathBuf;
+use std::{path::PathBuf, str::FromStr};
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct SecretUrl(String);
+
+impl SecretUrl {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for SecretUrl {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("<redacted>")
+    }
+}
+
+impl std::fmt::Display for SecretUrl {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("<redacted>")
+    }
+}
+
+impl FromStr for SecretUrl {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if value.is_empty() {
+            return Err("URL must not be empty");
+        }
+        Ok(Self(value.to_owned()))
+    }
+}
 
 pub use native_read::ReadConnectionArgs;
 
@@ -61,12 +93,22 @@ pub enum Command {
 
     #[command(about = "Rebuild a FalkorDB graph from the stored inventory, with no AWS calls")]
     RebuildGraph {
-        #[arg(long, help = "PostgreSQL inventory writer URL")]
-        database: String,
+        #[arg(
+            long,
+            env = "INVENTORY_REBUILD_DATABASE",
+            hide_env_values = true,
+            help = "PostgreSQL inventory writer URL; prefer INVENTORY_REBUILD_DATABASE so the password stays out of the process list"
+        )]
+        database: SecretUrl,
         #[arg(long, default_value = "catalog/aws-api.catalog")]
         catalog: PathBuf,
-        #[arg(long)]
-        graph_url: String,
+        #[arg(
+            long,
+            env = "INVENTORY_REBUILD_GRAPH_URL",
+            hide_env_values = true,
+            help = "FalkorDB graph URL; prefer INVENTORY_REBUILD_GRAPH_URL so credentials stay out of the process list"
+        )]
+        graph_url: SecretUrl,
         #[arg(long)]
         graph_name: String,
     },
@@ -325,8 +367,12 @@ pub enum QueryCommand {
 #[derive(Args, Debug)]
 #[command(about = "A bounded PostgreSQL statement and its reader connection")]
 pub struct SqlArgs {
-    #[arg(long, conflicts_with = "database_env", help = "PostgreSQL reader URL")]
-    pub database: Option<String>,
+    #[arg(
+        long,
+        conflicts_with = "database_env",
+        help = "PostgreSQL reader URL; prefer --database-env so the password stays out of the process list"
+    )]
+    pub database: Option<SecretUrl>,
     #[arg(
         long,
         value_name = "NAME",

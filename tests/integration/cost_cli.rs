@@ -384,6 +384,27 @@ async fn a_manifest_entry_that_cannot_be_inspected_still_counts() -> Result {
     Ok(())
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_manifest_symlink_to_a_file_outside_the_export_is_not_followed() -> Result {
+    let dir = ExportDir::new()?;
+    dir.manifest(&[], 0)?;
+    let inside = dir.path().join(format!(
+        "metadata/BILLING_PERIOD={PERIOD}/cost-export-Manifest.json"
+    ));
+    let outside = tempfile::tempdir()?;
+    let target = outside.path().join("elsewhere-Manifest.json");
+    std::fs::copy(&inside, &target)?;
+    std::fs::remove_file(&inside)?;
+    std::os::unix::fs::symlink(&target, &inside)?;
+    assert!(
+        read_export(&dir.path(), PERIOD)
+            .is_err_and(|refusal| refusal.reason == Reason::BadManifest),
+        "a symlinked manifest must be refused, not read through the link"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_empty_listed_part_contributes_nothing() -> Result {
     let dir = ExportDir::new()?;

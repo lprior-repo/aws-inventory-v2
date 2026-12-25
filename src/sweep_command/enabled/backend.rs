@@ -261,11 +261,12 @@ where
             let (store, configured) = tokio::try_join!(
                 async {
                     let value = (&mut probe).await??;
-                    Ok::<_, anyhow::Error>(start_store(value))
+                    start_store(value).await?
                 },
                 async { profile.await? },
             )?;
-            Ok::<_, anyhow::Error>((resolve(configured).await?, store))
+            let credentials = resolve(configured).await?;
+            Ok::<_, anyhow::Error>((credentials, start_input(async move { Ok(store) })))
         };
         let (client, (credentials, store)) = tokio::try_join!(biased; transport, credentials)?;
         return Ok(((credentials, client), store));
