@@ -1389,6 +1389,7 @@ fn add_fsx_capture_with_measurement<'a>(
         evidence_reference: EvidenceReference::from_bytes([8; 32]),
         period: PERIOD,
         dependency_scope_complete: true,
+        consumer_samples: &[],
     };
     let captures = [capture, capture];
     let input = SectionInput {
@@ -1428,6 +1429,27 @@ fn add_kinesis_capture<'a>(
     records: Option<u64>,
     provenance: MetricProvenance,
     valid_binding: bool,
+) -> Result<Wother03Report<'a>, Wother03ReportError> {
+    add_kinesis_capture_with_consumers(
+        finding,
+        stored,
+        catalog,
+        records,
+        provenance,
+        valid_binding,
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_kinesis_capture_with_consumers<'a>(
+    finding: &'a Finding,
+    stored: &'a StoredResource,
+    catalog: Catalog<'a>,
+    records: Option<u64>,
+    provenance: MetricProvenance,
+    valid_binding: bool,
+    consumer_samples: &[ConsumerSnapshot],
 ) -> Result<Wother03Report<'a>, Wother03ReportError> {
     let findings = [finding];
     let coverage = [ResourceCoverageEvidence::new(
@@ -1481,6 +1503,7 @@ fn add_kinesis_capture<'a>(
         evidence_reference: EvidenceReference::from_bytes([7; 32]),
         period: PERIOD,
         dependency_scope_complete: true,
+        consumer_samples,
     }];
     let input = SectionInput {
         id: "kinesis",
@@ -1510,6 +1533,113 @@ fn add_kinesis_capture<'a>(
         CurrencyCode::new("USD")?,
         BillingPeriod::Monthly,
     )
+}
+
+#[test]
+fn capture_path_kinesis_consumer_history_drives_empty_stream_positive_and_rejections()
+-> Result<(), Box<dyn Error>> {
+    let catalog_record = capture_catalog()?;
+    let catalog = Catalog::borrow(catalog_record.as_bytes())?;
+    let (finding, key) = setup(
+        "AWS::Kinesis::Stream",
+        KINESIS_EMPTY_STREAM_ID,
+        PERIOD,
+        SOURCE,
+        [7; 32],
+    )?;
+    let stored = capture_stored(
+        key.clone(),
+        [
+            (103, Value::Int(3)),
+            (104, Value::Text("PROVISIONED".into())),
+            (102, Value::Bool(false)),
+            (106, Value::Int(24)),
+        ],
+    )?;
+    let sample = |day: u64, count: u32| ConsumerSnapshot {
+        observed_at_ms: START + day * DAY_MS + DAY_MS / 2,
+        count,
+    };
+    let thirty_zero = (0..30).map(|day| sample(day, 0)).collect::<Vec<_>>();
+    let report = add_kinesis_capture_with_consumers(
+        &finding,
+        &stored,
+        catalog,
+        Some(0),
+        MetricProvenance::Complete,
+        true,
+        &thirty_zero,
+    )?;
+    let [capture] = report.captures() else {
+        return Err("missing kinesis consumer-history capture".into());
+    };
+    ensure_eq!(
+        capture.assessment().outcome(),
+        Outcome::Observed {
+            id: CheckId::KinesisEmptyStream,
+            signal: inventory_assessment::waste::wother03::Signal::KinesisEmpty {
+                shard_count: 3,
+                mode: StreamMode::Provisioned,
+            },
+        }
+    );
+
+    let mut one_consumer = thirty_zero.clone();
+    one_consumer[12] = sample(12, 1);
+    let report = add_kinesis_capture_with_consumers(
+        &finding,
+        &stored,
+        catalog,
+        Some(0),
+        MetricProvenance::Complete,
+        true,
+        &one_consumer,
+    )?;
+    let [capture] = report.captures() else {
+        return Err("missing kinesis one-consumer capture".into());
+    };
+    ensure_eq!(capture.assessment().outcome(), Outcome::NotMatched);
+
+    let twenty_nine = &thirty_zero[..29];
+    let report = add_kinesis_capture_with_consumers(
+        &finding,
+        &stored,
+        catalog,
+        Some(0),
+        MetricProvenance::Complete,
+        true,
+        twenty_nine,
+    )?;
+    let [capture] = report.captures() else {
+        return Err("missing kinesis 29-day capture".into());
+    };
+    ensure_eq!(
+        capture.assessment().outcome(),
+        Outcome::Unknown(UnknownReason::IncompleteConsumerHistory)
+    );
+
+    let mut outside = thirty_zero[..29].to_vec();
+    outside.push(ConsumerSnapshot {
+        observed_at_ms: START - DAY_MS,
+        count: 0,
+    });
+    let report = add_kinesis_capture_with_consumers(
+        &finding,
+        &stored,
+        catalog,
+        Some(0),
+        MetricProvenance::Complete,
+        true,
+        &outside,
+    )?;
+    let [capture] = report.captures() else {
+        return Err("missing kinesis outside-window capture".into());
+    };
+    ensure_eq!(
+        capture.assessment().outcome(),
+        Outcome::Unknown(UnknownReason::IncompleteConsumerHistory)
+    );
+    Ok(())
 }
 
 #[test]
@@ -1583,6 +1713,7 @@ fn meter_bridge_uses_the_fsx_minimum_across_the_full_lookback() -> Result<(), Bo
             evidence_reference: EvidenceReference::from_bytes([8; 32]),
             period: PERIOD,
             dependency_scope_complete: true,
+            consumer_samples: &[],
             frames: &frames.iter().map(Vec::as_slice).collect::<Vec<_>>(),
         },
         &redaction,
@@ -1693,6 +1824,7 @@ fn meter_bridge_publishes_measured_kinesis_metrics_and_keeps_partial_evidence_un
                 evidence_reference: EvidenceReference::from_bytes([7; 32]),
                 period: PERIOD,
                 dependency_scope_complete: true,
+                consumer_samples: &[],
                 frames,
             },
             &redaction,
@@ -1842,6 +1974,7 @@ fn unrelated_kinesis_metric_keeps_missing_policy_evidence_visible() -> Result<()
         evidence_reference: EvidenceReference::from_bytes([7; 32]),
         period: PERIOD,
         dependency_scope_complete: true,
+        consumer_samples: &[],
     }];
     let findings = [&finding];
     let coverage = [ResourceCoverageEvidence::new(

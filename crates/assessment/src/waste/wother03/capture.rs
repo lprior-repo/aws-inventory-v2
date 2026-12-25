@@ -1,5 +1,6 @@
 use super::{
-    Assessment, AssessmentBatch, AssessmentBatchError, Evidence, FSX_KIND, FSX_SOURCE,
+    Assessment, AssessmentBatch, AssessmentBatchError, ConsumerSnapshot, Evidence, FSX_KIND,
+    FSX_SOURCE,
     KINESIS_KIND, KINESIS_SOURCE, Observation, StreamMode, assess, assess_capture_batch,
     finding_binding_matches,
 };
@@ -29,6 +30,7 @@ pub struct MeterCapture<'a, 'm> {
     pub evidence_reference: EvidenceReference,
     pub period: u64,
     pub dependency_scope_complete: bool,
+    pub consumer_samples: &'m [ConsumerSnapshot],
     pub frames: &'m [&'m [u8]],
 }
 
@@ -87,6 +89,7 @@ pub fn assess_meter_wother03_batch<'a>(
         evidence_reference: request.evidence_reference,
         period: request.period,
         dependency_scope_complete: request.dependency_scope_complete,
+        consumer_samples: request.consumer_samples,
     }];
     assess_capture_batch(input, finding_resources, &captures).map_err(|error| match error {
         AssessmentBatchError::Capture(error) => MeterCaptureError::Capture(error),
@@ -318,6 +321,7 @@ pub struct CapturedAssessment<'a, 'metrics> {
     pub evidence_reference: EvidenceReference,
     pub period: u64,
     pub dependency_scope_complete: bool,
+    pub consumer_samples: &'metrics [ConsumerSnapshot],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -573,12 +577,18 @@ fn prepare_capture<'a, 'metrics>(
             interval_complete: metrics_complete,
             dependency_scope_complete: capture.dependency_scope_complete,
             consumer_days: super::consumer_days_from_snapshots(
-                optional_u32(fields.consumer_count, "ConsumerCount")?.map(|count| {
-                    super::ConsumerSnapshot {
-                        observed_at_ms: interval_end_ms,
-                        count,
-                    }
-                }),
+                capture
+                    .consumer_samples
+                    .iter()
+                    .copied()
+                    .chain(
+                        optional_u32(fields.consumer_count, "ConsumerCount")?.map(|count| {
+                            super::ConsumerSnapshot {
+                                observed_at_ms: interval_end_ms,
+                                count,
+                            }
+                        }),
+                    ),
                 interval_start_ms,
                 interval_end_ms,
             ),
