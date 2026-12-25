@@ -14,14 +14,3 @@ pub(crate) fn rates() -> Rates {
         authoritative_s3_scope: true,
     }
 }
-
-/// The same resolved rates with one field made negative, so a fixture can
-/// prove rate validation fails closed regardless of which rate is bad.
-pub(crate) fn negative_rate(rates: Rates) -> Rates {
-    Rates {
-        noncurrent_per_gib_month: rates.noncurrent_per_gib_month.map(|r| -r),
-        standard_per_gib_month: rates.standard_per_gib_month.map(|r| -r),
-        cold_per_gib_month: rates.cold_per_gib_month.map(|r| -r),
-        authoritative_s3_scope: rates.authoritative_s3_scope,
-    }
-}

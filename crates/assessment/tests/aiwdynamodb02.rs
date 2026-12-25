@@ -282,12 +282,20 @@ fn priced_csv(
     assessment: &DynamoDbAssessment,
 ) -> Result<String, Box<dyn Error>> {
     let view = fixture.view()?;
-    let recommendations = current_recommendations(&view, assessment);
+    priced_csv_in_view(&view, fixture, assessment)
+}
+
+fn priced_csv_in_view<'view>(
+    view: &'view AssessmentView<'view>,
+    fixture: &Fixture,
+    assessment: &DynamoDbAssessment,
+) -> Result<String, Box<dyn Error>> {
+    let recommendations = current_recommendations(view, assessment);
     ensure_eq!(recommendations.len(), 1);
     let recommendation = only(&recommendations)?;
     let amount = priced_amount_text(recommendation);
     let projected = savings_input(
-        &view,
+        view,
         assessment,
         recommendation,
         amount.as_deref(),
@@ -312,9 +320,9 @@ fn priced_csv(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    let safe_report = share_view(&view, &policy)?;
+    let safe_report = share_view(view, &policy)?;
     Ok(encode_savings_csv(
-        &view,
+        view,
         &safe_report,
         std::slice::from_ref(&projected),
     )?)
@@ -583,31 +591,7 @@ fn replacement_finding_remains_assessable_and_projects() -> Result<(), Box<dyn E
 
         let assessment = assess_dynamodb(&view, &request(&replacement_fixture, 730));
         assert_priced(&replacement_fixture, &assessment, 730)?;
-        let recommendations = current_recommendations(&view, &assessment);
-        ensure_eq!(recommendations.len(), 1);
-        let recommendation = only(&recommendations)?;
-        let amount = priced_amount_text(recommendation);
-        let projected = savings_input(
-            &view,
-            &assessment,
-            recommendation,
-            amount.as_deref(),
-            "USD",
-            BillingPeriod::Monthly,
-        )?
-        .ok_or("priced replacement has no savings input")?;
-        ensure_eq!(
-            projected.amount().map(|amount| amount.as_str()),
-            Some("0.000730")
-        );
-        ensure_eq!(projected.currency().as_str(), "USD");
-        ensure_eq!(projected.billing_period(), BillingPeriod::Monthly);
-        let accounts: [AccountId; 0] = [];
-        let resources: [ResourceId; 0] = [];
-        let contacts: [&str; 0] = [];
-        let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-        let safe_report = share_view(&view, &policy)?;
-        let csv = encode_savings_csv(&view, &safe_report, std::slice::from_ref(&projected))?;
+        let csv = priced_csv_in_view(&view, &replacement_fixture, &assessment)?;
         ensure_eq!(
             csv,
             format!(

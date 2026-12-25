@@ -9,7 +9,7 @@ use inventory_assessment::prices::p01::{Currency, Money, PriceDate, Unit};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::p03::TieredPriceError;
 use inventory_assessment::prices::quote::{
-    ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, UnpricedReason,
+    ItemPricingError, ItemRateError, RateCandidate, UnpricedReason,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -32,13 +32,9 @@ const OTHER_DIMENSION: &str = "USAGE-ESTIMATE-OTHER-SKU.EARLY.SharedRate";
 const LOWER_TIER_DIMENSION: &str = "USAGE-ESTIMATE-SKU.TERM-A.SharedRate";
 const EARLY_LOWER_DIMENSION: &str = "USAGE-ESTIMATE-SKU.TIER-EARLY-LOW.SharedRate";
 const LATE_LOWER_DIMENSION: &str = "USAGE-ESTIMATE-SKU.TIER-LATE-LOW.SharedRate";
-const DIMENSIONS: [(&str, &str); 3] = [
-    ("location", "US East (N. Virginia)"),
-    ("regionCode", REGION),
-    ("servicecode", SERVICE),
-];
-const TERM_ATTRIBUTES: [(&str, &str); 2] = [("operation", ""), ("purchaseOption", "Standard")];
-const APPLICABLE_TO: [&str; 0] = [];
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::{APPLICABLE_TO, DIMENSIONS, TERM_ATTRIBUTES, query};
 const BEFORE_CUTOVER: &str = "2026-01-01T11:59:59Z";
 const USAGE_SOURCE: &str = "2026-01-01T12:00:00Z";
 
@@ -258,26 +254,6 @@ fn observed_row(
         currency: Some("USD"),
         resource_id: None,
         bedrock_model: None,
-    }
-}
-
-fn query<'a>(
-    region: &'a Region,
-    candidates: &'a [RateCandidate<'a>],
-    at: PriceInstant,
-) -> ItemRateQuery<'a> {
-    ItemRateQuery {
-        partition: Partition::Aws,
-        region,
-        service_code: SERVICE,
-        dimensions: &DIMENSIONS,
-        candidates,
-        term_attributes: &TERM_ATTRIBUTES,
-        applicable_to: &APPLICABLE_TO,
-        term_type: "OnDemand",
-        currency: Currency::USD,
-        at,
-        tier: 0,
     }
 }
 

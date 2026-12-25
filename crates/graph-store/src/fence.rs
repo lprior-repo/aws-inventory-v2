@@ -65,7 +65,12 @@ impl Session {
             .query_async(&mut self.connection)
             .await?;
         if current.as_deref() != Some(self.token.as_str()) {
-            return Err(GraphError::OwnershipLost);
+            let released: Result<(), redis::RedisError> = redis::cmd("UNWATCH")
+                .query_async(&mut self.connection)
+                .await;
+            return Err(match released {
+                Ok(()) | Err(_) => GraphError::OwnershipLost,
+            });
         }
         let response: Result<Option<(redis::Value,)>, redis::RedisError> = redis::pipe()
             .atomic()

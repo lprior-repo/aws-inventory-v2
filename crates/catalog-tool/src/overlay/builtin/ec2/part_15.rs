@@ -8,30 +8,50 @@ type Entry = (&'static str, OperationOverlay);
 
 pub(super) fn operations() -> Result<Vec<Entry>, NameError> {
     Ok(vec![
-        secondary_network_acl_associations()?,
+        arn_enumerated(
+            "DescribeSecondaryNetworkAclAssociations",
+            "SecondaryNetworkAclAssociations",
+            "SecondaryNetworkAclAssociationArn",
+        )?,
         secondary_network_acl_entries()?,
-        secondary_network_acls()?,
+        arn_enumerated(
+            "DescribeSecondaryNetworkAcls",
+            "SecondaryNetworkAcls",
+            "SecondaryNetworkAclArn",
+        )?,
         transit_gateway_network_function_attachments()?,
         virtual_edge_network_gateway_allowed_advertisements()?,
-        virtual_edge_network_gateway_route_table_associations()?,
+        arn_enumerated(
+            "DescribeVirtualEdgeNetworkGatewayRouteTableAssociations",
+            "VirtualEdgeNetworkGatewayRouteTableAssociations",
+            "VirtualEdgeNetworkGatewayRouteTableAssociationArn",
+        )?,
         virtual_edge_network_gateway_route_table("DescribeVirtualEdgeNetworkGatewayRouteTableFib")?,
         virtual_edge_network_gateway_route_table("DescribeVirtualEdgeNetworkGatewayRouteTableRib")?,
         virtual_edge_network_gateway_route_tables()?,
         virtual_edge_network_gateway_routes()?,
-        virtual_edge_network_gateways()?,
-        virtual_edge_network_route_server_peers()?,
+        arn_enumerated(
+            "DescribeVirtualEdgeNetworkGateways",
+            "VirtualEdgeNetworkGateways",
+            "VirtualEdgeNetworkGatewayArn",
+        )?,
+        arn_enumerated(
+            "DescribeVirtualEdgeNetworkRouteServerPeers",
+            "VirtualEdgeNetworkRouteServerPeers",
+            "VirtualEdgeNetworkRouteServerPeerArn",
+        )?,
     ])
 }
 
-fn secondary_network_acl_associations() -> Result<Entry, NameError> {
+fn arn_enumerated(operation: &'static str, items: &str, arn: &str) -> Result<Entry, NameError> {
     Ok((
-        "DescribeSecondaryNetworkAclAssociations",
+        operation,
         OperationOverlay {
             class: Some(OverlayClass::Enumerate),
             scope: Some(Scope::Region),
-            items: Some(ItemSelector::parse("SecondaryNetworkAclAssociations")?),
+            items: Some(ItemSelector::parse(items)?),
             tags: Some(path("Tags")?),
-            identity: Some(Identity::Arn(path("SecondaryNetworkAclAssociationArn")?)),
+            identity: Some(Identity::Arn(path(arn)?)),
             paginator: Some(super::required_next_token()?),
             ..empty()
         },
@@ -50,21 +70,6 @@ fn secondary_network_acl_entries() -> Result<Entry, NameError> {
                 path("RuleNumber")?,
                 path("Direction")?,
             ])),
-            paginator: Some(super::required_next_token()?),
-            ..empty()
-        },
-    ))
-}
-
-fn secondary_network_acls() -> Result<Entry, NameError> {
-    Ok((
-        "DescribeSecondaryNetworkAcls",
-        OperationOverlay {
-            class: Some(OverlayClass::Enumerate),
-            scope: Some(Scope::Region),
-            items: Some(ItemSelector::parse("SecondaryNetworkAcls")?),
-            tags: Some(path("Tags")?),
-            identity: Some(Identity::Arn(path("SecondaryNetworkAclArn")?)),
             paginator: Some(super::required_next_token()?),
             ..empty()
         },
@@ -98,25 +103,6 @@ fn virtual_edge_network_gateway_allowed_advertisements() -> Result<Entry, NameEr
                 "VirtualEdgeNetworkGatewayAllowedAdvertisements",
             )?),
             identity: Some(allowed_advertisement_identity()?),
-            paginator: Some(super::required_next_token()?),
-            ..empty()
-        },
-    ))
-}
-
-fn virtual_edge_network_gateway_route_table_associations() -> Result<Entry, NameError> {
-    Ok((
-        "DescribeVirtualEdgeNetworkGatewayRouteTableAssociations",
-        OperationOverlay {
-            class: Some(OverlayClass::Enumerate),
-            scope: Some(Scope::Region),
-            items: Some(ItemSelector::parse(
-                "VirtualEdgeNetworkGatewayRouteTableAssociations",
-            )?),
-            tags: Some(path("Tags")?),
-            identity: Some(Identity::Arn(path(
-                "VirtualEdgeNetworkGatewayRouteTableAssociationArn",
-            )?)),
             paginator: Some(super::required_next_token()?),
             ..empty()
         },
@@ -171,36 +157,6 @@ fn virtual_edge_network_gateway_routes() -> Result<Entry, NameError> {
             scope: Some(Scope::Region),
             items: Some(ItemSelector::parse("VirtualEdgeNetworkGatewayRoutes")?),
             identity: Some(static_route_identity()?),
-            paginator: Some(super::required_next_token()?),
-            ..empty()
-        },
-    ))
-}
-
-fn virtual_edge_network_gateways() -> Result<Entry, NameError> {
-    Ok((
-        "DescribeVirtualEdgeNetworkGateways",
-        OperationOverlay {
-            class: Some(OverlayClass::Enumerate),
-            scope: Some(Scope::Region),
-            items: Some(ItemSelector::parse("VirtualEdgeNetworkGateways")?),
-            tags: Some(path("Tags")?),
-            identity: Some(Identity::Arn(path("VirtualEdgeNetworkGatewayArn")?)),
-            paginator: Some(super::required_next_token()?),
-            ..empty()
-        },
-    ))
-}
-
-fn virtual_edge_network_route_server_peers() -> Result<Entry, NameError> {
-    Ok((
-        "DescribeVirtualEdgeNetworkRouteServerPeers",
-        OperationOverlay {
-            class: Some(OverlayClass::Enumerate),
-            scope: Some(Scope::Region),
-            items: Some(ItemSelector::parse("VirtualEdgeNetworkRouteServerPeers")?),
-            tags: Some(path("Tags")?),
-            identity: Some(Identity::Arn(path("VirtualEdgeNetworkRouteServerPeerArn")?)),
             paginator: Some(super::required_next_token()?),
             ..empty()
         },

@@ -16,26 +16,11 @@ pub struct InventorySavingsAssessment<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub struct ProjectedSavingsAssessment<'a> {
-    check: CheckId,
-    resource: &'a ResourceKey,
-    evidence: Option<super::SubjectEvidence>,
     classification: Classification,
     recommendation: SavingsRecommendationInput<'a>,
 }
 
 impl<'a> ProjectedSavingsAssessment<'a> {
-    pub fn check(&self) -> CheckId {
-        self.check
-    }
-
-    pub fn resource(&self) -> &'a ResourceKey {
-        self.resource
-    }
-
-    pub fn evidence(&self) -> Option<super::SubjectEvidence> {
-        self.evidence
-    }
-
     pub fn classification(&self) -> Classification {
         self.classification
     }
@@ -122,9 +107,6 @@ pub fn project_unique_inventory_assessments<'a>(
             continue;
         }
         projected.push(ProjectedSavingsAssessment {
-            check: assessment.check,
-            resource: assessment.resource,
-            evidence: Some(evidence),
             classification,
             recommendation,
         });
@@ -167,17 +149,6 @@ fn inventory_projection<'a>(
     )
     .map_err(SavingsBatchProjectionError::Projection)?;
     Ok((classification, recommendation, evidence))
-}
-
-pub fn csv_recommendations<'a>(
-    projected: &[ProjectedSavingsAssessment<'a>],
-) -> Result<Vec<SavingsRecommendationInput<'a>>, SavingsBatchProjectionError> {
-    let mut recommendations = Vec::new();
-    recommendations
-        .try_reserve_exact(projected.len())
-        .map_err(|_| SavingsBatchProjectionError::Allocation)?;
-    recommendations.extend(projected.iter().map(|assessment| assessment.recommendation));
-    Ok(recommendations)
 }
 
 fn same_finding_subject(left: FindingView<'_>, right: FindingView<'_>) -> bool {

@@ -2,7 +2,7 @@ use crate::cli::{McpArgs, ReadConnectionArgs};
 use crate::query_command::{
     decision::Reason,
     execute_library,
-    library_run::answer_json,
+    library_run::{answer_json, hex, scalar_json},
     select::{self, Surface, Target},
 };
 use inventory_assessment::query::{
@@ -270,16 +270,6 @@ fn outcome_json(
         object.insert("truncation_reason".to_owned(), Value::String(reason));
     }
     Ok(result)
-}
-
-fn scalar_json(scalar: &q03::Scalar) -> Value {
-    match scalar {
-        q03::Scalar::Null => Value::Null,
-        q03::Scalar::Boolean(value) => json!(value),
-        q03::Scalar::Integer(value) => json!(value),
-        q03::Scalar::Text(value) => json!(value.as_ref()),
-        q03::Scalar::TimestampMillis(value) => json!(value),
-    }
 }
 
 async fn search(
@@ -895,10 +885,6 @@ impl std::io::Write for BoundedSize {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    base16ct::lower::encode_string(bytes)
 }
 
 #[cfg(test)]

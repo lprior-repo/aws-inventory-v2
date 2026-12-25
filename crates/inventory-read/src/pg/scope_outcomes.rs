@@ -1,5 +1,3 @@
-
-
 use super::{Snapshot, freshness::outcome, sweep_evidence::LATEST_FOR_KEY_IN_LATERAL};
 use crate::error::StoreError;
 use crate::model::validate_page_limit;
@@ -25,7 +23,6 @@ pub struct ScopeOutcomeFilter<'a> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredScopeOutcome {
-
     pub scope_key: Box<[u8]>,
     pub account: AccountId,
     pub region: Region,
@@ -190,7 +187,6 @@ static PAGE: LazyLock<String> = LazyLock::new(|| {
 });
 
 impl Snapshot {
-
     pub async fn latest_scope_outcomes(
         &mut self,
         filter: &ScopeOutcomeFilter<'_>,

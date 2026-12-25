@@ -29,9 +29,7 @@ thiserror.workspace = true
 [dev-dependencies]
 criterion = "=0.8.2"
 aws-types = "1.7.0"
-catalog-tool = { path = "../catalog-tool" }
 serde_json.workspace = true
-tempfile = "3.27.0"
 tokio.workspace = true
 tokio-util.workspace = true
 

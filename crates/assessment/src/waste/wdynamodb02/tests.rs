@@ -450,21 +450,6 @@ fn threshold_exact_and_either_side() {
         }
     );
     assert_eq!(
-        classify(
-            CheckId::ExcessWriteUnits,
-            write_ev(10, 0, 1, 1),
-            rates,
-            7300
-        ),
-        Classification::Priced {
-            monthly_savings: 7300
-        }
-    );
-    assert_eq!(
-        classify(CheckId::ExcessWriteUnits, write_ev(9, 0, 1, 1), rates, 7300),
-        Classification::BelowThreshold { monthly_cost: 6570 }
-    );
-    assert_eq!(
         threshold_classification(7300, 7300),
         Classification::Priced {
             monthly_savings: 7300

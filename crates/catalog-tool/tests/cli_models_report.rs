@@ -1,33 +1,23 @@
 include!("smithy_helpers.rs");
-fn silent_success(output: &std::process::Output) {
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(output.stdout, b"");
-    assert_eq!(output.stderr, b"");
-}
 
 #[test]
 fn write_and_check_are_silent_while_preserving_exact_report_bytes()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = fixture()?;
 
-    silent_success(&report(dir.path(), &["--write"])?);
+    success_silent(&report(dir.path(), &["--write"])?);
     assert_eq!(
         std::fs::read_to_string(dir.path().join("catalog/aws-models.report"))?,
         REPORT
     );
 
     write_fixture(dir.path(), "catalog/aws-models.report", "stale\n")?;
-    silent_success(&report(dir.path(), &["--write"])?);
+    success_silent(&report(dir.path(), &["--write"])?);
     assert_eq!(
         std::fs::read_to_string(dir.path().join("catalog/aws-models.report"))?,
         REPORT
     );
-    silent_success(&report(dir.path(), &["--check"])?);
+    success_silent(&report(dir.path(), &["--check"])?);
     Ok(())
 }
 

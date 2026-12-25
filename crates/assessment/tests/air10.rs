@@ -17,25 +17,15 @@ use inventory_assessment::report::delivery::bounds::{BoundsError, OutputLimits};
 use inventory_assessment::report::redaction::{
     RedactionError, RedactionPolicy, ShareSafeReport, share_view_with_ownership,
 };
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
 use proptest::prelude::*;
+
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::typed_resource_key;
 
 fn resource_key(account: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     typed_resource_key(account, "us-east-1", "AWS::EC2::Instance", id)
-}
-
-fn typed_resource_key(
-    account: &str,
-    region: &str,
-    kind: &str,
-    id: &str,
-) -> Result<ResourceKey, Box<dyn Error>> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse(region)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
 }
 
 fn view_with_resources<'a>(

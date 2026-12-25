@@ -385,7 +385,6 @@ async fn claim_account_run(
     contract: &[u8; 32],
     lease_ms: i64,
 ) -> Result<FleetLease, RunFailure> {
-
     let owner = FleetOwner::parse(&uuid::Uuid::new_v4().to_string()).map_err(store_failure)?;
     store
         .claim_fleet(account, &owner, contract, lease_ms)
