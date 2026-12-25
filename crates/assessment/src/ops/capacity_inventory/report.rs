@@ -1,9 +1,9 @@
 use inventory_core::inventory::{AccountId, Region};
 
 use super::{
-    CapacityCoverageState, CapacityInventory, CapacityMeasure, CapacityResource,
-    CapacityRelationshipTotal, CapacityTotalState, CapacityUnit, UnresolvedCapacity,
-    MAX_CAPACITY_SCOPE_ROWS,
+    CapacityCoverageState, CapacityInventory, CapacityMeasure, CapacityRelationshipTotal,
+    CapacityResource, CapacityTotalState, CapacityUnit, MAX_CAPACITY_SCOPE_ROWS,
+    UnresolvedCapacity,
 };
 
 pub const MAX_CAPACITY_REPORT_ROWS: usize = MAX_CAPACITY_SCOPE_ROWS * 2;
@@ -118,7 +118,9 @@ impl<'a> CapacityInventoryReport<'a> {
     }
 
     pub fn has_unsupported_scope(&self) -> bool {
-        self.rows.iter().any(|row| row.scope == CapacityCoverageState::Unsupported)
+        self.rows
+            .iter()
+            .any(|row| row.scope == CapacityCoverageState::Unsupported)
     }
 }
 
@@ -157,7 +159,13 @@ pub fn render_capacity_inventory_report(
         });
     }
     for resource in inventory.resources() {
-        increment_scope_count(&mut rows, &resource.key().account, &resource.key().region, Some(resource.unit()), true)?;
+        increment_scope_count(
+            &mut rows,
+            &resource.key().account,
+            &resource.key().region,
+            Some(resource.unit()),
+            true,
+        )?;
     }
     for unknown in inventory.unresolved() {
         increment_scope_count(
@@ -186,9 +194,13 @@ fn scope_state(
     unit: CapacityUnit,
 ) -> CapacityCoverageState {
     let sought = (account, region, unit);
-    inventory.coverage().binary_search_by(|coverage| {
-        (coverage.account(), coverage.region(), coverage.unit()).cmp(&sought)
-    }).ok().and_then(|index| inventory.coverage().get(index))
+    inventory
+        .coverage()
+        .binary_search_by(|coverage| {
+            (coverage.account(), coverage.region(), coverage.unit()).cmp(&sought)
+        })
+        .ok()
+        .and_then(|index| inventory.coverage().get(index))
         .map_or(CapacityCoverageState::Unobserved, |row| row.state())
 }
 
@@ -202,18 +214,22 @@ fn increment_scope_count(
     let Some(unit) = unit else {
         let sought = (account, region);
         let start = rows.partition_point(|row| (row.account, row.region) < sought);
-        for row in rows.iter_mut().skip(start).take_while(|row| {
-            row.account == account && row.region == region
-        }) {
+        for row in rows
+            .iter_mut()
+            .skip(start)
+            .take_while(|row| row.account == account && row.region == region)
+        {
             add_scope_count(row, resources)?;
         }
         return Ok(());
     };
     let sought = (account, region, unit);
     let start = rows.partition_point(|row| (row.account, row.region, row.unit) < sought);
-    for row in rows.iter_mut().skip(start).take_while(|row| {
-        (row.account, row.region, row.unit) == sought
-    }) {
+    for row in rows
+        .iter_mut()
+        .skip(start)
+        .take_while(|row| (row.account, row.region, row.unit) == sought)
+    {
         add_scope_count(row, resources)?;
     }
     Ok(())
@@ -223,8 +239,14 @@ fn add_scope_count(
     row: &mut CapacityReportRow<'_>,
     resources: bool,
 ) -> Result<(), CapacityReportError> {
-    let count = if resources { &mut row.resource_count } else { &mut row.unresolved_count };
-    *count = count.checked_add(1).ok_or(CapacityReportError::CountOverflow)?;
+    let count = if resources {
+        &mut row.resource_count
+    } else {
+        &mut row.unresolved_count
+    };
+    *count = count
+        .checked_add(1)
+        .ok_or(CapacityReportError::CountOverflow)?;
     Ok(())
 }
 

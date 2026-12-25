@@ -7,8 +7,8 @@ use inventory_read::model::{
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use makepad_widgets::*;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::runtime::Builder;
@@ -196,7 +196,15 @@ impl OperationsWorker {
         let cancel_for_thread = cancel.clone();
         let cancelled_for_thread = cancelled.clone();
         let thread = builder
-            .spawn(move || serve(receiver, events, signal, cancel_for_thread, cancelled_for_thread))
+            .spawn(move || {
+                serve(
+                    receiver,
+                    events,
+                    signal,
+                    cancel_for_thread,
+                    cancelled_for_thread,
+                )
+            })
             .map_err(|error| format!("Operations worker could not start · {error}"))?;
         Ok(Self {
             commands,
@@ -235,7 +243,6 @@ impl OperationsWorker {
 
 impl Drop for OperationsWorker {
     fn drop(&mut self) {
-
         self.cancelled.store(true, Ordering::Relaxed);
         self.cancel.notify_one();
         drop(self.results.take());
@@ -294,7 +301,6 @@ pub struct OperationsPanel {
 }
 
 impl OperationsPanel {
-
     #[cfg(test)]
     fn start_worker_for_test(&mut self, stack: usize) -> Result<(), String> {
         self.worker = Some(OperationsWorker::start_with_stack(
@@ -394,7 +400,6 @@ impl OperationsPanel {
             None => match OperationsWorker::start(SignalToUI::default()) {
                 Ok(worker) => self.worker.insert(worker),
                 Err(reason) => {
-
                     self.state = OperationsState::Error(reason);
                     self.loaded = true;
                     self.sync(cx);
@@ -410,7 +415,6 @@ impl OperationsPanel {
                 self.state = OperationsState::Loading;
             }
             Err(TrySendError::Full(_)) => {
-
                 self.refresh_deferred = true;
                 self.state = OperationsState::Loading;
             }
@@ -571,7 +575,6 @@ impl OperationsPanel {
         }
         match event.result {
             Ok(report) => {
-
                 let sweeps = self.report.is_none();
                 let target =
                     OUTCOME_CARDS.map(|(filter, _)| outcome_count(report.freshness.counts, filter));

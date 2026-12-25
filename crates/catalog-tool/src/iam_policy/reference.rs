@@ -356,7 +356,10 @@ mod tests {
         let source = directory.path().join("source");
         let model_dir = source.join("models/example/service/2020-01-01");
         std::fs::create_dir_all(&model_dir)?;
-        std::fs::write(model_dir.join("model.json"), serde_json::to_vec(&prefix_model())?)?;
+        std::fs::write(
+            model_dir.join("model.json"),
+            serde_json::to_vec(&prefix_model())?,
+        )?;
         let plan = crate::overlay::OperationOverlay {
             class: Some(crate::overlay::OverlayClass::Enumerate),
             scope: Some(crate::overlay::Scope::Region),
@@ -379,10 +382,12 @@ mod tests {
         let fields = crate::smithy::Registry::parse(PREFIX_REGISTRY)?;
         let base = crate::smithy::build_catalog(&source, &fields, "prefix-fixture")?;
         let kinds = PREFIX_KINDS.compile(&crate::names::Exceptions::none())?;
-        let endpoints = std::collections::BTreeMap::from([("example".to_owned(), prefix_endpoint()?)]);
+        let endpoints =
+            std::collections::BTreeMap::from([("example".to_owned(), prefix_endpoint()?)]);
         let bytes = crate::runtime_catalog::augment(&base, &checked, &kinds, &endpoints)?;
         let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
-        let mappings: Mappings = toml::from_str("[operation]\n\"ec2/RunInstances\" = \"ec2:RunInstances\"\n")?;
+        let mappings: Mappings =
+            toml::from_str("[operation]\n\"ec2/RunInstances\" = \"ec2:RunInstances\"\n")?;
         let prefixes = derive_prefixes(&catalog, &mappings)?;
         assert_eq!(
             prefixes,

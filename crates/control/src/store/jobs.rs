@@ -8,7 +8,6 @@ use super::{
 use crate::{Error, Id, Job, JobState, Report, Result, model};
 
 impl ControlStore {
-
     pub async fn submit(&self, lease: &Lease, key: &Id, label: &str) -> Result<(Job, bool)> {
         model::validate_label(label)?;
         let mut tx = self.pool.begin().await?;
@@ -85,7 +84,6 @@ impl ControlStore {
             terminal_available,
         )?;
         if decision == Admission::EvictOldestTerminal {
-
             let removed = sqlx::query("DELETE FROM inventory.fleet_control_jobs WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state>=2 ORDER BY sequence LIMIT 1)")
                 .bind(self.name.as_str()).execute(&mut **tx).await?.rows_affected();
             if removed != 1 {

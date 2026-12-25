@@ -1,5 +1,3 @@
-
-
 #[path = "cost_cli/fixture.rs"]
 mod fixture;
 
@@ -347,7 +345,6 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
 
 #[tokio::test]
 async fn a_part_the_parquet_reader_panics_on_is_unreadable() -> Result {
-
     let dir = ExportDir::new()?;
     std::fs::write(
         dir.data("bad.snappy.parquet"),
@@ -368,7 +365,6 @@ async fn a_part_the_parquet_reader_panics_on_is_unreadable() -> Result {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_manifest_entry_that_cannot_be_inspected_still_counts() -> Result {
-
     let dir = ExportDir::new()?;
     dir.manifest(&[ExportDir::uri("cost-export-00001.snappy.parquet")], 1)?;
     std::os::unix::fs::symlink(
@@ -436,7 +432,11 @@ async fn an_oversized_resource_string_is_refused_not_retained() -> Result {
     let mut row = usage(ACCOUNT_A, 1.0);
 
     row.resource = Some(random_ascii(48 * 1024 * 1024, 0x0C0F_EE5));
-    write_part(&dir.data("wide.snappy.parquet"), &[row], Variant::Documented)?;
+    write_part(
+        &dir.data("wide.snappy.parquet"),
+        &[row],
+        Variant::Documented,
+    )?;
     dir.manifest(&[ExportDir::uri("wide.snappy.parquet")], 1)?;
     check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
     Ok(())

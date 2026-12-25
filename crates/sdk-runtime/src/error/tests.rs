@@ -128,8 +128,8 @@ fn retry_after_and_transient_classification_survive_error_mapping() {
     );
 }
 #[test]
-fn retry_after_http_date_is_measured_against_the_supplied_now() -> Result<(), Box<dyn std::error::Error>>
-{
+fn retry_after_http_date_is_measured_against_the_supplied_now()
+-> Result<(), Box<dyn std::error::Error>> {
     use std::time::SystemTime;
 
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
@@ -361,7 +361,6 @@ fn code_free_status_fallback_preserves_http_reason_text() {
 
 #[test]
 fn narrow_f32_rounds_printed_extremes_before_overflow_check() {
-
     assert_eq!(super::narrow_f32(3.402_823_5e38), Some(f32::MAX));
     assert_eq!(super::narrow_f32(-3.402_823_5e38), Some(f32::MIN));
     assert_eq!(super::narrow_f32(f64::from(f32::MAX) * 2.0), None);

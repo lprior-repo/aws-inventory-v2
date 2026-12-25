@@ -1,5 +1,3 @@
-
-
 pub mod convert;
 pub mod fold;
 pub mod manifest;
@@ -53,7 +51,6 @@ pub enum Format {
 
 #[derive(Clone, Debug)]
 pub struct Request {
-
     pub cur_dir: PathBuf,
 
     pub period: String,
@@ -64,7 +61,6 @@ pub struct Request {
 
 #[derive(Clone, Debug)]
 pub struct Part {
-
     pub file_id: String,
     pub rows: Vec<OwnedRow>,
 }
@@ -221,7 +217,6 @@ pub fn read_part<R: ChunkReader + 'static>(
     period: &str,
     count: &mut usize,
 ) -> Result<Vec<OwnedRow>, Refusal> {
-
     let mut read = *count;
     let rows = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         read_part_rows(source, file_id, period, &mut read)
