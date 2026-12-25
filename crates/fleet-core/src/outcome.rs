@@ -333,6 +333,34 @@ targets = [
         }
     }
 
+    fn failed(error_code: Option<String>) -> AccountReport {
+        AccountReport {
+            outcome: Outcome::Failed,
+            error_code,
+            ..report("111111111111", 0, None)
+        }
+    }
+
+    fn complete_with_code(code: &str) -> AccountReport {
+        AccountReport {
+            outcome: Outcome::Complete,
+            work_remaining: 0,
+            error_code: Some(code.to_owned()),
+            ..report("111111111111", 0, None)
+        }
+    }
+
+    fn exceeds_bounds(result: Result<AccountOutcome>) -> bool {
+        matches!(result, Err(Error::Setting("error code exceeds bounds")))
+    }
+
+    fn setting_message(result: Result<AccountOutcome>) -> Option<&'static str> {
+        match result {
+            Err(Error::Setting(message)) => Some(message),
+            _ => None,
+        }
+    }
+
     #[test]
     fn breakdowns_sum_per_field_across_reports() -> Result<()> {
         let plan = plan()?;
@@ -398,6 +426,62 @@ targets = [
             before.scopes_incomplete_unclassified,
         );
         assert_eq!(totals.reported_accounts(), before.reported_accounts());
+        Ok(())
+    }
+
+    #[test]
+    fn error_code_at_size_limit_is_accepted() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let code = "e".repeat(128);
+        let outcome = AccountOutcome::new(&plan, target.id(), failed(Some(code.clone())))?;
+        assert_eq!(outcome.report().error_code.as_deref(), Some(code.as_str()));
+        Ok(())
+    }
+
+    #[test]
+    fn error_codes_outside_bounds_are_refused() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let long = "x".repeat(129);
+        for code in [long.as_str(), "", "boom\u{7}"] {
+            let row = failed(Some(code.to_owned()));
+            let result = AccountOutcome::new(&plan, target.id(), row);
+            assert!(exceeds_bounds(result));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_report_without_error_code_is_accepted() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let outcome = AccountOutcome::new(&plan, target.id(), failed(None))?;
+        assert!(outcome.report().error_code.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn complete_report_with_error_code_is_refused() -> Result<()> {
+        let plan = plan()?;
+        let target = plan
+            .targets()
+            .first()
+            .ok_or_else(|| Error::Setting("missing test target"))?;
+        let result = AccountOutcome::new(&plan, target.id(), complete_with_code("short"));
+        assert_eq!(
+            setting_message(result),
+            Some("complete account report contains unfinished work or an error"),
+        );
         Ok(())
     }
 }
