@@ -72,8 +72,8 @@ RequiredPresent(input) ==
 
 Delta(input) ==
     IF input.check = "off-hours-nonprod-runtime"
-    THEN (input.hours - input.window) * input.rate \div 10000
-    ELSE input.hours * input.rate \div 10000
+    THEN ((input.hours - input.window) * input.rate) \div 10000
+    ELSE (input.hours * input.rate) \div 10000
 
 Classify(input) ==
     IF ~Eligible(input) THEN "not-eligible"
@@ -205,7 +205,7 @@ HappyWitness ==
     /\ Len(history) = 2
     /\ history[1] = Result(OffHours) /\ history[1].savings = 40000
     /\ history[2] = Result(Unmatched) /\ history[2].savings = 200000
-    /\ Delta(Unmatched) = Unmatched.hours * Unmatched.rate \div 10000
+    /\ Delta(Unmatched) = (Unmatched.hours * Unmatched.rate) \div 10000
     /\ public_result = history[2] /\ consumer_result = history[2]
     /\ publication = <<200000>>
 

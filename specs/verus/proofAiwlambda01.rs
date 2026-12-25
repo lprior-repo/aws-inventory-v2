@@ -76,7 +76,7 @@ exec fn idle_exact_metered_quantity() {
     );
     assert(result == Classification::Priced { monthly_savings: 8_100_000_000 }) by {
         assert(3_240_000i128.checked_mul(25_000_000i128) == Some(81_000_000_000_000i128));
-        assert(decision::truncated_micros(81_000_000_000_000i128) == 8_100_000_000i128);
+        assert(decision::truncated_micros_spec(81_000_000_000_000i128 as int) as i128 == 8_100_000_000i128);
         reveal(decision::classify_spec);
         reveal(decision::classify_idle_spec);
         reveal(decision::priced_gate_spec);
@@ -110,7 +110,7 @@ exec fn excess_uses_two_unit_minimum_without_invocation_evidence() {
     );
     assert(result == Classification::Priced { monthly_savings: 1_620_000_000 }) by {
         assert(648_000i128.checked_mul(25_000_000i128) == Some(16_200_000_000_000i128));
-        assert(decision::truncated_micros(16_200_000_000_000i128) == 1_620_000_000i128);
+        assert(decision::truncated_micros_spec(16_200_000_000_000i128 as int) as i128 == 1_620_000_000i128);
         reveal(decision::classify_spec);
         reveal(decision::classify_excess_spec);
         reveal(decision::priced_gate_spec);
@@ -174,7 +174,7 @@ exec fn no_unstated_savings_floor() {
     );
     assert(result == Classification::Priced { monthly_savings: 2_500 }) by {
         assert(1i128.checked_mul(25_000_000i128) == Some(25_000_000i128));
-        assert(decision::truncated_micros(25_000_000i128) == 2_500i128);
+        assert(decision::truncated_micros_spec(25_000_000i128 as int) as i128 == 2_500i128);
         reveal(decision::classify_spec);
         reveal(decision::classify_idle_spec);
         reveal(decision::priced_gate_spec);

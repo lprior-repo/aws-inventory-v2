@@ -300,7 +300,7 @@ pub open spec fn priced_gate_spec(e: LambdaEvidence, rate: i128) -> Classificati
     match (e.lookback_hours, e.metered_gb_seconds) {
         (Some(720), Some(metered)) => match checked_rate_delta_spec(metered, rate) {
             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            Some(delta) => positive_pricing_classification_spec(truncated_micros_spec(delta)),
+            Some(delta) => positive_pricing_classification_spec(truncated_micros_spec(delta as int) as i128),
         },
         (None, _) => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
         (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingMeteredQuantity),

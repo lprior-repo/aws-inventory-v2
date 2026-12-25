@@ -248,7 +248,7 @@ pub open spec fn classify_off_hours_spec(
                                                 NotAssessedReason::ArithmeticOverflow,
                                             ),
                                             Some(delta) => threshold_classification_spec(
-                                                truncated_micros_spec(delta),
+                                                truncated_micros_spec(delta as int) as i128,
                                                 threshold,
                                             )
                                         },
@@ -292,7 +292,7 @@ pub open spec fn classify_unmatched_spec(
             (Some(hours), Some(_)) => match hours.checked_mul(rate) {
                 None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                 Some(delta) => threshold_classification_spec(
-                    truncated_micros_spec(delta),
+                    truncated_micros_spec(delta as int) as i128,
                     threshold,
                 ),
             },

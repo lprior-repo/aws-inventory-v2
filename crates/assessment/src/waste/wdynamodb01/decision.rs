@@ -425,7 +425,7 @@ pub open spec fn capacity_cost_spec(ev: DynamoDbEvidence, rates: DynamoDbRates) 
     };
     match (read_cost, write_cost) {
         (Some(read), Some(write)) => match read.checked_add(write) {
-            Some(raw) => Some(truncated_micros_spec(raw)),
+            Some(raw) => Some(truncated_micros_spec(raw as int) as i128),
             None => None,
         },
         _ => None,
