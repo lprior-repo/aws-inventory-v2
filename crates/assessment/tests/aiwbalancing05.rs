@@ -2,11 +2,10 @@ use std::{error::Error, fmt::Debug};
 
 use inventory_assessment::prices::p02::{PriceIndex, ingest_offer_file};
 use inventory_assessment::waste::wbalancing05::{
-    Assessment, BalancingLog, BalancingLogError, BalancingReport, CheckId,
-    EvidenceReference, EvidenceScope, Interval, Item, LoadBalancerConfiguration,
-    LoadBalancerScheme, MONEY_SCALE, NotAssessedReason, Observation, PairOwnership,
-    Protection, Provenance, RateDate, RegionBinding, ScopedObservation, Signal, UnpricedReason,
-    assess_priced_report,
+    Assessment, BalancingLog, BalancingLogError, BalancingReport, CheckId, EvidenceReference,
+    EvidenceScope, Interval, Item, LoadBalancerConfiguration, LoadBalancerScheme, MONEY_SCALE,
+    NotAssessedReason, Observation, PairOwnership, Protection, Provenance, RateDate, RegionBinding,
+    ScopedObservation, Signal, UnpricedReason, assess_priced_report,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -326,7 +325,7 @@ fn public_report_isolates_both_deployed_ids_and_real_price_provenance() -> TestR
         &2,
         "both deployed IDs must be isolated",
     )?;
-        let listener_item = report
+    let listener_item = report
         .items
         .iter()
         .find(|item| item.id() == CheckId::UnreferencedSharedListener)
@@ -348,7 +347,7 @@ fn public_report_isolates_both_deployed_ids_and_real_price_provenance() -> TestR
         &UnpricedReason::NoAvoidableCharge,
         "listener must remain explicitly unpriced",
     )?;
-let duplicate_item = report
+    let duplicate_item = report
         .items
         .iter()
         .find(|item| item.id() == CheckId::DuplicateOverlappingLoadBalancer)
@@ -370,7 +369,7 @@ let duplicate_item = report
         &UnpricedReason::MissingQuantityEvidence,
         "duplicate evidence has no independently evidenced billable quantity",
     )?;
-Ok(())
+    Ok(())
 }
 
 #[test]
@@ -397,12 +396,12 @@ fn public_duplicate_consumer_repeats_and_recovers_without_stale_publication() ->
         &UnpricedReason::MissingQuantityEvidence,
         "duplicate evidence has no independently evidenced billable quantity",
     )?;
-let mut missing_quantity = valid;
+    let mut missing_quantity = valid;
     let mut signal = missing_quantity.signal.ok_or("missing quantity signal")?;
     signal.billable_quantity_scaled = None;
     missing_quantity.signal = Some(signal);
     let missing_quantity_report = assess(&[missing_quantity], &index)?;
-        let missing_quantity_item = only_item(&missing_quantity_report)?;
+    let missing_quantity_item = only_item(&missing_quantity_report)?;
     match missing_quantity_item {
         Item::Unknown { reason, .. } => require_eq(
             reason,
@@ -413,10 +412,10 @@ let mut missing_quantity = valid;
             return Err(format!("expected missing quantity to be unknown, got {other:?}").into());
         }
     }
-let mut missing_interval = valid;
+    let mut missing_interval = valid;
     missing_interval.interval = None;
     let adverse_report = assess(&[missing_interval], &index)?;
-        let adverse_item = only_item(&adverse_report)?;
+    let adverse_item = only_item(&adverse_report)?;
     match adverse_item {
         Item::Unknown {
             id,
@@ -434,7 +433,7 @@ let mut missing_interval = valid;
         }
         other => return Err(format!("expected unknown adverse item, got {other:?}").into()),
     }
-let mut active = valid;
+    let mut active = valid;
     let mut signal = active.signal.ok_or("missing signal fixture")?;
     signal.active_counterexample = true;
     active.signal = Some(signal);
@@ -443,9 +442,9 @@ let mut active = valid;
         active_report.items.is_empty(),
         "active counterexample must not match",
     )?;
-        let recovered_report = assess(&[valid], &index)?;
+    let recovered_report = assess(&[valid], &index)?;
     require_eq(&recovered_report, &valid_report, "recovery result")?;
-Ok(())
+    Ok(())
 }
 
 #[test]
@@ -455,7 +454,7 @@ fn public_listener_consumer_does_not_reuse_or_publish_adverse_state() -> TestRes
     let valid_report = assess(&[valid], &index)?;
     let repeated_report = assess(&[valid], &index)?;
     require_eq(&repeated_report, &valid_report, "listener repeat result")?;
-        let valid_item = only_item(&valid_report)?;
+    let valid_item = only_item(&valid_report)?;
     let valid_assessment = assessed(valid_item)?;
     require_eq(
         &valid_assessment.id,
@@ -469,10 +468,10 @@ fn public_listener_consumer_does_not_reuse_or_publish_adverse_state() -> TestRes
         &UnpricedReason::NoAvoidableCharge,
         "listener price reason",
     )?;
-let mut missing_source = valid;
+    let mut missing_source = valid;
     missing_source.source = None;
     let adverse_report = assess(&[missing_source], &index)?;
-        match only_item(&adverse_report)? {
+    match only_item(&adverse_report)? {
         Item::Unknown {
             id,
             subject,
@@ -494,7 +493,7 @@ let mut missing_source = valid;
         other => return Err(format!("expected unknown listener, got {other:?}").into()),
     }
     let adverse_item = only_item(&adverse_report)?;
-let mut active = valid;
+    let mut active = valid;
     let mut signal = active.signal.ok_or("missing listener signal")?;
     signal.active_counterexample = true;
     active.signal = Some(signal);
@@ -503,9 +502,9 @@ let mut active = valid;
         active_report.items.is_empty(),
         "active listener must not match",
     )?;
-        let recovered_report = assess(&[valid], &index)?;
+    let recovered_report = assess(&[valid], &index)?;
     require_eq(&recovered_report, &valid_report, "listener recovery")?;
-Ok(())
+    Ok(())
 }
 
 #[test]
@@ -513,38 +512,38 @@ fn public_thresholds_and_duplicate_projection_keep_the_boundary() -> TestResult 
     let index = offer_index()?;
     let duplicate = observation(CheckId::DuplicateOverlappingLoadBalancer, 101)?;
     let exact_report = assess(&[duplicate], &index)?;
-        let exact_item = only_item(&exact_report)?;
+    let exact_item = only_item(&exact_report)?;
     require_eq(
         &exact_item.id(),
         &CheckId::DuplicateOverlappingLoadBalancer,
         "exact duplicate ID",
     )?;
-let mut below = duplicate;
+    let mut below = duplicate;
     let mut signal = below.signal.ok_or("missing signal fixture")?;
     signal.count = 0;
     below.signal = Some(signal);
     let below_report = assess(&[below], &index)?;
     require(below_report.items.is_empty(), "below duplicate threshold")?;
-        let listener = observation(CheckId::UnreferencedSharedListener, 102)?;
+    let listener = observation(CheckId::UnreferencedSharedListener, 102)?;
     let mut listener_above = listener;
     let mut signal = listener_above.signal.ok_or("missing signal fixture")?;
     signal.count = 1;
     listener_above.signal = Some(signal);
     let listener_report = assess(&[listener_above], &index)?;
     require(listener_report.items.is_empty(), "above listener threshold")?;
-        let duplicate_report = assess(&[duplicate, duplicate], &index)?;
+    let duplicate_report = assess(&[duplicate, duplicate], &index)?;
     require_eq(
         &duplicate_report.items.len(),
         &1,
         "duplicate evidence collapses",
     )?;
-        let duplicate_item = only_item(&duplicate_report)?;
+    let duplicate_item = only_item(&duplicate_report)?;
     require_eq(
         &duplicate_item.id(),
         &CheckId::DuplicateOverlappingLoadBalancer,
         "duplicate evidence ID",
     )?;
-Ok(())
+    Ok(())
 }
 
 #[test]
@@ -557,16 +556,16 @@ fn public_exclusions_block_guidance_and_publication_without_quantity() -> TestRe
         let report = assess(&[evidence], &index)?;
         let item = only_item(&report)?;
         let assessment = assessed(item)?;
-                require_eq(
+        require_eq(
             &assessment.pricing,
             &UnpricedReason::MissingQuantityEvidence,
             "exclusion keeps the missing quantity reason",
         )?;
-                        require_eq(
+        require_eq(
             &assessment.pricing,
             &UnpricedReason::MissingQuantityEvidence,
             "protected duplicate remains unpriced without independent quantity",
         )?;
-}
+    }
     Ok(())
 }

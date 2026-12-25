@@ -1875,7 +1875,6 @@ impl<S> Item<S> {
             Self::Unknown { region, .. } => *region,
         }
     }
-
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -2081,6 +2080,6 @@ pub mod spec {
     include!("core/spec.rs");
 }
 #[cfg(inventory_verus)]
-use spec::*;
-#[cfg(inventory_verus)]
 pub use spec::classify_spec;
+#[cfg(inventory_verus)]
+use spec::*;

@@ -673,7 +673,12 @@ fn exact_duplicates_and_reordering_produce_one_item_per_subject_and_id() {
     .required();
     assert_eq!(forward, reverse);
     assert_eq!(forward.items.len(), 2);
-    assert!(forward.items.iter().all(|item| matches!(item, Item::Assessed(_))));
+    assert!(
+        forward
+            .items
+            .iter()
+            .all(|item| matches!(item, Item::Assessed(_)))
+    );
 }
 
 #[test]
@@ -885,12 +890,10 @@ fn observations_with_reused_local_subject_ids_remain_region_scoped() {
     let regional_prices =
         assess_report(&[east_duplicate, west_duplicate], &[east_price, west_price]).required();
     assert_eq!(regional_prices.items.len(), 2);
-    assert!(
-        regional_prices.items.iter().all(|item| matches!(
-            item,
-            Item::Assessed(assessment) if assessment.pricing == U::MissingQuantityEvidence
-        ))
-    );
+    assert!(regional_prices.items.iter().all(|item| matches!(
+        item,
+        Item::Assessed(assessment) if assessment.pricing == U::MissingQuantityEvidence
+    )));
 }
 
 #[test]

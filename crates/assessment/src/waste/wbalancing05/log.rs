@@ -101,14 +101,12 @@ impl BalancingLog {
         }
         let classification = classify(input.observation, price);
         let (coverage, reason, confidence, amount_basis) = match classification {
-            Classification::Match(_) => {
-                (
-                    CoverageClass::Fresh,
-                    ReasonCode::None,
-                    500,
-                    AmountBasis::Uncertain { usd_micros: 0 },
-                )
-            }
+            Classification::Match(_) => (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                500,
+                AmountBasis::Uncertain { usd_micros: 0 },
+            ),
             Classification::Unknown(reason) => fact_coverage(reason),
             Classification::NoMatch => return Ok(None),
         };

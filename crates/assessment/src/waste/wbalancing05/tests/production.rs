@@ -114,10 +114,7 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
     let Item::Assessed(listener_assessment) = &listener_only.items.get(0).required() else {
         fixture_failure("complete listener evidence must remain an assessed unpriced match");
     };
-    assert_eq!(
-        listener_assessment.pricing,
-        U::NoAvoidableCharge
-    );
+    assert_eq!(listener_assessment.pricing, U::NoAvoidableCharge);
 
     let duplicate = observation_in_region(Duplicate, 77, &region);
     let duplicate_only = catalog_report(&[duplicate], &index);
@@ -126,10 +123,7 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
     let Item::Assessed(duplicate_assessment) = &duplicate_only.items.get(0).required() else {
         fixture_failure("duplicate footprint must remain an assessed result");
     };
-    assert_eq!(
-        duplicate_assessment.pricing,
-        U::MissingQuantityEvidence
-    );
+    assert_eq!(duplicate_assessment.pricing, U::MissingQuantityEvidence);
 
     let report = catalog_report(&[listener, duplicate], &index);
     assert_eq!(report.items.len(), 2);
@@ -141,10 +135,7 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
     let Item::Assessed(listener_assessment) = listener_item else {
         fixture_failure("complete listener evidence must remain an assessed unpriced match");
     };
-    assert_eq!(
-        listener_assessment.pricing,
-        U::NoAvoidableCharge
-    );
+    assert_eq!(listener_assessment.pricing, U::NoAvoidableCharge);
 
     let duplicate_item = report
         .items
@@ -154,10 +145,7 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
     let Item::Assessed(duplicate_assessment) = duplicate_item else {
         fixture_failure("duplicate footprint must remain an assessed result");
     };
-    assert_eq!(
-        duplicate_assessment.pricing,
-        U::MissingQuantityEvidence
-    );
+    assert_eq!(duplicate_assessment.pricing, U::MissingQuantityEvidence);
 }
 
 #[test]
@@ -223,10 +211,7 @@ fn real_consumer_rejects_forged_rate_then_preserves_unpriced_policy_outcome() {
     let Item::Assessed(assessment) = &recovered.items.get(0).required() else {
         fixture_failure("recovered duplicate evidence remains assessed");
     };
-    assert_eq!(
-        assessment.pricing,
-        U::MissingQuantityEvidence
-    );
+    assert_eq!(assessment.pricing, U::MissingQuantityEvidence);
     assert_eq!(recovered.items.len(), 1);
 }
 
@@ -470,10 +455,7 @@ fn interval_dates_are_derived_and_full_coverage_is_required() {
     let Classification::Match(recovered_assessment) = classify(evidence, Some(recovered)) else {
         fixture_failure("valid rate should remain an assessed policy result");
     };
-    assert_eq!(
-        recovered_assessment.pricing,
-        U::MissingQuantityEvidence
-    );
+    assert_eq!(recovered_assessment.pricing, U::MissingQuantityEvidence);
     assert_eq!(
         adapt(&evidence, &offer_index("0.0000000025")),
         Err(ProvenPriceError::MissingQuantityEvidence)
@@ -545,10 +527,7 @@ fn region_price_catalog_rejects_mismatch_and_recovers_in_public_consumer() {
     let Item::Assessed(assessment) = &mismatch.items.get(0).required() else {
         fixture_failure("complete mismatched-region evidence remains an assessed item");
     };
-    assert_eq!(
-        assessment.pricing,
-        U::MissingQuantityEvidence
-    );
+    assert_eq!(assessment.pricing, U::MissingQuantityEvidence);
 
     let west_index = offer_index_in_region("0.0000000025", &west);
     let recovered = catalog_report(&[west_evidence], &west_index);
@@ -600,10 +579,7 @@ fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
     let Item::Assessed(protected_assessment) = &protected_report.items.get(0).required() else {
         fixture_failure("protected matching evidence must remain assessed");
     };
-    assert_eq!(
-        protected_assessment.pricing,
-        U::MissingQuantityEvidence
-    );
+    assert_eq!(protected_assessment.pricing, U::MissingQuantityEvidence);
 
     let mut retention = observation_in_region(Duplicate, 97, &region);
     retention.protection = Prot::RetentionLocked;
@@ -612,10 +588,7 @@ fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
     let Item::Assessed(retention_assessment) = &retention_report.items.get(0).required() else {
         fixture_failure("retention-locked matching evidence must remain assessed");
     };
-    assert_eq!(
-        retention_assessment.pricing,
-        U::MissingQuantityEvidence
-    );
+    assert_eq!(retention_assessment.pricing, U::MissingQuantityEvidence);
 }
 
 proptest::proptest! {
