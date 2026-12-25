@@ -31,6 +31,13 @@ fn offer_index(
         .ok_or_else(|| {
             std::io::Error::other("fixture monthly cost cannot be represented hourly")
         })?;
+    offer_index_for_hourly_units(check, hourly_units)
+}
+
+fn offer_index_for_hourly_units(
+    check: CheckId,
+    hourly_units: i128,
+) -> Result<crate::prices::p02::PriceIndex, Box<dyn std::error::Error>> {
     let family = match check {
         CheckId::OverprovisionedProxyCapacity => "Database Proxy",
         CheckId::IdleAuroraCluster => "Database Instance",
