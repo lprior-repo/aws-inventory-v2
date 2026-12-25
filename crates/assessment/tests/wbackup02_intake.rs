@@ -503,7 +503,11 @@ fn non_finding_classifications_are_not_published_and_retire_the_section() {
             .must(name);
 
         assert_eq!(rejected.classification(), expected, "{name}");
-        assert_eq!(rejected.intake_outcome(), BackupIntakeOutcome::NotPublished, "{name}");
+        assert_eq!(
+            rejected.intake_outcome(),
+            BackupIntakeOutcome::NotPublished,
+            "{name}"
+        );
         assert_eq!(intake.log().len(), findings_before, "{name}");
         assert_eq!(
             builder.section("wbackup02.current").must(name).status(),
