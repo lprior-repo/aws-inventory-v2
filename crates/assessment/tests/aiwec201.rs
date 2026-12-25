@@ -204,10 +204,12 @@ fn low_peak_cpu_window_boundary_is_exactly_720_hours() {
         }],
         &THRESHOLDS,
     );
-    assert!(short_items
-        .iter()
-        .filter(|i| i.check == CheckId::LowPeakCpuMemoryHeadroom)
-        .all(|i| i.guidance.is_none()));
+    assert!(
+        short_items
+            .iter()
+            .filter(|i| i.check == CheckId::LowPeakCpuMemoryHeadroom)
+            .all(|i| i.guidance.is_none())
+    );
     let exact = low_peak(5, 40, 200, 100);
     assert_eq!(
         classify(CheckId::LowPeakCpuMemoryHeadroom, &exact, &THRESHOLDS),
@@ -329,9 +331,7 @@ fn conflicting_duplicate_evidence_is_order_independent_in_public_slice() {
         );
         let stopped: Vec<_> = items
             .iter()
-            .filter(|i| {
-                i.subject_key == 3 && i.check == CheckId::StoppedWithAttachedCharges
-            })
+            .filter(|i| i.subject_key == 3 && i.check == CheckId::StoppedWithAttachedCharges)
             .collect();
         assert_eq!(stopped.len(), 1);
         assert_eq!(
