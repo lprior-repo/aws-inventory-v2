@@ -49,6 +49,7 @@ pub(super) enum Mode {
     AlternateAccount,
     Reject(Arc<Rejections>),
     PauseFirstContinuation(Arc<ContinuationPause>),
+    Vanishing(Arc<std::sync::atomic::AtomicBool>),
     Fanout(Arc<Fanout>),
 }
 
@@ -193,6 +194,16 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
     let operation = operation_name(request)?;
     if record_and_pause_continuation(request, operation, mode).await {
         return Ok(None);
+    }
+    if let Mode::Vanishing(vanished) = mode
+        && operation == "ListQueues"
+        && vanished.load(std::sync::atomic::Ordering::Acquire)
+    {
+        return Ok(Some((
+            "200 OK",
+            r#"{"QueueUrls":["https://sqs.us-east-1.amazonaws.com/123456789012/queue-two"]}"#
+                .to_owned(),
+        )));
     }
     if let Mode::Fanout(state) = mode
         && let Some(body) = state.response(request, operation).await?

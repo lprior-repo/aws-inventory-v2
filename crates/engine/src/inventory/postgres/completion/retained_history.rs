@@ -1,4 +1,4 @@
-use crate::inventory::{StoreError, SweepId, SweepPlan};
+use crate::inventory::{StoreError, SweepId, SweepPlan, WorkSpec};
 use inventory_core::inventory::AccountId;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
@@ -444,7 +444,6 @@ pub(in crate::inventory::postgres) async fn record_terminal(
         return Ok(());
     }
     persist_terminal_scope_outcomes(tx, sweep).await?;
-    exclude_unavailable_outcomes(tx, sweep).await?;
     persist_root_coverage(tx, sweep).await?;
     let (scope_outcome_count, scope_outcome_digest) = outcome_seal(tx, sweep).await?;
     let decision: Option<(String, bool)> = sqlx::query_as(
@@ -455,17 +454,25 @@ pub(in crate::inventory::postgres) async fn record_terminal(
              WHERE r.sweep_id=$1 AND (NOT r.queue_present OR NOT r.terminal OR r.outcome IS DISTINCT FROM 'complete')) \
          AND (SELECT count(*) FROM inventory.retained_sweep_scope_outcomes o WHERE o.sweep_id=$1) \
              =(SELECT count(*) FROM inventory.work_queue w WHERE w.sweep_id=$1) \
-              -(SELECT count(*) FROM inventory.work_queue w JOIN inventory.scope_outcomes u \
-                    ON u.sweep_id=w.sweep_id AND u.scope_key=w.scope_key \
-                WHERE w.sweep_id=$1 AND w.generation=0 AND u.outcome='unobserved' AND u.detail=$3 \
-                  AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweep_roots r \
-                      WHERE r.sweep_id=$1 AND r.root_scope_key=w.scope_key)) \
          AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweep_scope_outcomes o \
              LEFT JOIN inventory.retained_sweep_roots r \
                ON r.sweep_id=o.sweep_id AND r.root_scope_key=o.root_scope_key \
-             WHERE o.sweep_id=$1 AND (r.root_scope_key IS NULL OR o.queue_state<>2 \
-                 OR o.generation<=0 OR o.authority_generation<>o.generation \
-                 OR o.outcome IS DISTINCT FROM 'complete')) \
+             LEFT JOIN inventory.scope_outcomes actual_outcome \
+               ON actual_outcome.sweep_id=o.sweep_id AND actual_outcome.scope_key=o.scope_key \
+             WHERE o.sweep_id=$1 AND (o.queue_state<>2 OR r.root_scope_key IS NULL OR \
+                 CASE WHEN o.scope_key=r.root_scope_key THEN NOT ( \
+                     o.generation>0 AND o.authority_generation=o.generation \
+                     AND o.outcome='complete' OR o.generation=0 AND o.authority_generation=0 \
+                     AND o.outcome='unobserved' AND actual_outcome.outcome='unobserved' \
+                     AND actual_outcome.detail=$3) \
+                 ELSE NOT ( \
+                     o.generation>0 AND o.authority_generation=o.generation \
+                     AND o.outcome='complete' OR \
+                     o.outcome='unobserved' AND actual_outcome.outcome='unobserved' \
+                     AND actual_outcome.detail=$3 AND ( \
+                         o.generation=0 AND o.authority_generation=0 OR \
+                         o.generation>0 AND o.authority_generation=o.generation)) \
+                 END)) \
          AND EXISTS(SELECT 1 FROM inventory.sweep_plans actual \
              WHERE actual.sweep_id=$1 AND actual.plan_version=p.plan_version \
                AND actual.selection_mode=p.selection_mode \
@@ -489,7 +496,7 @@ pub(in crate::inventory::postgres) async fn record_terminal(
     )
     .bind(sweep.as_str())
     .bind(crate::inventory::SWEEP_PLAN_VERSION)
-    .bind(crate::inventory::WorkSpec::REGION_UNAVAILABLE_DETAIL)
+    .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
     .fetch_optional(&mut **tx)
     .await?;
     let Some((mode, complete)) = decision else {
@@ -605,28 +612,6 @@ async fn persist_terminal_scope_outcomes(
     Ok(())
 }
 
-/// Scopes excluded as unavailable were never claimed and are outside the plan:
-/// they grant no authority and must not withhold it from the rest.
-async fn exclude_unavailable_outcomes(
-    tx: &mut Transaction<'_, Postgres>,
-    sweep: &SweepId,
-) -> Result<(), StoreError> {
-    sqlx::query(
-        "DELETE FROM inventory.retained_sweep_scope_outcomes o \
-         USING inventory.work_queue w, inventory.scope_outcomes u \
-         WHERE o.sweep_id=$1 AND w.sweep_id=$1 AND u.sweep_id=$1 \
-           AND w.scope_key=o.scope_key AND u.scope_key=o.scope_key \
-           AND w.generation=0 AND u.outcome='unobserved' AND u.detail=$2 \
-           AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweep_roots r \
-               WHERE r.sweep_id=$1 AND r.root_scope_key=o.scope_key)",
-    )
-    .bind(sweep.as_str())
-    .bind(crate::inventory::WorkSpec::REGION_UNAVAILABLE_DETAIL)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
 async fn persist_root_coverage(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
@@ -637,17 +622,24 @@ async fn persist_root_coverage(
             coalesce(bool_or(o.scope_key=r.root_scope_key),false) AS queue_present, \
             count(o.scope_key)>0 AND bool_and(o.queue_state=2) AS terminal, \
             CASE WHEN count(o.scope_key)>0 AND bool_and(o.queue_state=2) \
-                 THEN CASE WHEN bool_and(o.outcome IS NOT DISTINCT FROM 'complete') THEN 'complete' ELSE 'failed' END \
+                 THEN CASE WHEN bool_and(o.outcome IS NOT DISTINCT FROM 'complete' OR ( \
+                     o.outcome='unobserved' AND actual_outcome.outcome='unobserved' \
+                     AND actual_outcome.detail=$2 AND o.generation=0 \
+                     AND o.authority_generation=0)) \
+                     THEN 'complete' ELSE 'failed' END \
                  ELSE NULL END AS outcome \
          FROM inventory.retained_sweep_roots r \
          LEFT JOIN inventory.retained_sweep_scope_outcomes o \
             ON o.sweep_id=r.sweep_id AND o.root_scope_key=r.root_scope_key \
+         LEFT JOIN inventory.scope_outcomes actual_outcome \
+            ON actual_outcome.sweep_id=o.sweep_id AND actual_outcome.scope_key=o.scope_key \
          WHERE r.sweep_id=$1 GROUP BY r.sweep_id,r.root_scope_key) \
          UPDATE inventory.retained_sweep_roots r SET queue_present=c.queue_present, \
             terminal=c.terminal,outcome=c.outcome \
          FROM coverage c WHERE r.sweep_id=c.sweep_id AND r.root_scope_key=c.root_scope_key",
     )
     .bind(sweep.as_str())
+    .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
     .execute(&mut **tx)
     .await?;
     Ok(())

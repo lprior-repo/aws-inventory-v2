@@ -123,17 +123,6 @@ impl InventoryStore for WriterHandle {
             .create_sweep_manifest_with_plan(sweep, account, plan)
             .await
     }
-    async fn create_fleet_sweep_manifest_with_plan(
-        &self,
-        sweep: &SweepId,
-        account: &AccountId,
-        regions: Option<&[String]>,
-        plan: &inventory_engine::inventory::SweepPlan,
-    ) -> Result<(), StoreError> {
-        self.store
-            .create_fleet_sweep_manifest_with_plan(sweep, account, regions, plan)
-            .await
-    }
 
     async fn resume_sweep(&self, sweep: &SweepId, account: &AccountId) -> Result<(), StoreError> {
         self.store.resume_sweep(sweep, account).await

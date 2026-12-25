@@ -5,8 +5,8 @@ use super::{
 use crate::iac::{
     cdk_assembly::{ArtifactFile, AssemblyError, MAX_MANIFEST_BYTES, parse_cloud_assembly},
     cloudformation_resources::{
-        CfnDeclaration, LogicalId, MAX_TEMPLATE_BYTES, TemplateError, declaration_from_fields,
-        has_cloudformation_intrinsic_key, unsupported_root,
+        CfnDeclaration, LogicalId, MAX_TEMPLATE_BYTES, PhysicalId, TemplateError,
+        declaration_from_fields, has_cloudformation_intrinsic_key, unsupported_root,
     },
     pulumi_export::{MAX_EXPORT_BYTES, PulumiError, parse_pulumi_export_value},
     terraform_coverage::MAX_STATE_BYTES,
@@ -50,6 +50,8 @@ pub enum DeclaredConfigPreviewInput<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeclaredConfigPreview {
     declaration_id: String,
+    physical_id: Option<String>,
+    deployable: bool,
     configuration: DeclaredConfiguration,
     source: DeclaredConfigSource,
 }
@@ -65,6 +67,74 @@ impl DeclaredConfigPreview {
 
     pub fn source(&self) -> DeclaredConfigSource {
         self.source
+    }
+
+    pub fn identity(&self) -> DeclaredIdentity<'_> {
+        let resource_id = self.physical_id.as_deref();
+        let authority = match (self.deployable, &self.source, resource_id) {
+            (false, _, _) => DeclaredIdentityAuthority::NonDeployable,
+            (true, DeclaredConfigSource::CloudFormation, Some(id)) => {
+                DeclaredIdentityAuthority::CloudFormationPhysicalId(DeclaredPhysicalId::new(id))
+            }
+            (true, DeclaredConfigSource::Cdk, Some(id)) => {
+                DeclaredIdentityAuthority::CdkPhysicalId(DeclaredPhysicalId::new(id))
+            }
+            (true, DeclaredConfigSource::Terraform, Some(id)) => {
+                DeclaredIdentityAuthority::TerraformManagedId(DeclaredPhysicalId::new(id))
+            }
+            (true, DeclaredConfigSource::OpenTofu, Some(id)) => {
+                DeclaredIdentityAuthority::OpenTofuManagedId(DeclaredPhysicalId::new(id))
+            }
+            (true, DeclaredConfigSource::PulumiCustom, Some(id)) => {
+                DeclaredIdentityAuthority::PulumiCustomId(DeclaredPhysicalId::new(id))
+            }
+            _ => DeclaredIdentityAuthority::Missing,
+        };
+        DeclaredIdentity {
+            authority,
+            resource_id,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeclaredPhysicalId<'a>(&'a str);
+
+impl<'a> DeclaredPhysicalId<'a> {
+    pub fn new(value: &'a str) -> Self {
+        Self(value)
+    }
+
+    pub fn as_str(&self) -> &'a str {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeclaredIdentityAuthority<'a> {
+    CloudFormationPhysicalId(DeclaredPhysicalId<'a>),
+    CdkPhysicalId(DeclaredPhysicalId<'a>),
+    TerraformManagedId(DeclaredPhysicalId<'a>),
+    OpenTofuManagedId(DeclaredPhysicalId<'a>),
+    PulumiCustomId(DeclaredPhysicalId<'a>),
+    Missing,
+    Invalid,
+    NonDeployable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeclaredIdentity<'a> {
+    authority: DeclaredIdentityAuthority<'a>,
+    resource_id: Option<&'a str>,
+}
+
+impl<'a> DeclaredIdentity<'a> {
+    pub fn authority(&self) -> DeclaredIdentityAuthority<'a> {
+        self.authority
+    }
+
+    pub fn resource_id(&self) -> Option<&'a str> {
+        self.resource_id
     }
 }
 
@@ -201,9 +271,11 @@ fn preview_cloudformation(
         DeclaredConfigSource::CloudFormation,
         DeclaredConfigPreviewError::CloudFormation,
         None,
-        |logical_id, configuration| {
+        |logical_id, physical_id, configuration| {
             Ok(DeclaredConfigPreview {
                 declaration_id: logical_id.as_str().to_owned(),
+                physical_id: physical_id.map(|id| id.as_str().to_owned()),
+                deployable: true,
                 configuration,
                 source: DeclaredConfigSource::CloudFormation,
             })
@@ -218,7 +290,11 @@ fn append_template_previews<T>(
     source: DeclaredConfigSource,
     source_error: fn(TemplateError) -> DeclaredConfigPreviewError,
     mut cdk_budget: Option<&mut CdkProjectionBudget>,
-    mut project: impl FnMut(LogicalId, DeclaredConfiguration) -> Result<T, DeclaredConfigError>,
+    mut project: impl FnMut(
+        LogicalId,
+        Option<&PhysicalId>,
+        DeclaredConfiguration,
+    ) -> Result<T, DeclaredConfigError>,
 ) -> Result<(), DeclaredConfigPreviewError> {
     if bytes.len() > MAX_TEMPLATE_BYTES {
         return Err(source_error(TemplateError::LimitExceeded));
@@ -268,7 +344,11 @@ fn append_template_previews<T>(
             Encoding::CloudFormation,
             budget,
         )?;
-        output.push(project(declaration.logical_id, configuration)?);
+        output.push(project(
+            declaration.logical_id,
+            declaration.physical_id.as_ref(),
+            configuration,
+        )?);
     }
     Ok(())
 }
@@ -355,6 +435,7 @@ struct PendingCdkPreview<'a> {
     stack_id: &'a str,
     logical_id: LogicalId,
     id_bytes: usize,
+    physical_id: Option<String>,
     configuration: DeclaredConfiguration,
 }
 
@@ -363,6 +444,7 @@ impl<'a> PendingCdkPreview<'a> {
         remaining_id_bytes: &mut usize,
         stack_id: &'a str,
         logical_id: LogicalId,
+        physical_id: Option<String>,
         configuration: DeclaredConfiguration,
     ) -> Result<Self, DeclaredConfigError> {
         let id_bytes = stack_id
@@ -377,6 +459,7 @@ impl<'a> PendingCdkPreview<'a> {
             stack_id,
             logical_id,
             id_bytes,
+            physical_id,
             configuration,
         })
     }
@@ -391,6 +474,8 @@ impl<'a> PendingCdkPreview<'a> {
         declaration_id.push_str(self.logical_id.as_str());
         Ok(DeclaredConfigPreview {
             declaration_id,
+            physical_id: self.physical_id,
+            deployable: true,
             configuration: self.configuration,
             source: DeclaredConfigSource::Cdk,
         })
@@ -434,11 +519,12 @@ fn preview_cdk(
             DeclaredConfigSource::Cdk,
             DeclaredConfigPreviewError::CdkTemplate,
             Some(&mut projection_budget),
-            |logical_id, configuration| {
+            |logical_id, physical_id, configuration| {
                 PendingCdkPreview::new(
                     &mut remaining_id_bytes,
                     artifact.artifact_id.as_str(),
                     logical_id,
+                    physical_id.map(|id| id.as_str().to_owned()),
                     configuration,
                 )
             },
@@ -546,6 +632,11 @@ fn preview_terraform_state(
             )?;
             output.push(DeclaredConfigPreview {
                 declaration_id: parsed.address().clone(),
+                physical_id: instance
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                deployable: matches!(mode, TfMode::Managed),
                 configuration,
                 source,
             });
@@ -628,6 +719,8 @@ fn preview_pulumi(
         )?;
         output.push(DeclaredConfigPreview {
             declaration_id: urn,
+            physical_id: row.get("id").and_then(Value::as_str).map(str::to_owned),
+            deployable: true,
             configuration,
             source,
         });

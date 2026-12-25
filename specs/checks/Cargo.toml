@@ -138,6 +138,10 @@ name = "aiv11-ownership-flux"
 path = "../verus/aiv11/check_flux.rs"
 
 [[bin]]
+name = "aiv08-verus"
+path = "../verus/aiv08/check_verus.rs"
+
+[[bin]]
 name = "air15-verus"
 path = "../verus/check_air15.rs"
 

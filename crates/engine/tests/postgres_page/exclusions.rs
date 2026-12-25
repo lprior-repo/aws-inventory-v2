@@ -34,22 +34,60 @@ async fn unavailable_child_does_not_prevent_retirement_after_second_authoritativ
     run(retire_with_excluded_child).await
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn unavailable_child_with_other_detail_does_not_create_authority() -> TestResult {
+    run(reject_unavailable_child_with_other_detail).await
+}
+
+async fn reject_unavailable_child_with_other_detail(
+    store: &PgStore,
+    pool: &PgPool,
+    _: &str,
+) -> TestResult {
+    sqlx::raw_sql(
+        "CREATE FUNCTION inventory.change_unavailable_detail() RETURNS trigger \
+         LANGUAGE plpgsql AS $$ BEGIN \
+             IF NEW.outcome='unobserved' THEN NEW.detail='different unavailable reason'; END IF; \
+             RETURN NEW; END $$; \
+         CREATE TRIGGER change_unavailable_detail BEFORE INSERT OR UPDATE ON inventory.scope_outcomes \
+         FOR EACH ROW EXECUTE FUNCTION inventory.change_unavailable_detail()",
+    )
+    .execute(pool)
+    .await?;
+    let sweep = start(store, "other-unavailable-detail").await?;
+    let lease = claim(store, sweep.as_str(), 100).await?;
+    let mut page = terminal_page(lease, Vec::new(), 101);
+    let mut child = work(sweep.as_str(), Some(key("parent")?))?;
+    child.mark_region_unavailable();
+    page.children.push(child);
+    store.commit_page(page).await?;
+
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM inventory.retained_sweeps WHERE sweep_id=$1")
+            .bind(sweep.as_str())
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(status, "failed");
+    Ok(())
+}
+
 async fn retire_with_excluded_child(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
-    let observed = start_retirement(store, "observed").await?;
+    let observed = start(store, "observed").await?;
     let lease = claim(store, observed.as_str(), 100).await?;
     let row = observation("retired", [], Exclusions::default())?;
     store
         .commit_page(terminal_page(lease, vec![row], 101))
         .await?;
 
-    let missed = start_retirement(store, "missed-once").await?;
+    let missed = start(store, "missed-once").await?;
     let lease = claim(store, missed.as_str(), 200).await?;
     store
         .commit_page(terminal_page(lease, Vec::new(), 201))
         .await?;
     assert_eq!(misses(pool).await?, Some(1));
 
-    let sweep = start_retirement(store, "missed-twice").await?;
+    let sweep = start(store, "missed-twice").await?;
     let lease = claim(store, sweep.as_str(), 300).await?;
     let mut page = terminal_page(lease, Vec::new(), 301);
     let mut child = work(sweep.as_str(), Some(key("parent")?))?;
@@ -345,18 +383,7 @@ fn unavailable_roots(name: &str) -> TestResult<[WorkSpec; 2]> {
 
 async fn start(store: &PgStore, name: &str) -> TestResult<SweepId> {
     let root = work(name, None)?;
-    let sweep = root.sweep().clone();
-    store
-        .create_sweep_manifest(&sweep, root.scope().account().as_str())
-        .await?;
-    store.seed_works(&[root]).await?;
-    Ok(sweep)
-}
-
-async fn start_retirement(store: &PgStore, name: &str) -> TestResult<SweepId> {
-    let root = work(name, None)?;
-    let sweep = root.sweep().clone();
-    create_planned_manifest(store, &[root.clone()]).await?;
+    let sweep = create_planned_manifest(store, std::slice::from_ref(&root)).await?;
     store.seed_works(&[root]).await?;
     Ok(sweep)
 }
@@ -380,16 +407,11 @@ async fn misses(pool: &PgPool) -> TestResult<Option<i64>> {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn a_complete_scope_retires_after_drain_even_with_an_unrelated_partial_scope() -> TestResult {
-    run(async |store, pool, _| mixed_authority_retirement(store, pool, false).await).await?;
-    run(async |store, pool, _| mixed_authority_retirement(store, pool, true).await).await
+async fn a_partial_planned_scope_blocks_retirement_until_two_complete_sweeps() -> TestResult {
+    run(mixed_authority_retirement).await
 }
 
-async fn mixed_authority_retirement(
-    store: &PgStore,
-    pool: &PgPool,
-    partial_first: bool,
-) -> TestResult {
+async fn mixed_authority_retirement(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let both = |name| -> TestResult<[WorkSpec; 2]> {
         let east = work(name, None)?;
         let scope = east.scope();
@@ -421,93 +443,100 @@ async fn mixed_authority_retirement(
     store
         .commit_page(terminal_page(west, vec![west_row], 102))
         .await?;
+    let initial_rows = mixed_rows(pool).await?;
 
-    let once = start_retirement(store, "mixed-first-miss").await?;
-    let missing = store
-        .claim(&once, 200, 60_000)
-        .await?
-        .ok_or("missing east lease")?;
+    let partial = seed_roots(store, &both("mixed-partial")?).await?;
+    let [east, west] = distinct_regional_leases(store, &partial).await?;
     store
-        .commit_page(terminal_page(missing, Vec::new(), 201))
+        .commit_page(terminal_page(east, Vec::new(), 201))
         .await?;
+    store
+        .finish_scope(
+            west,
+            inventory_core::inventory::ScopeOutcome::Partial,
+            202,
+            Some("fixture partial"),
+        )
+        .await?;
+    assert_eq!(freshness(pool, &partial).await?, (0, 0));
+    assert_eq!(mixed_rows(pool).await?, initial_rows);
+    assert_eq!(resource_ids(pool).await?, ["east-retire", "west-retain"]);
 
-    let pending = mixed_rows(pool).await?;
+    let first_complete_miss = seed_roots(store, &both("mixed-first-complete-miss")?).await?;
+    complete_with_east_miss_and_west_observation(store, &first_complete_miss).await?;
+    assert_eq!(freshness(pool, &first_complete_miss).await?, (1, 302));
     assert_eq!(
-        pending,
+        mixed_rows(pool).await?,
         vec![
             (
                 "east-retire".into(),
                 1,
                 "observed-both".into(),
-                "mixed-first-miss".into(),
-                201
+                first_complete_miss.as_str().to_owned(),
+                101
             ),
             (
                 "west-retain".into(),
                 0,
-                "observed-both".into(),
-                "".into(),
-                102
+                "mixed-first-complete-miss".into(),
+                String::new(),
+                302
             ),
         ]
     );
+    assert_eq!(resource_ids(pool).await?, ["east-retire", "west-retain"]);
 
-    let mixed = seed_roots(store, &both("mixed-second-miss")?).await?;
-    let [east, west] = distinct_regional_leases(store, &mixed).await?;
-    let order = if partial_first {
-        [west, east]
-    } else {
-        [east, west]
-    };
-    for (index, lease) in order.into_iter().enumerate() {
-        let result = if lease.scope().region().as_str() == "us-west-2" {
-            store
-                .finish_scope(
-                    lease,
-                    inventory_core::inventory::ScopeOutcome::Partial,
-                    301,
-                    Some("fixture partial"),
-                )
-                .await?
-        } else {
-            store
-                .commit_page(terminal_page(lease, Vec::new(), 301))
-                .await?
-                .stats
-        };
-        let summary = store.sweep_summary(&mixed).await?;
-        assert_eq!(freshness(pool, &mixed).await?, (0, 0));
-        if index == 0 {
-            assert_eq!(result.resources_deleted, 0);
-            assert_eq!(summary.work_pending, 1);
-            assert_eq!(mixed_rows(pool).await?, pending);
-        } else {
-            assert_eq!(result.resources_deleted, 1);
-            assert_eq!(summary.work_pending, 0);
-        }
-    }
+    let second_complete_miss = seed_roots(store, &both("mixed-second-complete-miss")?).await?;
+    complete_with_east_miss_and_west_observation(store, &second_complete_miss).await?;
+    assert_eq!(freshness(pool, &second_complete_miss).await?, (1, 302));
     assert_eq!(
-        mixed_rows(pool).await?.as_slice(),
-        pending.get(1..).ok_or("missing west row")?
+        mixed_rows(pool).await?,
+        vec![(
+            "west-retain".into(),
+            0,
+            "mixed-second-complete-miss".into(),
+            String::new(),
+            302
+        ),]
     );
-    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM inventory.resources ORDER BY id")
-        .fetch_all(pool)
-        .await?;
-    assert_eq!(ids, ["west-retain"]);
-    let outcomes: Vec<String> = sqlx::query_scalar(
-        "SELECT outcome FROM inventory.scope_outcomes WHERE sweep_id=$1 ORDER BY outcome",
-    )
-    .bind(mixed.as_str())
-    .fetch_all(pool)
-    .await?;
-    assert_eq!(outcomes, ["complete", "partial"]);
+    assert_eq!(resource_ids(pool).await?, ["west-retain"]);
     Ok(())
 }
 
+async fn complete_with_east_miss_and_west_observation(
+    store: &PgStore,
+    sweep: &SweepId,
+) -> TestResult {
+    let [east, west] = distinct_regional_leases(store, sweep).await?;
+    store
+        .commit_page(terminal_page(east, Vec::new(), 301))
+        .await?;
+    let mut row = observation("west-retain", [], Exclusions::none())?;
+    let mut west_key = row.key().clone();
+    west_key.region = Region::parse("us-west-2")?;
+    row = inventory_core::inventory::Observation::new(
+        west_key,
+        row.record().clone(),
+        &Exclusions::none(),
+        None,
+    )?;
+    store
+        .commit_page(terminal_page(west, vec![row], 302))
+        .await?;
+    assert_eq!(store.sweep_summary(sweep).await?.work_pending, 0);
+    Ok(())
+}
+
+async fn resource_ids(pool: &PgPool) -> TestResult<Vec<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM inventory.resources ORDER BY id")
+            .fetch_all(pool)
+            .await?,
+    )
+}
+
 async fn seed_roots(store: &PgStore, roots: &[WorkSpec; 2]) -> TestResult<SweepId> {
-    let [east, _] = roots;
-    let sweep = east.sweep().clone();
-    create_planned_manifest(store, roots).await?;
+    let sweep = create_planned_manifest(store, roots).await?;
     store.seed_works(roots).await?;
     Ok(sweep)
 }

@@ -1,0 +1,17 @@
+AssessmentWother08.finding.expect-violation.cfg	12	Invariant NotReachedFinding is violated.
+AssessmentWother08.retained.expect-violation.cfg	12	Invariant NotReachedRetained is violated.
+AssessmentWother08.missing-environment-tag.expect-violation.cfg	12	Invariant NotReachedMissingEnvironmentTag is violated.
+AssessmentWother08.missing-status.expect-violation.cfg	12	Invariant NotReachedMissingStatus is violated.
+AssessmentWother08.missing-expiry.expect-violation.cfg	12	Invariant NotReachedMissingExpiry is violated.
+AssessmentWother08.missing-protection.expect-violation.cfg	12	Invariant NotReachedMissingProtection is violated.
+AssessmentWother08.missing-stack-inventory.expect-violation.cfg	12	Invariant NotReachedMissingStackInventory is violated.
+AssessmentWother08.incomplete-stack-inventory.expect-violation.cfg	12	Invariant NotReachedIncompleteStackInventory is violated.
+AssessmentWother08.missing-owner-evidence.expect-violation.cfg	12	Invariant NotReachedMissingOwnerEvidence is violated.
+AssessmentWother08.incomplete-owner-inventory.expect-violation.cfg	12	Invariant NotReachedIncompleteOwnerInventory is violated.
+AssessmentWother08.owner-exempt.expect-violation.cfg	12	Invariant NotReachedOwnerExempt is violated.
+AssessmentWother08.conflicting-evidence.expect-violation.cfg	12	Invariant NotReachedConflictingEvidence is violated.
+AssessmentWother08.wrong-scope.expect-violation.cfg	12	Invariant NotReachedWrongScope is violated.
+AssessmentWother08.member-pair-wrong-scope.expect-violation.cfg	12	Invariant NotReachedMemberPairWrongScope is violated.
+AssessmentWother08.both-findings.expect-violation.cfg	12	Invariant NotReachedBothFindings is violated.
+AssessmentWother08.mixed-outcomes.expect-violation.cfg	12	Invariant NotReachedMixedOutcomes is violated.
+AssessmentWother08.silent-conflict.expect-violation.cfg	12	Invariant NotReachedSilentConflict is violated.

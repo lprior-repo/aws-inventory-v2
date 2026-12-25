@@ -1,6 +1,6 @@
 use super::*;
 use inventory_core::inventory::ScopeKey;
-use inventory_core::inventory::{ResourceKey, TagCoverage, UnresolvedReference};
+use inventory_core::inventory::{ResourceId, ResourceKey, TagCoverage, UnresolvedReference};
 use inventory_core::record::RecordView;
 use inventory_engine::inventory::WorkSpec;
 
@@ -49,6 +49,9 @@ impl page::Page<'_, '_> {
         }
         if self.emission == Emission::DiscoveryOnly {
             let observations: &[rows::RowIdentity] = &[];
+            // These rows have no identity of their own, so the child scope is the
+            // member. Without it, resources a child reads never retire.
+            let member = ResourceId::parse("discovered")?;
             let (children, expected_children) = child::work_with_row_children(
                 child_context,
                 &chunk.items,
@@ -59,7 +62,12 @@ impl page::Page<'_, '_> {
                     scope: self.lease.scope(),
                 },
                 budget,
-                |_, _, _| Ok(()),
+                |_, _, added| {
+                    added
+                        .iter_mut()
+                        .for_each(|child| child.mark_scope_member(member.clone()));
+                    Ok(())
+                },
             )?;
             child::reconcile_scopes(&expected_children, &children)?;
             return Ok(PageParts {

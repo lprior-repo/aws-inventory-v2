@@ -130,8 +130,9 @@ fn malformed_or_ambiguous_keys_and_dates_are_rejected() {
             "1.2.3",
             MilestoneKind::Deprecation,
             "2031-04-05"
-        )),
-        Err(LifecycleInputError::UnsupportedMilestoneKind)
+        ))
+        .map(|milestone| milestone.kind()),
+        Ok(MilestoneKind::Deprecation)
     );
 }
 

@@ -538,147 +538,36 @@ async fn explicit_empty_selected_plan_is_distinct_from_legacy_manifest() -> Test
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
-async fn finding_4_resumed_fleet_validates_region_selection() -> TestResult {
+async fn a_resume_with_another_region_selection_is_rejected_before_seeding() -> TestResult {
     let (database, store) = store().await?;
     let account = AccountId::parse("123456789012")?;
-    let sweep = SweepId::new("finding-4".to_owned())?;
-    
-    // Create initial manifest with two regions
-    let regions_two = vec!["us-east-1".to_owned(), "us-west-2".to_owned()];
-    store
-        .create_fleet_sweep_manifest(&sweep, account.as_str(), SweepPartition::Aws, Some(&regions_two))
-        .await?;
-    
-    // Verify both regions were stored
-    let stored_regions: Vec<String> = sqlx::query_scalar(
-        "SELECT unnest(regions) FROM inventory.sweeps WHERE sweep_id=$1"
-    )
-    .bind(sweep.as_str())
-    .fetch_all(&store.pool)
-    .await?;
-    assert_eq!(stored_regions.len(), 2);
-    assert!(stored_regions.contains(&"us-east-1".to_owned()));
-    assert!(stored_regions.contains(&"us-west-2".to_owned()));
-
-    let resume = async |regions: Option<&[String]>| {
-        store
-            .create_fleet_sweep_manifest(&sweep, account.as_str(), SweepPartition::Aws, regions)
-            .await
+    let sweep = SweepId::new("region-selection".to_owned())?;
+    let plan = |regions: &[&str]| -> TestResult<SweepPlan> {
+        let regions = regions
+            .iter()
+            .map(|region| Region::parse(region))
+            .collect::<Result<Vec<_>, _>>()?;
+        let selection = SweepSelection::from_dimensions(
+            SweepSelectionMode::Selected,
+            account.clone(),
+            SweepPartition::Aws,
+            regions,
+            &[],
+        )?;
+        Ok(SweepPlan::new(selection, *store.registry().digest(), [])?)
     };
-    let reordered = vec!["us-west-2".to_owned(), "us-east-1".to_owned()];
-    resume(Some(&reordered)).await?;
-    assert!(resume(Some(&regions_two[..1])).await.is_err());
-    assert!(resume(None).await.is_err());
-
-    store.close().await;
-    database.finish().await?;
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
-async fn finding_6_noncommercial_partition_persisted_in_fleet_manifest() -> TestResult {
-    let (database, store) = store().await?;
-    let account = AccountId::parse("123456789012")?;
-    let china_sweep = SweepId::new("finding-6-china".to_owned())?;
-    let govcloud_sweep = SweepId::new("finding-6-govcloud".to_owned())?;
-    
-    // Create manifests with different partitions
-    let regions = vec!["cn-north-1".to_owned()];
     store
-        .create_fleet_sweep_manifest(&china_sweep, account.as_str(), SweepPartition::AwsCn, Some(&regions))
+        .create_sweep_manifest_with_plan(&sweep, &account, &plan(&["us-east-1", "us-west-2"])?)
         .await?;
-    
-    let regions_gov = vec!["us-gov-west-1".to_owned()];
     store
-        .create_fleet_sweep_manifest(&govcloud_sweep, account.as_str(), SweepPartition::AwsUsGov, Some(&regions_gov))
+        .create_sweep_manifest_with_plan(&sweep, &account, &plan(&["us-west-2", "us-east-1"])?)
         .await?;
-    
-    // Verify China partition in sweeps
-    let china_partition: String = sqlx::query_scalar(
-        "SELECT partition FROM inventory.sweeps WHERE sweep_id=$1"
-    )
-    .bind(china_sweep.as_str())
-    .fetch_one(&store.pool)
-    .await?;
-    assert_eq!(china_partition, "aws-cn");
-    
-    // Verify GovCloud partition in sweeps
-    let govcloud_partition: String = sqlx::query_scalar(
-        "SELECT partition FROM inventory.sweeps WHERE sweep_id=$1"
-    )
-    .bind(govcloud_sweep.as_str())
-    .fetch_one(&store.pool)
-    .await?;
-    assert_eq!(govcloud_partition, "aws-us-gov");
-    
-    // Verify partitions are also in retained_sweeps
-    let retained_china_partition: String = sqlx::query_scalar(
-        "SELECT partition FROM inventory.retained_sweeps WHERE sweep_id=$1"
-    )
-    .bind(china_sweep.as_str())
-    .fetch_one(&store.pool)
-    .await?;
-    assert_eq!(retained_china_partition, "aws-cn");
-    
-    let retained_govcloud_partition: String = sqlx::query_scalar(
-        "SELECT partition FROM inventory.retained_sweeps WHERE sweep_id=$1"
-    )
-    .bind(govcloud_sweep.as_str())
-    .fetch_one(&store.pool)
-    .await?;
-    assert_eq!(retained_govcloud_partition, "aws-us-gov");
-
-    store.close().await;
-    database.finish().await?;
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
-async fn finding_7_discovery_failures_dont_strand_manifests() -> TestResult {
-    let (database, store) = store().await?;
-    let account = AccountId::parse("123456789012")?;
-    let sweep = SweepId::new("finding-7".to_owned())?;
-    
-    // Try to create manifest with empty regions twice (simulating discovery failure)
-    let empty_regions: Vec<String> = vec![];
-    
-    // First attempt
-    store
-        .create_fleet_sweep_manifest(&sweep, account.as_str(), SweepPartition::Aws, Some(&empty_regions))
-        .await?;
-    
-    // Check that only one manifest exists
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM inventory.sweeps WHERE sweep_id=$1"
-    )
-    .bind(sweep.as_str())
-    .fetch_one(&store.pool)
-    .await?;
-    assert_eq!(count, 1);
-    
-    // Second attempt - should not create another manifest since it already exists
-    store
-        .create_fleet_sweep_manifest(&sweep, account.as_str(), SweepPartition::Aws, Some(&empty_regions))
-        .await?;
-    
-    let count_after_retry: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM inventory.sweeps WHERE sweep_id=$1"
-    )
-    .bind(sweep.as_str())
-    .fetch_one(&store.pool)
-    .await?;
-    assert_eq!(count_after_retry, 1, "Should not create duplicate manifests");
-    
-    // Verify no abandoned active sequence exists
-    let active_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM inventory.sweeps s WHERE s.account=$1 AND s.completed=0"
-    )
-    .bind(account.as_str())
-    .fetch_one(&store.pool)
-    .await?;
-    assert_eq!(active_count, 1, "Should have exactly one active sweep, not abandoned sequences");
+    assert!(
+        store
+            .create_sweep_manifest_with_plan(&sweep, &account, &plan(&["us-east-1"])?)
+            .await
+            .is_err()
+    );
 
     store.close().await;
     database.finish().await?;

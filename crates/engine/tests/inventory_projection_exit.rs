@@ -8,7 +8,7 @@ use postgres_support::{TestResult, registry};
     reason = "shared via #[path]; this target only needs terminal pages"
 )]
 mod pages;
-use pages::{key, observation, seed, terminal_page};
+use pages::{key, observation, terminal_page};
 
 async fn commit_sweep(
     store: &PgStore,
@@ -16,7 +16,7 @@ async fn commit_sweep(
     observations: Vec<Observation>,
     at: i64,
 ) -> TestResult {
-    let lease = seed(store, sweep).await?;
+    let lease = pages::planned_seed(store, sweep).await?;
     store
         .commit_page(terminal_page(lease, observations, at))
         .await?;
@@ -175,6 +175,8 @@ async fn failed_batch_commit_replays_all_delivered_nodes_without_duplicates() ->
         check_failed_prefix(store, pool, &graph).await
     })
     .await?;
+    let window = FalkorDb::connect(&endpoint, "inventory_window_fanout")?;
+    pages::run(async |store, _, _| check_window_fanout(store, &window).await).await?;
     let scale = FalkorDb::connect(&endpoint, "inventory_isolated_scale")?;
     let connection = tokio::sync::Mutex::new(connection);
     pages::run(async |store, pool, _| {
@@ -182,6 +184,39 @@ async fn failed_batch_commit_replays_all_delivered_nodes_without_duplicates() ->
         check_isolated_scale(store, pool, &scale, &mut connection).await
     })
     .await
+}
+
+async fn check_window_fanout(
+    store: &PgStore,
+    graph: &inventory_graph::falkor::FalkorDb,
+) -> TestResult {
+    use inventory_engine::inventory::run_projection;
+    use inventory_graph::GraphBackend;
+
+    let ids = (0..20)
+        .map(|n| format!("window-{n:02}"))
+        .collect::<Vec<_>>();
+    let initial = ids
+        .iter()
+        .map(|id| observation(id, [(2, Value::Int(1))], Default::default()))
+        .collect::<TestResult<Vec<_>>>()?;
+    commit_sweep(store, "window-initial", initial, 101).await?;
+    let created = run_projection(store, graph, 20).await?;
+    assert_eq!((created.acknowledged, created.pending), (20, 0));
+
+    let changed = ids
+        .iter()
+        .map(|id| observation(id, [(2, Value::Int(2))], Default::default()))
+        .collect::<TestResult<Vec<_>>>()?;
+    commit_sweep(store, "window-update", changed, 201).await?;
+    let updated = run_projection(store, graph, 20).await?;
+    assert_eq!((updated.acknowledged, updated.pending), (20, 0));
+    let actual = graph.node_keys(None, 100).await?;
+    for id in &ids {
+        let node = key(id)?;
+        assert!(actual.contains(&node), "missing projected node {node:?}");
+    }
+    Ok(())
 }
 
 // Break the second snapshot read after a real graph write. The third entry

@@ -1,5 +1,5 @@
 use inventory_assessment::evidence::fact::{
-    AmountBasis, DedupOutcome, EvidenceReference, FactError, FindingLog,
+    AmountBasis, CoverageClass, DedupOutcome, EvidenceReference, FactError, FindingLog,
 };
 use inventory_assessment::waste::ws307::{
     AnalyticsExportEvidence, CheckId, Classification, EconomicEffect, Evidence,
@@ -608,6 +608,53 @@ fn wrong_kind_or_check_is_not_eligible_and_duplicate_is_idempotent() -> Result<(
         Some(DedupOutcome::Duplicate { .. })
     ));
     assert_eq!(log.entries().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn one_log_keeps_single_entry_through_reject_recover_and_adverse() -> Result<(), FactError> {
+    let resource = resource("AWS::S3::Bucket");
+    let check = CheckId::EmptyInventoryDestination;
+    let at = |evidence: InventoryDestinationEvidence<'static>, observed_at_ms: u64| Observation {
+        resource: &resource,
+        check,
+        evidence: Evidence::InventoryDestination(evidence),
+        evidence_reference: reference(),
+        period: 90,
+        observed_at_ms,
+    };
+    let mut log = FindingLog::new();
+
+    let rejected = InventoryDestinationEvidence {
+        listing_complete: false,
+        ..destination()
+    };
+    assess_observation(&mut log, at(rejected, 1))?;
+    assert_eq!(log.len(), 1);
+    assert_eq!(
+        log.entries()[0].envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+
+    let recovered = assess_observation(&mut log, at(destination(), 2))?;
+    assert_eq!(recovered.classification, Classification::Finding);
+    assert_eq!(log.len(), 1);
+
+    let adverse = InventoryDestinationEvidence {
+        active_inventory_config_in_window: Some(true),
+        ..destination()
+    };
+    let result = assess_observation(&mut log, at(adverse, 3))?;
+    assert_eq!(
+        result.classification,
+        Classification::NoFinding(NoFindingReason::ActiveCounterexample)
+    );
+    assert!(matches!(
+        result.economic_effect,
+        EconomicEffect::NoEconomicClaim(_)
+    ));
+    assert!(result.finding.is_some());
+    assert_eq!(log.len(), 1);
     Ok(())
 }
 

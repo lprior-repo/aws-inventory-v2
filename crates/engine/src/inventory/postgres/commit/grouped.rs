@@ -5,6 +5,7 @@ use super::{
     Context, PgStore, StoreError, apply, batching, facet_write, keys::Keys, kind_rows, outbox,
     projection, queue, reconciliation, references, resource_write, resources, stats_for,
 };
+use crate::inventory::SweepId;
 use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
@@ -139,19 +140,26 @@ async fn observe(
             crate::inventory::work::transitions::encode_scope(context.page.lease.scope())
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut lineages = Vec::with_capacity(owners.len());
-    for (index, (_, context)) in owners.iter().enumerate() {
-        let work_scope = work_scopes
-            .get(index)
-            .ok_or(StoreError::Invalid("missing encoded work scope"))?;
-        lineages.push(
-            crate::inventory::postgres::work::load_work_scope_lineage(
-                tx,
-                context.page.lease.sweep(),
-                work_scope,
-            )
-            .await?,
-        );
+    let mut lineages: Vec<Option<([u8; 32], Vec<u8>)>> = Vec::with_capacity(owners.len());
+    lineages.resize_with(owners.len(), || None);
+    let mut sweeps: Vec<(&SweepId, Vec<usize>, Vec<_>)> = Vec::new();
+    for (index, ((_, context), scope)) in owners.iter().zip(&work_scopes).enumerate() {
+        let sweep = context.page.lease.sweep();
+        if let Some((_, indices, scopes)) = sweeps.iter_mut().find(|(seen, _, _)| *seen == sweep) {
+            indices.push(index);
+            scopes.push(scope.clone());
+        } else {
+            sweeps.push((sweep, vec![index], vec![scope.clone()]));
+        }
+    }
+    for (sweep, indices, scopes) in sweeps {
+        let loaded =
+            crate::inventory::postgres::work::load_work_scope_lineages(tx, sweep, &scopes).await?;
+        for (index, lineage) in indices.into_iter().zip(loaded) {
+            if let Some(slot) = lineages.get_mut(index) {
+                *slot = lineage;
+            }
+        }
     }
     sqlx::query(OBSERVE)
         .bind(keys.accounts)

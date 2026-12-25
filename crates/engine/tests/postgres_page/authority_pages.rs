@@ -30,8 +30,7 @@ async fn sweep(
     observe: bool,
 ) -> TestResult {
     let root = work(name, None)?;
-    let id = root.sweep().clone();
-    create_planned_manifest(store, &[root.clone()]).await?;
+    let id = create_planned_manifest(store, std::slice::from_ref(&root)).await?;
     store.seed_works(&[root]).await?;
     let mut at = start;
     let lease = store

@@ -36,6 +36,8 @@ fn abandoned_ev(bytes: i128, age: i128, lookback: i128) -> (result: MultipartEvi
         result.standard_storage == Some(true),
         result.has_abort_rule == Some(false),
         result.protection == None,
+        result.incomplete_upload_count == Some(1i128),
+        result.oldest_incomplete_upload_age_days == Some(age),
 {
     let qualified = age_qualified_from_single_upload(bytes, age, bytes, lookback);
     assert(qualified == Some(
@@ -55,6 +57,29 @@ fn abandoned_ev(bytes: i128, age: i128, lookback: i128) -> (result: MultipartEvi
         standard_storage: Some(true),
         has_abort_rule: Some(false),
         protection: None,
+        incomplete_upload_count: Some(1i128),
+        oldest_incomplete_upload_age_days: Some(age),
+    }
+}
+
+fn policy_ev(
+    rule: Option<bool>,
+    upload_count: Option<i128>,
+    oldest_age: Option<i128>,
+) -> (result: MultipartEvidence)
+    ensures
+        result.has_abort_rule == rule,
+        result.incomplete_upload_count == upload_count,
+        result.oldest_incomplete_upload_age_days == oldest_age,
+{
+    MultipartEvidence {
+        incomplete_part_bytes: 0i128,
+        age_qualified_bytes: None,
+        standard_storage: Some(true),
+        has_abort_rule: rule,
+        protection: None,
+        incomplete_upload_count: upload_count,
+        oldest_incomplete_upload_age_days: oldest_age,
     }
 }
 
@@ -214,20 +239,63 @@ fn witness_policy_gap_no_billing_claim() {
 fn witness_policy_gap_unknown_rule_is_not_assessed() {
     let result = classify(
         CheckId::IncompleteMultipartPolicyGap,
-        MultipartEvidence {
-            incomplete_part_bytes: FIVE_GIB,
-            age_qualified_bytes: Some(
-                AgeQualifiedBytes { bytes: FIVE_GIB, aggregate_bytes: FIVE_GIB, lookback_days: 30 },
-            ),
-            standard_storage: Some(true),
-            has_abort_rule: None,
-            protection: None,
-        },
+        policy_ev(None, Some(1i128), Some(8i128)),
         rates_unavailable(),
         30,
         100,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence));
+}
+
+fn witness_policy_gap_requires_upload_older_than_seven_days() {
+    let older = classify(
+        CheckId::IncompleteMultipartPolicyGap,
+        policy_ev(Some(false), Some(1i128), Some(8i128)),
+        rates_unavailable(),
+        30,
+        100,
+    );
+    assert(older == Classification::PolicyGap);
+    let exactly_seven = classify(
+        CheckId::IncompleteMultipartPolicyGap,
+        policy_ev(Some(false), Some(1i128), Some(7i128)),
+        rates_unavailable(),
+        30,
+        100,
+    );
+    assert(exactly_seven == Classification::NotEligible);
+    let no_upload = classify(
+        CheckId::IncompleteMultipartPolicyGap,
+        policy_ev(Some(false), Some(0i128), None),
+        rates_unavailable(),
+        30,
+        100,
+    );
+    assert(no_upload == Classification::NotEligible);
+    let missing_age = classify(
+        CheckId::IncompleteMultipartPolicyGap,
+        policy_ev(Some(false), Some(1i128), None),
+        rates_unavailable(),
+        30,
+        100,
+    );
+    assert(missing_age == Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence));
+    let missing_listing = classify(
+        CheckId::IncompleteMultipartPolicyGap,
+        policy_ev(Some(false), None, None),
+        rates_unavailable(),
+        30,
+        100,
+    );
+    assert(missing_listing == Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence));
+    let abort_present = classify(
+        CheckId::IncompleteMultipartPolicyGap,
+        policy_ev(Some(true), Some(1i128), Some(8i128)),
+        rates_unavailable(),
+        30,
+        100,
+    );
+    assert(abort_present == Classification::NotEligible);
 }
 
 fn witness_ids_are_isolated() {
@@ -241,15 +309,7 @@ fn witness_ids_are_isolated() {
     assert(absent_rule == Classification::PolicyGap);
     let unknown_rule = classify(
         CheckId::IncompleteMultipartPolicyGap,
-        MultipartEvidence {
-            incomplete_part_bytes: 0i128,
-            age_qualified_bytes: Some(
-                AgeQualifiedBytes { bytes: 0i128, aggregate_bytes: 0i128, lookback_days: 30 },
-            ),
-            standard_storage: Some(true),
-            has_abort_rule: None,
-            protection: None,
-        },
+        policy_ev(None, Some(1i128), Some(8i128)),
         rates_unavailable(),
         30,
         100,
@@ -257,15 +317,7 @@ fn witness_ids_are_isolated() {
     assert(unknown_rule == Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence));
     let present_rule = classify(
         CheckId::IncompleteMultipartPolicyGap,
-        MultipartEvidence {
-            incomplete_part_bytes: 0i128,
-            age_qualified_bytes: Some(
-                AgeQualifiedBytes { bytes: 0i128, aggregate_bytes: 0i128, lookback_days: 30 },
-            ),
-            standard_storage: Some(true),
-            has_abort_rule: Some(true),
-            protection: None,
-        },
+        policy_ev(Some(true), Some(1i128), Some(8i128)),
         rates_unavailable(),
         30,
         100,
@@ -282,6 +334,8 @@ fn witness_negative_bytes_invalid_before_zero_no_match() {
             standard_storage: Some(true),
             has_abort_rule: Some(false),
             protection: None,
+            incomplete_upload_count: None,
+            oldest_incomplete_upload_age_days: None,
         },
         rates_unavailable(),
         30,
@@ -305,6 +359,8 @@ fn witness_missing_age_not_assessed() {
         standard_storage: Some(true),
         has_abort_rule: Some(false),
         protection: None,
+        incomplete_upload_count: None,
+        oldest_incomplete_upload_age_days: None,
     };
     let result = classify(CheckId::AbandonedMultipartBytes, ev, rates_unavailable(), 30, 100);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence));
@@ -434,6 +490,8 @@ fn witness_protection_does_not_alter_classification() {
         standard_storage: Some(true),
         has_abort_rule: Some(false),
         protection: Some(true),
+        incomplete_upload_count: None,
+        oldest_incomplete_upload_age_days: None,
     };
     let bare = MultipartEvidence { protection: None, ..with };
     let protected = classify(

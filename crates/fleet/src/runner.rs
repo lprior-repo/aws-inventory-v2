@@ -194,20 +194,10 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             })
             .transpose()
             .map_err(|_| RunFailure::failed("region_identity"))?;
-        let partition = match target.partition() {
-            inventory_fleet_core::Partition::Aws => inventory_engine::inventory::SweepPartition::Aws,
-            inventory_fleet_core::Partition::AwsCn => {
-                inventory_engine::inventory::SweepPartition::AwsCn
-            }
-            inventory_fleet_core::Partition::AwsUsGov => {
-                inventory_engine::inventory::SweepPartition::AwsUsGov
-            }
-        };
         let scope = SweepTarget {
             account,
             regions: regions.as_deref(),
             resume: self.options.resume,
-            partition,
         };
         let config = self.sweep_config();
         let quota = self.quotas.target(target, account, &config).await?;

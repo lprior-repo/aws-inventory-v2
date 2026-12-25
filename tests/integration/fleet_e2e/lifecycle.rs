@@ -44,6 +44,7 @@ async fn warm_lifecycle(multiplexed: bool) -> Result<()> {
         if multiplexed {
             session.fixture.multiplex_pages()?;
         }
+        session.fixture.request_every_region()?;
         let worker = Worker::launch(&session).await?;
         let exercised = tokio::time::timeout(DEADLINE, exercise(&session, &worker, &script)).await;
         let exercised = match exercised { Ok(result) => result, Err(error) => Err(error.into()) };

@@ -59,8 +59,6 @@ pub enum ResumeMode {
 #[derive(Clone, Copy)]
 pub struct SweepTarget<'a> {
     pub account: &'a AccountId,
-    /// Partition recorded on the account's sweep; it must match on resume.
-    pub partition: inventory_engine::inventory::SweepPartition,
     /// Restricts the enabled regions returned by AWS. None means all enabled.
     pub regions: Option<&'a [RegionId]>,
     pub resume: ResumeMode,

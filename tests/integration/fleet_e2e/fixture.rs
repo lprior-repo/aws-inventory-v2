@@ -199,6 +199,23 @@ impl Fixture {
         Ok(())
     }
 
+    /// Sweep every enabled region: only unfiltered sweeps retire resources.
+    pub(super) fn request_every_region(&self) -> Result<()> {
+        let mut plan: Value = toml::from_str(&std::fs::read_to_string(&self.plan)?)?;
+        let targets = plan
+            .get_mut("targets")
+            .and_then(Value::as_array_mut)
+            .context("fleet targets")?;
+        for target in targets {
+            target
+                .as_object_mut()
+                .context("fleet target")?
+                .remove("regions");
+        }
+        std::fs::write(&self.plan, toml::to_string(&plan)?)?;
+        Ok(())
+    }
+
     pub(super) fn multiplex_pages(&self) -> Result<()> {
         let mut plan: Value = toml::from_str(&std::fs::read_to_string(&self.plan)?)?;
         let budget = plan

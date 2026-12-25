@@ -38,13 +38,6 @@ impl SweepPartition {
         }
     }
 
-    /// The partition a plan can record for `region`; `None` for isolated ones.
-    pub fn for_region(region: &str) -> Option<Self> {
-        [Self::Aws, Self::AwsCn, Self::AwsUsGov]
-            .into_iter()
-            .find(|partition| partition.accepts_region(region))
-    }
-
     pub(crate) fn accepts_region(self, region: &str) -> bool {
         match self {
             Self::Aws => {

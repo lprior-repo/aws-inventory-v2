@@ -220,6 +220,120 @@ fn pack_deduplicates_and_recovers_after_incomplete_evidence() {
     );
 }
 
+#[test]
+fn same_subject_identity_conflict_publishes_no_items_in_either_order() {
+    let first = classic();
+    let mut second = classic();
+    second.registered_targets = Some(1);
+
+    assert!(assess(&first).is_match());
+    assert!(!assess(&second).is_match());
+    let forward = assess_pack(&[first.clone(), second.clone()]).unwrap();
+    let reverse = assess_pack(&[second, first.clone()]).unwrap();
+    assert_eq!(forward, reverse);
+    assert_eq!(forward.assessments.len(), 1);
+    assert_eq!(
+        forward.assessments[0].decision,
+        Decision::Unknown(UnknownReason::ConflictingEvidence)
+    );
+    assert_eq!(forward.items().count(), 0);
+}
+
+#[test]
+fn cross_check_shared_evidence_rejects_both_before_items_publish() {
+    let first = classic();
+    let mut second = offhours();
+    second.subject = first.subject.clone();
+    second.evidence_id = first.evidence_id.clone();
+
+    assert!(assess(&first).is_match());
+    assert!(assess(&second).is_match());
+    for observations in [
+        vec![first.clone(), second.clone()],
+        vec![second.clone(), first.clone()],
+    ] {
+        let pack = assess_pack(&observations).unwrap();
+        assert_eq!(pack.assessments.len(), 2);
+        assert!(pack.assessments.iter().all(|assessment| {
+            matches!(
+                assessment.decision,
+                Decision::Unknown(UnknownReason::ConflictingEvidence)
+            ) && assessment.item.is_none()
+        }));
+        assert_eq!(pack.items().count(), 0);
+    }
+
+    let recovered = assess_pack(&[first]).unwrap();
+    assert_eq!(recovered.items().count(), 1);
+}
+
+#[test]
+fn reused_evidence_identity_cannot_double_count_across_subjects_or_ids() {
+    let first = classic();
+    let mut cross_id = offhours();
+    cross_id.evidence_id = first.evidence_id.clone();
+    let mut cross_subject = classic();
+    cross_subject.subject = Some("classic-lb-replica".into());
+
+    for second in [cross_id, cross_subject] {
+        assert!(assess(&first).is_match());
+        assert!(assess(&second).is_match());
+        let forward = assess_pack(&[first.clone(), second.clone()]).unwrap();
+        let reverse = assess_pack(&[second, first.clone()]).unwrap();
+        assert_eq!(forward, reverse);
+        assert_eq!(forward.items().count(), 0);
+        assert_eq!(forward.assessments.len(), 2);
+        assert!(forward.assessments.iter().all(|assessment| {
+            matches!(
+                assessment.decision,
+                Decision::Unknown(UnknownReason::ConflictingEvidence)
+            )
+        }));
+    }
+}
+
+#[test]
+fn shared_evidence_preserves_individual_rejections_in_both_orders() {
+    let eligible = classic();
+    let mut active = offhours();
+    active.evidence_id = eligible.evidence_id.clone();
+    active.active_counterexample = true;
+    let mut unknown = active.clone();
+    unknown.active_counterexample = false;
+    unknown.interval = None;
+
+    for (rejected, expected) in [
+        (
+            active,
+            Decision::NoMatch(NoMatchReason::ActiveCounterexample),
+        ),
+        (unknown, Decision::Unknown(UnknownReason::MissingInterval)),
+    ] {
+        assert_eq!(assess(&rejected).decision, expected);
+        let forward = assess_pack(&[eligible.clone(), rejected.clone()]).unwrap();
+        let reverse = assess_pack(&[rejected.clone(), eligible.clone()]).unwrap();
+        assert_eq!(forward, reverse);
+        assert_eq!(forward.assessments.len(), 2);
+        let eligible_result = forward
+            .assessments
+            .iter()
+            .find(|assessment| assessment.check == eligible.check)
+            .unwrap();
+        let rejected_result = forward
+            .assessments
+            .iter()
+            .find(|assessment| assessment.check == rejected.check)
+            .unwrap();
+        assert!(matches!(
+            eligible_result.decision,
+            Decision::Unknown(UnknownReason::ConflictingEvidence)
+        ));
+        assert_eq!(rejected_result.decision, expected);
+        assert!(eligible_result.item.is_none());
+        assert!(rejected_result.item.is_none());
+    }
+}
+
 fn resource_key(id: &str) -> inventory_core::inventory::ResourceKey {
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 

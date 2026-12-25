@@ -90,6 +90,39 @@ fn native_kind_comparison_is_exact() {
     assert(!other_kind);
 }
 
+fn eip_association_classification() {
+    let by_association = decision_core::eip_has_association_evidence(true, false, false);
+    let by_instance = decision_core::eip_has_association_evidence(false, true, false);
+    let by_interface = decision_core::eip_has_association_evidence(false, false, true);
+    let absent = decision_core::eip_has_association_evidence(false, false, false);
+    assert(by_association && by_instance && by_interface);
+    assert(!absent);
+    let linked = match decision_core::eip_association_state(true, false) {
+        decision_core::EipAssociationState::Associated => true,
+        decision_core::EipAssociationState::Unassociated => false,
+        decision_core::EipAssociationState::Unknown => false,
+    };
+    let unlinked = match decision_core::eip_association_state(false, true) {
+        decision_core::EipAssociationState::Associated => false,
+        decision_core::EipAssociationState::Unassociated => true,
+        decision_core::EipAssociationState::Unknown => false,
+    };
+    let unknown = match decision_core::eip_association_state(false, false) {
+        decision_core::EipAssociationState::Associated => false,
+        decision_core::EipAssociationState::Unassociated => false,
+        decision_core::EipAssociationState::Unknown => true,
+    };
+    let both = match decision_core::eip_association_state(true, true) {
+        decision_core::EipAssociationState::Associated => true,
+        decision_core::EipAssociationState::Unassociated => false,
+        decision_core::EipAssociationState::Unknown => false,
+    };
+    assert(linked);
+    assert(both);
+    assert(unlinked);
+    assert(unknown);
+}
+
 fn main() {
 }
 

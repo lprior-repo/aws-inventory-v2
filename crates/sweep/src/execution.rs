@@ -39,7 +39,10 @@ use inventory_core::{
     inventory::{AccountId, OperationId, Region, RegionId, ScopeKey, ServiceId},
 };
 use inventory_engine::{
-    inventory::{InventoryStore, ProjectionStore, SweepId, WorkSpec},
+    inventory::{
+        InventoryStore, ProjectionStore, SweepId, SweepPartition, SweepPlan, SweepSelection,
+        SweepSelectionMode, WorkSpec,
+    },
     limiter::{ApiExecutor, ExecutorConfig},
 };
 use inventory_sdk_runtime::{

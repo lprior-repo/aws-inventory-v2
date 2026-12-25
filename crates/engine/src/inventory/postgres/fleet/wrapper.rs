@@ -178,24 +178,6 @@ impl InventoryStore for PgFleetStore<'_> {
             .await
     }
 
-    async fn create_fleet_sweep_manifest_with_plan(
-        &self,
-        sweep: &SweepId,
-        account: &AccountId,
-        regions: Option<&[String]>,
-        plan: &SweepPlan,
-    ) -> Result<(), StoreError> {
-        self.store
-            .create_fleet_sweep_manifest_with_plan_guarded(
-                sweep,
-                account,
-                regions,
-                plan,
-                Some(&self.lease),
-            )
-            .await
-    }
-
     async fn resume_sweep(&self, sweep: &SweepId, account: &AccountId) -> Result<(), StoreError> {
         self.store
             .resume_sweep_guarded(sweep, account, Some(&self.lease))

@@ -185,15 +185,6 @@ impl InventoryStore for MemorySweep {
     ) -> Result<(), StoreError> {
         self.start(sweep, account, Some(plan))
     }
-    async fn create_fleet_sweep_manifest_with_plan(
-        &self,
-        sweep: &SweepId,
-        account: &AccountId,
-        _regions: Option<&[String]>,
-        plan: &SweepPlan,
-    ) -> Result<(), StoreError> {
-        self.start(sweep, account, Some(plan))
-    }
 
     async fn resume_sweep(&self, _sweep: &SweepId, _account: &AccountId) -> Result<(), StoreError> {
         Err(StoreError::Invalid("an in-memory sweep cannot be resumed"))

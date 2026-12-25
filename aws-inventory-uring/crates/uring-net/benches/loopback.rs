@@ -27,18 +27,26 @@ fn main() -> Result<()> {
     client.block_on(async {
         let driver = UringDriver::start(DriverConfig::default())?;
         for connections in [1, 10, 100] {
-            report("tokio", connections, run(connections, move || async move {
-                let stream = TcpStream::connect(addr).await?;
-                stream.set_nodelay(true)?;
-                Ok(stream)
-            })
-            .await?);
+            report(
+                "tokio",
+                connections,
+                run(connections, move || async move {
+                    let stream = TcpStream::connect(addr).await?;
+                    stream.set_nodelay(true)?;
+                    Ok(stream)
+                })
+                .await?,
+            );
             let driver = driver.clone();
-            report("uring", connections, run(connections, move || {
-                let driver = driver.clone();
-                async move { Ok(driver.connect(addr).await?) }
-            })
-            .await?);
+            report(
+                "uring",
+                connections,
+                run(connections, move || {
+                    let driver = driver.clone();
+                    async move { Ok(driver.connect(addr).await?) }
+                })
+                .await?,
+            );
         }
         Ok(())
     })

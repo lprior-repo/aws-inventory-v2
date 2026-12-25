@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
+use std::io;
 #[cfg(unix)]
 use std::io::Write;
-use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -571,7 +571,11 @@ impl UringReactor {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn adopt_stream(&mut self, fd: OwnedStream, peer_addr: SocketAddr) -> Result<ConnId, IoError> {
+    pub fn adopt_stream(
+        &mut self,
+        fd: OwnedStream,
+        peer_addr: SocketAddr,
+    ) -> Result<ConnId, IoError> {
         let conn_id = self.alloc_conn_id();
         self.conns.insert(
             conn_id,

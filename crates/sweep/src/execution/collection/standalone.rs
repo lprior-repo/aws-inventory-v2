@@ -192,7 +192,13 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             };
             let bootstrap =
                 resources.bootstrap(self.catalog, &self.config, self.credentials, &self.services);
-            let mut context = context(bootstrap, store, self.account, resources, &self.progress)?;
+            let mut context = context(
+                bootstrap,
+                store,
+                self.account.clone(),
+                resources,
+                &self.progress,
+            )?;
             context.page_slots = self.page_slots.as_ref();
             context.bulk_lambda = self.bulk_lambda;
             if let Some(selectors) = self.listed_identities
@@ -219,47 +225,50 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                     context.lambda_versions = Some(lambda::Versions::default());
                 }
             }
-            // The plan is persisted before any root is seeded.
-            let planned = enumeration_work(&context, &sweep, &self.regions)?;
-            let partition = self.regions.iter().find_map(|region| match region {
-                Region::Global => None,
-                Region::Regional(region) => {
-                    inventory_engine::inventory::SweepPartition::for_region(region.as_str())
+            let home = resources.home.clone();
+            let account = self.account.clone();
+            let filtered =
+                self.config.requested_region()?.is_some() || self.listed_identities.is_some();
+            let selected_regions = self
+                .config
+                .requested_region()?
+                .map(|region| vec![Region::Regional(region)])
+                .unwrap_or_default();
+            let resuming = self.config.resume;
+            let admit = async |work: &[WorkSpec]| {
+                // A sweep started before plans were persisted finishes without one.
+                if resuming
+                    && store
+                        .create_sweep_manifest(&sweep, &account)
+                        .await
+                        .is_ok()
+                {
+                    return Ok(());
                 }
-            });
-            // A sweep started before plans were persisted finishes without one.
-            let unplanned = self.config.resume
-                && store
-                    .create_sweep_manifest(&sweep, &context.account)
-                    .await
-                    .is_ok();
-            match partition {
-                _ if unplanned => {}
-                Some(partition) => {
-                    let plan = root_plan(
-                        &context.account,
-                        partition,
-                        *store.registry().digest(),
-                        &planned.0,
-                    )?;
-                    store
-                        .create_sweep_manifest_with_plan(&sweep, &context.account, &plan)
-                        .await?;
+                match collection::plan_for_work(
+                    store,
+                    &account,
+                    &home,
+                    work,
+                    filtered,
+                    selected_regions.clone(),
+                )? {
+                    Some(plan) => {
+                        store
+                            .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+                            .await?
+                    }
+                    None => store.create_sweep_manifest(&sweep, &account).await?,
                 }
-                // Isolated partitions have no plan format, so they never retire.
-                None => {
-                    store
-                        .create_sweep_manifest(&sweep, &context.account)
-                        .await?;
-                }
-            }
+                Ok(())
+            };
             let mut summary = seed_and_drain(
                 &context,
                 &sweep,
                 &mut metrics,
-                self.regions,
-                planned,
+                std::future::ready(Ok(self.regions)),
                 "region count exceeds progress range",
+                admit,
             )
             .await?;
             metrics.endpoint_absent_scopes =

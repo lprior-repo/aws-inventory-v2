@@ -41,6 +41,8 @@ fn abandoned_bucket() -> MultipartEvidence {
         standard_storage: Some(true),
         has_abort_rule: Some(true),
         protection: None,
+        incomplete_upload_count: Some(1),
+        oldest_incomplete_upload_age_days: Some(45),
     }
 }
 
@@ -51,6 +53,8 @@ fn policy_gap_bucket() -> MultipartEvidence {
         standard_storage: Some(true),
         has_abort_rule: Some(false),
         protection: None,
+        incomplete_upload_count: Some(1),
+        oldest_incomplete_upload_age_days: Some(8),
     }
 }
 
@@ -693,6 +697,8 @@ fn public_intake_overflowing_monthly_savings_are_not_a_fabricated_amount() {
         standard_storage: Some(true),
         has_abort_rule: Some(true),
         protection: None,
+        incomplete_upload_count: Some(1),
+        oldest_incomplete_upload_age_days: Some(45),
     };
     let record = PolicyInput {
         price: Some(price_context_for_index(&index, &region)),
@@ -1695,15 +1701,21 @@ fn registration_keys_are_stable() {
         policy_gap.units,
         "has_abort_rule Boolean; hygiene only, with no billing units"
     );
-    assert_eq!(policy_gap.evidenced_signal, "has_abort_rule == Some(false)");
+    assert_eq!(
+        policy_gap.evidenced_signal,
+        "has_abort_rule == Some(false) and an incomplete upload older than 7 days"
+    );
     assert_eq!(
         policy_gap.threshold,
         "not applicable; never produces a priced component"
     );
-    assert_eq!(policy_gap.lookback, "not applicable");
+    assert_eq!(
+        policy_gap.lookback,
+        "oldest incomplete upload age_days > 7 (exactly 7 is not older); no incomplete upload is not eligible"
+    );
     assert_eq!(
         policy_gap.exclusions,
-        "an observed abort rule is not eligible; unknown policy evidence is not assessed"
+        "an observed abort rule is not eligible; unknown lifecycle evidence or missing or truncated upload-age evidence is not assessed"
     );
     assert_eq!(
         policy_gap.remediation,

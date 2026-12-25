@@ -55,3 +55,52 @@ pub(crate) fn selector(value: &str) -> bool {
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_accepts_exact_maximum_and_rejects_invalid_values() {
+        assert!(text("a", 1));
+        assert!(!text("", 1));
+        assert!(!text("ab", 1));
+        assert!(!text("a\n", 2));
+    }
+
+    #[test]
+    fn account_parses_twelve_digits_and_rejects_invalid_values() {
+        assert_eq!(account("000000000123"), Some(123));
+        assert_eq!(account("00000000001"), None);
+        assert_eq!(account("0000000000123"), None);
+        assert_eq!(account("00000000012a"), None);
+    }
+
+    #[test]
+    fn region_accepts_standard_name_and_rejects_invalid_names() {
+        assert!(region("us-east-1"));
+        assert!(!region("us-east"));
+        assert!(!region("us--1"));
+        assert!(!region("US-east-1"));
+        let long = format!("{}-a-a", "a".repeat(62));
+        assert!(!region(&long));
+    }
+
+    #[test]
+    fn environment_accepts_leading_underscore_and_rejects_invalid_names() {
+        assert!(environment("_leading"));
+        assert!(!environment("1leading"));
+        assert!(!environment("bad-name"));
+        assert!(!environment(""));
+    }
+
+    #[test]
+    fn selector_accepts_service_and_action_and_rejects_invalid_values() {
+        assert!(selector("ec2"));
+        assert!(selector("ec2:DescribeInstances"));
+        assert!(!selector("ec2::DescribeInstances"));
+        assert!(!selector(":DescribeInstances"));
+        assert!(!selector("ec2:"));
+        assert!(!selector("ec2 DescribeInstances"));
+    }
+}

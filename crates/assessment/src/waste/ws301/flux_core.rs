@@ -114,14 +114,22 @@ pub fn abandoned_gate(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(observation: i128{0 <= observation && observation <= 2}) -> u8{v: (observation == 0 && v == 1) || (observation == 1 && v == 0) || (observation == 2 && v == 2)}))]
+// Observation codes: 0 lifecycle unknown, 1 abort rule present, 2 absent with upload-age
+// evidence missing, 3 absent with no incomplete upload, 4 absent with the oldest incomplete
+// upload at most 7 days old, 5 absent with an incomplete upload older than 7 days, 6 invalid
+// quantity. Outputs: 0 not eligible, 1 missing policy evidence, 2 policy gap, 3 missing age
+// evidence, 4 invalid quantity.
+#[cfg_attr(flux, flux::sig(fn(observation: i128{0 <= observation && observation <= 6}) -> u8{v: (observation == 0 && v == 1) || (observation == 1 && v == 0) || (observation == 2 && v == 3) || (observation == 3 && v == 0) || (observation == 4 && v == 0) || (observation == 5 && v == 2) || (observation == 6 && v == 4)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if observation == 0 { 1u8 } else if observation == 1 { 0u8 } else if observation == 2 { 2u8 } else { 3u8 }))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if observation == 0 { 1u8 } else if observation == 1 { 0u8 } else if observation == 2 { 3u8 } else if observation == 3 { 0u8 } else if observation == 4 { 0u8 } else if observation == 5 { 2u8 } else { 4u8 }))]
 pub fn policy_gap_outcome(observation: i128) -> u8 {
     match observation {
         0 => 1,
         1 => 0,
-        2 => 2,
-        _ => 3,
+        2 => 3,
+        3 => 0,
+        4 => 0,
+        5 => 2,
+        _ => 4,
     }
 }

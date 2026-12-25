@@ -18,7 +18,10 @@ fn require_directory(path: &Path) -> Result<()> {
     if fs::symlink_metadata(path)?.is_dir() {
         Ok(())
     } else {
-        Err(invalid(format!("Refusing non-directory {}", path.display())))
+        Err(invalid(format!(
+            "Refusing non-directory {}",
+            path.display()
+        )))
     }
 }
 

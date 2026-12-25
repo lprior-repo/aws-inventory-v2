@@ -1,6 +1,5 @@
 use super::*;
 use inventory_core::catalog::runtime::ExecutionBranch;
-use inventory_engine::inventory::{SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode};
 
 #[derive(Default)]
 pub(in crate::execution) struct RootCounts {
@@ -9,22 +8,14 @@ pub(in crate::execution) struct RootCounts {
     pub(in crate::execution) retired: std::collections::BTreeMap<&'static str, u64>,
 }
 
-#[cfg(test)]
 pub(in crate::execution) async fn seed_enumerations(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     regions: &[Region],
+    admit: impl AsyncFnOnce(&[WorkSpec]) -> Result<(), SweepError>,
     resolve_ahead: impl FnOnce(std::collections::BTreeSet<String>),
 ) -> Result<RootCounts, SweepError> {
-    let roots = enumeration_work(context, sweep, regions)?;
-    seed_roots(context, roots, resolve_ahead).await
-}
-
-pub(in crate::execution) async fn seed_roots(
-    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
-    (work, hosts): (Vec<WorkSpec>, std::collections::BTreeSet<String>),
-    resolve_ahead: impl FnOnce(std::collections::BTreeSet<String>),
-) -> Result<RootCounts, SweepError> {
+    let (work, hosts) = enumeration_work(context, sweep, regions)?;
     if context.bootstrap.config.endpoint.is_none() {
         resolve_ahead(hosts);
     }
@@ -50,6 +41,7 @@ pub(in crate::execution) async fn seed_roots(
             "scheduled roots exceed planned roots",
         ))?;
     // Persist excluded scopes too. They never grant deletion authority.
+    admit(&work).await?;
     context.store.seed_works(&work).await?;
     Ok(counts)
 }
@@ -86,39 +78,7 @@ fn add_endpoint_host(
     }
 }
 
-/// The authoritative plan for the roots about to be seeded. A filtered sweep
-/// is still full over its own roots: misses are counted only under a completed
-/// root, and a different root set restarts the count.
-pub(in crate::execution) fn root_plan(
-    account: &AccountId,
-    partition: SweepPartition,
-    catalog_digest: [u8; 32],
-    work: &[WorkSpec],
-) -> Result<SweepPlan, SweepError> {
-    // An unavailable root is never claimed, so it cannot be part of the roots
-    // that must complete. With nothing available, keep every root: such a plan
-    // never becomes authoritative.
-    let mut roots: Vec<&ScopeKey> = work
-        .iter()
-        .filter(|work| !work.is_region_unavailable())
-        .map(WorkSpec::scope)
-        .collect();
-    if roots.is_empty() {
-        roots = work.iter().map(WorkSpec::scope).collect();
-    }
-    roots.sort_unstable();
-    roots.dedup();
-    let mode = if roots.is_empty() {
-        SweepSelectionMode::Selected
-    } else {
-        SweepSelectionMode::Full
-    };
-    let selection =
-        SweepSelection::from_dimensions(mode, account.clone(), partition, Vec::new(), &[])?;
-    Ok(SweepPlan::new(selection, catalog_digest, roots)?)
-}
-
-pub(in crate::execution) fn enumeration_work(
+fn enumeration_work(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     regions: &[Region],
@@ -786,7 +746,8 @@ pub(in crate::execution) mod tests {
             let mut context = resources.runtime(&catalog, &store, &progress)?;
             context.page_slots = slots;
             let sweep = SweepId::new(name.to_owned())?;
-            let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
+            let counts =
+                seed_enumerations(&context, &sweep, &regions, async |_| Ok(()), drop).await?;
             let roots: Vec<(Vec<u8>, bool)> = sqlx::query_as(
                 "SELECT scope_key,state=0 FROM work_queue WHERE sweep_id=$1 ORDER BY scope_key",
             )

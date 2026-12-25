@@ -101,8 +101,7 @@ fn observation(value: Option<bool>) -> TestResult<Observation> {
 }
 
 async fn seed(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
-    pages::create_planned_manifest(store, &[pages::work("parents", None)?]).await?;
-    let lease = pages::seed(store, "parents").await?;
+    let lease = pages::planned_seed(store, "parents").await?;
     let parents = ["parent_a", "parent_b"]
         .into_iter()
         .map(|id| pages::observation(id, [], Exclusions::none()))
@@ -118,12 +117,12 @@ async fn seed(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
             None,
         )
         .await?;
-    let children = [
+    let refresh_roots = [
         pages::work("refresh", Some(pages::key("parent_a")?))?,
         pages::work("refresh", Some(pages::key("parent_b")?))?,
     ];
-    pages::create_planned_manifest(store, &children).await?;
-    store.seed_works(&children).await?;
+    pages::create_planned_manifest(store, &refresh_roots).await?;
+    store.seed_works(&refresh_roots).await?;
     let (left, right) = claim_parent_leases(store, "refresh", 10).await?;
     let (_, left) = store
         .commit_page_keeping(
@@ -232,14 +231,12 @@ async fn retire_one_owner(store: &PgStore, pool: &PgPool, _: &str) -> TestResult
     ).execute(pool).await?.rows_affected();
     assert_eq!(seeded, 2);
     for (sweep, at) in [("first-facet-miss", 100), ("second-facet-miss", 200)] {
-        let children = vec![
+        let roots = [
             pages::work(sweep, Some(pages::key("parent_a")?))?,
             pages::work(sweep, Some(pages::key("parent_b")?))?,
         ];
-        pages::create_planned_manifest(store, &children).await?;
-        store
-            .seed_works(&children)
-            .await?;
+        pages::create_planned_manifest(store, &roots).await?;
+        store.seed_works(&roots).await?;
         let (missing, retained) = claim_parent_leases(store, sweep, at).await?;
         assert_eq!(
             missing.scope().parent().map(|key| key.id.as_str()),

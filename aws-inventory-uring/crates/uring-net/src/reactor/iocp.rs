@@ -21,21 +21,22 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_GEN_FAILURE, ERROR_IO_PENDING, ERROR_NOT_FOUND, ERROR_OPERATION_ABORTED,
     HANDLE, INVALID_HANDLE_VALUE, RtlNtStatusToDosError, WAIT_TIMEOUT,
 };
-use windows_sys::core::GUID;
 use windows_sys::Win32::Networking::WinSock::{
     LPFN_CONNECTEX, SIO_GET_EXTENSION_FUNCTION_POINTER, SO_UPDATE_CONNECT_CONTEXT, SOCKADDR,
     SOCKET, SOL_SOCKET, WSABUF, WSAID_CONNECTEX, WSAIoctl, WSARecv, WSASend, closesocket,
     setsockopt,
 };
 use windows_sys::Win32::System::IO::{
-    CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatusEx, PostQueuedCompletionStatus, OVERLAPPED, OVERLAPPED_ENTRY,
+    CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatusEx, OVERLAPPED, OVERLAPPED_ENTRY,
+    PostQueuedCompletionStatus,
 };
 use windows_sys::Win32::System::Threading::INFINITE;
+use windows_sys::core::GUID;
 
 use std::sync::Arc;
 
 use super::{
-    CompletionCallback, ConnEntry, ConnId, Completion, DROP_DRAIN_TIMEOUT, InFlightOp, IoError,
+    Completion, CompletionCallback, ConnEntry, ConnId, DROP_DRAIN_TIMEOUT, InFlightOp, IoError,
     OpId, OpState, OwnedStream, ReactorConfig, UringReactor, pin_current_thread,
 };
 use crate::bufpool::{BufPool, BufPoolError, OwnedBuf};
@@ -76,16 +77,13 @@ impl Port {
     /// Posts a wake completion to the port without an associated socket.
     pub(super) fn wake(&self) -> io::Result<()> {
         // SAFETY: post a completion with no overlapped structure (NULL).
-        let ok = unsafe {
-            PostQueuedCompletionStatus(self.0, 0, 0, ptr::null_mut())
-        };
+        let ok = unsafe { PostQueuedCompletionStatus(self.0, 0, 0, ptr::null_mut()) };
         if ok == 0 {
             Err(io::Error::last_os_error())
         } else {
             Ok(())
         }
     }
-
 }
 
 impl Drop for Port {
@@ -204,7 +202,11 @@ impl UringReactor {
         })
     }
 
-    pub fn adopt_stream(&mut self, fd: OwnedStream, peer_addr: SocketAddr) -> Result<ConnId, IoError> {
+    pub fn adopt_stream(
+        &mut self,
+        fd: OwnedStream,
+        peer_addr: SocketAddr,
+    ) -> Result<ConnId, IoError> {
         self.port.associate(fd.as_raw_socket() as usize)?;
         let conn_id = self.alloc_conn_id();
         self.conns.insert(
@@ -400,13 +402,7 @@ impl UringReactor {
                 None,
             )
         };
-        self.track_io(
-            op_id,
-            OpState::Recv { conn, buf },
-            callback,
-            ov,
-            rc == 0,
-        );
+        self.track_io(op_id, OpState::Recv { conn, buf }, callback, ov, rc == 0);
         Ok(op_id)
     }
 

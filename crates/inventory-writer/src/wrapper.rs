@@ -55,18 +55,6 @@ impl InventoryStore for BufferedFleetStore<'_> {
             .create_sweep_manifest_with_plan(sweep, account, plan)
             .await
     }
-    async fn create_fleet_sweep_manifest_with_plan(
-        &self,
-        sweep: &SweepId,
-        account: &AccountId,
-        regions: Option<&[String]>,
-        plan: &inventory_engine::inventory::SweepPlan,
-    ) -> Result<(), StoreError> {
-        self.require_account(account)?;
-        self.inner
-            .create_fleet_sweep_manifest_with_plan(sweep, account, regions, plan)
-            .await
-    }
     async fn claim(
         &self,
         sweep: &SweepId,

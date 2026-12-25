@@ -82,10 +82,7 @@ impl HostMemory {
     #[must_use]
     pub fn from_readings(readings: MemoryReadings<'_>) -> Self {
         let host = readings.meminfo.and_then(mem_available_bytes);
-        let cgroup = readings
-            .cgroup_max
-            .zip(readings.cgroup_current)
-            .and_then(|(max, current)| cgroup_room(max, current));
+        let cgroup = cgroup_room(readings.cgroup_max, readings.cgroup_current);
         match (host, cgroup) {
             (Some(host), Some(cgroup)) if cgroup < host => headroom(cgroup, MemorySource::Cgroup),
             (Some(host), _) => headroom(host, MemorySource::MemAvailable),
@@ -142,11 +139,19 @@ fn cgroup_v2_path(cgroup: &str) -> Option<&str> {
     cgroup.lines().find_map(|line| line.strip_prefix("0::"))
 }
 
+/// Room available under the cgroup ceiling. With a numeric `memory.max` but a
+/// missing or unparseable `memory.current`, the limit itself is the room.
 /// `None` when the cgroup has no memory ceiling (`max`).
-fn cgroup_room(max: &str, current: &str) -> Option<u64> {
-    let max = max.trim().parse::<u64>().ok()?;
-    let current = current.trim().parse::<u64>().ok()?;
-    Some(max.saturating_sub(current))
+fn cgroup_room(max: Option<&str>, current: Option<&str>) -> Option<u64> {
+    let max = max?.trim().parse::<u64>().ok()?;
+    let room = match current {
+        Some(current) => current
+            .trim()
+            .parse::<u64>()
+            .map_or(max, |used| max.saturating_sub(used)),
+        None => max,
+    };
+    Some(room)
 }
 
 #[cfg(test)]
@@ -180,6 +185,34 @@ mod tests {
         });
         assert_eq!(
             memory,
+            HostMemory {
+                bytes: 805_306_368,
+                source: MemorySource::MemAvailable
+            }
+        );
+    }
+
+    #[test]
+    fn cgroup_limit_holds_when_current_is_unreadable() {
+        for current in [None, Some("garbage\n")] {
+            assert_eq!(
+                HostMemory::from_readings(MemoryReadings {
+                    meminfo: Some(MEMINFO),
+                    cgroup_max: Some("536870912\n"),
+                    cgroup_current: current,
+                }),
+                HostMemory {
+                    bytes: 402_653_184,
+                    source: MemorySource::Cgroup
+                }
+            );
+        }
+        assert_eq!(
+            HostMemory::from_readings(MemoryReadings {
+                meminfo: Some(MEMINFO),
+                cgroup_max: Some("max\n"),
+                cgroup_current: None,
+            }),
             HostMemory {
                 bytes: 805_306_368,
                 source: MemorySource::MemAvailable

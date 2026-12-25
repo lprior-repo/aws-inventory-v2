@@ -830,4 +830,10 @@ mod consumer_tests {
         consumer_tests::duplicate_binding_and_missing_price_reject_batch()?;
         Ok(())
     }
+
+    #[test]
+    fn redaction_withholds_account_but_retains_amount() -> Result<(), Box<dyn std::error::Error>> {
+        consumer_tests::redaction_withholds_account_but_retains_amount()?;
+        Ok(())
+    }
 }

@@ -2,7 +2,8 @@
 EXTENDS Integers, Sequences, FiniteSets, TLC
 
 CONSTANT Scenario
-Scenarios == {"happy", "target", "dns", "production", "short-schedule", "missing-scope", "missing-schedule", "missing-environment", "protected", "recovery", "active", "interval-buckets", "hadr", "offhours-hadr", "health-check-only", "standby", "business-hours-exception"}
+Scenarios == {"happy", "target", "dns", "production", "short-schedule", "missing-scope", "missing-schedule", "missing-environment", "protected", "recovery", "active", "interval-buckets", "hadr", "offhours-hadr", "health-check-only", "standby", "business-hours-exception", "identity-nomatch-forward", "identity-nomatch-reverse", "identity-unknown-forward", "identity-unknown-reverse", "scope-provenance-kind", "shared-evidence"}
+PackScenarios == {"identity-nomatch-forward", "identity-nomatch-reverse", "identity-unknown-forward", "identity-unknown-reverse", "shared-evidence"}
 ASSUME Scenario \in Scenarios
 
 OrphanID == "balancing.orphaned_classic_lb"
@@ -12,24 +13,29 @@ Daily12 == [day \in 1..30 |-> 12]
 Classic == [id |-> OrphanID, kind |-> "classic", env |-> "unknown", days |-> 30,
     targets |-> 0, refs |-> 0, scope |-> "complete", schedule |-> Daily12,
     scheduleKnown |-> TRUE, protected |-> FALSE, active |-> FALSE, hadr |-> FALSE,
-    healthCheckOnly |-> FALSE, standby |-> FALSE, businessHoursException |-> FALSE]
+    healthCheckOnly |-> FALSE, standby |-> FALSE, businessHoursException |-> FALSE,
+    subject |-> "classic-lb", evidence |-> "classic-evidence", provenance |-> "classic-elb-and-dns"]
 Offhours == [id |-> OffhoursID, kind |-> "application", env |-> "nonproduction", days |-> 30,
     targets |-> 0, refs |-> 0, scope |-> "complete", schedule |-> Daily12,
     scheduleKnown |-> TRUE, protected |-> FALSE, active |-> FALSE, hadr |-> FALSE,
-    healthCheckOnly |-> FALSE, standby |-> FALSE, businessHoursException |-> FALSE]
+    healthCheckOnly |-> FALSE, standby |-> FALSE, businessHoursException |-> FALSE,
+    subject |-> "application-lb", evidence |-> "schedule-evidence", provenance |-> "load-balancer-and-schedule"]
 
 ShortSchedule == [Offhours EXCEPT !.schedule = [Daily12 EXCEPT ![30] = 11]]
+Targeted == [Classic EXCEPT !.targets = 1]
+PartialScope == [Classic EXCEPT !.scope = "partial"]
+SharedOffhours == [Offhours EXCEPT !.evidence = "classic-evidence"]
 
 Calls == CASE Scenario = "happy" -> <<Classic, Offhours>>
-    [] Scenario = "target" -> <<[Classic EXCEPT !.targets = 1]>>
+    [] Scenario = "target" -> <<Targeted>>
     [] Scenario = "dns" -> <<[Classic EXCEPT !.refs = 1]>>
     [] Scenario = "production" -> <<[Offhours EXCEPT !.env = "production"]>>
     [] Scenario = "short-schedule" -> <<ShortSchedule>>
-    [] Scenario = "missing-scope" -> <<[Classic EXCEPT !.scope = "partial"]>>
+    [] Scenario = "missing-scope" -> <<PartialScope>>
     [] Scenario = "missing-schedule" -> <<[Offhours EXCEPT !.scheduleKnown = FALSE]>>
     [] Scenario = "missing-environment" -> <<[Offhours EXCEPT !.env = "unknown"]>>
     [] Scenario = "protected" -> <<[Classic EXCEPT !.protected = TRUE]>>
-    [] Scenario = "recovery" -> <<[Classic EXCEPT !.scope = "partial"], Classic>>
+    [] Scenario = "recovery" -> <<PartialScope, Classic>>
     [] Scenario = "active" -> <<[Classic EXCEPT !.active = TRUE]>>
     [] Scenario = "hadr" -> <<[Classic EXCEPT !.hadr = TRUE]>>
     [] Scenario = "offhours-hadr" -> <<[Offhours EXCEPT !.hadr = TRUE]>>
@@ -37,6 +43,12 @@ Calls == CASE Scenario = "happy" -> <<Classic, Offhours>>
     [] Scenario = "standby" -> <<[Offhours EXCEPT !.standby = TRUE]>>
     [] Scenario = "business-hours-exception" -> <<Classic, [Offhours EXCEPT !.businessHoursException = TRUE]>>
     [] Scenario = "interval-buckets" -> <<[Classic EXCEPT !.days = 29]>>
+    [] Scenario = "identity-nomatch-forward" -> <<Classic, Targeted>>
+    [] Scenario = "identity-nomatch-reverse" -> <<Targeted, Classic>>
+    [] Scenario = "identity-unknown-forward" -> <<Classic, PartialScope>>
+    [] Scenario = "identity-unknown-reverse" -> <<PartialScope, Classic>>
+    [] Scenario = "scope-provenance-kind" -> <<PartialScope, [Classic EXCEPT !.provenance = "load-balancer-and-schedule"], [Classic EXCEPT !.kind = "application"]>>
+    [] Scenario = "shared-evidence" -> <<Classic, SharedOffhours>>
 
 CallLimit == Len(Calls)
 Outcomes == {"finding", "no-finding", "not-assessed", "excluded"}
@@ -45,9 +57,20 @@ Assessment(input, outcome) == [id |-> input.id, decision |-> outcome, economicEf
 IntervalComplete(input) == input.days = 30
 ScheduleComplete(input) == input.scheduleKnown
 OffhoursQualified(input) == DOMAIN input.schedule = 1..30 /\ \A day \in DOMAIN input.schedule : 12 <= input.schedule[day] /\ input.schedule[day] <= 24
+ExpectedProvenance(id) == IF id = OrphanID THEN "classic-elb-and-dns" ELSE "load-balancer-and-schedule"
+WrongProvenanceOrKind(input) == input.provenance # ExpectedProvenance(input.id) \/ (input.id = OrphanID /\ input.kind # "classic")
+
+IdentityConflict(index) == \E other \in 1..CallLimit : other # index /\ Calls[other].id = Calls[index].id /\ Calls[other].subject = Calls[index].subject /\ Calls[other] # Calls[index]
+SharedEvidence(index) == \E other \in 1..CallLimit : other # index /\ Calls[other].evidence = Calls[index].evidence /\ (Calls[other].id # Calls[index].id \/ Calls[other].subject # Calls[index].subject)
+PackOutcome(index, decision) ==
+    IF IdentityConflict(index) THEN "not-assessed"
+    ELSE IF SharedEvidence(index) /\ decision \in {"finding", "excluded"} THEN "not-assessed"
+    ELSE decision
+Final(index, decision) == IF Scenario \in PackScenarios THEN PackOutcome(index, decision) ELSE decision
 
 Decision(input) ==
     IF input.days # 30 THEN "not-assessed"
+    ELSE IF WrongProvenanceOrKind(input) THEN "no-finding"
     ELSE IF input.protected THEN "excluded"
     ELSE IF input.active THEN "no-finding"
     ELSE IF input.hadr \/ input.healthCheckOnly \/ input.standby THEN "no-finding"
@@ -62,7 +85,9 @@ Decision(input) ==
     ELSE IF ~OffhoursQualified(input) THEN "no-finding"
     ELSE "finding"
 PublicDecision(input) ==
-    IF input.days # 30 \/ (input.id = OrphanID /\ input.scope # "complete") THEN "not-assessed"
+    IF input.days # 30 THEN "not-assessed"
+    ELSE IF WrongProvenanceOrKind(input) THEN "no-finding"
+    ELSE IF input.id = OrphanID /\ input.scope # "complete" THEN "not-assessed"
     ELSE IF input.protected THEN "excluded"
     ELSE IF input.active \/ input.hadr \/ input.healthCheckOnly \/ input.standby THEN "no-finding"
     ELSE IF input.id = OffhoursID /\ (input.businessHoursException \/ input.env = "production") THEN "no-finding"
@@ -78,11 +103,11 @@ Init == /\ phase = "ready" /\ call = 1 /\ result = "none" /\ results = <<>> /\ c
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ result' = Decision(Calls[call])
-    /\ results' = Append(results, Assessment(Calls[call], Decision(Calls[call])))
-    /\ consumerResult' = PublicDecision(Calls[call])
-    /\ resultsHistory' = Append(resultsHistory, Decision(Calls[call]))
-    /\ consumerHistory' = Append(consumerHistory, PublicDecision(Calls[call]))
+    /\ result' = Final(call, Decision(Calls[call]))
+    /\ results' = Append(results, Assessment(Calls[call], Final(call, Decision(Calls[call]))))
+    /\ consumerResult' = Final(call, PublicDecision(Calls[call]))
+    /\ resultsHistory' = Append(resultsHistory, Final(call, Decision(Calls[call])))
+    /\ consumerHistory' = Append(consumerHistory, Final(call, PublicDecision(Calls[call])))
     /\ IF call < CallLimit
        THEN /\ call' = call + 1 /\ phase' = "ready"
        ELSE /\ call' = call /\ phase' = "done"
@@ -122,6 +147,12 @@ ExpectedResults == CASE Scenario = "happy" -> <<Assessment(Classic, "finding"), 
     [] Scenario = "standby" -> <<Assessment([Offhours EXCEPT !.standby = TRUE], "no-finding")>>
     [] Scenario = "business-hours-exception" -> <<Assessment(Classic, "finding"), Assessment([Offhours EXCEPT !.businessHoursException = TRUE], "no-finding")>>
     [] Scenario = "interval-buckets" -> <<Assessment([Classic EXCEPT !.days = 29], "not-assessed")>>
+    [] Scenario = "identity-nomatch-forward" -> <<Assessment(Classic, "not-assessed"), Assessment(Targeted, "not-assessed")>>
+    [] Scenario = "identity-nomatch-reverse" -> <<Assessment(Targeted, "not-assessed"), Assessment(Classic, "not-assessed")>>
+    [] Scenario = "identity-unknown-forward" -> <<Assessment(Classic, "not-assessed"), Assessment(PartialScope, "not-assessed")>>
+    [] Scenario = "identity-unknown-reverse" -> <<Assessment(PartialScope, "not-assessed"), Assessment(Classic, "not-assessed")>>
+    [] Scenario = "scope-provenance-kind" -> <<Assessment(PartialScope, "not-assessed"), Assessment([Classic EXCEPT !.provenance = "load-balancer-and-schedule"], "no-finding"), Assessment([Classic EXCEPT !.kind = "application"], "no-finding")>>
+    [] Scenario = "shared-evidence" -> <<Assessment(Classic, "not-assessed"), Assessment(SharedOffhours, "not-assessed")>>
 OutcomeMatches == phase = "done" => results = ExpectedResults
 StablePolicyTable == ContractIDs
 ScheduleThresholdBoundary == OffhoursQualified(Offhours) /\ ~OffhoursQualified(ShortSchedule)
@@ -134,6 +165,8 @@ HistoryMatchesCalls == phase = "done" => Len(resultsHistory) = CallLimit /\ Len(
 ConsumerBoundaryMatchesPublic == phase = "done" => consumerHistory = resultsHistory
 NoStaleUnpricedItemAfterRejectedAssessment == Scenario # "recovery" \/ (phase = "done" => results = <<Assessment([Classic EXCEPT !.scope = "partial"], "not-assessed"), Assessment(Classic, "finding")>> /\ consumerHistory = <<"not-assessed", "finding">>)
 OneItemPerSubjectAndID == \A index \in 1..Len(results) : results[index].id \in {OrphanID, OffhoursID}
+IdentityConflictHasNoSavings == phase = "done" => \A index \in 1..Len(consumerHistory) : (Scenario \in PackScenarios /\ IdentityConflict(index)) => consumerHistory[index] # "finding"
+SharedEvidenceConflictHasNoSavings == phase = "done" => \A index \in 1..Len(consumerHistory) : (Scenario \in PackScenarios /\ SharedEvidence(index)) => consumerHistory[index] # "finding"
 IntervalBucketsRequireExactLookback == Scenario # "interval-buckets" \/ (phase = "done" => result = "not-assessed")
 NotReachedHappy == Scenario # "happy" \/ phase # "done"
 NotReachedFailure == Scenario # "missing-schedule" \/ phase # "done"
@@ -141,5 +174,11 @@ NotReachedEdge == Scenario # "short-schedule" \/ phase # "done"
 NotReachedMissing == Scenario # "missing-scope" \/ phase # "done"
 NotReachedConflict == Scenario # "dns" \/ phase # "done"
 NotReachedActive == Scenario # "active" \/ phase # "done"
+NotReachedIdentityNoMatchForward == Scenario # "identity-nomatch-forward" \/ phase # "done"
+NotReachedIdentityNoMatchReverse == Scenario # "identity-nomatch-reverse" \/ phase # "done"
+NotReachedIdentityUnknownForward == Scenario # "identity-unknown-forward" \/ phase # "done"
+NotReachedIdentityUnknownReverse == Scenario # "identity-unknown-reverse" \/ phase # "done"
+NotReachedScopeProvenanceKind == Scenario # "scope-provenance-kind" \/ phase # "done"
+NotReachedSharedEvidence == Scenario # "shared-evidence" \/ phase # "done"
 
 ====

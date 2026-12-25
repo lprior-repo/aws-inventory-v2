@@ -15,8 +15,7 @@ pub(in crate::execution) async fn collect_shared(
     store.validate_runtime_catalog(shared.catalog()).await?;
     let started = Instant::now();
     let reservation = shared::reserve(Some(&shared.pages), 1, &resources.executor).await?;
-    let account = verified_account(&bootstrap, target).await?;
-    let pending = pending_sweep(store, target, &account).await?;
+    let (sweep, account, resuming) = initialize_target(&bootstrap, store, target).await?;
     drop(reservation);
     let mut metrics = crate::SweepMetrics {
         bootstrap_ms: elapsed_ms(started),
@@ -25,7 +24,7 @@ pub(in crate::execution) async fn collect_shared(
     let context = RuntimeContext {
         bootstrap,
         store,
-        account,
+        account: account.clone(),
         lease_ms: resources.lease_ms,
         endpoints: Default::default(),
         consumers: page::consumer_index::ConsumerIndexRef::Shared(&shared.index),
@@ -37,48 +36,47 @@ pub(in crate::execution) async fn collect_shared(
         page_slots: Some(&shared.pages),
         progress,
     };
-    // Regions are validated before any sweep row or manifest is published.
     let regions = discover_target_regions(&context, target.regions).await?;
-    let requested = requested_regions(target);
-    let resuming = pending.is_some();
-    let sweep = match pending {
-        Some(sweep) => sweep,
-        None => SweepId::new(uuid::Uuid::new_v4().to_string())?,
+    let home = resources.home.clone();
+    let filtered = target.regions.is_some();
+    let selected_regions: Vec<Region> = target
+        .regions
+        .map(|regions| regions.iter().cloned().map(Region::Regional).collect())
+        .unwrap_or_default();
+    let admit = async |work: &[WorkSpec]| {
+            // A sweep started before plans were persisted finishes without one.
+            if resuming
+                && store
+                    .create_sweep_manifest(&sweep, &account)
+                    .await
+                    .is_ok()
+            {
+                return Ok(());
+            }
+        match collection::plan_for_work(
+            store,
+            &account,
+            &home,
+            work,
+            filtered,
+            selected_regions.clone(),
+        )? {
+            Some(plan) => {
+                store
+                    .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+                    .await?
+            }
+            None => store.create_sweep_manifest(&sweep, &account).await?,
+        }
+        Ok(())
     };
-    // The plan is persisted before any root is seeded.
-    let planned = enumeration_work(&context, &sweep, &regions)?;
-    // A sweep started before plans were persisted finishes without one.
-    let unplanned = resuming
-        && store
-            .create_sweep_manifest(&sweep, &context.account)
-            .await
-            .is_ok();
-    if !unplanned {
-        let plan = root_plan(
-            &context.account,
-            target.partition,
-            *store.registry().digest(),
-            &planned.0,
-        )?;
-        store
-            .create_fleet_sweep_manifest_with_plan(
-                &sweep,
-                &context.account,
-                requested.as_deref(),
-                &plan,
-            )
-            .await?;
-    }
-    if resuming {
-        store.resume_sweep(&sweep, &context.account).await?;
-    }
     let mut summary = seed_and_drain(
         &context,
         &sweep,
         &mut metrics,
-        regions.clone(),
-        planned,
+        std::future::ready(Ok(regions.clone())),
         "region count overflow",
+        admit,
     )
     .await?;
     summary.enabled_regions = regions
@@ -93,47 +91,36 @@ pub(in crate::execution) async fn collect_shared(
     Ok(summary)
 }
 
-// Identity is verified before any account manifest, root work or resources
-// are written. A misconfigured profile cannot inventory the wrong target.
-async fn verified_account(
+async fn initialize_target(
     bootstrap: &BootstrapContext<'_, '_, impl CredentialSource>,
+    store: &impl InventoryStore,
     target: SweepTarget<'_>,
-) -> Result<AccountId, SweepError> {
+) -> Result<(SweepId, AccountId, bool), SweepError> {
+    // Identity is verified before any account manifest, root work or resources
+    // are written. A misconfigured profile cannot inventory the wrong target.
     let account = bootstrap_account(bootstrap).await?;
     if &account != target.account {
         return Err(SweepError::Operation(
             "credential account does not match fleet target",
         ));
     }
-    Ok(account)
-}
-
-async fn pending_sweep(
-    store: &impl InventoryStore,
-    target: SweepTarget<'_>,
-    account: &AccountId,
-) -> Result<Option<SweepId>, SweepError> {
-    if target.resume == ResumeMode::Fresh {
-        return Ok(None);
-    }
-    let pending = store.discover_active_sweep_for(account).await?;
-    if pending.is_none() && target.resume == ResumeMode::Required {
-        return Err(SweepError::Operation("no pending account sweep to resume"));
-    }
-    Ok(pending)
-}
-
-// The persisted selection is the request, not the discovered regions: a
-// resume must name the same regions (None meaning all enabled regions).
-fn requested_regions(target: SweepTarget<'_>) -> Option<Vec<String>> {
-    target.regions.map(|regions| {
-        regions
-            .iter()
-            .map(|region| region.as_str().to_owned())
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect()
-    })
+    let pending = if target.resume == ResumeMode::Fresh {
+        None
+    } else {
+        store.discover_active_sweep_for(&account).await?
+    };
+    let resuming = pending.is_some();
+    let sweep = match (pending, target.resume) {
+        (Some(sweep), _) => {
+            store.resume_sweep(&sweep, &account).await?;
+            sweep
+        }
+        (None, ResumeMode::Required) => {
+            return Err(SweepError::Operation("no pending account sweep to resume"));
+        }
+        (None, _) => SweepId::new(uuid::Uuid::new_v4().to_string())?,
+    };
+    Ok((sweep, account, resuming))
 }
 
 async fn discover_target_regions(

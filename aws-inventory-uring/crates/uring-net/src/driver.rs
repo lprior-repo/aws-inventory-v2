@@ -1,10 +1,10 @@
 use std::collections::{HashMap, VecDeque};
-use std::io::{self, IoSlice};
-use std::net::{SocketAddr, TcpStream};
 #[cfg(unix)]
 use std::io::Write as _;
+use std::io::{self, IoSlice};
 #[cfg(unix)]
 use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::{SocketAddr, TcpStream};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::pin::Pin;
