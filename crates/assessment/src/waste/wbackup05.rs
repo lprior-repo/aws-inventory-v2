@@ -1488,6 +1488,19 @@ pub(super) fn priced_recommendation_for_amount<'a>(
 mod tests {
     use super::*;
 
+    fn orphan_rate() -> ScopedMonthlyRate<'static> {
+        ScopedMonthlyRate {
+            scaled_usd_per_gigabyte_month: 2_500_000_000,
+            unit: PriceUnit::GigabyteMonth,
+            fractional_digits: 2,
+            currency: "USD",
+            dependency_scope: "210987654321:us-east-1:AWSBackup",
+            effective_from_ms: 0,
+            effective_through_ms: i64::MAX,
+            source: "fixture:dated-price",
+        }
+    }
+
     fn vault_evidence() -> BackupEvidence<'static> {
         BackupEvidence {
             recovery_point_id: Some("recovery-point-1"),
@@ -1515,16 +1528,7 @@ mod tests {
             observation_status: ObservationStatus::Complete,
             stored_gib: Some(10),
             storage_class: Some(BackupStorageClass::Warm),
-            rate: Some(ScopedMonthlyRate {
-                scaled_usd_per_gigabyte_month: 2_500_000_000,
-                unit: PriceUnit::GigabyteMonth,
-                fractional_digits: 2,
-                currency: "USD",
-                dependency_scope: "210987654321:us-east-1:AWSBackup",
-                effective_from_ms: 0,
-                effective_through_ms: i64::MAX,
-                source: "fixture:dated-price",
-            }),
+            rate: Some(orphan_rate()),
             vault_lock_status: VaultLockStatus::Enabled,
             cluster_absence_proof_status: AbsenceProofStatus::Trusted,
             cluster_ownership_status: ClusterOwnershipStatus::Absent,
@@ -2223,35 +2227,36 @@ mod tests {
     #[test]
     fn invalid_dated_price_is_not_used_to_calculate_savings() {
         let base = orphan_evidence();
+        let valid_rate = orphan_rate();
         for rate in [
             ScopedMonthlyRate {
                 unit: PriceUnit::GigabyteMonth,
                 fractional_digits: 11,
-                ..base.rate.unwrap()
+                ..valid_rate
             },
             ScopedMonthlyRate {
                 unit: PriceUnit::GigabyteMonth,
                 fractional_digits: 0,
-                ..base.rate.unwrap()
+                ..valid_rate
             },
             ScopedMonthlyRate {
                 unit: PriceUnit::GigabyteMonth,
                 dependency_scope: "another-scope",
-                ..base.rate.unwrap()
+                ..valid_rate
             },
             ScopedMonthlyRate {
                 unit: PriceUnit::GigabyteMonth,
                 effective_through_ms: 30 * 86_400_000 - 1,
-                ..base.rate.unwrap()
+                ..valid_rate
             },
             ScopedMonthlyRate {
                 unit: PriceUnit::GigabyteMonth,
                 effective_from_ms: 1,
-                ..base.rate.unwrap()
+                ..valid_rate
             },
             ScopedMonthlyRate {
                 source: "",
-                ..base.rate.unwrap()
+                ..valid_rate
             },
         ] {
             let finding = finding(
@@ -2272,7 +2277,7 @@ mod tests {
     #[test]
     fn rate_matching_rejects_invalid_rate_and_observation_intervals() {
         let base = orphan_evidence();
-        let valid_rate = base.rate.unwrap();
+        let valid_rate = orphan_rate();
         for rate in [
             ScopedMonthlyRate {
                 effective_from_ms: -1,

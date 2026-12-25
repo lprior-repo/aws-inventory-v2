@@ -319,6 +319,17 @@ fn monthly_price_lookup() -> inventory_assessment::waste::wbackup05::BackupPrice
         dimension_code: BACKUP_DIMENSION,
     }
 }
+const SYNTHETIC_RATE: ScopedMonthlyRate<'static> = ScopedMonthlyRate {
+    scaled_usd_per_gigabyte_month: 2_500_000_000,
+    unit: inventory_assessment::waste::wbackup05::PriceUnit::GigabyteMonth,
+    fractional_digits: 2,
+    currency: "USD",
+    dependency_scope: "aws/123456789012/us-east-1",
+    effective_from_ms: 0,
+    effective_through_ms: i64::MAX,
+    source: "test-only:synthetic-projection-fixture",
+};
+
 fn priced_orphan() -> BackupEvidence<'static> {
     BackupEvidence {
         recovery_point_id: Some("22"),
@@ -354,18 +365,7 @@ fn priced_orphan() -> BackupEvidence<'static> {
         observation_status: ObservationStatus::Complete,
         stored_gib: Some(500),
         storage_class: Some(BackupStorageClass::Warm),
-        rate: Some(
-            ScopedMonthlyRate::new(
-                2_500_000_000,
-                inventory_assessment::waste::wbackup05::PriceUnit::GigabyteMonth,
-                2,
-                "USD",
-                "aws/123456789012/us-east-1",
-                (0, i64::MAX),
-                "test-only:synthetic-projection-fixture",
-            )
-            .expect("test-only synthetic rate is valid"),
-        ),
+        rate: Some(SYNTHETIC_RATE),
         vault_lock_status: VaultLockStatus::Disabled,
         cluster_absence_proof_status: AbsenceProofStatus::Trusted,
         cluster_ownership_status: ClusterOwnershipStatus::Absent,
@@ -2330,7 +2330,7 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
             ScopedMonthlyRate {
                 unit: inventory_assessment::waste::wbackup05::PriceUnit::GigabyteMonth,
                 dependency_scope: "other-scope",
-                ..priced_orphan().rate.unwrap()
+                ..SYNTHETIC_RATE
             },
             "USD",
         ),
@@ -2338,7 +2338,7 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
             ScopedMonthlyRate {
                 unit: inventory_assessment::waste::wbackup05::PriceUnit::GigabyteMonth,
                 currency: "EUR",
-                ..priced_orphan().rate.unwrap()
+                ..SYNTHETIC_RATE
             },
             "USD",
         ),
@@ -2346,7 +2346,7 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
             ScopedMonthlyRate {
                 unit: inventory_assessment::waste::wbackup05::PriceUnit::GigabyteMonth,
                 fractional_digits: 11,
-                ..priced_orphan().rate.unwrap()
+                ..SYNTHETIC_RATE
             },
             "USD",
         ),
@@ -2354,7 +2354,7 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
             ScopedMonthlyRate {
                 unit: inventory_assessment::waste::wbackup05::PriceUnit::GigabyteMonth,
                 fractional_digits: 0,
-                ..priced_orphan().rate.unwrap()
+                ..SYNTHETIC_RATE
             },
             "USD",
         ),
@@ -2378,8 +2378,7 @@ fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dy
             BillingPeriod::Monthly,
             &mut amount_out,
         );
-        assert!(result.is_ok());
-        assert!(result.unwrap().is_none());
+        assert!(matches!(result, Ok(None)));
         assert!(amount_out.is_empty());
     }
     Ok(())
