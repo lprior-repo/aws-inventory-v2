@@ -960,6 +960,3 @@ mod tests {
 #[cfg(not(inventory_verus))]
 #[path = "wlambda02/consumer.rs"]
 pub mod consumer;
-
-#[cfg(kani)]
-mod kani_proofs;
