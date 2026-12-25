@@ -66,13 +66,30 @@ impl ComponentCost {
     #[cfg(any(test, kani, inventory_verus))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result.usd_micros_per_month == usd_micros_per_month
-            && result.scaled_units_per_month
-                == usd_micros_per_month.map(|v| v.saturating_mul(10_000)),
+            && result.scaled_units_per_month == match usd_micros_per_month {
+                Some(v) => Some(if v as int * 10_000int > i128::MAX as int {
+                    i128::MAX
+                } else if v as int * 10_000int < i128::MIN as int {
+                    i128::MIN
+                } else {
+                    (v as int * 10_000int) as i128
+                }),
+                None => None,
+            },
     ))]
     pub const fn unbound(usd_micros_per_month: Option<i128>) -> Self {
         Self {
             scaled_units_per_month: match usd_micros_per_month {
-                Some(v) => Some(v.saturating_mul(10_000)),
+                Some(v) => Some(match v.checked_mul(10_000) {
+                    Some(scaled) => scaled,
+                    None => {
+                        if v > 0 {
+                            i128::MAX
+                        } else {
+                            i128::MIN
+                        }
+                    }
+                }),
                 None => None,
             },
             usd_micros_per_month,
@@ -121,7 +138,16 @@ impl ComponentCost {
     pub open spec fn unbound_spec(usd_micros_per_month: Option<i128>) -> Self {
         Self {
             usd_micros_per_month,
-            scaled_units_per_month: usd_micros_per_month.map(|v| v.saturating_mul(10_000)),
+            scaled_units_per_month: match usd_micros_per_month {
+                Some(v) => Some(if v as int * 10_000int > i128::MAX as int {
+                    i128::MAX
+                } else if v as int * 10_000int < i128::MIN as int {
+                    i128::MIN
+                } else {
+                    (v as int * 10_000int) as i128
+                }),
+                None => None,
+            },
         }
     }
 }
@@ -238,7 +264,7 @@ pub open spec fn classify_proxy_spec(e: RdsEvidence, cost: i128) -> Classificati
                                 None => Classification::NotAssessed(
                                     NotAssessedReason::ArithmeticOverflow,
                                 ),
-                                Some(product) => threshold_classification_spec(product / 10_000),
+                                Some(product) => threshold_classification_spec((product as int / 10_000int) as i128),
                             },
                         }
                     }
@@ -815,4 +841,3 @@ mod consumer_tests;
 
 #[cfg(test)]
 mod tests;
-

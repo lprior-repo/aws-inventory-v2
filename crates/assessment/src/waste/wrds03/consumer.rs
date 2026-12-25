@@ -191,9 +191,8 @@ fn cost_from_proxy_item_price(
         return Err(RdsPricingError::StalePrice);
     }
     let scaled_units = price.priced().amount().scaled_units();
-    let monthly_micros =
-        super::flux_core::scaled_usd_to_micros(scaled_units)
-            .ok_or(RdsPricingError::InexactMonthlyCost)?;
+    let monthly_micros = super::flux_core::scaled_usd_to_micros(scaled_units)
+        .ok_or(RdsPricingError::InexactMonthlyCost)?;
     Ok(ComponentCost {
         usd_micros_per_month: Some(monthly_micros),
         scaled_units_per_month: Some(scaled_units),

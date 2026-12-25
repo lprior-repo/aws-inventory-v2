@@ -48,7 +48,7 @@ proof fn witness_proxy_priced()
         monthly_savings: 6_000,
     }));
     assert(wrds03::proxy_delta_spec(100, 94, 10_000_000) == 60_000_000);
-    assert(wrds03::threshold_classification_spec(60_000_000 / 10_000) == (Classification::Priced {
+    assert(wrds03::threshold_classification_spec((60_000_000int / 10_000int) as i128) == (Classification::Priced {
         monthly_savings: 6_000,
     }));
     assert(result == (Classification::Priced { monthly_savings: 6_000 }));
@@ -97,7 +97,7 @@ proof fn witness_proxy_priced_fractional_scaled_cost()
         monthly_savings: 151_201,
     }));
     assert(wrds03::proxy_delta_spec(100, 85, 100_800_720) == 1_512_010_800);
-    assert(wrds03::threshold_classification_spec(1_512_010_800 / 10_000) == (Classification::Priced {
+    assert(wrds03::threshold_classification_spec((1_512_010_800int / 10_000int) as i128) == (Classification::Priced {
         monthly_savings: 151_201,
     }));
     assert(result == (Classification::Priced { monthly_savings: 151_201 }));
