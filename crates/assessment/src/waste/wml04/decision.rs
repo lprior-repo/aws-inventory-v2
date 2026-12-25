@@ -320,7 +320,7 @@ pub open spec fn classify_gpu_spec(
                                                 NotAssessedReason::ArithmeticOverflow,
                                             ),
                                             Some(delta) => threshold_classification_spec(
-                                                truncated_micros_spec(delta),
+                                                truncated_micros_spec(delta as int) as i128,
                                                 threshold,
                                             ),
                                         },
@@ -367,7 +367,7 @@ pub open spec fn classify_endpoint_spec(
                                 NotAssessedReason::ArithmeticOverflow,
                             ),
                             Some(delta) => threshold_classification_spec(
-                                truncated_micros_spec(delta),
+                                truncated_micros_spec(delta as int) as i128,
                                 threshold,
                             ),
                         },

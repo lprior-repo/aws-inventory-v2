@@ -83,8 +83,8 @@ Delta(input) ==
     IF input.check = "gpu-inference-headroom"
     THEN LET headroom == input.peak - input.min
              scaled == headroom * input.lookback
-         IN (scaled \div 100) * input.rate \div 10000
-    ELSE input.hours * input.rate \div 10000
+         IN ((scaled \div 100) * input.rate) \div 10000
+    ELSE (input.hours * input.rate) \div 10000
 
 Classify(input) ==
     IF ~Eligible(input) THEN "not-eligible"
@@ -209,7 +209,7 @@ ThresholdEitherSide ==
     /\ Classify(AtThreshold) = "priced" /\ Delta(AtThreshold) = Threshold
     /\ Classify(JustBelow) = "below-threshold" /\ Delta(JustBelow) = Threshold - 1
     /\ Classify(EndpointAtThreshold) = "priced"
-    /\ Delta(EndpointAtThreshold) = EndpointAtThreshold.threshold * EndpointAtThreshold.rate \div 10000
+    /\ Delta(EndpointAtThreshold) = (EndpointAtThreshold.threshold * EndpointAtThreshold.rate) \div 10000
     /\ Classify(ActiveEndpoint) = "not-eligible"
     /\ \A input \in AllInputs:
         Classify(input) = "priced" <=>
@@ -253,7 +253,7 @@ HappyWitness ==
     /\ history[1] = Result(Gpu) /\ history[1].savings = 223
     /\ history[2] = Result(Endpoint) /\ history[2].classification = "priced"
     /\ history[2].savings = 20
-    /\ Delta(Endpoint) = Endpoint.hours * Endpoint.rate \div 10000
+    /\ Delta(Endpoint) = (Endpoint.hours * Endpoint.rate) \div 10000
     /\ public_result = history[2]
     /\ consumer_result = ConsumerResult(Endpoint)
     /\ consumer_result.classification = "not-assessed"
