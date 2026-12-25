@@ -15,7 +15,7 @@ use crate::report::redaction::{RedactionPolicy, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use proptest::prelude::*;
 
-fn resource() -> ResourceKey {
+pub(super) fn resource() -> ResourceKey {
     ResourceKey {
         account: AccountId::parse("123456789012").expect("account"),
         region: Region::parse("us-east-1").expect("region"),
@@ -40,7 +40,7 @@ fn recursive_evidence() -> super::LambdaEvidence {
     }
 }
 
-fn evidence() -> super::LambdaEvidence {
+pub(super) fn evidence() -> super::LambdaEvidence {
     super::LambdaEvidence {
         function_class: super::FunctionClass::DeployedFunction,
         retries_observed: Some(true),
@@ -60,7 +60,7 @@ fn finding() -> Finding {
     finding_for(CheckId::HighRetrySpend)
 }
 
-fn finding_for(check: CheckId) -> Finding {
+pub(super) fn finding_for(check: CheckId) -> Finding {
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
         .expect("evidence context");
     let envelope = Envelope::new(
@@ -84,7 +84,7 @@ fn finding_for(check: CheckId) -> Finding {
     .expect("finding")
 }
 
-fn view<'a>(
+pub(super) fn view<'a>(
     finding: &'a Finding,
     key: &'a ResourceKey,
 ) -> crate::evidence::view::AssessmentView<'a> {
@@ -179,7 +179,7 @@ fn project_single_priced_csv<'a>(
 }
 
 #[test]
-fn missing_observation_after_priced_case_stays_unassessed_and_recovers() {
+fn missing_observation_beside_priced_case_conflicts_in_both_orders() {
     let key = resource();
     let finding = finding_for(CheckId::HighRetrySpend);
     let view = view(&finding, &key);
@@ -199,33 +199,32 @@ fn missing_observation_after_priced_case_stays_unassessed_and_recovers() {
     let rates = LambdaRates::resolved(1_000 * 10_000);
     let accepted = assess_lambda_bound(&view, &[valid.clone()], policy, rates);
     assert_eq!(accepted.publication().len(), 1);
-    let adverse = assess_lambda_bound(&view, &[valid.clone(), unknown.clone()], policy, rates);
-    assert_eq!(adverse.items().len(), 1);
-    assert_eq!(adverse.items()[0].input.evidence, unknown.evidence);
+    let alone = assess_lambda_bound(&view, &[unknown.clone()], policy, rates);
+    assert_eq!(alone.items()[0].input.evidence, unknown.evidence);
     assert_eq!(
-        adverse.items()[0].classification,
+        alone.items()[0].classification,
         super::Classification::NotAssessed(super::NotAssessedReason::MissingObservation)
     );
-    assert!(adverse.publication().is_empty());
-    assert_eq!(adverse.priced_total_window_savings(), 0);
-    let recommendations = lambda_recommendations(&view, &adverse);
+    let conflict = assess_lambda_bound(&view, &[valid.clone(), unknown.clone()], policy, rates);
+    assert_eq!(conflict.items().len(), 1);
+    assert_eq!(
+        conflict.items()[0].classification,
+        super::Classification::NotAssessed(super::NotAssessedReason::ConflictingDuplicate)
+    );
+    assert!(conflict.publication().is_empty());
+    assert_eq!(conflict.priced_total_window_savings(), 0);
+    let recommendations = lambda_recommendations(&view, &conflict);
     assert_eq!(recommendations.len(), 1);
     assert_eq!(
         recommendations[0].outcome,
         super::SavingsOutcome::NotPriced {
-            reason: super::NotAssessedReason::MissingObservation,
+            reason: super::NotAssessedReason::ConflictingDuplicate,
         }
     );
-    let stale_after_unknown =
-        assess_lambda_bound(&view, &[valid.clone(), unknown.clone()], policy, rates);
     assert_eq!(
-        stale_after_unknown.items()[0].input.evidence,
-        unknown.evidence
+        assess_lambda_bound(&view, &[unknown, valid], policy, rates),
+        conflict
     );
-    assert!(stale_after_unknown.publication().is_empty());
-    let recovered = assess_lambda_bound(&view, &[unknown, valid], policy, rates);
-    assert_eq!(recovered.publication().len(), 1);
-    assert_eq!(recovered.priced_total_window_savings(), 10_000_000);
 }
 
 #[test]
@@ -643,51 +642,24 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
         assert_eq!(repeated_csv, valid_csv);
         let mut invalid_binding = valid.clone();
         invalid_binding.binding.period = invalid_binding.binding.period.saturating_add(1);
-        let recovered_after_invalid = assess_lambda_savings_csv(
-            &view,
-            &report,
-            &[invalid_binding, valid.clone()],
-            policy,
-            rates,
-        )
-        .expect("valid observation recovers after invalid-bound duplicate");
-        assert_eq!(recovered_after_invalid, valid_csv);
-        let invalid_after_valid = assess_lambda_savings_csv(
-            &view,
-            &report,
-            &[valid.clone(), {
-                let mut invalid_binding = valid.clone();
-                invalid_binding.binding.period = invalid_binding.binding.period.saturating_add(1);
-                invalid_binding
-            }],
-            policy,
-            rates,
-        )
-        .expect("invalid-bound duplicate revokes stale savings");
-        assert_eq!(invalid_after_valid, SAVINGS_CSV_HEADER);
-        let recovered_after_invalid = assess_lambda_savings_csv(
-            &view,
-            &report,
-            &[
-                valid.clone(),
-                {
-                    let mut invalid_binding = valid.clone();
-                    invalid_binding.binding.period =
-                        invalid_binding.binding.period.saturating_add(1);
-                    invalid_binding
-                },
-                valid.clone(),
-            ],
-            policy,
-            rates,
-        )
-        .expect("authentic evidence recovers after invalid-bound duplicate");
-        assert_eq!(recovered_after_invalid, valid_csv);
+        for rows in [
+            vec![invalid_binding.clone(), valid.clone()],
+            vec![valid.clone(), invalid_binding.clone()],
+            vec![valid.clone(), invalid_binding, valid.clone()],
+        ] {
+            let conflicting_csv = assess_lambda_savings_csv(&view, &report, &rows, policy, rates)
+                .expect("an invalid-bound duplicate conflicts in every order");
+            assert_eq!(conflicting_csv, SAVINGS_CSV_HEADER);
+        }
+        let recovered_after_conflict =
+            assess_lambda_savings_csv(&view, &report, &[valid], policy, rates)
+                .expect("valid evidence alone is priced after a conflicting batch");
+        assert_eq!(recovered_after_conflict, valid_csv);
     }
 }
 
 #[test]
-fn wrong_deployed_identity_is_rejected_then_authentic_duplicate_recovers() {
+fn wrong_deployed_identity_is_rejected_and_conflicts_with_an_authentic_duplicate() {
     for (check, check_evidence, amount) in [
         (CheckId::HighRetrySpend, evidence(), "10.000000"),
         (
@@ -737,25 +709,27 @@ fn wrong_deployed_identity_is_rejected_then_authentic_duplicate_recovers() {
             SAVINGS_CSV_HEADER
         );
 
-        let recovered = assess_lambda_bound(
+        let conflict = assess_lambda_bound(
             &view,
             &[mismatched.clone(), authentic.clone()],
             policy,
             rates,
         );
-        assert_eq!(recovered.items().len(), 1);
-        assert_eq!(recovered.items()[0].input.evidence, authentic.evidence);
+        assert_eq!(conflict.items().len(), 1);
         assert_eq!(
-            recovered.items()[0].classification,
-            super::Classification::Priced {
-                window_savings: if check == CheckId::HighRetrySpend {
-                    10_000_000
-                } else {
-                    12_000_000
-                },
-            }
+            conflict.items()[0].classification,
+            super::Classification::NotAssessed(super::NotAssessedReason::ConflictingDuplicate)
         );
-        assert_eq!(recovered.publication().len(), 1);
+        assert!(conflict.publication().is_empty());
+        assert_eq!(
+            assess_lambda_bound(
+                &view,
+                &[authentic.clone(), mismatched.clone()],
+                policy,
+                rates,
+            ),
+            conflict
+        );
         let report_policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
         let report = share_view(&view, &report_policy).expect("share-safe report");
         let csv = assess_lambda_savings_csv(&view, &report, &[authentic.clone()], policy, rates)
@@ -764,15 +738,10 @@ fn wrong_deployed_identity_is_rejected_then_authentic_duplicate_recovers() {
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,daily,known\r\n")
         );
-        let recovered_csv = assess_lambda_savings_csv(
-            &view,
-            &report,
-            &[mismatched.clone(), authentic],
-            policy,
-            rates,
-        )
-        .expect("recovered duplicate CSV");
-        assert_eq!(recovered_csv, csv);
+        let conflicting_csv =
+            assess_lambda_savings_csv(&view, &report, &[mismatched, authentic], policy, rates)
+                .expect("conflicting duplicate CSV");
+        assert_eq!(conflicting_csv, SAVINGS_CSV_HEADER);
     }
 }
 
@@ -1054,81 +1023,31 @@ fn duplicate_evidence_is_one_subject_check_publication() {
                 );
             }
 
-            let default_policy = LambdaPolicy::default_policy();
-            for ordered_inputs in [
-                [assessment.items()[0].input.clone(), zero_duplicate.clone()],
-                [zero_duplicate.clone(), assessment.items()[0].input.clone()],
-            ] {
-                let order_independent = assess_lambda_bound(
-                    &view,
-                    &ordered_inputs,
-                    default_policy,
-                    LambdaRates::resolved(1_000 * 10_000),
-                );
-                assert_eq!(
-                    order_independent.priced_total_window_savings(),
-                    expected_micros
-                );
-                assert_eq!(order_independent.publication().len(), 1);
-                assert_eq!(order_independent.publication()[0].input.resource, key);
-                assert_eq!(
-                    order_independent.publication()[0].classification,
-                    super::Classification::Priced {
-                        window_savings: expected_micros,
-                    }
-                );
-                assert_eq!(
-                    order_independent.publication()[0]
-                        .input
-                        .evidence
-                        .retry_gb_seconds,
-                    Some(10_000)
-                );
-            }
-
             let mut adverse_duplicate = assessment.items()[0].input.clone();
             adverse_duplicate.evidence.retries_observed = None;
             adverse_duplicate.evidence.retry_count = 0;
             adverse_duplicate.evidence.retry_gb_seconds = None;
-            let rejected_duplicate = assess_lambda_bound(
-                &view,
-                &[
-                    assessment.items()[0].input.clone(),
-                    adverse_duplicate.clone(),
-                ],
-                LambdaPolicy::default_policy(),
-                LambdaRates::resolved(1_000 * 10_000),
-            );
-            assert_eq!(rejected_duplicate.priced_total_window_savings(), 0);
-            assert!(rejected_duplicate.publication().is_empty());
-            assert_eq!(
-                rejected_duplicate.items()[0].classification,
-                super::Classification::NotAssessed(super::NotAssessedReason::MissingObservation)
-            );
-            assert_eq!(
-                rejected_duplicate.items()[0]
-                    .input
-                    .evidence
-                    .retries_observed,
-                None
-            );
-            assert_eq!(rejected_duplicate.items()[0].input.resource, key);
-            let recovered_duplicate = assess_lambda_bound(
-                &view,
-                &[adverse_duplicate, assessment.items()[0].input.clone()],
-                LambdaPolicy::default_policy(),
-                LambdaRates::resolved(1_000 * 10_000),
-            );
-            assert_eq!(
-                recovered_duplicate.priced_total_window_savings(),
-                expected_micros
-            );
-            assert_eq!(recovered_duplicate.publication().len(), 1);
-            assert_eq!(recovered_duplicate.publication()[0].input.resource, key);
-            assert_eq!(
-                recovered_duplicate.publication()[0].input.evidence,
-                assessment.items()[0].input.evidence
-            );
+            for other in [zero_duplicate, adverse_duplicate] {
+                let priced = assessment.items()[0].input.clone();
+                for rows in [[priced.clone(), other.clone()], [other, priced]] {
+                    let conflict = assess_lambda_bound(
+                        &view,
+                        &rows,
+                        LambdaPolicy::default_policy(),
+                        LambdaRates::resolved(1_000 * 10_000),
+                    );
+                    assert_eq!(conflict.priced_total_window_savings(), 0);
+                    assert!(conflict.publication().is_empty());
+                    assert_eq!(conflict.items().len(), 1);
+                    assert_eq!(conflict.items()[0].input.resource, key);
+                    assert_eq!(
+                        conflict.items()[0].classification,
+                        super::Classification::NotAssessed(
+                            super::NotAssessedReason::ConflictingDuplicate
+                        )
+                    );
+                }
+            }
         }
     }
 }

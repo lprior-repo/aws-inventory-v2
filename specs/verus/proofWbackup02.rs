@@ -5,28 +5,25 @@ mod wbackup02;
 use vstd::prelude::*;
 use wbackup02::*;
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+verus! {
+
+// Verus stand-ins for `inventory_core::inventory`. Production identities are
+// strings; only their equality matters to the classifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Structural)]
 pub struct AccountId(pub i128);
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Structural)]
 pub struct Region(pub i128);
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Structural)]
 pub struct Kind(pub i128);
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Structural)]
 pub struct ResourceId(pub i128);
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Structural)]
 pub struct ResourceKey {
     pub account: AccountId,
     pub region: Region,
     pub kind: Kind,
     pub id: ResourceId,
 }
-
-verus! {
 
 spec fn primary_spec() -> ResourceKey {
     ResourceKey {

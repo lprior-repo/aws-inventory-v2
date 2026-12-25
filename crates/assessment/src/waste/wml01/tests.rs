@@ -320,3 +320,45 @@ fn classify_rejects_quote_priced_for_another_instance_type() {
         Classification::NotAssessed(NotAssessedReason::MissingQuoteBinding)
     );
 }
+
+#[test]
+fn equal_quotes_are_never_priced() {
+    let oversized = evidence(
+        CheckId::OversizedInferenceMinimum,
+        4,
+        [Some(2); OBSERVATION_DAYS],
+    );
+    let idle = evidence(CheckId::IdleEndpoint, 4, [Some(0); OBSERVATION_DAYS]);
+    for cost in [0, 4_000] {
+        assert_eq!(
+            classify(
+                CheckId::OversizedInferenceMinimum,
+                &oversized,
+                quote(4, 3, cost, cost)
+            ),
+            Classification::NotEligible
+        );
+        assert_eq!(
+            classify(CheckId::IdleEndpoint, &idle, quote(4, 0, cost, cost)),
+            Classification::NotEligible
+        );
+    }
+    assert_eq!(
+        classify(
+            CheckId::OversizedInferenceMinimum,
+            &oversized,
+            quote(4, 3, 4_000, 3_999)
+        ),
+        Classification::Priced {
+            monthly_savings_micros: 1
+        }
+    );
+    assert_eq!(
+        classify(
+            CheckId::OversizedInferenceMinimum,
+            &oversized,
+            quote(4, 3, 4_000, 4_001)
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}

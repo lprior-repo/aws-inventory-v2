@@ -106,6 +106,11 @@ fn storage_type_eq(left: StorageType, right: StorageType) -> bool {
             | (StorageType::Io1, StorageType::Io1)
             | (StorageType::Io2, StorageType::Io2)
             | (StorageType::Magnetic, StorageType::Magnetic)
+            | (StorageType::Aurora, StorageType::Aurora)
+            | (
+                StorageType::AuroraIoOptimized,
+                StorageType::AuroraIoOptimized
+            )
     );
     #[cfg(inventory_verus)]
     proof! {
@@ -280,6 +285,10 @@ pub enum StorageType {
     Io1,
     Io2,
     Magnetic,
+    /// Aurora cluster storage, `aurora` in DescribeDBClusters.
+    Aurora,
+    /// Aurora I/O-Optimized cluster storage, `aurora-iopt1`.
+    AuroraIoOptimized,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -294,18 +303,125 @@ pub enum DatabaseEngine {
     SqlServer,
 }
 
+/// The attribute values that identify one storage product in the AWS Price List.
 #[cfg(not(inventory_verus))]
-fn storage_type_usage(storage_type: StorageType, deployment: Deployment) -> Option<&'static str> {
-    if deployment != Deployment::Instance {
-        return None;
-    }
-    Some(match storage_type {
-        StorageType::Gp2 => "RDS:GP2-Storage",
-        StorageType::Gp3 => "RDS:GP3-Storage",
-        StorageType::Io1 | StorageType::Io2 => "RDS:PIOPS-Storage",
-        StorageType::Magnetic => "RDS:Storage",
+#[derive(Clone, Copy)]
+struct StorageOffer {
+    /// Without the billing region prefix (`USW2-`) carried outside us-east-1.
+    usage_type: &'static str,
+    database_engine: &'static str,
+    deployment_option: &'static str,
+}
+
+/// The storage product for an observed database, as published in the
+/// `AmazonRDS` offer files. A combination AWS does not sell has no offer.
+#[cfg(not(inventory_verus))]
+fn storage_offer(
+    storage_type: StorageType,
+    engine: DatabaseEngine,
+    deployment: Deployment,
+) -> Option<StorageOffer> {
+    use DatabaseEngine as Engine;
+    use StorageType as Storage;
+
+    let is_aurora = matches!(engine, Engine::AuroraMySql | Engine::AuroraPostgres);
+    let (deployment_option, usage_type) = match deployment {
+        Deployment::Instance if !is_aurora => (
+            "Single-AZ",
+            match storage_type {
+                Storage::Gp2 => "RDS:GP2-Storage",
+                Storage::Gp3 => "RDS:GP3-Storage",
+                Storage::Io1 => "RDS:PIOPS-Storage",
+                Storage::Io2 => "RDS:PIOPS-Storage-IO2",
+                Storage::Magnetic => "RDS:StorageUsage",
+                Storage::Aurora | Storage::AuroraIoOptimized => return None,
+            },
+        ),
+        // SQL Server standbys are sold as mirrors. Its plain "Multi-AZ" offers
+        // are RDS Custom only.
+        Deployment::MultiAzInstance if engine == Engine::SqlServer => (
+            "Multi-AZ (SQL Server Mirror)",
+            match storage_type {
+                Storage::Gp2 => "RDS:Mirror-GP2-Storage",
+                Storage::Gp3 => "RDS:Mirror-GP3-Storage",
+                Storage::Io1 => "RDS:Mirror-PIOPS-Storage",
+                Storage::Io2 => "RDS:Mirror-PIOPS-Storage-IO2",
+                Storage::Magnetic => "RDS:Mirror-StorageUsage",
+                Storage::Aurora | Storage::AuroraIoOptimized => return None,
+            },
+        ),
+        Deployment::MultiAzInstance if !is_aurora => (
+            "Multi-AZ",
+            match storage_type {
+                Storage::Gp2 => "RDS:Multi-AZ-GP2-Storage",
+                Storage::Gp3 => "RDS:Multi-AZ-GP3-Storage",
+                Storage::Io1 => "RDS:Multi-AZ-PIOPS-Storage",
+                Storage::Io2 => "RDS:Multi-AZ-PIOPS-Storage-IO2",
+                Storage::Magnetic => "RDS:Multi-AZ-StorageUsage",
+                Storage::Aurora | Storage::AuroraIoOptimized => return None,
+            },
+        ),
+        Deployment::MultiAzCluster if matches!(engine, Engine::MySql | Engine::Postgres) => (
+            "Multi-AZ (readable standbys)",
+            match storage_type {
+                Storage::Gp3 => "RDS:Multi-AZCluster-GP3-Storage",
+                Storage::Io1 => "RDS:Multi-AZCluster-PIOPS-Storage",
+                Storage::Io2 => "RDS:Multi-AZCluster-PIOPS-Storage-IO2",
+                Storage::Gp2 | Storage::Magnetic | Storage::Aurora | Storage::AuroraIoOptimized => {
+                    return None;
+                }
+            },
+        ),
+        Deployment::Aurora if is_aurora => (
+            "Single-AZ",
+            match storage_type {
+                Storage::Aurora => "Aurora:StorageUsage",
+                Storage::AuroraIoOptimized => "Aurora:IO-OptimizedStorageUsage",
+                Storage::Gp2 | Storage::Gp3 | Storage::Io1 | Storage::Io2 | Storage::Magnetic => {
+                    return None;
+                }
+            },
+        ),
+        Deployment::Instance
+        | Deployment::MultiAzInstance
+        | Deployment::MultiAzCluster
+        | Deployment::Aurora => return None,
+    };
+    // Aurora MySQL standard storage has no SKU of its own, only the
+    // engine-neutral one.
+    let database_engine = match (engine, storage_type) {
+        (Engine::AuroraMySql, Storage::Aurora) => "Any",
+        _ => engine.indexed(),
+    };
+    Some(StorageOffer {
+        usage_type,
+        database_engine,
+        deployment_option,
     })
 }
+
+#[cfg(not(inventory_verus))]
+impl StorageOffer {
+    /// Checks the attributes that identify the product. Real offers carry more
+    /// (location, volume type, edition, ...), which do not change the match. A
+    /// `deploymentModel` marks RDS Custom, which the evidence cannot establish.
+    fn matches(self, dimensions: &[(String, String)], region: &str) -> bool {
+        let dimension = |name: &str| {
+            dimensions
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        dimension("regionCode") == Some(region)
+            && dimension("usagetype")
+                .and_then(|offered| offered.strip_suffix(self.usage_type))
+                .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('-'))
+            && dimension("databaseEngine") == Some(self.database_engine)
+            && dimension("deploymentOption") == Some(self.deployment_option)
+            && dimension("deploymentModel").is_none()
+    }
+}
+
 impl DatabaseEngine {
     #[cfg(not(inventory_verus))]
     const fn indexed(self) -> &'static str {
@@ -328,18 +444,6 @@ pub enum Deployment {
     MultiAzInstance,
     Aurora,
     MultiAzCluster,
-}
-
-impl Deployment {
-    #[cfg(not(inventory_verus))]
-    const fn indexed(self) -> &'static str {
-        match self {
-            Self::Instance => "Single-AZ",
-            Self::MultiAzInstance => "Multi-AZ",
-            Self::Aurora => "Aurora",
-            Self::MultiAzCluster => "Multi-AZ DB Cluster",
-        }
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -606,9 +710,10 @@ impl PriceEvidence {
         let storage_type = evidence.storage_type;
         let database_engine = evidence.database_engine;
         let deployment = evidence.deployment;
-        let usage_type = storage_type
+        let storage_offer = storage_type
+            .zip(database_engine)
             .zip(deployment)
-            .and_then(|(storage, deploy)| storage_type_usage(storage, deploy));
+            .and_then(|((storage, engine), deployment)| storage_offer(storage, engine, deployment));
         let scope = evidence.dependency_scope;
         let interval = evidence.observation;
         let interval_valid = interval.is_some_and(|interval| {
@@ -655,25 +760,12 @@ impl PriceEvidence {
                 .is_some_and(|(start, ended_at)| {
                     effective_window_contains_observation(start, effective_until, ended_at)
                 });
-        let dimensions = offer.dimensions();
-        let dimension = |name: &str| {
-            dimensions
-                .iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value.as_str())
-        };
         let identity_matches = resolved_identity_matches(
             index.region() == region,
             index.partition().accepts_region(region.as_str()),
             offer.product_family() == Some("Database Storage"),
-            dimensions.len() == 4
-                && usage_type.is_some()
-                && database_engine.is_some()
-                && deployment.is_some()
-                && dimension("regionCode") == Some(region.as_str())
-                && dimension("usagetype") == usage_type
-                && dimension("databaseEngine") == database_engine.map(DatabaseEngine::indexed)
-                && dimension("deploymentOption") == deployment.map(Deployment::indexed),
+            storage_offer
+                .is_some_and(|expected| expected.matches(offer.dimensions(), region.as_str())),
             rate.is_some_and(|rate| {
                 resolved_rate.term_type() == "OnDemand"
                     && resolved_rate.effective_interval().starts_at().date() == rate.rate_date()
@@ -707,7 +799,7 @@ impl PriceEvidence {
             storage_type_present: storage_type.is_some(),
             database_engine_present: database_engine.is_some(),
             deployment_present: deployment.is_some(),
-            usage_type_present: usage_type.is_some(),
+            usage_type_present: storage_offer.is_some(),
             scope_present: scope.is_some(),
             interval_present: interval.is_some(),
             interval_valid,
@@ -1194,6 +1286,8 @@ verus! {
             StorageType::Io1 => match right { StorageType::Io1 => true, _ => false },
             StorageType::Io2 => match right { StorageType::Io2 => true, _ => false },
             StorageType::Magnetic => match right { StorageType::Magnetic => true, _ => false },
+            StorageType::Aurora => match right { StorageType::Aurora => true, _ => false },
+            StorageType::AuroraIoOptimized => match right { StorageType::AuroraIoOptimized => true, _ => false },
         }
     }
 
@@ -1542,7 +1636,6 @@ pub enum NotAssessedReason {
     MissingPrice,
     InvalidPrice,
     PriceBindingMismatch,
-    ArithmeticOverflow,
     ConflictingDuplicateEvidence,
 }
 

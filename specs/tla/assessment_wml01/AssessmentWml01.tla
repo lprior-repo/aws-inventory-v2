@@ -40,6 +40,7 @@ IdleProduction == [IdleOK EXCEPT !.production = "true"]
 IdleMissingProduction == [IdleOK EXCEPT !.production = "missing"]
 MinimumP95Two == Base("ml.oversized_inference_minimum", AllZero, AllTwo, FALSE, 4, TRUE, 4000, 3000)
 MinimumOneMicros == [MinimumP95Two EXCEPT !.alternative = 3999]
+MinimumEqualCost == [MinimumP95Two EXCEPT !.alternative = 4000]
 MinimumP95Three == [MinimumP95Two EXCEPT !.p95_days = AllThree, !.alternative = 4000]
 MinimumMixedP95Two == [MinimumP95Two EXCEPT !.p95_days = MixedP95Two]
 MinimumMixedP95Three == [MinimumP95Two EXCEPT !.p95_days = MixedP95Three, !.alternative = 4000]
@@ -60,7 +61,7 @@ InputChoices == CASE Scenario = "failure" -> {IdleMissingDay}
                   [] OTHER -> {MinimumP95Two}
 
 Inputs == {IdleOK, IdleActive, IdleMissingDay, IdleStandby, IdleProduction,
-           IdleMissingProduction, MinimumP95Two, MinimumOneMicros, MinimumP95Three,
+           IdleMissingProduction, MinimumP95Two, MinimumOneMicros, MinimumEqualCost, MinimumP95Three,
            MinimumMixedP95Two, MinimumMixedP95Three, MinimumMissingP95,
            MinimumSparseTwoEligible, MinimumSparseTwoNotEligible, WrongKind,
            NoQuote, PublicationUnbound}
@@ -90,11 +91,13 @@ SignalResult(input) ==
         ELSE "not-eligible"
     ELSE "not-eligible"
 
-\* A priced delta needs a quote and a non-negative paired difference. Equal
-\* baseline and alternative price to zero, matching the Rust quantity check.
+\* A paired delta needs a quote and a non-negative difference. Only a positive
+\* delta is priced: equal quotes save nothing and are not eligible in Rust.
 PairedDelta(input) ==
     IF input.quoted /\ input.baseline >= input.alternative
     THEN input.baseline - input.alternative ELSE Missing
+
+Priced(input) == SignalResult(input) = "eligible" /\ PairedDelta(input) > 0
 
 Result(input) == [signal |-> SignalResult(input), delta |-> PairedDelta(input), input |-> input]
 
@@ -105,7 +108,7 @@ vars == <<chosen, phase, result, publication>>
 \* gate; the safe scenario publishes only bound evidence.
 Publishes ==
     /\ Scenario \in {"publication-safe", "publication-violation"}
-    /\ SignalResult(chosen) = "eligible" /\ PairedDelta(chosen) # Missing
+    /\ Priced(chosen)
     /\ (Scenario = "publication-violation" \/ chosen.bound)
 
 Init ==
@@ -176,6 +179,10 @@ ContractExamples ==
     /\ SignalResult(MinimumOneMicros) = "eligible"
     /\ PairedDelta(MinimumOneMicros) = 1
     /\ PairedDelta(MinimumP95Three) = 0
+    /\ SignalResult(MinimumEqualCost) = "eligible"
+    /\ PairedDelta(MinimumEqualCost) = 0
+    /\ ~Priced(MinimumEqualCost)
+    /\ Priced(MinimumOneMicros)
     /\ PairedDelta(NoQuote) = Missing
 
 \* Publication requires bound evidence. A publication, if any, is the single
