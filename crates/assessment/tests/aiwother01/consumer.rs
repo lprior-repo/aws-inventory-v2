@@ -86,9 +86,37 @@ fn idle_cache_classification_binds_one_scoped_finding() {
         Eligibility::Eligible
     );
     match entry.selected_context().scope() {
-        ResourceScope::Known(scope) => assert_eq!(scope.as_bytes(), key.digest().as_bytes()),
+        ResourceScope::Known(scope) => assert_eq!(
+            scope.as_bytes(),
+            format!("aws/{ACCOUNT}/{REGION}").as_bytes()
+        ),
         ResourceScope::Unknown => panic!("idle finding must carry a known scope"),
     }
+}
+
+#[test]
+fn distinct_resources_in_one_account_region_share_a_log() {
+    let classification = idle_cache();
+    let first = resource(CheckId::IdleElastiCacheCluster, ACCOUNT, REGION, CACHE_ID);
+    let second = resource(CheckId::IdleElastiCacheCluster, ACCOUNT, REGION, "cache-b");
+    let mut log = FindingLog::new();
+    record_observation(
+        &mut log,
+        offer(CheckId::IdleElastiCacheCluster, &classification, &first, 14),
+    )
+    .expect("first cluster records");
+    let outcome = record_observation(
+        &mut log,
+        offer(
+            CheckId::IdleElastiCacheCluster,
+            &classification,
+            &second,
+            15,
+        ),
+    )
+    .expect("second cluster in the same account and region records");
+    assert_eq!(outcome, IntakeOutcome::Published(DedupOutcome::Added));
+    assert_eq!(log.len(), 2);
 }
 
 #[test]
@@ -182,11 +210,15 @@ fn wrong_kind_and_cross_check_classifications_fail_closed() {
         .expect_err("cache check cannot bind a redshift resource"),
         IntakeError::SubjectKindMismatch
     );
-    let cache_key = resource(CheckId::IdleElastiCacheCluster, ACCOUNT, REGION, CACHE_ID);
     assert_eq!(
         record_observation(
             &mut log,
-            offer(CheckId::IdleRedshiftCluster, &classification, &cache_key, 7)
+            offer(
+                CheckId::IdleRedshiftCluster,
+                &classification,
+                &redshift_key,
+                7
+            )
         )
         .expect_err("redshift check cannot bind a cache classification"),
         IntakeError::ClassificationMismatch

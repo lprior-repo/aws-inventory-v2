@@ -63,12 +63,31 @@ pub enum IntakeError {
     Fact(#[from] FactError),
 }
 
-fn log_scope_matches(log: &FindingLog, resource: &ResourceKey) -> bool {
-    let expected = resource.digest();
+fn account_region_scope(resource: &ResourceKey) -> Result<Vec<u8>, FactError> {
+    let account = resource.account.as_str().as_bytes();
+    let region = resource.region.as_str().as_bytes();
+    let len = b"aws/"
+        .len()
+        .checked_add(account.len())
+        .and_then(|len| len.checked_add(1))
+        .and_then(|len| len.checked_add(region.len()))
+        .ok_or(FactError::AllocationFailed)?;
+    let mut scope = Vec::new();
+    scope
+        .try_reserve_exact(len)
+        .map_err(|_| FactError::AllocationFailed)?;
+    scope.extend_from_slice(b"aws/");
+    scope.extend_from_slice(account);
+    scope.push(b'/');
+    scope.extend_from_slice(region);
+    Ok(scope)
+}
+
+fn log_scope_matches(log: &FindingLog, expected: &[u8]) -> bool {
     log.entries().iter().all(|entry| {
         matches!(
             entry.selected_context().scope(),
-            ResourceScope::Known(scope) if scope.as_bytes() == expected.as_bytes()
+            ResourceScope::Known(scope) if scope.as_bytes() == expected
         )
     })
 }
@@ -109,13 +128,11 @@ pub fn record_observation(
     if finding.check != observation.check {
         return Err(IntakeError::ClassificationMismatch);
     }
-    if !log_scope_matches(log, observation.resource) {
+    let scope = account_region_scope(observation.resource)?;
+    if !log_scope_matches(log, &scope) {
         return Err(IntakeError::MixedScope);
     }
-    let context = EvidenceContext::known(
-        Eligibility::Eligible,
-        observation.resource.digest().as_bytes(),
-    )?;
+    let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
     let outcome = log.record_observation(ObservationInput {
         rule_id: observation.check.as_str().as_bytes(),
         rule_version: IDLE_RULE_VERSION,
