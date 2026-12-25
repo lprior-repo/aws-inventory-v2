@@ -1,5 +1,4 @@
-//! Paging a stack past what is loaded: which bounded read brings its next members,
-//! and how a page lands in the explorer.
+
 
 use std::collections::BTreeSet;
 
@@ -8,14 +7,11 @@ use super::model::ExploreGraph;
 use super::{Hood, HoodNode, Merge, PAGE_SIZE, PageRequest};
 
 impl ExploreGraph {
-    /// Resources stored in memory, shown or folded.
+
     pub fn held(&self) -> usize {
         self.nodes.len()
     }
 
-    /// Distinct resources in `nodes` that are not held yet: what a load would add to
-    /// the held count. Every answer repeats its root and may repeat held neighbours,
-    /// and those cost nothing.
     pub(super) fn unheld(&self, nodes: &[HoodNode]) -> usize {
         nodes
             .iter()
@@ -25,13 +21,10 @@ impl ExploreGraph {
             .len()
     }
 
-    /// Whether the held-resource cap is reached: no page can be stored until a release.
     pub fn held_full(&self) -> bool {
         self.held() >= MAX_HELD
     }
 
-    /// Whether `stack_id` still has members in the store that only a page can bring, and
-    /// the cap refuses that page.
     pub fn page_refused(&self, stack_id: &str) -> bool {
         let Some(stack) = self.stacks.get(stack_id) else {
             return false;
@@ -40,9 +33,6 @@ impl ExploreGraph {
         stack.members.is_empty() && more && self.held_full()
     }
 
-    /// The read that fetches a stack's next page, when its members in memory are all
-    /// out and the true total says more remain in the store. `None` otherwise, and
-    /// always for a stack whose total is unknown, or while the held cap is reached.
     pub fn next_page(&self, stack_id: &str) -> Option<PageRequest> {
         let stack = self.stacks.get(stack_id)?;
         let total = stack.total?;
@@ -59,15 +49,14 @@ impl ExploreGraph {
         })
     }
 
-    /// Stores one page of a stack's members as folded members, without showing them.
-    /// The caller unfolds the stack to bring them out. Stored resources and edges are
-    /// not duplicated; the stack's loaded count advances by the page size.
     pub fn absorb_page(&mut self, stack_id: &str, page: &Hood) -> Merge {
         let mut result = Merge::default();
         let incoming = self.unheld(&page.nodes);
-        if admit(self.nodes.len(), incoming, MAX_HELD) < incoming {
+
+        let room = admit(self.nodes.len(), incoming, MAX_HELD);
+        if room < incoming {
             result.limit_reached = true;
-            return result;
+            self.truncated = true;
         }
         let Some(stack) = self.stacks.get(stack_id) else {
             return result;
@@ -79,11 +68,16 @@ impl ExploreGraph {
             .iter()
             .filter(|node| node.id != root && node.kind == kind)
             .collect();
-        let fetched = rows.len();
         let mut added = Vec::new();
+        let mut held_room = room;
         for node in rows {
             if self.nodes.contains_key(&node.id) {
                 continue;
+            }
+            if held_room == 0 {
+                result.limit_reached = true;
+                self.truncated = true;
+                break;
             }
             self.admit(
                 node,
@@ -91,11 +85,13 @@ impl ExploreGraph {
                 Some(stack_id.to_owned()),
                 Some(stack_id.to_owned()),
             );
+            held_room = held_room.saturating_sub(1);
             added.push(node.id.clone());
         }
         if let Some(stack) = self.stacks.get_mut(stack_id) {
             stack.members.extend(added.iter().cloned());
-            stack.loaded = stack.loaded.saturating_add(fetched);
+
+            stack.loaded = stack.loaded.saturating_add(added.len());
         }
         for edge in &page.edges {
             if self.stored(&edge.from) && self.stored(&edge.to) && self.edges.insert(edge.clone()) {
@@ -114,8 +110,6 @@ mod tests {
     use crate::explore::support::{link, neighbourhood, node};
     use crate::explore::{FOLD_OVER, GroupTotal, MAX_NODES, UNFOLD_STEP};
 
-    /// A root with one group of `total` `Svc` members (`uses`, outgoing), of which
-    /// the first `loaded` are in the hood.
     fn paged_hood(total: Option<usize>, loaded: usize) -> Hood {
         let mut nodes = vec![node("root", "Root")];
         let mut edges = Vec::new();
@@ -149,12 +143,10 @@ mod tests {
             .and_then(|node| node.stack)
     }
 
-    /// Unfolds the stack until nothing more moves out.
     fn unfold_all(graph: &mut ExploreGraph) {
         while graph.unfold(stack_id()) > 0 {}
     }
 
-    /// The page the store would return for members `offset..offset + limit`.
     fn page(offset: usize, count: usize) -> Hood {
         let mut hood = paged_hood(None, 0);
         for index in offset..offset.saturating_add(count) {
@@ -171,7 +163,6 @@ mod tests {
         graph.seed(&paged_hood(Some(MAX_HELD + 100), 9_993));
         assert_eq!(graph.held(), MAX_HELD - 6);
 
-        // The page carries the held root plus six new members: exactly the room left.
         let merge = graph.absorb_page(stack_id(), &page(9_993, 6));
 
         assert!(!merge.limit_reached, "a page that fits was refused");
@@ -180,10 +171,32 @@ mod tests {
     }
 
     #[test]
+    fn given_cap_nearly_full_when_page_overflows_then_part_absorbed_and_cut_reported() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&paged_hood(Some(MAX_HELD + 100), 9_995));
+        assert_eq!(graph.held(), MAX_HELD - 4);
+
+        let merge = graph.absorb_page(stack_id(), &page(9_995, 10));
+
+        assert!(merge.limit_reached, "the page exceeded the held room");
+        assert!(graph.truncated, "partial absorption must report truncation");
+        assert_eq!(merge.added_nodes, 4, "only the room left is absorbed");
+        assert_eq!(graph.held(), MAX_HELD, "partial absorption fills the cap");
+        assert!(
+            graph.nodes.contains_key("svc9995"),
+            "the room that existed must be used"
+        );
+        assert!(
+            !graph.nodes.contains_key("svc9999"),
+            "the remainder past the cap must not be stored"
+        );
+    }
+
+    #[test]
     fn given_true_total_when_stack_counted_then_count_is_total_minus_visible() {
         let mut graph = ExploreGraph::default();
         graph.seed(&paged_hood(Some(30), 30));
-        // Groups: one, so eight stay visible; the other 22 are the stack.
+
         assert_eq!(stack_count(&graph), Some(22));
     }
 
@@ -294,7 +307,6 @@ mod tests {
         assert!(moved <= UNFOLD_STEP);
     }
 
-    /// A root with `count` groups of `members` `Kind{n}` neighbours each.
     fn grouped_hood(count: usize, members: usize) -> Hood {
         let mut nodes = vec![node("root", "Root")];
         let mut edges = Vec::new();
@@ -361,8 +373,7 @@ mod tests {
     -> Result<(), String> {
         let mut graph = ExploreGraph::default();
         graph.seed(&paged_hood(Some(2_000), 30));
-        // Several pages are asked for before any answer: each is checked against the
-        // room it had, then lands, and must still be bounded at merge time.
+
         let mut arrivals = Vec::new();
         let mut offset = 30;
         for _ in 0..40 {

@@ -262,3 +262,38 @@ fn given_tampered_archive_when_checked_then_rejects_checksum()
     assert_eq!(message, "upstream archive checksum mismatch");
     Ok(())
 }
+
+#[test]
+fn given_tampered_upstream_manifest_when_checked_then_rejects_pinned_acquisition_fields()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (from, to) in [
+        (
+            "sha256 = \"8226b9cd82f432997fe3918b134ef155245636f35ac37f8006de5abe88dd54a8\"",
+            "sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"",
+        ),
+        (
+            "url = \"https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip\"",
+            "url = \"https://schema.cloudformation.us-east-1.amazonaws.com/TamperedSchema.zip\"",
+        ),
+        (
+            "bytes = 3335713",
+            "bytes = 3335712",
+        ),
+        (
+            "retrieved_at = \"2026-11-12T15:31:46.572550+00:00\"",
+            "retrieved_at = \"2026-11-12T15:31:47.572550+00:00\"",
+        ),
+    ] {
+        let temporary = tempfile::tempdir()?;
+        copy_tree(&workspace(), temporary.path())?;
+        replace(&temporary.path().join(UPSTREAM_MANIFEST), from, to)?;
+        let message = check(temporary.path())
+            .err()
+            .ok_or_else(|| HarnessError::invalid("tampered upstream manifest was accepted"))?
+            .to_string();
+        assert!(message.contains(
+            "upstream manifest differs; regenerate with `inventory-harness catalog universal`"
+        ));
+    }
+    Ok(())
+}

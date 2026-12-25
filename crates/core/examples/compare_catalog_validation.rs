@@ -1,4 +1,4 @@
-//! Compare paired catalog-validation JSONL without building or running the benchmarks.
+
 use serde_json::Value;
 use std::{env, path::PathBuf, process::ExitCode};
 
@@ -190,6 +190,36 @@ mod tests {
             51.5
         );
     }
+    #[test]
+    fn duplicate_sample_identifier_within_an_invocation_is_rejected() {
+        let mut rows = vec![json!({
+            "catalog_bytes": 19220741,
+            "catalog_sha256": "a".repeat(64),
+            "file_io_excluded": true,
+        })];
+        for _ in 0..3 {
+            rows.push(json!({"sample": 0, "phase": "service_validation", "elapsed_ns": 100, "services": 436, "shapes": 142762}));
+            rows.push(json!({"sample": 0, "phase": "runtime_catalog", "elapsed_ns": 100, "plans": 2231, "schemas": 1971, "relations": 527}));
+        }
+        assert!(parsed(&rows).is_err());
+    }
+
+    #[test]
+    fn missing_sample_identifier_is_rejected() {
+        let mut rows = records(json!(100), 'a', 3);
+        rows[1].as_object_mut().unwrap().remove("sample");
+        assert!(parsed(&rows).is_err());
+    }
+
+    #[test]
+    fn repeated_invocations_with_identical_metadata_are_accepted() {
+        let mut rows = Vec::new();
+        for _ in 0..3 {
+            rows.extend(records(json!(100), 'a', 1));
+        }
+        assert!(parsed(&rows).is_ok());
+    }
+
     #[test]
     fn cli_threshold_guard() {
         let parse_args = |ratio: &str| {

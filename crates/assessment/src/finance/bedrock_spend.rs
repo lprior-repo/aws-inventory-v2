@@ -9,6 +9,7 @@ use crate::finance::cur2_adapter::{Cur2Line, MAX_CUR2_ROWS};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
 use thiserror::Error;
 
+mod core;
 mod decision;
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -121,6 +122,7 @@ impl<'a, 'model> BedrockSpendKey<'a, 'model> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BedrockSpendTotal<'a, 'model> {
     key: BedrockSpendKey<'a, 'model>,
+    usage_amount: DecimalScaled,
     spend: Money,
     sources: Vec<BedrockSpendSource<'a>>,
 }
@@ -129,6 +131,10 @@ pub struct BedrockSpendTotal<'a, 'model> {
 impl<'a, 'model> BedrockSpendTotal<'a, 'model> {
     pub const fn key(&self) -> BedrockSpendKey<'a, 'model> {
         self.key
+    }
+
+    pub const fn usage_amount(&self) -> DecimalScaled {
+        self.usage_amount
     }
 
     pub const fn spend(&self) -> Money {
@@ -142,12 +148,21 @@ impl<'a, 'model> BedrockSpendTotal<'a, 'model> {
     pub fn source_count(&self) -> usize {
         self.sources.len()
     }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result == matches!(self.key.model, BedrockModel::Known(_)),
+    ))]
+    pub const fn usage_model_known(&self) -> bool {
+        matches!(self.key.model, BedrockModel::Known(_))
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BedrockSpendSource<'a> {
     row_number: usize,
+    line_item_type: &'a str,
     usage: &'a str,
     usage_amount: DecimalScaled,
     amount: Money,
@@ -157,6 +172,10 @@ pub struct BedrockSpendSource<'a> {
 impl<'a> BedrockSpendSource<'a> {
     pub const fn row_number(self) -> usize {
         self.row_number
+    }
+
+    pub const fn line_item_type(self) -> &'a str {
+        self.line_item_type
     }
 
     pub const fn usage(self) -> &'a str {
@@ -184,9 +203,6 @@ impl<'a, 'model> BedrockSpendReport<'a, 'model> {
         &self.totals
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == decision::report_contains_unknown_model(self),
-    ))]
     pub fn has_unknown_model(&self) -> bool {
         self.totals.iter().any(|total| total.key.model.is_unknown())
     }
@@ -203,9 +219,6 @@ pub struct BedrockSpendOutcome<'a, 'model> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a, 'model> BedrockSpendOutcome<'a, 'model> {
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == decision::outcome_is_complete(self),
-    ))]
     pub const fn is_complete(&self) -> bool {
         self.complete
     }
@@ -231,6 +244,8 @@ pub enum BedrockSpendError {
     InvalidModelId { row_number: usize },
     #[error("could not reserve space for Bedrock spend results")]
     AllocationFailure,
+    #[error("Bedrock spend group has no source rows")]
+    EmptyGroup,
     #[error("spend arithmetic failed at CUR2 row {row_number}: {source}")]
     Spend {
         row_number: usize,

@@ -160,3 +160,11 @@ path = "src/aiwec206_verus.rs"
 [[bin]]
 name = "aiwec206-tla"
 path = "../tla/assessment_wec206/check.rs"
+
+[[bin]]
+name = "aiv10-financial-verus"
+path = "../verus/aiv10/check_verus.rs"
+
+[[bin]]
+name = "aiv10-financial-flux"
+path = "../verus/aiv10/check_flux.rs"

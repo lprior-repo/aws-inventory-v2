@@ -1,5 +1,6 @@
 use super::super::{
-    chain, compare_sample, replay, replay_region, sharded, token_walk, trace_chain,
+    Probe, chain, compare_sample, probe_chain, replay, replay_region, replay_verdict, sharded,
+    token_walk, trace_chain,
 };
 use super::peer;
 use std::error::Error;
@@ -62,8 +63,6 @@ async fn two_shards_dispatch_concurrently_and_match_unfiltered_payloads() -> Tes
         (second, first)
     };
 
-    // Leave the historical shard blocked until its sibling has reached
-    // the terminal page. A barrier between page numbers must fail this test.
     let filters = |body: &str| {
         body.split('&')
             .filter(|pair| pair.starts_with("Filter."))
@@ -236,8 +235,6 @@ async fn replay_sends_every_recorded_token_at_once_and_compares_each_page() -> T
         return Err("walk did not record three pages".into());
     }
 
-    // No page is answered until all three requests are waiting. A serial
-    // replay cannot pass this.
     for moved in [None, Some("walk-z")] {
         let job = tokio::spawn({
             let (api, pages) = (api.clone(), std::sync::Arc::clone(&pages));
@@ -272,8 +269,123 @@ async fn replay_sends_every_recorded_token_at_once_and_compares_each_page() -> T
 }
 
 #[tokio::test]
+async fn replay_rejects_a_page_whose_modeled_payload_changed_under_the_same_task_id() -> TestResult {
+    let (api, mut peer) = peer::start().await?;
+    let pending = "<item><replaceRootVolumeTaskId>replace-replay</replaceRootVolumeTaskId><instanceId>i-12345678</instanceId><taskState>pending</taskState><startTime>2025-01-02T03:04:05Z</startTime><imageId>ami-reviewed</imageId><snapshotId>snap-reviewed</snapshotId><deleteReplacedRootVolume>false</deleteReplacedRootVolume></item>";
+    let succeeded = pending.replace("<taskState>pending</taskState>", "<taskState>succeeded</taskState>");
+    let failed = pending.replace("<taskState>pending</taskState>", "<taskState>failed</taskState>");
+    let walk = tokio::spawn({
+        let api = api.clone();
+        async move { token_walk(&api).await }
+    });
+    let first = peer.next().await?;
+    if first.body.contains("NextToken=") {
+        return Err("walk did not start without a continuation".into());
+    }
+    first.respond(&page(pending, Some("walk-a"))).await?;
+    let second = peer.next().await?;
+    if !second.body.contains("NextToken=walk-a") {
+        return Err("walk did not follow the first continuation".into());
+    }
+    second.respond(&page(&succeeded, None)).await?;
+    let pages = std::sync::Arc::new(peer::finish(walk).await??);
+    if pages.len() != 2 {
+        return Err("walk did not record two pages".into());
+    }
+    let job = tokio::spawn({
+        let (api, pages) = (api.clone(), std::sync::Arc::clone(&pages));
+        async move { replay(&api, &pages).await }
+    });
+    let mut waiting = Vec::new();
+    for _ in 0..2 {
+        waiting.push(peer.next().await?);
+    }
+    for request in waiting {
+        let body = if request.body.contains("NextToken=walk-a") {
+            page(&failed, None)
+        } else {
+            page(pending, Some("walk-a"))
+        };
+        request.respond(&body).await?;
+    }
+    let sample = peer::finish(job).await?;
+    if sample.rejection.is_some() || sample.same {
+        return Err("replay accepted a changed payload under identical task ids".into());
+    }
+    if replay_verdict(&pages, &pages, &sample, &sample).is_ok() {
+        return Err("verdict accepted a drifted replay page".into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_walk_rejects_an_explicitly_empty_continuation() -> TestResult {
+    let (api, mut peer) = peer::start().await?;
+    let job = tokio::spawn({
+        let api = api.clone();
+        async move { token_walk(&api).await }
+    });
+    let first = peer.next().await?;
+    first.respond(&page("", Some(""))).await?;
+    let error = match peer::finish(job).await? {
+        Ok(_) => return Err("walk accepted the empty continuation".into()),
+        Err(reason) => reason,
+    };
+    if error != "empty continuation token" {
+        return Err(format!("walk did not reject the empty continuation: {error}").into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn token_walk_rejects_a_page_row_without_a_task_id() -> TestResult {
+    let (api, mut peer) = peer::start().await?;
+    let job = tokio::spawn({
+        let api = api.clone();
+        async move { token_walk(&api).await }
+    });
+    let first = peer.next().await?;
+    let no_id = "<item><instanceId>i-12345678</instanceId><taskState>pending</taskState><startTime>2025-01-02T03:04:05Z</startTime></item>";
+    first.respond(&page(no_id, None)).await?;
+    let error = match peer::finish(job).await? {
+        Ok(_) => return Err("walk accepted the row without a task id".into()),
+        Err(reason) => reason,
+    };
+    if error != "missing task id" {
+        return Err(format!("walk did not reject the missing task id: {error}").into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn probe_chain_rejects_an_explicitly_empty_continuation_and_accepts_a_clean_end() -> TestResult {
+    for (next, expected) in [(Some(""), false), (None, true)] {
+        let (api, mut peer) = peer::start().await?;
+        let probe = Probe {
+            label: "size:50".to_owned(),
+            max_results: Some(50),
+            filter: None,
+            print_tokens: false,
+        };
+        let job = tokio::spawn({
+            let api = api.clone();
+            async move { probe_chain(&api, &probe, "fixture").await }
+        });
+        let first = peer.next().await?;
+        if !first.body.contains("MaxResults=50") {
+            return Err("probe did not request the configured size".into());
+        }
+        first.respond(&page(MODERN, next)).await?;
+        if peer::finish(job).await? != expected {
+            return Err(format!("probe result did not follow the continuation: {next:?}").into());
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn region_is_parallel_only_when_both_walks_return_the_same_tokens() -> TestResult {
-    // Two walks of two pages, then two replays of two pages: eight requests.
+
     for (stable, expected) in [(true, true), (false, false)] {
         let (api, mut peer) = peer::start().await?;
         let job =

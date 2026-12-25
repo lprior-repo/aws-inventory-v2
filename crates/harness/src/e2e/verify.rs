@@ -156,8 +156,6 @@ pub async fn counts(
     verify_keys(database, baseline, &expected).await
 }
 
-/// Read the newest sweep first. Filtering out incomplete rows here would
-/// incorrectly let a failed invocation inherit evidence from an older sweep.
 pub async fn latest_sweep_id(database: &str) -> Result<String, HarnessError> {
     let mut connection = sqlx::postgres::PgConnection::connect(database).await?;
     let result = sqlx::query_as::<_, (String, bool)>(
@@ -643,6 +641,7 @@ pub(super) async fn counts_with_report(
     baseline: &Baseline,
     coverage: &Coverage,
     selection: Selection<'_>,
+    enabled_regions: &BTreeSet<String>,
 ) -> Result<(), HarnessError> {
     let expected = read_text(&work.join("oracle.tsv"))
         .and_then(|text| oracle_keys(&text))
@@ -658,6 +657,7 @@ pub(super) async fn counts_with_report(
                     keys.map_or(&empty, |keys| &keys.required),
                     selection,
                     "us-east-1",
+                    enabled_regions,
                 )
                 .await
         },

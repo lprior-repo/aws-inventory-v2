@@ -132,7 +132,7 @@ fn replacement<'a>(
         exclusions: exclusions::encode(observation.hash_exclusions())?,
         relations: relation_record(context, observation, authority)?,
         name: observation.name().map(Arc::from),
-        name_owned: observation.name().is_some() || previous.is_some_and(|facet| facet.name_owned),
+        name_owned: observation.name().is_some(),
     })
 }
 

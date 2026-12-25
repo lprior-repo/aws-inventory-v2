@@ -61,6 +61,75 @@ fn given_open_child_when_renamed_before_ascend_then_empty_foreign_replacement_su
 }
 
 #[test]
+fn given_regular_file_when_cleanup_opens_then_quarantined_identity_is_removed() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    fs::write(directory.path().join("target"), b"payload")?;
+    let root = rustix::fs::open(
+        directory.path(),
+        super::super::DIRECTORY_FLAGS,
+        rustix::fs::Mode::empty(),
+    )?;
+    assert!(super::cleanup_open(root.as_fd(), c"target")?.is_none());
+    assert_eq!(fs::read_dir(directory.path())?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn given_stale_observation_when_quarantine_moves_replacement_then_replacement_is_restored()
+-> TestResult {
+    let directory = tempfile::tempdir()?;
+    fs::write(directory.path().join("original"), b"original")?;
+    let root = rustix::fs::open(
+        directory.path(),
+        super::super::DIRECTORY_FLAGS,
+        rustix::fs::Mode::empty(),
+    )?;
+    let observed = rustix::fs::statat(
+        &root,
+        c"original",
+        rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+    )?;
+    fs::write(directory.path().join("foreign"), b"foreign")?;
+    rustix::fs::renameat(&root, c"foreign", &root, c"original")?;
+    super::cleanup_quarantine(root.as_fd(), c"original", observed)?;
+    assert_eq!(fs::read(directory.path().join("original"))?, b"foreign");
+    assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn given_quarantined_replacement_when_name_refilled_then_latest_arrival_is_dropped()
+-> TestResult {
+    let directory = tempfile::tempdir()?;
+    fs::write(directory.path().join("original"), b"original")?;
+    let root = rustix::fs::open(
+        directory.path(),
+        super::super::DIRECTORY_FLAGS,
+        rustix::fs::Mode::empty(),
+    )?;
+    let observed = rustix::fs::statat(
+        &root,
+        c"original",
+        rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+    )?;
+    fs::write(directory.path().join("foreign"), b"foreign")?;
+    rustix::fs::renameat(&root, c"foreign", &root, c"original")?;
+    let quarantine = c".graph-cleanup-race";
+    rustix::fs::renameat_with(
+        &root,
+        c"original",
+        &root,
+        quarantine,
+        rustix::fs::RenameFlags::NOREPLACE,
+    )?;
+    fs::write(directory.path().join("original"), b"late")?;
+    super::cleanup_quarantined(root.as_fd(), c"original", quarantine, observed)?;
+    assert_eq!(fs::read(directory.path().join("original"))?, b"foreign");
+    assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
 fn given_retained_nested_tree_when_cleared_then_only_root_remains() -> TestResult {
     let directory = tempfile::tempdir()?;
     fs::create_dir_all(directory.path().join("first/second"))?;

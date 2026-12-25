@@ -54,23 +54,19 @@ impl AdaptiveConcurrency {
     }
 
     pub(super) fn try_acquire(&self) -> Option<ConcurrencyPermit<'_>> {
-        // Captured before admission: a request admitted before a cut reports that cut's
-        // congestion and must not cut the target again.
-        let epoch = self.epoch.load(Ordering::Acquire);
-        self.active
+        let admitted = self
+            .active
             .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                 (self.target().is_none_or(|target| active < target))
                     .then(|| active.saturating_add(1))
             })
-            .ok()
-            .map(|_| ConcurrencyPermit {
-                controller: self,
-                epoch,
-            })
+            .ok();
+        admitted.map(|_| {
+            let epoch = self.epoch.load(Ordering::Acquire);
+            ConcurrencyPermit { controller: self, epoch }
+        })
     }
 
-    /// Cuts the target at most once per epoch. A throttle from a request admitted before the
-    /// last cut reports the same congestion event and is ignored.
     pub(super) fn throttle(&self, epoch: u64) {
         if self
             .epoch
@@ -85,11 +81,23 @@ impl AdaptiveConcurrency {
             return;
         }
         let in_flight = self.in_flight();
-        let target = self
-            .target()
-            .map_or(in_flight, |target| target.min(in_flight));
-        self.target
-            .store(throttle_target(target), Ordering::Relaxed);
+        let mut current = self.target.load(Ordering::Acquire);
+        loop {
+            let learned_now = self.learned.load(Ordering::Relaxed);
+            let base = if learned_now {
+                current.min(in_flight)
+            } else {
+                in_flight
+            };
+            let candidate = throttle_target(base);
+            match self
+                .target
+                .compare_exchange(current, candidate, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => break,
+                Err(observed) => current = observed,
+            }
+        }
         self.learned.store(true, Ordering::Relaxed);
         self.successes.store(0, Ordering::Relaxed);
     }
