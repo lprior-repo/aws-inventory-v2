@@ -507,21 +507,23 @@ fn public_bindings_repeat_reject_and_recover_without_inventing_sku_pricing()
                     },
                 )?;
                 assert_eq!(project_savings_row(view, safe, &valid_row)?, projected);
-                let guarded_row = row(
-                    finding,
-                    case.evidence,
-                    rates,
-                    CleanupGuards {
-                        deletion_protection: true,
-                        retention_locked: false,
-                    },
-                )?;
-                assert!(matches!(
-                    project_savings_row(view, safe, &guarded_row),
-                    Err(SavingsProjectionError::NotPriced(
-                        Classification::NotEligible
-                    ))
-                ));
+                for (deletion_protection, retention_locked) in [(true, false), (false, true)] {
+                    let guarded_row = row(
+                        finding,
+                        case.evidence,
+                        rates,
+                        CleanupGuards {
+                            deletion_protection,
+                            retention_locked,
+                        },
+                    )?;
+                    assert!(matches!(
+                        project_savings_row(view, safe, &guarded_row),
+                        Err(SavingsProjectionError::NotPriced(
+                            Classification::NotEligible
+                        ))
+                    ));
+                }
                 let active_case = Case {
                     evidence: case.active,
                     ..case

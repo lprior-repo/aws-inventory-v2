@@ -1027,15 +1027,14 @@ pub(crate) mod consumer_tests {
             &[FindingView<'_>],
         ) -> Result<T, Box<dyn Error>>,
     ) -> Result<T, Box<dyn Error>> {
-        with_live_report_at(cost_consent, cases, 11, 0, "us-east-1", run)
+        with_live_report_at(cost_consent, cases, 11, &db_key("us-east-1")?, run)
     }
 
     fn with_live_report_at<T>(
         cost_consent: bool,
         cases: &[Case],
         period: u64,
-        _evidence_salt: u8,
-        region: &str,
+        key: &ResourceKey,
         run: impl FnOnce(
             &AssessmentView<'_>,
             &ShareSafeReport<'_>,
@@ -1043,21 +1042,20 @@ pub(crate) mod consumer_tests {
         ) -> Result<T, Box<dyn Error>>,
     ) -> Result<T, Box<dyn Error>> {
         let account = AccountId::parse("123456789012")?;
-        let key = db_key(region)?;
         let source = b"cloudwatch://lookback";
         let findings = cases
             .iter()
-            .map(|case| finding(*case, &key, period))
+            .map(|case| finding(*case, key, period))
             .collect::<Result<Vec<_>, _>>()?;
         let coverage = [ResourceCoverageEvidence::new(
-            &key,
+            key,
             Eligibility::Eligible,
             true,
             source,
         )];
         let mut builder = ViewBuilder::new();
         let finding_refs: Vec<&Finding> = findings.iter().collect();
-        let source_links = [(&key, source.as_slice())];
+        let source_links = [(key, source.as_slice())];
         builder.add_section(SectionInput {
             id: "savings",
             status: SectionStatus::Partial,
@@ -1103,12 +1101,124 @@ pub(crate) mod consumer_tests {
         assert!(evidence_binding_matches(
             resource, resource, reference, reference
         ));
-        assert!(!evidence_binding_matches(
-            resource, [3; 32], reference, reference
-        ));
-        assert!(!evidence_binding_matches(
-            resource, resource, reference, [4; 32]
-        ));
+        for byte in 0..32 {
+            let differs_at = |digest: [u8; 32]| {
+                let mut digest = digest;
+                for (index, value) in digest.iter_mut().enumerate() {
+                    if index == byte {
+                        *value ^= 1;
+                    }
+                }
+                digest
+            };
+            assert!(
+                !evidence_binding_matches(resource, differs_at(resource), reference, reference),
+                "resource byte {byte}"
+            );
+            assert!(
+                !evidence_binding_matches(resource, resource, reference, differs_at(reference)),
+                "reference byte {byte}"
+            );
+        }
+    }
+
+    #[test]
+    fn evidence_of_another_account_or_region_never_prices_a_finding() -> Result<(), Box<dyn Error>>
+    {
+        for case in CASES {
+            with_live_report(true, &[case], |view, safe, findings| {
+                let finding = finding_for(findings, case.check)?;
+                let foreign_account = ResourceKey {
+                    account: AccountId::parse("210987654321")?,
+                    ..db_key("us-east-1")?
+                };
+                for foreign in [foreign_account, db_key("us-west-2")?] {
+                    let observation = DbObservation::for_deployed_resource(
+                        &foreign,
+                        case.check,
+                        11,
+                        case.evidence,
+                    );
+                    assert!(matches!(
+                        project_savings_observation(
+                            view,
+                            safe,
+                            finding,
+                            observation,
+                            rates()?,
+                            100,
+                            CleanupGuards::default(),
+                        ),
+                        Err(SavingsProjectionError::DeployedIdentityMismatch)
+                    ));
+                }
+                project_savings_row(view, safe, &row(finding, case)?)?;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_current_finding_with_insufficient_evidence_is_never_priced() -> Result<(), Box<dyn Error>>
+    {
+        for case in CASES {
+            let unscoped = DbEvidence {
+                dependency_scope_proven: false,
+                ..case.evidence
+            };
+            let short = DbEvidence {
+                lookback_hours: Some(REQUIRED_LOOKBACK_HOURS - 1),
+                ..case.evidence
+            };
+            let unprovisioned = DbEvidence {
+                provisioned_throughput_mbps: None,
+                ..case.evidence
+            };
+            let mut insufficient = vec![
+                (unscoped, NotAssessedReason::MissingDependencyScope),
+                (short, NotAssessedReason::InsufficientLookback),
+            ];
+            if case.check == CheckId::ExcessThroughput {
+                insufficient.push((
+                    unprovisioned,
+                    NotAssessedReason::MissingProvisionedThroughput,
+                ));
+            }
+            for (evidence, reason) in insufficient {
+                let case = Case { evidence, ..case };
+                with_live_report(true, &[case], |view, safe, findings| {
+                    let row = row(finding_for(findings, case.check)?, case)?;
+                    let Err(SavingsProjectionError::NotPriced(Classification::NotAssessed(found))) =
+                        project_savings_row(view, safe, &row)
+                    else {
+                        return Err("insufficient evidence was priced".into());
+                    };
+                    assert_eq!(found, reason);
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_resource_that_is_not_a_database_instance_is_never_priced() -> Result<(), Box<dyn Error>> {
+        let cluster = ResourceKey {
+            kind: Kind::parse("AWS::RDS::DBCluster")?,
+            ..db_key("us-east-1")?
+        };
+        for case in CASES {
+            with_live_report_at(true, &[case], 11, &cluster, |view, safe, findings| {
+                let row = row(finding_for(findings, case.check)?, case)?;
+                assert!(matches!(
+                    project_savings_row(view, safe, &row),
+                    Err(SavingsProjectionError::NotCurrentFinding)
+                ));
+                Ok(())
+            })?;
+        }
+        Ok(())
     }
 
     pub fn pricing_requires_external_sku_authority() -> Result<(), Box<dyn Error>> {
@@ -1387,42 +1497,48 @@ pub(crate) mod consumer_tests {
                 ));
                 Ok(())
             })?;
-            with_live_report_at(true, &[case], 11, 0, "us-west-2", |view, safe, findings| {
-                let foreign_region = SavingsRow {
-                    rates: match case.check {
-                        CheckId::ExcessThroughput => Rates::from_price_index(
-                            &index,
-                            Some(one_spec(
-                                &region,
-                                case.check,
-                                PriceDate::parse("2026-01-15")?,
-                            )),
-                            None,
-                        ),
-                        CheckId::UnderusedStorage => Rates::from_price_index(
-                            &index,
-                            None,
-                            Some(one_spec(
-                                &region,
-                                case.check,
-                                PriceDate::parse("2026-01-15")?,
-                            )),
-                        ),
-                    },
-                    ..row(finding_for(findings, case.check)?, case)?
-                };
-                let reason = match case.check {
-                    CheckId::ExcessThroughput => NotAssessedReason::MissingThroughputRate,
-                    CheckId::UnderusedStorage => NotAssessedReason::MissingStorageRate,
-                };
-                assert!(matches!(
-                    project_savings_row(view, safe, &foreign_region),
-                    Err(SavingsProjectionError::NotPriced(
-                        Classification::NotAssessed(actual)
-                    )) if actual == reason
-                ));
-                Ok(())
-            })?;
+            with_live_report_at(
+                true,
+                &[case],
+                11,
+                &db_key("us-west-2")?,
+                |view, safe, findings| {
+                    let foreign_region = SavingsRow {
+                        rates: match case.check {
+                            CheckId::ExcessThroughput => Rates::from_price_index(
+                                &index,
+                                Some(one_spec(
+                                    &region,
+                                    case.check,
+                                    PriceDate::parse("2026-01-15")?,
+                                )),
+                                None,
+                            ),
+                            CheckId::UnderusedStorage => Rates::from_price_index(
+                                &index,
+                                None,
+                                Some(one_spec(
+                                    &region,
+                                    case.check,
+                                    PriceDate::parse("2026-01-15")?,
+                                )),
+                            ),
+                        },
+                        ..row(finding_for(findings, case.check)?, case)?
+                    };
+                    let reason = match case.check {
+                        CheckId::ExcessThroughput => NotAssessedReason::MissingThroughputRate,
+                        CheckId::UnderusedStorage => NotAssessedReason::MissingStorageRate,
+                    };
+                    assert!(matches!(
+                        project_savings_row(view, safe, &foreign_region),
+                        Err(SavingsProjectionError::NotPriced(
+                            Classification::NotAssessed(actual)
+                        )) if actual == reason
+                    ));
+                    Ok(())
+                },
+            )?;
         }
         let throughput_case = case_at(0)?;
         with_live_report(true, &[throughput_case], |view, safe, findings| {
@@ -1629,8 +1745,7 @@ pub(crate) mod consumer_tests {
                     true,
                     &[case],
                     12,
-                    1,
-                    "us-east-1",
+                    &db_key("us-east-1")?,
                     |_, _, stale_findings| {
                         let stale = row(finding_for(stale_findings, case.check)?, case)?;
                         Ok(project_savings_row(view, safe, &stale))
