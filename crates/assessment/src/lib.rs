@@ -91,10 +91,10 @@ pub mod waste {
     pub mod wlambda01;
     pub mod wlambda02;
     pub mod wlambda03;
-    pub mod wlambda04;
-    pub mod wlambda05;
-    pub mod wml01;
     pub mod wml02;
+    pub mod wlambda04;
+    pub mod wml01;
+    pub mod wlambda05;
     pub mod wml03;
     pub mod wml04;
     pub mod wml05;
