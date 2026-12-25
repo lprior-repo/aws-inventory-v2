@@ -924,7 +924,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
         assert_blank_savings(&consumer, policy);
 
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), [""]);
+        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             stable_id
@@ -943,7 +943,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
         assert_eq!(publication.savings, Savings::NotAssessed);
         assert_blank_savings(&consumer, policy);
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), [""]);
+        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             stable_id

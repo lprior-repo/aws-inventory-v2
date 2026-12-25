@@ -105,7 +105,7 @@ TgwActiveRoute == [TgwInput EXCEPT !.routes = 1]
 TgwActiveBytes == [TgwInput EXCEPT !.bytes = 1]
 TgwMissingRoutes == [TgwInput EXCEPT !.routes = Missing]
 TgwMissingBytes == [TgwInput EXCEPT !.bytes = Missing]
-TgwNegativeBytes == [TgwInput EXCEPT !.bytes = -1]
+TgwNegativeBytes == [TgwInput EXCEPT !.bytes = -2]
 TgwNoRate == [TgwInput EXCEPT !.rate = Missing]
 TgwProtected == [TgwInput EXCEPT !.protection = "protected"]
 TgwRetention == [TgwInput EXCEPT !.protection = "retention-locked"]
@@ -355,7 +355,7 @@ EvidenceTypes ==
          /\ input.rate_day = RateDay
          /\ input.attachments \in {Missing, 0, 1}
          /\ input.routes \in {Missing, 0, 1}
-         /\ input.bytes \in {Missing, -1, 0, 1}
+         /\ input.bytes \in {Missing, -2, 0, 1}
          /\ input.series \in SeriesDomain
 
 HistoryMatchesCalls ==
@@ -532,7 +532,7 @@ FailureWitness ==
     /\ history[13].decision = "unknown"
     /\ history[13].savings.status = "not-assessed"
     /\ history[14].decision = "unknown"
-    /\ history[14].input.bytes = -1
+    /\ history[14].input.bytes = -2
     /\ history[14].evidence = NoEvidence
     /\ history[14].savings.status = "not-assessed"
     /\ consumer_result = <<history[14], history[9]>>
