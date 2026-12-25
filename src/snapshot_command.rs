@@ -17,12 +17,17 @@ use inventory_read::{
 };
 use plan::{Key, Read, Refusal, StoredRecord, StoredRow, StoredScope, StoredTag};
 use std::{cell::Cell, convert::Infallible, path::Path, process::ExitCode, time::Duration};
+use tokio_util::sync::CancellationToken;
 
 pub(crate) mod plan;
 
 const STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) async fn run(options: SnapshotArgs) -> Result<(String, ExitCode)> {
+    crate::signal_watcher::interruptible(&CancellationToken::new(), publish(options)).await
+}
+
+async fn publish(options: SnapshotArgs) -> Result<(String, ExitCode)> {
     let catalog_bytes = catalog::read_catalog(&options.catalog)?;
     let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime);
@@ -135,8 +140,7 @@ async fn read(url: &str) -> Result<Result<Read, Refusal>> {
     let read = read_snapshot(&mut snapshot).await;
     let finish = snapshot.finish().await;
     database.close().await;
-    finish?;
-    read
+    crate::command_output::settle(read, finish.map_err(anyhow::Error::from))
 }
 
 async fn read_snapshot(snapshot: &mut Snapshot) -> Result<Result<Read, Refusal>> {

@@ -94,8 +94,7 @@ async fn execute(
     let writer = match start_writer(&store, &options) {
         Ok(writer) => writer,
         Err(error) => {
-            close_store(store, grace).await?;
-            return Err(error);
+            return crate::command_output::settle(Err(error), close_store(store, grace).await);
         }
     };
     let handle = writer.as_ref().map(Writer::handle);
@@ -295,14 +294,7 @@ async fn with_signal<T: Send>(
     // cancellation observer must be independently polled by the runtime.
     // Register Unix signals before preparation, own exactly one observer,
     // settle accepted work, and join the observer on every result.
-    let watcher = crate::signal_watcher::SignalWatcher::spawn(
-        cancel,
-        crate::signal_watcher::shutdown_watch()?,
-        |error| tracing::warn!(%error, "signal watcher failed"),
-    );
-    let result = work.await;
-    watcher.finish("joining fleet signal watcher").await?;
-    result
+    crate::signal_watcher::supervise(cancel, work).await
 }
 
 async fn projection_snapshot(

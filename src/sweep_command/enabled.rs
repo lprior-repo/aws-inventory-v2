@@ -6,6 +6,7 @@ use crate::graph_rebuild::drain_projection;
 use anyhow::Result;
 use inventory_engine::inventory::{PgStore, ProjectionStore};
 use inventory_sweep::SweepSummary;
+use tokio_util::sync::CancellationToken;
 
 pub(super) async fn run(options: SweepArgs) -> Result<std::process::ExitCode> {
     if let Err(error) = options.validate() {
@@ -20,13 +21,14 @@ async fn finish(
     options: &SweepArgs,
     mut summary: SweepSummary,
     shadow_synchronous_commit: Option<&str>,
+    cancel: &CancellationToken,
 ) -> Result<std::process::ExitCode> {
     if options.rebuild {
         store.request_graph_rebuild().await?;
     }
     let projection_attempted = options.graph_url.is_some();
     if let Some(endpoint) = &options.graph_url {
-        drain_projection(store, endpoint, &options.graph_name, Some(100_000)).await?;
+        drain_projection(store, endpoint, &options.graph_name, Some(100_000), cancel).await?;
     }
     let state = store.projection_state().await?;
     summary.graph_pending = state.pending;

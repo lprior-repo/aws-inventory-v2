@@ -49,8 +49,7 @@ pub(super) async fn execute(options: SqlArgs) -> anyhow::Result<(String, ExitCod
     );
     let result = run_local(&options, history_dir, as_of_local_ms, &cancel).await;
     let joined = watcher.finish("joining as-of SQL signal watcher").await;
-    joined?;
-    result
+    crate::command_output::settle(result, joined)
 }
 
 async fn run_local(

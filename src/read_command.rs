@@ -37,8 +37,7 @@ pub(super) async fn run(command: ReadCommand) -> Result<ExitCode> {
     let result = execute(&reader, spec, command, &cancel).await;
     let joined = watcher.finish("joining read signal watcher").await;
     reader.close().await;
-    joined?;
-    result
+    crate::command_output::settle(result, joined)
 }
 
 async fn execute(
