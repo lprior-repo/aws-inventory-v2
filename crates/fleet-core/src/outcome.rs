@@ -44,9 +44,7 @@ pub struct AccountReport {
     pub account: String,
     pub outcome: Outcome,
     pub elapsed_ms: u64,
-    /// False after cancellation or a fatal error, when counters cannot prove
-    /// everything committed before interruption. Aggregate counts are then a
-    /// lower bound, not evidence that no resources were written.
+
     pub counts_complete: bool,
     pub rows: u64,
     pub resource_writes: u64,
@@ -65,6 +63,7 @@ pub struct AccountReport {
 #[derive(Clone, Debug)]
 pub struct AccountOutcome {
     target: TargetId,
+    plan: [u8; 32],
     report: AccountReport,
 }
 
@@ -99,7 +98,11 @@ impl AccountOutcome {
         {
             return Err(Error::Setting("error code exceeds bounds"));
         }
-        Ok(Self { target, report })
+        Ok(Self {
+            target,
+            plan: *plan.fingerprint(),
+            report,
+        })
     }
     pub fn target(&self) -> TargetId {
         self.target
@@ -134,13 +137,30 @@ pub struct FleetTotals {
     pub api_retries: u64,
     pub api_throttles: u64,
     #[serde(skip)]
+    plan: Option<[u8; 32]>,
+    #[serde(skip)]
     recorded: Vec<u64>,
     #[serde(skip)]
     reported: usize,
 }
 
 impl FleetTotals {
+
+    pub fn new(plan: &FleetPlan) -> Self {
+        Self {
+            plan: Some(*plan.fingerprint()),
+            ..Self::default()
+        }
+    }
+
     pub fn record(&mut self, outcome: &AccountOutcome) -> Result<()> {
+        if let Some(plan) = self.plan
+            && plan != outcome.plan
+        {
+            return Err(Error::PlanMismatch);
+        }
+
+        self.plan.get_or_insert(outcome.plan);
         let ordinal = outcome.target.ordinal();
         let word = usize::try_from(ordinal / 64).map_err(|_| Error::Overflow("result bitset"))?;
         let mask = 1_u64
@@ -153,8 +173,7 @@ impl FleetTotals {
         {
             return Err(Error::DuplicateResult);
         }
-        // Copy only counters. Cloning the accumulated account set
-        // here would make a fleet of N accounts require O(N²) bookkeeping.
+
         let mut next = self.counters();
         next.accumulate(&outcome.report)?;
         next.reported = self
@@ -204,6 +223,7 @@ impl FleetTotals {
             api_attempts: self.api_attempts,
             api_retries: self.api_retries,
             api_throttles: self.api_throttles,
+            plan: self.plan,
             recorded: Vec::new(),
             reported: 0,
         }

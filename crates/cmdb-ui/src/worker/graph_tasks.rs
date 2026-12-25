@@ -13,7 +13,7 @@ pub(super) struct GraphAccess {
     config: GraphConfig,
     state: Result<GraphSession, GraphFailure>,
     last_node: Option<GraphNode>,
-    /// Whether the last expansion asked for the wiring pass; a refresh repeats it.
+
     last_wiring: bool,
     limits: GraphLimits,
 }
@@ -283,9 +283,6 @@ async fn postgres_neighborhood(
     Ok(graph)
 }
 
-/// The wiring pass reads in its own snapshot, after the neighbourhood is complete. A
-/// failing read there aborts only this snapshot: the neighbourhood stays and is marked
-/// truncated. Returns whether the pass was cut short.
 async fn wire_in_own_snapshot(database: &Database, graph: &mut Graph) -> bool {
     let Ok(mut snapshot) = database.snapshot().await else {
         return true;
@@ -295,15 +292,10 @@ async fn wire_in_own_snapshot(database: &Database, graph: &mut Graph) -> bool {
     cut
 }
 
-/// Most `edge_frontier` calls one expansion makes to wire its neighbours together.
 const WIRING_CALLS: usize = 20;
-/// Outgoing edges read per node by one wiring call.
+
 const WIRING_EDGE_LIMIT: usize = 100;
 
-/// Adds the edges between nodes the neighbourhood already holds: each node's
-/// outgoing edges are read in batches of `FRONTIER_BATCH`, at most `WIRING_CALLS`
-/// batches, and only edges whose both ends are in `graph` are kept. Returns whether
-/// the read was cut short by the bound or by a node's edge page.
 async fn wire_neighbours(
     snapshot: &mut cmdb_view::DatabaseSnapshot,
     graph: &mut Graph,
@@ -333,7 +325,6 @@ async fn wire_neighbours(
     Ok(cut_short || page_cut)
 }
 
-/// The batches of nodes one wiring pass asks about, and whether some nodes were left out.
 fn wiring_batches(nodes: &[GraphNode]) -> (Vec<&[GraphNode]>, bool) {
     let mut batches: Vec<&[GraphNode]> = nodes.chunks(FRONTIER_BATCH).collect();
     let cut_short = batches.len() > WIRING_CALLS;
@@ -341,16 +332,22 @@ fn wiring_batches(nodes: &[GraphNode]) -> (Vec<&[GraphNode]>, bool) {
     (batches, cut_short)
 }
 
-/// Keeps the pages' edges whose both ends are in `keys` and that `known` does not
-/// already hold. Returns the kept edges and whether any page was cut short.
 fn wired_edges(
     pages: &[(Vec<GraphEdge>, bool)],
     keys: &HashSet<String>,
     known: &[crate::data::Edge],
 ) -> Result<(Vec<crate::data::Edge>, bool), String> {
-    let mut seen: HashSet<(String, String, String)> = known
+
+    let mut seen: HashSet<(String, String, String, String)> = known
         .iter()
-        .map(|edge| (edge.from.clone(), edge.to.clone(), edge.label.clone()))
+        .map(|edge| {
+            (
+                edge.from.clone(),
+                edge.to.clone(),
+                edge.label.clone(),
+                edge.provenance.clone(),
+            )
+        })
         .collect();
     let mut edges = Vec::new();
     let mut cut = false;
@@ -362,7 +359,12 @@ fn wired_edges(
             if !keys.contains(&from) || !keys.contains(&to) {
                 continue;
             }
-            if !seen.insert((from.clone(), to.clone(), edge.relation.clone())) {
+            if !seen.insert((
+                from.clone(),
+                to.clone(),
+                edge.relation.clone(),
+                edge.provenance.clone(),
+            )) {
                 continue;
             }
             edges.push(crate::data::Edge {
@@ -376,24 +378,18 @@ fn wired_edges(
     Ok((edges, cut))
 }
 
-/// Most neighbour groups one root reports; beyond that the loader flags truncation.
 const GROUP_LIMIT: usize = 200;
-/// Members per neighbour group the loader samples, in stable key order.
+
 pub(super) const GROUP_SAMPLE: usize = 24;
-/// Edges read per direction to count a root's groups. Beyond this the counts are partial.
+
 const GROUP_READ_LIMIT: usize = 4_000;
 
-/// One neighbour group: its key, and its members by neighbour key.
 type GroupMembers = (GroupKey, BTreeMap<String, GraphEdge>);
-/// A sampled neighbour: its key and the edge that reached it.
+
 type Sampled = (String, GraphEdge);
-/// Relation, direction and neighbour kind of a group.
+
 type GroupKey = (String, bool, String);
 
-/// Groups a root's incident edges by relation, direction and neighbour kind, and keeps a
-/// bounded, fair sample. Each group's first `GROUP_SAMPLE` neighbours in key order are
-/// taken round-robin across the groups, so one large group cannot starve the others
-/// before the node cap. The true counts are returned beside the sample.
 fn select_grouped(
     candidates: Vec<GraphEdge>,
     root: &GraphNode,
@@ -469,8 +465,6 @@ fn select_grouped(
     Ok((edges, totals, truncated))
 }
 
-/// Reads one page of a neighbour group in the order `select_grouped` samples it:
-/// `offset` members skipped, at most `limit` returned.
 pub(super) async fn postgres_group_page(
     database: &Database,
     root: &GraphNode,
@@ -526,7 +520,6 @@ pub(super) async fn postgres_group_page(
     Ok(graph)
 }
 
-/// One neighbour group page the explorer asked for; see `explore::PageRequest`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupPageRequest {
     pub relation: String,
@@ -665,7 +658,6 @@ mod tests {
         assert_eq!(selected, [reverse.clone(), forward.clone()]);
         assert!(!truncated);
 
-        // Duplicate rows are one neighbour: the edge cap is not reached, so nothing is cut.
         let (selected, _, truncated) = select_grouped(
             vec![forward.clone(), forward.clone(), forward.clone()],
             &root,
@@ -1151,6 +1143,57 @@ mod wiring_tests {
 
         assert_eq!(edges.len(), 1);
         assert!(cut);
+        Ok(())
+    }
+
+    #[test]
+    fn given_the_same_relation_from_two_origins_when_wired_then_only_the_new_origin_survives()
+    -> Result<(), String> {
+        let keys: HashSet<String> = [key("a"), key("b")].into_iter().collect();
+        let mut model = edge("a", "b", "uses");
+        model.provenance = "model".to_owned();
+        let mut scan = edge("a", "b", "uses");
+        scan.provenance = "scan".to_owned();
+        let pages = vec![(vec![model, scan], false)];
+        let known = vec![crate::data::Edge {
+            from: key("a"),
+            to: key("b"),
+            label: "uses".to_owned(),
+            provenance: "model".to_owned(),
+        }];
+
+        let (edges, cut) = wired_edges(&pages, &keys, &known)?;
+
+        assert!(!cut);
+        assert_eq!(
+            edges.len(),
+            1,
+            "the model edge is known; only the scan edge is new"
+        );
+        assert_eq!(
+            edges.first().map(|edge| edge.provenance.as_str()),
+            Some("scan")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_two_origins_on_one_triple_when_nothing_is_known_then_both_are_kept()
+    -> Result<(), String> {
+        let keys: HashSet<String> = [key("a"), key("b")].into_iter().collect();
+        let mut model = edge("a", "b", "uses");
+        model.provenance = "model".to_owned();
+        let mut scan = edge("a", "b", "uses");
+        scan.provenance = "scan".to_owned();
+        let pages = vec![(vec![model, scan], false)];
+
+        let (edges, cut) = wired_edges(&pages, &keys, &[])?;
+
+        assert!(!cut);
+        assert_eq!(edges.len(), 2, "distinct provenances are distinct edges");
+        let mut origins: Vec<&str> = edges.iter().map(|edge| edge.provenance.as_str()).collect();
+        origins.sort_unstable();
+        assert_eq!(origins, ["model", "scan"]);
         Ok(())
     }
 }

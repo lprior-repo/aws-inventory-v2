@@ -118,7 +118,17 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        ("ListLandingZones", denied(DenyReason::Mutating)),
+        (
+            "ListLandingZones",
+            OperationOverlay {
+                queryable: vec![path("arn")?],
+                ..super::regional_arn(
+                    "landingZones",
+                    "arn",
+                    Some(("nextToken", "nextToken")),
+                )?
+            },
+        ),
         reviewed_missing_binding(
             "ListTagsForResource",
             &["resourceArn"],
@@ -170,4 +180,42 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "This API call updates the landing zone. It starts an asynchronous operation that updates the landing zone based on the new landing zone version, or on the changed parameters specified in the updated manifest file.",
         ),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::overlay::{ItemSelector, MemberPath, Paginator, TokenPair};
+
+    #[test]
+    fn list_landing_zones_is_read_enumeration_not_mutating() -> Result<(), NameError> {
+        let landing_zones = super::part_0()?
+            .into_iter()
+            .find(|(name, _)| *name == "ListLandingZones")
+            .map(|(_, overlay)| overlay)
+            .ok_or_else(|| NameError {
+                value: "ListLandingZones absent from controltower part_0".to_owned(),
+            })?;
+        assert_eq!(landing_zones.class, Some(OverlayClass::Enumerate));
+        assert_eq!(
+            landing_zones.items,
+            Some(ItemSelector::parse("landingZones")?)
+        );
+        assert_eq!(
+            landing_zones.identity,
+            Some(Identity::Arn(MemberPath::new("arn")?))
+        );
+        assert_eq!(
+            landing_zones.paginator,
+            Some(Paginator::Token(TokenPair::new(
+                MemberPath::new("nextToken")?,
+                MemberPath::new("nextToken")?,
+            )))
+        );
+        assert_eq!(landing_zones.queryable, vec![MemberPath::new("arn")?]);
+        assert_eq!(landing_zones.scope, Some(Scope::Region));
+        assert!(landing_zones.fixed.is_empty());
+        assert!(landing_zones.bind.is_empty());
+        Ok(())
+    }
 }

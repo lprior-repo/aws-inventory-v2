@@ -164,8 +164,6 @@ mod answers {
             .collect()
     }
 
-    /// Instances are swept complete in A; volumes partial in A; B holds an
-    /// instance with no scope (an orphan); snapshots were never swept.
     #[tokio::test]
     async fn entries_follow_the_library_on_the_records_read() -> TestResult {
         let catalog = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())?;
@@ -221,7 +219,7 @@ mod answers {
             })
             .collect::<Vec<_>>();
         assert_eq!(json!(rows_json), json!([[A, EAST, "i-1"]]));
-        // Without --account, B's instance has no scope: the library withholds.
+
         let everywhere = Inputs {
             account: None,
             ..in_a
@@ -289,8 +287,6 @@ mod answers {
         Ok(())
     }
 
-    /// The capture accepts the record, and the library's projection then finds
-    /// a state longer than one query value may be.
     #[tokio::test]
     async fn a_state_over_the_value_bound_is_withheld_not_a_failed_report() -> TestResult {
         let catalog = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())?;
@@ -301,7 +297,7 @@ mod answers {
         ];
         let (key, _) = resource(A, "AWS::EC2::Instance", "i-1", &INSTANCE)?;
         let bound = inventory_assessment::query::q03::MAX_VALUE_BYTES;
-        // The query table counts five bytes more than the text.
+
         let longest = bound - 5;
         let cancel = CancellationToken::new();
         for (length, expected) in [(longest, None), (bound + 1, Some("too_large"))] {
@@ -331,6 +327,44 @@ mod answers {
         let all = (1..=20).map(|pack| format!("Q{pack}1")).collect::<Vec<_>>();
         let ids = all.iter().map(String::as_str).collect::<Vec<_>>();
         check_subjects(&catalog, &targets(&ids)?).map_err(|refusal| refusal.to_string())?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_query_refuses_the_report_with_query_timeout() -> TestResult {
+        let catalog = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())?;
+        let contract = contract(&catalog);
+        let rows = vec![
+            row(A, "DescribeInstances", ScopeOutcome::Complete)?,
+            row(A, "DescribeInstanceImageMetadata", ScopeOutcome::Complete)?,
+        ];
+        let records = vec![resource(A, "AWS::EC2::Instance", "i-1", &INSTANCE)?];
+        let account = AccountId::parse(A)?;
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let inputs = Inputs {
+            catalog: &catalog,
+            contract: &contract,
+            rows: &rows,
+            records: &records,
+            account: Some(&account),
+        };
+        let result = answer_all(
+            &inputs,
+            &targets(&["Q11"])?,
+            QueryBudget::default(),
+            &cancel,
+        )
+        .await?;
+        let Err(refusal) = result else {
+            return Err("a cancelled query must refuse the report, not answer it".into());
+        };
+        assert_eq!(refusal.reason, decision::Reason::QueryTimeout);
+        assert!(
+            refusal.detail.contains("Q11"),
+            "the refusal must name the cancelled query: {}",
+            refusal.detail
+        );
         Ok(())
     }
 }

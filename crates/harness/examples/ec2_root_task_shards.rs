@@ -1,17 +1,4 @@
-//! Read-only, opt-in EC2 root-volume-task pagination comparison.
-//! `cargo run -p inventory-harness --no-default-features --features ec2-benchmark`
-//! `--example ec2_root_task_shards -- --live PROFILE REGION [REGION ...]`
-//! Add `--sizes` after `--live` to compare unfiltered sizes 1, 25, and omitted.
-//! Use `--trace` after `--live` for per-page timing of unfiltered MaxResults=50 walks.
-//! Use `--replay` after `--live` to test a parallel walk: two serial walks are compared
-//! token by token, then every page is requested at once with the first walk's tokens,
-//! immediately and again after a hold. `parallel` means each replayed page returned the
-//! rows and the continuation it returned in the serial walk.
-//! The candidate matrix is bracketed by unfiltered MaxResults=50 references.
-//! Regions and their shards run independently. A match requires parity and a lower elapsed time than both references.
-//! Tokens, task IDs, credentials, and row payloads are never printed.
-//! A zero-row reference is inconclusive. Any rejected request or failed comparison
-//! makes the process exit nonzero, after the complete requested matrix is attempted.
+
 
 use aws_config::{BehaviorVersion, Region, retry::RetryConfig};
 use aws_sdk_ec2::{
@@ -267,8 +254,6 @@ fn compare_sample(before: &Walk, candidate: &Walk, after: &Walk) -> Check<()> {
     Ok(())
 }
 
-// A paired win is only a screening result. Repeat on representative data
-// before changing any production collection behavior.
 fn verdict(before: &Sample, candidate: &Sample, after: &Sample) -> Check<()> {
     compare_sample(&before.walk, &candidate.walk, &after.walk)?;
     if candidate.micros >= before.micros.min(after.micros) {
@@ -277,12 +262,40 @@ fn verdict(before: &Sample, candidate: &Sample, after: &Sample) -> Check<()> {
     Ok(())
 }
 
-/// One page of an unfiltered walk and the token that requested it.
 struct Page {
     request: Option<String>,
-    ids: Vec<String>,
+    rows: BTreeMap<String, ReplaceRootVolumeTask>,
     next: Option<String>,
     micros: u128,
+}
+
+fn continuation(next: Option<String>) -> Result<Option<String>, String> {
+    match next {
+        Some(token) if token.is_empty() => Err("empty continuation token".to_owned()),
+        next => Ok(next),
+    }
+}
+
+fn page_rows(
+    rows: Vec<ReplaceRootVolumeTask>,
+) -> Result<BTreeMap<String, ReplaceRootVolumeTask>, String> {
+    let mut validated = BTreeMap::new();
+    for row in rows {
+        let Some(id) = row
+            .replace_root_volume_task_id()
+            .filter(|id| !id.is_empty())
+        else {
+            return Err("missing task id".to_owned());
+        };
+        if validated.insert(id.to_owned(), row).is_some() {
+            return Err("duplicate task id".to_owned());
+        }
+    }
+    Ok(validated)
+}
+
+fn page_matches(known: &Page, fetched: &Page) -> bool {
+    known.rows == fetched.rows && known.next == fetched.next
 }
 
 const REPLAY_PAGE_BUDGET: usize = 64;
@@ -299,21 +312,12 @@ async fn page(api: &Client, token: Option<String>) -> Result<Page, String> {
         .map_err(|error| {
             safe_error_code(error.as_service_error().and_then(|service| service.code()))
         })?;
-    let mut ids: Vec<String> = response
-        .replace_root_volume_tasks
-        .unwrap_or_default()
-        .iter()
-        .map(|row| {
-            row.replace_root_volume_task_id()
-                .unwrap_or_default()
-                .to_owned()
-        })
-        .collect();
-    ids.sort_unstable();
+    let rows = page_rows(response.replace_root_volume_tasks.unwrap_or_default())?;
+    let next = continuation(response.next_token)?;
     Ok(Page {
         request: token,
-        ids,
-        next: response.next_token.filter(|next| !next.is_empty()),
+        rows,
+        next,
         micros: started.elapsed().as_micros(),
     })
 }
@@ -344,7 +348,6 @@ struct Replay {
     rejection: Option<String>,
 }
 
-/// Request every page of a finished walk at once with the tokens it used.
 async fn replay(api: &Client, reference: &[Page]) -> Replay {
     let started = Instant::now();
     let mut jobs = JoinSet::new();
@@ -365,7 +368,7 @@ async fn replay(api: &Client, reference: &[Page]) -> Replay {
                 result.slowest = result.slowest.max(fetched.micros);
                 result.same &= reference
                     .get(index)
-                    .is_some_and(|known| known.ids == fetched.ids && known.next == fetched.next);
+                    .is_some_and(|known| page_matches(known, &fetched));
             }
             Ok((_, Err(code))) => {
                 result.rejection.get_or_insert(code);
@@ -382,9 +385,6 @@ async fn replay(api: &Client, reference: &[Page]) -> Replay {
     result
 }
 
-// A parallel walk is exhaustive only when each replayed page returns the
-// continuation that requested its successor. Tokens that differ between two
-// serial walks cannot be checked that way, even if AWS still accepts them.
 fn replay_verdict(first: &[Page], second: &[Page], now: &Replay, held: &Replay) -> Check<()> {
     if first.len() < 2 {
         return Err("single page");
@@ -398,8 +398,8 @@ fn replay_verdict(first: &[Page], second: &[Page], now: &Replay, held: &Replay) 
     }
     if !first
         .iter()
-        .map(|page| &page.ids)
-        .eq(second.iter().map(|page| &page.ids))
+        .map(|page| &page.rows)
+        .eq(second.iter().map(|page| &page.rows))
     {
         return Err("rows changed between walks");
     }
@@ -413,7 +413,7 @@ fn replay_verdict(first: &[Page], second: &[Page], now: &Replay, held: &Replay) 
 }
 
 fn replay_row(region: &str, step: &str, micros: u128, pages: &[Page], slowest: u128, note: &str) {
-    let rows: usize = pages.iter().map(|page| page.ids.len()).sum();
+    let rows: usize = pages.iter().map(|page| page.rows.len()).sum();
     println!(
         "{region},{step},{micros},{},{rows},{slowest},{note}",
         pages.len()
@@ -494,7 +494,7 @@ fn probe_count(value: &str) -> Result<Option<i32>, String> {
     let count: i32 = value
         .parse()
         .map_err(|_| format!("bad probe size {value}"))?;
-    if count > 50 {
+    if count < 0 || count > 50 {
         return Err(format!("probe size out of range {value}"));
     }
     if count == 0 {
@@ -568,9 +568,15 @@ async fn probe_chain(api: &Client, probe: &Probe, name: &str) -> bool {
                 return false;
             }
         };
+        let next = match continuation(response.next_token) {
+            Ok(next) => next,
+            Err(reason) => {
+                println!("{},{},{},error,{reason},,", name, probe.label, page);
+                return false;
+            }
+        };
         let elapsed = started.elapsed().as_micros();
         let rows = response.replace_root_volume_tasks.unwrap_or_default().len();
-        let next = response.next_token.filter(|next| !next.is_empty());
         let token_len = next.as_ref().map_or(0, |next| next.len());
         let shown = if probe.print_tokens {
             next.clone().unwrap_or_default()
@@ -638,8 +644,6 @@ fn report(region: &str, label: &str, sample: &Sample, comparison: Check<()>) {
     );
 }
 
-// Hold one pair of references around the complete matrix. Printing their times is
-// essential: a quick rejection must never look like a sharding speedup.
 async fn region(name: String, api: Client, mode: Mode, probes: Vec<Probe>) -> bool {
     if matches!(mode, Mode::Probe) {
         return probe_region(&name, &api, &probes).await;

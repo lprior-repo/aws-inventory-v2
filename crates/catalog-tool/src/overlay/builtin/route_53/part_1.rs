@@ -156,7 +156,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         queryable: vec![path("Id")?, path("HostedZoneId")?, path("Name")?, path("TrafficPolicyId")?, path("TrafficPolicyVersion")?, path("TrafficPolicyType")?],
         identity: Some(Identity::Key(vec![path("Id")?])),
         fixed: [(path("MaxItems")?, FixedValue::Integer(5))].into_iter().collect(),
-        paginator: Some(Paginator::Tokens { pairs: vec![TokenPair { input: path("HostedZoneIdMarker")?, output: path("HostedZoneIdMarker")?, optional: false }, TokenPair { input: path("TrafficPolicyInstanceNameMarker")?, output: path("TrafficPolicyInstanceNameMarker")?, optional: false }, TokenPair { input: path("TrafficPolicyInstanceTypeMarker")?, output: path("TrafficPolicyInstanceTypeMarker")?, optional: false }], truncated: Some(path("IsTruncated")?) }),
+        paginator: Some(Paginator::Tokens { pairs: vec![TokenPair { input: path("HostedZoneIdMarker")?, output: path("HostedZoneIdMarker")?, optional: false }, TokenPair { input: path("TrafficPolicyInstanceNameMarker")?, output: path("TrafficPolicyInstanceNameMarker")?, optional: true }, TokenPair { input: path("TrafficPolicyInstanceTypeMarker")?, output: path("TrafficPolicyInstanceTypeMarker")?, optional: true }], truncated: Some(path("IsTruncated")?) }),
         ..empty()
     }),
 ("ListTrafficPolicyInstancesByHostedZone", OperationOverlay {
@@ -173,7 +173,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         fixed: [(path("MaxItems")?, FixedValue::Integer(5))].into_iter().collect(),
         paginator: Some(Paginator::Tokens { pairs: vec![
             TokenPair { input: path("TrafficPolicyInstanceNameMarker")?, output: path("TrafficPolicyInstanceNameMarker")?, optional: false },
-            TokenPair { input: path("TrafficPolicyInstanceTypeMarker")?, output: path("TrafficPolicyInstanceTypeMarker")?, optional: false },
+            TokenPair { input: path("TrafficPolicyInstanceTypeMarker")?, output: path("TrafficPolicyInstanceTypeMarker")?, optional: true },
         ], truncated: Some(path("IsTruncated")?) }),
         ..empty()
     }),
@@ -186,7 +186,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         identity: Some(Identity::Key(vec![path("Id")?])),
         bind: [(path("TrafficPolicyId")?, Binding::From { operation: name("ListTrafficPolicyInstances")?, path: path("TrafficPolicyId")? }), (path("TrafficPolicyVersion")?, Binding::From { operation: name("ListTrafficPolicyInstances")?, path: path("TrafficPolicyVersion")? })].into_iter().collect(),
         fixed: [(path("MaxItems")?, FixedValue::Integer(5))].into_iter().collect(),
-        paginator: Some(Paginator::Tokens { pairs: vec![TokenPair { input: path("HostedZoneIdMarker")?, output: path("HostedZoneIdMarker")?, optional: false }, TokenPair { input: path("TrafficPolicyInstanceNameMarker")?, output: path("TrafficPolicyInstanceNameMarker")?, optional: false }, TokenPair { input: path("TrafficPolicyInstanceTypeMarker")?, output: path("TrafficPolicyInstanceTypeMarker")?, optional: false }], truncated: Some(path("IsTruncated")?) }),
+        paginator: Some(Paginator::Tokens { pairs: vec![TokenPair { input: path("HostedZoneIdMarker")?, output: path("HostedZoneIdMarker")?, optional: false }, TokenPair { input: path("TrafficPolicyInstanceNameMarker")?, output: path("TrafficPolicyInstanceNameMarker")?, optional: true }, TokenPair { input: path("TrafficPolicyInstanceTypeMarker")?, output: path("TrafficPolicyInstanceTypeMarker")?, optional: true }], truncated: Some(path("IsTruncated")?) }),
         ..empty()
     }),
 ("ListTrafficPolicyVersions", OperationOverlay {
