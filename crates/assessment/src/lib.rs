@@ -54,6 +54,8 @@ pub mod waste {
     mod priced_consumer;
     #[cfg(not(inventory_verus))]
     pub mod registry;
+    #[cfg(test)]
+    mod test_fixtures;
     pub mod wbackup01;
     pub mod wbackup02;
     pub mod wbackup03;

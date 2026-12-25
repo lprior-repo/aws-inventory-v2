@@ -54,29 +54,6 @@ impl Coverage {
             .ok_or_else(|| HarnessError::invalid(format!("no recipe/catalog evidence for {kind}")))
     }
 
-    pub async fn verify_scope_coverage(
-        &self,
-        database: &str,
-        oracle: &Path,
-        home_region: &str,
-        enabled_regions: &BTreeSet<String>,
-    ) -> Result<(), HarnessError> {
-        let expected = super::oracle_keys(&super::read_text(oracle)?)?;
-        let selection = super::coverage_status::Selection::default();
-        let work = oracle
-            .parent()
-            .ok_or_else(|| HarnessError::invalid("oracle path has no work directory"))?;
-        self.report(
-            database,
-            work,
-            &expected,
-            selection,
-            home_region,
-            enabled_regions,
-        )
-        .await
-    }
-
     pub async fn verify_scope_coverage_for_sweep(
         &self,
         input: SweepCoverageInput<'_>,

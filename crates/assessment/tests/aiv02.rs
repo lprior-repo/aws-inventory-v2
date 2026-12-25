@@ -9,14 +9,14 @@ use inventory_assessment::snapshot::s01::{
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
 };
-use inventory_assessment::snapshot::s06::{self, RecordOutcome};
-use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{
-    AccountId, EdgeSource, Kind, Observation, Region, ResourceId, ResourceKey,
-};
+use inventory_assessment::snapshot::s06::RecordOutcome;
+use inventory_core::inventory::{EdgeSource, Observation, ResourceKey};
 use inventory_core::record::{Exclusions, ValueRef, scalar_record};
 use sha2::{Digest, Sha256};
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "../test_support/census.rs"]
 mod census;
 
@@ -24,34 +24,21 @@ const MANAGEMENT_ACCOUNT: &str = "123456789012";
 const REGION: &str = "us-east-1";
 
 fn key(kind: &str, id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(MANAGEMENT_ACCOUNT)?,
-        region: Region::parse(REGION)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(MANAGEMENT_ACCOUNT, REGION, kind, id)
 }
 
 fn endpoint<'a>(
     kind: &'a str,
     id: &'a str,
 ) -> Result<Endpoint<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new(MANAGEMENT_ACCOUNT, REGION, kind, id)
+    aiv_common::endpoint_with(MANAGEMENT_ACCOUNT, REGION, kind, id)
 }
 
 fn reference<'a>(
     kind: &'a str,
     id: &'a str,
 ) -> Result<Reference<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Reference::new(
-        MANAGEMENT_ACCOUNT,
-        REGION,
-        kind,
-        RelationTargetMode::CanonicalId,
-        &[],
-        id,
-        &[kind],
-    )
+    aiv_common::reference_with(MANAGEMENT_ACCOUNT, REGION, kind, id)
 }
 
 fn section_frame(

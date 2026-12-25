@@ -1,26 +1,28 @@
 use inventory_assessment::query::{
     library::{
-        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib07,
+        self, InventoryLibrary, LibraryRunError, Question, ailib07,
         projection::{
             CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
         },
     },
-    q03::{
-        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-    },
+    q03::{EvalRow, Scalar, ScalarType as Q03ScalarType, SnapshotSchema},
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, Kind, KindSchema, Region, ResourceId, ResourceKey, ScalarType},
-    record::{FieldId, KeyRef, Record, RecordBuilder, ValueRef},
+    record::FieldId,
 };
 use proptest::prelude::*;
 use std::{error::Error, sync::Arc};
-use tokio_util::sync::CancellationToken;
 
+#[path = "../test_support/ailib_common.rs"]
+mod ailib_common;
 #[path = "../test_support/inventory_questions.rs"]
 mod inventory_questions;
 
+use ailib_common::{
+    assert_rows, expected_name, expected_schema, run_consumer, run_pack, text_record,
+};
 use inventory_questions::{CapturedQuestionFixture, FixtureResult};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -64,19 +66,6 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     Ok((schema, state_path))
 }
 
-fn nat_gateway_record(state: Option<&str>, state_path: &[FieldId]) -> TestResult<Record> {
-    let state_field = state_path
-        .first()
-        .ok_or_else(|| std::io::Error::other("NAT gateway State path is empty"))?;
-    let mut builder = RecordBuilder::new(1024, 16, 4)?;
-    builder.begin_map(None)?;
-    if let Some(state) = state {
-        builder.scalar(Some(KeyRef::Field(*state_field)), ValueRef::Text(state))?;
-    }
-    builder.end()?;
-    Ok(builder.finish()?)
-}
-
 fn resource(
     account: &str,
     region: &str,
@@ -94,7 +83,7 @@ fn resource(
     };
     Ok(CapturedResource::new(
         key,
-        nat_gateway_record(state, state_path)?,
+        text_record(state_path, state, "NAT gateway State path is empty")?,
         detail,
     ))
 }
@@ -252,112 +241,6 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
     }
 }
 
-fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
-    match question {
-        Question::Identifiers => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false),
-        ],
-        Question::CountByAccount => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::CountByRegion => vec![
-            ("region", Q03ScalarType::Text, false),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::ByState => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("state", Q03ScalarType::Text, true),
-            ("resource_count", Q03ScalarType::Integer, false),
-        ],
-        Question::MissingDetails => vec![
-            ("account_id", Q03ScalarType::Text, false),
-            ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false),
-            ("detail_missing_reason", Q03ScalarType::Text, true),
-        ],
-    }
-}
-
-fn expected_name(question: Question) -> &'static str {
-    match question {
-        Question::Identifiers => "identifiers",
-        Question::CountByAccount => "count_by_account",
-        Question::CountByRegion => "count_by_region",
-        Question::ByState => "by_state",
-        Question::MissingDetails => "missing_details",
-    }
-}
-
-fn assert_rows(
-    outcome: QueryOutcome,
-    question: Question,
-    expected_rows: Vec<EvalRow>,
-) -> TestResult {
-    let expected_columns = expected_schema(question);
-    match outcome {
-        QueryOutcome::Complete { columns, rows, .. } => {
-            assert_eq!(
-                columns
-                    .iter()
-                    .map(|column| (column.name.as_str(), column.scalar_type))
-                    .collect::<Vec<_>>(),
-                expected_columns
-                    .iter()
-                    .map(|(name, scalar, _)| (*name, *scalar))
-                    .collect::<Vec<_>>()
-            );
-            assert_eq!(rows, expected_rows);
-            Ok(())
-        }
-        other => Err(std::io::Error::other(format!(
-            "expected complete {question:?} result, received {other:?}"
-        ))
-        .into()),
-    }
-}
-
-async fn run_pack(
-    pack: &InventoryPack<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    pack.run(
-        question,
-        projection,
-        account,
-        region,
-        QueryBudget::default(),
-        &CancellationToken::new(),
-    )
-    .await
-}
-
-async fn run_consumer(
-    consumer: &InventoryLibrary<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    consumer
-        .run(
-            Subject::NatGateways,
-            question,
-            projection,
-            account,
-            region,
-            QueryBudget::default(),
-            &CancellationToken::new(),
-        )
-        .await
-}
-
 #[tokio::test]
 async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
@@ -509,7 +392,15 @@ async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&library, question, &projection, None, None).await?,
+            run_consumer(
+                &library,
+                Subject::NatGateways,
+                question,
+                &projection,
+                None,
+                None,
+            )
+            .await?,
             question,
             rows,
         )?;
@@ -517,6 +408,7 @@ async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers
     assert!(matches!(
         run_consumer(
             &library,
+            Subject::NatGateways,
             Question::Identifiers,
             &projection,
             Some(ACCOUNT_A),
@@ -540,6 +432,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
     assert_rows(
         run_consumer(
             &library,
+            Subject::NatGateways,
             Question::CountByAccount,
             &baseline,
             Some(ACCOUNT_A),
@@ -556,7 +449,15 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&library, question, &adverse, None, None).await,
+            run_consumer(
+                &library,
+                Subject::NatGateways,
+                question,
+                &adverse,
+                None,
+                None
+            )
+            .await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
@@ -567,6 +468,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
     assert!(matches!(
         run_consumer(
             &library,
+            Subject::NatGateways,
             Question::CountByAccount,
             &adverse,
             Some(ACCOUNT_A),
@@ -578,6 +480,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
     assert_rows(
         run_consumer(
             &library,
+            Subject::NatGateways,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_B),
@@ -594,6 +497,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
     assert_rows(
         run_consumer(
             &library,
+            Subject::NatGateways,
             Question::CountByAccount,
             &adverse,
             Some(ACCOUNT_B),
@@ -606,6 +510,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
     assert_rows(
         run_consumer(
             &library,
+            Subject::NatGateways,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_B),
@@ -627,7 +532,15 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_consumer(&library, question, &recovered, None, None).await?,
+            run_consumer(
+                &library,
+                Subject::NatGateways,
+                question,
+                &recovered,
+                None,
+                None,
+            )
+            .await?,
             question,
             rows.clone(),
         )?;
@@ -665,9 +578,9 @@ proptest! {
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 let direct_after = run_pack(&pack, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed_before = run_consumer(&consumer, question, &base, None, None).await
+                let consumed_before = run_consumer(&consumer, Subject::NatGateways, question, &base, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed_after = run_consumer(&consumer, question, &permuted, None, None).await
+                let consumed_after = run_consumer(&consumer, Subject::NatGateways, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct_before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct_after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

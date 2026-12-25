@@ -433,16 +433,6 @@ impl ExploreGraph {
         &self.trail
     }
 
-    /// Drops the newest trail entry and returns the one now newest, which the
-    /// caller selects. Nothing is dropped below one entry.
-    pub fn step_back(&mut self) -> Option<String> {
-        if self.trail.len() < 2 {
-            return None;
-        }
-        self.trail.pop();
-        self.trail.last().cloned()
-    }
-
     /// Whether `id` is a stored resource or stack, folded or drawn.
     pub fn contains(&self, id: &str) -> bool {
         self.stored(id)

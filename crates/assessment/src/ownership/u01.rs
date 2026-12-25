@@ -450,14 +450,6 @@ impl OwnershipPolicy {
         )
     }
 
-    pub fn team_tag_with_evidence<'a>(
-        &self,
-        observation: &'a TagObservation,
-        evidence: OwnershipEvidence<'a>,
-    ) -> TeamTagEvidence<'a> {
-        Self::select(self.team_key.as_str(), observation, evidence)
-    }
-
     fn select<'a>(
         key: &str,
         observation: &'a TagObservation,

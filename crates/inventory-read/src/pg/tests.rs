@@ -245,7 +245,7 @@ async fn postgres_freshness_reports_a_tied_failure_over_a_complete_without_retai
     Ok(())
 }
 
-async fn database() -> TestResult<TestDatabase> {
+pub(super) async fn database() -> TestResult<TestDatabase> {
     let database = TestDatabase::create(&admin_url()?).await?;
     let (registry, _) = catalog::registry(1, None)?;
     let store = PgStore::create(

@@ -5,12 +5,10 @@
 
 use super::*;
 use crate::pg::Database;
-use crate::postgres_support::catalog;
+use crate::pg::tests::database;
 use inventory_core::inventory::{
     Kind, ResourceId, ResourceKey, ScopeKey, page_charge::encode_scope_key,
 };
-use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig};
-use inventory_harness::postgres::{TestDatabase, admin_url};
 use proptest::prelude::*;
 use sqlx::PgPool;
 use std::collections::{BTreeMap, BTreeSet};
@@ -273,19 +271,6 @@ proptest! {
         prop_assert_eq!(head.operation.as_str(), operation.as_str());
         prop_assert_eq!(head.has_parent, parent);
     }
-}
-
-async fn database() -> TestResult<TestDatabase> {
-    let database = TestDatabase::create(&admin_url()?).await?;
-    let (registry, _) = catalog::registry(1, None)?;
-    let store = PgStore::create(
-        &DatabaseUrl::parse(database.url())?,
-        registry,
-        PgWriteConfig::default(),
-    )
-    .await?;
-    store.close().await;
-    Ok(database)
 }
 
 const OUTCOMES: [&str; 6] = [

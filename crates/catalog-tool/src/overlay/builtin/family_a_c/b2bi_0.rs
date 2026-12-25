@@ -73,18 +73,21 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListCapabilities",
-            list_keyed_items("capabilityId", "capabilities")?,
+            list_keyed_items("capabilityId", "capabilities", "nextToken")?,
         ),
         (
             "ListPartnerships",
-            list_keyed_items("partnershipId", "partnerships")?,
+            list_keyed_items("partnershipId", "partnerships", "nextToken")?,
         ),
     ])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        ("ListProfiles", list_keyed_items("profileId", "profiles")?),
+        (
+            "ListProfiles",
+            list_keyed_items("profileId", "profiles", "nextToken")?,
+        ),
         reviewed_missing_binding(
             "ListTagsForResource",
             &["ResourceARN"],
@@ -163,18 +166,6 @@ fn get_contact_redacted(key: &str, parent: &str) -> Result<OperationOverlay, Nam
             Identity::Key(vec![path(key)?]),
             Scope::Region,
             Paginator::None,
-        )?
-    })
-}
-
-fn list_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path(key)?],
-        ..read(
-            items,
-            Identity::Key(vec![path(key)?]),
-            Scope::Region,
-            token("nextToken", "nextToken")?,
         )?
     })
 }

@@ -165,10 +165,6 @@ impl MergedRecord {
     pub fn field_owners(&self) -> &[FacetFieldOwner] {
         &self.field_owners
     }
-
-    pub fn into_observation(self) -> Observation {
-        self.observation
-    }
 }
 
 #[derive(Debug, thiserror::Error)]

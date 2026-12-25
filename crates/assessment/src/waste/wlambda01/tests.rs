@@ -10,8 +10,8 @@ use crate::evidence::view::{
 use crate::report::csv::savings::{
     BillingPeriod, SavingsAmount, SavingsInputError, encode_savings_csv,
 };
-use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use crate::waste::test_fixtures::{resource_key, safe_report_with_consent};
+use inventory_core::inventory::{Region, ResourceKey};
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
@@ -299,21 +299,8 @@ fn unresolved() -> ResolvedRate {
     )
 }
 
-fn lambda_resource(id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
-    let account = AccountId::parse("123456789012")?;
-    let region = Region::parse("us-east-1")?;
-    let kind = Kind::parse("AWS::Lambda::Function")?;
-    let id = ResourceId::parse(id)?;
-    Ok(ResourceKey {
-        account,
-        region,
-        kind,
-        id,
-    })
-}
-
 fn deployed_digest(id: &str) -> [u8; 32] {
-    *lambda_resource(id)
+    *resource_key("AWS::Lambda::Function", id)
         .expect("valid lambda resource key")
         .digest()
         .as_bytes()
@@ -360,7 +347,7 @@ fn excess_ev(id: &str, provisioned: i128, lookback: i128, peak: Option<i128>) ->
 
 fn lambda_binding(check: CheckId, subject: &str, evidence_byte: u8, period: u64) -> LambdaBinding {
     LambdaBinding {
-        resource: lambda_resource(subject).expect("valid lambda resource"),
+        resource: resource_key("AWS::Lambda::Function", subject).expect("valid lambda resource"),
         source: "lambda://provisioned-concurrency".to_string(),
         stable_id: finding_version(
             check.finding_rule_id(),
@@ -1046,23 +1033,14 @@ fn lambda_finding_with_reference(
     evidence_reference: EvidenceReference,
     period: u64,
 ) -> Result<Finding, FactError> {
-    let scope = b"aws/123456789012";
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    Finding::new(
+    crate::waste::test_fixtures::finding_with_reference(
         rule_id,
         rule_version,
-        subject.as_bytes(),
+        subject,
         b"lambda://provisioned-concurrency",
+        AmountBasis::Gross { usd_micros: 1 },
         evidence_reference,
         period,
-        envelope,
     )
 }
 
@@ -1493,7 +1471,7 @@ fn unbound_binding_is_never_priced() {
     let other_subject = "fn-other";
     let finding = lambda_finding(CheckId::IdleProvisionedConcurrency, other_subject, 91, 21)
         .expect("valid other finding");
-    let key = lambda_resource(other_subject).expect("valid other key");
+    let key = resource_key("AWS::Lambda::Function", other_subject).expect("valid other key");
     let findings = [&finding];
     let keys = [key];
     let view = view_for(&findings, &keys).expect("valid other view");
@@ -1686,20 +1664,6 @@ fn rejected_input_after_valid_input_publishes_nothing_stale() {
     );
     assert!(assessment.publication().is_empty());
     assert_eq!(assessment.priced_total_monthly_savings(), 0);
-}
-
-fn safe_report_with_consent<'view, 'data>(
-    view: &'view AssessmentView<'data>,
-    cost_consent: bool,
-) -> Result<ShareSafeReport<'data>, Box<dyn std::error::Error>> {
-    let accounts: [AccountId; 0] = [];
-    let resources: [ResourceId; 0] = [];
-    let contacts: [&str; 0] = [];
-    let mut policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-    if cost_consent {
-        policy = policy.with_cost_consent();
-    }
-    Ok(share_view(view, &policy)?)
 }
 
 fn project_priced(check: CheckId, subject: &str, cost_consent: bool) -> Result<String, String> {
@@ -1992,9 +1956,9 @@ fn unpriced_projects_no_amount() {
 #[test]
 fn ineligible_subjects_are_skipped() {
     let check = CheckId::IdleProvisionedConcurrency;
-    let resource_key = lambda_resource("fn-busy").expect("valid busy key");
+    let busy_key = resource_key("AWS::Lambda::Function", "fn-busy").expect("valid busy key");
     let resource_finding = lambda_finding(check, "fn-busy", 51, 21).expect("busy finding");
-    let keys = [resource_key];
+    let keys = [busy_key];
     let findings = [&resource_finding];
     let view = view_for(&findings, &keys).expect("busy view");
     let mut input = idle_input("fn-busy", 10, 720, 5_000);
@@ -2005,7 +1969,7 @@ fn ineligible_subjects_are_skipped() {
 
     let excess_check = CheckId::ExcessProvisionedConcurrency;
     let hot_subject = "fn-hot-consumer";
-    let hot_key = lambda_resource(hot_subject).expect("valid hot key");
+    let hot_key = resource_key("AWS::Lambda::Function", hot_subject).expect("valid hot key");
     let hot_finding = lambda_finding(excess_check, hot_subject, 52, 22).expect("hot finding");
     let hot_keys = [hot_key];
     let hot_findings = [&hot_finding];
@@ -2024,7 +1988,7 @@ fn ineligible_subjects_are_skipped() {
 #[test]
 fn forged_projection_is_rejected() {
     let check = CheckId::IdleProvisionedConcurrency;
-    let resource_key = lambda_resource("fn-idle").expect("valid key");
+    let resource_key = resource_key("AWS::Lambda::Function", "fn-idle").expect("valid key");
     let resource_finding = lambda_finding(check, "fn-idle", 61, 21).expect("finding");
     let keys = [resource_key];
     let findings = [&resource_finding];
