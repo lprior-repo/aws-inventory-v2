@@ -71,6 +71,33 @@ fn rebuild_graph_reads_connection_strings_from_the_environment() -> anyhow::Resu
         unset_text.contains("required arguments were not provided"),
         "missing-argument error absent: {unset_text}"
     );
+    let graph_only = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
+        .args(["rebuild-graph", "--graph-name", "inventory"])
+        .env_remove("INVENTORY_REBUILD_DATABASE")
+        .env("INVENTORY_REBUILD_GRAPH_URL", "redis://graph.example:6379")
+        .output()?;
+    anyhow::ensure!(
+        !graph_only.status.success(),
+        "rebuild unexpectedly succeeded"
+    );
+    let graph_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&graph_only.stdout),
+        String::from_utf8_lossy(&graph_only.stderr)
+    );
+    anyhow::ensure!(
+        graph_text.contains("required arguments were not provided"),
+        "missing-argument error absent: {graph_text}"
+    );
+    let missing = graph_text
+        .split("were not provided:")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n").next())
+        .unwrap_or_default();
+    anyhow::ensure!(
+        missing.contains("--database") && !missing.contains("--graph-url"),
+        "graph env binding was not consumed: {graph_text}"
+    );
     Ok(())
 }
 
