@@ -5,13 +5,15 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
+use http::HeaderMap;
+use http::header::HeaderValue;
 use inventory_core::catalog::Catalog;
 use inventory_core::catalog::runtime::RuntimeProtocol;
-use inventory_core::record::{FieldId, Key, MemberExclusions, Value};
+use inventory_core::record::{FieldId, Key, MemberExclusions, Time, Value};
 
 use super::{decode_payload, decode_root};
 use crate::Services;
-use crate::decode::DecodeContext;
+use crate::decode::{DecodeContext, rest};
 use crate::ir::{ServiceIr, ShapeIr, ShapeKind};
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -398,4 +400,34 @@ fn real_cloudfront_payload_decodes() -> TestResult<()> {
     let empty = payload(&context, "ListDistributionsResult", "DistributionList", "")?;
     report.check("empty payload", &empty, "NONE");
     report.finish()
+}
+
+#[test]
+fn header_timestamp_lists_use_the_format_of_their_element() -> TestResult<()> {
+    for legacy in [true, false] {
+        let service = model::service("example", RuntimeProtocol::RestXml, legacy)?;
+        let context = DecodeContext::new(&service, MemberExclusions::default());
+        let operation = service.operation("Headers").ok_or("Headers absent")?;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-stamps",
+            HeaderValue::from_static("1714557600,1714557601"),
+        );
+        let response = rest::Response {
+            status: 200,
+            headers: &headers,
+            body: &[],
+        };
+        let fields = rest::decode_root(&context, operation, &response)?;
+        let stamps = [1_714_557_600, 1_714_557_601]
+            .into_iter()
+            .map(|seconds| Time::new(seconds, 0).map(Value::Time))
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(
+            fields.get(&Key::Field(FieldId::new(312)?)),
+            Some(&Value::List(stamps)),
+            "legacy={legacy}"
+        );
+    }
+    Ok(())
 }

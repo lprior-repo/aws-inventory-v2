@@ -1,5 +1,8 @@
 use std::collections::{HashMap, HashSet};
+mod clock;
 mod send;
+pub use clock::ClockOffset;
+use clock::ServerClock;
 pub use send::WireResponse;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -39,7 +42,6 @@ struct ScopedConfigCache {
 }
 
 impl ScopedConfigCache {
-
     fn cell(&mut self, region: &str, max_body_bytes: usize) -> Arc<OnceLock<Regional>> {
         if let Some(limits) = self.regions.get_mut(region) {
             if limits.len() < MAX_BODY_LIMITS_PER_REGION || limits.contains_key(&max_body_bytes) {
@@ -125,6 +127,7 @@ struct Shared {
     timeout: Duration,
     cancellation: CancellationToken,
     scoped_configs: Mutex<ScopedConfigCache>,
+    clock: ServerClock,
 }
 
 #[derive(Clone)]
@@ -156,7 +159,6 @@ impl Context {
             .behavior_version(BehaviorVersion::latest())
             .region(options.region.clone())
             .credentials_provider(options.credentials_provider.clone())
-
             .identity_cache(IdentityCache::no_cache())
             .timeout_config(timeout_config);
         if let Some(endpoint_url) = options.endpoint_url.as_ref() {
@@ -198,6 +200,7 @@ impl Context {
             timeout: options.timeout,
             cancellation: options.cancellation,
             scoped_configs: Mutex::default(),
+            clock: ServerClock::default(),
         });
         Ok(Self {
             credentials_provider: options.credentials_provider,
@@ -237,6 +240,10 @@ impl Context {
 
     pub fn cancellation(&self) -> &CancellationToken {
         &self.shared.cancellation
+    }
+
+    pub fn signing_clock(&self) -> ClockOffset {
+        self.shared.clock.offset()
     }
 
     pub fn with_exclusions(&self, exclusions: MemberExclusions) -> Self {
@@ -409,10 +416,12 @@ impl Context {
         max_body_bytes: usize,
         credentials_provider: Option<SharedCredentialsProvider>,
     ) -> Result<CallScope, ApiError> {
-
         if let Some(provider) = credentials_provider {
             return self.scoped_config_with_credentials(
-                region, endpoint_url, max_body_bytes, provider,
+                region,
+                endpoint_url,
+                max_body_bytes,
+                provider,
             );
         }
         let scope_credentials = if self.shared.regional_call_scopes.is_empty() {
@@ -420,13 +429,18 @@ impl Context {
         } else {
             let provider = self.selected_credentials_provider(region)?;
             return self.scoped_config_with_credentials(
-                region, endpoint_url, max_body_bytes, provider,
+                region,
+                endpoint_url,
+                max_body_bytes,
+                provider,
             );
         };
         let (endpoint, cell) = {
-            let mut configs = self.shared.scoped_configs.lock().map_err(|_| {
-                ApiError::Permanent("SDK context cache poisoned".into())
-            })?;
+            let mut configs = self
+                .shared
+                .scoped_configs
+                .lock()
+                .map_err(|_| ApiError::Permanent("SDK context cache poisoned".into()))?;
             (
                 configs.endpoint(endpoint_url),
                 configs.cell(region, max_body_bytes),

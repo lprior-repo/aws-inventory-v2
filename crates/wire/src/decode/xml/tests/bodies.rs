@@ -394,6 +394,26 @@ pub const SCHEMA_CASES: &[Case] = &[
     ),
     (
         "Everything",
+        r#"<Result id="from attribute"><id>from element</id></Result>"#,
+        r#"{Id="from attribute"}"#,
+    ),
+    (
+        "Everything",
+        "<Result><Scalars><Precise>inf</Precise></Scalars></Result>",
+        "ERR invalid float: inf",
+    ),
+    (
+        "Everything",
+        "<Result><Scalars><Ratio>nan</Ratio></Scalars></Result>",
+        "ERR invalid float: nan",
+    ),
+    (
+        "Everything",
+        "<Result><Scalars><Ratio>1e39</Ratio></Scalars></Result>",
+        "ERR invalid float: 1e39",
+    ),
+    (
+        "Everything",
         "<Result><Scalars><Flag>True</Flag></Scalars></Result>",
         "ERR invalid boolean: True",
     ),

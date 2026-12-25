@@ -250,8 +250,8 @@ fn token(target: &ShapeIr, text: &str) -> Result<Value, Fault> {
 }
 
 impl Bound<'_> {
-    fn format(&self, target: &ShapeIr) -> Format {
-        match self.member.timestamp_format.or(target.timestamp_format) {
+    fn format(&self, declared: Option<TimestampFormat>, target: &ShapeIr) -> Format {
+        match declared.or(target.timestamp_format) {
             Some(TimestampFormat::EpochSeconds) => Format::EpochSeconds,
             Some(TimestampFormat::DateTime) if self.legacy => Format::DateTimeWithOffset,
             Some(TimestampFormat::DateTime) => Format::DateTime,
@@ -310,7 +310,7 @@ impl Bound<'_> {
         target: &ShapeIr,
         found: impl Iterator<Item = &'a [u8]>,
     ) -> Result<Option<Value>, Fault> {
-        let format = self.format(target);
+        let format = self.format(self.member.timestamp_format, target);
         let parsed = if self.legacy {
             let mut dates = header_parse::many_dates_bytes(found, format)?;
             if dates.len() > 1 {
@@ -329,16 +329,18 @@ impl Bound<'_> {
     fn list<'a>(
         &self,
         context: &DecodeContext<'_>,
-        target: &ShapeIr,
         list: &ListIr,
         found: impl Iterator<Item = &'a [u8]>,
     ) -> Result<Option<Value>, Fault> {
         let element = context.shape(list.element.target)?;
         let items = match &element.kind {
-            ShapeKind::Timestamp => header_parse::many_dates_bytes(found, self.format(target))?
-                .into_iter()
-                .map(time)
-                .collect::<Result<Vec<_>, Fault>>()?,
+            ShapeKind::Timestamp => {
+                let format = self.format(list.element.timestamp_format, element);
+                header_parse::many_dates_bytes(found, format)?
+                    .into_iter()
+                    .map(time)
+                    .collect::<Result<Vec<_>, Fault>>()?
+            }
             ShapeKind::Integer | ShapeKind::IntEnum => {
                 header_parse::read_many_primitive_bytes::<i32>(found)?
                     .into_iter()
@@ -379,7 +381,7 @@ impl Bound<'_> {
             ShapeKind::Double => self.number::<f64>("a double", found)?.map(float),
             ShapeKind::Blob => self.bytes(found)?,
             ShapeKind::Timestamp => self.timestamp(target, found)?,
-            ShapeKind::List(list) => self.list(context, target, list, found)?,
+            ShapeKind::List(list) => self.list(context, list, found)?,
             _ => return Err(DecodeError::unsupported(target).into()),
         })
     }

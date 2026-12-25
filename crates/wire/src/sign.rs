@@ -42,38 +42,15 @@ fn settings(
     settings
 }
 
+pub struct SigningConfig<'a> {
+    pub signing_mode: SigningMode,
+    pub payload_header_policy: PayloadHeaderPolicy,
+    pub path_mode: EndpointPathMode,
+    pub signing_name: &'a str,
+    pub region: &'a str,
+}
+
 pub fn sign(
-    signing_mode: SigningMode,
-    payload_header_policy: PayloadHeaderPolicy,
-    path_mode: EndpointPathMode,
-    signing_name: &str,
-    region: &str,
-    credentials: Credentials,
-    request: &mut Request<Bytes>,
-) -> Result<(), BoxError> {
-    sign_at(
-        SigningConfig {
-            signing_mode,
-            payload_header_policy,
-            path_mode,
-            signing_name,
-            region,
-        },
-        credentials,
-        SystemTime::now(),
-        request,
-    )
-}
-
-struct SigningConfig<'a> {
-    signing_mode: SigningMode,
-    payload_header_policy: PayloadHeaderPolicy,
-    path_mode: EndpointPathMode,
-    signing_name: &'a str,
-    region: &'a str,
-}
-
-fn sign_at(
     config: SigningConfig<'_>,
     credentials: Credentials,
     time: SystemTime,
@@ -133,7 +110,7 @@ mod tests {
             .uri("https://s3-control.us-east-1.amazonaws.com/a%2Fb//./c?key=a%2Fb")
             .body(Bytes::from_static(payload))?;
         let uri = request.uri().to_string();
-        sign_at(
+        sign(
             SigningConfig {
                 signing_mode: SigningMode::SigV4,
                 payload_header_policy: PayloadHeaderPolicy::Sha256,

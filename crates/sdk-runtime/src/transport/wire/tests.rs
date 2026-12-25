@@ -60,6 +60,12 @@ fn trimming_leaves_every_signed_header_as_it_was_signed() -> TestResult {
     )?;
     ensure(
         headers
+            .get(AUTHORIZATION)
+            .is_some_and(|value| value.is_sensitive() && format!("{value:?}") == "Sensitive"),
+        "the signature may be logged or indexed by HTTP/2",
+    )?;
+    ensure(
+        headers
             .get(USER_AGENT)
             .is_some_and(|agent| agent.len() < 16),
         "the user agent kept its long value",
