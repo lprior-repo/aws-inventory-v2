@@ -118,8 +118,11 @@ Eligible(input) ==
     CASE input.check = "extended-support-premium" -> PremiumEligible(input)
       [] input.check = "previous-generation-delta" -> PreviousGenerationEligible(input)
 
-PremiumDelta(input) == (input.db.running * input.rates.premium) \div 10000
-PreviousDelta(input) == (input.db.running * (input.rates.previous - input.rates.current)) \div 10000
+TruncatedMicros(raw) == IF raw >= 0 THEN raw \div 10000 ELSE -((-raw) \div 10000)
+
+PremiumDelta(input) == TruncatedMicros(input.db.running * input.rates.premium)
+PreviousDelta(input) ==
+    TruncatedMicros(input.db.running * (input.rates.previous - input.rates.current))
 
 
 Delta(input) ==

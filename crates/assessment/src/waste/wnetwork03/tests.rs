@@ -5,9 +5,15 @@ use crate::evidence::view::{
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
+use crate::report::redaction::RedactionPolicy;
+
 use super::consumer::{Consumer, ProvenRate, Request, assess};
 use super::report::{ReportConsumer, ReportError, ReportRequest, scope_for, subject_for};
 use super::*;
+
+const fn priced_policy() -> RedactionPolicy<'static> {
+    RedactionPolicy::new(&[], &[], &[]).with_cost_consent()
+}
 
 const SCOPE: DependencyScope = DependencyScope {
     account: 7,
@@ -741,16 +747,18 @@ fn assert_priced(publication: Publication, policy: PolicyId) {
     assert_eq!(publication.remediation, Remediation::ReviewCleanup);
 }
 
-fn assert_blank_savings(consumer: &ReportConsumer, policy: PolicyId) {
+fn assert_blank_savings(consumer: &ReportConsumer, policy: PolicyId) -> Result<(), ReportError> {
     assert_eq!(consumer.findings().count(), 1);
     let ids = consumer.finding_ids().unwrap();
     assert_eq!(ids.len(), 1);
     assert_eq!(ids.first().map(|(id, _)| *id), Some(policy));
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), [""]);
+    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), [""]);
+    Ok(())
 }
 
 #[test]
-fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
+fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
+-> Result<(), ReportError> {
     for (policy, id) in [
         (PolicyId::EmptyTransitGateway, "tgw-report"),
         (PolicyId::VpnSustainedIdle, "vpn-report"),
@@ -776,8 +784,11 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
         let ids = consumer.finding_ids().unwrap();
         assert_eq!(ids.len(), 1);
         assert_eq!(ids.first().map(|(id, _)| *id), Some(policy));
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
-        assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["monthly"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+        assert_eq!(
+            periods(&consumer.savings_csv(&priced_policy())?),
+            ["monthly"]
+        );
 
         if policy == PolicyId::VpnSustainedIdle {
             let (mut observation, rate) = report_evidence(policy, &resource);
@@ -796,9 +807,9 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
             );
             assert!(rejected.evidence.is_none());
             assert_eq!(rejected.savings, Savings::NotAssessed);
-            assert_blank_savings(&consumer, policy);
+            assert_blank_savings(&consumer, policy)?;
             assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-            assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+            assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         }
 
         let (mut observation, rate) = report_evidence(policy, &resource);
@@ -817,11 +828,11 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
             publication.remediation,
             Remediation::Blocked(BlockReason::Protected)
         );
-        assert_blank_savings(&consumer, policy);
+        assert_blank_savings(&consumer, policy)?;
 
         let publication = apply_one(&mut consumer, valid.clone());
         assert_priced(publication, policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             ids.first().map(|(_, id)| *id)
@@ -840,20 +851,21 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
             publication.remediation,
             Remediation::Blocked(BlockReason::RetentionLocked)
         );
-        assert_blank_savings(&consumer, policy);
+        assert_blank_savings(&consumer, policy)?;
 
         let publication = apply_one(&mut consumer, valid);
         assert_priced(publication, policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             ids.first().map(|(_, id)| *id)
         );
     }
+    Ok(())
 }
 
 #[test]
-fn report_missing_subject_replaces_existing_finding_then_recovers() {
+fn report_missing_subject_replaces_existing_finding_then_recovers() -> Result<(), ReportError> {
     for (policy, id) in [
         (PolicyId::EmptyTransitGateway, "tgw-missing-subject"),
         (PolicyId::VpnSustainedIdle, "vpn-missing-subject"),
@@ -879,7 +891,7 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() {
         assert!(publication.evidence.is_none());
         assert_eq!(publication.savings, Savings::NotAssessed);
         assert_eq!(publication.remediation, Remediation::NotAssessed);
-        assert_blank_savings(&consumer, policy);
+        assert_blank_savings(&consumer, policy)?;
         assert_eq!(consumer.findings().count(), 1);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
@@ -887,16 +899,17 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() {
         );
 
         assert_priced(apply_one(&mut consumer, valid), policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             stable_id
         );
     }
+    Ok(())
 }
 
 #[test]
-fn report_missing_field_and_active_counterexample_clear_then_recover() {
+fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result<(), ReportError> {
     for (policy, id) in [
         (PolicyId::EmptyTransitGateway, "tgw-adverse"),
         (PolicyId::VpnSustainedIdle, "vpn-adverse"),
@@ -921,10 +934,10 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
         assert!(publication.evidence.is_none());
         assert_eq!(publication.savings, Savings::NotAssessed);
         assert_eq!(publication.remediation, Remediation::NotAssessed);
-        assert_blank_savings(&consumer, policy);
+        assert_blank_savings(&consumer, policy)?;
 
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             stable_id
@@ -941,9 +954,9 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
             Decision::Unknown(UnknownReason::MissingDependencyScope)
         );
         assert_eq!(publication.savings, Savings::NotAssessed);
-        assert_blank_savings(&consumer, policy);
+        assert_blank_savings(&consumer, policy)?;
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             stable_id
@@ -968,19 +981,20 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
         assert!(publication.evidence.is_none());
         assert_eq!(publication.savings, Savings::NoMatch);
         assert_eq!(publication.remediation, Remediation::NoMatch);
-        assert_blank_savings(&consumer, policy);
+        assert_blank_savings(&consumer, policy)?;
 
         assert_priced(apply_one(&mut consumer, valid), policy);
-        assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
             stable_id
         );
     }
+    Ok(())
 }
 
 #[test]
-fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() {
+fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() -> Result<(), ReportError> {
     let transit_gateway = report_request(
         PolicyId::EmptyTransitGateway,
         resource_for(PolicyId::EmptyTransitGateway, "tgw-duplicate"),
@@ -1012,17 +1026,24 @@ fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() {
     let first_id = ids_iter.next();
     let second_id = ids_iter.next();
     assert_ne!(first_id, second_id);
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50", "50"]);
+    assert_eq!(
+        amounts(&consumer.savings_csv(&priced_policy())?),
+        ["50", "50"]
+    );
 
     let publications = consumer.apply(&batch).unwrap();
     assert_eq!(publications.len(), 2);
     assert_eq!(consumer.findings().count(), 2);
     assert_eq!(consumer.finding_ids().unwrap(), ids);
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50", "50"]);
+    assert_eq!(
+        amounts(&consumer.savings_csv(&priced_policy())?),
+        ["50", "50"]
+    );
+    Ok(())
 }
 
 #[test]
-fn same_id_across_scopes_keeps_amounts_bound_and_recovers() {
+fn same_id_across_scopes_keeps_amounts_bound_and_recovers() -> Result<(), ReportError> {
     let policy = PolicyId::EmptyTransitGateway;
     let first = resource_for(policy, "tgw-shared");
     let mut account_peer = first.clone();
@@ -1041,7 +1062,7 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() {
         .unwrap();
     assert_eq!(consumer.findings().count(), 3);
     assert_eq!(
-        sorted_amounts(&consumer.savings_csv(true).unwrap()),
+        sorted_amounts(&consumer.savings_csv(&priced_policy())?),
         ["50", "60", "70"],
     );
     let finding_ids = consumer.finding_ids().unwrap();
@@ -1069,19 +1090,20 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() {
         Savings::Blocked(BlockReason::Protected),
     );
     assert_eq!(
-        sorted_amounts(&consumer.savings_csv(true).unwrap()),
+        sorted_amounts(&consumer.savings_csv(&priced_policy())?),
         ["", "50", "70"],
     );
 
     consumer.apply(&[account_request]).unwrap();
     assert_eq!(
-        sorted_amounts(&consumer.savings_csv(true).unwrap()),
+        sorted_amounts(&consumer.savings_csv(&priced_policy())?),
         ["50", "60", "70"],
     );
+    Ok(())
 }
 
 #[test]
-fn report_savings_project_monthly_billed_total_not_rate() {
+fn report_savings_project_monthly_billed_total_not_rate() -> Result<(), ReportError> {
     let policy = PolicyId::EmptyTransitGateway;
     let resource = resource_for(policy, "tgw-monthly-savings");
     let base = report_request(policy, resource.clone());
@@ -1100,8 +1122,12 @@ fn report_savings_project_monthly_billed_total_not_rate() {
             if amount.minor() == 100_000_000_000
                 && amount.quantity_scaled() == 2 * PRICE_SCALE
     ));
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["10"]);
-    assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["monthly"]);
+    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["10"]);
+    assert_eq!(
+        periods(&consumer.savings_csv(&priced_policy())?),
+        ["monthly"]
+    );
+    Ok(())
 }
 
 #[test]
@@ -1192,7 +1218,7 @@ fn report_finding_projects_through_scoped_public_view_binding() {
 }
 
 #[test]
-fn report_withholds_resource_scope_and_subject_mismatches() {
+fn report_withholds_resource_scope_and_subject_mismatches() -> Result<(), ReportError> {
     let resource = resource_for(PolicyId::EmptyTransitGateway, "tgw-scope");
     let mut consumer = ReportConsumer::new();
     let valid = report_request(PolicyId::EmptyTransitGateway, resource.clone());
@@ -1202,7 +1228,7 @@ fn report_withholds_resource_scope_and_subject_mismatches() {
     assert_eq!(valid.request.observation.quantity.unwrap().scope, scope);
     assert_eq!(valid.request.rate.unwrap().scope(), scope);
     consumer.apply(&[valid]).unwrap();
-    let baseline = consumer.savings_csv(true).unwrap();
+    let baseline = consumer.savings_csv(&priced_policy())?;
 
     let (mut observation, rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
     observation.subject = Some(subject_for(&resource).wrapping_add(1));
@@ -1249,7 +1275,7 @@ fn report_withholds_resource_scope_and_subject_mismatches() {
         wrong_rate,
     ] {
         assert!(matches!(attempt, Err(ReportError::ScopeMismatch)));
-        assert_eq!(consumer.savings_csv(true).unwrap(), baseline);
+        assert_eq!(consumer.savings_csv(&priced_policy())?, baseline);
     }
 
     let (mut observation, rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
@@ -1262,21 +1288,22 @@ fn report_withholds_resource_scope_and_subject_mismatches() {
         Decision::Unknown(UnknownReason::MissingDependencyScope)
     );
     assert_eq!(publication.savings, Savings::NotAssessed);
-    assert_blank_savings(&consumer, PolicyId::EmptyTransitGateway);
+    assert_blank_savings(&consumer, PolicyId::EmptyTransitGateway)?;
     consumer
         .apply(&[report_request(PolicyId::EmptyTransitGateway, resource)])
         .unwrap();
-    assert_eq!(consumer.savings_csv(true).unwrap(), baseline);
+    assert_eq!(consumer.savings_csv(&priced_policy())?, baseline);
+    Ok(())
 }
 
 #[test]
-fn report_tgw_threshold_is_exact_and_recovers_after_active_attachment() {
+fn report_tgw_threshold_is_exact_and_recovers_after_active_attachment() -> Result<(), ReportError> {
     let policy = PolicyId::EmptyTransitGateway;
     let resource = resource_for(policy, "tgw-report-threshold");
     let valid = report_request(policy, resource.clone());
     let mut consumer = ReportConsumer::new();
     assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
 
     let (mut observation, rate) = report_evidence(policy, &resource);
     observation.attachments = Some(1);
@@ -1285,10 +1312,48 @@ fn report_tgw_threshold_is_exact_and_recovers_after_active_attachment() {
     let publication = apply_one(&mut consumer, active);
     assert_eq!(publication.decision, Decision::NoMatch);
     assert_eq!(publication.savings, Savings::NoMatch);
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), [""]);
+    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), [""]);
 
     assert_priced(apply_one(&mut consumer, valid), policy);
-    assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+    Ok(())
+}
+
+#[test]
+fn savings_csv_redacts_the_callers_configured_identifiers() -> Result<(), ReportError> {
+    let policy = PolicyId::EmptyTransitGateway;
+    let resource = resource_for(policy, "tgw-private-name");
+    let mut consumer = ReportConsumer::new();
+    apply_one(&mut consumer, report_request(policy, resource.clone()));
+    let open = consumer.savings_csv(&priced_policy())?;
+    assert!(open.contains(resource.account.as_str()));
+    let accounts = [resource.account.clone()];
+    let resources = [resource.id.clone()];
+    let redaction = RedactionPolicy::new(&accounts, &resources, &[]).with_cost_consent();
+    let shared = consumer.savings_csv(&redaction)?;
+    assert!(!shared.contains(resource.account.as_str()));
+    assert_eq!(amounts(&shared), ["50"]);
+    Ok(())
+}
+
+#[test]
+fn evidence_identity_tracks_the_subject_scope() {
+    let policy = PolicyId::EmptyTransitGateway;
+    let resource = resource_for(policy, "tgw-scope-identity");
+    let (observation, rate) = report_evidence(policy, &resource);
+    let original = super::report::evidence_reference(&Request::new(observation, Some(rate)));
+    let mut moved = observation;
+    moved.subject_scope = Some(SCOPE);
+    assert_ne!(
+        super::report::evidence_reference(&Request::new(moved, Some(rate))),
+        original
+    );
+    let mut swapped = observation;
+    swapped.subject_scope = None;
+    assert_ne!(
+        super::report::evidence_reference(&Request::new(swapped, Some(rate))),
+        original
+    );
 }
 
 #[test]
