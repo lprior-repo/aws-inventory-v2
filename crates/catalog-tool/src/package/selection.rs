@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io;
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -74,9 +75,6 @@ pub(super) fn walk(root: &Path, limits: Limits) -> io::Result<Vec<PathBuf>> {
     Ok(scanner.paths)
 }
 
-/// In a checkout, package only index-tracked sources plus the generated artifacts
-/// from the package's prior catalog receipt. Exported trees use a full package
-/// manifest when present, otherwise retaining the established bounded walk.
 fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
     let top = Command::new("git")
         .arg("-C")
@@ -100,7 +98,8 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
         }
         return Ok(None);
     }
-    let top = PathBuf::from(String::from_utf8_lossy(&top.stdout).trim());
+    let stdout = top.stdout.strip_suffix(b"\n").unwrap_or(&top.stdout);
+    let top = PathBuf::from(OsStr::from_bytes(stdout));
     let top = fs::canonicalize(top)?;
     let root_prefix = root
         .strip_prefix(&top)
@@ -123,7 +122,7 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
         .split(|byte| *byte == 0)
         .filter(|part| !part.is_empty())
     {
-        let source = PathBuf::from(String::from_utf8_lossy(source).into_owned());
+        let source = PathBuf::from(OsStr::from_bytes(source));
         let Ok(relative) = source.strip_prefix(root_prefix) else {
             continue;
         };
@@ -181,8 +180,6 @@ fn has_git_metadata(root: &Path) -> bool {
     })
 }
 
-/// An exported source tree may not contain Git metadata. When it carries a
-/// package manifest, use its recorded file list instead of a directory walk.
 fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
     let manifest_path = root.join(MANIFEST_NAME);
     let manifest = match File::open(&manifest_path) {
@@ -418,6 +415,7 @@ fn excluded_directory(relative: &Path) -> bool {
 fn excluded_name(name: &OsStr) -> bool {
     if name == OsStr::new(MANIFEST_NAME)
         || name.as_encoded_bytes().starts_with(b".env.")
+        || name.as_encoded_bytes().ends_with(b".publish.lock")
         || CREDENTIAL_NAMES
             .iter()
             .any(|credential| name == OsStr::new(credential))
@@ -448,15 +446,24 @@ fn excluded_artifact_tree(parts: &[&OsStr]) -> bool {
         || second.to_string_lossy().starts_with("emulator-oracle-")
 }
 
-pub(super) fn slash_path(path: &Path) -> String {
+pub(super) fn slash_path(path: &Path) -> io::Result<String> {
     let mut out = String::new();
     for component in path.components() {
         if let std::path::Component::Normal(part) = component {
+            let text = part.to_str().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "package path component is not valid UTF-8: {}",
+                        part.display()
+                    ),
+                )
+            })?;
             if !out.is_empty() {
                 out.push('/');
             }
-            out.push_str(&part.to_string_lossy());
+            out.push_str(text);
         }
     }
-    out
+    Ok(out)
 }

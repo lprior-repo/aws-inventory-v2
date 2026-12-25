@@ -333,3 +333,82 @@ async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint()
     )?;
     Ok(())
 }
+
+#[tokio::test]
+async fn scoped_config_cache_stays_bounded_under_unique_caller_inputs() -> TestResult {
+    let context = create_context(options(credentials("bounded-cache"), 64)?).await?;
+    let mut kept = Vec::new();
+    for index in 0..=super::MAX_SCOPED_ENDPOINTS {
+        let url = format!("https://service-{index}.example");
+        let scope = context.with_call_scope(
+            Region::new("us-east-1"),
+            &url,
+            MemberExclusions::default(),
+            64,
+        )?;
+        if index < 3 {
+            kept.push(scope);
+        }
+    }
+    let configs = context.shared.scoped_configs.lock().map_err(|_| "lock")?;
+    ensure_eq(
+        configs.endpoints.len(),
+        super::MAX_SCOPED_ENDPOINTS,
+        "the endpoint cache exceeded its bound",
+    )?;
+    drop(configs);
+    for (index, scope) in kept.iter().enumerate() {
+        ensure_eq(
+            scope.endpoint_url(),
+            Some(format!("https://service-{index}.example").as_str()),
+            "a scope returned before the bound remained usable",
+        )?;
+        ensure(
+            scope.sdk_config().region().is_some(),
+            "a scope returned before the bound lost its region",
+        )?;
+    }
+    for index in 0..=super::MAX_SCOPED_REGIONS {
+        context.with_call_scope(
+            format!("region-{index}").as_str(),
+            "https://service-0.example",
+            MemberExclusions::default(),
+            64,
+        )?;
+    }
+    for limit in 0..=super::MAX_BODY_LIMITS_PER_REGION {
+        let scope = context.with_call_scope(
+            "region-0",
+            "https://service-0.example",
+            MemberExclusions::default(),
+            limit.saturating_add(1_000),
+        )?;
+        ensure_eq(
+            scope.max_body_bytes(),
+            limit.saturating_add(1_000),
+            "a scoped body limit was lost",
+        )?;
+    }
+    let configs = context.shared.scoped_configs.lock().map_err(|_| "lock")?;
+    ensure_eq(
+        configs.regions.len(),
+        super::MAX_SCOPED_REGIONS,
+        "the region cache exceeded its bound",
+    )?;
+    ensure(
+        configs
+            .regions
+            .values()
+            .all(|limits| limits.len() <= super::MAX_BODY_LIMITS_PER_REGION),
+        "a region exceeded its body-limit bound",
+    )?;
+    ensure_eq(
+        configs
+            .regions
+            .get("region-0")
+            .map_or(0, |limits| limits.len()),
+        super::MAX_BODY_LIMITS_PER_REGION,
+        "the per-region body-limit cache stayed below its bound",
+    )?;
+    Ok(())
+}
