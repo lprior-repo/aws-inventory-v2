@@ -357,6 +357,139 @@ fn unredacted_export_keeps_json_identity_and_binds_by_report_ordinal() -> Result
     Ok(())
 }
 
+fn section<'a, 'input>(
+    id: &'a str,
+    findings: &'input [&'a Finding],
+    coverage: &'input [ResourceCoverageEvidence<'a>],
+    source_links: &'input [(&'a ResourceKey, &'a [u8])],
+    observed_at_ms: u64,
+) -> SectionInput<'a, 'input> {
+    SectionInput {
+        id,
+        status: SectionStatus::Complete,
+        findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links,
+        scope_explanations: &[],
+        observed_at_ms,
+    }
+}
+
+#[test]
+fn many_recommendations_keep_their_own_order_and_amounts() -> Result<(), Box<dyn Error>> {
+    const COUNT: usize = 64;
+    let key = resource_key()?;
+    let labels: Vec<String> = (0..COUNT)
+        .map(|index| format!("cur://many-{index:03}"))
+        .collect();
+    let amounts: Vec<String> = (0..COUNT).map(|index| format!("{index}.25")).collect();
+    let findings = labels
+        .iter()
+        .map(|label| finding(label.as_bytes(), AmountBasis::Gross { usd_micros: 1 }))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut builder = ViewBuilder::new();
+    for (label, finding) in labels.iter().zip(&findings) {
+        let coverage = [ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            label.as_bytes(),
+        )];
+        builder.add_section(section(
+            label,
+            &[finding],
+            &coverage,
+            &[(&key, label.as_bytes())],
+            1_735_689_600_000,
+        ))?;
+    }
+    let view = builder.finish();
+    let safe = safe_report(&view, true)?;
+    let mut recommendations = view
+        .findings()
+        .zip(&amounts)
+        .map(|(finding, amount)| {
+            SavingsRecommendationInput::new(finding, Some(amount), "USD", BillingPeriod::Monthly)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(recommendations.len(), COUNT);
+    recommendations.reverse();
+    let expected = amounts
+        .iter()
+        .rev()
+        .fold(String::from(SAVINGS_CSV_HEADER), |csv, amount| {
+            csv + &format!("123456789012,{amount},USD,monthly,known\r\n")
+        });
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &recommendations)?,
+        expected
+    );
+
+    let repeated = *recommendations.first().ok_or("no recommendation")?;
+    recommendations.push(repeated);
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &recommendations),
+        Err(SavingsProjectionError::UnboundEvidence),
+    );
+    Ok(())
+}
+
+#[test]
+fn a_historical_match_withholds_the_amount_beside_a_current_one() -> Result<(), Box<dyn Error>> {
+    let key = resource_key()?;
+    let (old_source, new_source) = (&b"cur://replaced"[..], &b"cur://current"[..]);
+    let old = finding(old_source, AmountBasis::Gross { usd_micros: 1 })?;
+    let new = finding(new_source, AmountBasis::Gross { usd_micros: 1 })?;
+    let coverage = |source| {
+        [ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            source,
+        )]
+    };
+    let mut builder = ViewBuilder::new();
+    builder.add_section(section(
+        "savings",
+        &[&old],
+        &coverage(old_source),
+        &[(&key, old_source)],
+        1_735_689_600_000,
+    ))?;
+    let before = view_for(&old, &key, old_source, SectionStatus::Complete)?;
+    let old_finding = before.findings().next().ok_or("no finding")?;
+    builder.replace_section(section(
+        "savings",
+        &[&new],
+        &coverage(new_source),
+        &[(&key, new_source)],
+        1_735_689_600_001,
+    ))?;
+    let view = builder.finish();
+    let safe = safe_report(&view, true)?;
+    let historical =
+        SavingsRecommendationInput::new(old_finding, Some("5"), "USD", BillingPeriod::Monthly)?;
+    let current = recommendation(&view, Some("7"))?;
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &[historical, current])?,
+        format!(
+            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n\
+             123456789012,7,USD,monthly,known\r\n"
+        ),
+    );
+    Ok(())
+}
+
 #[test]
 fn duplicate_finding_occurrence_fails_closed() -> Result<(), Box<dyn Error>> {
     let key = resource_key()?;
