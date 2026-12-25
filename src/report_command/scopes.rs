@@ -5,7 +5,7 @@
 use super::decision::{self, Reason, Refusal, refuse};
 use crate::snapshot_command::plan::fold_outcome;
 use inventory_core::{
-    catalog::runtime::{ExecutionIndex, PlanPurpose, RuntimeCatalog},
+    catalog::runtime::{CallablePlan, ExecutionIndex, PlanPurpose, RuntimeCatalog},
     inventory::{
         AccountId, Kind, OperationId, Region, ResourceKey, ScopeKey, ScopeOutcome, ServiceId,
     },
@@ -64,28 +64,47 @@ pub(crate) fn plans(catalog: &RuntimeCatalog<'_>) -> Result<Plans, Refusal> {
         let stage = index.stage(*stage).ok_or_else(broken)?;
         let plan = index.plan(stage.plan_id()).ok_or_else(broken)?;
         if matches!(plan.purpose(), PlanPurpose::Enumeration) {
-            plans
-                .roots
-                .entry(plan.kind().clone())
-                .or_default()
-                .insert(operation(plan.service_name(), plan.operation_name())?);
+            let operation = operation(plan.service_name(), plan.operation_name())?;
+            for kind in emitted_kinds(plan) {
+                plans
+                    .roots
+                    .entry(kind.clone())
+                    .or_default()
+                    .insert(operation.clone());
+            }
         }
     }
     for plan in catalog.plans() {
-        if matches!(plan.purpose(), PlanPurpose::Enumeration)
-            && !plans.roots.contains_key(plan.kind())
-        {
+        if matches!(plan.purpose(), PlanPurpose::Enumeration) {
             let candidate = operation(plan.service_name(), plan.operation_name())?;
-            let slot = plans
-                .fallback
-                .entry(plan.kind().clone())
-                .or_insert_with(|| candidate.clone());
-            if candidate < *slot {
-                *slot = candidate;
+            for kind in emitted_kinds(plan) {
+                if plans.roots.contains_key(kind) {
+                    continue;
+                }
+                let slot = plans
+                    .fallback
+                    .entry(kind.clone())
+                    .or_insert_with(|| candidate.clone());
+                if candidate < *slot {
+                    slot.clone_from(&candidate);
+                }
             }
         }
     }
     Ok(plans)
+}
+
+/// Every kind an enumeration plan can emit: each resource emission's kind
+/// and the variant kinds of its classification.
+fn emitted_kinds<'p>(plan: &'p CallablePlan<'_>) -> impl Iterator<Item = &'p Kind> + 'p {
+    plan.resource_emissions().iter().flat_map(|emission| {
+        std::iter::once(emission.kind()).chain(
+            emission
+                .classification()
+                .into_iter()
+                .flat_map(|classification| classification.variants.iter().map(|(_, kind)| kind)),
+        )
+    })
 }
 
 /// The section scope rows of a `.snap` file: its sweep coverage entries

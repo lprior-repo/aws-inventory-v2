@@ -231,9 +231,7 @@ impl App {
         self.close_command_palette(cx);
         match item {
             PaletteItem::Action(action) => self.run_palette_action(cx, action),
-            PaletteItem::Resource { index, id, .. } => {
-                self.select_palette_resource(cx, index, &id);
-            }
+            PaletteItem::Resource { key, .. } => self.select_palette_resource(cx, &key),
         }
     }
 
@@ -246,7 +244,7 @@ impl App {
             PaletteAction::GoOntology => self.set_view_mode(cx, ViewMode::Ontology),
             PaletteAction::GoCollectionStatus => self.set_view_mode(cx, ViewMode::Fleet),
             PaletteAction::GoSavedViews => self.set_view_mode(cx, ViewMode::Saved),
-            PaletteAction::Refresh => self.request_page(cx),
+            PaletteAction::Refresh => self.refresh_estate(cx),
             PaletteAction::ToggleReduceMotion => {
                 let reduced = !self.reduced_motion;
                 self.apply_reduced_motion(cx, reduced);
@@ -282,15 +280,15 @@ impl App {
         }
     }
 
-    /// Selects a loaded resource in Inventory and scrolls it into view. The row
-    /// is found by its index, or by its id if the rows have moved since the
-    /// result was listed.
-    fn select_palette_resource(&mut self, cx: &mut Cx, index: usize, id: &str) {
+    /// Selects the loaded resource with this full row key in Inventory and scrolls it into
+    /// view. A key that is no longer loaded selects nothing: an ID alone can name a different
+    /// account's resource.
+    fn select_palette_resource(&mut self, cx: &mut Cx, key: &str) {
         let row = self.table(cx).borrow::<ResourceTable>().and_then(|table| {
-            let rows = table.loaded_rows();
-            rows.get(index)
-                .filter(|row| row.id == id)
-                .or_else(|| rows.iter().find(|row| row.id == id))
+            table
+                .loaded_rows()
+                .iter()
+                .find(|row| row.key == key)
                 .cloned()
         });
         let Some(row) = row else {

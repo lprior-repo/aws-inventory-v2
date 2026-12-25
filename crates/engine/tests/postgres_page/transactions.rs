@@ -138,7 +138,9 @@ async fn list_members(
     at: i64,
     members: &[(&str, &str)],
 ) -> TestResult {
-    store.seed_works(&[pages::work(sweep, None)?]).await?;
+    let root = pages::work(sweep, None)?;
+    pages::create_planned_manifest(store, std::slice::from_ref(&root)).await?;
+    store.seed_works(&[root]).await?;
     let lease = pages::claim(store, sweep, at).await?;
     let parents = ["a", "b"]
         .into_iter()
@@ -236,13 +238,14 @@ async fn member_round(
         pages::work(sweep, Some(pages::key("source-original")?))?,
         pages::work(sweep, Some(pages::key("source-alternate")?))?,
     ];
-    let mut work = roots.into_iter().collect::<Vec<_>>();
+    let mut work = roots.clone().into_iter().collect::<Vec<_>>();
     for &child in children {
         work.push(pages::work(
             sweep,
             Some(pages::key(&format!("owner-{child}"))?),
         )?);
     }
+    pages::create_planned_manifest(store, &roots).await?;
     store.seed_works(&work).await?;
     let count = u16::try_from(work.len())?;
     let mut leases = store

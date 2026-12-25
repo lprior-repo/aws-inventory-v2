@@ -357,6 +357,7 @@ impl BufPool {
         }
     }
 
+    #[cfg(not(windows))]
     #[must_use]
     pub fn iovecs(&self) -> Vec<libc::iovec> {
         let mut vecs = Vec::with_capacity(self.inner.num_buffers);
@@ -819,6 +820,7 @@ mod tests {
         assert_eq!(a.remaining_capacity(), 16);
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn iovecs_are_page_aligned_and_disjoint() {
         let pool = BufPool::new(BufPoolConfig::new(4, 4096).with_page_align(true)).expect("pool");

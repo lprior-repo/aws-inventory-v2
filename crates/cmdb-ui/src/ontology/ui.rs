@@ -66,11 +66,15 @@ pub(crate) fn selected_relation<'a>(
 pub(crate) struct OntologyScreen {
     /// A read has been started at least once; the tab starts one on first open.
     pub requested: bool,
+    /// A refresh waits for the refreshed estate to load in full, so its counts describe it.
+    pub refresh_pending: bool,
     pub loading: bool,
     pub model: Option<OntologyModel>,
     pub samples: Vec<RelationSample>,
     pub error: Option<String>,
     pub selection: Selection,
+    /// The find box text the matches were computed for.
+    pub find_query: String,
     /// Kinds that the find box matches, in map order.
     pub find_matches: Vec<String>,
     /// The match Enter last moved to.
@@ -284,7 +288,7 @@ pub(crate) fn pair_lines(sample: Option<&RelationSample>) -> Vec<String> {
         sample
             .pairs
             .iter()
-            .map(|(from, to)| format!("{from} → {to}"))
+            .map(|(from, to)| format!("{} → {}", from.id, to.id))
             .collect()
     })
 }
@@ -743,6 +747,8 @@ mod tests {
     fn given_a_populated_schema_map_when_reset_session_then_it_is_back_to_not_loaded() {
         let mut screen = OntologyScreen {
             requested: true,
+            refresh_pending: false,
+            find_query: String::new(),
             loading: true,
             model: Some(relation_model(&[(
                 "AWS::EC2::Subnet",

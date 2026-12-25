@@ -119,7 +119,7 @@ WITH input AS (
     SELECT account,region,kind,id,scope_key,work_scope,root_scope,authority,seen,0,sweep FROM input
     ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET
       last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep,
-      work_scope_key=EXCLUDED.work_scope_key,planned_root_scope_key=EXCLUDED.planned_root_scope_key,authority_fingerprint=EXCLUDED.authority_fingerprint
+      work_scope_key=EXCLUDED.work_scope_key,planned_root_scope_key=COALESCE(EXCLUDED.planned_root_scope_key,resource_scopes.planned_root_scope_key),authority_fingerprint=COALESCE(EXCLUDED.authority_fingerprint,resource_scopes.authority_fingerprint)
 )
 INSERT INTO resource_parents(parent_account,parent_region,parent_kind,parent_id,
                               child_account,child_region,child_kind,child_id,scope_key)

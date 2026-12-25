@@ -41,7 +41,7 @@ pub(in crate::inventory::postgres) async fn validate_legacy_plan_start(
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM inventory.retained_sweeps \
          WHERE sweep_id=$1 AND account=$2 AND partition=$3 \
-           AND status='legacy' AND selection_mode='legacy' \
+           AND status IN('legacy','incomplete') AND selection_mode='legacy' \
            AND catalog_digest IS NULL AND authority_fingerprint IS NULL)",
     )
     .bind(sweep.as_str())
@@ -102,7 +102,38 @@ pub(in crate::inventory::postgres) async fn record_plan_start(
     let sequence =
         allocate_sequence(tx, sweep, account, plan.selection().partition().as_str()).await?;
     insert_history_header(tx, sweep, account, plan, sequence).await?;
-    insert_expected_roots(tx, sweep, plan.encoded_scopes()).await
+    insert_expected_roots(tx, sweep, plan.encoded_scopes()).await?;
+    if plan.selection().mode() == crate::inventory::SweepSelectionMode::Full {
+        establish_baseline(tx, sweep, account, plan.selection().partition().as_str()).await?;
+    }
+    Ok(())
+}
+
+/// A lineage that began with unrecorded history becomes trusted at the first
+/// full plan for which no unrecorded manifest can still write. Those older
+/// sweeps left no miss authority behind, so nothing of theirs can be retired
+/// until a full sweep observes it again.
+async fn establish_baseline(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    account: &AccountId,
+    partition: &str,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE inventory.retained_sweep_lineages SET history_trusted=TRUE \
+         WHERE account=$1 AND partition=$2 AND NOT history_trusted \
+           AND NOT EXISTS(SELECT 1 FROM inventory.sweeps manifest \
+               WHERE manifest.account=$1 AND manifest.partition=$2 \
+                 AND manifest.sweep_id<>$3 AND manifest.completed=0 \
+                 AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweeps recorded \
+                     WHERE recorded.sweep_id=manifest.sweep_id))",
+    )
+    .bind(account.as_str())
+    .bind(partition)
+    .bind(sweep.as_str())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 pub(in crate::inventory::postgres) async fn validate_plan_start(
@@ -371,10 +402,11 @@ pub(super) async fn authority_prefix(
            AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweeps prior \
                 WHERE prior.account=current.account AND prior.partition=current.partition \
                   AND prior.sequence<=current.sequence \
-                  AND (NOT prior.terminalized OR prior.status NOT IN('authoritative','failed','selected'))) \
+                  AND (NOT prior.terminalized OR prior.status NOT IN('authoritative','failed','selected') \
+                      AND NOT (prior.status='incomplete' AND prior.selection_mode='legacy'))) \
            AND NOT EXISTS(SELECT 1 FROM inventory.sweeps manifest \
                 WHERE manifest.account=current.account AND manifest.partition=current.partition \
-                  AND manifest.started_at<current_manifest.started_at \
+                  AND manifest.started_at<current_manifest.started_at AND manifest.completed=0 \
                   AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweeps prior \
                       WHERE prior.sweep_id=manifest.sweep_id)) \
          )",
@@ -389,6 +421,16 @@ pub(in crate::inventory::postgres) async fn record_terminal(
     sweep: &SweepId,
     at: i64,
 ) -> Result<(), StoreError> {
+    // Later sweeps take over `observed_sweep`, so keep the count while it is still this sweep's.
+    sqlx::query(
+        "UPDATE inventory.sweeps SET resources_observed_distinct=(SELECT count(*) FROM (\
+             SELECT DISTINCT account,region,kind,id FROM inventory.resource_scopes \
+             WHERE observed_sweep=$1) r) \
+         WHERE sweep_id=$1 AND resources_observed_distinct<0",
+    )
+    .bind(sweep.as_str())
+    .execute(&mut **tx)
+    .await?;
     let terminalized: Option<bool> = sqlx::query_scalar(
         "SELECT terminalized FROM inventory.retained_sweeps WHERE sweep_id=$1 FOR UPDATE",
     )
@@ -402,6 +444,7 @@ pub(in crate::inventory::postgres) async fn record_terminal(
         return Ok(());
     }
     persist_terminal_scope_outcomes(tx, sweep).await?;
+    exclude_unavailable_outcomes(tx, sweep).await?;
     persist_root_coverage(tx, sweep).await?;
     let (scope_outcome_count, scope_outcome_digest) = outcome_seal(tx, sweep).await?;
     let decision: Option<(String, bool)> = sqlx::query_as(
@@ -412,6 +455,11 @@ pub(in crate::inventory::postgres) async fn record_terminal(
              WHERE r.sweep_id=$1 AND (NOT r.queue_present OR NOT r.terminal OR r.outcome IS DISTINCT FROM 'complete')) \
          AND (SELECT count(*) FROM inventory.retained_sweep_scope_outcomes o WHERE o.sweep_id=$1) \
              =(SELECT count(*) FROM inventory.work_queue w WHERE w.sweep_id=$1) \
+              -(SELECT count(*) FROM inventory.work_queue w JOIN inventory.scope_outcomes u \
+                    ON u.sweep_id=w.sweep_id AND u.scope_key=w.scope_key \
+                WHERE w.sweep_id=$1 AND w.generation=0 AND u.outcome='unobserved' AND u.detail=$3 \
+                  AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweep_roots r \
+                      WHERE r.sweep_id=$1 AND r.root_scope_key=w.scope_key)) \
          AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweep_scope_outcomes o \
              LEFT JOIN inventory.retained_sweep_roots r \
                ON r.sweep_id=o.sweep_id AND r.root_scope_key=o.root_scope_key \
@@ -441,6 +489,7 @@ pub(in crate::inventory::postgres) async fn record_terminal(
     )
     .bind(sweep.as_str())
     .bind(crate::inventory::SWEEP_PLAN_VERSION)
+    .bind(crate::inventory::WorkSpec::REGION_UNAVAILABLE_DETAIL)
     .fetch_optional(&mut **tx)
     .await?;
     let Some((mode, complete)) = decision else {
@@ -551,6 +600,28 @@ async fn persist_terminal_scope_outcomes(
             outcome=EXCLUDED.outcome",
     )
     .bind(sweep.as_str())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Scopes excluded as unavailable were never claimed and are outside the plan:
+/// they grant no authority and must not withhold it from the rest.
+async fn exclude_unavailable_outcomes(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "DELETE FROM inventory.retained_sweep_scope_outcomes o \
+         USING inventory.work_queue w, inventory.scope_outcomes u \
+         WHERE o.sweep_id=$1 AND w.sweep_id=$1 AND u.sweep_id=$1 \
+           AND w.scope_key=o.scope_key AND u.scope_key=o.scope_key \
+           AND w.generation=0 AND u.outcome='unobserved' AND u.detail=$2 \
+           AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweep_roots r \
+               WHERE r.sweep_id=$1 AND r.root_scope_key=o.scope_key)",
+    )
+    .bind(sweep.as_str())
+    .bind(crate::inventory::WorkSpec::REGION_UNAVAILABLE_DETAIL)
     .execute(&mut **tx)
     .await?;
     Ok(())

@@ -44,6 +44,7 @@ mod support {
     pub fn node(id: &str, kind: &str) -> HoodNode {
         HoodNode {
             id: id.to_owned(),
+            aws_id: id.to_owned(),
             name: id.to_owned(),
             kind: kind.to_owned(),
         }

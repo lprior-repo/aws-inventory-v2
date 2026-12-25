@@ -6,7 +6,7 @@ use super::WorkerState;
 use crate::ontology::model::{
     MAX_EDGES_SCANNED, OntologyModel, RelationSample, SCAN_BUDGET, SchemaFold, fold_ontology,
 };
-use inventory_read::model::{GraphEdge, MAX_PAGE_LIMIT};
+use inventory_read::model::{GraphEdge, GraphNode, MAX_PAGE_LIMIT};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -21,7 +21,7 @@ pub(super) struct EdgeScan {
     cap: usize,
     budget: Duration,
     fold: SchemaFold,
-    pairs: BTreeMap<Triple, Vec<(String, String)>>,
+    pairs: BTreeMap<Triple, Vec<(GraphNode, GraphNode)>>,
     truncated: bool,
     stopped_after_secs: Option<u64>,
 }
@@ -66,7 +66,7 @@ impl EdgeScan {
             ))
             .or_default();
         if sample.len() < PAIRS_PER_RELATION {
-            sample.push((edge.from.id.clone(), edge.to.id.clone()));
+            sample.push((edge.from.clone(), edge.to.clone()));
         }
         true
     }

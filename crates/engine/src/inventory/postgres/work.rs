@@ -50,6 +50,10 @@ impl PgStore {
             tx.commit().await?;
             return Ok(());
         }
+        // Validate that if retained history is terminal, we do not admit new roots
+        for batch in works.chunks(SEED_CHUNK) {
+            seed::validate_terminal_history(&mut tx, first.sweep(), batch).await?;
+        }
         let observed_at = now()?;
         for batch in works.chunks(SEED_CHUNK) {
             seed::insert_mode(&mut tx, first.sweep(), batch, observed_at, mode).await?;
@@ -116,3 +120,6 @@ pub(super) fn now() -> Result<i64, StoreError> {
     i64::try_from(elapsed.as_millis())
         .map_err(|_| StoreError::Invalid("timestamp exceeds i64 range"))
 }
+
+#[cfg(test)]
+mod tests;

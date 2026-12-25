@@ -144,6 +144,7 @@ fn existing_temporary_file_rejects_write_without_touching_registry_or_lock()
 }
 
 #[test]
+#[cfg(unix)]
 fn temporary_symlink_rejects_write_without_truncating_live_registry()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = registry_fixture()?;

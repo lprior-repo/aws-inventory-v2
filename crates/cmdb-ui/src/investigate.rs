@@ -65,6 +65,10 @@ pub struct InvestigationPanel {
     portable: Option<PortableConfig>,
     #[rust]
     node: Option<GraphNode>,
+    /// Set when an accepted data revision arrives; the next resource update re-reads the record
+    /// even when its identity is unchanged, so a stale or failed read cannot persist.
+    #[rust]
+    stale: bool,
     #[rust]
     generation: u64,
     #[rust]
@@ -104,12 +108,8 @@ pub struct InvestigationPanel {
     hover: Option<usize>,
 }
 
-fn should_reload_resource(
-    current: &Option<GraphNode>,
-    next: &Option<GraphNode>,
-    reload: bool,
-) -> bool {
-    reload || current != next
+fn should_reload_resource(current: &Option<GraphNode>, next: &Option<GraphNode>, stale: bool) -> bool {
+    stale || current != next
 }
 
 impl InvestigationPanel {
@@ -139,16 +139,12 @@ impl InvestigationPanel {
         self.reload(cx);
     }
 
+    pub fn mark_stale(&mut self) {
+        self.stale = true;
+    }
+
     pub fn set_resource(&mut self, cx: &mut Cx, node: Option<GraphNode>) {
-        self.update_resource(cx, node, false);
-    }
-
-    pub fn reload_resource(&mut self, cx: &mut Cx, node: Option<GraphNode>) {
-        self.update_resource(cx, node, true);
-    }
-
-    fn update_resource(&mut self, cx: &mut Cx, node: Option<GraphNode>, reload: bool) {
-        if !should_reload_resource(&self.node, &node, reload) {
+        if !should_reload_resource(&self.node, &node, self.stale) {
             return;
         }
         self.node = node;
@@ -159,6 +155,7 @@ impl InvestigationPanel {
 
     pub fn reload(&mut self, cx: &mut Cx) {
         self.generation = self.generation.wrapping_add(1);
+        self.stale = false;
         self.record = None;
         self.differences.clear();
         self.difference_index = 0;
@@ -1048,7 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn same_identity_portable_refresh_reloads_without_reloading_an_ordinary_sync() {
+    fn given_a_stale_panel_when_its_identity_is_unchanged_then_it_reloads() {
         let node = |id: &str| {
             Some(GraphNode {
                 account: "account".to_owned(),
@@ -1061,6 +1058,7 @@ mod tests {
         assert!(!should_reload_resource(&current, &current, false));
         assert!(should_reload_resource(&current, &current, true));
         assert!(should_reload_resource(&current, &node("new-id"), false));
+        assert!(should_reload_resource(&None, &None, true));
     }
 
     #[test]

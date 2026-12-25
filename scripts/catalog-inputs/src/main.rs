@@ -1,16 +1,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::Write as _;
-use std::fs::File;
 use std::io::{self, Read as _, Write as _};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
-use rustix::fd::OwnedFd;
-use rustix::fs::{AtFlags, FileType, Mode, OFlags, linkat, mkdirat, openat, statat, unlinkat};
-use rustix::io::Errno;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
+
+#[cfg(unix)]
+#[path = "fs_unix.rs"]
+mod local;
+#[cfg(windows)]
+#[path = "fs_windows.rs"]
+mod local;
+
+use local::{Root, install_input, open_parent, open_root, read_local, reject_symlink};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const REVISION: &str = "fabcbd702dad135aace124ae477add0685afc99e";
@@ -19,11 +24,6 @@ const MANIFEST: &str = "crates/catalog-tool/src/catalog_inputs.txt";
 const INPUT_COUNT: usize = 24;
 const GENERATED_REPORT: &str = "catalog/aws-relations.report";
 const LFS_PREFIX: &str = "version https://git-lfs.github.com/spec/v1";
-const DIR_FLAGS: OFlags = OFlags::RDONLY
-    .union(OFlags::DIRECTORY)
-    .union(OFlags::NOFOLLOW)
-    .union(OFlags::CLOEXEC);
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Operation {
     Prepare,
@@ -96,7 +96,7 @@ fn hex(bytes: &[u8]) -> Result<String> {
 fn reviewed_entries(
     tree: &str,
     revision: &str,
-    root: &OwnedFd,
+    root: &Root,
     op: Operation,
 ) -> Result<BTreeMap<String, String>> {
     let source =
@@ -162,71 +162,6 @@ fn reviewed_entries(
         ));
     }
     Ok(entries)
-}
-
-fn open_parent<'a>(
-    root: &OwnedFd,
-    path: &'a str,
-    create: bool,
-) -> Result<Option<(OwnedFd, &'a str)>> {
-    let mut dir = openat(root, ".", DIR_FLAGS, Mode::empty())?;
-    let mut parts = path.split('/').peekable();
-    while let Some(part) = parts.next() {
-        if parts.peek().is_none() {
-            return Ok(Some((dir, part)));
-        }
-        dir = match openat(&dir, part, DIR_FLAGS, Mode::empty()) {
-            Ok(next) => next,
-            Err(Errno::NOENT) if create => {
-                match mkdirat(
-                    &dir,
-                    part,
-                    Mode::RWXU | Mode::RGRP | Mode::XGRP | Mode::ROTH | Mode::XOTH,
-                ) {
-                    Ok(()) | Err(Errno::EXIST) => {}
-                    Err(error) => return Err(error.into()),
-                }
-                openat(&dir, part, DIR_FLAGS, Mode::empty())?
-            }
-            Err(Errno::NOENT) => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-    }
-    Err(invalid("Missing catalog filename"))
-}
-
-fn reject_symlink(root: &OwnedFd, path: &str) -> Result<()> {
-    let Some((dir, name)) = open_parent(root, path, false)? else {
-        return Ok(());
-    };
-    match statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
-        Ok(stat) if FileType::from_raw_mode(stat.st_mode) == FileType::Symlink => {
-            Err(invalid(format!("Refusing symlink at {path}")))
-        }
-        Ok(_) | Err(Errno::NOENT) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn read_local(root: &OwnedFd, path: &str, limit: u64) -> Result<Option<Vec<u8>>> {
-    let Some((dir, name)) = open_parent(root, path, false)? else {
-        return Ok(None);
-    };
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
-    let file = match openat(&dir, name, flags, Mode::empty()) {
-        Ok(fd) => File::from(fd),
-        Err(Errno::NOENT) => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    if !file.metadata()?.is_file() {
-        return Err(invalid(format!("Refusing non-regular file {path}")));
-    }
-    let mut data = Vec::new();
-    file.take(limit.saturating_add(1)).read_to_end(&mut data)?;
-    if u64::try_from(data.len())? > limit {
-        return Err(invalid(format!("Oversized local source {path}")));
-    }
-    Ok(Some(data))
 }
 
 fn blob(oid: &str, op: Operation) -> Result<Vec<u8>> {
@@ -309,7 +244,7 @@ fn missing_local(path: &str) -> Box<dyn Error> {
 }
 
 fn input(
-    root: &OwnedFd,
+    root: &Root,
     path: &str,
     data: Vec<u8>,
     revision: &str,
@@ -338,55 +273,8 @@ fn input(
     }
 }
 
-fn install_input(
-    dir: &OwnedFd,
-    name: &str,
-    write: impl FnOnce(&mut File) -> io::Result<()>,
-) -> Result<()> {
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_nanos();
-    let staged = format!(".catalog-input-{}-{nonce}.tmp", std::process::id());
-    mkdirat(dir, staged.as_str(), Mode::RWXU)?;
-    let install = openat(dir, staged.as_str(), DIR_FLAGS, Mode::empty())
-        .map_err(Box::<dyn Error>::from)
-        .and_then(|staging| write_staged_input(&staging, dir, name, write));
-    let cleanup = unlinkat(dir, staged.as_str(), AtFlags::REMOVEDIR);
-    finish_install(install, cleanup)
-}
-
-fn write_staged_input(
-    staging: &OwnedFd,
-    destination: &OwnedFd,
-    name: &str,
-    write: impl FnOnce(&mut File) -> io::Result<()>,
-) -> Result<()> {
-    const PAYLOAD: &str = "input";
-    let flags = OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::WRONLY | OFlags::CLOEXEC;
-    let mode = Mode::RUSR | Mode::WUSR | Mode::RGRP | Mode::ROTH;
-    let mut file = File::from(openat(staging, PAYLOAD, flags, mode)?);
-    let install = (|| -> Result<()> {
-        write(&mut file)?;
-        file.sync_all()?;
-        linkat(staging, PAYLOAD, destination, name, AtFlags::empty())?;
-        Ok(())
-    })();
-    finish_install(install, unlinkat(staging, PAYLOAD, AtFlags::empty()))
-}
-
-fn finish_install(install: Result<()>, cleanup: std::result::Result<(), Errno>) -> Result<()> {
-    match (install, cleanup) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(cause), Ok(())) => Err(cause),
-        (Ok(()), Err(cleanup)) => Err(cleanup.into()),
-        (Err(cause), Err(cleanup)) => Err(invalid(format!(
-            "{cause}; could not remove catalog staging entry: {cleanup}"
-        ))),
-    }
-}
-
 fn prepare(revision: &str, tree: &str, op: Operation) -> Result<()> {
-    let root = rustix::fs::open(".", DIR_FLAGS, Mode::empty())?;
+    let root = open_root(Path::new("."))?;
     let entries = reviewed_entries(tree, revision, &root, op)?;
     let mut pending = Vec::new();
     for (path, oid) in entries {
@@ -421,6 +309,7 @@ fn prepare(revision: &str, tree: &str, op: Operation) -> Result<()> {
 mod local_check_tests {
     use super::*;
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -446,7 +335,7 @@ mod local_check_tests {
     #[test]
     fn failed_catalog_write_never_installs_partial_input() -> Result<()> {
         let work = Fixture::new()?;
-        let root = rustix::fs::open(&work.0, DIR_FLAGS, Mode::empty())?;
+        let root = open_root(&work.0)?;
         let result = install_input(&root, "input", |file| {
             file.write_all(b"partial")?;
             Err(io::Error::other("injected write failure"))
@@ -464,7 +353,7 @@ mod local_check_tests {
     #[test]
     fn concurrent_catalog_publication_has_one_complete_winner() -> Result<()> {
         let work = Fixture::new()?;
-        let root = rustix::fs::open(&work.0, DIR_FLAGS, Mode::empty())?;
+        let root = open_root(&work.0)?;
         let barrier = std::sync::Barrier::new(2);
         let first = b"complete first";
         let second = b"complete second";
@@ -515,7 +404,7 @@ mod local_check_tests {
     #[test]
     fn check_accepts_exact_local_plain_and_lfs_inputs() -> Result<()> {
         let work = Fixture::new()?;
-        let root = rustix::fs::open(&work.0, DIR_FLAGS, Mode::empty())?;
+        let root = open_root(&work.0)?;
         let bytes = b"catalog input";
         fs::write(work.0.join("plain"), bytes)?;
         fs::write(work.0.join("hydrated"), bytes)?;
@@ -541,7 +430,7 @@ mod local_check_tests {
     #[test]
     fn missing_inputs_are_not_restored_and_symlinks_are_not_followed() -> Result<()> {
         let work = Fixture::new()?;
-        let root = rustix::fs::open(&work.0, DIR_FLAGS, Mode::empty())?;
+        let root = open_root(&work.0)?;
         let pointer = format!("{LFS_PREFIX}\noid sha256:{}\nsize 1\n", "0".repeat(64));
         for (path, data) in [("plain", vec![0]), ("lfs", pointer.into_bytes())] {
             let err = input(&root, path, data, REVISION, Operation::Check)
@@ -551,7 +440,13 @@ mod local_check_tests {
             assert!(!work.0.join(path).exists());
         }
         fs::write(work.0.join("target"), b"x")?;
+        #[cfg(unix)]
         symlink("target", work.0.join("link"))?;
+        // Windows grants symlink creation only to elevated or developer-mode accounts.
+        #[cfg(windows)]
+        if std::os::windows::fs::symlink_file("target", work.0.join("link")).is_err() {
+            return Ok(());
+        }
         assert!(input(&root, "link", b"x".to_vec(), REVISION, Operation::Check).is_err());
         assert_eq!(fs::read(work.0.join("target"))?, b"x");
         assert!(work.0.join("link").is_symlink());

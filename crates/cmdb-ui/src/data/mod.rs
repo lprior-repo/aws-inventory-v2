@@ -93,6 +93,17 @@ pub struct Counts {
     pub resources: u64,
 }
 
+/// The row a search or refresh still wants selected while later pages may be loading.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Wanted {
+    #[default]
+    None,
+    /// The exact ID or name of the current search.
+    Exact,
+    /// The row the operator had selected before the page was refreshed.
+    Key(String),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Data {
     rows: Vec<Row>,
@@ -100,6 +111,8 @@ pub struct Data {
     /// Search text of the last replaced page; a change means a new search.
     page_query: String,
     selected: Option<Row>,
+    /// Selection still owed to the operator's search or refresh; cleared by an explicit choice.
+    wanted: Wanted,
     graph: Graph,
     /// Verified inventory-wide counts. `None` means the current read failed;
     /// it must never be rendered as a successful zero-count snapshot.
@@ -153,21 +166,51 @@ impl Data {
         self.total_matching = total_matching;
         self.has_more = has_more;
         self.more_pending = false;
-        let query = self.filter.query.trim();
-        let new_search = query != self.page_query;
-        let exact = self.exact_match(query);
-        let kept = previous.and_then(|key| self.rows.iter().find(|row| row.key == key));
-        // A new search lands on its exact match; refreshing the same search
-        // keeps whatever the operator picked.
-        let selected = if new_search {
-            exact.or(kept)
+        let new_search = self.filter.query.trim() != self.page_query;
+        // A new search waits for its exact match, wherever pagination delivers it. A refresh
+        // keeps the match it was still waiting for, or the row the operator picked.
+        self.wanted = if new_search {
+            self.selected = None;
+            Wanted::Exact
         } else {
-            kept.or(exact)
+            match (&self.wanted, previous) {
+                (Wanted::Exact, _) => Wanted::Exact,
+                (_, Some(key)) => Wanted::Key(key),
+                (_, None) => Wanted::None,
+            }
         };
-        self.selected = selected.or_else(|| self.rows.first()).cloned();
-        query.clone_into(&mut self.page_query);
+        self.settle_selection();
+        self.page_query.clear();
+        self.page_query.push_str(self.filter.query.trim());
         self.graph = Graph::default();
         self.graph_error = None;
+    }
+
+    /// Applies the pending selection to the loaded rows. While more pages may still hold the
+    /// wanted row, a loaded row stands in until it arrives; the wanted state is dropped once
+    /// the rows are complete.
+    fn settle_selection(&mut self) {
+        let found = match &self.wanted {
+            Wanted::None => None,
+            Wanted::Exact => self.exact_match(self.filter.query.trim()),
+            Wanted::Key(key) => self.rows.iter().find(|row| row.key == *key),
+        }
+        .cloned();
+        if let Some(row) = found {
+            self.selected = Some(row);
+            self.wanted = Wanted::None;
+        } else {
+            let selected_loaded = self
+                .selected
+                .as_ref()
+                .is_some_and(|selected| self.rows.iter().any(|row| row.key == selected.key));
+            if !selected_loaded {
+                self.selected = self.rows.first().cloned();
+            }
+            if !self.has_more {
+                self.wanted = Wanted::None;
+            }
+        }
     }
 
     /// Exact ID or name match for a search. Rows arrive in keyset order, so an
@@ -224,6 +267,7 @@ impl Data {
         self.set_error(None);
         self.observe_facets(&rows);
         self.rows.extend(rows);
+        self.settle_selection();
         true
     }
 
@@ -357,6 +401,20 @@ impl Data {
             .find(|row| row.key == key)
     }
 
+    /// The loaded row for one endpoint. A bare id is not unique: the same id can
+    /// exist in several accounts or regions.
+    pub fn row_for_node(&self, node: &inventory_read::model::GraphNode) -> Option<&Row> {
+        self.rows
+            .iter()
+            .chain(self.graph.nodes.iter())
+            .find(|row| {
+                row.account == node.account
+                    && row.region == node.region
+                    && row.kind == node.kind
+                    && row.id == node.id
+            })
+    }
+
     #[cfg(test)]
     pub fn select_key(&mut self, key: &str) -> bool {
         let Some(row) = self.row_for_key(key).cloned() else {
@@ -365,7 +423,15 @@ impl Data {
         self.select_row(row)
     }
 
+    /// Selects `row` on the operator's choice; a pending search or refresh selection is dropped.
     pub fn select_row(&mut self, row: Row) -> bool {
+        self.wanted = Wanted::None;
+        self.select_automatically(row)
+    }
+
+    /// Selects `row` on the table's own choice (first shown row, or a hidden selection's
+    /// replacement). A pending search or refresh selection stays pending.
+    pub fn select_automatically(&mut self, row: Row) -> bool {
         if self
             .selected
             .as_ref()
@@ -382,6 +448,7 @@ impl Data {
     /// Selects `row` but keeps the loaded graph: the explorer draws its own
     /// accumulated graph, so a plain click in it must not drop the last load.
     pub fn select_row_keeping_graph(&mut self, row: Row) -> bool {
+        self.wanted = Wanted::None;
         if self
             .selected
             .as_ref()
@@ -395,7 +462,14 @@ impl Data {
 
     /// Clears the selection and keeps the loaded graph.
     pub fn deselect_keeping_graph(&mut self) -> bool {
+        self.wanted = Wanted::None;
         self.selected.take().is_some()
+    }
+
+    /// Clears the selection on the operator's choice; a pending search or refresh selection is dropped.
+    pub fn choose_no_selection(&mut self) -> bool {
+        self.wanted = Wanted::None;
+        self.clear_selection()
     }
 
     pub fn clear_selection(&mut self) -> bool {

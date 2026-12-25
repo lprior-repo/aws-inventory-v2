@@ -37,7 +37,7 @@ impl SnapshotIdentity<'_> {
         publish_validated(
             destination,
             input,
-            (File::write_all, File::sync_all, File::sync_all),
+            (File::write_all, File::sync_all, sync_directory_handle),
         )
     }
 }
@@ -79,9 +79,7 @@ impl SnapshotIdentity<'_> {
             ))
         })?;
         let (directory, parent) = open_parent(destination).map_err(PublishError::BeforeRename)?;
-        directory
-            .try_lock()
-            .map_err(|error| PublishError::BeforeRename(error.into()))?;
+        let lock = lock_directory(&directory, &parent).map_err(PublishError::BeforeRename)?;
         let result = match admit(&parent) {
             Admission::Publish => publish_locked(
                 &directory,
@@ -89,17 +87,16 @@ impl SnapshotIdentity<'_> {
                 destination,
                 name,
                 input,
-                (File::write_all, File::sync_all, File::sync_all),
+                (File::write_all, File::sync_all, sync_directory_handle),
                 false,
             )
             .map(|()| Admission::Publish),
-            Admission::Unchanged => directory
-                .sync_all()
+            Admission::Unchanged => sync_directory_handle(&directory)
                 .map(|()| Admission::Unchanged)
                 .map_err(PublishError::BeforeRename),
             refused @ Admission::Refuse(_) => Ok(refused),
         };
-        let unlocked = directory.unlock();
+        let unlocked = unlock_directory(&directory, lock);
         match (result, unlocked) {
             (Ok(Admission::Publish), Err(error)) => Err(PublishError::ReleaseFailed(error)),
             (Ok(_), Err(error)) => Err(PublishError::BeforeRename(error)),
@@ -118,7 +115,7 @@ pub fn publish_snapshot(
         destination,
         stream,
         directory_length,
-        (File::write_all, File::sync_all, File::sync_all),
+        (File::write_all, File::sync_all, sync_directory_handle),
     )
 }
 
@@ -153,9 +150,7 @@ fn publish_validated(
         ))
     })?;
     let (directory, parent) = open_parent(destination).map_err(PublishError::BeforeRename)?;
-    directory
-        .try_lock()
-        .map_err(|error| PublishError::BeforeRename(error.into()))?;
+    let lock = lock_directory(&directory, &parent).map_err(PublishError::BeforeRename)?;
     let result = publish_locked(
         &directory,
         &parent,
@@ -165,7 +160,7 @@ fn publish_validated(
         (write, sync_file, sync_directory),
         true,
     );
-    let unlocked = directory.unlock();
+    let unlocked = unlock_directory(&directory, lock);
     result.and(unlocked.map_err(PublishError::ReleaseFailed))
 }
 
@@ -194,20 +189,13 @@ fn publish_locked(
     } else {
         ".stage1"
     };
-    let mut staged = Builder::new()
-        .prefix(prefix)
-        .tempfile_in(parent)
-        .map_err(PublishError::BeforeRename)?;
-    private_mode(staged.as_file()).map_err(PublishError::BeforeRename)?;
+    let mut staged = create_staged(prefix, parent).map_err(PublishError::BeforeRename)?;
     let result = write(staged.as_file_mut(), planned_bytes(&plan));
     let written = advance(plan, result).map_err(|(failure, _)| failure)?;
     let ready = advance(written, sync_file(staged.as_file())).map_err(|(failure, _)| failure)?;
-    let staged_identity = staged
-        .as_file()
-        .metadata()
-        .map_err(PublishError::BeforeRename)?;
+    let staged_identity = staged_identity(staged.as_file()).map_err(PublishError::BeforeRename)?;
     let persisted = if replace {
-        staged.persist(&target)
+        replace_file(staged, &target)
     } else {
         staged.persist_noclobber(&target)
     };
@@ -222,6 +210,8 @@ fn publish_locked(
     let confirmed = sync_directory(directory).and_then(|()| {
         let resolved = open_directory(destination)?;
         confirm_destination(directory, &resolved, destination, &staged_identity)?;
+        #[cfg(windows)]
+        let directory = parent;
         verify_published_leaf(directory, name, &staged_identity, planned_bytes(&replaced))
     });
     advance(replaced, confirmed)
@@ -233,7 +223,7 @@ fn publish_locked(
 fn verify_published_leaf(
     directory: &File,
     name: &std::ffi::OsStr,
-    expected: &std::fs::Metadata,
+    expected: &StagedIdentity,
     bytes: &[u8],
 ) -> io::Result<()> {
     use rustix::fs::{AtFlags, Mode, OFlags, openat, statat};
@@ -274,18 +264,51 @@ fn verify_published_leaf(
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn verify_published_leaf(
+    directory: &Path,
+    name: &std::ffi::OsStr,
+    expected: &StagedIdentity,
+    bytes: &[u8],
+) -> io::Result<()> {
+    use std::io::Read;
+
+    let path = directory.join(name);
+    let mut file = inventory_windows::open_entry(&path)?;
+    let identity = inventory_windows::file_id(&file)?;
+    if !file.metadata()?.is_file() || identity.links != 1 || !identity.same_file(expected) {
+        return Err(io::Error::other("snapshot readback identity changed"));
+    }
+    let mut buffer = [0_u8; 16 * 1024];
+    for chunk in bytes.chunks(buffer.len()) {
+        let part = buffer
+            .get_mut(..chunk.len())
+            .ok_or(io::ErrorKind::InvalidData)?;
+        file.read_exact(part)?;
+        if part != chunk {
+            return Err(io::Error::other(
+                "snapshot readback differs from staged data",
+            ));
+        }
+    }
+    if file.read(&mut [0_u8; 1])? != 0 {
+        return Err(io::Error::other("snapshot has trailing data"));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn verify_published_leaf(
     _: &File,
     _: &std::ffi::OsStr,
-    _: &std::fs::Metadata,
+    _: &StagedIdentity,
     _: &[u8],
 ) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(target_os = "linux")]
-fn still_staged(path: &Path, target: &Path, expected: &std::fs::Metadata) -> bool {
+fn still_staged(path: &Path, target: &Path, expected: &StagedIdentity) -> bool {
     use std::os::unix::fs::MetadataExt;
     let same_file =
         |file: &std::fs::Metadata| (file.dev(), file.ino()) == (expected.dev(), expected.ino());
@@ -298,8 +321,19 @@ fn still_staged(path: &Path, target: &Path, expected: &std::fs::Metadata) -> boo
         }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn still_staged(_: &Path, _: &Path, _: &std::fs::Metadata) -> bool {
+#[cfg(windows)]
+fn still_staged(path: &Path, target: &Path, expected: &StagedIdentity) -> bool {
+    let identity =
+        |path: &Path| inventory_windows::file_id(&inventory_windows::open_entry(path)?);
+    identity(path).is_ok_and(|file| file.same_file(expected))
+        && match identity(target) {
+            Ok(file) => !file.same_file(expected),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn still_staged(_: &Path, _: &Path, _: &StagedIdentity) -> bool {
     false
 }
 
@@ -308,7 +342,7 @@ fn confirm_destination(
     directory: &File,
     resolved: &File,
     destination: &Path,
-    expected: &std::fs::Metadata,
+    expected: &StagedIdentity,
 ) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let parent = resolved.metadata()?;
@@ -342,8 +376,30 @@ fn confirm_destination(
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
-fn confirm_destination(_: &File, _: &File, _: &Path, _: &std::fs::Metadata) -> io::Result<()> {
+#[cfg(windows)]
+fn confirm_destination(
+    directory: &File,
+    resolved: &File,
+    destination: &Path,
+    expected: &StagedIdentity,
+) -> io::Result<()> {
+    let parent = inventory_windows::file_id(resolved)?;
+    if !parent.same_file(&inventory_windows::file_id(directory)?) {
+        return Err(io::Error::other(
+            "snapshot parent changed during publication",
+        ));
+    }
+    let published = inventory_windows::file_id(&inventory_windows::open_entry(destination)?)?;
+    if published.links != 1 || !published.same_file(expected) {
+        return Err(io::Error::other(
+            "snapshot destination changed during publication",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn confirm_destination(_: &File, _: &File, _: &Path, _: &StagedIdentity) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
@@ -786,7 +842,7 @@ fn require_publisher_control(metadata: &std::fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn destination_parent(destination: &Path) -> &Path {
     match destination.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
@@ -805,7 +861,17 @@ fn open_directory(destination: &Path) -> io::Result<File> {
     Ok(directory)
 }
 
-#[cfg(not(target_os = "linux"))]
+/// The parent held open without delete sharing, which pins its path.
+#[cfg(windows)]
+fn open_directory(destination: &Path) -> io::Result<File> {
+    let directory = inventory_windows::open_pinned(destination_parent(destination))?;
+    if !directory.metadata()?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    Ok(directory)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn open_directory(_: &Path) -> io::Result<File> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -821,7 +887,14 @@ fn open_parent(destination: &Path) -> io::Result<(File, PathBuf)> {
         let anchored = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
         Ok((directory, anchored))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let directory = open_directory(destination)?;
+        // `open_pinned` does not follow a link in the last component.
+        let parent = std::fs::canonicalize(destination_parent(destination))?;
+        Ok((directory, parent))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = destination;
         Err(io::ErrorKind::Unsupported.into())
@@ -829,15 +902,100 @@ fn open_parent(destination: &Path) -> io::Result<(File, PathBuf)> {
 }
 
 #[cfg(unix)]
-fn private_mode(file: &File) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))
+type StagedIdentity = std::fs::Metadata;
+#[cfg(windows)]
+type StagedIdentity = inventory_windows::FileId;
+
+#[cfg(unix)]
+fn staged_identity(file: &File) -> io::Result<StagedIdentity> {
+    file.metadata()
 }
 
-#[cfg(not(unix))]
-fn private_mode(_: &File) -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "private snapshot permissions unavailable",
-    ))
+#[cfg(windows)]
+fn staged_identity(file: &File) -> io::Result<StagedIdentity> {
+    inventory_windows::file_id(file)
+}
+
+/// A new staging file readable and writable by the publisher alone.
+#[cfg(unix)]
+fn create_staged(prefix: &str, parent: &Path) -> io::Result<tempfile::NamedTempFile> {
+    use std::os::unix::fs::PermissionsExt;
+    let staged = Builder::new().prefix(prefix).tempfile_in(parent)?;
+    staged
+        .as_file()
+        .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    Ok(staged)
+}
+
+#[cfg(windows)]
+fn create_staged(prefix: &str, parent: &Path) -> io::Result<tempfile::NamedTempFile> {
+    let user = inventory_windows::current_user_sid()?;
+    let owner = inventory_windows::OwnerOnly::new(&user)?;
+    Builder::new()
+        .prefix(prefix)
+        .make_in(parent, |path| {
+            inventory_windows::create_owner_only_file(path, &owner)
+        })
+}
+
+#[cfg(not(windows))]
+fn replace_file(
+    staged: tempfile::NamedTempFile,
+    target: &Path,
+) -> Result<File, tempfile::PersistError> {
+    staged.persist(target)
+}
+
+/// `std::fs::rename` replaces a file that is still open, which the baseline is.
+#[cfg(windows)]
+fn replace_file(
+    staged: tempfile::NamedTempFile,
+    target: &Path,
+) -> Result<File, tempfile::PersistError> {
+    match std::fs::rename(staged.path(), target) {
+        // Dropping the temporary path finds nothing left under the old name.
+        Ok(()) => Ok(staged.into_parts().0),
+        Err(error) => Err(tempfile::PersistError {
+            error,
+            file: staged,
+        }),
+    }
+}
+
+#[cfg(not(windows))]
+type DirectoryLock = ();
+/// Windows cannot lock a directory handle, so publishers share a lock file.
+#[cfg(windows)]
+type DirectoryLock = File;
+
+#[cfg(not(windows))]
+fn lock_directory(directory: &File, _: &Path) -> io::Result<DirectoryLock> {
+    directory.try_lock().map_err(io::Error::from)
+}
+
+#[cfg(windows)]
+fn lock_directory(_: &File, parent: &Path) -> io::Result<DirectoryLock> {
+    inventory_windows::lock_file(&parent.join(".snapshot-publish.lock"))
+}
+
+#[cfg(not(windows))]
+fn unlock_directory(directory: &File, (): DirectoryLock) -> io::Result<()> {
+    directory.unlock()
+}
+
+#[cfg(windows)]
+fn unlock_directory(_: &File, lock: DirectoryLock) -> io::Result<()> {
+    drop(lock);
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn sync_directory_handle(directory: &File) -> io::Result<()> {
+    directory.sync_all()
+}
+
+/// Windows has no directory fsync; NTFS journals the rename.
+#[cfg(windows)]
+fn sync_directory_handle(_: &File) -> io::Result<()> {
+    Ok(())
 }

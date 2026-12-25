@@ -76,6 +76,41 @@ pub(super) async fn require_existing(
     Ok(())
 }
 
+pub(super) async fn validate_terminal_history(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    works: &[WorkSpec],
+) -> Result<(), StoreError> {
+    let scopes = scope_keys(works)?;
+    let is_terminal: Option<bool> = sqlx::query_scalar(
+        "SELECT terminalized FROM inventory.retained_sweeps WHERE sweep_id=$1",
+    )
+    .bind(sweep.as_str())
+    .fetch_optional(&mut **tx)
+    .await?;
+    
+    if is_terminal != Some(true) {
+        return Ok(());
+    }
+    
+    // If retained history is terminal, we can only admit existing work
+    // Check that all incoming scopes already exist in the work_queue
+    let missing: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM UNNEST($2::bytea[]) AS incoming(scope_key) \
+         WHERE NOT EXISTS (SELECT 1 FROM inventory.work_queue w \
+         WHERE w.sweep_id=$1 AND w.scope_key=incoming.scope_key))",
+    )
+    .bind(sweep.as_str())
+    .bind(&scopes)
+    .fetch_one(&mut **tx)
+    .await?;
+    
+    if missing {
+        return Err(StoreError::Invalid("terminal retained history cannot admit new roots"));
+    }
+    Ok(())
+}
+
 fn scope_keys(works: &[WorkSpec]) -> Result<Vec<Vec<u8>>, StoreError> {
     works
         .iter()

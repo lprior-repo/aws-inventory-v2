@@ -188,9 +188,9 @@ async fn complete_branch(
 ) -> TestResult {
     let sweep = SweepId::new(sweep.to_owned())?;
     let scope = scope()?.with_branch(branch.to_owned())?;
-    store
-        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
-        .await?;
+    let work = WorkSpec::new(sweep.clone(), scope, None, Vec::new())?;
+    pages::create_planned_manifest(store, std::slice::from_ref(&work)).await?;
+    store.seed_works(&[work]).await?;
     let lease = store
         .claim(&sweep, at, 100)
         .await?
@@ -295,9 +295,9 @@ async fn complete_context(
     at: i64,
 ) -> TestResult {
     let sweep = SweepId::new(sweep.to_owned())?;
-    store
-        .seed_works(&[scoped_work(&sweep, "RESOURCE", ancestry)?])
-        .await?;
+    let work = scoped_work(&sweep, "RESOURCE", ancestry)?;
+    pages::create_planned_manifest(store, std::slice::from_ref(&work)).await?;
+    store.seed_works(&[work]).await?;
     let lease = store
         .claim(&sweep, at, 100)
         .await?

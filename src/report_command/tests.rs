@@ -30,6 +30,7 @@ fn reason(result: Run<PathBuf>) -> Option<Reason> {
 /// `NoOverwrite`: whatever kind of entry another process put at `--output`
 /// during the run, the refusal is `output_exists` and the entry stays.
 #[test]
+#[cfg(unix)]
 fn an_entry_created_during_the_run_is_output_exists_whatever_its_type() -> TestResult {
     let directory = tempfile::tempdir()?;
     let path = |name: &str| directory.path().join(name);

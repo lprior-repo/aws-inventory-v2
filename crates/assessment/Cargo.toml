@@ -130,3 +130,6 @@ path = "tests/aiwlambda03.rs"
 
 [lints]
 workspace = true
+
+[target.'cfg(windows)'.dependencies]
+inventory-windows.workspace = true

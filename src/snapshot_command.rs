@@ -10,6 +10,7 @@ use inventory_assessment::snapshot::{
     s08::{Admission, PublishError},
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_core::inventory::TagSource;
 use inventory_fleet_core::Partition;
 use inventory_read::{
     model::{MAX_PAGE_LIMIT, PageRequest, ResourceFilter},
@@ -25,7 +26,13 @@ const STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
 pub(super) async fn run(options: SnapshotArgs) -> Result<(String, ExitCode)> {
     let catalog_bytes = catalog::read_catalog(&options.catalog)?;
     let runtime = RuntimeCatalog::from_bytes(&catalog_bytes)?;
-    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime);
+    let partition = match options.partition.as_str() {
+        "aws" => Partition::Aws,
+        "aws-cn" => Partition::AwsCn,
+        "aws-us-gov" => Partition::AwsUsGov,
+        _ => anyhow::bail!("invalid partition"),
+    };
+    let identity = SnapshotIdentity::for_catalog(partition, &runtime);
     let url = std::env::var(&options.database_env)
         .with_context(|| format!("set {} to a PostgreSQL reader URL", options.database_env))?;
     let started_ms = now_ms()?;
@@ -198,6 +205,11 @@ async fn read_snapshot(snapshot: &mut Snapshot) -> Result<Result<Read, Refusal>>
                     coverage: tag.coverage,
                     observed_at_ms: tag.observed_at_ms,
                     last_complete_at_ms: tag.last_complete_at_ms,
+                    producer: if tag.scope_key.is_some() {
+                        TagSource::Dedicated
+                    } else {
+                        TagSource::Inline
+                    },
                 }),
             }
         }));

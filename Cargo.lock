@@ -2321,6 +2321,7 @@ dependencies = [
  "inventory-fleet-core",
  "inventory-harness",
  "inventory-read",
+ "inventory-windows",
  "libc",
  "loom",
  "minicbor",
@@ -2363,6 +2364,7 @@ name = "inventory-control"
 version = "0.6.0"
 dependencies = [
  "ciborium",
+ "inventory-windows",
  "proptest",
  "rustix",
  "serde",
@@ -2631,6 +2633,14 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "inventory-windows"
+version = "0.6.0"
+dependencies = [
+ "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5397,6 +5407,7 @@ dependencies = [
  "tokio",
  "tracing",
  "webpki-roots",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

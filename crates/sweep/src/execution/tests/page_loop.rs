@@ -138,6 +138,7 @@ async fn settle(
 }
 
 #[tokio::test]
+#[cfg(unix)]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_and_visible_to_coverage_consumer()
 -> TestResult {

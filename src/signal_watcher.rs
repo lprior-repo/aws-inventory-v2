@@ -51,9 +51,21 @@ pub(crate) fn shutdown_watch() -> io::Result<impl Future<Output = io::Result<()>
             tokio::select! { _ = interrupt.recv() => Ok(()), _ = terminate.recv() => Ok(()) }
         })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        Ok(tokio::signal::ctrl_c())
+        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
+        let mut interrupt = ctrl_c()?;
+        let mut break_ = ctrl_break()?;
+        let mut close = ctrl_close()?;
+        let mut shutdown = ctrl_shutdown()?;
+        Ok(async move {
+            tokio::select! {
+                _ = interrupt.recv() => Ok(()),
+                _ = break_.recv() => Ok(()),
+                _ = close.recv() => Ok(()),
+                _ = shutdown.recv() => Ok(()),
+            }
+        })
     }
 }
 

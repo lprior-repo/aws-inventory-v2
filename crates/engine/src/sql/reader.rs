@@ -188,7 +188,14 @@ async fn signal_and_wait(connection: &mut PgConnection, backend: &Backend) -> Re
 }
 
 pub(super) async fn close(connection: PgConnection) -> Result<(), SqlError> {
-    tokio::time::timeout(Duration::from_secs(1), connection.close())
+    bounded_close(connection.close()).await
+}
+
+pub(super) async fn bounded_close<F>(closing: F) -> Result<(), SqlError>
+where
+    F: Future<Output = Result<(), sqlx::Error>>,
+{
+    tokio::time::timeout(Duration::from_secs(1), closing)
         .await
         .map_err(|_| SqlError::Timeout)?
         .map_err(SqlError::Database)

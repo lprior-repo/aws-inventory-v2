@@ -115,10 +115,23 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(String::from_utf8(refused.stdout)?, "refused catalog\n");
     check_eq!(names(&history)?, vec![first_name.clone()]);
 
-    let locked = fs::File::open(&history)?;
-    locked.try_lock()?;
+    // Stand in for a publisher that is still running.
+    #[cfg(unix)]
+    let locked = {
+        let directory = fs::File::open(&history)?;
+        directory.try_lock()?;
+        directory
+    };
+    #[cfg(windows)]
+    let locked = std::os::windows::fs::OpenOptionsExt::share_mode(
+        fs::OpenOptions::new().write(true).create(true).truncate(true),
+        0,
+    )
+    .open(history.join(".snapshot-publish.lock"))?;
     let busy = snapshot(url, &catalog_path, &history).await?;
-    locked.unlock()?;
+    drop(locked);
+    #[cfg(windows)]
+    fs::remove_file(history.join(".snapshot-publish.lock"))?;
     check_eq!(busy.status.code(), Some(4));
     check_eq!(String::from_utf8(busy.stdout)?, "busy\n");
 

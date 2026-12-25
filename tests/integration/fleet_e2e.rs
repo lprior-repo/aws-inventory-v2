@@ -7,7 +7,6 @@ mod catalog;
 mod e2e;
 #[path = "fleet_e2e/fixture.rs"]
 mod fixture;
-#[cfg(unix)]
 #[path = "fleet_e2e/lifecycle.rs"]
 mod lifecycle;
 #[path = "fleet_e2e/peer.rs"]
@@ -23,7 +22,6 @@ mod state;
 #[cfg(unix)]
 #[path = "fleet_e2e/warm.rs"]
 mod warm;
-#[cfg(unix)]
 #[path = "fleet_e2e/worker.rs"]
 mod worker;
 
@@ -194,6 +192,33 @@ async fn fleet_contract_profiles_pages_and_unchanged_rows_are_account_isolated()
             "standalone transport counters"
         );
         session.no_live_leases().await
+    }
+    .await;
+    session.finish(result).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+async fn fleet_contract_failed_region_discovery_publishes_no_manifest() -> Result<()> {
+    let session = Session::new(&[FIRST.to_owned()], 2, 2, Behavior::Complete).await?;
+    let result = async {
+        session.fixture.request_region("us-west-2")?;
+        for _ in 0..2 {
+            let collected = session
+                .fixture
+                .collect(&session.peer, session.database.url())
+                .await?;
+            ensure!(
+                outcome(&collected.report, FIRST)? == "failed",
+                "{:#}",
+                collected.report
+            );
+        }
+        ensure!(
+            session.manifests(FIRST).await? == 0,
+            "a failed discovery stranded a sweep manifest"
+        );
+        Ok(())
     }
     .await;
     session.finish(result).await

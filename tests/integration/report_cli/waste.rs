@@ -384,5 +384,88 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
                 && row["disposition"] == "NoFinding"),
         "the AMI reference should rule out the finding"
     );
+
+    // A failed latest listing leaves the retained row in place: it is not evidence.
+    observe(pool, A, &[("rds", "DescribeDBSnapshots")], "partial").await?;
+    let stale = fixture.out("stale.json");
+    published(&fixture.database("json", &stale, &["--account", A])?)?;
+    let client = json_report(&stale)?;
+    let rows = client["waste"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("missing waste outcomes"))?;
+    check!(
+        rows.iter()
+            .any(|row| row["check_id"] == CHECK
+                && row["resource"]["id"] == manual
+                && row["disposition"] == "NotAssessed"),
+        "a retained row with a failed latest scope must be unassessed: {rows:?}"
+    );
+    check!(
+        !fs::read_to_string(&stale)?.contains("\"coverage\":\"fresh\",\"reason\":\"none\""),
+        "a stale snapshot was published as a fresh finding"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL (PostgreSQL 18)"]
+async fn report_waste_publishes_1024_findings_and_refuses_the_1025th() -> TestResult {
+    let database = TestDatabase::create(&admin_url().map_err(|error| anyhow::anyhow!("{error}"))?)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let pool = PgPool::connect(database.url()).await?;
+    let result = capacity_scenario(database.url(), &pool).await;
+    pool.close().await;
+    database
+        .finish()
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    result
+}
+
+async fn capacity_scenario(url: &str, pool: &PgPool) -> TestResult {
+    const KIND: &str = "AWS::RDS::DBSnapshot";
+    let fixture = setup(url, pool).await?;
+    let runtime = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())?;
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs(),
+    )?;
+    let old = now
+        .checked_sub(100 * 86_400)
+        .ok_or_else(|| anyhow::anyhow!("clock before fixture epoch"))?;
+    let arn = |index: u32| format!("arn:aws:rds:{EAST}:{A}:snapshot:manual-{index:04}");
+    for index in 0..1_025 {
+        let arn = arn(index);
+        store(
+            pool,
+            KIND,
+            A,
+            &arn,
+            &snapshot_record(&runtime, &arn, Some("manual"), Some("unprotected"), Some(old))?,
+        )
+        .await?;
+    }
+    observe(pool, A, &[("rds", "DescribeDBSnapshots")], "complete").await?;
+
+    let over = fixture.out("over.json");
+    let refused = fixture.database("json", &over, &["--account", A])?;
+    check_eq!(refusal(&refused)?, "section_too_large");
+
+    sqlx::query("DELETE FROM inventory.resources WHERE id=$1")
+        .bind(arn(1_024))
+        .execute(pool)
+        .await?;
+    // CSV, because the JSON format has its own lower size budget.
+    let full = fixture.out("full-csv");
+    published(&fixture.database("csv", &full, &["--account", A])?)?;
+    let csv = fs::read_to_string(full.join("waste.csv"))?;
+    let found = csv
+        .lines()
+        .filter(|line| line.contains(",manual-") || line.contains(":snapshot:manual-"))
+        .filter(|line| line.contains(",Finding,"))
+        .count();
+    check_eq!(found, 1_024);
     Ok(())
 }

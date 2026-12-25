@@ -87,6 +87,31 @@ fn outcomes(scopes: &[SectionScope]) -> Vec<(String, String, ScopeOutcome)> {
 }
 
 #[test]
+fn a_secondary_kind_emitted_by_an_alarm_listing_is_scoped_under_that_listing() -> TestResult {
+    let catalog = RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?;
+    let plans = super::plans(&catalog)?;
+    let composite = kind("AWS::CloudWatch::CompositeAlarm")?;
+    let describe = op("cloudwatch", "DescribeAlarms")?;
+    assert!(
+        plans
+            .roots
+            .get(&composite)
+            .is_some_and(|operations| operations.contains(&describe))
+    );
+    let resources = [resource(A, "AWS::CloudWatch::CompositeAlarm", "alarm-1")?];
+    let scopes = section_scopes(&[], &resources, &plans)?;
+    assert_eq!(
+        outcomes(&scopes),
+        [(
+            A.to_owned(),
+            "DescribeAlarms".to_owned(),
+            ScopeOutcome::Unobserved
+        )]
+    );
+    Ok(())
+}
+
+#[test]
 fn every_planned_root_operation_is_a_scope_and_a_gap_is_unobserved() -> TestResult {
     let plans = plans()?;
     let rows = [row(A, "ec2", "DescribeInstances", ScopeOutcome::Complete)?];
@@ -236,12 +261,22 @@ fn production_catalog_plans_every_root_kind_once() -> TestResult {
     // A kind with no root plan falls back to its smallest enumeration operation.
     let mut smallest: BTreeMap<Kind, Operation> = BTreeMap::new();
     for plan in catalog.plans() {
-        if matches!(plan.purpose(), PlanPurpose::Enumeration)
-            && !plans.roots.contains_key(plan.kind())
-        {
+        if !matches!(plan.purpose(), PlanPurpose::Enumeration) {
+            continue;
+        }
+        // Every emitted kind, including classification variants, needs a plan.
+        let emitted = plan.resource_emissions().iter().flat_map(|emission| {
+            std::iter::once(emission.kind()).chain(
+                emission
+                    .classification()
+                    .into_iter()
+                    .flat_map(|rule| rule.variants.iter().map(|(_, kind)| kind)),
+            )
+        });
+        for kind in emitted.filter(|kind| !plans.roots.contains_key(kind)) {
             let candidate = op(plan.service_name(), plan.operation_name())?;
             let slot = smallest
-                .entry(plan.kind().clone())
+                .entry(kind.clone())
                 .or_insert_with(|| candidate.clone());
             if candidate < *slot {
                 *slot = candidate;

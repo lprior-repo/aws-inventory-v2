@@ -137,7 +137,7 @@ fn state_code(state: JobState) -> ExitCode {
 
 pub(super) fn endpoint(options: &FleetEndpointArgs) -> Result<Endpoint> {
     match (&options.socket, options.address, &options.token_file) {
-        (Some(path), None, None) => Ok(Endpoint::unix(path)?),
+        (Some(path), None, None) => Ok(Endpoint::local(path)?),
         (None, Some(address), Some(token)) => {
             Ok(Endpoint::loopback(address, AuthToken::load(token)?)?)
         }
@@ -156,12 +156,12 @@ async fn publish_report(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let temporary = parent.join(format!(".inventory-report-{}.part", Id::new()));
-    let file = tokio::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(&temporary)
-        .await?;
+    let mut options = tokio::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    // Windows files inherit the ACL of the directory the operator chose.
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options.open(&temporary).await?;
     let guard = Temporary(temporary.clone());
     let mut writer = tokio::io::BufWriter::with_capacity(262_144, file);
     let result = client.report_to(id, &mut writer, cancel).await?;
@@ -170,8 +170,12 @@ async fn publish_report(
     tokio::fs::hard_link(&temporary, path)
         .await
         .with_context(|| format!("publishing {} without replacement", path.display()))?;
-    let parent = parent.to_owned();
-    tokio::task::spawn_blocking(move || std::fs::File::open(parent)?.sync_all()).await??;
+    // Windows cannot open a directory as a file; NTFS journals the new name itself.
+    #[cfg(unix)]
+    {
+        let parent = parent.to_owned();
+        tokio::task::spawn_blocking(move || std::fs::File::open(parent)?.sync_all()).await??;
+    }
     drop(guard);
     Ok(result)
 }

@@ -61,7 +61,7 @@ fn validate(
 }
 
 fn parse(text: &str, values: &BTreeMap<String, Value>) -> Result<BTreeSet<String>, Failure> {
-    if text == "*\n" {
+    if text == "*\n" || text == "*\r\n" {
         return Ok(values.keys().cloned().collect());
     }
     if !text.is_empty() && !text.ends_with('\n') {
@@ -95,5 +95,36 @@ pub(crate) fn deny_text(root: &Path) -> Result<String, OverlayError> {
             Ok(String::new())
         }
         Err(error) => Err(error),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::parse;
+    use serde_json::Value;
+    use std::collections::BTreeMap;
+
+    fn catalog() -> BTreeMap<String, Value> {
+        ["alpha", "beta"]
+            .into_iter()
+            .map(|name| (name.to_owned(), Value::Null))
+            .collect()
+    }
+
+    #[test]
+    fn wildcard_selects_all_services_with_lf_or_crlf() {
+        let values = catalog();
+        for text in ["*\n", "*\r\n"] {
+            let selected = parse(text, &values).expect("wildcard parses");
+            assert_eq!(selected.len(), 2, "wildcard {text:?}");
+            assert!(selected.contains("alpha") && selected.contains("beta"));
+        }
+    }
+
+    #[test]
+    fn named_services_parse_with_crlf_endings() {
+        let values = catalog();
+        let selected = parse("alpha\r\nbeta\r\n", &values).expect("CRLF list parses");
+        let names: Vec<_> = selected.iter().map(String::as_str).collect();
+        assert_eq!(names, ["alpha", "beta"]);
     }
 }

@@ -269,6 +269,7 @@ pub(super) struct ProjectionPlan {
 pub(super) struct OrderPlan {
     pub expression: ExprPlan,
     pub descending: bool,
+    pub nulls_first: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -666,9 +667,13 @@ fn compile_select(
     let mut joins = Vec::new();
     for (index, (source, kind, on)) in joins_ast.iter().enumerate() {
         let source_index = index.checked_add(1).ok_or(QueryReject::AstBudget)?;
+        // An ON clause sees only the sources up to and including its own right operand.
+        let visible = refs
+            .get(..source_index.saturating_add(1))
+            .ok_or(QueryReject::AstBudget)?;
         let expression = on
             .as_ref()
-            .map(|expr| compile_expr(expr, &refs, schema))
+            .map(|expr| compile_predicate(expr, visible, schema))
             .transpose()?;
         if *kind != JoinKind::Cross && expression.is_none() {
             return Err(QueryReject::UnsupportedAstNode);
@@ -685,7 +690,7 @@ fn compile_select(
     let selection = select
         .selection
         .as_ref()
-        .map(|expr| compile_expr(expr, &refs, schema))
+        .map(|expr| compile_predicate(expr, &refs, schema))
         .transpose()?;
     let group_by = match &select.group_by {
         ast::GroupByExpr::Expressions(expressions, modifiers) if modifiers.is_empty() => {
@@ -699,7 +704,7 @@ fn compile_select(
     };
     let mut projection = compile_projection(&select.projection, &refs, schema)?;
     mark_left_join_outputs_nullable(&mut projection, &joins);
-    let order_by = compile_order(query.order_by.as_ref(), &refs, schema)?;
+    let order_by = compile_order(query.order_by.as_ref(), &projection, &refs, schema)?;
     validate_aggregate_context(
         selection.as_ref(),
         &joins,
@@ -847,7 +852,12 @@ fn source_from_factor(
             json_path: None,
             sample: None,
             index_hints,
-        } if with_hints.is_empty() && partitions.is_empty() && index_hints.is_empty() => {
+        } if with_hints.is_empty()
+            && partitions.is_empty()
+            && index_hints.is_empty()
+            // Column renames are not applied, so refuse them instead of dropping them.
+            && alias.as_ref().is_none_or(|alias| alias.columns.is_empty()) =>
+        {
             let relation = name
                 .0
                 .first()
@@ -1008,8 +1018,63 @@ fn default_output_name(expr: &ast::Expr) -> String {
     }
 }
 
+/// A WHERE or ON clause: anything typed other than boolean is rejected before
+/// evaluation, so it cannot pass for an empty result on an empty relation.
+fn compile_predicate(
+    expr: &ast::Expr,
+    refs: &[(String, RelationSchema)],
+    schema: &SnapshotSchema,
+) -> Result<ExprPlan, QueryReject> {
+    let expression = compile_expr(expr, refs, schema)?;
+    // NULL literals and unbound parameters have no static type; evaluation checks them.
+    if !matches!(
+        expression,
+        ExprPlan::Parameter { .. } | ExprPlan::Literal(Scalar::Null)
+    ) && infer_type(&expression, refs)? != ScalarType::Boolean
+    {
+        return Err(QueryReject::UnsupportedAstNode);
+    }
+    Ok(expression)
+}
+
+/// Resolve one ORDER BY key: a position or a bare output name refers to the
+/// projection, anything else to the input relations.
+fn order_target(
+    expr: &ast::Expr,
+    projection: &[ProjectionPlan],
+    refs: &[(String, RelationSchema)],
+    schema: &SnapshotSchema,
+) -> Result<ExprPlan, QueryReject> {
+    match expr {
+        ast::Expr::Value(ast::ValueWithSpan {
+            value: ast::Value::Number(number, _),
+            ..
+        }) => number
+            .parse::<usize>()
+            .ok()
+            .and_then(|position| position.checked_sub(1))
+            .and_then(|index| projection.get(index))
+            .map(|item| item.expression.clone())
+            .ok_or(QueryReject::InvalidProjection),
+        ast::Expr::Identifier(name) => {
+            let mut named = projection
+                .iter()
+                .filter(|item| item.output.name.eq_ignore_ascii_case(&name.value));
+            match named.next() {
+                Some(first) if named.all(|item| item.expression == first.expression) => {
+                    Ok(first.expression.clone())
+                }
+                Some(_) => Err(QueryReject::UnknownIdentifier),
+                None => compile_expr(expr, refs, schema),
+            }
+        }
+        _ => compile_expr(expr, refs, schema),
+    }
+}
+
 fn compile_order(
     order: Option<&ast::OrderBy>,
+    projection: &[ProjectionPlan],
     refs: &[(String, RelationSchema)],
     schema: &SnapshotSchema,
 ) -> Result<Vec<OrderPlan>, QueryReject> {
@@ -1026,9 +1091,12 @@ fn compile_order(
                 if item.with_fill.is_some() {
                     return Err(QueryReject::UnsupportedAstNode);
                 }
+                let descending = item.options.asc == Some(false);
                 Ok(OrderPlan {
-                    expression: compile_expr(&item.expr, refs, schema)?,
-                    descending: item.options.asc == Some(false),
+                    expression: order_target(&item.expr, projection, refs, schema)?,
+                    descending,
+                    // By default NULL sorts as the lowest value.
+                    nulls_first: item.options.nulls_first.unwrap_or(!descending),
                 })
             })
             .collect(),

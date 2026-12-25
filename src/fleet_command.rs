@@ -1,4 +1,3 @@
-#[cfg(unix)]
 mod control;
 #[cfg(feature = "fleet")]
 mod enabled;
@@ -52,27 +51,17 @@ pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
             }
         }
         FleetCommand::Daemon(options) => {
-            #[cfg(all(feature = "fleet", unix))]
+            #[cfg(feature = "fleet")]
             {
                 enabled::daemon(options).await
             }
-            #[cfg(not(all(feature = "fleet", unix)))]
+            #[cfg(not(feature = "fleet"))]
             {
                 let _options = options;
-                anyhow::bail!("fleet daemon requires Unix and --features fleet")
+                anyhow::bail!("fleet daemon requires a build with --features fleet")
             }
         }
-        command => {
-            #[cfg(unix)]
-            {
-                control::run(command).await
-            }
-            #[cfg(not(unix))]
-            {
-                let _command = command;
-                anyhow::bail!("fleet local control requires Unix")
-            }
-        }
+        command => control::run(command).await,
     }
 }
 

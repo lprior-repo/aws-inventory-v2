@@ -1,0 +1,20 @@
+[package]
+name = "inventory-windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# The only workspace crate that calls Win32 directly. It sits outside the
+# workspace `unsafe_code = "forbid"` lint and exposes a safe API.
+
+[target.'cfg(windows)'.dependencies]
+tokio.workspace = true
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }

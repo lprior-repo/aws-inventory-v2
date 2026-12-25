@@ -1,7 +1,11 @@
 use std::collections::{HashMap, VecDeque};
-use std::io::{self, IoSlice, Write as _};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
-use std::os::fd::OwnedFd;
+use std::io::{self, IoSlice};
+use std::net::{SocketAddr, TcpStream};
+#[cfg(unix)]
+use std::io::Write as _;
+#[cfg(unix)]
+use std::net::{Ipv4Addr, SocketAddrV4};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -15,10 +19,13 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::oneshot;
 
 use crate::bufpool::{BufPoolConfig, OwnedBuf};
+#[cfg(windows)]
+use crate::reactor::ReactorWaker;
 use crate::reactor::{
-    Completion, CompletionKind, ConnId, IoError, OpId, ReactorConfig, UringReactor,
+    Completion, CompletionKind, ConnId, IoError, OpId, OwnedStream, ReactorConfig, UringReactor,
 };
 
+#[cfg(unix)]
 const WAKE_PEER: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
 const CONN_ERROR: &str = "uring connection error";
 
@@ -72,7 +79,7 @@ enum Command {
         reply: ConnectReply,
     },
     Adopt {
-        fd: OwnedFd,
+        fd: OwnedStream,
         peer_addr: SocketAddr,
         reply: ConnectReply,
     },
@@ -151,7 +158,10 @@ impl DriverConn {
 
 struct DriverShared {
     cmd_tx: Sender<Command>,
+    #[cfg(unix)]
     wake_tx: Mutex<UnixStream>,
+    #[cfg(windows)]
+    waker: ReactorWaker,
     sleeping: Arc<AtomicBool>,
     counters: Arc<Counters>,
     read_high_water: usize,
@@ -164,17 +174,28 @@ impl DriverShared {
             .send(command)
             .map_err(|_| io::ErrorKind::BrokenPipe)?;
         if self.sleeping.swap(false, Ordering::AcqRel) {
-            let mut wake = self.wake_tx.lock().unwrap_or_else(PoisonError::into_inner);
-            wake.write_all(&[1])?;
+            self.wake()?;
         }
         Ok(())
+    }
+
+    #[cfg(unix)]
+    fn wake(&self) -> io::Result<()> {
+        let mut wake = self.wake_tx.lock().unwrap_or_else(PoisonError::into_inner);
+        wake.write_all(&[1])
+    }
+
+    #[cfg(windows)]
+    fn wake(&self) -> io::Result<()> {
+        self.waker.wake()
     }
 }
 
 impl Drop for DriverShared {
     fn drop(&mut self) {
-        let mut wake = self.wake_tx.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = wake.write(&[1]);
+        // Disconnect first, so the woken driver thread sees it and exits.
+        drop(std::mem::replace(&mut self.cmd_tx, channel().0));
+        let _ = self.wake();
     }
 }
 
@@ -186,8 +207,10 @@ pub struct UringDriver {
 impl UringDriver {
     pub fn start(config: DriverConfig) -> Result<Self, IoError> {
         let (cmd_tx, cmd_rx) = channel::<Command>();
+        #[cfg(unix)]
         let (wake_tx, wake_rx) = UnixStream::pair()?;
-        let wake_fd: OwnedFd = wake_rx.into();
+        #[cfg(unix)]
+        let wake_fd: OwnedStream = wake_rx.into();
         let counters = Arc::new(Counters {
             connects: AtomicU64::new(0),
             bytes_sent: AtomicU64::new(0),
@@ -195,7 +218,7 @@ impl UringDriver {
             wakes: AtomicU64::new(0),
         });
         let sleeping = Arc::new(AtomicBool::new(false));
-        let (startup_tx, startup_rx) = channel::<Result<(), IoError>>();
+        let (startup_tx, startup_rx) = channel::<Result<Startup, IoError>>();
         let read_high_water = config.read_high_water;
         let write_high_water = config.write_high_water;
         let thread_counters = Arc::clone(&counters);
@@ -207,6 +230,7 @@ impl UringDriver {
                 driver_loop(
                     config,
                     cmd_rx,
+                    #[cfg(unix)]
                     wake_fd,
                     startup_tx,
                     thread_counters,
@@ -219,12 +243,18 @@ impl UringDriver {
                 "driver thread exited before startup completed",
             ))
         })?;
+        #[cfg(unix)]
         startup?;
+        #[cfg(windows)]
+        let waker = startup?;
 
         Ok(Self {
             shared: Arc::new(DriverShared {
                 cmd_tx,
+                #[cfg(unix)]
                 wake_tx: Mutex::new(wake_tx),
+                #[cfg(windows)]
+                waker,
                 sleeping,
                 counters,
                 read_high_water,
@@ -251,7 +281,7 @@ impl UringDriver {
 
     pub async fn adopt(&self, stream: TcpStream) -> Result<UringTcp, IoError> {
         let peer_addr = stream.peer_addr()?;
-        let fd: OwnedFd = stream.into();
+        let fd: OwnedStream = stream.into();
         let (reply_tx, reply_rx) = oneshot::channel();
         self.shared.dispatch(Command::Adopt {
             fd,
@@ -449,6 +479,7 @@ struct DriverState {
     read_high_water: usize,
     write_high_water: usize,
     cmd_rx: Receiver<Command>,
+    #[cfg(unix)]
     wake_conn: ConnId,
     conns: HashMap<ConnId, DriverConn>,
     pending_replies: HashMap<ConnId, ConnectReply>,
@@ -459,17 +490,34 @@ struct DriverState {
     fatal: Option<io::ErrorKind>,
 }
 
+/// What the driver thread hands back once its reactor exists.
+#[cfg(unix)]
+type Startup = ();
+#[cfg(windows)]
+type Startup = ReactorWaker;
+
 fn driver_loop(
     config: DriverConfig,
     cmd_rx: Receiver<Command>,
-    wake_fd: OwnedFd,
-    startup_tx: Sender<Result<(), IoError>>,
+    #[cfg(unix)] wake_fd: OwnedStream,
+    startup_tx: Sender<Result<Startup, IoError>>,
     counters: Arc<Counters>,
     sleeping: Arc<AtomicBool>,
 ) {
-    match build_driver_state(config, cmd_rx, wake_fd, counters, sleeping) {
+    let built = build_driver_state(
+        config,
+        cmd_rx,
+        #[cfg(unix)]
+        wake_fd,
+        counters,
+        sleeping,
+    );
+    match built {
         Ok(mut state) => {
+            #[cfg(unix)]
             let _ = startup_tx.send(Ok(()));
+            #[cfg(windows)]
+            let _ = startup_tx.send(Ok(state.reactor.create_waker()));
             run_driver(&mut state);
         }
         Err(err) => {
@@ -481,7 +529,7 @@ fn driver_loop(
 fn build_driver_state(
     config: DriverConfig,
     cmd_rx: Receiver<Command>,
-    wake_fd: OwnedFd,
+    #[cfg(unix)] wake_fd: OwnedStream,
     counters: Arc<Counters>,
     sleeping: Arc<AtomicBool>,
 ) -> Result<DriverState, IoError> {
@@ -492,17 +540,23 @@ fn build_driver_state(
             "driver needs wake, read and write buffers and positive watermarks".into(),
         ));
     }
+    #[cfg_attr(windows, allow(unused_mut))]
     let mut reactor = UringReactor::new(config.reactor)?;
+    #[cfg(unix)]
     let wake_conn = reactor.adopt_stream(wake_fd, WAKE_PEER)?;
-    let wake = reactor.acquire_buf()?;
-    reactor
-        .submit_recv(wake_conn, wake)
-        .map_err(|(_, err)| err)?;
+    #[cfg(unix)]
+    {
+        let wake = reactor.acquire_buf()?;
+        reactor
+            .submit_recv(wake_conn, wake)
+            .map_err(|(_, err)| err)?;
+    }
     Ok(DriverState {
         reactor,
         read_high_water,
         write_high_water,
         cmd_rx,
+        #[cfg(unix)]
         wake_conn,
         conns: HashMap::new(),
         pending_replies: HashMap::new(),
@@ -749,6 +803,7 @@ impl DriverState {
     }
 
     fn finish_recv(&mut self, conn: ConnId, buf: OwnedBuf, result: Result<usize, IoError>) {
+        #[cfg(unix)]
         if conn == self.wake_conn {
             if !matches!(result, Ok(n) if n > 0) {
                 self.fatal = Some(io::ErrorKind::BrokenPipe);

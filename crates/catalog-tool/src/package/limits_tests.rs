@@ -152,7 +152,7 @@ fn given_directory_at_depth_limit_when_collected_then_payload_is_retained() -> T
 fn given_directory_one_past_depth_limit_when_collected_then_path_and_limit_are_reported()
 -> TestResult {
     let root = tempfile::tempdir()?;
-    let path = root.path().join("a/b");
+    let path = root.path().join("a").join("b");
     fs::create_dir_all(&path)?;
     let limits = Limits {
         depth: 1,
@@ -189,7 +189,7 @@ fn given_file_at_entry_limit_when_collected_then_payload_is_retained() -> TestRe
 fn given_entry_one_past_limit_when_collected_then_path_and_limit_are_reported() -> TestResult {
     let root = tempfile::tempdir()?;
     fs::create_dir(root.path().join("a"))?;
-    let path = root.path().join("a/file");
+    let path = root.path().join("a").join("file");
     fs::write(&path, b"data")?;
     let limits = Limits {
         entries: 1,
@@ -272,7 +272,7 @@ fn given_oversized_sparse_payload_when_packaged_then_existing_outputs_are_preser
     let fixture = tempfile::tempdir()?;
     let root = fixture.path().join("source");
     fs::create_dir(&root)?;
-    let path = root.join("oversized");
+    let path = fs::canonicalize(&root)?.join("oversized");
     let length = limits::DEFAULT
         .file_bytes
         .checked_add(1)

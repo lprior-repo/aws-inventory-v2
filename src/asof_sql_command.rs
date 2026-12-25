@@ -16,7 +16,6 @@ use tokio_util::sync::CancellationToken;
 
 const DEFAULT_SQL: &str =
     "SELECT account, region, kind, id FROM resources ORDER BY account, region, kind, id LIMIT 50";
-const DEFAULT_POSTGRES_SQL: &str = "SELECT name, kind, region, id FROM inventory.resources ORDER BY account, region, kind, id LIMIT 50";
 const DEFAULT_HISTORY_CATALOG: &str = "catalog/aws-api.catalog";
 
 pub(super) fn requested(options: &SqlArgs) -> bool {
@@ -65,11 +64,17 @@ async fn run_local(
         .unwrap_or(Path::new(DEFAULT_HISTORY_CATALOG));
     let catalog_bytes = catalog::read_catalog(catalog_path)?;
     let runtime_catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
-    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime_catalog);
+    let partition = match options.partition.as_str() {
+        "aws" => Partition::Aws,
+        "aws-cn" => Partition::AwsCn,
+        "aws-us-gov" => Partition::AwsUsGov,
+        _ => anyhow::bail!("invalid partition"),
+    };
+    let identity = SnapshotIdentity::for_catalog(partition, &runtime_catalog);
     let paths = selected_snapshot_paths(history_dir)?;
     let history = build_history(&identity, &paths, options.timezone_offset_seconds)?;
     let scope = q01::Scope {
-        partition: Partition::Aws.as_str(),
+        partition: partition.as_str(),
         account: options.account.as_deref(),
         region: options.region.as_deref(),
     };
@@ -83,11 +88,7 @@ async fn run_local(
         max_bytes: inventory_engine::sql::Bounds::default().bytes,
         ..Default::default()
     };
-    let sql = if options.sql == DEFAULT_POSTGRES_SQL {
-        DEFAULT_SQL
-    } else {
-        &options.sql
-    };
+    let sql = options.sql.as_deref().unwrap_or(DEFAULT_SQL);
     let result = q06::execute_sql_as_of(
         &history,
         &identity,

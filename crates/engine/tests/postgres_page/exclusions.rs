@@ -1,5 +1,5 @@
 use super::TestResult;
-use super::pages::{claim, key, observation, run, terminal_page, work};
+use super::pages::{claim, create_planned_manifest, key, observation, run, terminal_page, work};
 use inventory_core::inventory::{Region, ScopeKey, ScopeOutcome};
 use inventory_core::record::Exclusions;
 use inventory_engine::inventory::{PgStore, StoreError, SweepId, WorkSpec, last_completed_sweep};
@@ -35,21 +35,21 @@ async fn unavailable_child_does_not_prevent_retirement_after_second_authoritativ
 }
 
 async fn retire_with_excluded_child(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
-    let observed = start(store, "observed").await?;
+    let observed = start_retirement(store, "observed").await?;
     let lease = claim(store, observed.as_str(), 100).await?;
     let row = observation("retired", [], Exclusions::default())?;
     store
         .commit_page(terminal_page(lease, vec![row], 101))
         .await?;
 
-    let missed = start(store, "missed-once").await?;
+    let missed = start_retirement(store, "missed-once").await?;
     let lease = claim(store, missed.as_str(), 200).await?;
     store
         .commit_page(terminal_page(lease, Vec::new(), 201))
         .await?;
     assert_eq!(misses(pool).await?, Some(1));
 
-    let sweep = start(store, "missed-twice").await?;
+    let sweep = start_retirement(store, "missed-twice").await?;
     let lease = claim(store, sweep.as_str(), 300).await?;
     let mut page = terminal_page(lease, Vec::new(), 301);
     let mut child = work(sweep.as_str(), Some(key("parent")?))?;
@@ -353,6 +353,14 @@ async fn start(store: &PgStore, name: &str) -> TestResult<SweepId> {
     Ok(sweep)
 }
 
+async fn start_retirement(store: &PgStore, name: &str) -> TestResult<SweepId> {
+    let root = work(name, None)?;
+    let sweep = root.sweep().clone();
+    create_planned_manifest(store, &[root.clone()]).await?;
+    store.seed_works(&[root]).await?;
+    Ok(sweep)
+}
+
 async fn freshness(pool: &PgPool, sweep: &SweepId) -> TestResult<(i64, i64)> {
     Ok(
         sqlx::query_as("SELECT completed,ended_at FROM inventory.sweeps WHERE sweep_id=$1")
@@ -414,7 +422,7 @@ async fn mixed_authority_retirement(
         .commit_page(terminal_page(west, vec![west_row], 102))
         .await?;
 
-    let once = start(store, "mixed-first-miss").await?;
+    let once = start_retirement(store, "mixed-first-miss").await?;
     let missing = store
         .claim(&once, 200, 60_000)
         .await?
@@ -499,9 +507,7 @@ async fn mixed_authority_retirement(
 async fn seed_roots(store: &PgStore, roots: &[WorkSpec; 2]) -> TestResult<SweepId> {
     let [east, _] = roots;
     let sweep = east.sweep().clone();
-    store
-        .create_sweep_manifest(&sweep, east.scope().account().as_str())
-        .await?;
+    create_planned_manifest(store, roots).await?;
     store.seed_works(roots).await?;
     Ok(sweep)
 }

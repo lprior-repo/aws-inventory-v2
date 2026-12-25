@@ -19,6 +19,24 @@ fn row(account: &str, kind: &str, id: &str) -> Row {
 }
 
 #[test]
+fn given_the_same_id_in_two_accounts_when_an_endpoint_is_looked_up_then_its_own_account_row_is_returned() {
+    let mut data = Data::default();
+    data.replace_page(
+        vec![row("111111111111", "AWS::EC2::Vpc", "vpc-1"), row("222222222222", "AWS::EC2::Vpc", "vpc-1")],
+        2,
+        false,
+    );
+    let endpoint = inventory_read::model::GraphNode {
+        account: "222222222222".to_owned(),
+        region: "us-east-1".to_owned(),
+        kind: "AWS::EC2::Vpc".to_owned(),
+        id: "vpc-1".to_owned(),
+    };
+    let found = data.row_for_node(&endpoint).map(|row| row.account.clone());
+    assert_eq!(found.as_deref(), Some("222222222222"));
+}
+
+#[test]
 fn page_replacement_selects_first_and_preserves_visible_selection() {
     let mut data = Data::default();
     data.replace_page(
@@ -46,6 +64,65 @@ fn page_replacement_selects_first_and_preserves_visible_selection() {
         data.selected_row().map(|value| value.id.as_str()),
         Some("subnet-a")
     );
+}
+
+#[test]
+fn given_exact_match_on_a_later_page_then_it_replaces_the_first_page_fallback()
+-> Result<(), &'static str> {
+    let mut data = Data::default();
+    data.set_filter(Filter {
+        query: "prod".to_owned(),
+        ..Filter::default()
+    });
+    data.replace_page(
+        vec![row("111111111111", "AWS::EC2::Subnet", "subnet-prodish")],
+        2,
+        true,
+    );
+    let filter = data.begin_more().ok_or("more rows should be requested")?;
+    assert!(data.apply_more(
+        &filter,
+        vec![row("111111111111", "AWS::EC2::Subnet", "prod")],
+        false,
+        None,
+    ));
+    assert_eq!(
+        data.selected_row().map(|value| value.id.as_str()),
+        Some("prod")
+    );
+    Ok(())
+}
+
+#[test]
+fn given_operator_choice_when_exact_match_arrives_later_then_the_choice_is_kept()
+-> Result<(), &'static str> {
+    let mut data = Data::default();
+    data.set_filter(Filter {
+        query: "prod".to_owned(),
+        ..Filter::default()
+    });
+    data.replace_page(
+        vec![
+            row("111111111111", "AWS::EC2::Subnet", "subnet-prodish"),
+            row("111111111111", "AWS::EC2::Subnet", "subnet-other"),
+        ],
+        3,
+        true,
+    );
+    let picked = row("111111111111", "AWS::EC2::Subnet", "subnet-other");
+    assert!(data.select_row(picked));
+    let filter = data.begin_more().ok_or("more rows should be requested")?;
+    assert!(data.apply_more(
+        &filter,
+        vec![row("111111111111", "AWS::EC2::Subnet", "prod")],
+        false,
+        None,
+    ));
+    assert_eq!(
+        data.selected_row().map(|value| value.id.as_str()),
+        Some("subnet-other")
+    );
+    Ok(())
 }
 
 #[test]

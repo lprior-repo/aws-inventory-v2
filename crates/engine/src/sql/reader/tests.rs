@@ -1,4 +1,4 @@
-use super::{ReaderUrl, close};
+use super::{ReaderUrl, bounded_close, close};
 use crate::sql::{Bounds, SqlError, run};
 use inventory_harness::postgres::{TestDatabase, admin_url, url_with_credentials};
 use sqlx::{Connection, PgConnection, PgPool};
@@ -62,6 +62,19 @@ async fn observe_sleep(pool: &PgPool, pid: i32) -> TestResult {
 }
 
 #[tokio::test]
+async fn given_blocked_close_when_deadline_expires_then_timeout_is_returned() -> TestResult {
+    let error = bounded_close(std::future::pending::<Result<(), sqlx::Error>>())
+        .await
+        .err()
+        .ok_or("expected a close timeout")?;
+    assert!(matches!(error, SqlError::Timeout));
+    Ok(())
+}
+
+// Kernel socket buffers decide when a loopback write blocks; Windows absorbs the
+// 8 MiB query, so the real-peer case is exercised only where backpressure is reliable.
+#[cfg(not(windows))]
+#[tokio::test]
 async fn given_peer_stalling_output_when_closing_then_step_timeout_is_returned() -> TestResult {
     let mut peer = crate::sql::test_peer::Peer::start(crate::sql::test_peer::Stall::Close).await?;
     let result = tokio::time::timeout(Duration::from_secs(30), close_stalled(&mut peer)).await;
@@ -76,6 +89,7 @@ async fn given_peer_stalling_output_when_closing_then_step_timeout_is_returned()
     Ok(())
 }
 
+#[cfg(not(windows))]
 async fn close_stalled(
     peer: &mut crate::sql::test_peer::Peer,
 ) -> Result<Result<(), crate::sql::SqlError>, Box<dyn std::error::Error>> {

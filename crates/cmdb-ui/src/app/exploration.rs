@@ -464,12 +464,8 @@ impl App {
             }
         }
         if self.ui.button(cx, ids!(neighbour_add_all)).clicked(actions) {
-            for stack in rows.iter().filter_map(|row| row.stack.clone()) {
-                if self.explore.at_limit() {
-                    break;
-                }
-                self.explore_unfold(cx, &stack);
-            }
+            let stacks = rows.iter().filter_map(|row| row.stack.clone()).collect();
+            self.explore_unfold_all(cx, stacks);
         }
         if self.ui.button(cx, ids!(neighbour_expand)).clicked(actions)
             && let Some(row) = selected
@@ -534,6 +530,7 @@ impl App {
         self.explore = ExploreGraph::default();
         self.explore_rows.clear();
         self.explore_seed = None;
+        self.explore_seed_rows.clear();
         self.explore_failed = None;
         self.map_history.clear();
         self.explore_pending.restart();
@@ -665,6 +662,10 @@ impl App {
                 self.explore_rows.clear();
                 self.explore.seed(&hood);
                 self.explore_seed = Some(hood);
+                self.explore_seed_rows = std::iter::once(root_row.clone())
+                    .chain(rows.iter().cloned())
+                    .map(|row| (row.key.clone(), row))
+                    .collect();
                 self.explore_reframe = true;
             }
             Purpose::Expand => {
@@ -705,6 +706,14 @@ impl App {
             self.request_explore_page(cx, id, request);
         }
         self.refresh(cx);
+    }
+
+    /// Adds one step of each stack. Capacity is read fresh for every stack, so room freed
+    /// by a collapse counts at once.
+    pub(super) fn explore_unfold_all(&mut self, cx: &mut Cx, stacks: Vec<String>) {
+        for stack in &stacks {
+            self.explore_unfold(cx, stack);
+        }
     }
 
     /// Asks for one page of a stack: the explorer's pending entry is the stack's, so the
@@ -888,6 +897,7 @@ impl App {
         self.explore = ExploreGraph::default();
         self.explore_rows.clear();
         self.explore_seed = None;
+        self.explore_seed_rows.clear();
         self.explore_stack = None;
         self.explore_reframe = true;
         self.explore_pending.restart();
@@ -908,6 +918,8 @@ impl App {
         self.explore.seed(&seed);
         self.map_history.clear();
         self.explore_reframe = true;
+        // Collapses pruned the seed's rows; the seed's own answer brings them back.
+        self.explore_rows = self.explore_seed_rows.clone();
         self.prune_explore_rows();
         if let Some(row) = self.explore_rows.get(&seed.root).cloned() {
             self.explore_select_row(cx, row);

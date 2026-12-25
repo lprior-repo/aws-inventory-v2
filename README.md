@@ -58,7 +58,23 @@ step is needed.
 
 The bootstrap command writes `catalog/aws-api.catalog`, the other ignored
 catalog outputs, and `MANIFEST.sha256`. It requires a clean models submodule at
-the pinned commit.
+the pinned commit. On Windows, check out the submodule with Git line-ending
+conversion disabled, so model files keep their committed LF bytes:
+
+```powershell
+git -c core.autocrlf=false submodule update --init --depth 1 -- .local/aws-models
+```
+
+If the submodule was already checked out with CRLF, disable conversion in it
+and rewrite the working tree:
+
+```powershell
+git -C .local/aws-models config core.autocrlf false
+git -C .local/aws-models checkout --force -- .
+```
+
+The compiler compares model bytes with `git hash-object --no-filters`; CRLF
+checkouts are reported as `differs from the pinned commit bytes`.
 
 `catalog-tool package` builds a release archive from Git tracked files and the
 fixed set of generated catalog outputs. For an exported source tree without Git

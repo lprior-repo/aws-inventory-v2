@@ -210,9 +210,19 @@ impl App {
         }
     }
 
-    /// Refresh starts a new read only once the tab has been opened.
-    pub(super) fn refresh_ontology(&mut self, cx: &mut Cx) {
+    /// Refresh starts a new read only once the tab has been opened. The read waits for
+    /// the refreshed estate to finish loading, see `start_pending_ontology`.
+    pub(super) fn refresh_ontology(&mut self, _cx: &mut Cx) {
         if self.ontology.requested {
+            self.ontology.refresh_pending = true;
+        }
+    }
+
+    /// Starts a refresh read once the estate has loaded in full, so the counts it passes
+    /// are those of the estate it reads.
+    pub(super) fn start_pending_ontology(&mut self, cx: &mut Cx) {
+        if self.ontology.refresh_pending {
+            self.ontology.refresh_pending = false;
             self.start_ontology_pass(cx);
         }
     }
@@ -231,6 +241,11 @@ impl App {
                 self.ontology.error = None;
                 self.ontology.model = Some(model);
                 self.ontology.samples = samples;
+                // A find typed while the model was loading matched nothing; match it now.
+                let query = self.ontology.find_query.clone();
+                if !query.trim().is_empty() {
+                    self.find_ontology_kind(cx, &query);
+                }
             }
         }
         self.ontology.prune_selection();
@@ -520,7 +535,7 @@ impl App {
                 .pairs
                 .iter()
                 .take(PANEL_ROWS)
-                .map(|(from, _)| table.row_for_id(from))
+                .map(|(from, _)| table.row_for_node(from))
                 .collect()
         })
     }
@@ -683,6 +698,7 @@ impl App {
 
     /// Marks every kind matching `query`, centres the first, and selects it.
     fn find_ontology_kind(&mut self, cx: &mut Cx, query: &str) {
+        self.ontology.find_query = query.to_owned();
         let matches = match self.ontology.model.as_ref() {
             Some(model) => find_kinds(model, query),
             None => Vec::new(),
@@ -756,8 +772,7 @@ impl App {
         };
         let mut filter = self.filter(cx);
         filter.kind = Some(kind);
-        self.request_filter(cx, filter);
-        self.set_view_mode(cx, ViewMode::Table);
+        self.open_inventory_filter(cx, filter);
     }
 
     /// Counts of loaded deployed resources per kind, in kind order.

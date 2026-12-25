@@ -492,27 +492,11 @@ pub(super) async fn postgres_group_page(
                 .await
         }
         .map_err(|error| format!("PostgreSQL graph edge read failed · {error}"))?;
-        let mut members: BTreeMap<String, GraphEdge> = BTreeMap::new();
-        for edge in candidates {
-            let neighbor_key = {
-                let neighbor = if group.outgoing { &edge.to } else { &edge.from };
-                if neighbor.kind != group.kind
-                    || edge.relation != group.relation
-                    || neighbor == root
-                {
-                    continue;
-                }
-                projection::graph_node_key(neighbor)?
-            };
-            members.entry(neighbor_key).or_insert(edge);
-        }
-        let selected: Vec<GraphEdge> = members
-            .into_values()
-            .skip(group.offset)
-            .take(group.limit)
-            .collect();
+        let (selected, total) = group_page(root, group, candidates)?;
         let mut graph = graph_from_edges(root, selected)?;
         graph.truncated = more;
+        graph.group_totals = vec![total];
+        graph.group_totals_partial = more;
         graph.postgres_fallback = true;
         super::queries::enrich_graph(&mut snapshot, &mut graph)
             .await
@@ -524,6 +508,39 @@ pub(super) async fn postgres_group_page(
     let graph = result?;
     finish.map_err(|error| format!("PostgreSQL graph snapshot finish failed · {error}"))?;
     Ok(graph)
+}
+
+/// The members of `group` among `candidates`, in key order: the `offset`-th page of at
+/// most `limit` edges, and the group's true count within the read. A page past the
+/// last member is empty and reports the count that ended it.
+fn group_page(
+    root: &GraphNode,
+    group: &GroupPageRequest,
+    candidates: Vec<GraphEdge>,
+) -> Result<(Vec<GraphEdge>, GroupTotal), String> {
+    let mut members: BTreeMap<String, GraphEdge> = BTreeMap::new();
+    for edge in candidates {
+        let neighbor_key = {
+            let neighbor = if group.outgoing { &edge.to } else { &edge.from };
+            if neighbor.kind != group.kind || edge.relation != group.relation || neighbor == root {
+                continue;
+            }
+            projection::graph_node_key(neighbor)?
+        };
+        members.entry(neighbor_key).or_insert(edge);
+    }
+    let total = GroupTotal {
+        relation: group.relation.clone(),
+        outgoing: group.outgoing,
+        kind: group.kind.clone(),
+        total: members.len(),
+    };
+    let selected = members
+        .into_values()
+        .skip(group.offset)
+        .take(group.limit)
+        .collect();
+    Ok((selected, total))
 }
 
 /// One neighbour group page the explorer asked for; see `explore::PageRequest`.
@@ -1270,6 +1287,31 @@ mod grouped_tests {
             select_grouped(candidates, &root, 1_000, 1_000, false).expect("selected");
         assert_eq!(totals.len(), GROUP_LIMIT);
         assert!(truncated);
+    }
+
+    #[test]
+    fn given_a_page_past_the_last_member_when_read_then_it_is_empty_and_reports_the_true_total() {
+        let root = root();
+        let page = GroupPageRequest {
+            relation: "IN_VPC".to_owned(),
+            outgoing: true,
+            kind: "AWS::EC2::Subnet".to_owned(),
+            offset: 24,
+            limit: 24,
+        };
+        let candidates: Vec<GraphEdge> = (0..24)
+            .map(|index| {
+                out(
+                    &root,
+                    &format!("subnet-{index:02}"),
+                    "AWS::EC2::Subnet",
+                    "IN_VPC",
+                )
+            })
+            .collect();
+        let (selected, total) = group_page(&root, &page, candidates).expect("page");
+        assert!(selected.is_empty());
+        assert_eq!(total.total, 24);
     }
 
     #[test]

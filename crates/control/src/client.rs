@@ -28,9 +28,8 @@ pub struct Client {
 }
 
 impl Client {
-    #[cfg(unix)]
     pub fn new(path: &Path, options: ClientOptions) -> Result<Self> {
-        Self::with_endpoint(Endpoint::unix(path)?, options)
+        Self::with_endpoint(Endpoint::local(path)?, options)
     }
     pub fn with_endpoint(endpoint: Endpoint, options: ClientOptions) -> Result<Self> {
         if options.timeout < Duration::from_millis(10)

@@ -10,6 +10,8 @@ mod client;
 mod endpoint;
 mod error;
 mod model;
+#[cfg(windows)]
+mod pipe;
 mod options;
 pub mod protocol;
 mod report;

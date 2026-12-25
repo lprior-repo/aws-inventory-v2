@@ -348,7 +348,7 @@ impl ResourceTable {
             }
             DisplayChange::SelectFirst => {
                 if let Some(row) = self.display_row(0).cloned() {
-                    self.data.select_row(row);
+                    self.data.select_automatically(row);
                 }
             }
             DisplayChange::Keep => {}
@@ -360,7 +360,7 @@ impl ResourceTable {
             .selected_row()
             .is_some_and(|selected| !self.display_rows().any(|row| row.key == selected.key));
         if hidden && let Some(row) = self.display_row(0).cloned() {
-            self.data.select_row(row);
+            self.data.select_automatically(row);
         }
         self.selected_index = self.selected_position();
     }
@@ -801,6 +801,10 @@ impl ResourceTable {
         self.data.row_for_key(id).cloned()
     }
 
+    pub fn row_for_node(&self, node: &inventory_read::model::GraphNode) -> Option<Row> {
+        self.data.row_for_node(node).cloned()
+    }
+
     pub fn apply_selection_result(
         &mut self,
         cx: &mut Cx,
@@ -832,7 +836,7 @@ impl ResourceTable {
     }
 
     pub fn clear_selection(&mut self, cx: &mut Cx) -> bool {
-        if !self.data.clear_selection() {
+        if !self.data.choose_no_selection() {
             return false;
         }
         self.view.redraw(cx);

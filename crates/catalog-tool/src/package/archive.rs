@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, Write};
 
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
+use zip::{CompressionMethod, DateTime, System, ZipArchive, ZipWriter};
 
 use super::ARCHIVE_PREFIX;
 use super::Payload;
@@ -29,6 +29,7 @@ pub(super) fn write(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut writer = ZipWriter::new(file);
     let options = SimpleFileOptions::default()
+        .system(System::Unix)
         .compression_method(CompressionMethod::Deflated)
         .compression_level(Some(COMPRESSION_LEVEL))
         .last_modified_time(fixed_timestamp()?);

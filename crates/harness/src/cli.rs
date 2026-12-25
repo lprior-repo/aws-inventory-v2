@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use inventory_harness::{HarnessError, install};
+use inventory_harness::HarnessError;
+#[cfg(unix)]
+use inventory_harness::install;
 
 use super::{Command, cli_command::USAGE, workspace_root};
 
@@ -19,6 +21,18 @@ pub(super) fn parse_seed_draft(arguments: &[String]) -> Result<SeedDraftOptions,
 }
 
 pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
+    #[cfg(unix)]
+    {
+        return parse_unix(arguments);
+    }
+    #[cfg(not(unix))]
+    {
+        return parse_windows(arguments);
+    }
+}
+
+#[cfg(unix)]
+fn parse_unix(arguments: &[String]) -> Result<Command, HarnessError> {
     match arguments.first().map(String::as_str) {
         Some("head-to-head") => inventory_harness::head_to_head::Args::parse(
             arguments.get(1..).map_or(&[], |arguments| arguments),
@@ -45,6 +59,31 @@ pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
     }
 }
 
+#[cfg(not(unix))]
+fn parse_windows(arguments: &[String]) -> Result<Command, HarnessError> {
+    match arguments.first().map(String::as_str) {
+        Some("install") => Err(HarnessError::invalid("install command requires Unix")),
+        Some("install-graph") => Err(HarnessError::invalid("install-graph command requires Unix")),
+        Some("catalog") if arguments.get(1).map(String::as_str) == Some("bootstrap") => {
+            let options = options(arguments.get(2..).unwrap_or_default(), &["--root"])?;
+            Ok(Command::CatalogBootstrap {
+                root: options.get("--root").unwrap_or_else(workspace_root),
+            })
+        }
+        Some("catalog") if arguments.get(1).map(String::as_str) == Some("universal") => {
+            parse_universal(arguments.get(2..).unwrap_or_default())
+        }
+        Some("seed") if arguments.get(1).map(String::as_str) == Some("s3") => {
+            parse_seed_s3(arguments.get(2..).unwrap_or_default())
+        }
+        Some("seed") if arguments.get(1).map(String::as_str) == Some("cloud-control") => {
+            parse_seed_cloud_control(arguments.get(2..).unwrap_or_default())
+        }
+        _ => Err(HarnessError::invalid(USAGE)),
+    }
+}
+
+#[cfg(unix)]
 fn parse_install(arguments: &[String]) -> Result<Command, HarnessError> {
     let destination = arguments
         .first()
@@ -58,6 +97,7 @@ fn parse_install(arguments: &[String]) -> Result<Command, HarnessError> {
     })
 }
 
+#[cfg(unix)]
 fn parse_install_graph(arguments: &[String]) -> Result<Command, HarnessError> {
     let destination = arguments
         .first()

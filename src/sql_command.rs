@@ -4,13 +4,16 @@ use crate::cli::SqlArgs;
 use anyhow::Context;
 use inventory_engine::sql::{Bounds, ReaderUrl, SqlError, validate};
 
+const DEFAULT_SQL: &str = "SELECT name, kind, region, id FROM inventory.resources ORDER BY account, region, kind, id LIMIT 50";
+
 #[tracing::instrument(skip_all)]
 pub(super) async fn execute(options: SqlArgs) -> anyhow::Result<String> {
     let bounds = Bounds {
         rows: options.limit,
         ..Bounds::default()
     };
-    validate(&options.sql)?;
+    let sql = options.sql.as_deref().unwrap_or(DEFAULT_SQL);
+    validate(sql)?;
     bounds.validate()?;
     let database = match options.database {
         Some(url) => url,
@@ -26,7 +29,7 @@ pub(super) async fn execute(options: SqlArgs) -> anyhow::Result<String> {
     let reader = ReaderUrl::establish(&database)
         .await
         .map_err(redact_database_error)?;
-    let result = inventory_engine::sql::run(&reader, &options.sql, bounds)
+    let result = inventory_engine::sql::run(&reader, sql, bounds)
         .await
         .map_err(redact_database_error)?;
     table::render(&result, bounds.bytes)

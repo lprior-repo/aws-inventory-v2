@@ -682,3 +682,6 @@ fn stats_for<'a, 'b: 'a>(
             Ok(stats)
         })
 }
+
+#[cfg(test)]
+mod tests;

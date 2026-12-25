@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use inventory_harness::{HarnessError, catalog, install, seed};
+use inventory_harness::{HarnessError, catalog, seed};
+#[cfg(unix)]
+use inventory_harness::install;
 
 mod cli;
 #[path = "cli/command.rs"]
@@ -40,17 +42,22 @@ async fn main() -> ExitCode {
 
 async fn routed_command(arguments: &[String]) -> Option<ExitCode> {
     let status = match arguments {
+        #[cfg(unix)]
         [command, rest @ ..] if command == "postgres" => {
             inventory_harness::postgres::command::run(rest).await
         }
+        #[cfg(unix)]
         [verify, command, rest @ ..] if verify == "verify" && command == "cloud-control" => {
             run_cloud_control(rest).await
         }
+        #[cfg(unix)]
         [command, rest @ ..] if command == "e2e" => {
             inventory_harness::e2e::command::run(rest).await
         }
         [command, rest @ ..] if command == "probe" => inventory_harness::probe::command(rest).await,
+        #[cfg(unix)]
         [seed, draft, rest @ ..] if seed == "seed" && draft == "draft" => seed_draft(rest),
+        #[cfg(unix)]
         [seed, run, rest @ ..] if seed == "seed" && matches!(run.as_str(), "run" | "validate") => {
             inventory_harness::inventory_seed::command::dispatch(run, rest).await
         }
@@ -113,6 +120,7 @@ fn print_receipt(receipt: &serde_json::Value) -> ExitCode {
 
 async fn dispatch(command: Command) -> Result<serde_json::Value, HarnessError> {
     match command {
+        #[cfg(unix)]
         Command::HeadToHead(args) => {
             inventory_harness::head_to_head::execute(
                 args,
@@ -120,7 +128,9 @@ async fn dispatch(command: Command) -> Result<serde_json::Value, HarnessError> {
             )
             .await
         }
+        #[cfg(unix)]
         Command::Install { destination, root } => install::install(&root, &destination),
+        #[cfg(unix)]
         Command::InstallGraph { destination, jobs } => install::graph::install(&destination, jobs),
         Command::CatalogBootstrap { root } => {
             tokio::task::spawn_blocking(move || inventory_harness::catalog::bootstrap(&root))
@@ -133,6 +143,8 @@ async fn dispatch(command: Command) -> Result<serde_json::Value, HarnessError> {
         Command::SeedCloudControl { prefix, count } => {
             seed::cloud_control_topics(&prefix, count).await
         }
+        #[cfg(not(unix))]
+        _ => Err(HarnessError::invalid("This command is not available on Windows")),
     }
 }
 

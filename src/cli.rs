@@ -172,6 +172,8 @@ pub struct ReportArgs {
         help = "Inventory library question to answer (Q11..Q205); repeat for more, at most 16; needs --database-env"
     )]
     pub queries: Vec<String>,
+    #[arg(long, requires = "history_dir", default_value = "aws", value_parser = ["aws", "aws-cn", "aws-us-gov"])]
+    pub partition: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -224,6 +226,8 @@ pub struct SnapshotArgs {
     pub catalog: PathBuf,
     #[arg(long, help = "Directory of .snap files that sql --local-history reads")]
     pub history_dir: PathBuf,
+    #[arg(long, default_value = "aws", value_parser = ["aws", "aws-cn", "aws-us-gov"])]
+    pub partition: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -335,10 +339,9 @@ pub struct SqlArgs {
     pub database_env: Option<String>,
     #[arg(
         value_name = "SQL",
-        default_value = "SELECT name, kind, region, id FROM inventory.resources ORDER BY account, region, kind, id LIMIT 50",
-        help = "One read-only PostgreSQL statement or bounded local snapshot query"
+        help = "One read-only PostgreSQL statement or bounded local snapshot query [default: newest 50 resources]"
     )]
-    pub sql: String,
+    pub sql: Option<String>,
     #[arg(long, default_value_t = inventory_engine::sql::Bounds::default().rows)]
     pub limit: usize,
     #[arg(long, conflicts_with_all = ["database", "database_env"], help = "Query top-level .snap files in this caller-selected local directory")]
@@ -371,6 +374,8 @@ pub struct SqlArgs {
         help = "Explicitly authorize querying the caller-selected local file set"
     )]
     pub local_history: bool,
+    #[arg(long, requires = "history_dir", default_value = "aws", value_parser = ["aws", "aws-cn", "aws-us-gov"])]
+    pub partition: String,
 }
 
 #[cfg(test)]

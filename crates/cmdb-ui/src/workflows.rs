@@ -217,27 +217,31 @@ impl Workspace {
                         Some(kind),
                         Some(id),
                         Some(name),
-                        Some(size),
+                        Some(record_bytes),
                         Some(hash),
-                        Some(first),
-                        Some(changed),
+                        Some(first_seen_ms),
+                        Some(last_changed_ms),
                         Some(tags),
-                        Some(complete),
+                        Some(tags_complete),
                     ) = (
                         dec(field(&f, 1)),
                         dec(field(&f, 2)),
                         dec(field(&f, 3)),
                         dec(field(&f, 4)),
                         dec(field(&f, 5)),
-                        dec(field(&f, 6)),
+                        dec(field(&f, 6)).and_then(|s| optional_number::<usize>(&s)),
                         dec(field(&f, 7)),
-                        dec(field(&f, 8)),
-                        dec(field(&f, 9)),
+                        dec(field(&f, 8)).and_then(|s| optional_number::<i64>(&s)),
+                        dec(field(&f, 9)).and_then(|s| optional_number::<i64>(&s)),
                         parsed_tags,
                         if f.len() == 12 {
-                            dec(field(&f, 11))
+                            dec(field(&f, 11)).and_then(|s| match s.as_str() {
+                                "true" => Some(true),
+                                "false" => Some(false),
+                                _ => None,
+                            })
                         } else {
-                            Some("false".to_owned())
+                            Some(false)
                         },
                     ) {
                         out.generation = out.generation.saturating_add(1);
@@ -247,12 +251,12 @@ impl Workspace {
                             kind,
                             id,
                             name,
-                            record_bytes: size.parse().ok(),
+                            record_bytes,
                             content_hash: opt(hash),
-                            first_seen_ms: first.parse().ok(),
-                            last_changed_ms: changed.parse().ok(),
+                            first_seen_ms,
+                            last_changed_ms,
                             tags,
-                            tags_complete: complete == "true",
+                            tags_complete,
                         })
                     }
                 }
@@ -679,6 +683,15 @@ fn field<'a>(fields: &[&'a str], index: usize) -> &'a str {
     fields.get(index).copied().unwrap_or_default()
 }
 
+/// An optional number field: empty is missing; any other text must parse.
+fn optional_number<T: std::str::FromStr>(s: &str) -> Option<Option<T>> {
+    if s.is_empty() {
+        Some(None)
+    } else {
+        s.parse().ok().map(Some)
+    }
+}
+
 fn dec(s: &str) -> Option<String> {
     let mut bytes = s.bytes();
     let mut decoded = Vec::new();
@@ -1056,6 +1069,64 @@ mod tests {
                 .and_then(|v| v.filter.region.as_deref()),
             Some("us-west-2")
         );
+        Ok(())
+    }
+
+    fn bookmark_line(size: &str, complete: &str) -> String {
+        [
+            "bookmark", "aws", "us-east-1", "ec2", "i-1", "web", size, "", "10", "20", "", complete,
+        ]
+        .join("\t")
+    }
+
+    #[test]
+    fn given_a_valid_bookmark_line_then_its_size_and_completeness_load() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        fs::write(
+            &path,
+            format!("# local CMDB investigation state v2\n{}\n", bookmark_line("72", "true")),
+        )?;
+        let workspace = Workspace::load_from(&path);
+        assert!(!workspace.is_blocked());
+        let bookmark = workspace
+            .bookmarks
+            .first()
+            .ok_or_else(|| io::Error::other("the valid bookmark did not load"))?;
+        assert_eq!(bookmark.record_bytes, Some(72));
+        assert!(bookmark.tags_complete);
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_bookmark_with_a_malformed_size_then_the_store_is_blocked_and_the_file_is_kept()
+    -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        let text = format!(
+            "# local CMDB investigation state v2\n{}\n",
+            bookmark_line("BAD", "true")
+        );
+        fs::write(&path, &text)?;
+        let mut workspace = Workspace::load_from(&path);
+        assert!(workspace.is_blocked());
+        assert!(workspace.bookmarks.is_empty());
+        assert!(workspace.save_view_at(&path, "East", Filter::default()).is_err());
+        assert_eq!(fs::read_to_string(&path)?, text);
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_bookmark_with_an_unknown_completeness_then_the_store_is_blocked() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        fs::write(
+            &path,
+            format!("# local CMDB investigation state v2\n{}\n", bookmark_line("72", "yes")),
+        )?;
+        let workspace = Workspace::load_from(&path);
+        assert!(workspace.is_blocked());
+        assert!(workspace.bookmarks.is_empty());
         Ok(())
     }
 

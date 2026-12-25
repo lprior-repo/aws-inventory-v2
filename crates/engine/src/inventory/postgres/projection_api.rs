@@ -158,6 +158,23 @@ impl InventoryStore for PgStore {
     ) -> Result<(), StoreError> {
         PgStore::create_sweep_manifest(self, sweep, account.as_str()).await
     }
+    async fn create_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        plan: &crate::inventory::SweepPlan,
+    ) -> Result<(), StoreError> {
+        PgStore::create_sweep_manifest_with_plan(self, sweep, account, plan).await
+    }
+    async fn create_fleet_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        regions: Option<&[String]>,
+        plan: &crate::inventory::SweepPlan,
+    ) -> Result<(), StoreError> {
+        PgStore::create_fleet_sweep_manifest_with_plan(self, sweep, account, regions, plan).await
+    }
     async fn resume_sweep(&self, sweep: &SweepId, account: &AccountId) -> Result<(), StoreError> {
         PgStore::resume_sweep(self, sweep, account).await
     }

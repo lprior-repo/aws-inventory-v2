@@ -30,14 +30,13 @@ pub struct Server {
 }
 
 impl Server {
-    #[cfg(unix)]
     pub async fn bind(
         path: &Path,
         store: ControlStore,
         lease: Lease,
         signals: ServerSignals,
     ) -> Result<Self> {
-        Self::bind_endpoint(&Endpoint::unix(path)?, store, lease, signals).await
+        Self::bind_endpoint(&Endpoint::local(path)?, store, lease, signals).await
     }
 
     pub async fn bind_endpoint(

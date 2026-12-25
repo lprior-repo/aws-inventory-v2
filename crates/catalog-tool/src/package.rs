@@ -120,14 +120,17 @@ fn read_payload(
     ))
 }
 
+#[cfg(unix)]
 fn package_mode(metadata: &Metadata) -> u32 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o111 != 0 {
-            return 0o755;
-        }
+    use std::os::unix::fs::PermissionsExt;
+    if metadata.permissions().mode() & 0o111 != 0 {
+        return 0o755;
     }
+    0o644
+}
+
+#[cfg(not(unix))]
+fn package_mode(_metadata: &Metadata) -> u32 {
     0o644
 }
 

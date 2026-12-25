@@ -217,6 +217,7 @@ fn spawn(
 ) -> Result<ChildOwner> {
     let child = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .env_clear()
+        .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
         .env("AWS_CONFIG_FILE", &environment.aws_config)
         .env("AWS_SHARED_CREDENTIALS_FILE", &environment.aws_credentials)
         .env("AWS_EC2_METADATA_DISABLED", "true")

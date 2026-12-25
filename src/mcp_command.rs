@@ -12,17 +12,22 @@ use inventory_assessment::query::{
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_read::native::NativeReadOptions;
 use inventory_read::{
-    PageBudget, QuerySpec, Reader, ReaderOptions, TagSpec,
+    Cursor, PageBudget, QuerySpec, Reader, ReaderOptions, TagSpec,
     model::{EdgeDirection, GraphEdge, GraphNode},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, process::ExitCode, time::Duration};
+use std::{collections::BTreeSet, future::Future, process::ExitCode, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 const MAX_PATH_DEPTH: usize = 3;
 const FRONTIER_BATCH: usize = inventory_read::model::FRONTIER_BATCH;
 const MAX_FRONTIER_EDGES: usize = 100;
+
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../crates/inventory-read/tests/postgres_support/mod.rs"]
+mod read_support;
 
 struct PathStep {
     key: inventory_core::inventory::ResourceKey,
@@ -299,8 +304,17 @@ async fn search(
         }),
         ..QuerySpec::default()
     };
+    let after = match arguments.get("next") {
+        None => None,
+        Some(value) => {
+            let token = value
+                .as_str()
+                .ok_or_else(|| "next must be text".to_owned())?;
+            Some(Cursor::parse(token).map_err(|error| error.to_string())?)
+        }
+    };
     let reader = open_reader_cancelled(connection, budget, &cancel).await?;
-    let result = search_reader(&reader, spec, budget, &cancel).await;
+    let result = search_reader(&reader, spec, after.as_ref(), budget, &cancel).await;
     reader.close().await;
     result
 }
@@ -308,6 +322,7 @@ async fn search(
 async fn search_reader(
     reader: &Reader,
     spec: QuerySpec,
+    after: Option<&Cursor>,
     budget: q09::ToolBudget,
     cancel: &CancellationToken,
 ) -> Result<Value, String> {
@@ -318,7 +333,7 @@ async fn search_reader(
     let page = reader
         .live_page(
             &query,
-            None,
+            after,
             PageBudget {
                 max_rows: u16::try_from(budget.max_rows).map_err(|error| error.to_string())?,
                 max_bytes: budget.max_bytes,
@@ -507,8 +522,46 @@ async fn search_path(
     walk_path(snapshot, &from_key, &to_key, budget, cancel).await
 }
 
+/// Edge and node reads used by the bounded path search.
+trait PathStore {
+    fn frontier_edges(
+        &mut self,
+        nodes: &[GraphNode],
+        limit: usize,
+        direction: EdgeDirection,
+    ) -> impl Future<Output = Result<Vec<(Vec<GraphEdge>, bool)>, String>> + Send;
+
+    fn node_exists(
+        &mut self,
+        key: &inventory_core::inventory::ResourceKey,
+    ) -> impl Future<Output = Result<bool, String>> + Send;
+}
+
+impl PathStore for inventory_read::pg::Snapshot {
+    async fn frontier_edges(
+        &mut self,
+        nodes: &[GraphNode],
+        limit: usize,
+        direction: EdgeDirection,
+    ) -> Result<Vec<(Vec<GraphEdge>, bool)>, String> {
+        inventory_read::pg::Snapshot::edge_frontier(self, nodes, limit, direction)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    async fn node_exists(
+        &mut self,
+        key: &inventory_core::inventory::ResourceKey,
+    ) -> Result<bool, String> {
+        self.rows_for_keys(std::slice::from_ref(key))
+            .await
+            .map(|rows| !rows.is_empty())
+            .map_err(|error| error.to_string())
+    }
+}
+
 async fn walk_path(
-    snapshot: &mut inventory_read::pg::Snapshot,
+    snapshot: &mut impl PathStore,
     from_key: &inventory_core::inventory::ResourceKey,
     to_key: &inventory_core::inventory::ResourceKey,
     budget: q09::ToolBudget,
@@ -556,17 +609,12 @@ async fn walk_path(
                 .get(found)
                 .map(|step| step.key.clone())
                 .ok_or_else(|| "path result node is missing".to_owned())?;
-            if snapshot
-                .rows_for_keys(std::slice::from_ref(&node))
-                .await
-                .map_err(|error| error.to_string())?
-                .is_empty()
-            {
+            if !snapshot.node_exists(&node).await? {
                 return Ok(
                     json!({"status":"incomplete","as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[],"evidence_ids":[]}),
                 );
             }
-            return render_path(&steps, &edges, found, next.incomplete);
+            return render_path(&steps, &edges, found, incomplete || next.incomplete);
         }
         incomplete |= next.incomplete;
         frontier = next.frontier;
@@ -587,7 +635,7 @@ struct ExpandedPath {
     reason = "one bounded path search's state, passed once per frontier"
 )]
 async fn expand_path_frontier(
-    snapshot: &mut inventory_read::pg::Snapshot,
+    snapshot: &mut impl PathStore,
     frontier: &[usize],
     steps: &mut Vec<PathStep>,
     edges: &mut Vec<GraphEdge>,
@@ -682,7 +730,7 @@ async fn expand_path_frontier(
 }
 
 async fn read_frontier(
-    snapshot: &mut inventory_read::pg::Snapshot,
+    snapshot: &mut impl PathStore,
     nodes: &[GraphNode],
     direction: EdgeDirection,
     cancel: &CancellationToken,
@@ -691,9 +739,8 @@ async fn read_frontier(
         return Err("Request cancelled".to_owned());
     }
     let result = snapshot
-        .edge_frontier(nodes, MAX_FRONTIER_EDGES, direction)
-        .await
-        .map_err(|error| error.to_string())?;
+        .frontier_edges(nodes, MAX_FRONTIER_EDGES, direction)
+        .await?;
     if cancel.is_cancelled() {
         return Err("Request cancelled".to_owned());
     }
@@ -984,5 +1031,139 @@ mod tests {
             Some((Some(&json!("truncated")), Some(&json!([["i-1"]])))),
             "{result:?}"
         );
+    }
+
+    /// Serves each node's edges in insertion order, capped at `limit` like the
+    /// database frontier read, and reports whether anything was left out.
+    struct FrontierFake {
+        edges: Vec<GraphEdge>,
+    }
+
+    impl PathStore for FrontierFake {
+        async fn frontier_edges(
+            &mut self,
+            nodes: &[GraphNode],
+            limit: usize,
+            direction: EdgeDirection,
+        ) -> Result<Vec<(Vec<GraphEdge>, bool)>, String> {
+            Ok(nodes
+                .iter()
+                .map(|node| {
+                    let matching: Vec<GraphEdge> = self
+                        .edges
+                        .iter()
+                        .filter(|edge| match direction {
+                            EdgeDirection::Outgoing => &edge.from == node,
+                            EdgeDirection::Incoming => &edge.to == node,
+                        })
+                        .cloned()
+                        .collect();
+                    let truncated = matching.len() > limit;
+                    (matching.into_iter().take(limit).collect(), truncated)
+                })
+                .collect())
+        }
+
+        async fn node_exists(
+            &mut self,
+            _key: &inventory_core::inventory::ResourceKey,
+        ) -> Result<bool, String> {
+            Ok(true)
+        }
+    }
+
+    fn graph_node(id: &str) -> GraphNode {
+        GraphNode {
+            account: "111111111111".to_owned(),
+            region: "global".to_owned(),
+            kind: "AWS::Example::Kind0".to_owned(),
+            id: id.to_owned(),
+        }
+    }
+
+    fn graph_edge(from: &GraphNode, to: &GraphNode) -> GraphEdge {
+        GraphEdge {
+            from: from.clone(),
+            to: to.clone(),
+            relation: "attached".to_owned(),
+            provenance: "catalog".to_owned(),
+        }
+    }
+
+    #[tokio::test]
+    #[allow(clippy::panic_in_result_fn, reason = "test assertions")]
+    async fn path_keeps_an_earlier_truncated_frontier_when_a_later_layer_finds_the_target()
+    -> Result<(), String> {
+        let a = graph_node("a");
+        let b = graph_node("b");
+        let target = graph_node("t");
+        // A's first 100 outgoing edges fill the frontier page; A->T is the 101st
+        // and is skipped, so the two-hop path A-B-T is found after a truncated layer.
+        let mut edges = vec![graph_edge(&a, &b)];
+        edges.extend((1..100).map(|index| graph_edge(&a, &graph_node(&format!("n{index}")))));
+        edges.push(graph_edge(&a, &target));
+        edges.push(graph_edge(&b, &target));
+        let mut store = FrontierFake { edges };
+        let budget = q09::ToolBudget {
+            max_rows: 256,
+            ..q09::ToolBudget::named_query_default()
+        };
+        let value = walk_path(
+            &mut store,
+            &a.resource_key().map_err(|error| error.to_string())?,
+            &target.resource_key().map_err(|error| error.to_string())?,
+            budget,
+            &CancellationToken::new(),
+        )
+        .await?;
+        assert_eq!(
+            value.get("status"),
+            Some(&json!("path_found_incomplete_frontier")),
+            "{value}"
+        );
+        assert_eq!(value["path"].as_array().map(Vec::len), Some(2), "{value}");
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn search_continuation_returns_each_record_once_across_pages()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let fixture = read_support::Fixture::empty().await?;
+        fixture
+            .commit("a", "111111111111", "global", 0, &["one"], 10)
+            .await?;
+        fixture
+            .commit("b", "111111111111", "global", 0, &["two"], 20)
+            .await?;
+        let reader = Reader::open(fixture.url(), ReaderOptions::default()).await?;
+        let budget = q09::ToolBudget {
+            max_rows: 1,
+            ..q09::ToolBudget::search_default()
+        };
+        let cancel = CancellationToken::new();
+        let first = search_reader(&reader, QuerySpec::default(), None, budget, &cancel).await?;
+        assert_eq!(first["status"], json!("truncated"), "{first}");
+        let token = first["next"]
+            .as_str()
+            .ok_or("first page must carry a continuation")?;
+        let cursor = Cursor::parse(token)?;
+        let second =
+            search_reader(&reader, QuerySpec::default(), Some(&cursor), budget, &cancel).await?;
+        assert_eq!(second["status"], json!("complete"), "{second}");
+        let ids: Vec<&str> = [&first, &second]
+            .into_iter()
+            .flat_map(|page| {
+                page["evidence_ids"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+            })
+            .collect();
+        assert_eq!(ids, ["one", "two"]);
+        reader.close().await;
+        fixture.finish().await?;
+        Ok(())
     }
 }

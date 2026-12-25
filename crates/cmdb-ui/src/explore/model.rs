@@ -41,6 +41,7 @@ pub struct PageRequest {
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HoodNode {
     pub id: String,
+    pub aws_id: String,
     pub name: String,
     pub kind: String,
 }
@@ -63,6 +64,7 @@ impl Hood {
             .iter()
             .map(|row| HoodNode {
                 id: row.key.clone(),
+                aws_id: row.id.clone(),
                 name: row.name.clone(),
                 kind: row.kind.clone(),
             })
@@ -103,10 +105,13 @@ pub struct Merge {
 pub(super) struct Node {
     pub(super) name: String,
     pub(super) kind: String,
+    /// The raw AWS id (for example `i-123`), which search also matches.
+    pub(super) aws_id: String,
     pub(super) seen_from: BTreeSet<String>,
     pub(super) stack: Option<String>,
-    /// Stack id of the neighbour group this resource belongs to, folded or not.
-    pub(super) group: Option<String>,
+    /// Stack ids of every neighbour group this resource belongs to, folded or not: one
+    /// per root and relation that reaches it.
+    pub(super) groups: BTreeSet<String>,
 }
 
 /// Neighbours of one kind folded under one expanded root, by stack id.
@@ -147,7 +152,7 @@ pub(super) fn short_kind(kind: &str) -> String {
 pub(super) fn visible_counts(nodes: &BTreeMap<String, Node>) -> BTreeMap<&str, usize> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for node in nodes.values().filter(|node| node.stack.is_none()) {
-        if let Some(group) = &node.group {
+        for group in &node.groups {
             let count = counts.entry(group.as_str()).or_insert(0);
             *count = count.saturating_add(1);
         }
@@ -356,7 +361,7 @@ impl ExploreGraph {
         }
     }
 
-    /// Ids of drawn resources whose name or id contains `query`, ignoring case.
+    /// Ids of drawn resources whose name, id, or aws_id contains `query`, ignoring case.
     pub fn find(&self, query: &str) -> Vec<String> {
         let needle = query.to_lowercase();
         self.nodes
@@ -364,7 +369,8 @@ impl ExploreGraph {
             .filter(|(id, node)| {
                 self.drawn(id.as_str())
                     && (node.name.to_lowercase().contains(&needle)
-                        || id.to_lowercase().contains(&needle))
+                        || id.to_lowercase().contains(&needle)
+                        || node.aws_id.to_lowercase().contains(&needle))
             })
             .map(|(id, _)| id.clone())
             .take(FIND_CAP)
@@ -549,6 +555,7 @@ mod tests {
             hood.nodes,
             vec![HoodNode {
                 id: "k1".to_owned(),
+                aws_id: "i-1".to_owned(),
                 name: "web".to_owned(),
                 kind: "AWS::EC2::Instance".to_owned(),
             }]

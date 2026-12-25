@@ -21,15 +21,18 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
     if needle.is_empty() {
         return items;
     }
-    for (index, row) in rows.iter().enumerate() {
+    for row in rows {
         if items.len() >= MAX_ITEMS {
             break;
         }
         if contains(&row.name, &needle) || contains(&row.id, &needle) {
             items.push(PaletteItem::Resource {
-                index,
+                key: row.key.clone(),
                 name: row.name.clone(),
                 id: row.id.clone(),
+                account: row.account.clone(),
+                region: row.region.clone(),
+                shared_id: rows.iter().filter(|other| other.id == row.id).nth(1).is_some(),
             });
         }
     }
@@ -89,7 +92,7 @@ mod tests {
         );
         assert!(matches!(
             items.get(1),
-            Some(PaletteItem::Resource { index: 0, .. })
+            Some(PaletteItem::Resource { key, .. }) if key == "i-000000"
         ));
     }
 
@@ -102,18 +105,51 @@ mod tests {
         assert_eq!(
             palette_matches("GÖTEBORG", &rows),
             vec![PaletteItem::Resource {
-                index: 0,
+                key: "i-000077".to_owned(),
                 name: "製品 · Göteborg".to_owned(),
                 id: "i-000077".to_owned(),
+                account: String::new(),
+                region: String::new(),
+                shared_id: false,
             }]
         );
         assert_eq!(
             palette_matches("PROD", &rows),
             vec![PaletteItem::Resource {
-                index: 1,
+                key: "i-000078".to_owned(),
                 name: "prod-db".to_owned(),
                 id: "i-000078".to_owned(),
+                account: String::new(),
+                region: String::new(),
+                shared_id: false,
             }]
+        );
+    }
+
+    #[test]
+    fn given_two_resources_sharing_an_id_then_each_result_is_keyed_and_marked_shared() {
+        let mut a = row("ops-role", "arn:role");
+        a.key = "A|us-east-1|role|arn:role".to_owned();
+        a.account = "111".to_owned();
+        a.region = "us-east-1".to_owned();
+        let mut b = row("ops-role", "arn:role");
+        b.key = "B|us-east-1|role|arn:role".to_owned();
+        b.account = "222".to_owned();
+        b.region = "us-east-1".to_owned();
+        let items = palette_matches("ops", &[a, b]);
+        let keys: Vec<(&str, bool)> = items
+            .iter()
+            .filter_map(|item| match item {
+                PaletteItem::Resource { key, shared_id, .. } => Some((key.as_str(), *shared_id)),
+                PaletteItem::Action(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                ("A|us-east-1|role|arn:role", true),
+                ("B|us-east-1|role|arn:role", true),
+            ]
         );
     }
 

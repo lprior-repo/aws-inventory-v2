@@ -68,14 +68,19 @@ impl PaletteAction {
     }
 }
 
-/// One result row: an action, or a loaded resource by its index in the rows.
+/// One result row: an action, or a loaded resource identified by its full row key.
+/// `shared_id` is set when another loaded resource has the same ID, so the row also shows
+/// its account and region.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PaletteItem {
     Action(PaletteAction),
     Resource {
-        index: usize,
+        key: String,
         name: String,
         id: String,
+        account: String,
+        region: String,
+        shared_id: bool,
     },
 }
 
@@ -92,6 +97,14 @@ impl PaletteItem {
     pub(crate) fn label(&self) -> String {
         match self {
             PaletteItem::Action(action) => action.label().to_owned(),
+            PaletteItem::Resource {
+                name,
+                id,
+                account,
+                region,
+                shared_id,
+                ..
+            } if *shared_id => format!("{name}  ·  {id}  ·  {account} {region}"),
             PaletteItem::Resource { name, id, .. } => format!("{name}  ·  {id}"),
         }
     }
@@ -125,9 +138,12 @@ mod tests {
             "Action"
         );
         let resource = PaletteItem::Resource {
-            index: 0,
+            key: "k".to_owned(),
             name: "a".to_owned(),
             id: "i-1".to_owned(),
+            account: String::new(),
+            region: String::new(),
+            shared_id: false,
         };
         assert_eq!(resource.category(), "Resource");
     }

@@ -45,7 +45,7 @@ const REQUIRED_SECTIONS: u8 = 0x7f;
 /// Constant, so equal stored data gives equal file content.
 const SWEEP_ID: &str = "aws-inventory-snapshot";
 const PROVENANCE: &str = "postgres";
-const TAG_SOURCE: TagSource = TagSource::Inline;
+// No longer const; computed per tag from scope_key presence.
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Key {
@@ -66,6 +66,7 @@ pub(crate) struct StoredTag {
     pub coverage: TagCoverage,
     pub observed_at_ms: i64,
     pub last_complete_at_ms: Option<i64>,
+    pub producer: TagSource,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -290,6 +291,7 @@ fn sweep_section(
     completion: SweepCompletion,
     started_ms: i64,
     finished_ms: i64,
+    partition: Partition,
 ) -> Result<(u32, Vec<u8>), Refusal> {
     let mut coverage = Vec::new();
     coverage
@@ -320,7 +322,7 @@ fn sweep_section(
         _ => Refusal::Invalid,
     };
     let identity = SweepIdentity::new(SweepIdentityInput {
-        partition: Partition::Aws,
+        partition,
         accounts: accounts.into_iter().collect(),
         regions: regions.into_iter().collect(),
         services: services.into_iter().collect(),
@@ -358,10 +360,15 @@ pub(crate) fn build(
     }
     let folded = fold_coverage(&read.scopes);
     let (admitted, completion) = admitted_scopes(&folded);
-    let (sweep_count, sweep) = sweep_section(&folded, completion, started_ms, finished_ms)?;
+    let (sweep_count, sweep) = sweep_section(&folded, completion, started_ms, finished_ms, identity.partition)?;
 
     let identity_bytes = encoded(|out| {
-        out.array(3)?.u8(1)?.u8(0)?.bytes(identity.catalog_digest)?;
+        let partition = match identity.partition {
+            Partition::Aws => 0,
+            Partition::AwsCn => 1,
+            Partition::AwsUsGov => 2,
+        };
+        out.array(3)?.u8(1)?.u8(partition)?.bytes(identity.catalog_digest)?;
         Ok(())
     })?;
 
@@ -394,7 +401,7 @@ pub(crate) fn build(
             let tag_history = TagHistory::new(
                 resource_key(key)?,
                 tag.coverage,
-                TAG_SOURCE,
+                tag.producer,
                 tag.observed_at_ms,
                 tag.last_complete_at_ms,
                 pairs,

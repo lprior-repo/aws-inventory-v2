@@ -1,10 +1,10 @@
 //! Publication of registry outcomes from the records already held by the report.
 
 use inventory_assessment::{
-    evidence::{
+        evidence::{
         fact::{
             AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference,
-            FindingLog, ObservationInput, ReasonCode,
+            FindingLog, MAX_LOG_ENTRIES, ObservationInput, ReasonCode,
         },
         view::{
             FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
@@ -13,6 +13,7 @@ use inventory_assessment::{
     },
     waste::registry::{CHECKS, Check, Context, Disposition, Runner, SECTION, SavingsClaim},
 };
+use super::decision::{Reason, Refusal, refuse};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, Region, ResourceKey, ScopeOutcome},
@@ -26,12 +27,13 @@ const SOURCE: &[u8] = b"inventory-snapshot";
 pub(crate) fn context<'a>(
     catalog: &'a RuntimeCatalog<'a>,
     records: &'a [(ResourceKey, Record)],
-    scopes: &[super::scopes::ScopeRow],
+    scopes: &'a [super::scopes::ScopeRow],
     observed_at_ms: i64,
 ) -> Context<'a> {
     let mut complete = BTreeMap::new();
-    for row in scopes.iter().filter(|row| row.service.as_str() == "ec2") {
+    for row in scopes {
         let key = (
+            row.service.as_str(),
             row.account.as_str(),
             row.region.as_str(),
             row.operation.as_str(),
@@ -42,13 +44,19 @@ pub(crate) fn context<'a>(
             .and_modify(|all| *all &= observed)
             .or_insert(observed);
     }
-    Context::new(catalog, records, observed_at_ms, |resource, operation| {
-        complete.get(&(
-            resource.account.as_str(),
-            resource.region.as_str(),
-            operation,
-        )) == Some(&true)
-    })
+    Context::new(
+        catalog,
+        records,
+        observed_at_ms,
+        move |resource, service, operation| {
+            complete.get(&(
+                service,
+                resource.account.as_str(),
+                resource.region.as_str(),
+                operation,
+            )) == Some(&true)
+        },
+    )
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -90,7 +98,7 @@ impl<'a> Waste<'a> {
         context: &Context<'a>,
         account: Option<&AccountId>,
         observed_at_ms: u64,
-    ) -> anyhow::Result<Self> {
+    ) -> anyhow::Result<Result<Self, Refusal>> {
         let mut waste = Self {
             rows: Vec::new(),
             logs: BTreeMap::new(),
@@ -119,7 +127,11 @@ impl<'a> Waste<'a> {
                                 // evidence and recommendation from the other check.
                                 *savings = None;
                             }
-                            waste.publish(check, resource, record, observed_at_ms, *savings)?;
+                            if let Err(refusal) =
+                                waste.publish(check, resource, record, observed_at_ms, *savings)?
+                            {
+                                return Ok(Err(refusal));
+                            }
                         }
                         waste.rows.push(ResultRow {
                             check,
@@ -139,7 +151,7 @@ impl<'a> Waste<'a> {
                 }
             }
         }
-        Ok(waste)
+        Ok(Ok(waste))
     }
 
     fn publish(
@@ -149,11 +161,23 @@ impl<'a> Waste<'a> {
         record: &Record,
         observed_at_ms: u64,
         savings: Option<SavingsClaim>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Result<(), Refusal>> {
         let entry = self
             .logs
             .entry((&resource.account, &resource.region))
             .or_default();
+        // One finding log holds `MAX_LOG_ENTRIES` per account and region; the
+        // report refuses rather than drop the finding that would overflow it.
+        if entry.log.len() >= MAX_LOG_ENTRIES {
+            return Ok(Err(refuse(
+                Reason::SectionTooLarge,
+                format!(
+                    "more than {MAX_LOG_ENTRIES} waste findings for account {} in region {}; the report refuses rather than truncate",
+                    resource.account.as_str(),
+                    resource.region.as_str()
+                ),
+            )));
+        }
         let subject_key = resource.id.as_str().as_bytes();
         let rule_id = check.id.as_bytes();
         anyhow::ensure!(
@@ -192,7 +216,7 @@ impl<'a> Waste<'a> {
                 }
             }),
         })?;
-        Ok(())
+        Ok(Ok(()))
     }
 
     pub(crate) fn add_section(
@@ -380,7 +404,7 @@ mod tests {
         let records = [];
         let scopes = [];
         let context = context(&catalog, &records, &scopes, 1);
-        let waste = Waste::assess(&context, None, 1)?;
+        let waste = Waste::assess(&context, None, 1)??;
         let rows = waste.json();
         let rows = rows.as_array().expect("waste report rows");
 

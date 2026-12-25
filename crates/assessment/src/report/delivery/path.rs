@@ -5,17 +5,24 @@ pub mod decision;
 use super::path::decision::{PathDecision, classify_path_facts};
 use crate::evidence::view::AssessmentView;
 use std::fs::{self, File};
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::io;
 #[cfg(target_os = "linux")]
+use std::io::Write;
+use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "linux", windows))]
 use std::sync::atomic::{AtomicU64, Ordering};
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::{file_identity, publish_handle_relative};
 
 #[cfg(target_os = "linux")]
 const DIRECTORY_FLAGS: rustix::fs::OFlags = rustix::fs::OFlags::RDONLY
     .union(rustix::fs::OFlags::DIRECTORY)
     .union(rustix::fs::OFlags::NOFOLLOW)
     .union(rustix::fs::OFlags::CLOEXEC);
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 static NEXT_TEMPORARY_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, thiserror::Error)]
@@ -93,7 +100,11 @@ impl FileIdentity {
 #[derive(Debug)]
 pub struct PublishedReport {
     file_name: String,
+    // Held to pin `parent_path`.
+    #[cfg_attr(windows, expect(dead_code))]
     parent: File,
+    #[cfg(windows)]
+    parent_path: PathBuf,
     parent_identity: FileIdentity,
     file_identity: FileIdentity,
     byte_len: usize,
@@ -105,7 +116,11 @@ impl PublishedReport {
     }
 
     pub fn open_file(&self) -> Result<File, DeliveryError> {
-        open_published_file(&self.parent, &self.file_name, self.file_identity)
+        #[cfg(not(windows))]
+        let parent = &self.parent;
+        #[cfg(windows)]
+        let parent = &self.parent_path;
+        open_published_file(parent, &self.file_name, self.file_identity)
     }
 
     pub fn parent_identity(&self) -> FileIdentity {
@@ -329,7 +344,17 @@ pub fn resolve_output_path(
             file_name,
         })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let (parent, parent_path, file_name) =
+            windows::open_requested_parent(&root_path, requested)?;
+        Ok(ApprovedOutputPath {
+            parent_path,
+            parent,
+            file_name,
+        })
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = root_path;
         Err(PathError::UnsupportedPlatform)
@@ -402,6 +427,8 @@ fn publish_approved_bytes(
     Ok(PublishedReport {
         file_name: approved.file_name,
         parent: approved.parent,
+        #[cfg(windows)]
+        parent_path: approved.parent_path,
         parent_identity,
         file_identity: published_identity,
         byte_len: bytes.len(),
@@ -485,7 +512,7 @@ fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, Deliver
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn staging_name(suffix: &str) -> Result<String, DeliveryError> {
     let nonce = NEXT_TEMPORARY_ID
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
@@ -589,7 +616,7 @@ fn rename_entry(
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn file_identity(_: &File) -> Result<FileIdentity, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
@@ -631,7 +658,10 @@ fn open_published_file(
     Ok(file)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+use windows::open_published_file;
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn open_published_file(_: &File, _: &str, _: FileIdentity) -> Result<File, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
@@ -667,7 +697,7 @@ fn ensure_approved_parent_current(parent_path: &Path, expected: &File) -> Result
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn publish_handle_relative(
     _: &Path,
     _: &File,
@@ -726,6 +756,9 @@ pub fn publish_bundle_new(
     if !fs::metadata(&root_path).map_err(PathError::Io)?.is_dir() {
         return Err(PathError::DestinationNotDirectory.into());
     }
+    #[cfg(windows)]
+    return windows::publish_bundle(&root_path, dir_name, names, &files, byte_len);
+    #[cfg(not(windows))]
     publish_bundle_linux(&root_path, dir_name, names, &files, byte_len)
 }
 
@@ -833,7 +866,7 @@ fn remove_staged_bundle(
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn publish_bundle_linux(
     _: &Path,
     _: &str,

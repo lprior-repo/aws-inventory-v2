@@ -37,7 +37,7 @@ impl super::Actions for ExistingDatabase {
 }
 
 #[tokio::test]
-#[cfg(feature = "runtime")]
+#[cfg(all(feature = "runtime", unix))]
 async fn given_unreachable_admin_when_drop_fails_then_run_report_names_database_and_fails()
 -> TestResult {
     let socket = tokio::net::TcpSocket::new_v4()?;
@@ -163,7 +163,7 @@ async fn given_pre_create_failure_when_creating_owned_database_then_returns_erro
 }
 
 #[tokio::test]
-#[cfg(feature = "runtime")]
+#[cfg(all(feature = "runtime", unix))]
 async fn given_lost_create_reply_when_backend_exits_then_run_reports_database_without_drop()
 -> TestResult {
     let removals = Arc::new(AtomicUsize::new(0));

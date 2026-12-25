@@ -22,6 +22,7 @@ inventory-harness e2e run --work <empty-dir> [--postgres-url <admin-url>] [--see
 inventory-harness postgres up [--runtime docker|podman] | down [--volumes] | url | prune | fixture -- COMMAND [ARG ...]";
 
 pub(super) enum Command {
+    #[cfg(unix)]
     HeadToHead(inventory_harness::head_to_head::Args),
     Install { destination: PathBuf, root: PathBuf },
     CatalogBootstrap { root: PathBuf },

@@ -8,6 +8,7 @@ fn cli(args: &[&str]) -> TestResult<std::process::Output> {
     Ok(Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .args(args)
         .env_clear()
+        .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
         .env("RUST_LOG", "off")
         .env("AWS_CONFIG_FILE", "/dev/null")
         .env("AWS_SHARED_CREDENTIALS_FILE", "/dev/null")

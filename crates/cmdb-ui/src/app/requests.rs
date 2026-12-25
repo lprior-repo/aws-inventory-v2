@@ -43,20 +43,38 @@ impl App {
         if result.is_err() {
             self.retry_worker = self.worker.as_ref().is_none_or(DataWorker::is_closed);
         }
+        let previous = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .map(|table| table.filter());
         let accepted = self
             .table(cx)
             .borrow_mut::<ResourceTable>()
-            .is_some_and(|mut table| table.apply_filter_result(cx, filter, result));
+            .is_some_and(|mut table| table.apply_filter_result(cx, filter.clone(), result));
         if !accepted {
             let accepted_filter = self.filter(cx);
             self.sync_filter_inputs(cx, &accepted_filter);
         } else {
             self.map_history.clear();
-            self.investigation_override = None;
+            let current = self
+                .table(cx)
+                .borrow::<ResourceTable>()
+                .map(|table| table.filter());
+            if let Some(current) = current
+                && Self::clears_investigation_bookmark(previous.as_ref(), &current)
+            {
+                self.investigation_override = None;
+            }
             self.reset_copy_feedback(cx);
         }
         self.refresh(cx);
         accepted
+    }
+
+    /// A refresh of the same scope keeps the bookmarked investigation; only a change of scope
+    /// (a new search, facet, or tag) moves away from it.
+    fn clears_investigation_bookmark(previous: Option<&Filter>, accepted: &Filter) -> bool {
+        previous != Some(accepted)
     }
 
     pub(super) fn sync_filter_inputs(&self, cx: &mut Cx, filter: &Filter) {
@@ -167,5 +185,32 @@ impl App {
         {
             table.graph_request_failed(cx, error);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_a_refresh_of_the_same_scope_then_the_bookmarked_investigation_is_kept() {
+        let scope = Filter {
+            query: "vpc".to_owned(),
+            ..Filter::default()
+        };
+        assert!(!App::clears_investigation_bookmark(Some(&scope), &scope));
+    }
+
+    #[test]
+    fn given_a_new_scope_then_the_bookmarked_investigation_is_released() {
+        let previous = Filter {
+            query: "vpc".to_owned(),
+            ..Filter::default()
+        };
+        let next = Filter {
+            query: "subnet".to_owned(),
+            ..Filter::default()
+        };
+        assert!(App::clears_investigation_bookmark(Some(&previous), &next));
     }
 }

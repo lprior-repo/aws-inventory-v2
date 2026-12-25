@@ -339,9 +339,14 @@ impl App {
             self.reset_filters(cx);
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
-            self.request_page(cx);
-            self.refresh_ontology(cx);
+            self.refresh_estate(cx);
         }
+    }
+
+    /// The one refresh: reloads the inventory page and the ontology read after it.
+    pub(super) fn refresh_estate(&mut self, cx: &mut Cx) {
+        self.request_page(cx);
+        self.refresh_ontology(cx);
     }
 
     pub(super) fn handle_filters(&mut self, cx: &mut Cx, actions: &Actions) {

@@ -2,8 +2,20 @@ use super::*;
 use inventory_assessment::snapshot::s08;
 use proptest::prelude::*;
 use std::process::ExitCode;
+use std::fmt;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[derive(Debug)]
+struct TestError(String);
+
+impl fmt::Display for TestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl std::error::Error for TestError {}
 
 const CATALOG: &[u8] = b"reviewed catalog bytes";
 const DIGEST: [u8; 32] = [7; 32];
@@ -53,6 +65,7 @@ fn tag(observed_at_ms: i64) -> StoredTag {
         coverage: TagCoverage::Complete,
         observed_at_ms,
         last_complete_at_ms: Some(observed_at_ms),
+        producer: TagSource::Inline,
     }
 }
 
@@ -760,6 +773,7 @@ fn arbitrary_read() -> impl Strategy<Value = Read> {
                             TagCoverage::Partial
                         },
                         observed_at_ms: observed,
+                        producer: TagSource::Inline,
                         last_complete_at_ms: complete.then_some(observed),
                     }),
                 });
@@ -913,4 +927,60 @@ proptest! {
         once.scopes = paged;
         prop_assert_eq!(built(&once, 50, 60), built(&read, 50, 60));
     }
+}
+
+fn read_in(region: &str) -> Read {
+    let mut read = read(&["i-1"]);
+    for record in &mut read.records {
+        record.key.region = region.to_owned();
+    }
+    for row in &mut read.rows {
+        row.key.region = region.to_owned();
+    }
+    for scope in &mut read.scopes {
+        scope.region = region.to_owned();
+    }
+    read
+}
+
+#[test]
+fn each_partition_round_trips_its_own_regions_and_refuses_others() -> TestResult {
+    for (partition, region) in [
+        (Partition::Aws, "us-east-1"),
+        (Partition::AwsCn, "cn-north-1"),
+        (Partition::AwsUsGov, "us-gov-west-1"),
+    ] {
+        let identity = SnapshotIdentity {
+            partition,
+            catalog_digest: &DIGEST,
+        };
+        let read = read_in(region);
+        let built = candidate(&read, CATALOG, &identity, 1, 40).map_err(Refusal::as_str)?;
+        s08::validate_snapshot(&built.bytes, built.directory_length)?;
+        snap::open(&identity, &built.bytes)?;
+        if partition != Partition::Aws {
+            assert!(
+                candidate(&read, CATALOG, &self::identity(), 1, 40).is_err(),
+                "{region} was accepted as commercial"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_stored_tag_producer_reaches_the_snapshot() -> TestResult {
+    let inline = read(&["i-1"]);
+    let mut dedicated = inline.clone();
+    for row in &mut dedicated.rows {
+        if let Some(tag) = &mut row.tag {
+            tag.producer = TagSource::Dedicated;
+        }
+    }
+    let inline = built(&inline, 1, 40).map_err(Refusal::as_str)?;
+    let dedicated = built(&dedicated, 1, 40).map_err(Refusal::as_str)?;
+    opened(&dedicated, tag_count)?;
+    // Only the producer differs between the two inputs.
+    assert_ne!(inline.bytes, dedicated.bytes);
+    Ok(())
 }

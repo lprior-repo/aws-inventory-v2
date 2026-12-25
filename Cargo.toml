@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/assessment", "crates/engine", "crates/aws", "crates/sdk-runtime", "crates/wire", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer", "crates/deployment"]
+members = ["crates/core", "crates/assessment", "crates/engine", "crates/aws", "crates/sdk-runtime", "crates/wire", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer", "crates/deployment", "crates/windows"]
 exclude = ["aws-inventory-uring"]
 resolver = "3"
 
@@ -19,6 +19,7 @@ inventory-control = { path = "crates/control" }
 inventory-read = { path = "crates/inventory-read" }
 inventory-deployment = { path = "crates/deployment" }
 inventory-writer = { path = "crates/inventory-writer" }
+inventory-windows = { path = "crates/windows" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 thiserror = "2.0.21"

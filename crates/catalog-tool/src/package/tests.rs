@@ -52,6 +52,7 @@ fn synthetic_tree(root: &Path) -> TestResult {
         }
         fs::write(path, content)?;
     }
+    #[cfg(unix)]
     std::os::unix::fs::symlink("README.md", root.join("link.md"))?;
     Ok(())
 }
@@ -266,6 +267,7 @@ fn exported_tree_catalog_receipt_does_not_truncate_source_archive() -> TestResul
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn checkout_package_rejects_a_tracked_file_through_an_external_symlinked_parent() -> TestResult {
     use std::process::Command;
@@ -296,6 +298,7 @@ fn checkout_package_rejects_a_tracked_file_through_an_external_symlinked_parent(
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn checkout_package_rejects_a_tracked_file_through_an_in_root_symlinked_parent() -> TestResult {
     use std::process::Command;

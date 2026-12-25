@@ -125,7 +125,15 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
             refuse_on!(source::read_database(&url, &runtime, &plans, account, now_ms).await?)
         }
         SourceArg::History(dir, as_of) => {
-            let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime);
+            let partition = match options.partition.as_str() {
+                "aws" => Partition::Aws,
+                "aws-cn" => Partition::AwsCn,
+                "aws-us-gov" => Partition::AwsUsGov,
+                _ => {
+                    return Ok(Err(refuse(Reason::HistoryInvalid, "invalid partition".to_owned())));
+                }
+            };
+            let identity = SnapshotIdentity::for_catalog(partition, &runtime);
             refuse_on!(source::read_history(
                 dir, as_of, &identity, &runtime, &plans, account
             ))
@@ -175,11 +183,14 @@ async fn report(options: &ReportArgs) -> Run<std::path::PathBuf> {
         None => None,
     };
     let observed_at = render::observed_at_ms(&source.identity);
-    let waste = waste::Waste::assess(
+    let waste = match waste::Waste::assess(
         &waste::context(&runtime, &source.records, &source.rows, observed_at),
         account,
         u64::try_from(observed_at)?,
-    )?;
+    )? {
+        Ok(waste) => waste,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
     let report = render::Report {
         identity: &source.identity,
         catalog_digest: &source.catalog_digest,

@@ -50,6 +50,8 @@ pub enum EvalError {
     Allocation,
     #[error("integer arithmetic overflowed")]
     ArithmeticOverflow,
+    #[error("division by zero")]
+    DivisionByZero,
     #[error("query expression has incompatible scalar types")]
     TypeMismatch,
     #[error("query evaluation was cancelled")]
@@ -135,7 +137,8 @@ type GroupMap<'a> = BTreeMap<GroupKey, Vec<&'a WorkRow>>;
 
 enum AggregateAccumulator {
     Count(i64),
-    Sum(Option<i64>),
+    /// Held wide so only the final total has to fit in `i64`.
+    Sum(Option<i128>),
     Min(Option<Scalar>),
     Max(Option<Scalar>),
 }
@@ -161,10 +164,11 @@ impl AggregateAccumulator {
                 let Scalar::Integer(value) = value else {
                     return Err(EvalError::TypeMismatch);
                 };
-                let next = i128::from(sum.unwrap_or(0))
-                    .checked_add(i128::from(value))
-                    .ok_or(EvalError::ArithmeticOverflow)?;
-                *sum = super::decision::checked_i64_result(next);
+                *sum = Some(
+                    sum.unwrap_or(0)
+                        .checked_add(i128::from(value))
+                        .ok_or(EvalError::ArithmeticOverflow)?,
+                );
             }
             Self::Min(best) => update_extreme(best, value, Ordering::Less)?,
             Self::Max(best) => update_extreme(best, value, Ordering::Greater)?,
@@ -172,13 +176,15 @@ impl AggregateAccumulator {
         Ok(())
     }
 
-    fn finish(self) -> Scalar {
-        match self {
+    fn finish(self) -> Result<Scalar, EvalError> {
+        Ok(match self {
             Self::Count(count) => Scalar::Integer(count),
-            Self::Sum(Some(sum)) => Scalar::Integer(sum),
+            Self::Sum(Some(sum)) => Scalar::Integer(
+                super::decision::checked_i64_result(sum).ok_or(EvalError::ArithmeticOverflow)?,
+            ),
             Self::Sum(None) | Self::Min(None) | Self::Max(None) => Scalar::Null,
             Self::Min(Some(value)) | Self::Max(Some(value)) => value,
-        }
+        })
     }
 }
 
@@ -573,8 +579,12 @@ fn apply_join(
             let include = match (kind, on) {
                 (JoinKind::Cross, None) => true,
                 (_, Some(expression)) => {
-                    eval_expr(expression, &joined_work, plan, tables.schema())?
-                        == Scalar::Boolean(true)
+                    boolean_operand(eval_expr(
+                        expression,
+                        &joined_work,
+                        plan,
+                        tables.schema(),
+                    )?)? == Some(true)
                 }
                 _ => false,
             };
@@ -749,7 +759,7 @@ fn project_aggregates(
             return Ok(Vec::new());
         }
         values.try_reserve(1).map_err(|_| EvalError::Allocation)?;
-        values.push(accumulator.finish());
+        values.push(accumulator.finish()?);
     }
     let bytes = row_encoded_bytes(&values)?;
     if !state.reserve_storage(values.len(), bytes) {
@@ -870,7 +880,7 @@ fn project_group(
                 projected
                     .try_reserve(1)
                     .map_err(|_| EvalError::Allocation)?;
-                projected.push(accumulator.finish());
+                projected.push(accumulator.finish()?);
             }
             expression => projected.push(eval_expr(expression, first, plan, tables.schema())?),
         }
@@ -1002,6 +1012,9 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
             }
             match (left, right) {
                 (Scalar::Integer(left), Scalar::Integer(right)) => {
+                    if operator == BinaryKind::Divide && right == 0 {
+                        return Err(EvalError::DivisionByZero);
+                    }
                     let value = match operator {
                         BinaryKind::Add => left.checked_add(right),
                         BinaryKind::Subtract => left.checked_sub(right),
@@ -1158,11 +1171,21 @@ fn sort_by_keys(
 
 fn compare_keys(left: &[Scalar], right: &[Scalar], plan: &CompiledReadPlan) -> Ordering {
     for ((a, b), item) in left.iter().zip(right).zip(&plan.order_by) {
-        let ordering = scalar_cmp(a, b).unwrap_or(Ordering::Equal);
-        let ordering = if item.descending {
-            ordering.reverse()
-        } else {
-            ordering
+        // NULL placement is independent of the sort direction.
+        let ordering = match (a, b) {
+            (Scalar::Null, Scalar::Null) => Ordering::Equal,
+            (Scalar::Null, _) if item.nulls_first => Ordering::Less,
+            (Scalar::Null, _) => Ordering::Greater,
+            (_, Scalar::Null) if item.nulls_first => Ordering::Greater,
+            (_, Scalar::Null) => Ordering::Less,
+            _ => {
+                let ordering = scalar_cmp(a, b).unwrap_or(Ordering::Equal);
+                if item.descending {
+                    ordering.reverse()
+                } else {
+                    ordering
+                }
+            }
         };
         if ordering != Ordering::Equal {
             return ordering;

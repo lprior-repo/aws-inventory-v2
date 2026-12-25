@@ -388,11 +388,11 @@ async fn seed_and_drain(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     metrics: &mut crate::SweepMetrics,
-    discover: impl Future<Output = Result<Vec<Region>, SweepError>>,
+    regions: Vec<Region>,
+    planned: (Vec<WorkSpec>, std::collections::BTreeSet<String>),
     region_overflow: &'static str,
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
-    let regions = discover.await?;
     let enabled_regions = regions
         .iter()
         .filter_map(|region| match region {
@@ -400,7 +400,7 @@ async fn seed_and_drain(
             Region::Regional(region) => Some(region.as_str().to_owned()),
         })
         .collect::<std::collections::BTreeSet<_>>();
-    let roots = seed_enumerations(context, sweep, &regions, |hosts| {
+    let roots = seed_roots(context, planned, |hosts| {
         drop(inventory_sdk_runtime::prefetch_dns(hosts));
     })
     .await?;

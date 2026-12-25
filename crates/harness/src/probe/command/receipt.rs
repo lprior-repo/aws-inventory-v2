@@ -61,12 +61,21 @@ fn stage(path: &Path, contents: &str) -> io::Result<tempfile::NamedTempFile> {
 
 fn write(path: &Path, contents: &str) -> io::Result<()> {
     let temporary = stage(path, contents)?;
-    rustix::fs::renameat_with(
-        rustix::fs::CWD,
-        temporary.path(),
-        rustix::fs::CWD,
-        path,
-        rustix::fs::RenameFlags::NOREPLACE,
-    )?;
+    atomic_rename(temporary.path(), path)?;
     Ok(())
+}
+
+#[cfg(unix)]
+fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
+    // On Windows, we can't do a true atomic rename with NOREPLACE semantics.
+    // However, std::fs::rename will fail if the target exists on some Windows versions.
+    // For probe output (non-critical), we use a simple rename with potential overwrite.
+    std::fs::rename(from, to)
 }

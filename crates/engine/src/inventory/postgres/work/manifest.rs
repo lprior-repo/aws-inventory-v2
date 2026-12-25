@@ -27,6 +27,17 @@ impl PgStore {
             .await
     }
 
+    pub async fn create_fleet_sweep_manifest(
+        &self,
+        sweep: &SweepId,
+        account: &str,
+        partition: crate::inventory::SweepPartition,
+        regions: Option<&[String]>,
+    ) -> Result<(), StoreError> {
+        self.create_fleet_sweep_manifest_guarded(sweep, account, partition, regions, None)
+            .await
+    }
+
     pub async fn create_sweep_manifest_with_plan(
         &self,
         sweep: &SweepId,
@@ -37,10 +48,53 @@ impl PgStore {
             .await
     }
 
+    pub async fn create_fleet_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        regions: Option<&[String]>,
+        plan: &SweepPlan,
+    ) -> Result<(), StoreError> {
+        self.create_fleet_sweep_manifest_with_plan_guarded(sweep, account, regions, plan, None)
+            .await
+    }
+
     pub(in crate::inventory::postgres) async fn create_sweep_manifest_with_plan_guarded(
         &self,
         sweep: &SweepId,
         account: &AccountId,
+        plan: &SweepPlan,
+        guard: Option<&fleet::FleetLease>,
+    ) -> Result<(), StoreError> {
+        self.publish_plan(sweep, account, None, plan, guard).await
+    }
+
+    pub(in crate::inventory::postgres) async fn create_fleet_sweep_manifest_with_plan_guarded(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        regions: Option<&[String]>,
+        plan: &SweepPlan,
+        guard: Option<&fleet::FleetLease>,
+    ) -> Result<(), StoreError> {
+        let partition = plan.selection().partition();
+        // Empty means every enabled region; order does not change the selection.
+        let mut regions = regions.map(<[String]>::to_vec).unwrap_or_default();
+        regions.sort_unstable();
+        regions.dedup();
+        if regions.iter().any(|region| !partition.accepts_region(region)) {
+            return Err(StoreError::Invalid("selected region partition mismatch"));
+        }
+        self.publish_plan(sweep, account, Some(&regions), plan, guard)
+            .await
+    }
+
+    /// `regions` is the fleet request recorded on the sweep, if this is one.
+    async fn publish_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        regions: Option<&[String]>,
         plan: &SweepPlan,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<(), StoreError> {
@@ -55,13 +109,14 @@ impl PgStore {
         fleet::validate(&mut tx, guard, account).await?;
         let awaiting = accounts::awaiting_manifest(&mut tx, sweep, account).await?;
         let inserted = sqlx::query(
-            "INSERT INTO inventory.sweeps(sweep_id,account,partition,started_at) \
-             VALUES($1,$2,$3,$4) ON CONFLICT(sweep_id) DO NOTHING",
+            "INSERT INTO inventory.sweeps(sweep_id,account,partition,started_at,regions) \
+             VALUES($1,$2,$3,$4,$5) ON CONFLICT(sweep_id) DO NOTHING",
         )
         .bind(sweep.as_str())
         .bind(account.as_str())
         .bind(plan.selection().partition().as_str())
         .bind(now()?)
+        .bind(regions.unwrap_or_default())
         .execute(&mut *tx)
         .await?;
         let stored: Option<StoredSweepManifest> =
@@ -79,6 +134,21 @@ impl PgStore {
         };
         if partition != plan.selection().partition().as_str() {
             return Err(StoreError::Invalid("sweep partition mismatch"));
+        }
+        if let Some(regions) = regions
+            && inserted.rows_affected() == 0
+        {
+            let same_selection: bool =
+                sqlx::query_scalar("SELECT regions=$2 FROM inventory.sweeps WHERE sweep_id=$1")
+                    .bind(sweep.as_str())
+                    .bind(regions)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if !same_selection {
+                return Err(StoreError::Invalid(
+                    "resume with the sweep's original region selection and partition",
+                ));
+            }
         }
         let expected_fingerprint = plan.authority_fingerprint();
         if let Some(fingerprint) = fingerprint {
@@ -153,6 +223,59 @@ impl PgStore {
             completion::record_legacy_plan_start(&mut tx, sweep, &account).await?;
         } else {
             completion::validate_legacy_plan_start(&mut tx, sweep, &account).await?;
+        }
+        if awaiting && inserted.rows_affected() == 1 {
+            sqlx::query("SELECT pg_notify($1, '')")
+                .bind(channel(sweep)?)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(in crate::inventory::postgres) async fn create_fleet_sweep_manifest_guarded(
+        &self,
+        sweep: &SweepId,
+        account: &str,
+        partition: crate::inventory::SweepPartition,
+        regions: Option<&[String]>,
+        guard: Option<&fleet::FleetLease>,
+    ) -> Result<(), StoreError> {
+        let account = AccountId::parse(account)?;
+        let mut tx = self.pool.begin().await?;
+        lease::lock(&mut tx).await?;
+        fleet::validate(&mut tx, guard, &account).await?;
+        let awaiting = accounts::awaiting_manifest(&mut tx, sweep, &account).await?;
+        
+        // Empty means every enabled region; order does not change the selection.
+        let mut regions_array = regions.map(|r| r.to_vec()).unwrap_or_default();
+        regions_array.sort_unstable();
+        regions_array.dedup();
+        let inserted = sqlx::query("INSERT INTO sweeps(sweep_id,account,partition,started_at,regions) VALUES($1,$2,$3,$4,$5) ON CONFLICT(sweep_id) DO NOTHING")
+            .bind(sweep.as_str())
+            .bind(account.as_str())
+            .bind(partition.as_str())
+            .bind(now()?)
+            .bind(&regions_array)
+            .execute(&mut *tx).await?;
+        if inserted.rows_affected() == 1 {
+            completion::record_legacy_plan_start(&mut tx, sweep, &account).await?;
+        } else {
+            completion::validate_legacy_plan_start(&mut tx, sweep, &account).await?;
+            let same_selection: bool = sqlx::query_scalar(
+                "SELECT partition=$2 AND regions=$3 FROM sweeps WHERE sweep_id=$1",
+            )
+            .bind(sweep.as_str())
+            .bind(partition.as_str())
+            .bind(&regions_array)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !same_selection {
+                return Err(StoreError::Invalid(
+                    "resume with the sweep's original region selection and partition",
+                ));
+            }
         }
         if awaiting && inserted.rows_affected() == 1 {
             sqlx::query("SELECT pg_notify($1, '')")

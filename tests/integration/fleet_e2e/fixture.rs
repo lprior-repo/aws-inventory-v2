@@ -30,6 +30,8 @@ impl Fixture {
         let mut command = Command::new(&self.binary);
         command
             .env_clear()
+            // Winsock and the system resolver need SystemRoot on Windows.
+            .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
             .env("AWS_CONFIG_FILE", &self.config)
             .env("AWS_SHARED_CREDENTIALS_FILE", &self.credentials)
             .env(
@@ -69,7 +71,6 @@ impl Fixture {
         command
     }
 
-    #[cfg(unix)]
     pub(super) fn daemon(
         &self,
         peer: &Peer,
@@ -87,7 +88,6 @@ impl Fixture {
         command
     }
 
-    #[cfg(unix)]
     pub(super) fn remove_cold_inputs(&self) -> Result<()> {
         std::fs::remove_file(&self.catalog)?;
         std::fs::remove_file(&self.credentials)?;
@@ -179,6 +179,23 @@ impl Fixture {
             cache.join(format!("{key}.json")),
             serde_json::to_vec(&token)?,
         )?;
+        Ok(())
+    }
+
+    /// Restrict every target to `region`, which discovery may not return.
+    pub(super) fn request_region(&self, region: &str) -> Result<()> {
+        let mut plan: Value = toml::from_str(&std::fs::read_to_string(&self.plan)?)?;
+        let targets = plan
+            .get_mut("targets")
+            .and_then(Value::as_array_mut)
+            .context("fleet targets")?;
+        for target in targets {
+            target
+                .as_object_mut()
+                .context("fleet target")?
+                .insert("regions".to_owned(), json!([region]));
+        }
+        std::fs::write(&self.plan, toml::to_string(&plan)?)?;
         Ok(())
     }
 
@@ -328,6 +345,8 @@ async fn fleet_validate_emits_one_cbor_report_for_the_selected_shard() -> Result
         DEADLINE,
         Command::new(&fixture.binary)
             .env_clear()
+            // Winsock and the system resolver need SystemRoot on Windows.
+            .envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)))
             .args(["fleet", "validate", "--plan"])
             .arg(&fixture.plan)
             .arg("--catalog")

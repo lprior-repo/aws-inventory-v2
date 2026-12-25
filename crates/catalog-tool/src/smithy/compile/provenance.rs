@@ -178,8 +178,12 @@ fn committed_models(source: &Path, commit: &str) -> Result<(), CompileError> {
             let object = objects
                 .next()
                 .ok_or_else(|| CompileError::Commit("missing model object digest".into()))?;
-            if expected.remove(path.as_str()) != Some(object) {
-                return Err(CompileError::SourceModified(PathBuf::from(path)));
+            match expected.remove(path.as_str()) {
+                None => return Err(CompileError::SourceModified(PathBuf::from(path))),
+                Some(committed) if committed != object => {
+                    return Err(CompileError::ModelBytesChanged(PathBuf::from(path)));
+                }
+                Some(_) => {}
             }
         }
         if objects.next().is_some() {
@@ -271,8 +275,51 @@ fn commit_error(error: impl std::fmt::Display) -> CompileError {
 
 #[cfg(test)]
 mod tests {
-    use super::portable_relative_path;
+    use super::{CompileError, committed_models, portable_relative_path};
     use std::path::Path;
+    use std::process::Command;
+
+    fn run_git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .status()
+            .expect("git is available");
+        assert!(status.success(), "git {args:?} failed");
+    }
+
+    #[test]
+    fn given_crlf_checkout_of_pinned_model_when_checked_then_bytes_changed_is_reported() {
+        let directory = tempfile::tempdir().expect("temporary repository");
+        let source = directory.path();
+        let model = source.join("models/ec2/2016-11-15/service-2.json");
+        std::fs::create_dir_all(model.parent().expect("model directory"))
+            .expect("model directory");
+        std::fs::write(&model, "{\n}\n").expect("pinned model");
+        run_git(source, &["init", "-q"]);
+        run_git(source, &["config", "core.autocrlf", "false"]);
+        run_git(source, &["add", "models"]);
+        run_git(
+            source,
+            &[
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "pin",
+            ],
+        );
+        std::fs::write(&model, "{\r\n}\r\n").expect("CRLF checkout");
+
+        assert!(matches!(
+            committed_models(source, "HEAD"),
+            Err(CompileError::ModelBytesChanged(path)) if path.ends_with("service-2.json")
+        ));
+    }
 
     #[test]
     fn model_paths_use_git_slashes() {

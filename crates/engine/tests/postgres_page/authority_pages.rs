@@ -1,5 +1,5 @@
 use super::TestResult;
-use super::pages::{key, observation, run, terminal_page, work};
+use super::pages::{create_planned_manifest, key, observation, run, terminal_page, work};
 use inventory_core::record::Exclusions;
 use inventory_engine::inventory::{PgStore, SweepId, WorkSpec};
 use sqlx::PgPool;
@@ -31,9 +31,7 @@ async fn sweep(
 ) -> TestResult {
     let root = work(name, None)?;
     let id = root.sweep().clone();
-    store
-        .create_sweep_manifest(&id, root.scope().account().as_str())
-        .await?;
+    create_planned_manifest(store, &[root.clone()]).await?;
     store.seed_works(&[root]).await?;
     let mut at = start;
     let lease = store

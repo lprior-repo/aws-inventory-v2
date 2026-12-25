@@ -107,7 +107,7 @@ fn observe(
         .push_bind(page.observed_at_ms)
         .push(",0,")
         .push_bind(page.lease.sweep().as_str());
-    query.push(" FROM input WHERE is_new ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep,work_scope_key=EXCLUDED.work_scope_key,planned_root_scope_key=EXCLUDED.planned_root_scope_key,authority_fingerprint=EXCLUDED.authority_fingerprint)");
+    query.push(" FROM input WHERE is_new ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep,work_scope_key=EXCLUDED.work_scope_key,planned_root_scope_key=COALESCE(EXCLUDED.planned_root_scope_key,resource_scopes.planned_root_scope_key),authority_fingerprint=COALESCE(EXCLUDED.authority_fingerprint,resource_scopes.authority_fingerprint))");
 }
 
 fn encode(buffer: &mut Vec<u8>, row: &Prepared, include_new: bool) -> Result<(), StoreError> {

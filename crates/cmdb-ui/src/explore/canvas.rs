@@ -121,6 +121,7 @@ pub fn seed_hood(graph: &Graph, root: &Row) -> Hood {
             0,
             HoodNode {
                 id: root.key.clone(),
+                aws_id: root.id.clone(),
                 name: root.name.clone(),
                 kind: root.kind.clone(),
             },

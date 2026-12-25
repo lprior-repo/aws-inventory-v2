@@ -140,10 +140,16 @@ pub trait InventoryStore: Send + Sync {
         &self,
         sweep: &SweepId,
         account: &AccountId,
-        _plan: &SweepPlan,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send {
-        self.create_sweep_manifest(sweep, account)
-    }
+        plan: &SweepPlan,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Also records the requested regions; a resume must name the same ones.
+    fn create_fleet_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        regions: Option<&[String]>,
+        plan: &SweepPlan,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn resume_sweep(
         &self,
         sweep: &SweepId,

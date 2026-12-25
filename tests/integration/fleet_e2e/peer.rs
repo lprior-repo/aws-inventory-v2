@@ -235,6 +235,9 @@ async fn serve(
             joined = tasks.join_next(), if !tasks.is_empty() => {
                 match joined {
                     Some(Ok(Ok(()))) => {},
+                    // A client may drop a pooled connection at any point.
+                    Some(Ok(Err(error)))
+                        if anyhow::Error::downcast_ref::<std::io::Error>(&error).is_some_and(idle_disconnect) => {}
                     Some(Ok(Err(error))) => {
                         eprintln!("fleet fixture connection failed: {error:#}");
                         break Err(error);
@@ -277,7 +280,10 @@ async fn serve(
 fn idle_disconnect(error: &std::io::Error) -> bool {
     matches!(
         error.kind(),
-        std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
+        std::io::ErrorKind::UnexpectedEof
+            | std::io::ErrorKind::ConnectionReset
+            // Windows reports a peer that closed first as WSAECONNABORTED.
+            | std::io::ErrorKind::ConnectionAborted
     )
 }
 

@@ -1,10 +1,14 @@
 use std::collections::{HashMap, VecDeque};
+#[cfg(unix)]
+use std::io::Write;
 use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use thiserror::Error;
-use tracing::{debug, trace, warn};
+#[cfg(target_os = "linux")]
+use tracing::warn;
+use tracing::{debug, trace};
 
 use crate::bufpool::{BufPool, BufPoolConfig, BufPoolError, OwnedBuf};
 
@@ -14,6 +18,30 @@ use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd, RawFd};
 #[cfg(target_os = "linux")]
 use io_uring::{IoUring, opcode, squeue, types};
 
+#[cfg(windows)]
+mod iocp;
+#[cfg(windows)]
+use windows_sys::Win32::Networking::WinSock::LPFN_CONNECTEX;
+
+/// The stream type [`UringReactor::adopt_stream`] takes ownership of.
+#[cfg(unix)]
+pub type OwnedStream = std::os::fd::OwnedFd;
+/// The stream type [`UringReactor::adopt_stream`] takes ownership of.
+#[cfg(windows)]
+pub type OwnedStream = std::os::windows::io::OwnedSocket;
+
+/// Wakes a reactor blocked in its completion port, from any thread. Keeps the port open.
+#[cfg(windows)]
+#[derive(Clone)]
+pub(crate) struct ReactorWaker(std::sync::Arc<iocp::Port>);
+
+#[cfg(windows)]
+impl ReactorWaker {
+    pub(crate) fn wake(&self) -> io::Result<()> {
+        self.0.wake()
+    }
+}
+
 pub const DEFAULT_RING_ENTRIES: u32 = 1024;
 
 pub const DEFAULT_SQ_BATCH_THRESHOLD: usize = 32;
@@ -22,7 +50,7 @@ pub const MAX_WAIT_ITERATIONS: usize = 65_536;
 
 /// How long `Drop` waits for cancelled in-flight operations to complete before
 /// giving up and leaking their buffers.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 const DROP_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -276,23 +304,51 @@ pub fn pin_current_thread(core_id: usize) -> Result<(), IoError> {
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub fn pin_current_thread(core_id: usize) -> Result<(), IoError> {
+    let mask = u32::try_from(core_id)
+        .ok()
+        .filter(|&c| c < usize::BITS)
+        .map(|c| 1usize << c)
+        .ok_or_else(|| IoError::Affinity(format!("core {core_id} exceeds the affinity mask")))?;
+    // SAFETY: GetCurrentThread returns a pseudo-handle valid for this thread;
+    // SetThreadAffinityMask only reads the mask.
+    let previous = unsafe {
+        windows_sys::Win32::System::Threading::SetThreadAffinityMask(
+            windows_sys::Win32::System::Threading::GetCurrentThread(),
+            mask,
+        )
+    };
+    if previous == 0 {
+        return Err(IoError::Affinity(format!(
+            "SetThreadAffinityMask(core={core_id}) failed: {}",
+            io::Error::last_os_error()
+        )));
+    }
+    debug!(core_id, "pinned reactor thread to CPU core");
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn pin_current_thread(_core_id: usize) -> Result<(), IoError> {
     Err(IoError::UnsupportedPlatform)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 struct ConnEntry {
-    fd: Option<OwnedFd>,
+    fd: Option<OwnedStream>,
     peer_addr: SocketAddr,
     connected: bool,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 enum OpState {
     Connect {
         conn: ConnId,
+        #[cfg(target_os = "linux")]
         _addr: Box<libc::sockaddr_storage>,
+        #[cfg(windows)]
+        _addr: Box<socket2::SockAddr>,
     },
     Recv {
         conn: ConnId,
@@ -306,38 +362,56 @@ enum OpState {
         conn: ConnId,
     },
     Timeout {
+        #[cfg(target_os = "linux")]
         _ts: Box<types::Timespec>,
+        /// Set once the timer fired or was cancelled; its heap entry is skipped when popped.
+        #[cfg(windows)]
+        cancelled: bool,
     },
     Cancel {
         target: OpId,
     },
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 struct InFlightOp {
     state: OpState,
     callback: Option<CompletionCallback>,
+    /// Kernel-visible OVERLAPPED state; boxed so its address is stable while in flight.
+    #[cfg(windows)]
+    ov: Option<Box<iocp::Overlapped>>,
 }
 
 pub struct UringReactor {
     #[cfg(target_os = "linux")]
     ring: IoUring,
+    #[cfg(windows)]
+    port: std::sync::Arc<iocp::Port>,
+    /// A `ReactorWaker` packet arrived since the last wait returned.
+    #[cfg(windows)]
+    woken: bool,
+    #[cfg(windows)]
+    connect_ex: LPFN_CONNECTEX,
+    /// Min-heap of `(deadline, op)`; entries for cancelled or completed timers are skipped on pop.
+    #[cfg(windows)]
+    timers: std::collections::BinaryHeap<std::cmp::Reverse<(std::time::Instant, u64)>>,
     config: ReactorConfig,
     buf_pool: BufPool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     conns: HashMap<ConnId, ConnEntry>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ops: HashMap<OpId, InFlightOp>,
     ready_queue: VecDeque<Completion>,
     raw_cqes: Vec<(u64, i32)>,
     next_conn_id: u64,
     next_op_id: u64,
+    #[cfg(target_os = "linux")]
     pending_sqes: usize,
     submitted_total: u64,
     completed_total: u64,
     sq_flushes: u64,
     /// Fault injection: make the next `push_sqe` fail without queueing.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     fail_next_push: bool,
 }
 
@@ -407,12 +481,12 @@ impl UringReactor {
             submitted_total: 0,
             completed_total: 0,
             sq_flushes: 0,
-            #[cfg(test)]
+            #[cfg(all(test, target_os = "linux"))]
             fail_next_push: false,
         })
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     pub fn new(_config: ReactorConfig) -> Result<Self, IoError> {
         Err(IoError::UnsupportedPlatform)
     }
@@ -432,6 +506,17 @@ impl UringReactor {
         Ok(self.buf_pool.acquire()?)
     }
 
+    #[cfg(windows)]
+    pub fn wake(&self) -> io::Result<()> {
+        self.port.wake()
+    }
+
+    /// A handle that makes a blocked `run_once` return. Linux callers use a socket pair.
+    #[cfg(windows)]
+    pub(crate) fn create_waker(&self) -> ReactorWaker {
+        ReactorWaker(std::sync::Arc::clone(&self.port))
+    }
+
     #[inline]
     #[must_use]
     pub fn core_id(&self) -> Option<usize> {
@@ -446,9 +531,9 @@ impl UringReactor {
 
     #[must_use]
     pub fn stats(&self) -> ReactorStats {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let (active_ops, active_conns) = (self.ops.len(), self.conns.len());
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let (active_ops, active_conns) = (0, 0);
 
         ReactorStats {
@@ -461,32 +546,32 @@ impl UringReactor {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[must_use]
     pub fn peer_addr(&self, conn: ConnId) -> Option<SocketAddr> {
         self.conns.get(&conn).map(|c| c.peer_addr)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     #[must_use]
     pub fn peer_addr(&self, _conn: ConnId) -> Option<SocketAddr> {
         None
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[must_use]
     pub fn is_connected(&self, conn: ConnId) -> bool {
         self.conns.get(&conn).is_some_and(|c| c.connected)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     #[must_use]
     pub fn is_connected(&mut self, _conn: ConnId) -> bool {
         false
     }
 
     #[cfg(target_os = "linux")]
-    pub fn adopt_stream(&mut self, fd: OwnedFd, peer_addr: SocketAddr) -> Result<ConnId, IoError> {
+    pub fn adopt_stream(&mut self, fd: OwnedStream, peer_addr: SocketAddr) -> Result<ConnId, IoError> {
         let conn_id = self.alloc_conn_id();
         self.conns.insert(
             conn_id,
@@ -499,10 +584,10 @@ impl UringReactor {
         Ok(conn_id)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     pub fn adopt_stream(
         &mut self,
-        _fd: std::os::fd::OwnedFd,
+        _fd: OwnedStream,
         _peer_addr: SocketAddr,
     ) -> Result<ConnId, IoError> {
         Err(IoError::UnsupportedPlatform)
@@ -520,24 +605,24 @@ impl UringReactor {
         id
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn set_callback(&mut self, op_id: OpId, cb: CompletionCallback) -> Result<(), IoError> {
         let entry = self.ops.get_mut(&op_id).ok_or(IoError::UnknownOp(op_id))?;
         entry.callback = Some(cb);
         Ok(())
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     pub fn set_callback(&mut self, _op_id: OpId, _cb: CompletionCallback) -> Result<(), IoError> {
         Err(IoError::UnsupportedPlatform)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_connect(&mut self, addr: SocketAddr) -> Result<(ConnId, OpId), IoError> {
         self.submit_connect_inner(addr, false, None)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_connect_with_cb(
         &mut self,
         addr: SocketAddr,
@@ -546,7 +631,7 @@ impl UringReactor {
         self.submit_connect_inner(addr, false, Some(cb))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_connect_udp(&mut self, addr: SocketAddr) -> Result<(ConnId, OpId), IoError> {
         self.submit_connect_inner(addr, true, None)
     }
@@ -604,7 +689,7 @@ impl UringReactor {
         Ok((conn_id, op_id))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_recv(
         &mut self,
         conn: ConnId,
@@ -613,7 +698,7 @@ impl UringReactor {
         self.submit_recv_inner(conn, buf, None)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_recv_with_cb(
         &mut self,
         conn: ConnId,
@@ -680,7 +765,7 @@ impl UringReactor {
         Ok(op_id)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_send(
         &mut self,
         conn: ConnId,
@@ -689,7 +774,7 @@ impl UringReactor {
         self.submit_send_inner(conn, buf, None)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_send_with_cb(
         &mut self,
         conn: ConnId,
@@ -745,12 +830,12 @@ impl UringReactor {
         Ok(op_id)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_close(&mut self, conn: ConnId) -> Result<OpId, IoError> {
         self.submit_close_inner(conn, None)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_close_with_cb(
         &mut self,
         conn: ConnId,
@@ -798,12 +883,12 @@ impl UringReactor {
         Ok(op_id)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_timeout(&mut self, duration: Duration) -> Result<OpId, IoError> {
         self.submit_timeout_inner(duration, None)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_timeout_with_cb(
         &mut self,
         duration: Duration,
@@ -844,12 +929,12 @@ impl UringReactor {
         Ok(op_id)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_cancel(&mut self, target: OpId) -> Result<OpId, IoError> {
         self.submit_cancel_inner(target, None)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn submit_cancel_with_cb(
         &mut self,
         target: OpId,
@@ -911,6 +996,23 @@ impl UringReactor {
 
     #[cfg(target_os = "linux")]
     pub fn poll_completions(&mut self, out: &mut Vec<Completion>) -> usize {
+        let mut raw_cqes = std::mem::take(&mut self.raw_cqes);
+        {
+            let mut cq = self.ring.completion();
+            let cq_bound = cq.len();
+            raw_cqes.reserve(cq_bound);
+            for cqe in (&mut cq).take(cq_bound) {
+                raw_cqes.push((cqe.user_data(), cqe.result()));
+            }
+        }
+        self.raw_cqes = raw_cqes;
+        self.dispatch_raw_cqes(out)
+    }
+
+    /// Hands queued completions to `out` and runs callbacks. Shared by every backend;
+    /// each backend fills `raw_cqes` first.
+    #[cfg(any(target_os = "linux", windows))]
+    fn dispatch_raw_cqes(&mut self, out: &mut Vec<Completion>) -> usize {
         let mut count: usize = 0;
 
         let ready_bound = self.ready_queue.len();
@@ -923,15 +1025,6 @@ impl UringReactor {
         }
 
         let mut raw_cqes = std::mem::take(&mut self.raw_cqes);
-        {
-            let mut cq = self.ring.completion();
-            let cq_bound = cq.len();
-            raw_cqes.reserve(cq_bound);
-            for cqe in (&mut cq).take(cq_bound) {
-                raw_cqes.push((cqe.user_data(), cqe.result()));
-            }
-        }
-
         let mut callbacks: Vec<(CompletionCallback, Completion)> = Vec::new();
 
         for (user_data, res) in raw_cqes.drain(..) {
@@ -958,7 +1051,7 @@ impl UringReactor {
         count
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn run_once(&mut self, want: usize, out: &mut Vec<Completion>) -> Result<usize, IoError> {
         if !self.ready_queue.is_empty() && want <= self.ready_queue.len() {
             return Ok(self.poll_completions(out));
@@ -967,7 +1060,7 @@ impl UringReactor {
         Ok(self.poll_completions(out))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn wait_for_op(&mut self, target: OpId) -> Result<Completion, IoError> {
         if let Some(idx) = self.ready_queue.iter().position(|c| c.op_id == target)
             && let Some(found) = self.ready_queue.remove(idx)
@@ -996,7 +1089,7 @@ impl UringReactor {
         Err(IoError::TimedOut)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn wait_for_op_timeout(
         &mut self,
         target: OpId,
@@ -1158,7 +1251,7 @@ impl UringReactor {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn finalize_op(&mut self, op_id: OpId, state: OpState, res: i32) -> Completion {
         let kind = match state {
             OpState::Connect { conn, .. } => {
@@ -1218,7 +1311,7 @@ impl UringReactor {
                 CompletionKind::Close { conn, result }
             }
             OpState::Timeout { .. } => {
-                let result = if res == -libc::ETIME || res >= 0 {
+                let result = if res >= 0 || TIMER_EXPIRED.contains(&res) {
                     Ok(())
                 } else {
                     Err(cqe_errno_to_error(res))
@@ -1226,7 +1319,7 @@ impl UringReactor {
                 CompletionKind::Timeout { result }
             }
             OpState::Cancel { target } => {
-                let result = if res >= 0 || res == -libc::ENOENT || res == -libc::EALREADY {
+                let result = if res >= 0 || CANCEL_ALREADY_DONE.contains(&res) {
                     Ok(())
                 } else {
                     Err(cqe_errno_to_error(res))
@@ -1264,7 +1357,7 @@ impl UringSocket {
         self.peer_addr
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn connect(reactor: &mut UringReactor, addr: SocketAddr) -> Result<Self, IoError> {
         let (conn_id, op_id) = reactor.submit_connect(addr)?;
         let completion = reactor.wait_for_op(op_id)?;
@@ -1280,7 +1373,7 @@ impl UringSocket {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn connect_timeout(
         reactor: &mut UringReactor,
         addr: SocketAddr,
@@ -1300,7 +1393,7 @@ impl UringSocket {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn connect_udp(reactor: &mut UringReactor, addr: SocketAddr) -> Result<Self, IoError> {
         let (conn_id, op_id) = reactor.submit_connect_udp(addr)?;
         let completion = reactor.wait_for_op(op_id)?;
@@ -1316,7 +1409,7 @@ impl UringSocket {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn connect_async(
         reactor: &mut UringReactor,
         addr: SocketAddr,
@@ -1341,7 +1434,7 @@ impl UringSocket {
         Ok(op_id)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn send_all(
         &self,
         reactor: &mut UringReactor,
@@ -1400,7 +1493,7 @@ impl UringSocket {
         Ok(buf)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn send_all_slice(
         &self,
         reactor: &mut UringReactor,
@@ -1425,7 +1518,7 @@ impl UringSocket {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn send_async(
         &self,
         reactor: &mut UringReactor,
@@ -1443,7 +1536,7 @@ impl UringSocket {
         )
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn recv_into(
         &self,
         reactor: &mut UringReactor,
@@ -1467,7 +1560,7 @@ impl UringSocket {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn recv_into_timeout(
         &self,
         reactor: &mut UringReactor,
@@ -1497,7 +1590,7 @@ impl UringSocket {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn recv_async(
         &self,
         reactor: &mut UringReactor,
@@ -1515,7 +1608,7 @@ impl UringSocket {
         )
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn close(self, reactor: &mut UringReactor) -> Result<(), IoError> {
         let op_id = reactor.submit_close(self.conn_id)?;
         let completion = reactor.wait_for_op(op_id)?;
@@ -1525,7 +1618,7 @@ impl UringSocket {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn close_async(
         self,
         reactor: &mut UringReactor,
@@ -1540,7 +1633,7 @@ impl UringSocket {
         )
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn send_all_err_fallback(
         &self,
         reactor: &UringReactor,
@@ -1567,7 +1660,7 @@ impl UringSocket {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn recv_err_fallback(
         &self,
         reactor: &UringReactor,
@@ -1758,6 +1851,19 @@ fn socket_addr_to_storage(addr: SocketAddr) -> (Box<libc::sockaddr_storage>, lib
     }
 }
 
+/// Completion result codes that mean a timer already expired.
+#[cfg(target_os = "linux")]
+const TIMER_EXPIRED: &[i32] = &[-libc::ETIME];
+/// Timers complete with `res >= 0` on Windows, so no error code means "expired".
+#[cfg(windows)]
+const TIMER_EXPIRED: &[i32] = &[];
+
+/// Cancel results that mean the target was already finished (treated as success).
+#[cfg(target_os = "linux")]
+const CANCEL_ALREADY_DONE: &[i32] = &[-libc::ENOENT, -libc::EALREADY];
+#[cfg(windows)]
+const CANCEL_ALREADY_DONE: &[i32] = &[-(windows_sys::Win32::Foundation::ERROR_NOT_FOUND as i32)];
+
 #[cfg(target_os = "linux")]
 fn cqe_errno_to_error(res: i32) -> IoError {
     let errno = res.saturating_neg();
@@ -1765,6 +1871,18 @@ fn cqe_errno_to_error(res: i32) -> IoError {
         libc::ECANCELED => IoError::Cancelled,
         libc::ETIMEDOUT | libc::ETIME => IoError::TimedOut,
         _ => IoError::Os(io::Error::from_raw_os_error(errno)),
+    }
+}
+
+/// Maps a negated Win32 error code (as stored in `raw_cqes`) to an `IoError`.
+#[cfg(windows)]
+fn cqe_errno_to_error(res: i32) -> IoError {
+    use windows_sys::Win32::Foundation::{ERROR_OPERATION_ABORTED, ERROR_TIMEOUT, WAIT_TIMEOUT};
+    let code = res.saturating_neg();
+    match u32::try_from(code) {
+        Ok(ERROR_OPERATION_ABORTED) => IoError::Cancelled,
+        Ok(ERROR_TIMEOUT | WAIT_TIMEOUT) => IoError::TimedOut,
+        _ => IoError::Os(io::Error::from_raw_os_error(code)),
     }
 }
 
@@ -1827,7 +1945,7 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn try_create_test_reactor() -> Option<UringReactor> {
         let cfg = ReactorConfig::default()
             .with_ring_entries(64)
@@ -1854,6 +1972,20 @@ mod tests {
         let addr: SocketAddr = "127.0.0.1:9".parse().expect("addr");
         let conn = reactor
             .adopt_stream(OwnedFd::from(ours), addr)
+            .expect("adopt_stream");
+        (conn, peer)
+    }
+
+    /// Adopts one end of a loopback TCP pair; the peer end is returned for the test to use.
+    #[cfg(windows)]
+    fn adopt_socketpair(reactor: &mut UringReactor) -> (ConnId, std::net::TcpStream) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let ours = std::net::TcpStream::connect(addr).expect("connect");
+        let (peer, _) = listener.accept().expect("accept");
+        ours.set_nonblocking(true).expect("nonblocking");
+        let conn = reactor
+            .adopt_stream(ours.into(), addr)
             .expect("adopt_stream");
         (conn, peer)
     }
@@ -1955,7 +2087,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn cancel_and_drain_reaps_inflight_ops_before_buffers_are_released() {
         let Some(mut reactor) = try_create_test_reactor() else {
@@ -2002,7 +2134,7 @@ mod tests {
         assert_eq!(crate::bufpool::slab_frees_for_test(), before + 1);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn timeout_and_cancel_ops() {
         let Some(mut reactor) = try_create_test_reactor() else {
@@ -2032,7 +2164,7 @@ mod tests {
         ));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn loopback_tcp_connect_send_recv_close() {
         use std::io::{Read, Write};
@@ -2079,7 +2211,7 @@ mod tests {
         assert!(stats.completed >= 4);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn callback_driven_echo() {
         use std::cell::Cell;

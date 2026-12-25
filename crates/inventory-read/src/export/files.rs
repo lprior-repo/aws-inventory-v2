@@ -138,7 +138,10 @@ impl Paths {
     }
 
     pub async fn sync_directory(&self) -> Result<(), std::io::Error> {
-        File::open(&self.directory).await?.sync_all().await
+        let directory = self.directory.clone();
+        tokio::task::spawn_blocking(move || sync_directory(&directory))
+            .await
+            .map_err(std::io::Error::other)?
     }
 
     pub async fn discard_partial(&mut self) -> Result<(), std::io::Error> {
@@ -153,8 +156,16 @@ impl Paths {
     }
 }
 
+// Windows cannot open a directory as a file, so directory fsync is unavailable;
+// NTFS journals the hard link and removals before the calls return.
+#[cfg(unix)]
 fn sync_directory(path: &Path) -> std::io::Result<()> {
     std::fs::File::open(path)?.sync_all()
+}
+
+#[cfg(not(unix))]
+fn sync_directory(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 fn discard_snapshot(path: tempfile::TempPath, directory: &Path) -> std::io::Result<()> {

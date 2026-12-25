@@ -82,7 +82,8 @@ impl ExploreGraph {
         let fetched = rows.len();
         let mut added = Vec::new();
         for node in rows {
-            if self.nodes.contains_key(&node.id) {
+            if let Some(stored) = self.nodes.get_mut(&node.id) {
+                stored.groups.insert(stack_id.to_owned());
                 continue;
             }
             self.admit(
@@ -96,6 +97,19 @@ impl ExploreGraph {
         if let Some(stack) = self.stacks.get_mut(stack_id) {
             stack.members.extend(added.iter().cloned());
             stack.loaded = stack.loaded.saturating_add(fetched);
+            // When an empty page is received with a refreshed total, update the stack's
+            // total to the refreshed count. This closes the pager when data has changed.
+            if fetched == 0
+                && !page.totals_partial
+                && let Some(group_total) = page.totals.iter().find(|t| {
+                    t.relation == stack.relation
+                        && t.outgoing == stack.outgoing
+                        && t.kind == stack.kind
+                })
+            {
+                stack.total = Some(group_total.total);
+                stack.partial = false;
+            }
         }
         for edge in &page.edges {
             if self.stored(&edge.from) && self.stored(&edge.to) && self.edges.insert(edge.clone()) {

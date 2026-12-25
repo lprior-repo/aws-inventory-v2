@@ -6,7 +6,6 @@ mod orchestration;
 mod parallel;
 mod report;
 mod runner;
-#[cfg(unix)]
 pub mod service;
 
 pub use admission::CredentialRefreshStats;

@@ -54,6 +54,7 @@ fn given_directory_destination_when_publish_fails_then_no_temporary_remains() ->
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn given_symlink_temporary_sibling_when_packaged_then_victim_is_untouched() -> TestResult {
     let fixture = tempfile::tempdir()?;
@@ -83,7 +84,12 @@ fn given_regular_temporary_sibling_when_packaged_then_existing_file_is_untouched
     let receipt = package(&root, &destination)?;
 
     assert_eq!(fs::read(&sibling)?, b"unrelated\n");
-    assert_eq!(receipt.path, destination.to_string_lossy());
+    assert_eq!(
+        receipt.path,
+        fs::canonicalize(fixture.path())?
+            .join("out.zip")
+            .to_string_lossy()
+    );
     Ok(())
 }
 
@@ -110,6 +116,7 @@ fn given_source_destination_when_packaged_then_typed_error_preserves_source() ->
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn given_symlinked_destination_parent_when_inside_root_then_rejected() -> TestResult {
     let fixture = tempfile::tempdir()?;
@@ -121,6 +128,7 @@ fn given_symlinked_destination_parent_when_inside_root_then_rejected() -> TestRe
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn given_symlinked_root_when_destination_is_inside_then_rejected() -> TestResult {
     let fixture = tempfile::tempdir()?;
@@ -132,6 +140,7 @@ fn given_symlinked_root_when_destination_is_inside_then_rejected() -> TestResult
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn given_destination_symlink_when_packaged_then_link_is_replaced_not_followed() -> TestResult {
     let fixture = tempfile::tempdir()?;

@@ -1,4 +1,4 @@
-#![cfg(feature = "sweep")]
+#![cfg(all(feature = "sweep", unix))]
 
 static E2E_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 #[path = "sweep_e2e/barrier_proxy.rs"]

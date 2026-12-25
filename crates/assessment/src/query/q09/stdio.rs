@@ -5,7 +5,7 @@ use super::{
     authorize_tool_call, check_request_frame_length,
 };
 use serde_json::{Value, json};
-use std::{future::Future, io::Write};
+use std::{future::Future, io::Write, pin::Pin};
 #[cfg(test)]
 use tokio::io::AsyncReadExt;
 use tokio::{
@@ -22,6 +22,10 @@ use tokio_util::sync::CancellationToken;
 const JSONRPC_VERSION: &str = "2.0";
 const MCP_VERSION: &str = "2025-03-26";
 const MAX_REQUEST_ID_BYTES: usize = 256;
+// Bounded window for a cancelled handler to finish its cleanup before it is dropped.
+const CALL_CLEANUP_GRACE: Duration = Duration::from_millis(50);
+// One extra byte so a CR preceding the LF is buffered before the payload cap is applied.
+const MAX_BUFFERED_FRAME_BYTES: usize = MAX_REQUEST_FRAME_BYTES + 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum McpFrameError {
@@ -102,15 +106,13 @@ where
         match frame {
             InputFrame::Eof => return Ok(()),
             InputFrame::Error(message) => write_error(output, Value::Null, -32700, message).await?,
-            InputFrame::Json(request) => {
-                if request.get("id").is_some_and(valid_request_id)
-                    && request.get("method").and_then(Value::as_str) == Some("tools/call")
-                {
-                    run_call(request, receiver, output, shutdown, dispatch).await?;
-                    continue;
-                }
-                process_non_call(&request, output).await?;
+            InputFrame::Json(request) if invalid_envelope(&request) => {
+                write_invalid_request(output, &request).await?;
             }
+            InputFrame::Json(request) if is_tool_call(&request) => {
+                run_call(request, receiver, output, shutdown, dispatch).await?;
+            }
+            InputFrame::Json(request) => process_non_call(&request, output).await?,
         }
     }
 }
@@ -132,9 +134,6 @@ where
     else {
         return write_error(output, Value::Null, -32600, "Invalid Request").await;
     };
-    if !valid_jsonrpc_request(&request) || !valid_request_id(&id) {
-        return write_error(output, id, -32600, "Invalid Request").await;
-    }
     let params = request.get("params").and_then(Value::as_object);
     let Some(name) = params
         .and_then(|params| params.get("name"))
@@ -213,7 +212,7 @@ where
             biased;
             () = shutdown.cancelled() => {
                 call_cancel.cancel();
-                drop(future.await);
+                settle_cancelled(future.as_mut()).await;
                 return Ok(());
             }
             result = &mut future => {
@@ -227,42 +226,50 @@ where
             }
             () = &mut deadline => {
                 call_cancel.cancel();
-                drop(future.await);
-                return write_error(output, id, -32000, "Tool deadline exceeded").await;
+                let reply = write_error(output, id, -32000, "Tool deadline exceeded").await;
+                settle_cancelled(future.as_mut()).await;
+                return reply;
             }
             frame = receiver.recv() => match frame {
                 Some(InputFrame::Json(incoming)) => {
                     if cancellation_matches(&incoming, &id) {
                         call_cancel.cancel();
-                        drop(future.await);
-                        return write_error(output, id, -32800, "Request cancelled").await;
+                        let reply = write_error(output, id, -32800, "Request cancelled").await;
+                        settle_cancelled(future.as_mut()).await;
+                        return reply;
                     }
                     process_busy_frame(&incoming, output).await?;
                 }
                 Some(InputFrame::Error(message)) => write_error(output, Value::Null, -32700, message).await?,
                 Some(InputFrame::Eof) | None => {
                     call_cancel.cancel();
-                    drop(future.await);
-                    return write_error(output, id, -32800, "Input closed during request").await;
+                    let reply = write_error(output, id, -32800, "Input closed during request").await;
+                    settle_cancelled(future.as_mut()).await;
+                    return reply;
                 }
             }
         }
     }
 }
 
+// Waits for a cancelled call's cleanup, then drops the handler if it does not finish in time.
+async fn settle_cancelled(future: Pin<&mut impl Future>) {
+    // Either way the handler is finished with once this returns.
+    tokio::time::timeout(CALL_CLEANUP_GRACE, future).await.ok();
+}
+
+// Expects a frame that already passed `invalid_envelope`.
 async fn process_non_call(
     request: &Value,
     output: &mut (impl AsyncWrite + Unpin),
 ) -> Result<(), McpError> {
-    if !valid_jsonrpc_request(request) {
-        return write_error(output, Value::Null, -32600, "Invalid Request").await;
-    }
-    let Some(method) = request.get("method").and_then(Value::as_str) else {
-        return write_error(output, Value::Null, -32600, "Invalid Request").await;
-    };
     let Some(id) = request.get("id").cloned() else {
         return Ok(());
     };
+    let method = request
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     match method {
         "initialize" => write_result(
             output,
@@ -284,20 +291,19 @@ async fn process_busy_frame(
     request: &Value,
     output: &mut (impl AsyncWrite + Unpin),
 ) -> Result<(), McpError> {
-    if request.get("method").and_then(Value::as_str) == Some("tools/call") {
-        if let Some(id) = request.get("id").filter(|id| valid_request_id(id)) {
-            return write_error(
-                output,
-                id.clone(),
-                -32002,
-                "A tool request is already active",
-            )
-            .await;
-        }
-    } else if let Some(id) = request.get("id").filter(|id| valid_request_id(id)) {
-        return write_error(output, id.clone(), -32601, "Method not found").await;
+    if invalid_envelope(request) {
+        return write_invalid_request(output, request).await;
     }
-    Ok(())
+    if let Some(id) = request.get("id").filter(|_| is_tool_call(request)) {
+        return write_error(
+            output,
+            id.clone(),
+            -32002,
+            "A tool request is already active",
+        )
+        .await;
+    }
+    process_non_call(request, output).await
 }
 
 fn cancellation_matches(request: &Value, active_id: &Value) -> bool {
@@ -324,6 +330,27 @@ fn valid_request_id(id: &Value) -> bool {
     }
 }
 
+fn invalid_envelope(request: &Value) -> bool {
+    !valid_jsonrpc_request(request) || request.get("id").is_some_and(|id| !valid_request_id(id))
+}
+
+fn is_tool_call(request: &Value) -> bool {
+    request.get("id").is_some()
+        && request.get("method").and_then(Value::as_str) == Some("tools/call")
+}
+
+async fn write_invalid_request(
+    output: &mut (impl AsyncWrite + Unpin),
+    request: &Value,
+) -> Result<(), McpError> {
+    let id = request
+        .get("id")
+        .filter(|id| valid_request_id(id))
+        .cloned()
+        .unwrap_or(Value::Null);
+    write_error(output, id, -32600, "Invalid Request").await
+}
+
 fn valid_arguments(method: ToolMethod, args: &serde_json::Map<String, Value>) -> bool {
     let allowed: &[&str] = match method {
         ToolMethod::Search => &[
@@ -333,6 +360,7 @@ fn valid_arguments(method: ToolMethod, args: &serde_json::Map<String, Value>) ->
             "text",
             "tag_key",
             "tag_value",
+            "next",
             "as_of_ms",
             "limit",
             "max_bytes",
@@ -370,10 +398,11 @@ fn valid_arguments(method: ToolMethod, args: &serde_json::Map<String, Value>) ->
                     let maximum = match (method, key.as_str()) {
                         (ToolMethod::Search, "tag_key") => 512,
                         (ToolMethod::Search, "tag_value") => 1_024,
+                        (ToolMethod::Search, "next") => 32_768,
                         (ToolMethod::Search, "text") | (ToolMethod::History, "search") => 256,
                         _ => 256,
                     };
-                    text.len() <= maximum && !text.contains('\0')
+                    valid_text(text, maximum)
                 })
             }
         })
@@ -385,13 +414,20 @@ fn valid_arguments(method: ToolMethod, args: &serde_json::Map<String, Value>) ->
         }
 }
 
+fn valid_text(text: &str, maximum: usize) -> bool {
+    text.len() <= maximum && !text.contains('\0')
+}
+
 fn valid_resource_key(value: &Value) -> bool {
     let Some(object) = value.as_object() else {
         return false;
     };
-    ["account", "region", "kind", "id"]
-        .iter()
-        .all(|field| object.get(*field).and_then(Value::as_str).is_some())
+    ["account", "region", "kind", "id"].iter().all(|field| {
+        object
+            .get(*field)
+            .and_then(Value::as_str)
+            .is_some_and(|text| valid_text(text, 256))
+    })
         && object
             .keys()
             .all(|key| ["account", "region", "kind", "id"].contains(&key.as_str()))
@@ -433,10 +469,10 @@ where
 
 fn tool_catalog() -> Value {
     json!({"tools":[
-        {"name":"inventory_search","description":"Search the configured local inventory using typed filters. Historical as_of_ms is unavailable in the current inventory snapshot.","inputSchema":{"type":"object","properties":{"account":{"type":"string"},"region":{"type":"string"},"kind":{"type":"string"},"text":{"type":"string"},"tag_key":{"type":"string"},"tag_value":{"type":"string"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"additionalProperties":false}},
-        {"name":"inventory_path","description":"Find a bounded local relationship path between two exact resource keys. Historical as_of_ms is unavailable; results use the current read snapshot.","inputSchema":{"type":"object","properties":{"from":{"$ref":"#/$defs/resourceKey"},"to":{"$ref":"#/$defs/resourceKey"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":256},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"required":["from","to"],"additionalProperties":false,"$defs":{"resourceKey":{"type":"object","properties":{"account":{"type":"string"},"region":{"type":"string"},"kind":{"type":"string"},"id":{"type":"string"}},"required":["account","region","kind","id"],"additionalProperties":false}}}},
-        {"name":"inventory_history","description":"Read bounded current inventory scope history; a historical as_of_ms is unavailable because history is from the current read snapshot.","inputSchema":{"type":"object","properties":{"search":{"type":"string"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"additionalProperties":false}},
-        {"name":"named_query","description":"Run a read-only named query: a bundled sample (Q1, Q2) against the local offline sample snapshot, or an inventory library question (Q11..Q205) against the configured stored inventory, optionally for one account_id and region. A library answer is complete over the scopes it lists or refused, never truncated.","inputSchema":{"type":"object","properties":{"query_id":{"type":"string","pattern":"^Q[1-9][0-9]*$"},"account_id":{"type":"string"},"region":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":10000},"max_bytes":{"type":"integer","minimum":1024,"maximum":8388608},"deadline_ms":{"type":"integer","minimum":1,"maximum":60000}},"required":["query_id"],"additionalProperties":false}}
+        {"name":"inventory_search","description":"Search the configured local inventory using typed filters. Historical as_of_ms is unavailable in the current inventory snapshot.","inputSchema":{"type":"object","properties":{"account":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"region":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"kind":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"text":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"tag_key":{"type":"string","description":"At most 512 bytes; no NUL bytes. Required when tag_value is present.","x-maxBytes":512},"tag_value":{"type":"string","description":"At most 1024 bytes; no NUL bytes. Requires tag_key.","x-maxBytes":1024},"next":{"type":"string","description":"Opaque continuation token from a previous response; at most 32768 bytes; no NUL bytes.","x-maxBytes":32768},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"dependentRequired":{"tag_value":["tag_key"]},"additionalProperties":false}},
+        {"name":"inventory_path","description":"Find a bounded local relationship path between two exact resource keys. Historical as_of_ms is unavailable; results use the current read snapshot.","inputSchema":{"type":"object","properties":{"from":{"$ref":"#/$defs/resourceKey"},"to":{"$ref":"#/$defs/resourceKey"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":256},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"required":["from","to"],"additionalProperties":false,"$defs":{"resourceKey":{"type":"object","properties":{"account":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"region":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"kind":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"id":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256}},"required":["account","region","kind","id"],"additionalProperties":false}}}},
+        {"name":"inventory_history","description":"Read bounded current inventory scope history; a historical as_of_ms is unavailable because history is from the current read snapshot.","inputSchema":{"type":"object","properties":{"search":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"additionalProperties":false}},
+        {"name":"named_query","description":"Run a read-only named query: a bundled sample (Q1, Q2) against the local offline sample snapshot, or an inventory library question (Q11..Q205) against the configured stored inventory, optionally for one account_id and region. A library answer is complete over the scopes it lists or refused, never truncated.","inputSchema":{"type":"object","properties":{"query_id":{"type":"string","pattern":"^Q[1-9][0-9]*$"},"account_id":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"region":{"type":"string","description":"At most 256 bytes; no NUL bytes.","x-maxBytes":256},"limit":{"type":"integer","minimum":1,"maximum":10000},"max_bytes":{"type":"integer","minimum":1024,"maximum":8388608},"deadline_ms":{"type":"integer","minimum":1,"maximum":60000}},"required":["query_id"],"additionalProperties":false}}
     ]})
 }
 
@@ -613,7 +649,7 @@ async fn read_frame(
                 discard_oversized_frame(reader, end).await?;
                 return Err(FrameError::TooLarge);
             };
-            if total > MAX_REQUEST_FRAME_BYTES {
+            if total > MAX_BUFFERED_FRAME_BYTES {
                 discard_oversized_frame(reader, end).await?;
                 return Err(FrameError::TooLarge);
             }
@@ -629,6 +665,9 @@ async fn read_frame(
     }
     if frame.last() == Some(&b'\r') {
         frame.pop();
+    }
+    if frame.len() > MAX_REQUEST_FRAME_BYTES {
+        return Err(FrameError::TooLarge);
     }
     Ok(Some(frame))
 }
@@ -968,6 +1007,375 @@ mod tests {
                 .windows(b"stale".len())
                 .any(|window| window == b"stale")
         );
+        Ok(())
+    }
+
+    fn call(id: u64, arguments: Value) -> String {
+        format!(
+            "{}\n",
+            json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"inventory_search","arguments":arguments}})
+        )
+    }
+
+    async fn serve_once(bytes: Vec<u8>) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+        let (output, mut output_rx) = tokio::io::duplex(4_096);
+        let server = tokio::spawn(async move {
+            serve_io(
+                &CancellationToken::new(),
+                Cursor::new(bytes),
+                output,
+                |_, _, _, _| async { Ok(json!({"status":"complete"})) },
+            )
+            .await
+        });
+        let mut response = Vec::new();
+        output_rx.read_to_end(&mut response).await?;
+        server.await??;
+        Ok(response)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn deadline_reply_is_sent_at_budget_not_after_handler_finishes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut input_tx, input) = tokio::io::duplex(4_096);
+        let (output, output_rx) = tokio::io::duplex(4_096);
+        let mut lines = BufReader::new(output_rx).lines();
+        input_tx
+            .write_all(call(1, json!({"deadline_ms":10})).as_bytes())
+            .await?;
+        let server = tokio::spawn(async move {
+            serve_io(
+                &CancellationToken::new(),
+                input,
+                output,
+                |_, _, _, _| async {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    Ok(json!({"status":"complete"}))
+                },
+            )
+            .await
+        });
+        let started = tokio::time::Instant::now();
+        let reply = lines.next_line().await?.ok_or("missing deadline reply")?;
+        assert!(started.elapsed() < Duration::from_millis(150));
+        let reply: Value = serde_json::from_str(&reply)?;
+        assert_eq!(reply.get("id"), Some(&json!(1)));
+        assert_eq!(
+            reply.pointer("/error/message").and_then(Value::as_str),
+            Some("Tool deadline exceeded")
+        );
+        drop(input_tx);
+        server.await??;
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn handler_that_never_finishes_releases_the_call_slot()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut input_tx, input) = tokio::io::duplex(4_096);
+        let (output, output_rx) = tokio::io::duplex(4_096);
+        let mut lines = BufReader::new(output_rx).lines();
+        let server = tokio::spawn(async move {
+            serve_io(
+                &CancellationToken::new(),
+                input,
+                output,
+                |_, args, _, _| async move {
+                    if args.get("region").and_then(Value::as_str) == Some("hang") {
+                        std::future::pending::<()>().await;
+                    }
+                    Ok(json!({"status":"complete"}))
+                },
+            )
+            .await
+        });
+        input_tx
+            .write_all(call(1, json!({"region":"hang","deadline_ms":10})).as_bytes())
+            .await?;
+        let first: Value = serde_json::from_str(&lines.next_line().await?.ok_or("missing reply")?)?;
+        assert_eq!(
+            first.pointer("/error/message").and_then(Value::as_str),
+            Some("Tool deadline exceeded")
+        );
+        input_tx
+            .write_all(call(2, json!({"region":"fresh"})).as_bytes())
+            .await?;
+        let second: Value =
+            serde_json::from_str(&lines.next_line().await?.ok_or("missing reply")?)?;
+        assert_eq!(second.get("id"), Some(&json!(2)));
+        assert!(second.get("result").is_some());
+        drop(input_tx);
+        server.await??;
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelled_handler_gets_grace_to_finish_cleanup()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut input_tx, input) = tokio::io::duplex(4_096);
+        let (output, output_rx) = tokio::io::duplex(4_096);
+        let mut lines = BufReader::new(output_rx).lines();
+        let cleaned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let observed = cleaned.clone();
+        let server = tokio::spawn(async move {
+            serve_io(
+                &CancellationToken::new(),
+                input,
+                output,
+                move |_, _, _, cancel| {
+                    let observed = observed.clone();
+                    async move {
+                        cancel.cancelled().await;
+                        observed.store(true, std::sync::atomic::Ordering::SeqCst);
+                        Ok(json!({"status":"complete"}))
+                    }
+                },
+            )
+            .await
+        });
+        input_tx
+            .write_all(call(1, json!({"deadline_ms":10})).as_bytes())
+            .await?;
+        let reply: Value = serde_json::from_str(&lines.next_line().await?.ok_or("missing reply")?)?;
+        assert_eq!(
+            reply.pointer("/error/message").and_then(Value::as_str),
+            Some("Tool deadline exceeded")
+        );
+        drop(input_tx);
+        server.await??;
+        assert!(cleaned.load(std::sync::atomic::Ordering::SeqCst));
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn control_requests_are_answered_while_a_tool_call_is_active()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut input_tx, input) = tokio::io::duplex(4_096);
+        let (output, output_rx) = tokio::io::duplex(4_096);
+        let mut lines = BufReader::new(output_rx).lines();
+        let server = tokio::spawn(async move {
+            serve_io(
+                &CancellationToken::new(),
+                input,
+                output,
+                |_, _, _, _| async {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    Ok(json!({"status":"complete"}))
+                },
+            )
+            .await
+        });
+        input_tx.write_all(call(1, json!({})).as_bytes()).await?;
+        input_tx
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}\n")
+            .await?;
+        let mut replies = Vec::new();
+        for _ in 0..3 {
+            let line = lines.next_line().await?.ok_or("missing reply")?;
+            replies.push(serde_json::from_str::<Value>(&line)?);
+        }
+        let ids: Vec<Value> = replies
+            .iter()
+            .filter_map(|reply| reply.get("id").cloned())
+            .collect();
+        assert_eq!(ids, vec![json!(2), json!(3), json!(1)]);
+        assert_eq!(replies.first().and_then(|r| r.get("result")), Some(&json!({})));
+        assert!(replies.get(1).and_then(|r| r.pointer("/result/tools")).is_some());
+        assert!(replies.get(2).and_then(|r| r.get("error")).is_none());
+        drop(input_tx);
+        server.await??;
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn invalid_request_ids_are_rejected_on_idle_and_busy_paths()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (mut input_tx, input) = tokio::io::duplex(4_096);
+        let (output, output_rx) = tokio::io::duplex(4_096);
+        let mut lines = BufReader::new(output_rx).lines();
+        let server = tokio::spawn(async move {
+            serve_io(
+                &CancellationToken::new(),
+                input,
+                output,
+                |_, _, _, _| async {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    Ok(json!({"status":"complete"}))
+                },
+            )
+            .await
+        });
+        input_tx.write_all(call(1, json!({})).as_bytes()).await?;
+        input_tx
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"ping\"}\n")
+            .await?;
+        let busy: Value = serde_json::from_str(&lines.next_line().await?.ok_or("missing reply")?)?;
+        assert_eq!(busy.get("id"), Some(&Value::Null));
+        assert_eq!(busy.pointer("/error/code").and_then(Value::as_i64), Some(-32600));
+        let finished: Value =
+            serde_json::from_str(&lines.next_line().await?.ok_or("missing reply")?)?;
+        assert_eq!(finished.get("id"), Some(&json!(1)));
+        input_tx
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":\"\",\"method\":\"ping\"}\n")
+            .await?;
+        let idle: Value = serde_json::from_str(&lines.next_line().await?.ok_or("missing reply")?)?;
+        assert_eq!(idle.get("id"), Some(&Value::Null));
+        assert_eq!(idle.pointer("/error/code").and_then(Value::as_i64), Some(-32600));
+        drop(input_tx);
+        server.await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn frame_cap_counts_payload_not_crlf_delimiter() -> Result<(), Box<dyn std::error::Error>>
+    {
+        for delimiter in [&b"\n"[..], b"\r\n"] {
+            let mut exact = vec![b'a'; MAX_REQUEST_FRAME_BYTES];
+            exact.extend_from_slice(delimiter);
+            assert_eq!(
+                read_frame(&mut Cursor::new(exact)).await?.map(|frame| frame.len()),
+                Some(MAX_REQUEST_FRAME_BYTES)
+            );
+            let mut over = vec![b'a'; MAX_REQUEST_FRAME_BYTES + 1];
+            over.extend_from_slice(delimiter);
+            assert!(matches!(
+                read_frame(&mut Cursor::new(over)).await,
+                Err(FrameError::TooLarge)
+            ));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cr_and_lf_split_across_reads_still_form_one_delimiter()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut bytes = vec![b'a'; MAX_REQUEST_FRAME_BYTES];
+        bytes.extend_from_slice(b"\r\n");
+        // The first read ends exactly after the CR, so the LF arrives in a later read.
+        let mut reader = BufReader::with_capacity(MAX_BUFFERED_FRAME_BYTES, Cursor::new(bytes));
+        assert_eq!(
+            read_frame(&mut reader).await?.map(|frame| frame.len()),
+            Some(MAX_REQUEST_FRAME_BYTES)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn payload_at_cap_with_trailing_spaces_is_accepted_with_lf_or_crlf()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let base = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        for delimiter in [&b"\n"[..], b"\r\n"] {
+            let mut bytes = base.to_vec();
+            bytes.resize(MAX_REQUEST_FRAME_BYTES, b' ');
+            bytes.extend_from_slice(delimiter);
+            let response = serve_once(bytes).await?;
+            let response: Value = serde_json::from_slice(
+                response
+                    .strip_suffix(b"\n")
+                    .ok_or("missing response terminator")?,
+            )?;
+            assert_eq!(response.get("id"), Some(&json!(1)));
+            assert_eq!(response.get("result"), Some(&json!({})));
+        }
+        Ok(())
+    }
+
+    fn resource_key() -> Value {
+        json!({"account":"a","region":"r","kind":"k","id":"i"})
+    }
+
+    fn base_arguments(method: ToolMethod) -> serde_json::Map<String, Value> {
+        let mut arguments = serde_json::Map::new();
+        match method {
+            ToolMethod::Search => {
+                arguments.insert("tag_key".to_owned(), json!("env"));
+            }
+            ToolMethod::Path => {
+                arguments.insert("from".to_owned(), resource_key());
+                arguments.insert("to".to_owned(), resource_key());
+            }
+            ToolMethod::NamedQuery => {
+                arguments.insert("query_id".to_owned(), json!("Q1"));
+            }
+            ToolMethod::History => {}
+        }
+        arguments
+    }
+
+    #[test]
+    fn published_string_limits_match_runtime() -> Result<(), Box<dyn std::error::Error>> {
+        let catalog = tool_catalog();
+        for tool in catalog
+            .get("tools")
+            .and_then(Value::as_array)
+            .ok_or("missing tools")?
+        {
+            let name = tool
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or("missing tool name")?;
+            let method = ToolMethod::parse(name).ok_or("catalog lists an unknown tool")?;
+            let schema = tool.get("inputSchema").ok_or("missing input schema")?;
+            let properties = schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .ok_or("missing properties")?;
+            for (key, property) in properties {
+                let Some(limit) = property.get("x-maxBytes").and_then(Value::as_u64) else {
+                    continue;
+                };
+                let limit = usize::try_from(limit)?;
+                for (length, accepted) in [(limit, true), (limit + 1, false)] {
+                    let mut arguments = base_arguments(method);
+                    arguments.insert(key.clone(), json!("a".repeat(length)));
+                    assert_eq!(
+                        valid_arguments(method, &arguments),
+                        accepted,
+                        "{name}.{key} at {length} bytes"
+                    );
+                }
+            }
+            if let Some(fields) = schema
+                .pointer("/$defs/resourceKey/properties")
+                .and_then(Value::as_object)
+            {
+                for (field, property) in fields {
+                    let Some(limit) = property.get("x-maxBytes").and_then(Value::as_u64) else {
+                        continue;
+                    };
+                    let limit = usize::try_from(limit)?;
+                    for (length, accepted) in [(limit, true), (limit + 1, false)] {
+                        let mut key = resource_key();
+                        key[field] = json!("a".repeat(length));
+                        let mut arguments = base_arguments(method);
+                        arguments.insert("from".to_owned(), key);
+                        assert_eq!(
+                            valid_arguments(method, &arguments),
+                            accepted,
+                            "{name}.resourceKey.{field} at {length} bytes"
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn published_tag_dependency_matches_runtime() -> Result<(), Box<dyn std::error::Error>> {
+        let catalog = tool_catalog();
+        let search = catalog
+            .pointer("/tools/0/inputSchema")
+            .ok_or("missing search schema")?;
+        assert_eq!(
+            search.pointer("/dependentRequired/tag_value"),
+            Some(&json!(["tag_key"]))
+        );
+        let mut arguments = serde_json::Map::new();
+        arguments.insert("tag_value".to_owned(), json!("prod"));
+        assert!(!valid_arguments(ToolMethod::Search, &arguments));
+        arguments.insert("tag_key".to_owned(), json!("env"));
+        assert!(valid_arguments(ToolMethod::Search, &arguments));
         Ok(())
     }
 

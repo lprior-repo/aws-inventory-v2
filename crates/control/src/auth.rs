@@ -97,11 +97,20 @@ impl AuthToken {
         sync_parent: impl FnOnce(&Path) -> std::io::Result<()>,
     ) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
-        let mut file = std::fs::OpenOptions::new()
+        let file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(path)?;
+        Self::write_new(path, file, sync_parent)
+    }
+
+    /// Writes a fresh secret into `file`, which must be the new file at `path`.
+    fn write_new(
+        path: &Path,
+        mut file: std::fs::File,
+        sync_parent: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) -> Result<()> {
         let written = (|| -> std::io::Result<()> {
             let secret = Self::generate();
             file.write_all(crate::model::hex(secret.0.as_ref()).as_bytes())?;
@@ -121,6 +130,35 @@ impl AuthToken {
             return Err(error.into());
         }
         Ok(())
+    }
+
+    /// Windows: the token must be a regular file owned by the current user that grants access to that user only.
+    #[cfg(windows)]
+    pub fn load(path: &Path) -> Result<Self> {
+        let before = std::fs::symlink_metadata(path)?;
+        if !before.is_file() {
+            return Err(Error::Invalid("control token must be a regular file"));
+        }
+        let file = std::fs::File::open(path)?;
+        let sid = inventory_windows::current_user_sid()?;
+        if !file.metadata()?.is_file() || !inventory_windows::is_owner_only(&file, &sid)? {
+            return Err(Error::Invalid(
+                "control token must be a private file owned by the current user",
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(66).read_to_end(&mut bytes)?;
+        Self::parse(
+            std::str::from_utf8(&bytes).map_err(|_| Error::Invalid("control token encoding"))?,
+        )
+    }
+
+    #[cfg(windows)]
+    pub fn create_file(path: &Path) -> Result<()> {
+        let sid = inventory_windows::current_user_sid()?;
+        let owner = inventory_windows::OwnerOnly::new(&sid)?;
+        let file = inventory_windows::create_owner_only_file(path, &owner)?;
+        Self::write_new(path, file, |_| Ok(()))
     }
 
     pub(crate) async fn offer(

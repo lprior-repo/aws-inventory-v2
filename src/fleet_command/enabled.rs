@@ -8,9 +8,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 mod e2e;
 pub(super) use e2e::run as e2e;
-#[cfg(unix)]
 mod daemon;
-#[cfg(unix)]
 pub(super) use daemon::daemon;
 
 pub(super) async fn run(options: FleetRunArgs) -> Result<ExitCode> {

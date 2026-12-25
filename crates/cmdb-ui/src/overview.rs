@@ -571,16 +571,19 @@ impl OverviewPanel {
         self.view
             .widget(cx, ids!(overview_empty))
             .set_visible(cx, total == 0);
-        let tagged = total.saturating_sub(model.untagged);
+        let tagged = total
+            .saturating_sub(model.untagged)
+            .saturating_sub(model.unknown_tags);
         let (percent, note) = if total == 0 {
             (NO_FIGURE.to_owned(), "No resources to count yet".to_owned())
         } else {
             (
                 coverage_label(tagged, total),
                 format!(
-                    "{} tagged · {} untagged",
+                    "{} tagged · {} untagged · {} unknown",
                     count_text(tagged),
-                    count_text(model.untagged)
+                    count_text(model.untagged),
+                    count_text(model.unknown_tags)
                 ),
             )
         };

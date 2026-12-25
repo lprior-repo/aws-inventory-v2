@@ -22,28 +22,45 @@ pub enum Runner {
     Snapshot(for<'a> fn(&Context<'a>, &ResourceKey, &Record) -> Disposition),
 }
 
+type ScopeComplete<'a> = Box<dyn Fn(&ResourceKey, &str, &str) -> bool + 'a>;
+
 pub struct Context<'a> {
     pub catalog: &'a RuntimeCatalog<'a>,
     pub records: &'a [(ResourceKey, Record)],
     pub observed_at_ms: i64,
     manual_snapshot: Option<snapshots::Fields<'a>>,
     ebs: Option<ebs::Inventory<'a>>,
+    scope_complete: ScopeComplete<'a>,
 }
 
 impl<'a> Context<'a> {
+    /// `scope_complete(resource, service, operation)` is whether the latest
+    /// sweep of that root operation covered the resource's scope completely.
     pub fn new(
         catalog: &'a RuntimeCatalog<'a>,
         records: &'a [(ResourceKey, Record)],
         observed_at_ms: i64,
-        complete_ec2: impl Fn(&ResourceKey, &str) -> bool,
+        scope_complete: impl Fn(&ResourceKey, &str, &str) -> bool + 'a,
     ) -> Self {
         Self {
             catalog,
             records,
             manual_snapshot: snapshots::Fields::new(catalog),
-            ebs: ebs::Inventory::build(catalog, records, complete_ec2),
+            ebs: ebs::Inventory::build(catalog, records, |resource, operation| {
+                scope_complete(resource, "ec2", operation)
+            }),
             observed_at_ms,
+            scope_complete: Box::new(scope_complete),
         }
+    }
+
+    pub(crate) fn scope_complete(
+        &self,
+        resource: &ResourceKey,
+        service: &str,
+        operation: &str,
+    ) -> bool {
+        (self.scope_complete)(resource, service, operation)
     }
 }
 

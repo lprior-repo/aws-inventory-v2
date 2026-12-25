@@ -184,8 +184,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 return Err(inventory_engine::limiter::ApiError::Cancelled.into());
             }
             let sweep = sweep_id(store, &self.config, &self.account).await?;
-            store.create_sweep_manifest(&sweep, &self.account).await?;
-            // Wall time through both startup branches and manifest admission.
+            // Wall time through both startup branches.
             // Discovery now overlaps store startup and is no longer part of seed_ms.
             let mut metrics = crate::SweepMetrics {
                 bootstrap_ms: elapsed_ms(self.started),
@@ -220,11 +219,46 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                     context.lambda_versions = Some(lambda::Versions::default());
                 }
             }
+            // The plan is persisted before any root is seeded.
+            let planned = enumeration_work(&context, &sweep, &self.regions)?;
+            let partition = self.regions.iter().find_map(|region| match region {
+                Region::Global => None,
+                Region::Regional(region) => {
+                    inventory_engine::inventory::SweepPartition::for_region(region.as_str())
+                }
+            });
+            // A sweep started before plans were persisted finishes without one.
+            let unplanned = self.config.resume
+                && store
+                    .create_sweep_manifest(&sweep, &context.account)
+                    .await
+                    .is_ok();
+            match partition {
+                _ if unplanned => {}
+                Some(partition) => {
+                    let plan = root_plan(
+                        &context.account,
+                        partition,
+                        *store.registry().digest(),
+                        &planned.0,
+                    )?;
+                    store
+                        .create_sweep_manifest_with_plan(&sweep, &context.account, &plan)
+                        .await?;
+                }
+                // Isolated partitions have no plan format, so they never retire.
+                None => {
+                    store
+                        .create_sweep_manifest(&sweep, &context.account)
+                        .await?;
+                }
+            }
             let mut summary = seed_and_drain(
                 &context,
                 &sweep,
                 &mut metrics,
-                std::future::ready(Ok(self.regions)),
+                self.regions,
+                planned,
                 "region count exceeds progress range",
             )
             .await?;

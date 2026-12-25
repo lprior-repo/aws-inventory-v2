@@ -486,15 +486,7 @@ impl App {
         }
     }
 
-    pub(super) fn should_refresh_record(&self) -> bool {
-        self.view_mode == ViewMode::Investigation
-            && self
-                .worker_config
-                .as_ref()
-                .is_some_and(|config| config.portable.is_some())
-    }
-
-    pub(super) fn activate_workspace(&mut self, cx: &mut Cx, refresh_record: bool) {
+    pub(super) fn activate_workspace(&mut self, cx: &mut Cx) {
         match self.view_mode {
             ViewMode::Fleet => {
                 if let Some(mut panel) = self
@@ -521,11 +513,7 @@ impl App {
                     .widget(cx, ids!(investigation_panel))
                     .borrow_mut::<InvestigationPanel>()
                 {
-                    if refresh_record {
-                        panel.reload_resource(cx, node);
-                    } else {
-                        panel.set_resource(cx, node);
-                    }
+                    panel.set_resource(cx, node);
                 }
             }
             ViewMode::Saved => {

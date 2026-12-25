@@ -61,6 +61,140 @@ fn given_explorer_with_loads_in_flight_when_worker_restarts_then_explorer_is_emp
     })
 }
 
+fn member(id: &str, kind: &str) -> Row {
+    Row {
+        kind: kind.into(),
+        ..explorer_row(id)
+    }
+}
+
+fn edge(from: &str, to: &str, label: &str) -> crate::data::Edge {
+    crate::data::Edge {
+        from: from.into(),
+        to: to.into(),
+        label: label.into(),
+        provenance: "model".into(),
+    }
+}
+
+fn drawn_resources(app: &App) -> usize {
+    app.explore
+        .visible()
+        .nodes
+        .iter()
+        .filter(|node| node.stack.is_none())
+        .count()
+}
+
+fn stacks_of(app: &App, id: &str) -> Vec<String> {
+    app.explore
+        .neighbour_rows(id)
+        .into_iter()
+        .filter_map(|row| row.stack)
+        .collect()
+}
+
+#[test]
+fn given_neighbour_pruned_by_collapse_when_start_over_then_its_row_returns() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        let root = explorer_row("R");
+        let graph = Graph {
+            tag_root: Some("R".into()),
+            nodes: vec![root.clone(), member("Y", "kind-y")],
+            edges: vec![edge("R", "Y", "uses")],
+            ..Graph::default()
+        };
+        app.explore_pending.request(Purpose::Seed, root.clone(), 1);
+        app.apply_explore_outcome(
+            &mut cx,
+            1,
+            crate::worker::ExploreOutcome::Loaded { graph, error: None },
+        );
+        app.explore_collapse(&mut cx, "R");
+        assert!(!app.explore.contains("Y"), "collapse removes Y");
+        assert!(!app.explore_rows.contains_key("Y"), "collapse prunes Y's row");
+
+        app.explore_reset(&mut cx);
+
+        assert!(app.explore.contains("Y"));
+        assert!(
+            app.explore_rows.contains_key("Y"),
+            "Start over restores the seed's rows so Y can be selected and expanded"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn given_capacity_freed_after_a_cut_unfold_when_bulk_add_then_the_stack_unfolds() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        let root = explorer_row("R");
+        let branch = member("Y", "kind-y");
+        let sb: Vec<Row> = (0..310)
+            .map(|index| member(&format!("b-{index:03}"), "kind-m"))
+            .collect();
+        let mut nodes = vec![root.clone(), branch.clone()];
+        nodes.extend(sb.iter().cloned());
+        let mut edges = vec![edge("R", "Y", "uses")];
+        edges.extend(sb.iter().map(|member| edge("R", &member.key, "owns")));
+        let seed = Graph {
+            tag_root: Some("R".into()),
+            nodes,
+            edges,
+            ..Graph::default()
+        };
+        app.explore_pending.request(Purpose::Seed, root.clone(), 1);
+        app.apply_explore_outcome(
+            &mut cx,
+            1,
+            crate::worker::ExploreOutcome::Loaded { graph: seed, error: None },
+        );
+
+        let sa: Vec<Row> = (0..299)
+            .map(|index| member(&format!("a-{index:03}"), "kind-m"))
+            .collect();
+        let mut nodes = vec![branch.clone()];
+        nodes.extend(sa.iter().cloned());
+        let edges = sa.iter().map(|member| edge("Y", &member.key, "uses")).collect();
+        let expand = Graph {
+            tag_root: Some("Y".into()),
+            nodes,
+            edges,
+            ..Graph::default()
+        };
+        app.explore_pending.request(Purpose::Expand, branch.clone(), 2);
+        app.apply_explore_outcome(
+            &mut cx,
+            2,
+            crate::worker::ExploreOutcome::Loaded {
+                graph: expand,
+                error: None,
+            },
+        );
+
+        let sa_stack = stacks_of(&app, "Y").remove(0);
+        let sb_stack = stacks_of(&app, "R").remove(0);
+        while app.explore.unfold(&sa_stack) > 0 {}
+        while app.explore.unfold(&sb_stack) > 0 {}
+        assert!(app.explore.at_limit(), "the cap cut the last unfold short");
+        let at_cap = drawn_resources(&app);
+
+        app.explore_collapse(&mut cx, "Y");
+        let freed = drawn_resources(&app);
+        assert!(freed < at_cap, "collapse frees Y's branch");
+
+        app.explore_unfold_all(&mut cx, vec![sb_stack]);
+
+        assert!(
+            drawn_resources(&app) > freed,
+            "the bulk add unfolds the stack despite the stale limit"
+        );
+        Ok(())
+    })
+}
+
 #[test]
 fn given_seed_superseded_by_a_second_explorer_load_when_answer_arrives_then_retry_is_offered()
 -> TestResult {

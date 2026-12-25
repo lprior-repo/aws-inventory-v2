@@ -13,6 +13,7 @@ use super::report::{E2eReport, FileReceipt};
 const MAX_REPORT_BYTES: usize = 134_217_728;
 
 pub(super) async fn create_directory(path: &Path) -> Result<()> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = tokio::fs::DirBuilder::new();
     #[cfg(unix)]
     builder.mode(0o700);

@@ -21,6 +21,18 @@ webpki-roots = "1"
 io-uring = "0.7"
 rustix = { version = "1", features = ["fs", "net", "param", "thread", "time"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+] }
+
+[[bench]]
+name = "loopback"
+harness = false
+
 [features]
 default = []
 aws-lc-rs = ["rustls/aws_lc_rs"]

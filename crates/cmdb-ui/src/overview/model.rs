@@ -39,7 +39,10 @@ pub(crate) struct OverviewModel {
     pub accounts_folded: bool,
     pub regions_folded: bool,
     pub kinds_folded: bool,
+    /// Rows whose tags were read in full and came back empty.
     pub untagged: usize,
+    /// Rows with no tags whose tag read failed or was never observed.
+    pub unknown_tags: usize,
     /// Share of rows that carry at least one tag, 0 to 1; 0 with no rows.
     pub tagged_fraction: f32,
     pub first_seen: [usize; FIRST_SEEN_BUCKETS],
@@ -53,7 +56,14 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
     let (regions, regions_seen, regions_folded) =
         ranked(rows.iter().map(|row| row.region.as_str()));
     let (kinds, kinds_seen, kinds_folded) = ranked(rows.iter().map(|row| row.kind.as_str()));
-    let untagged = rows.iter().filter(|row| row.tags.is_empty()).count();
+    let untagged = rows
+        .iter()
+        .filter(|row| row.tags.is_empty() && confirmed_untagged(row))
+        .count();
+    let unknown_tags = rows
+        .iter()
+        .filter(|row| row.tags.is_empty() && !confirmed_untagged(row))
+        .count();
     let total = rows.len();
     let mut first_seen = [0_usize; FIRST_SEEN_BUCKETS];
     let mut changed = [0_usize; CHANGED_BUCKETS];
@@ -82,10 +92,18 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
         regions_folded,
         kinds_folded,
         untagged,
-        tagged_fraction: share(total.saturating_sub(untagged), total),
+        unknown_tags,
+        tagged_fraction: share(total.saturating_sub(untagged).saturating_sub(unknown_tags), total),
         first_seen,
         changed,
     }
+}
+
+/// A row with no tags is confirmed untagged only when its tag read was complete.
+fn confirmed_untagged(row: &Row) -> bool {
+    row.tag_observation
+        .as_ref()
+        .is_some_and(|observation| observation.coverage == inventory_core::inventory::TagCoverage::Complete)
 }
 
 /// The values ranked by how many rows carry them (most first, then by name),
@@ -281,15 +299,48 @@ mod tests {
     }
 
     #[test]
+    fn given_an_untagged_row_whose_tag_read_failed_then_it_is_unknown_not_untagged() {
+        let observed = |coverage| inventory_read::model::StoredTagObservation {
+            coverage,
+            observed_at_ms: 0,
+            last_complete_at_ms: None,
+            sweep_id: String::new(),
+            scope_key: None,
+        };
+        let confirmed_empty = Row {
+            tag_observation: Some(observed(inventory_core::inventory::TagCoverage::Complete)),
+            ..row("prod", "us-east-1", "AWS::EC2::Instance", false)
+        };
+        let failed_read = Row {
+            tag_observation: Some(observed(inventory_core::inventory::TagCoverage::Failed)),
+            ..row("prod", "us-east-1", "AWS::EC2::Instance", false)
+        };
+        let model = overview_model(&[confirmed_empty, failed_read], NOW);
+        assert_eq!(model.untagged, 1);
+        assert_eq!(model.unknown_tags, 1);
+        assert_eq!(model.tagged_fraction, 0.0);
+    }
+
+    #[test]
     fn given_rows_with_and_without_tags_then_untagged_and_fraction_agree() {
         let rows = [
             row("prod", "us-east-1", "AWS::S3::Bucket", true),
             row("prod", "us-east-1", "AWS::S3::Bucket", true),
             row("prod", "us-east-1", "AWS::S3::Bucket", true),
-            row("prod", "us-east-1", "AWS::S3::Bucket", false),
+            Row {
+                tag_observation: Some(inventory_read::model::StoredTagObservation {
+                    coverage: inventory_core::inventory::TagCoverage::Complete,
+                    observed_at_ms: 0,
+                    last_complete_at_ms: None,
+                    sweep_id: String::new(),
+                    scope_key: None,
+                }),
+                ..row("prod", "us-east-1", "AWS::S3::Bucket", false)
+            },
         ];
         let model = overview_model(&rows, NOW);
         assert_eq!(model.untagged, 1);
+        assert_eq!(model.unknown_tags, 0);
         assert!(
             (model.tagged_fraction - 0.75).abs() < 1e-6,
             "{}",

@@ -1,15 +1,15 @@
 #[cfg(test)]
 extern crate self as inventory_harness;
 pub mod catalog;
-#[cfg(feature = "runtime-core")]
+#[cfg(all(feature = "runtime-core", unix))]
 pub mod e2e;
-#[cfg(feature = "runtime-core")]
+#[cfg(all(feature = "runtime-core", unix))]
 pub mod emulator;
 #[cfg(feature = "runtime-core")]
 mod files;
-#[cfg(feature = "runtime")]
+#[cfg(all(feature = "runtime", unix))]
 pub mod head_to_head;
-#[cfg(feature = "runtime")]
+#[cfg(all(feature = "runtime", unix))]
 pub mod install;
 #[cfg(feature = "runtime-core")]
 pub mod inventory_seed;

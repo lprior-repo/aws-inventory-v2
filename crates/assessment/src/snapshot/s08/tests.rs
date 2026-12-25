@@ -762,7 +762,22 @@ fn identity_accepts_the_widest_definite_cbor_heads() {
     assert!(super::validate_identity(&payload).is_err());
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+#[test]
+fn publication_replaces_the_baseline_and_leaves_no_staging_or_lock_file()
+-> Result<(), Box<dyn Error>> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("snapshot");
+    let (baseline, length) = sealed(b"baseline")?;
+    let (next, next_length) = sealed(b"replacement")?;
+    publish_snapshot(&path, &baseline, length)?;
+    publish_snapshot(&path, &next, next_length)?;
+    assert_eq!(fs::read(&path)?, next);
+    assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 #[test]
 fn unsupported_directory_anchoring_rejects_before_staging() -> Result<(), Box<dyn Error>> {
     let directory = tempfile::tempdir()?;

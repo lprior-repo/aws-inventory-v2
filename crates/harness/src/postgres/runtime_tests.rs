@@ -1,10 +1,16 @@
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::path::Path;
 
+#[cfg(unix)]
 use super::{Action, Runtime, compose_at, detect_in};
+#[cfg(unix)]
 use crate::HarnessError;
 
+#[cfg(unix)]
 fn script(path: &Path, body: &str) -> Result<(), HarnessError> {
     fs::write(
         path,
@@ -25,10 +31,12 @@ fn script(path: &Path, body: &str) -> Result<(), HarnessError> {
     Err(HarnessError::invalid("fixture script stayed busy"))
 }
 
+#[cfg(unix)]
 fn stub(directory: &Path, runtime: &str, status: u8) -> Result<(), HarnessError> {
     script(&directory.join(runtime), &format!("exit {status}"))
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn postgres_runtime_prefers_podman() -> Result<(), HarnessError> {
     let directory = tempfile::tempdir()?;
@@ -39,6 +47,7 @@ async fn postgres_runtime_prefers_podman() -> Result<(), HarnessError> {
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn postgres_runtime_falls_back_to_docker() -> Result<(), HarnessError> {
     let directory = tempfile::tempdir()?;
@@ -54,6 +63,7 @@ async fn postgres_runtime_falls_back_to_docker() -> Result<(), HarnessError> {
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn postgres_runtime_missing_names_native_instructions() -> Result<(), HarnessError> {
     let directory = tempfile::tempdir()?;
@@ -62,6 +72,7 @@ async fn postgres_runtime_missing_names_native_instructions() -> Result<(), Harn
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn postgres_runtime_explicit_docker_overrides_preference() -> Result<(), HarnessError> {
     let directory = tempfile::tempdir()?;
@@ -72,6 +83,7 @@ async fn postgres_runtime_explicit_docker_overrides_preference() -> Result<(), H
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn postgres_runtime_compose_arguments_and_failures() -> Result<(), HarnessError> {
     let directory = tempfile::tempdir()?;
