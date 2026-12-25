@@ -132,5 +132,9 @@ path = "tests/aiwebs04.rs"
 name = "aiwlambda03"
 path = "tests/aiwlambda03.rs"
 
+[[test]]
+name = "webs01_intake"
+path = "tests/webs01_intake.rs"
+
 [lints]
 workspace = true
