@@ -146,7 +146,7 @@ pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
     let mut count = 0usize;
     for file_id in plan.parts {
         let path = cur_dir.join(&file_id);
-        let file = std::fs::File::open(&path).map_err(|error| match error.kind() {
+        let file = open_no_follow(&path).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => refuse(
                 Reason::PartMissing,
                 format!("{file_id} is listed in the manifest but missing"),
@@ -170,7 +170,14 @@ fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_NOFOLLOW);
     }
-    options.open(path)
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
 }
 
 fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
@@ -198,10 +205,6 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
     let path = directory.join(name);
     let bad = |why: String| refuse(Reason::BadManifest, format!("{}: {why}", path.display()));
     let file = open_no_follow(&path).map_err(|error| bad(error.to_string()))?;
-    let metadata = file.metadata().map_err(|error| bad(error.to_string()))?;
-    if !metadata.is_file() {
-        return Err(bad("manifest is not a regular file".to_owned()));
-    }
     let mut bytes = Vec::new();
     file.take(manifest::MAX_MANIFEST_BYTES.saturating_add(1))
         .read_to_end(&mut bytes)

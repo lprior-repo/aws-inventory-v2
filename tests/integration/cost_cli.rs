@@ -405,6 +405,26 @@ async fn a_manifest_symlink_to_a_file_outside_the_export_is_not_followed() -> Re
     Ok(())
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_listed_part_that_is_not_a_plain_file_in_the_export_is_refused() -> Result {
+    let dir = ExportDir::new()?;
+    let outside = tempfile::tempdir()?;
+    let target = outside.path().join("elsewhere.snappy.parquet");
+    write_part(&target, &[usage(ACCOUNT_A, 1.0)], Variant::Documented)?;
+    std::os::unix::fs::symlink(&target, dir.data("linked.snappy.parquet"))?;
+    dir.manifest(&[ExportDir::uri("linked.snappy.parquet")], 1)?;
+    check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
+
+    let made = std::process::Command::new("mkfifo")
+        .arg(dir.data("pipe.snappy.parquet"))
+        .status()?;
+    assert!(made.success(), "mkfifo failed: {made}");
+    dir.manifest(&[ExportDir::uri("pipe.snappy.parquet")], 1)?;
+    check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_empty_listed_part_contributes_nothing() -> Result {
     let dir = ExportDir::new()?;
