@@ -35,26 +35,42 @@ pub(crate) struct CapturedQuestionFixture {
 }
 
 impl CapturedQuestionFixture {
-    /// Build complete coverage around caller-supplied rows from exactly two accounts.
-    ///
-    /// Each distinct `(account, Region)` in the rows becomes one scope, including
-    /// scopes whose coverage must later be withdrawn. The schema and field mapping
-    /// are passed through unchanged and validated by `CapturedInventory::new`.
     pub(crate) fn two_account(
+        subject: Subject,
+        schemas: Vec<Arc<KindSchema>>,
+        subject_fields: Vec<SubjectFieldPath>,
+        rows: Vec<ResourceInput>,
+        seed: u64,
+    ) -> FixtureResult<Self> {
+        distinct_accounts(&rows, subject)?;
+        Self::build(subject, schemas, subject_fields, rows, seed)
+    }
+
+    pub(crate) fn two_account_with_mixed_kinds(
+        subject: Subject,
+        schemas: Vec<Arc<KindSchema>>,
+        subject_fields: Vec<SubjectFieldPath>,
+        rows: Vec<ResourceInput>,
+        seed: u64,
+    ) -> FixtureResult<Self> {
+        Self::build(subject, schemas, subject_fields, rows, seed)
+    }
+
+    fn build(
         subject: Subject,
         schemas: Vec<Arc<KindSchema>>,
         subject_fields: Vec<SubjectFieldPath>,
         mut rows: Vec<ResourceInput>,
         seed: u64,
     ) -> FixtureResult<Self> {
-        let accounts = distinct_accounts(&rows, subject)?;
+        let accounts = subject_accounts(&rows, subject)?;
         if accounts.len() != 2 {
             return Err(
                 "inventory question fixtures require resources from exactly two accounts".into(),
             );
         }
         shuffle(&mut rows, seed)?;
-        let scopes = scopes_for(subject, &rows)?;
+        let scopes = scopes_for(&rows)?;
         let capture =
             CapturedInventory::new(fixture_contract(), schemas, subject_fields, scopes, rows)?;
         Ok(Self {
@@ -74,18 +90,19 @@ impl CapturedQuestionFixture {
         CapturedProjection::project(&self.capture, subject)
     }
 
-    /// Mark every represented Region scope for `account_id` as missing coverage.
+    /// Mark every represented subject scope for `account_id` as missing coverage.
     ///
     /// This deliberately retains the account/Region roster and records unknown
     /// coverage; consumers must not interpret absent rows as a verified zero.
     pub(crate) fn without_coverage(&self, account_id: &str) -> FixtureResult<Self> {
+        let kind = Kind::parse(self.subject.catalog_kind())?;
         let mut matched_scope = false;
         let scopes = self
             .capture
             .scopes()
             .iter()
             .map(|scope| {
-                let coverage = if scope.account().as_str() == account_id {
+                let coverage = if scope.account().as_str() == account_id && scope.kind() == &kind {
                     matched_scope = true;
                     CapturedCoverage::Unknown(CoverageFailure::MissingScope)
                 } else {
@@ -105,12 +122,13 @@ impl CapturedQuestionFixture {
         self.with_parts(scopes, self.capture.resources().to_vec())
     }
 
-    /// Mark one exact account/Region scope unknown while preserving its rows.
+    /// Mark one exact subject account/Region scope unknown while preserving its rows.
     pub(crate) fn without_coverage_at(
         &self,
         account_id: &str,
         region: &str,
     ) -> FixtureResult<Self> {
+        let kind = Kind::parse(self.subject.catalog_kind())?;
         let mut matched_scope = false;
         let scopes = self
             .capture
@@ -119,6 +137,7 @@ impl CapturedQuestionFixture {
             .map(|scope| {
                 let coverage = if scope.account().as_str() == account_id
                     && scope.region().as_str() == region
+                    && scope.kind() == &kind
                 {
                     matched_scope = true;
                     CapturedCoverage::Unknown(CoverageFailure::MissingScope)
@@ -137,6 +156,42 @@ impl CapturedQuestionFixture {
             return Err(
                 "requested adverse account/Region is not present in fixture coverage".into(),
             );
+        }
+        self.with_parts(scopes, self.capture.resources().to_vec())
+    }
+
+    pub(crate) fn without_coverage_for_kind_at(
+        &self,
+        account_id: &str,
+        region: &str,
+        kind: &str,
+    ) -> FixtureResult<Self> {
+        let kind = Kind::parse(kind)?;
+        let mut matched_scope = false;
+        let scopes = self
+            .capture
+            .scopes()
+            .iter()
+            .map(|scope| {
+                let coverage = if scope.account().as_str() == account_id
+                    && scope.region().as_str() == region
+                    && scope.kind() == &kind
+                {
+                    matched_scope = true;
+                    CapturedCoverage::Unknown(CoverageFailure::MissingScope)
+                } else {
+                    scope.coverage()
+                };
+                CapturedScope::new(
+                    scope.account().clone(),
+                    scope.region().clone(),
+                    scope.kind().clone(),
+                    coverage,
+                )
+            })
+            .collect();
+        if !matched_scope {
+            return Err("requested account/Region/kind is not present in fixture coverage".into());
         }
         self.with_parts(scopes, self.capture.resources().to_vec())
     }
@@ -207,26 +262,36 @@ fn distinct_accounts(
     subject: Subject,
 ) -> FixtureResult<BTreeSet<AccountId>> {
     let kind = Kind::parse(subject.catalog_kind())?;
-    let mut accounts = BTreeSet::new();
-    for row in rows {
-        if row.key().kind != kind {
-            return Err("captured fixture row kind does not match its subject".into());
-        }
-        accounts.insert(row.key().account.clone());
+    if rows.iter().any(|row| row.key().kind != kind) {
+        return Err("captured fixture row kind does not match its subject".into());
     }
-    Ok(accounts)
+    subject_accounts(rows, subject)
+}
+fn subject_accounts(
+    rows: &[CapturedResource],
+    subject: Subject,
+) -> FixtureResult<BTreeSet<AccountId>> {
+    let kind = Kind::parse(subject.catalog_kind())?;
+    Ok(rows
+        .iter()
+        .filter(|row| row.key().kind == kind)
+        .map(|row| row.key().account.clone())
+        .collect())
 }
 
-fn scopes_for(subject: Subject, rows: &[CapturedResource]) -> FixtureResult<Vec<CapturedScope>> {
-    let kind = Kind::parse(subject.catalog_kind())?;
+fn scopes_for(rows: &[CapturedResource]) -> FixtureResult<Vec<CapturedScope>> {
     let mut identities = BTreeSet::new();
     for row in rows {
-        identities.insert((row.key().account.clone(), row.key().region.clone()));
+        identities.insert((
+            row.key().account.clone(),
+            row.key().region.clone(),
+            row.key().kind.clone(),
+        ));
     }
     Ok(identities
         .into_iter()
-        .map(|(account, region)| {
-            CapturedScope::new(account, region, kind.clone(), CapturedCoverage::Complete)
+        .map(|(account, region, scope_kind)| {
+            CapturedScope::new(account, region, scope_kind, CapturedCoverage::Complete)
         })
         .collect())
 }
