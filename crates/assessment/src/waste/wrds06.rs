@@ -850,6 +850,22 @@ mod tests {
             ),
             Classification::BelowThreshold { delta: 0 }
         );
+        let spread = ClassRates {
+            previous_rate_per_hour: Some(10_123_456_789),
+            current_rate_per_hour: Some(8_000_000_000),
+            ..rates()
+        };
+        assert_eq!(
+            classify(
+                CheckId::PreviousGenerationDelta,
+                deployed(false, GenerationClass::Previous),
+                spread,
+                THRESHOLD,
+            ),
+            Classification::Priced {
+                monthly_savings: 152_888_888
+            }
+        );
     }
 
     #[test]
