@@ -104,6 +104,7 @@ pub mod waste {
     pub mod wrds05;
     pub mod wrds06;
     pub mod wrds07;
+    pub mod wrds08;
     pub mod ws301;
     pub mod ws302;
     pub mod ws303;
