@@ -128,6 +128,24 @@ async fn search_filters_every_scope_case_insensitively_before_the_page_cut() -> 
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
+async fn search_reports_a_malformed_scope_key_instead_of_hiding_it() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    outcomes(&fixture).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
+         VALUES('corrupt','\\xffffffff'::bytea,'complete',5)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    for search in ["", "us-", "no-such-scope"] {
+        let found = report(&fixture, 250, ScopeOutcomeSelection::All, search).await;
+        assert!(found.is_err(), "search {search:?} hid the malformed row");
+    }
+    fixture.finish().await
+}
+
+#[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn observation_cutoff_is_exclusive_and_composes_before_paging() -> TestResult {
     let fixture = support::Fixture::new().await?;

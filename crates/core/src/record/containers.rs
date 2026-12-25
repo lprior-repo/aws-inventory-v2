@@ -102,16 +102,18 @@ impl<'a> MapRef<'a> {
 }
 impl<'a> ListRef<'a> {
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, RecordError> {
-        let list = Self { bytes };
-        let encoded = list.encoded_bytes()?;
-        if encoded.len() != bytes.len() {
-            return Err(RecordError::NotOneItem {
-                offset: encoded.len(),
-            });
+        if bytes.len() > super::MAX_RECORD_BYTES {
+            return Err(RecordError::SizeLimit);
         }
+        readers::definite(Decoder::new(bytes).array()?, 0)?;
         let mut decoder = Decoder::new(bytes);
         structure::validate(&mut decoder, None)?;
-        Ok(list)
+        if decoder.position() != bytes.len() {
+            return Err(RecordError::NotOneItem {
+                offset: decoder.position(),
+            });
+        }
+        Ok(Self { bytes })
     }
 
     pub fn get(self, index: usize) -> Result<Option<ValueRef<'a>>, RecordError> {
