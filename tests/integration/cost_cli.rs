@@ -467,6 +467,34 @@ fn random_ascii(len: usize, seed: u32) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+#[test]
+fn projected_row_budget_spans_all_listed_parts() -> Result {
+    let dir = ExportDir::new()?;
+    let mut row = usage(ACCOUNT_A, 1.0);
+    row.resource = Some("x".repeat(16 * 1024));
+    let first = dir.data("first.parquet");
+    write_part(&first, &vec![row; 704], Variant::Documented)?;
+    std::fs::copy(&first, dir.data("second.parquet"))?;
+    std::fs::copy(&first, dir.data("third.parquet"))?;
+
+    // Each file expands to 11 MiB of resource IDs, before other fields.
+    let mut files = vec![
+        ExportDir::uri("first.parquet"),
+        ExportDir::uri("second.parquet"),
+    ];
+    dir.manifest(&files, 1408)?;
+    check_eq!(read_export(&dir.path(), PERIOD)?.row_count(), 1408);
+
+    files.push(ExportDir::uri("third.parquet"));
+    dir.manifest(&files, 2112)?;
+    let error = read_export(&dir.path(), PERIOD)
+        .err()
+        .ok_or("over-budget export accepted")?;
+    check_eq!(error.reason, Reason::UnreadablePart);
+    check!(error.detail.contains("third.parquet"), "{}", error.detail);
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_oversized_resource_string_is_refused_not_retained() -> Result {
     let dir = ExportDir::new()?;

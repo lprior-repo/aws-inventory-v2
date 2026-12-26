@@ -19,6 +19,13 @@ const MAX_PART_ROW_GROUP_BYTES: u64 = 64 * 1024 * 1024;
 
 const MAX_RETAINED_BYTES: u64 = 32 * 1024 * 1024;
 
+// Every part stays live until reconciliation, so both limits span the export.
+#[derive(Default)]
+struct ExportBudget {
+    rows: usize,
+    retained: u64,
+}
+
 fn owned_row_bytes(row: &OwnedRow) -> u64 {
     const OVERHEAD: u64 = 64;
     let text = [
@@ -143,7 +150,7 @@ pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
     let bytes = read_manifest(cur_dir, period)?;
     let plan = manifest::plan_manifest(&bytes, period)?;
     let mut parts = Vec::with_capacity(plan.parts.len());
-    let mut count = 0usize;
+    let mut budget = ExportBudget::default();
     for file_id in plan.parts {
         let path = cur_dir.join(&file_id);
         let file = open_no_follow(&path).map_err(|error| match error.kind() {
@@ -153,7 +160,7 @@ pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
             ),
             _ => refuse(Reason::UnreadablePart, format!("{file_id}: {error}")),
         })?;
-        let rows = read_part(file, &file_id, period, &mut count)?;
+        let rows = read_budgeted_part(file, &file_id, period, &mut budget)?;
         parts.push(Part { file_id, rows });
     }
     Ok(Export {
@@ -227,25 +234,37 @@ pub fn read_part<R: ChunkReader + 'static>(
     period: &str,
     count: &mut usize,
 ) -> Result<Vec<OwnedRow>, Refusal> {
-    let mut read = *count;
-    let rows = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        read_part_rows(source, file_id, period, &mut read)
+    let mut budget = ExportBudget {
+        rows: *count,
+        retained: 0,
+    };
+    let rows = read_budgeted_part(source, file_id, period, &mut budget)?;
+    *count = budget.rows;
+    Ok(rows)
+}
+
+fn read_budgeted_part<R: ChunkReader + 'static>(
+    source: R,
+    file_id: &str,
+    period: &str,
+    budget: &mut ExportBudget,
+) -> Result<Vec<OwnedRow>, Refusal> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        read_part_rows(source, file_id, period, budget)
     }))
     .unwrap_or_else(|_| {
         Err(refuse(
             Reason::UnreadablePart,
             format!("{file_id}: the Parquet reader rejected the file"),
         ))
-    })?;
-    *count = read;
-    Ok(rows)
+    })
 }
 
 fn read_part_rows<R: ChunkReader + 'static>(
     source: R,
     file_id: &str,
     period: &str,
-    count: &mut usize,
+    budget: &mut ExportBudget,
 ) -> Result<Vec<OwnedRow>, Refusal> {
     let unreadable = |why: String| refuse(Reason::UnreadablePart, format!("{file_id}: {why}"));
     let reader =
@@ -266,10 +285,10 @@ fn read_part_rows<R: ChunkReader + 'static>(
         .get_row_iter(Some(projection.schema.clone()))
         .map_err(|error| unreadable(error.to_string()))?;
     let mut owned = Vec::new();
-    let mut retained = 0_u64;
     for row in rows {
         let row = row.map_err(|error| unreadable(error.to_string()))?;
-        let number = count
+        let number = budget
+            .rows
             .checked_add(1)
             .filter(|number| *number <= MAX_BILL_LINES)
             .ok_or_else(|| {
@@ -277,19 +296,20 @@ fn read_part_rows<R: ChunkReader + 'static>(
                     Reason::TooManyRows,
                     format!(
                         "{file_id} holds row {} of the export; at most {MAX_BILL_LINES} are read, and the command refuses rather than truncate",
-                        count.saturating_add(1)
+                        budget.rows.saturating_add(1)
                     ),
                 )
             })?;
         let projected = project_row(&row, &projection, period, number, file_id)?;
-        retained = retained.saturating_add(owned_row_bytes(&projected));
-        if retained > MAX_RETAINED_BYTES {
+        budget.retained = budget.retained.saturating_add(owned_row_bytes(&projected));
+        if budget.retained > MAX_RETAINED_BYTES {
             return Err(unreadable(format!(
-                "the projected rows retain {retained} bytes, above the {MAX_RETAINED_BYTES} byte bound"
+                "the export's projected rows retain {} bytes, above the {MAX_RETAINED_BYTES} byte bound",
+                budget.retained
             )));
         }
         owned.push(projected);
-        *count = number;
+        budget.rows = number;
     }
     Ok(owned)
 }
