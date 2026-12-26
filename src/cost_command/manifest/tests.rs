@@ -75,6 +75,14 @@ fn malformed_manifests_are_bad_manifest() {
         br#"{"dataFiles":[],"additionalInfo":{"rowCount":1.5}}"#.as_slice(),
         br#"{"dataFiles":[],"additionalInfo":{"rowCount":"1"}}"#.as_slice(),
         br#"{"dataFiles":[1],"additionalInfo":{"rowCount":1}}"#.as_slice(),
+        br#"[[],{"rowCount":0}]"#.as_slice(),
+        br#"{"dataFiles":[],"additionalInfo":[0]}"#.as_slice(),
+        br#"{"dataFiles":[],"additionalInfo":{"rowCount":0}} {}"#.as_slice(),
+        br#"{"dataFiles":["lost.parquet"],"dataFiles":[],"additionalInfo":{"rowCount":0}}"#
+            .as_slice(),
+        br#"{"dataFiles":[],"additionalInfo":{"rowCount":5},"additionalInfo":{"rowCount":0}}"#
+            .as_slice(),
+        br#"{"dataFiles":[],"additionalInfo":{"rowCount":5,"row\u0043ount":0}}"#.as_slice(),
     ] {
         assert_eq!(
             reason(plan_manifest(bytes, PERIOD)),
