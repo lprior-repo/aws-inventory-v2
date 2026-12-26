@@ -19,7 +19,6 @@ const MAX_PART_ROW_GROUP_BYTES: u64 = 64 * 1024 * 1024;
 
 const MAX_RETAINED_BYTES: u64 = 32 * 1024 * 1024;
 
-// Every part stays live until reconciliation, so both limits span the export.
 #[derive(Default)]
 struct ExportBudget {
     rows: usize,
@@ -196,19 +195,29 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
         )
     };
     let entries = std::fs::read_dir(&directory).map_err(|error| no_manifest(error.to_string()))?;
-    let mut names = Vec::new();
+    let mut names = Vec::with_capacity(2);
     for entry in entries {
         let entry = entry.map_err(|error| no_manifest(error.to_string()))?;
-        let candidate = entry
-            .metadata()
-            .ok()
-            .is_none_or(|metadata| metadata.is_file() || metadata.is_symlink());
-        if let (true, Ok(name)) = (candidate, entry.file_name().into_string()) {
-            names.push(name);
+        let name = entry.file_name();
+        if !name
+            .as_encoded_bytes()
+            .ends_with(manifest::MANIFEST_SUFFIX.as_bytes())
+        {
+            continue;
+        }
+        if entry
+            .file_type()
+            .is_ok_and(|kind| !kind.is_file() && !kind.is_symlink())
+        {
+            continue;
+        }
+        names.push(name);
+        if names.len() == 2 {
+            names.sort_unstable();
+            break;
         }
     }
-    names.sort();
-    let name = manifest::select_manifest(&names, period)?;
+    let name = manifest::select_candidates(names.into_iter(), period)?;
     let path = directory.join(name);
     let bad = |why: String| refuse(Reason::BadManifest, format!("{}: {why}", path.display()));
     let file = open_no_follow(&path).map_err(|error| bad(error.to_string()))?;

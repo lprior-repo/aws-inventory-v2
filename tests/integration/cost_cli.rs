@@ -363,6 +363,31 @@ async fn a_part_the_parquet_reader_panics_on_is_unreadable() -> Result {
 }
 
 #[cfg(unix)]
+#[test]
+fn manifest_selection_uses_exact_native_filenames() -> Result {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = ExportDir::new()?;
+    let metadata = dir.path().join(format!("metadata/BILLING_PERIOD={PERIOD}"));
+    dir.manifest(&[], 0)?;
+    std::fs::rename(
+        metadata.join("cost-export-Manifest.json"),
+        metadata.join(OsStr::from_bytes(b"\xff-Manifest.json")),
+    )?;
+    std::fs::write(metadata.join(OsStr::from_bytes(b"\xfe-unrelated")), b"")?;
+    check_eq!(read_export(&dir.path(), PERIOD)?.claimed_rows, 0);
+
+    dir.manifest(&[], 0)?;
+    check!(
+        read_export(&dir.path(), PERIOD)
+            .is_err_and(|error| error.reason == Reason::AmbiguousManifest),
+        "both manifests must count"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn a_manifest_entry_that_cannot_be_inspected_still_counts() -> Result {
     let dir = ExportDir::new()?;
@@ -477,7 +502,6 @@ fn projected_row_budget_spans_all_listed_parts() -> Result {
     std::fs::copy(&first, dir.data("second.parquet"))?;
     std::fs::copy(&first, dir.data("third.parquet"))?;
 
-    // Each file expands to 11 MiB of resource IDs, before other fields.
     let mut files = vec![
         ExportDir::uri("first.parquet"),
         ExportDir::uri("second.parquet"),
