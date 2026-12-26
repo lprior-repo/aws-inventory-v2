@@ -37,8 +37,18 @@ pub fn metadata_dir(period: &str) -> Result<String, Refusal> {
 /// Picks the one manifest among the regular files directly in the metadata
 /// directory.
 pub fn select_manifest<'a>(names: &'a [String], period: &str) -> Result<&'a str, Refusal> {
+    let manifests = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| name.ends_with(MANIFEST_SUFFIX));
+    select_candidates(manifests, period)
+}
+
+pub(super) fn select_candidates<T: AsRef<std::ffi::OsStr>>(
+    mut manifests: impl Iterator<Item = T>,
+    period: &str,
+) -> Result<T, Refusal> {
     let directory = metadata_dir(period)?;
-    let mut manifests = names.iter().filter(|name| name.ends_with(MANIFEST_SUFFIX));
     match (manifests.next(), manifests.next()) {
         (Some(name), None) => Ok(name),
         (None, _) => Err(refuse(
@@ -47,13 +57,15 @@ pub fn select_manifest<'a>(names: &'a [String], period: &str) -> Result<&'a str,
         )),
         (Some(first), Some(second)) => Err(refuse(
             Reason::AmbiguousManifest,
-            format!("{directory} holds more than one manifest ({first}, {second}, ...)"),
+            format!(
+                "{directory} holds more than one manifest ({}, {}, ...)",
+                first.as_ref().to_string_lossy(),
+                second.as_ref().to_string_lossy()
+            ),
         )),
     }
 }
 
-// Deserialize fields directly: a JSON value tree silently replaces earlier
-// dataFiles, additionalInfo or rowCount fields when a key is repeated.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
@@ -68,8 +80,6 @@ struct AdditionalInfo {
     row_count: u64,
 }
 
-// Serde also accepts positional arrays for derived structs. AWS requires
-// named fields at both levels, so only pass maps to the derived visitors.
 fn object<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(input: D) -> Result<T, D::Error> {
     struct Object<T>(std::marker::PhantomData<T>);
 
