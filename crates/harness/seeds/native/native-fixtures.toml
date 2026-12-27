@@ -1,5 +1,3 @@
-# Additional checked SDK calls used by the native integration scenarios.
-# This directory is part of SDK generation and outside the top-level seed run.
 format = 1
 service = "ec2"
 

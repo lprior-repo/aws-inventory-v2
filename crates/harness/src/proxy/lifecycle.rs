@@ -52,7 +52,6 @@ impl Proxy {
         Self::start_on::<Kernel>(config, (std::net::Ipv4Addr::LOCALHOST, 0).into()).await
     }
 
-    /// Start the proxy with its front listener bound at `bind` on network `N`.
     pub(crate) async fn start_on<N: Network>(
         config: Config,
         bind: SocketAddr,

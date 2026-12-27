@@ -34,29 +34,19 @@ const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(2);
 
 const IMDS_TOKEN_TTL_SECS: u32 = 21_600;
 
-/// Upper bound on `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`. EKS Pod Identity
-/// tokens are a few KiB; anything near this is not a token.
 const MAX_AUTH_TOKEN_FILE_BYTES: u64 = 65_536;
 
-/// IAM role names are at most 64 characters (IAM `RoleName` constraint).
 const MAX_IAM_ROLE_NAME_BYTES: usize = 64;
 
-/// Addresses the AWS SDKs accept for `AWS_CONTAINER_CREDENTIALS_FULL_URI` in
-/// addition to loopback: the ECS task metadata endpoint and the EKS Pod
-/// Identity agent (IPv4 and IPv6).
 const CONTAINER_LINK_LOCAL_ADDRS: [IpAddr; 3] = [
     IpAddr::V4(std::net::Ipv4Addr::new(169, 254, 170, 2)),
     IpAddr::V4(std::net::Ipv4Addr::new(169, 254, 170, 23)),
     IpAddr::V6(std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x23)),
 ];
 
-/// Which resolved peer addresses a metadata request may connect to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AddrPolicy {
-    /// Endpoint configured by the operator (ECS base, IMDS endpoint override).
     Any,
-    /// Host named by `AWS_CONTAINER_CREDENTIALS_FULL_URI` as a hostname: every
-    /// resolved address must be loopback, matching the AWS SDKs.
     LoopbackOnly,
 }
 
@@ -491,10 +481,6 @@ impl CredentialProvider {
     where
         F: Fn(&str) -> Option<String>,
     {
-        // AWS_EC2_METADATA_SERVICE_ENDPOINT is an operator-supplied override,
-        // honoured verbatim as the AWS SDKs do (e.g. IMDS over IPv6 or a local
-        // emulator). Its bytes still pass the request-head validation in
-        // `http_request`, so it cannot inject headers.
         let base = get_env("AWS_EC2_METADATA_SERVICE_ENDPOINT")
             .unwrap_or_else(|| self.config.imds_endpoint_base.clone());
         let base = base.trim_end_matches('/');
@@ -578,9 +564,6 @@ fn fetch_imds_token(base: &str, timeout: Duration) -> Result<Option<String>, Cre
     }
 }
 
-/// The role name comes from the metadata service and is spliced into the next
-/// request path, so restrict it to the IAM role-name alphabet
-/// (`[\w+=,.@-]{1,64}`) and refuse the dot segments that would walk the path.
 fn validate_imds_role_name(role: &str) -> Result<(), CredsError> {
     let valid_chars = role.bytes().all(|b| {
         b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'=' | b',' | b'.' | b'@' | b'-')
@@ -713,11 +696,6 @@ fn extract_static_from_section(
     }
 }
 
-/// Split a `credential_process` command line into argv the way a POSIX shell
-/// would for plain words: whitespace separates words, `'...'` is literal,
-/// `"..."` is literal except for backslash-escapes of `$`, `` ` ``, `"`,
-/// backslash and newline, and an unquoted backslash escapes the next character. No expansion,
-/// globbing or redirection is performed (the command is not run via a shell).
 fn split_command_line(input: &str) -> Result<Vec<String>, CredsError> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Quote {
@@ -842,8 +820,6 @@ fn validate_container_full_uri(url: &str) -> Result<AddrPolicy, CredsError> {
         .unwrap_or(&parsed.host);
 
     if host_no_brackets.eq_ignore_ascii_case("localhost") {
-        // The name is only a promise; `http_request` checks that every address
-        // it resolves to is loopback before connecting.
         return Ok(AddrPolicy::LoopbackOnly);
     }
     if let Ok(ip) = host_no_brackets.parse::<IpAddr>()
@@ -950,9 +926,6 @@ fn enforce_addr_policy(policy: AddrPolicy, addrs: &[SocketAddr]) -> Result<(), C
     Ok(())
 }
 
-/// Build the request head, refusing anything that could split or extend it:
-/// the method and header names must be RFC 9110 tokens, the target and host a
-/// single whitespace/control-free word, and header values free of CR/LF/NUL.
 fn build_request_head(
     method: &str,
     parsed: &ParsedHttpUrl,
@@ -1013,8 +986,6 @@ fn http_request(
             "only plain http:// metadata endpoints are supported".to_owned(),
         ));
     }
-    // Validate before any network activity so a rejected request never
-    // reaches the endpoint, even partially.
     let req = build_request_head(method, &parsed, headers)?;
 
     let host_for_socket = parsed
@@ -1742,14 +1713,10 @@ mod tests {
         let _ = handle.join();
     }
 
-    /// Regression tests for metadata-request hardening and credential_process.
     mod hardening {
         #![allow(clippy::unwrap_used, clippy::panic, clippy::let_underscore_must_use)]
         use super::*;
 
-        /// Minimal HTTP/1.1 mock that answers up to `max_conns` requests, records
-        /// every raw request head, and gives up after `wait` without a client so a
-        /// test that expects *no* connection does not hang.
         fn spawn_recording_mock(
             max_conns: usize,
             wait: Duration,

@@ -33,13 +33,8 @@ impl CredentialError {
         }
     }
 
-    /// Converts to the SDK credential error, keeping only redacted text and the
-    /// `CREDENTIAL_PROVIDER_THROTTLED` marker for throttled providers.
     pub fn into_provider(self) -> CredentialsError {
         if self.sts_throttled() {
-            // Keep the signal and drop the provider body. STS error debug can echo request
-            // metadata; the collector retry path only needs to know this was a throttle.
-            // The text must match `inventory_sdk_runtime::CREDENTIAL_PROVIDER_THROTTLED`.
             return CredentialsError::provider_error(std::io::Error::other(
                 CREDENTIAL_PROVIDER_THROTTLED,
             ));
@@ -174,11 +169,8 @@ impl Failure {
     }
 }
 
-/// Same text as `inventory_sdk_runtime::CREDENTIAL_PROVIDER_THROTTLED`.
 const CREDENTIAL_PROVIDER_THROTTLED: &str = "AWS credential provider was throttled";
 
-/// Codes from `aws_runtime` 1.10.4 `THROTTLING_ERRORS`, plus a bare `TooManyRequests`.
-/// STS `AssumeRole` reports these on `Unhandled` as `unhandled error ({code})`.
 const STS_THROTTLE_CODES: &[&str] = &[
     "Throttling",
     "ThrottlingException",
@@ -233,7 +225,6 @@ mod throttle_tests {
     use std::error::Error;
     use std::fmt;
 
-    /// Display matches `aws-sdk-sts` 1.129.0 `AssumeRoleError::Unhandled`.
     #[derive(Debug)]
     struct UnhandledSts {
         code: &'static str,

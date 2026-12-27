@@ -42,8 +42,6 @@ fn loopback_https_override(endpoint: &str) -> bool {
         })
 }
 
-// Only fixed Smithy labels for services in the inventory catalog. Dynamic
-// prefixes (notably bucket names) must retain their routing semantics.
 fn fixed_prefix(service: &str, prefix: &str) -> bool {
     matches!(
         (service, prefix),
@@ -71,8 +69,6 @@ fn fixed_prefix(service: &str, prefix: &str) -> bool {
     )
 }
 
-// S3 Control resolves the account subdomain itself, outside EndpointPrefix.
-// The signed account header still identifies the account on the emulator.
 pub fn local_control_uri(endpoint: &str, request: &str, account: &str) -> Option<String> {
     if account.len() != 12
         || !account.bytes().all(|byte| byte.is_ascii_digit())

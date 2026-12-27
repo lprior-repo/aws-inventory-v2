@@ -443,7 +443,6 @@ async fn assert_marker_absent_from_tags(pool: &sqlx::PgPool) -> TestResult {
     )
     .fetch_all(pool)
     .await?;
-    // Of the six pinned response shapes, only the two RDS shapes include TagList.
     let actual: Vec<_> = rows
         .iter()
         .map(|(kind, id, key, value)| (kind.as_str(), id.as_str(), key.as_str(), value.as_str()))

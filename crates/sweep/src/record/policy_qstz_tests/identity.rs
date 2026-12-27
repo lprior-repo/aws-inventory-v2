@@ -366,12 +366,9 @@ fn given_subscription_rows_when_owner_differs_then_only_foreign_owned_rows_on_sc
             Some(&request),
         )?)
     };
-    // Another account's subscription on the scanned account's topic: not ours.
     assert!(skipped(OWN_TOPIC_SUBSCRIPTION, TOPIC_OWNER_ACCOUNT)?);
-    // The scanned account's own subscription, whatever topic account its ARN names.
     assert!(!skipped(OWN_TOPIC_SUBSCRIPTION, SCANNED_ACCOUNT)?);
     assert!(!skipped(CROSS_ACCOUNT_SUBSCRIPTION, SCANNED_ACCOUNT)?);
-    // Neither owner nor ARN is the scanned account: left to identity validation to reject.
     assert!(!skipped(CROSS_ACCOUNT_SUBSCRIPTION, TOPIC_OWNER_ACCOUNT)?);
     Ok(())
 }

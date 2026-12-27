@@ -148,7 +148,6 @@ fn a_part_listed_twice_is_a_duplicate() {
         reason(plan_manifest(&manifest(&files, "1"), PERIOD)),
         Some(Reason::DuplicatePart)
     );
-    // Two URIs in different buckets that map to the same local file.
     let files = [
         uri("a.snappy.parquet"),
         format!("s3://other/x/data/BILLING_PERIOD={PERIOD}/a.snappy.parquet"),
@@ -189,7 +188,6 @@ fn part_and_row_bounds_are_enforced_without_truncation() {
 
 #[test]
 fn manifest_faults_come_before_the_bounds() {
-    // A gzip CSV part in an oversized manifest is still unsupported_format.
     let mut files: Vec<String> = (0..=MAX_BILL_FILES)
         .map(|index| uri(&format!("cur-{index:05}.snappy.parquet")))
         .collect();

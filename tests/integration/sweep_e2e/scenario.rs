@@ -24,9 +24,6 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::path::Path;
 
-// The successor request can reach the proxy before its predecessor commits.
-// Require a durable continuation and an observation for that very scope, not
-// just an arbitrary resource from another concurrently executing EC2 root.
 async fn wait_for_page_commit(
     connection: &mut sqlx::PgConnection,
     checkpoint: &super::barrier_proxy::ContinuationCheckpoint,
@@ -62,8 +59,6 @@ async fn wait_for_page_commit(
     Ok(())
 }
 
-// The proxy holds the very first successor in a fresh, single-region sweep.
-// EC2 supplies exactly one text field for these two operations.
 fn verify_first_continuation(cursor: &[u8], digest: &[u8], expected: &[u8]) -> Result<()> {
     use inventory_core::record::{Exclusions, FieldId, Record, ValueRef};
     let wrapper = Record::from_bytes(cursor.to_vec())?;

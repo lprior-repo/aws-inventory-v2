@@ -20,9 +20,6 @@ const MAX_HEADERS: usize = 64;
 pub enum Http1Error {
     Io(io::Error),
     MalformedResponse(&'static str),
-    /// The request head would not be a single well-formed HTTP/1.1 message
-    /// (CR/LF/NUL injection, non-token method or header name, whitespace in
-    /// the request target or host).
     InvalidRequest(&'static str),
     HeadTooLarge,
     BodyTooLarge,
@@ -124,7 +121,6 @@ fn format_usize_ascii(mut n: usize, buf: &mut [u8; 20]) -> &[u8] {
     buf.get(pos..).unwrap_or(b"0")
 }
 
-/// RFC 9110 §5.6.2 `tchar`.
 #[inline]
 const fn is_tchar(b: u8) -> bool {
     matches!(
@@ -149,22 +145,16 @@ const fn is_tchar(b: u8) -> bool {
     )
 }
 
-/// `token = 1*tchar` (RFC 9110 §5.6.2). Used for methods and field names.
 #[inline]
 pub(crate) fn is_http_token(s: &[u8]) -> bool {
     !s.is_empty() && s.iter().all(|&b| is_tchar(b))
 }
 
-/// A field value may carry HTAB, SP, VCHAR and obs-text, but never the bytes
-/// that terminate or corrupt a header line. Rejecting only CR, LF and NUL keeps
-/// this a single SIMD scan on the hot path.
 #[inline]
 pub(crate) fn is_safe_field_value(v: &[u8]) -> bool {
     memchr::memchr3(b'\r', b'\n', 0, v).is_none()
 }
 
-/// Request targets and authorities must be one whitespace-free, control-free
-/// word so that the request line cannot be split or extended.
 #[inline]
 pub(crate) fn is_safe_request_word(v: &[u8]) -> bool {
     !v.is_empty() && v.iter().all(|&b| b > b' ' && b != 0x7f)
@@ -394,10 +384,6 @@ pub struct ResponseHead {
     pub keep_alive: bool,
 }
 
-/// RFC 9112 §6.1/§7: the only transfer coding this client decodes is
-/// `chunked`, and it must be the sole (and therefore final) coding. Anything
-/// else ("gzip, chunked", "chunked, gzip", "identity", repeated "chunked")
-/// would otherwise be framed incorrectly.
 fn parse_transfer_coding(value: &[u8], already_chunked: bool) -> Result<(), Http1Error> {
     if already_chunked || !value.trim_ascii().eq_ignore_ascii_case(b"chunked") {
         return Err(Http1Error::UnsupportedTransferEncoding);
@@ -405,8 +391,6 @@ fn parse_transfer_coding(value: &[u8], already_chunked: bool) -> Result<(), Http
     Ok(())
 }
 
-/// `Content-Length = 1*DIGIT` (RFC 9110 §8.6). `str::parse` would also accept
-/// a leading `+`, which other parsers on the path may read differently.
 fn parse_content_length(value: &[u8]) -> Result<usize, Http1Error> {
     const INVALID: Http1Error = Http1Error::MalformedResponse("invalid content-length");
     let digits = value.trim_ascii();
@@ -505,9 +489,6 @@ pub fn parse_response_head(
         }
     }
 
-    // RFC 9112 §6.3 item 3: both framings present is a smuggling/desync
-    // signal. Fail the exchange rather than guess, so the connection is not
-    // reused with an ambiguous body boundary.
     if chunked && content_length.is_some() {
         return Err(Http1Error::MalformedResponse(
             "both transfer-encoding and content-length present",
@@ -1226,7 +1207,6 @@ mod tests {
         assert!(body.is_empty());
     }
 
-    /// Regression tests for request-head injection and response framing.
     mod hardening {
         #![allow(clippy::unwrap_used, clippy::panic, clippy::let_underscore_must_use)]
         use super::*;
@@ -1279,14 +1259,11 @@ mod tests {
                 );
             }
 
-            // A caller-supplied host header is validated as a value, so the
-            // authority argument may be empty when one is present.
             let mut buf = Vec::new();
             let explicit_host = Http1Request::new("GET", "/", "", &[("host", "example.com")], b"");
             serialize_request(&explicit_host, &mut buf).unwrap();
             assert!(buf.starts_with(b"GET / HTTP/1.1\r\n"));
 
-            // Tabs and obs-text are legal inside field values.
             let tabbed = Http1Request::new("GET", "/?a=%20", "h", &[("x-a", "a\tb\u{e9}")], b"");
             serialize_request(&tabbed, &mut buf).unwrap();
         }

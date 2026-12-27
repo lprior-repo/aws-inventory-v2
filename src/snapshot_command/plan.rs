@@ -1,7 +1,3 @@
-//! Pure decisions of `aws-inventory snapshot`, the `Refusal`, `Build`, `Seal`
-//! and `Admission` steps of `specs/tla/snapshot_writer/SnapshotWriter.tla`.
-//! Nothing here reads a clock, a database or the file system.
-
 use inventory_assessment::history::h05::{MAX_HISTORY_INPUT_BYTES, MAX_HISTORY_SNAPSHOTS};
 use inventory_assessment::snapshot::{
     SnapshotIdentity,
@@ -38,11 +34,8 @@ pub(crate) use decision::{
     fixed_point, scope_admitted,
 };
 pub(crate) use inventory_assessment::snapshot::s01::MAX_SECTION_BYTES;
-/// q01 and s06 resource bound; the record scan asks for no more.
 pub(crate) const MAX_RESOURCES: u32 = MAX_RESOURCE_COUNT;
-/// `Identity`..`Records`, the profile q06 needs.
 const REQUIRED_SECTIONS: u8 = 0x7f;
-/// Constant, so equal stored data gives equal file content.
 const SWEEP_ID: &str = "aws-inventory-snapshot";
 const PROVENANCE: &str = "postgres";
 
@@ -86,7 +79,6 @@ pub(crate) struct StoredScope {
     pub outcome: ScopeOutcome,
 }
 
-/// Everything one read transaction returned.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Read {
     pub catalog: Option<Vec<u8>>,
@@ -96,7 +88,6 @@ pub(crate) struct Read {
     pub scopes: Vec<StoredScope>,
 }
 
-/// One stored scope key per row; parent-scoped keys repeat the 4-tuple.
 pub(crate) fn fold_outcome(left: ScopeOutcome, right: ScopeOutcome) -> ScopeOutcome {
     decision::fold(left, right, ScopeOutcome::Partial)
 }
@@ -131,8 +122,6 @@ pub(crate) fn checks(read: &Read, catalog: &[u8], started_ms: i64, finished_ms: 
     }
 }
 
-/// Sorts by `(account, region, kind, id)` byte order, the order q01 and s05
-/// require; PostgreSQL returns records kind by kind. Equal keys are invalid.
 pub(crate) fn sorted_by_key<T>(items: &[T], key: impl Fn(&T) -> &Key) -> Result<Vec<&T>, Refusal> {
     let mut sorted = Vec::new();
     sorted
@@ -149,8 +138,6 @@ pub(crate) fn sorted_by_key<T>(items: &[T], key: impl Fn(&T) -> &Key) -> Result<
     Ok(sorted)
 }
 
-/// q01 marks a row verified only when the history hash covers the whole
-/// record, so the stored (catalog-exclusion) hash is never reused.
 pub(crate) fn verified_hash(record: &[u8]) -> Result<[u8; 32], Refusal> {
     let record = Record::from_bytes(record.to_vec()).map_err(|_| Refusal::Invalid)?;
     let hash = record
@@ -161,8 +148,6 @@ pub(crate) fn verified_hash(record: &[u8]) -> Result<[u8; 32], Refusal> {
 
 type ScopeTuple<'a> = (&'a str, &'a str, &'a str, &'a str);
 
-/// Coverage per `(account, region, service, operation)`: Complete only when
-/// every stored key of the tuple is.
 pub(crate) fn fold_coverage(scopes: &[StoredScope]) -> BTreeMap<ScopeTuple<'_>, ScopeOutcome> {
     let mut folded = BTreeMap::new();
     for scope in scopes {
@@ -180,12 +165,8 @@ pub(crate) fn fold_coverage(scopes: &[StoredScope]) -> BTreeMap<ScopeTuple<'_>, 
     folded
 }
 
-/// One `(account, region, service, operation)` coverage entry, owned.
 pub(crate) type OwnedScopeTuple = (String, String, String, String);
 
-/// Folds one stored scope key into the running coverage map the shell keeps
-/// while it pages, so it holds one page plus the map. Refuses `Bounds` once
-/// the map would pass `MAX_SWEEP_COVERAGE` entries.
 pub(crate) fn fold_scope(
     folded: &mut BTreeMap<OwnedScopeTuple, ScopeOutcome>,
     scope: StoredScope,
@@ -202,7 +183,6 @@ pub(crate) fn fold_scope(
     Ok(())
 }
 
-/// The folded map as one stored scope per entry, in tuple order.
 pub(crate) fn folded_scopes(folded: BTreeMap<OwnedScopeTuple, ScopeOutcome>) -> Vec<StoredScope> {
     folded
         .into_iter()
@@ -218,8 +198,6 @@ pub(crate) fn folded_scopes(folded: BTreeMap<OwnedScopeTuple, ScopeOutcome>) -> 
         .collect()
 }
 
-/// The account/region pairs whose tags may be written, and the honest
-/// `SweepCompletion`.
 pub(crate) fn admitted_scopes<'a>(
     folded: &BTreeMap<ScopeTuple<'a>, ScopeOutcome>,
 ) -> (BTreeSet<(&'a str, &'a str)>, SweepCompletion) {
@@ -340,7 +318,6 @@ fn sweep_section(
     ))
 }
 
-/// `Build` in the model: section payloads in directory order.
 pub(crate) fn build(
     read: &Read,
     identity: &SnapshotIdentity<'_>,
@@ -510,7 +487,6 @@ fn directory_at(sections: &Sections, directory_length: u64) -> Result<Vec<u8>, R
         .map_err(|_| Refusal::Seal)
 }
 
-/// The sealed file and its directory length.
 pub(crate) fn seal(sections: &Sections) -> Result<(Vec<u8>, usize), Refusal> {
     let mut directory = Vec::new();
     let fixed = fixed_point(SEAL_START, MAX_SEAL_ITERATIONS, |guess| {
@@ -531,7 +507,6 @@ pub(crate) fn seal(sections: &Sections) -> Result<(Vec<u8>, usize), Refusal> {
     Ok((stream, directory_length))
 }
 
-/// A sealed file that `snap::open` accepts under the reader's identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Candidate {
     pub bytes: Vec<u8>,
@@ -541,7 +516,6 @@ pub(crate) struct Candidate {
 }
 
 impl Candidate {
-    /// `<finished_at_ms, zero-padded>-<sha256 hex>.snap`: the name is the content.
     pub(crate) fn file_name(&self) -> String {
         format!(
             "{:019}-{}.snap",
@@ -551,7 +525,6 @@ impl Candidate {
     }
 }
 
-/// Refusal, build, seal and `Validate`: everything before the lock.
 pub(crate) fn candidate(
     read: &Read,
     catalog: &[u8],
@@ -574,7 +547,6 @@ pub(crate) fn candidate(
     })
 }
 
-/// A file the reader selects for an as-of time after every sweep.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LatestFile {
     pub started_ms: i64,
@@ -582,8 +554,6 @@ pub(crate) struct LatestFile {
     pub digest: [u8; 32],
 }
 
-/// Rule 2: every latest file has our content apart from the sweep times,
-/// decided by rebuilding with its two times and comparing digests.
 pub(crate) fn restates_latest(
     read: &Read,
     catalog: &[u8],
@@ -597,8 +567,6 @@ pub(crate) fn restates_latest(
         })
 }
 
-/// `Admission` in the model under the reader's directory limits; `None` is
-/// a listing the reader rejects.
 pub(crate) fn admission(
     listing: Option<Listing>,
     restates_latest: bool,
@@ -612,7 +580,6 @@ pub(crate) fn admission(
     decision::admission(listing, restates_latest, finished_ms, length, limits)
 }
 
-/// The decision as `publish_new` takes it.
 pub(crate) fn admitted(decision: Decision) -> Admission<Refusal> {
     match decision {
         Decision::Publish => Admission::Publish,
@@ -621,7 +588,6 @@ pub(crate) fn admitted(decision: Decision) -> Admission<Refusal> {
     }
 }
 
-/// The sweep times and digest of a file `HistoryIndex` accepted.
 pub(crate) fn latest_file(snapshot: &snap::Snapshot<'_>, bytes: &[u8]) -> Option<LatestFile> {
     let sweep = SweepSnapshot::decode(snapshot.section(SectionKind::Sweep)?.bytes).ok()?;
     Some(LatestFile {
@@ -631,7 +597,6 @@ pub(crate) fn latest_file(snapshot: &snap::Snapshot<'_>, bytes: &[u8]) -> Option
     })
 }
 
-/// How a run ended, as the one line the command prints.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Published(String),
@@ -640,7 +605,6 @@ pub(crate) enum Outcome {
     Busy,
 }
 
-/// Exit 0 only when DIR holds a durable file with our content.
 pub(crate) fn report(outcome: Outcome) -> (String, std::process::ExitCode) {
     match outcome {
         Outcome::Published(name) => (

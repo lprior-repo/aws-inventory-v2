@@ -20,8 +20,6 @@ pub(crate) async fn create(registry: SchemaRegistry) -> TestResult<(TestDatabase
     Ok((database, store))
 }
 
-/// Seed `works` under a complete full-selection sweep plan whose roots are
-/// exactly the seeded scopes, so completed sweeps may retire missing resources.
 pub(crate) async fn seed_planned(store: &PgStore, works: &[WorkSpec]) -> TestResult<()> {
     let first = works
         .first()
@@ -46,8 +44,6 @@ pub(crate) async fn seed_planned(store: &PgStore, works: &[WorkSpec]) -> TestRes
     Ok(())
 }
 
-/// Seed one planned `ListPortals` root next to `works` and run its listing so every
-/// work is an admitted child of that stable root, as a production sweep admits them.
 pub(crate) async fn seed_under_root(store: &PgStore, works: Vec<WorkSpec>) -> TestResult<()> {
     use inventory_core::inventory::{OperationId, ScopeKey, ServiceId};
     use inventory_core::record::{Record, Value};
@@ -92,7 +88,6 @@ pub(crate) async fn seed_under_root(store: &PgStore, works: Vec<WorkSpec>) -> Te
     Ok(())
 }
 
-/// Method-call spelling of [`seed_planned`] for fixtures that seed one sweep.
 pub(crate) trait PlannedSeed {
     async fn seed_planned(&self, works: &[WorkSpec]) -> TestResult<()>;
 }
@@ -192,8 +187,6 @@ pub(crate) async fn projection_edges_for(
     Ok(edges)
 }
 
-/// Simulate the server deadline passing for a fixture with one in-flight
-/// scope. The claim API uses PostgreSQL time, independent of caller time.
 pub(crate) async fn expire_single_lease(
     pool: &PgPool,
     sweep: &inventory_engine::inventory::SweepId,

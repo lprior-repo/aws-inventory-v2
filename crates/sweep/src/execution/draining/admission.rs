@@ -74,8 +74,6 @@ impl Owned {
         self.ledger.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    // Publish the whole durable claim under one ledger lock. The returned
-    // range follows store order, including after previous leases are removed.
     pub(in crate::execution) fn admit_batch(
         &self,
         batch: &[WorkLease],

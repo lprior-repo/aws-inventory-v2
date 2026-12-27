@@ -1,12 +1,8 @@
-//! Scoped page schedulers borrow one validated catalog and one account context.
-//! The page budget is partitioned, never multiplied. Worker-owned lease ledgers
-//! outlive every thread, including panic paths; only the caller finalizes a sweep.
 use super::*;
 #[path = "parallel/activity.rs"]
 mod activity;
 pub(super) use activity::Activity;
 
-// Debug page-worker futures exceed the platform's default thread stack.
 #[cfg(debug_assertions)]
 const DEBUG_PAGE_WORKER_STACK_SIZE: usize = 8_388_608;
 
@@ -39,8 +35,6 @@ pub(super) async fn run(
             scoped(context, sweep, budget, exhausted, &owned, &widths, &handle)
         })
     };
-    // A panic can bypass the worker's async finalizer. All workers have joined,
-    // so remaining leases can now be released without racing a live sibling.
     let release = stream::iter(&owned)
         .then(|ledger| settle_owned(context.store, ledger.take().into_iter()))
         .fold(Ok(()), |prior, next| async move { prior.and(next) });
@@ -96,8 +90,6 @@ async fn cooperative(
     });
     let mut summary = SweepSummary::default();
     let mut failure = None;
-    // Drain every partition before retiring any leases; preserve native worker
-    // ordinal precedence rather than using whichever result arrives first.
     for result in futures_util::future::join_all(jobs).await {
         if let Err(error) = result.and_then(|next| add_writes(&mut summary, next)) {
             executor.cancel();

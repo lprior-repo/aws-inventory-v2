@@ -1,8 +1,6 @@
 use super::*;
 use inventory_engine::limiter::{ExecutorQuotaState, QuotaBudget};
 
-/// Account admission state shared by successive warm jobs.
-/// Reuse requires the same account and executor configuration.
 #[derive(Clone, Debug)]
 pub struct AccountQuotaState {
     account: AccountId,

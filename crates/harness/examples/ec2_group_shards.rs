@@ -1,14 +1,3 @@
-//! Read-only experiment on a live account.
-//! `cargo run -p inventory-harness --no-default-features --features ec2-benchmark`
-//! `--example ec2_group_shards -- --live PROFILE REGION [REGION ...]`
-//! Each timed sample loads a fresh SDK configuration and runs all regions in parallel.
-//! Timing includes SDK setup and API calls, without database writes.
-//! Compare each candidate with both enclosing unfiltered walks. A timing win
-//! requires a strict improvement and at least one region exercising the requested
-//! chain count. A partial matrix exits nonzero even when individual pairs win.
-//! A collection error or any change in inventory invalidates the entire run.
-//! Zero means an exhaustive regional walk. Positive values include group discovery.
-//! No records or tokens are logged. Every round compares full modeled SDK values.
 use aws_config::{BehaviorVersion, Region, retry::RetryConfig};
 use aws_sdk_ec2::{
     Client,
@@ -148,8 +137,6 @@ async fn chain(api: Client, ids: Option<Vec<String>>) -> Check<Walk> {
 }
 
 fn partitions(ids: &[String], requested: usize) -> impl Iterator<Item = Vec<String>> + '_ {
-    // EC2 allows up to 200 filter values per request. Increase the chain count
-    // when needed, and report the actual count separately from the requested one.
     let chains = requested.max(ids.len().div_ceil(200)).min(ids.len());
     (0..chains).map(move |offset| ids.iter().skip(offset).step_by(chains).cloned().collect())
 }
@@ -247,8 +234,6 @@ impl Sample {
         })
     }
 
-    // Called only after all regional identities and payloads in this round
-    // (including its trailing reference) have matched the initial baseline.
     fn verdict(&self, before: u128, after: u128) -> Check<&'static str> {
         if self.requested == 0 {
             return Ok("reference");

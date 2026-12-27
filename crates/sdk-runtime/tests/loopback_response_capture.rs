@@ -21,7 +21,6 @@ fn ensure_eq<T: std::fmt::Debug + PartialEq>(actual: T, expected: T, message: &s
     }
 }
 
-/// Serves `connections` HTTP/1.1 connections; `/slow` delays so two requests overlap.
 async fn spawn_server(
     connections: usize,
 ) -> Result<std::net::SocketAddr, Box<dyn Error + Send + Sync>> {

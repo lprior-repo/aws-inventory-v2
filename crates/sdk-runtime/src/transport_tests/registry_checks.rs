@@ -319,7 +319,6 @@ fn eviction_wakers_can_synchronously_cancel_another_request() -> TestResult {
     }
     impl std::task::Wake for CancelOnWake {
         fn wake(self: Arc<Self>) {
-            // Fail the check instead of hanging the test on lock reentrancy.
             if self.active.registry.all_shards_available() {
                 self.active.finish();
                 self.called.store(true, Ordering::Release);

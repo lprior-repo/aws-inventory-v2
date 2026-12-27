@@ -1,8 +1,3 @@
-//! Kani harnesses for the model invariants the pure kernels own
-//! (`specs/tla/query_library/README.md`, *Invariants*). They use only the
-//! dependency-free `decision` module, so they run in
-//! `verification/query-library-kani`.
-
 use super::*;
 
 const KEYS: usize = 4;
@@ -19,9 +14,6 @@ fn folded(outcomes: &[KeyOutcome]) -> ScopeFold {
     fold
 }
 
-/// `CoverageHonest` / `NeverAnswerIncomplete` for one (account, region): a
-/// missing planned key is MissingScope, and Complete only when no key is
-/// missing and every stored key is Complete.
 #[kani::proof]
 #[kani::unwind(6)]
 fn scope_fold_is_complete_only_if_every_key_is() {
@@ -43,7 +35,6 @@ fn scope_fold_is_complete_only_if_every_key_is() {
     }
 }
 
-/// Row order never changes the fold: `add` commutes and is idempotent.
 #[kani::proof]
 fn scope_fold_is_order_independent() {
     let start: ScopeFold = kani::any();
@@ -52,8 +43,6 @@ fn scope_fold_is_order_independent() {
     assert!(start.add(left).add(left) == start.add(left));
 }
 
-/// The coverage gate: nothing observed is `not_swept`, anything not
-/// Complete is `coverage_incomplete`, and only all-Complete passes.
 #[kani::proof]
 fn coverage_gate_admits_only_observed_complete_selections() {
     let observed: usize = kani::any();
@@ -74,8 +63,6 @@ fn coverage_gate_admits_only_observed_complete_selections() {
     }
 }
 
-/// `NoTruncation`: a scan step either stays within both caps, counting the
-/// row and charging its bytes exactly, or refuses; rows are checked first.
 #[kani::proof]
 fn scan_bounds_refuse_and_never_pass_a_cap() {
     let (rows, bytes, charge, max_rows, max_bytes): (usize, usize, usize, usize, usize) = (
@@ -112,8 +99,6 @@ fn scan_bounds_refuse_and_never_pass_a_cap() {
     assert!((truncation(elapsed) == Reason::Timeout) == elapsed);
 }
 
-/// `SelectionExact`: a found position holds exactly the wanted id, and an
-/// id that is absent is never resolved to a neighbour.
 #[kani::proof]
 #[kani::unwind(6)]
 fn selection_is_exact() {
@@ -130,8 +115,6 @@ fn selection_is_exact() {
     }
 }
 
-/// Library ids are exactly `pack * 10 + ordinal` for packs 1..=20 and
-/// ordinals 1..=5, so `Q1`, `Q2` and every other id are never library ids.
 #[kani::proof]
 fn library_ids_round_trip() {
     let id: u32 = kani::any();

@@ -1,7 +1,6 @@
 use super::Json;
 use crate::HarnessError;
 
-/// Nesting bound for arrays and objects; the same limit serde_json applies.
 const MAX_DEPTH: usize = 128;
 
 pub(super) fn parse(text: &str) -> Result<Json, HarnessError> {
@@ -57,8 +56,6 @@ impl Parser<'_> {
         }
     }
 
-    /// Bounds recursion so deeply nested input fails instead of overflowing
-    /// the stack.
     fn nested(
         &mut self,
         parse: fn(&mut Self) -> Result<Json, HarnessError>,
@@ -224,7 +221,6 @@ impl Parser<'_> {
             .bytes
             .get(self.index..end)
             .ok_or_else(|| self.failure("truncated escape"))?;
-        // from_str_radix alone would accept a leading '+' sign.
         if !raw.iter().all(u8::is_ascii_hexdigit) {
             return Err(self.failure("invalid escape"));
         }

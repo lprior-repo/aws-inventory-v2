@@ -45,8 +45,6 @@ pub struct HotPathOp {
     pub service: &'static str,
     pub operation: &'static str,
     pub signing_name: &'static str,
-    /// Endpoint host prefix (`api.sagemaker`, `api.ecr`, ...). Differs from
-    /// `signing_name` for several services, so it must drive endpoint resolution.
     pub endpoint_prefix: &'static str,
     pub protocol: WireProtocol,
     pub api_version: &'static str,
@@ -225,8 +223,6 @@ pub fn invoke<'a>(
     }
 }
 
-/// Maps a model protocol onto a wire encoder the fast path actually implements.
-/// RPC v2 CBOR has no encoder here yet, so it must not be sent as REST-JSON.
 fn wire_protocol_for(protocol: AwsProtocol) -> Option<WireProtocol> {
     match protocol {
         AwsProtocol::Ec2Query => Some(WireProtocol::Ec2Query),
@@ -397,8 +393,6 @@ async fn invoke_hot_path(
     decode_hot_response(op.protocol, wire_response, context.max_body_bytes())
 }
 
-/// Resolves the endpoint and encodes the request with the endpoint's path
-/// prefix already applied, so signing and the wire see the same path.
 fn plan_hot_request(
     context: &FastContext,
     op: HotPathOp,
@@ -602,9 +596,6 @@ fn civil_from_days(days_since_epoch: u64) -> (u64, u64, u64) {
     (year, m, d)
 }
 
-/// Holds a connection-pool checkout and hands it back when dropped, so the
-/// dial permit or HTTP/1 connection is returned on every exit path, including
-/// errors and a cancelled (dropped) future.
 struct CheckoutGuard<'a> {
     shard: &'a CoreShard,
     checkout: Option<aws_wire::pool::CheckoutResult>,
@@ -641,9 +632,6 @@ impl Drop for CheckoutGuard<'_> {
     }
 }
 
-/// The io_uring socket transport is not wired into this dispatcher yet. Fail
-/// fast, without DNS or dial-gate work, and let the guard return the pool
-/// checkout so pool capacity is never leaked. Callers fall back to the SDK path.
 async fn execute_via_uring(
     origin: &aws_wire::pool::OriginKey,
     checkout: CheckoutGuard<'_>,
@@ -1104,10 +1092,6 @@ impl<'a> XmlNode<'a> {
         }
     }
 
-    /// Appends character data. Text is kept only for leaf elements (text
-    /// that follows a child element is ignored, as before), but text split by
-    /// comments, processing instructions or CDATA sections is concatenated
-    /// rather than overwritten.
     fn append_text(&mut self, segment: Cow<'a, str>) {
         if self.first_child.is_some() || segment.is_empty() {
             return;
@@ -1124,8 +1108,6 @@ fn xml_decode_err(detail: &str) -> SdkServiceError {
     SdkServiceError::internal(format!("response decode failure: {detail}"))
 }
 
-/// Re-escapes CDATA content so the shared entity decoder used at emit time
-/// restores it verbatim instead of interpreting `&` sequences inside it.
 fn escape_cdata(raw: &str) -> Cow<'_, str> {
     if !raw.contains(['&', '<']) {
         return Cow::Borrowed(raw);
@@ -1141,8 +1123,6 @@ fn escape_cdata(raw: &str) -> Cow<'_, str> {
     Cow::Owned(escaped)
 }
 
-/// Finds the `>` that closes a start or end tag, skipping over `>` that
-/// appears inside quoted attribute values. `tag` starts just after the `<`.
 fn find_tag_end(tag: &str) -> Option<usize> {
     let mut quote: Option<u8> = None;
     for (idx, byte) in tag.bytes().enumerate() {
@@ -1680,9 +1660,6 @@ fn percent_encode_into(input: &str, out: &mut String) {
     }
 }
 
-/// Decodes XML into a `Value` through the same bounded arena parser as
-/// `decode_xml_to_jsonb_into`, so both paths share size, depth and node limits,
-/// CDATA and comment handling, and full XML entity decoding.
 fn decode_xml_to_json(body: &[u8]) -> Result<Value, SdkServiceError> {
     let mut out = Vec::new();
     decode_xml_to_jsonb_into(body, &mut out)?;
@@ -1943,8 +1920,6 @@ mod audit_regression_tests {
         lookup_hot_path(service, operation).expect("hot path op")
     }
 
-    // Defect 1: a NeedDial permit must go back to the pool, or the origin
-    // reports AtCapacity forever after a single failed call.
     #[test]
     fn audit_checkout_guard_returns_dial_permit() -> Result<(), SdkServiceError> {
         let ctx = audit_context("us-east-1", None);
@@ -1986,8 +1961,6 @@ mod audit_regression_tests {
         Ok(())
     }
 
-    // Defects 2 and 8: global services sign in their own region, and the
-    // endpoint host comes from the endpoint prefix, not the signing name.
     #[test]
     fn audit_iam_in_other_region_signs_with_resolved_region() {
         let ctx = audit_context("us-west-2", None);
@@ -2006,7 +1979,6 @@ mod audit_regression_tests {
         assert_eq!(hot("sagemaker", "ListEndpoints").signing_name, "sagemaker");
     }
 
-    // Defect 4: an endpoint override with a path must keep that path.
     #[test]
     fn audit_endpoint_override_path_prefix_is_applied() {
         let ctx = audit_context("us-east-1", Some("https://proxy.example.com/aws/"));
@@ -2022,7 +1994,6 @@ mod audit_regression_tests {
         assert_eq!(join_path_prefix("/", "/x"), "/x");
     }
 
-    // Defect 3: RPC v2 CBOR must not be sent as REST-JSON.
     #[test]
     fn audit_rpc_v2_cbor_is_not_claimed_or_sent() {
         let cbor = crate::generated_dispatch::PACKED_OPS
@@ -2046,8 +2017,6 @@ mod audit_regression_tests {
         );
     }
 
-    // Defect 5: a REST-XML write with input must fail loudly, not send an
-    // empty body.
     #[test]
     fn audit_rest_xml_body_is_not_silently_dropped() {
         let op = HotPathOp {
@@ -2066,8 +2035,6 @@ mod audit_regression_tests {
         assert!(encode_request(op, &Value::Null).is_ok());
     }
 
-    // Defect 6: lax JSON scanning must still produce valid JSONB for raw
-    // control bytes and invalid UTF-8 inside strings.
     #[test]
     fn audit_jsonb_output_is_valid_for_control_bytes_and_bad_utf8() {
         let mut out = Vec::new();
@@ -2078,7 +2045,6 @@ mod audit_regression_tests {
         assert!(!out.contains(&0));
     }
 
-    // Defect 7: CDATA, comments with '>' and quoted attribute values with '>'.
     #[test]
     fn audit_xml_tokenizer_handles_cdata_comments_and_quoted_attributes() {
         let xml = br#"<?xml version="1.0"?>
@@ -2094,7 +2060,6 @@ mod audit_regression_tests {
         assert!(decode_xml_to_json(b"<!DOCTYPE x [<!ENTITY e \"boom\">]><x>&e;</x>").is_err());
     }
 
-    // Defect 12: a second root element must not replace the first.
     #[test]
     fn audit_xml_rejects_multiple_roots() {
         assert!(decode_xml_to_json(b"<a>1</a><b>2</b>").is_err());
@@ -2102,14 +2067,12 @@ mod audit_regression_tests {
         assert!(decode_xml_to_jsonb_into(b"<a>1</a><b>2</b>", &mut out).is_err());
     }
 
-    // Defect 9: the Value decoder shares the bounded decoder's entity handling.
     #[test]
     fn audit_decode_xml_to_json_decodes_numeric_entities() {
         let value = decode_xml_to_json(b"<R><N>&#65;&#x42;&amp;</N></R>").expect("decode");
         assert_eq!(value["R"]["N"].as_str(), Some("AB&"));
     }
 
-    // Defect 10: list query parameters are repeated, not dropped.
     #[test]
     fn audit_rest_query_arrays_are_repeated() {
         let op = HotPathOp {
@@ -2143,7 +2106,6 @@ mod audit_regression_tests {
         assert!(encode_request(op, &json!({"nested": {"x": 1}})).is_err());
     }
 
-    // Defect 11: an out-of-range status must be an error, not a fake 500.
     #[test]
     fn audit_invalid_status_is_an_error() {
         let response = aws_wire::pool::WireResponse {

@@ -260,8 +260,6 @@ impl IdleRegistry {
         transport_host: Box<str>,
         connection: &Arc<ConnectionState>,
     ) -> ConnectionMarker {
-        // A transport URI can identify a proxy. Protect the pool's logical
-        // origin, and keep the exact registration shard for protocol reports.
         let host = connection
             .pool
             .as_ref()
@@ -384,8 +382,6 @@ impl IdleRegistry {
         requested_origin: Option<&str>,
         requested_pool: Option<&PoolGeneration>,
     ) -> io::Result<bool> {
-        // Notify and Waker callbacks can synchronously cancel requests. Even
-        // dropping a connection's last strong reference may drop a Waker.
         let mut stale = Vec::new();
         let chosen = self
             .select_eviction(requested_origin, requested_pool, &mut stale)
@@ -407,9 +403,6 @@ impl IdleRegistry {
         requested_pool: Option<&PoolGeneration>,
         stale: &mut Vec<Arc<ConnectionState>>,
     ) -> io::Result<Option<Eviction>> {
-        // Admission, registration and completion lock only the origin's shard.
-        // At saturation take the fixed set in index order so request validation
-        // and retirement remain atomic even when the victim is on another shard.
         let chosen = if let Some(shards) = &self.shards {
             let mut guards = shards.each_ref().map(lock);
             let requested = requested_origin.map_or(0, |host| self.shard_index(host));
@@ -542,7 +535,6 @@ impl IdleRegistry {
             None
         };
         let connection = evicted?;
-        // Publish under the lock. Wake the reader only after all locks drop.
         connection.closing.store(true, Ordering::Release);
         Some((connection, removed))
     }

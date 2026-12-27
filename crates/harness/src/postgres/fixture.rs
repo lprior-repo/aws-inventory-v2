@@ -184,8 +184,6 @@ async fn initialize(
         "hostssl all all 127.0.0.1/32 scram-sha-256\n",
     )?;
     let preload = if statements {
-        // The serial and parallel fixtures each create 5,000 distinct tables.
-        // Keep their statement counters resident alongside other test databases.
         "shared_preload_libraries = 'pg_stat_statements'\npg_stat_statements.max = 60000\n"
     } else {
         ""

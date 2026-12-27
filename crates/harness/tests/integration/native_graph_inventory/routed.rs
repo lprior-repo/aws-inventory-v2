@@ -3,8 +3,6 @@ use inventory_graph::{
     PathResult, TagAffiliations, TagRow, falkor::FalkorDb,
 };
 
-/// A test route changes the transport, not the destination stored by the projector.
-/// Used for both the timing relay and an unreachable local socket.
 pub(super) struct RoutedGraph<'a> {
     graph: FalkorDb,
     endpoint: &'a str,

@@ -1,9 +1,3 @@
-//! `aws-inventory report`: one client report (JSON, a CSV bundle or a PDF)
-//! from one inventory source, with optional cost and query sections
-//! (specs/tla/client_report/ClientReport.tla). Every decision lives in the
-//! pure submodules; this file and `source` are the shell (environment,
-//! files, PostgreSQL, clock).
-
 pub(crate) mod args;
 pub(crate) mod decision;
 pub(crate) mod estate;
@@ -32,7 +26,6 @@ use inventory_fleet_core::Partition;
 use std::{path::Path, process::ExitCode};
 use tokio_util::sync::CancellationToken;
 
-/// Exit code of a refusal: nothing on standard output, no output written.
 const REFUSED: u8 = 3;
 
 fn refused(refusal: &Refusal) -> (String, ExitCode) {
@@ -263,19 +256,13 @@ fn cost_refusal(refusal: cost_command::refusal::Refusal) -> Refusal {
     )
 }
 
-/// A PDF the publisher rejects: over its byte cap, or not a rendered PDF.
 fn pdf_delivery(error: PdfError) -> DeliveryError {
     DeliveryError::Io(std::io::Error::other(error.to_string()))
 }
 
-/// `Rename` and `SyncDir`: an existing entry (also one another process
-/// created meanwhile) is `output_exists`; a failure after the rename is
-/// indeterminate and no success is reported; any other is `io_failed`.
 fn publication_refusal(error: DeliveryError, target: &Path) -> Run<std::path::PathBuf> {
     let detail = format!("{}: {error}", target.display());
     match error {
-        // The requested name is one component under a canonical directory, so
-        // the symbolic link can only be the output entry itself.
         DeliveryError::TargetExists
         | DeliveryError::Path(PathError::NonFileTarget | PathError::SymlinkComponent) => {
             Ok(Err(refuse(Reason::OutputExists, detail)))

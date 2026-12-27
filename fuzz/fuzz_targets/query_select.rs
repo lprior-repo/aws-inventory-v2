@@ -1,11 +1,6 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-//! Fuzzes the query selector and filter parsing of `aws-inventory query` and
-//! MCP `named_query` (untrusted command-line and JSON-RPC text): resolution
-//! never panics, never falls back (an answer names exactly the selector's
-//! query), and a filter that passes the checks is the value given.
-
 #[allow(
     dead_code,
     reason = "the binary uses every item; this target uses some"
@@ -25,7 +20,6 @@ use libfuzzer_sys::fuzz_target;
 use query_command::select::{self, Surface, Target};
 use std::sync::LazyLock;
 
-/// The bundled catalog and the library, built once for the process.
 static LOCAL: LazyLock<Option<q08::LocalQueryCatalog>> =
     LazyLock::new(|| q08::LocalQueryCatalog::bundled().ok());
 static SCHEMA: LazyLock<Option<SnapshotSchema>> =

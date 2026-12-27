@@ -45,8 +45,6 @@ pub const DEFAULT_SQ_BATCH_THRESHOLD: usize = 32;
 
 pub const MAX_WAIT_ITERATIONS: usize = 65_536;
 
-/// How long `Drop` waits for cancelled in-flight operations to complete before
-/// giving up and leaking their buffers.
 #[cfg(any(target_os = "linux", windows))]
 const DROP_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -372,7 +370,6 @@ pub struct UringReactor {
     submitted_total: u64,
     completed_total: u64,
     sq_flushes: u64,
-    /// Fault injection: make the next `push_sqe` fail without queueing.
     #[cfg(all(test, target_os = "linux"))]
     fail_next_push: bool,
 }
@@ -380,10 +377,6 @@ pub struct UringReactor {
 #[cfg(target_os = "linux")]
 impl Drop for UringReactor {
     fn drop(&mut self) {
-        // In-flight operations hold buffers (and sockaddr/timespec boxes) the
-        // kernel may still read or write. Cancel them and wait for their CQEs
-        // before anything is freed; if that cannot be confirmed, leak the
-        // operation state so the memory outlives any late kernel access.
         if !self.cancel_and_drain(DROP_DRAIN_TIMEOUT) {
             let stranded = std::mem::take(&mut self.ops);
             warn!(
@@ -392,8 +385,6 @@ impl Drop for UringReactor {
             );
             std::mem::forget(stranded);
         }
-        // If this fails the pool stays marked registered and `BufPool` leaks
-        // the slab instead of freeing memory the ring still references.
         if let Err(err) = self.buf_pool.unregister_from_ring(&self.ring.submitter()) {
             warn!(
                 ?err,
@@ -683,10 +674,6 @@ impl UringReactor {
                 .user_data(op_id.0)
         };
 
-        // Queue first, then track: if the SQE never reaches the ring we still
-        // own `buf` and hand it back. Nothing reaps CQEs between the push and
-        // the insert (`&mut self`), and moving the `OwnedBuf` does not move the
-        // slab memory the SQE points at.
         if let Err(err) = self.push_sqe(sqe) {
             return Err((buf, err));
         }
@@ -741,7 +728,6 @@ impl UringReactor {
                 .user_data(op_id.0)
         };
 
-        // Queue first, then track (see `submit_recv_inner`).
         if let Err(err) = self.push_sqe(sqe) {
             return Err((buf, err));
         }
@@ -1044,11 +1030,6 @@ impl UringReactor {
 
             if timeout_done {
                 if self.ops.contains_key(&target) {
-                    // The target keeps its buffer in `self.ops` until its own
-                    // CQE is reaped; cancel it and wait for that CQE so the
-                    // caller sees the operation finished. If the cancel cannot
-                    // be queued, report that instead of blocking on an
-                    // operation that may never complete.
                     self.submit_cancel_with_cb(target, Box::new(|_| {}))?;
                     self.wait_for_op(target)?;
                 }
@@ -1062,10 +1043,6 @@ impl UringReactor {
         Err(IoError::TimedOut)
     }
 
-    /// Cancels every tracked operation and reaps CQEs until none is left or
-    /// `limit` elapses. Completed operations are dropped without running their
-    /// callbacks. Returns `true` once the kernel has completed every operation,
-    /// i.e. no SQE can still touch memory owned by `self.ops`.
     #[cfg(target_os = "linux")]
     fn cancel_and_drain(&mut self, limit: Duration) -> bool {
         if self.ops.is_empty() {
@@ -1079,12 +1056,9 @@ impl UringReactor {
             .collect();
         for target in targets {
             if self.submit_cancel_inner(target, None).is_err() {
-                // Whatever was not cancelled may still finish before the
-                // deadline; otherwise the caller leaks it.
                 break;
             }
         }
-        // Bounds every `submit_and_wait(1)` below.
         let Ok(deadline) = self.submit_timeout_inner(limit, None) else {
             return false;
         };
@@ -1099,7 +1073,6 @@ impl UringReactor {
                 }
                 if !deadline_cancelled {
                     deadline_cancelled = true;
-                    // If this fails the deadline simply fires on its own.
                     let _ = self.submit_cancel_inner(deadline, None);
                 }
             } else if deadline_fired {
@@ -1506,18 +1479,8 @@ impl UringSocket {
     }
 }
 
-/// Sends from registered buffers use `IORING_OP_WRITE_FIXED`, which has
-/// `write(2)` semantics: unlike `send(MSG_NOSIGNAL)` it raises SIGPIPE when the
-/// peer has gone away, and the default disposition kills the process. io-uring
-/// 0.7 offers no non-zero-copy fixed-buffer send, so instead make SIGPIPE
-/// ignored (the write still fails with EPIPE) — but only when it is still at
-/// SIG_DFL. Rust binaries already start with SIGPIPE ignored, so this is a
-/// no-op there, and a handler or disposition set by the host is left alone.
 #[cfg(target_os = "linux")]
 fn ignore_sigpipe_if_default() {
-    // SAFETY: plain sigaction(2) calls on zero-initialised `sigaction`
-    // structs; querying with a null `act` changes nothing, and installing
-    // SIG_IGN runs no code in signal context.
     unsafe {
         let mut current: libc::sigaction = std::mem::zeroed();
         if libc::sigaction(libc::SIGPIPE, std::ptr::null(), &mut current) != 0
@@ -1846,10 +1809,6 @@ mod tests {
         assert_eq!(reactor.buf_pool().in_use(), 0);
     }
 
-    /// A fixed-buffer send to a peer that has gone away must surface as an
-    /// error, not kill the process with SIGPIPE, even when the host left
-    /// SIGPIPE at its default disposition (Rust's std ignores it for Rust
-    /// binaries, so the check runs in a child that restores the default).
     #[cfg(target_os = "linux")]
     #[test]
     fn fixed_send_to_closed_peer_reports_error_without_sigpipe() {
@@ -1873,8 +1832,6 @@ mod tests {
             return;
         }
 
-        // SAFETY: restores the default disposition before any reactor exists;
-        // no handler is installed.
         unsafe {
             libc::signal(libc::SIGPIPE, libc::SIG_DFL);
         }

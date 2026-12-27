@@ -15,7 +15,6 @@ use context::Context;
 mod catalog;
 
 const PAIR: &str = "apprunner/ListVpcConnectors/DescribeVpcConnector";
-/// Synthetic pair for model-only refusals that end before any SDK dispatch.
 const SYNTHETIC_PAIR: &str = "bindings/ListParents0/ListChildren";
 
 fn response(request: &str) -> TestResult<(u16, &'static str)> {
@@ -157,9 +156,6 @@ async fn given_extra_describe_value_when_probed_then_missing_member_prevents_ski
     Ok(())
 }
 
-/// The generated converters for both operations track no wire presence, so the SDK decodes
-/// JSON `null` and an absent member to the same `None`; the stored list and describe records
-/// are then identical, and only a filled value on one side may refuse the skip.
 #[tokio::test]
 async fn given_missing_null_and_value_on_either_side_when_compared_then_only_values_refuse_skip()
 -> TestResult {
@@ -250,8 +246,6 @@ async fn given_no_seeded_resources_when_compared_then_pair_is_unverified_without
     Ok(())
 }
 
-/// App Runner list/describe pair plus `ListServices`, a second producer whose ARN can feed
-/// `DescribeVpcConnector` without coming from the compared parent.
 fn apprunner_foreign_catalog(
     mut customize: impl FnMut(&mut catalog_tool::overlay::OperationOverlay) -> TestResult<()>,
 ) -> TestResult<Vec<u8>> {

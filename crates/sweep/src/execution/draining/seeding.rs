@@ -40,7 +40,6 @@ pub(in crate::execution) async fn seed_enumerations(
         .ok_or(SweepError::Operation(
             "scheduled roots exceed planned roots",
         ))?;
-    // Persist excluded scopes too. They never grant deletion authority.
     admit(&work).await?;
     context.store.seed_works(&work).await?;
     Ok(counts)
@@ -334,9 +333,6 @@ fn prioritize_roots(
     Ok(leads)
 }
 
-// Keep all roots eligible and leave retries under the executor. The existing
-// early-start bit breaks equal-freshness ties only. A retained cooldown should
-// not put a blocked chain ahead of producers that can run immediately.
 fn priority_root(
     plan: &CallablePlan<'_>,
     scope: &ScopeKey,

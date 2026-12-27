@@ -30,10 +30,6 @@ impl fmt::Debug for LimitedTcpConnector {
     }
 }
 
-// Hyper already tries all addresses it receives. A resolver can return
-// only an unroutable address family during a burst. For a named endpoint,
-// allow one fresh lookup and TCP attempt before any TLS or HTTP bytes are
-// sent. Both attempts share the same outer deadline, permit and cancellation.
 async fn connect_tcp<C>(inner: &mut C, uri: Uri) -> io::Result<C::Response>
 where
     C: Service<Uri>,
@@ -62,8 +58,6 @@ where
         .await
         .map_err(io::Error::other)?;
     match inner.call(uri).await {
-        // We already obtained an address. A contradictory lookup during
-        // recovery cannot authorize skipping this endpoint for the sweep.
         Err(error) if crate::error::is_name_resolution_error(&error) => {
             Err(io::Error::other(failure))
         }
@@ -163,7 +157,6 @@ impl AsyncRead for CountingStream {
             if let Err(error) = ensure_connection_open(lifecycle) {
                 return Poll::Ready(Err(error));
             }
-            // RawWaker clone/drop can call back into a connection synchronously.
             let pending = context.waker().clone();
             let previous = lock(&lifecycle.read_waker).replace(pending);
             drop(previous);
@@ -224,10 +217,6 @@ impl AsyncWrite for CountingStream {
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        // Request ownership, not transport writes, defines activity. TLS and
-        // HTTP/2 control writes may occur on unused speculative/idle sockets.
-        // begin_request protects existing sockets; registration protects new
-        // sockets when their origin still has an outstanding request.
         this.write_with(|inner| inner.poll_write(context, buffer))
     }
 
@@ -325,8 +314,6 @@ impl fmt::Display for OriginCircuitOpen {
 
 impl std::error::Error for OriginCircuitOpen {}
 
-// Carry the original deadline through Hyper, including on the first failure.
-// Reading the registry again after dispatch could pick up a newer probe.
 #[derive(Debug, thiserror::Error)]
 #[error("{source}")]
 struct OriginTimeout {
@@ -334,8 +321,6 @@ struct OriginTimeout {
     source: io::Error,
 }
 
-/// Walks the error chain. `io::Error::source` skips the wrapped payload, so an `io::Error`
-/// is inspected through `get_ref` as well.
 fn io_chain_find<T>(
     error: &(dyn std::error::Error + 'static),
     find: impl Fn(&io::Error) -> Option<T>,
@@ -446,9 +431,6 @@ impl Failures {
     }
 }
 
-/// A failed origin stays closed to new attempts until its cooldown expires.
-/// A single probe then advances the deadline for the duration of its lease.
-/// Uncapped transport bypasses the registry entirely.
 #[derive(Default)]
 pub(super) struct OriginCircuits {
     origins: Mutex<Failures>,
@@ -487,8 +469,6 @@ impl OriginCircuits {
         };
         let mut failures = lock(&self.origins);
         failures.remove(origin);
-        // Retain expired entries for another cooldown so returning origins
-        // normally get a single probe. Never evict a live cooldown or probe.
         for _ in 0..8 {
             let Some((until, _)) = failures.by_expiry.first() else {
                 break;
@@ -503,7 +483,6 @@ impl OriginCircuits {
                 failures.by_origin.remove(&name);
             }
         }
-        // At saturation additional distinct failures remain uncached.
         if failures.by_origin.len() < MAX_FAILED_ORIGINS {
             failures.insert(origin.into(), failure);
             return failure.wrap(error);
@@ -564,7 +543,6 @@ fn failed_origin_churn_is_bounded_and_preserves_live_probes() -> io::Result<()> 
 pub(super) struct MetadataConnector<C> {
     pub(super) inner: C,
     pub(super) permits: Option<Arc<Semaphore>>,
-    /// Present on the uncapped transport, which has no connection permits.
     pub(super) dials: Option<Arc<dial::DialGate>>,
     pub(super) idle: Weak<IdleRegistry>,
     pub(super) pool: Option<Arc<PoolGeneration>>,
@@ -651,9 +629,6 @@ where
             };
             let timed_out = |phase| io::Error::new(io::ErrorKind::TimedOut, phase);
             let attempt = if let Some((dials, name)) = gated.as_ref() {
-                // Queue inside the request's demand scope, so a request that
-                // the pool serves first withdraws its dial. Queue outside the
-                // connect budget, which measures network work only.
                 demand::connect(async {
                     let slot = dials.enter(name).await;
                     started = Instant::now();

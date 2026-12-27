@@ -35,8 +35,6 @@ async fn burst(outcome: Outcome) -> TestResult {
         .source_config()
         .credentials_provider()
         .ok_or("missing SDK provider")?;
-    // Poll each caller once to fill admission deterministically without timers
-    // or relying on which spawned task happens to win the refresh permit.
     let mut waiters = Vec::new();
     for _ in 0..options.max_refresh_waiters {
         let mut waiter = Box::pin(sdk.provide_credentials());

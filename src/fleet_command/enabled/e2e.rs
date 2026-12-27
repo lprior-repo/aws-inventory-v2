@@ -1,5 +1,3 @@
-//! One owned invocation from collection through durable, scoped read artifacts.
-//! SQL readiness probes every selected account; export snapshots are per account.
 mod files;
 mod reads;
 mod report;

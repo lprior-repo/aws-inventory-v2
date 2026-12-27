@@ -28,8 +28,6 @@ impl<'a, 'catalog> BootstrapCatalog<'a, 'catalog> {
     }
 }
 
-/// One standalone run, bound to the exact catalog, credentials, client and
-/// cancellation token used for discovery. Consumed when collection starts.
 pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
     catalog: &'a RuntimeCatalog<'catalog>,
     services: std::sync::Arc<inventory_wire::Services<'catalog>>,
@@ -47,8 +45,6 @@ pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
 }
 
 impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
-    /// Perform only the reviewed bootstrap calls. No store, manifest, leases
-    /// or enumeration requests are needed until the caller supplies a store.
     pub async fn prepare(
         catalog: &'a RuntimeCatalog<'catalog>,
         config: SweepConfig,
@@ -109,8 +105,6 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         })
     }
 
-    /// Limit aggregate outstanding pages, counting a staged successor as a
-    /// separate page. The default leaves standalone page admission uncapped.
     #[must_use]
     pub fn with_page_limit(mut self, limit: std::num::NonZeroU16) -> Self {
         self.page_slots = Some(shared::PageSlots::standalone(limit));
@@ -139,8 +133,6 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         self,
         store: &(impl InventoryStore + ProjectionStore),
     ) -> Result<SweepSummary, SweepError> {
-        // The outbox is global, not account-local. Only the durable path
-        // supplies this query, after all work settles.
         self.collect(store, async { Ok(store.projection_state().await?.pending) })
             .await
     }
@@ -159,9 +151,6 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         self.collect(store, std::future::ready(Ok(0))).await
     }
 
-    /// Collect or resume when the caller will read the outbox after publication
-    /// or graph work. The caller must replace the summary's zero graph_pending.
-    /// With progress enabled, report the actual count to observers instead.
     pub async fn run_deferred_projection(
         self,
         store: &(impl InventoryStore + ProjectionStore),

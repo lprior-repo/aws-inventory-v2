@@ -1,7 +1,3 @@
-//! Deterministic network simulations of the fault-injection proxy. The real
-//! owner loop, sessions, fault decisions and upstream forwarding run over
-//! turmoil sockets with seeded latency, partitions and listener refusal, and
-//! every check is made on what the client and the upstream actually observe.
 use super::{
     Config, DrainReport, Fault, IDLE_TIMEOUT, Proxy, ProxyError, Schedule, Scope, ScopeFilter,
     Snapshot,
@@ -33,7 +29,6 @@ const UNSIGNED: &[u8] = b"GET / HTTP/1.1\r\nHost: example\r\nConnection: close\r
 type SimResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Outcome = (Snapshot, DrainReport);
 
-/// turmoil sockets behind the proxy's network seam.
 struct Turmoil;
 
 impl Network for Turmoil {
@@ -58,10 +53,6 @@ impl Network for Turmoil {
 }
 
 impl Stream for turmoil::net::TcpStream {
-    // turmoil models no SO_LINGER. An injected reset is observed here as the
-    // connection closing without a single response byte, which is the
-    // behaviour clients act on; the kernel RST itself is covered by the
-    // integration suite over real sockets.
     fn abort_on_close(&self) -> io::Result<()> {
         Ok(())
     }
@@ -99,8 +90,6 @@ fn ensure(condition: bool, message: impl FnOnce() -> String) -> SimResult {
     }
 }
 
-/// An HTTP/1.1 origin that records every connection and request it sees and
-/// answers each request with `OK`.
 fn upstream(sim: &mut turmoil::Sim<'_>) -> mpsc::UnboundedReceiver<Seen> {
     let (seen, events) = mpsc::unbounded_channel();
     sim.host(UPSTREAM, move || {
@@ -133,9 +122,6 @@ async fn answer(socket: turmoil::net::TcpStream, seen: mpsc::UnboundedSender<See
     Ok(())
 }
 
-/// Run the real proxy on the `proxy` host until the client signals `done`
-/// and `sessions` sessions have finished, then drain it and hand back what it
-/// recorded.
 fn proxy(
     sim: &mut turmoil::Sim<'_>,
     config: Config,
@@ -207,7 +193,6 @@ fn content_length(head: &[u8]) -> io::Result<usize> {
         .map_err(io::Error::other)
 }
 
-/// Read one Content-Length framed response from a keep-alive connection.
 async fn read_response<R: AsyncBufRead + Unpin>(reader: &mut R) -> io::Result<Vec<u8>> {
     let mut response = read_head(reader)
         .await?
@@ -225,7 +210,6 @@ async fn dial() -> io::Result<turmoil::net::TcpStream> {
     turmoil::net::TcpStream::connect((PROXY, PROXY_PORT)).await
 }
 
-/// One request on a fresh connection, read until the proxy closes it.
 async fn exchange(request: &[u8]) -> io::Result<Vec<u8>> {
     let mut socket = dial().await?;
     socket.write_all(request).await?;
@@ -234,7 +218,6 @@ async fn exchange(request: &[u8]) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The client saw the connection end without one response byte.
 fn closed_silently(result: &io::Result<Vec<u8>>) -> bool {
     match result {
         Ok(bytes) => bytes.is_empty(),
@@ -427,8 +410,6 @@ fn silent_upstream_trips_the_idle_deadline_and_the_proxy_recovers() -> SimResult
         sim.client(CLIENT, async move {
             started.await?;
 
-            // A partition after the upstream connection is established: the
-            // forwarded request vanishes and the response read must time out.
             let mut reader = BufReader::new(dial().await?);
             reader.get_mut().write_all(&sent).await?;
             let response = read_response(&mut reader).await?;
@@ -443,7 +424,6 @@ fn silent_upstream_trips_the_idle_deadline_and_the_proxy_recovers() -> SimResult
             silent_after_deadline(seed, "partitioned response", &cut, began)?;
             turmoil::repair(PROXY, UPSTREAM);
 
-            // A held link while dialling: the upstream connect must time out.
             turmoil::hold(PROXY, UPSTREAM);
             let began = Instant::now();
             let held = exchange(UNSIGNED).await;

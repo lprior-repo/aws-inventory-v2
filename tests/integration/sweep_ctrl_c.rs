@@ -61,7 +61,6 @@ impl Fixture {
         })
     }
 
-    // Omitting --region exercises discovery of both regional scopes.
     fn spawn(&self, peer: &Peer, resume: bool) -> Result<Child> {
         self.spawn_with(peer, if resume { &["--resume"] } else { &[] })
     }
@@ -225,8 +224,6 @@ async fn assert_resume_completes(fixture: &Fixture) -> Result<()> {
     startup::ensure_resume_order(&mut resume_arrivals).await
 }
 
-// Speaks production STS/EC2 Query over TLS; modes can hold discovery replies or
-// regional DescribeInstances requests at deterministic synchronization points.
 struct Peer {
     endpoint: String,
     ca: PathBuf,
@@ -421,12 +418,8 @@ async fn serve_connection(
     readiness_gate: Option<Arc<tokio::sync::Semaphore>>,
 ) -> Result<()> {
     if matches!(behavior, PeerBehavior::SlowHandshake) {
-        // Start the stall only once the client has begun TLS. Each response
-        // closes its socket, so both discovery and collection must reconnect.
         let mut record = [0_u8];
         ensure!(stream.peek(&mut record).await? == 1 && record == [22]);
-        // Cross both the three-second setup default and Smithy's five-second
-        // stall grace, while staying inside the requested ten-second window.
         tokio::time::sleep(Duration::from_millis(7_250)).await;
     }
     let mut tls = acceptor.accept(stream).await?;

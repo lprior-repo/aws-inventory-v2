@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Run the strict local emulator sweep on eight distinct physical cores with a
-# 64 GiB systemd memory limit and a disposable loopback PostgreSQL fixture.
 set -euo pipefail
 umask 077
 
@@ -231,4 +229,3 @@ printf 'Artifacts: %s\n' "$work"
 "${scope_command[@]}" -- /usr/bin/env -i "${common_env[@]}" \
     "INVENTORY_EMULATOR_BINARY=$emulator" \
     "$harness" postgres fixture -- "$bench" "${bench_args[@]}"
-

@@ -1,5 +1,3 @@
-//! `publication_refusal`: what the publisher's errors mean to the caller.
-
 #![allow(
     clippy::panic_in_result_fn,
     reason = "test assertions in fallible tests, as in the other command tests"
@@ -27,8 +25,6 @@ fn reason(result: Run<PathBuf>) -> Option<Reason> {
     }
 }
 
-/// `NoOverwrite`: whatever kind of entry another process put at `--output`
-/// during the run, the refusal is `output_exists` and the entry stays.
 #[test]
 #[cfg(unix)]
 fn an_entry_created_during_the_run_is_output_exists_whatever_its_type() -> TestResult {
@@ -58,8 +54,6 @@ fn an_entry_created_during_the_run_is_output_exists_whatever_its_type() -> TestR
     Ok(())
 }
 
-/// `NoTruncatedOutput`: output over its limit is a size refusal, not an
-/// I/O failure.
 #[test]
 fn an_output_over_its_limit_is_output_too_large() -> TestResult {
     let mut output = BoundedReport::new(LIMITS);
@@ -73,7 +67,6 @@ fn an_output_over_its_limit_is_output_too_large() -> TestResult {
     Ok(())
 }
 
-/// After the rename nothing is a refusal: the output may exist.
 #[test]
 fn an_unconfirmed_publication_is_neither_success_nor_refusal() {
     let result = publication_refusal(

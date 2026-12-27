@@ -130,9 +130,6 @@ fn validate_scope(
     validate_scope_with(arn, trusted, exact, account_matches)
 }
 
-/// Scope for resources whose ARN account segment names a different account
-/// than the owner (an SNS subscription carries its topic's account). Partition
-/// and region stay bound to the trusted request; the account must be present.
 fn validate_delegated_scope(
     arn: &Arn<'_>,
     trusted: &IdentityContext<'_>,
@@ -196,10 +193,6 @@ pub(crate) fn validate_resource_arn(
     }
 }
 
-/// Validates an ARN whose resource is owned by the account named in `owner`
-/// rather than the ARN's account segment. The owner is checked against the
-/// trusted request account; partition, region, service and resource syntax are
-/// still validated against the request and the resource kind.
 pub(crate) fn validate_owned_arn(
     value: &str,
     kind: &ArnResourceKind,
@@ -217,7 +210,6 @@ pub(crate) fn validate_owned_arn(
     validate_resource_arn(value, kind, trusted, None)
 }
 
-/// True when `value` is a well-formed ARN whose account segment is `account`.
 pub(crate) fn names_account(value: &str, account: &str) -> bool {
     parse(value).is_ok_and(|arn| arn.account == account)
 }

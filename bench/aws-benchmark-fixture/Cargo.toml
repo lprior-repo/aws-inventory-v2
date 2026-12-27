@@ -1,4 +1,3 @@
-# Operator tooling, deliberately outside the read-only collector workspace.
 [workspace]
 resolver = "3"
 

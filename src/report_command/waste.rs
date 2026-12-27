@@ -1,5 +1,3 @@
-//! Publication of registry outcomes from the records already held by the report.
-
 use super::decision::{Reason, Refusal, refuse};
 use inventory_assessment::{
     evidence::{
@@ -123,8 +121,6 @@ impl<'a> Waste<'a> {
                             if let Some(claim) = savings
                                 && !claims.admit(resource, *claim)
                             {
-                                // Registry order selects one primary claim. Keep the
-                                // evidence and recommendation from the other check.
                                 *savings = None;
                             }
                             if let Err(refusal) =
@@ -259,8 +255,6 @@ impl<'a> Waste<'a> {
         builder.add_section_with_finding_resources(
             SectionInput {
                 id: SECTION,
-                // A green inventory section cannot establish coverage of all
-                // waste evidence sources (metrics, owner policy, and billing).
                 status: SectionStatus::Partial,
                 findings: &findings,
                 eligible_resources: ResourceDenominator::Known {

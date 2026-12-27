@@ -38,13 +38,10 @@ impl CollectorExit {
     }
 }
 
-/// Checks that the collector exit and completed scope evidence agree.
 pub fn accept(code: Option<i32>, summary: &str) -> Result<(), HarnessError> {
     CollectorExit::parse(code).verify(summary)
 }
 
-/// Checks process completion and durable database evidence without requiring
-/// graph delivery, which may remain pending when no graph endpoint is supplied.
 pub fn accept_database(code: Option<i32>, summary: &str) -> Result<(), HarnessError> {
     match CollectorExit::parse(code) {
         CollectorExit::Complete => completed(summary, false, false),

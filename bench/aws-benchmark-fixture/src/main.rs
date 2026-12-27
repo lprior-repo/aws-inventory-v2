@@ -45,15 +45,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Write a new manifest and SQLite ledger without contacting AWS.
+    #[command(about = "Write a new manifest and SQLite ledger without contacting AWS")]
     Plan(Plan),
-    /// Print the manifest and exact resource names without contacting AWS.
+    #[command(about = "Print the manifest and exact resource names without contacting AWS")]
     Render { manifest: PathBuf },
-    /// Report durable resource counts by service and state without contacting AWS.
+    #[command(about = "Report durable resource counts by service and state without contacting AWS")]
     Status { manifest: PathBuf },
-    /// Create or resume the fixture and verify the service inventories.
+    #[command(about = "Create or resume the fixture and verify the service inventories")]
     Apply(Live),
-    /// Delete only the manifest's tagged resources and verify absence.
+    #[command(about = "Delete only the manifest's tagged resources and verify absence")]
     Destroy(Live),
 }
 
@@ -64,45 +64,41 @@ struct Plan {
     account: String,
     #[arg(long)]
     region: String,
-    /// IAM role name assumed by the named fixture profile.
-    #[arg(long)]
+    #[arg(help = "IAM role name assumed by the named fixture profile", long)]
     operator_role: String,
     #[command(flatten)]
     counts: Counts,
-    /// Existing same-account Step Functions execution role ARN.
-    #[arg(long)]
+    #[arg(help = "Existing same-account Step Functions execution role ARN", long)]
     sfn_role: Option<String>,
-    /// Existing same-account Lambda execution role ARN.
-    #[arg(long)]
+    #[arg(help = "Existing same-account Lambda execution role ARN", long)]
     lambda_role: Option<String>,
 }
 
 #[derive(Args)]
 struct Live {
     manifest: PathBuf,
-    /// Explicit named AWS profile for the fixture operator.
-    #[arg(long)]
+    #[arg(help = "Explicit named AWS profile for the fixture operator", long)]
     profile: String,
-    /// Use the manifest account's root session for at most two resources per service.
-    #[arg(long)]
+    #[arg(
+        help = "Use the manifest account's root session for at most two resources per service",
+        long
+    )]
     root_smoke: bool,
-    /// Use the manifest account's root session for this exact fixture ID.
-    #[arg(long, conflicts_with = "root_smoke")]
+    #[arg(
+        help = "Use the manifest account's root session for this exact fixture ID",
+        long,
+        conflicts_with = "root_smoke"
+    )]
     root_fixture_id: Option<String>,
-    /// Maximum concurrent resource workflows per enabled service.
-    #[arg(long, default_value_t = 128, value_parser = clap::value_parser!(u16).range(1..=512))]
+    #[arg(help = "Maximum concurrent resource workflows per enabled service", long, default_value_t = 128, value_parser = clap::value_parser!(u16).range(1..=512))]
     parallelism: u16,
-    /// Approved Step Functions create (apply) or delete (destroy) refill rate.
-    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=10_000))]
+    #[arg(help = "Approved Step Functions create (apply) or delete (destroy) refill rate", long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=10_000))]
     sfn_write_rps: u32,
-    /// Approved Step Functions create/delete token bucket capacity.
-    #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=10_000))]
+    #[arg(help = "Approved Step Functions create/delete token bucket capacity", long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=10_000))]
     sfn_write_burst: u32,
-    /// Approved Step Functions ListTagsForResource refill rate.
-    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=10_000))]
+    #[arg(help = "Approved Step Functions ListTagsForResource refill rate", long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=10_000))]
     sfn_tag_rps: u32,
-    /// Approved Step Functions ListTagsForResource token bucket capacity.
-    #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=10_000))]
+    #[arg(help = "Approved Step Functions ListTagsForResource token bucket capacity", long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..=10_000))]
     sfn_tag_burst: u32,
 }
 
@@ -221,7 +217,7 @@ async fn live(
         _ = interrupt.recv() => drain(&stop, &mut work).await,
         _ = terminate.recv() => drain(&stop, &mut work).await,
     };
-    drop(file); // Keep the lock through the last in-flight SDK call.
+    drop(file);
     result
 }
 

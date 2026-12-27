@@ -1,14 +1,6 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-//! Fuzzes the pure assembly of `aws-inventory report` with arbitrary
-//! selections: resources of any disposition, stored root-scope rows of any
-//! outcome (also of unplanned operations), gaps and orphans. Section scopes
-//! are honest, every section the report builds is admitted by the view
-//! builder, the status follows the rule, the JSON decodes with the estate
-//! conserved (or is refused over its cap, never cut), and the CSV bundle and
-//! PDF render or refuse.
-
 #[allow(
     dead_code,
     reason = "the binary uses every item; this target uses some"
@@ -94,8 +86,6 @@ fn op(index: usize) -> Option<(ServiceId, OperationId)> {
     ))
 }
 
-/// Instances: two root operations; volumes: one; attachments: none (an
-/// orphan under its parent-bound operation); the fourth kind: no plan.
 static PLANS: LazyLock<Option<Plans>> = LazyLock::new(|| {
     let mut plans = Plans::default();
     plans

@@ -67,8 +67,6 @@ proptest::proptest! {
         use futures_util::FutureExt;
         use proptest::prelude::*;
 
-        // Keep each dial alive beyond the request, like Hyper's detached
-        // connect task. Give each one a distinct waker to detect lost wakes.
         let mut groups: Vec<Vec<_>> = plan.iter().map(|(count, _)| {
             (0..*count).map(|_| Box::pin(connect(pending::<io::Result<()>>()))).collect()
         }).collect();
@@ -117,7 +115,6 @@ async fn detached_dial_does_not_repoll_setup_or_cancel_the_foreground_retry() {
         connect(async { Ok(42) }).await
     }));
     assert!(futures_util::poll!(&mut owner).is_pending());
-    // Simulate the executor polling the loser outside the still-live request.
     let interrupted = match detached.await {
         Ok(mut spare) => matches!(
             futures_util::poll!(&mut spare),

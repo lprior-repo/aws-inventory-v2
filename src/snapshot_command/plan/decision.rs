@@ -1,13 +1,6 @@
-//! Dependency-free decision kernels of the snapshot writer, so Kani can
-//! check them on their own (`verification/snapshot-writer-kani`).
-
-/// Seal fixed-point iteration cap (`MaxSealIter` in the model).
 pub(crate) const MAX_SEAL_ITERATIONS: usize = 16;
-/// First directory-length guess: above any encoded directory (8 frames of at
-/// most 113 bytes), so every guess the loop tries is at least its own length.
 pub(crate) const SEAL_START: u64 = 4096;
 
-/// Why a run wrote nothing. Every variant is a reason the model names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub(crate) enum Refusal {
@@ -40,7 +33,6 @@ impl Refusal {
     }
 }
 
-/// The inputs of `plan::refusal`, reduced to what the decision needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub(crate) struct Checks {
@@ -51,7 +43,6 @@ pub(crate) struct Checks {
     pub latest_stored_ms: Option<i64>,
 }
 
-/// `Refusal` in the model: the first failing check wins.
 pub(crate) fn first_refusal(checks: Checks) -> Option<Refusal> {
     if !checks.catalog_matches {
         Some(Refusal::Catalog)
@@ -69,21 +60,14 @@ pub(crate) fn first_refusal(checks: Checks) -> Option<Refusal> {
     }
 }
 
-/// Folds the outcomes of the stored keys of one scope tuple: equal outcomes
-/// stay, any disagreement becomes `mixed`, so a tuple is Complete only when
-/// every key is.
 pub(crate) fn fold<T: Copy + PartialEq>(left: T, right: T, mixed: T) -> T {
     if left == right { left } else { mixed }
 }
 
-/// `snap.rs` admits a tag history only when its account/region has every
-/// service x operation of the sweep, all Complete.
 pub(crate) fn scope_admitted(found: usize, all_complete: bool, product: Option<usize>) -> bool {
     all_complete && found > 0 && product == Some(found)
 }
 
-/// `SealStep` in the model: iterate the directory length until encoding the
-/// directory for a guess gives back that guess, at most `max` encodings.
 pub(crate) fn fixed_point<E>(
     start: u64,
     max: usize,
@@ -100,7 +84,6 @@ pub(crate) fn fixed_point<E>(
     Ok(None)
 }
 
-/// What `HistoryIndex::build` accepted on the locked listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub(crate) struct Listing {
@@ -109,8 +92,6 @@ pub(crate) struct Listing {
     pub latest_finished_ms: Option<i64>,
 }
 
-/// The reader's directory limits (`h05` `MAX_HISTORY_SNAPSHOTS` and
-/// `MAX_HISTORY_INPUT_BYTES`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub(crate) struct Limits {
@@ -125,8 +106,6 @@ pub(crate) enum Decision {
     Refuse(Refusal),
 }
 
-/// `Admission` in the model, in its order; `None` is a listing the reader
-/// rejects.
 pub(crate) fn admission(
     listing: Option<Listing>,
     restates_latest: bool,

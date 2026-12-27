@@ -17,8 +17,6 @@ mod loopback {
 
     const HEAD_END: &[u8] = b"\r\n\r\n";
 
-    /// Plain HTTP/1.1 keep-alive server that counts accepted TCP connections.
-    /// `/fail` answers 503 with a body so error responses exercise the same path.
     async fn keepalive_server() -> TestResult<(SocketAddr, Arc<AtomicUsize>)> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
@@ -99,7 +97,6 @@ mod loopback {
         let stats = SharedStatistics::default();
         let mut has_activity = false;
         for address in [first, second, first, second] {
-            // Distinct SDK connectors must still share one transport pool.
             let connector = CappedConnector {
                 inner: SharedHttpConnector::new(client.connector()),
                 max_body_bytes: 128,

@@ -14,8 +14,6 @@ fn query_of(wire: &http::Request<bytes::Bytes>) -> Query {
         .collect()
 }
 
-/// Account-owned registries only: `Scope=LOCAL` is the single reviewed input.
-/// AWS-managed registries are not inventory, so no AWS or ALL page is served.
 fn registry_page(scope: &str, token: Option<&str>) -> TestResult<Json> {
     let registry = |name: &str| {
         json!({

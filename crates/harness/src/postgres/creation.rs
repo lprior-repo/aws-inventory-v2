@@ -67,8 +67,6 @@ fn server_rejected(severity: PgSeverity, code: &str) -> bool {
     severity == PgSeverity::Error && !completion_unknown
 }
 
-/// Session identity installed in the PostgreSQL startup packet, before CREATE
-/// can be sent. Supervisors can find an owned creator even between SQL queries.
 pub fn application_name(name: &str) -> Result<String, HarnessError> {
     if super::names::created_at(name).is_none() {
         return Err(HarnessError::invalid(

@@ -116,7 +116,6 @@ pub(super) fn unavailable_pair(scope: &ScopeKey) -> bool {
     })
 }
 
-// https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
 const AGENTCORE_INSTANCES: &[&str] = &[
     "ap-northeast-1",
     "ap-northeast-2",
@@ -136,7 +135,6 @@ const AGENTCORE_INSTANCES: &[&str] = &[
     "us-west-2",
 ];
 
-// https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
 const AGENTCORE_MEMORY: &[&str] = &[
     "ap-northeast-1",
     "ap-northeast-2",
@@ -156,7 +154,6 @@ const AGENTCORE_MEMORY: &[&str] = &[
     "us-west-2",
 ];
 
-// https://aws.amazon.com/about-aws/whats-new/2026/11/elastic-load-balancing-for-envoy-generally-available/
 const ELB_ENVOY: &[&str] = &[
     "ap-east-1",
     "ap-northeast-1",
@@ -174,8 +171,6 @@ const ELB_ENVOY: &[&str] = &[
     "us-west-2",
 ];
 
-// The Custom Event Bus column, not the Classic event bus column.
-// https://docs.aws.amazon.com/eventbridge/latest/userguide/feature-availability.html
 const EVENTBRIDGE_CUSTOM_BUS: &[&str] = &[
     "ap-east-1",
     "ap-northeast-1",
@@ -193,7 +188,6 @@ const EVENTBRIDGE_CUSTOM_BUS: &[&str] = &[
     "us-west-2",
 ];
 
-// https://docs.aws.amazon.com/glue/latest/dg/zero-etl-supported-regions.html
 const GLUE_ZERO_ETL: &[&str] = &[
     "ap-east-1",
     "ap-northeast-1",
@@ -214,7 +208,6 @@ const GLUE_ZERO_ETL: &[&str] = &[
     "us-west-2",
 ];
 
-// https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/omni-supported-regions.html
 const CLOUDWATCH_OMNI: &[&str] = &[
     "ap-northeast-1",
     "ap-south-1",
@@ -230,9 +223,6 @@ const CLOUDWATCH_OMNI: &[&str] = &[
     "us-west-2",
 ];
 
-// Custom Labels, Custom Moderation project control plane, and Bulk Image Analysis.
-// https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-custom-labels
-// https://aws.amazon.com/about-aws/whats-new/2023/10/accuracy-pre-trained-rekognition-moderation-model-custom-moderation/
 const REKOGNITION_PROJECTS_AND_BULK_ANALYSIS: &[&str] = &[
     "ap-northeast-1",
     "ap-northeast-2",
@@ -249,7 +239,6 @@ const REKOGNITION_PROJECTS_AND_BULK_ANALYSIS: &[&str] = &[
 
 fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
     let supported: &[&str] = match (service, operation) {
-        // https://docs.aws.amazon.com/sagemaker/latest/dg/generative-ai-inference-recommendations.html
         (
             "sagemaker",
             "ListAIBenchmarkJobs" | "ListAIRecommendationJobs" | "ListAIWorkloadConfigs",
@@ -262,7 +251,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-2",
             "us-west-2",
         ],
-        // https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-model-deployment-global-inference-gateway.html
         ("sagemaker", "ListGlobalInferenceGateways") => &[
             "ap-northeast-1",
             "ap-south-1",
@@ -278,8 +266,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-west-1",
             "us-west-2",
         ],
-        // https://docs.aws.amazon.com/general/latest/gr/a2i.html
-        // https://docs.aws.amazon.com/sagemaker/latest/dg/a2i-api-references.html
         ("sagemaker", "ListFlowDefinitions" | "ListHumanTaskUis") => &[
             "ap-northeast-1",
             "ap-northeast-2",
@@ -294,7 +280,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-2",
             "us-west-2",
         ],
-        // https://docs.aws.amazon.com/resilience-hub/latest/userguide/next-gen-supported-regions.html
         ("resiliencehubv2", _) => &[
             "ap-northeast-1",
             "ap-northeast-2",
@@ -312,8 +297,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-2",
             "us-west-2",
         ],
-        // https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-workspaces-agentic-preview/
-        // https://docs.aws.amazon.com/workspaces/latest/adminguide/agentic-models.html
         (
             "workspaces",
             "ListAccountModels"
@@ -321,7 +304,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             | "ListAgenticContexts"
             | "ListAgenticPersonaConfigurations",
         ) => &["us-east-2"],
-        // https://docs.aws.amazon.com/workspaces-thin-client/latest/ag/getting-started.html#regions
         ("workspaces-thin-client", _) => &[
             "ap-south-1",
             "ca-central-1",
@@ -331,7 +313,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-1",
             "us-west-2",
         ],
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/bda-library.html#bda-library-regions
         ("bedrock-data-automation", "ListDataAutomationLibraries") => &[
             "ap-south-1",
             "ap-southeast-2",
@@ -341,8 +322,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-1",
             "us-west-2",
         ],
-        // Analytics is a separate endpoint; the Workflows endpoint has wider coverage.
-        // https://docs.aws.amazon.com/general/latest/gr/healthomics-quotas.html#endpoints
         ("omics", "ListAnnotationStores" | "ListVariantStores") => &[
             "ap-southeast-1",
             "eu-central-1",
@@ -352,18 +331,13 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-1",
             "us-west-2",
         ],
-        // The code vulnerabilities API, not the Continuum web app preview.
-        // https://aws.amazon.com/blogs/aws/aws-continuum-for-code-vulnerabilities-is-now-generally-available/
         ("continuum", "ListCollectors" | "ListEnvironments" | "ListIntegrations") => {
             &["us-east-1", "us-west-2"]
         }
-        // https://docs.aws.amazon.com/general/latest/gr/signer.html#signer_lambda_region
         ("lambda", "ListCodeSigningConfigs") => return region == "ap-northeast-3",
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/model-customization-import-model.html
         ("bedrock", "ListImportedModels" | "ListModelImportJobs" | "GetImportedModel") => {
             &["eu-central-1", "us-east-1", "us-east-2", "us-west-2"]
         }
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-automated-reasoning-checks.html#automated-reasoning-availability
         ("bedrock", "ListAutomatedReasoningPolicies") => &[
             "ap-southeast-2",
             "eu-central-1",
@@ -373,7 +347,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-2",
             "us-west-2",
         ],
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/advanced-prompt-optimization-quotas.html#advanced-prompt-optimization-quotas-regions
         ("bedrock", "ListAdvancedPromptOptimizationJobs") => &[
             "ap-northeast-1",
             "ap-northeast-2",
@@ -390,15 +363,10 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-2",
             "us-west-2",
         ],
-        // Call analytics has a smaller footprint than the general Media Pipelines and Voice APIs.
-        // https://docs.aws.amazon.com/chime-sdk/latest/dg/sdk-available-regions.html#call-analytics-regions
         ("chime-sdk-media-pipelines", "ListMediaInsightsPipelineConfigurations") => {
             &["eu-central-1", "us-east-1", "us-west-2"]
         }
         ("chime-sdk-voice", "ListVoiceProfileDomains") => &["us-east-1", "us-west-2"],
-        // Osaka is replica-only and has no published Connect control endpoint.
-        // https://docs.aws.amazon.com/general/latest/gr/connect_region.html#connect_region
-        // https://docs.aws.amazon.com/connect/latest/adminguide/get-started-connect-global-resiliency.html
         ("connect", "ListTrafficDistributionGroups") => &[
             "ap-northeast-1",
             "eu-central-1",
@@ -406,8 +374,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-1",
             "us-west-2",
         ],
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-management-supported.html
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/flows-supported.html
         ("bedrock-agent", "ListFlows" | "ListPrompts") => &[
             "ap-northeast-1",
             "ap-northeast-2",
@@ -432,9 +398,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-gov-west-1",
             "us-west-2",
         ],
-        // Retrieval instructions use the managed knowledge base Regions, minus GovCloud (US-West) where agentic retrieval is unavailable.
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-agentic-retrieve-instruction.html
-        // https://docs.aws.amazon.com/bedrock/latest/userguide/kb-managed-regions.html
         ("bedrock-agent", "ListRetrievalInstructions") => &[
             "ap-northeast-1",
             "ap-south-1",
@@ -447,7 +410,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-1",
             "us-west-2",
         ],
-        // https://docs.aws.amazon.com/connect/latest/adminguide/regions.html
         ("connectcampaignsv2", "ListCampaigns") => &[
             "af-south-1",
             "ap-northeast-1",
@@ -461,9 +423,7 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-gov-west-1",
             "us-west-2",
         ],
-        // https://docs.aws.amazon.com/transcribe/latest/dg/health-scribe.html
         ("transcribe", "ListMedicalScribeJobs") => &["us-east-1"],
-        // https://docs.aws.amazon.com/inspector/latest/user/inspector_regions.html
         ("inspector2", "ListCodeSecurityIntegrations" | "ListCodeSecurityScanConfigurations") => &[
             "ap-northeast-1",
             "ap-southeast-1",
@@ -495,7 +455,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-gov-west-1",
             "us-west-2",
         ],
-        // AgentCore payments row, https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
         ("bedrock-agentcore-control", "ListPaymentManagers") => &[
             "eu-central-1",
             "eu-north-1",
@@ -510,7 +469,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
             "us-east-2",
             "us-west-2",
         ],
-        // AWS Agent Registry row, https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html
         (
             "agent-registry-control",
             "ListRegistries" | "ListPublishers" | "ListPublisherAssociations",
@@ -532,9 +490,6 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
         ("eventbridgev2", _) => EVENTBRIDGE_CUSTOM_BUS,
         ("glue", "DescribeIntegrations") => GLUE_ZERO_ETL,
         ("observabilityadmin", "ListDatasetIntegrations") => CLOUDWATCH_OMNI,
-        // Supply Chain instances require a supported home region. A resolvable
-        // service hostname alone does not establish support for ListInstances.
-        // https://docs.aws.amazon.com/connect-decisions/legacy/adminguide/prerequisites.html
         ("supplychain", "ListInstances") => &[
             "ap-southeast-2",
             "eu-central-1",
@@ -545,16 +500,10 @@ fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
         ("rekognition", "DescribeProjects" | "ListMediaAnalysisJobs") => {
             REKOGNITION_PROJECTS_AND_BULK_ANALYSIS
         }
-        // Canada Central and Tel Aviv document image operations only.
-        // https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-ca-central-1
-        // https://docs.aws.amazon.com/general/latest/gr/rekognition.html#endpoints-tlv
         ("rekognition", "ListStreamProcessors") => {
             return matches!(region, "ca-central-1" | "il-central-1");
         }
-        // Osaka has S3 Control but rejects Storage Lens listing because it is not a home Region.
-        // https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage_lens_basics_metrics_recommendations.html#storage_lens_basics_home_region
         ("s3-control", "ListStorageLensConfigurations") => return region == "ap-northeast-3",
-        // Service-wide: https://docs.aws.amazon.com/appmonetization/latest/userguide/quotas-and-regions.html lists US East (Ohio) only.
         ("appmonetization", _) => &["us-east-2"],
         _ => return false,
     };
@@ -589,12 +538,9 @@ fn parse_report(report: &'static str) -> Option<BTreeMap<&'static str, BTreeSet<
         )
 }
 
-// The SDK endpoint report can outlive an AWS service. Only full shutdown
-// qualifies here, never a timeout or a restriction on new customers.
-// https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html
 pub(super) fn retired_service(service: &str) -> Option<&'static str> {
     match service {
-        "lookoutequipment" => Some("lookoutequipment"), // October 7, 2026
+        "lookoutequipment" => Some("lookoutequipment"),
         _ => None,
     }
 }
@@ -1009,18 +955,14 @@ mod tests {
 
     #[test]
     fn union_of_sources_gates_scope_service_keys() {
-        // SSM devicefarm=[us-west-2]; docs and Botocore agree.
         assert!(unavailable("device-farm", "eu-west-1"));
         assert!(!unavailable("device-farm", "us-west-2"));
-        // SSM frauddetector=[ap-southeast-1,ap-southeast-2,eu-west-1,us-east-1,us-east-2,us-west-2]
         assert!(unavailable("frauddetector", "ap-northeast-1"));
         assert!(!unavailable("frauddetector", "us-east-1"));
-        // SSM iotwireless=[ap-northeast-1,ap-southeast-2,eu-central-1,eu-west-1,sa-east-1,us-east-1,us-west-2]
         assert!(unavailable("iot-wireless", "us-east-2"));
         assert!(!unavailable("iot-wireless", "us-west-2"));
         assert!(!unavailable("iot-wireless", "eu-central-1"));
         assert!(!unavailable("iot-wireless", "sa-east-1"));
-        // The global report covers regions beyond the original commercial sweep.
         assert!(unavailable("device-farm", "me-central-1"));
         assert!(unavailable("frauddetector", "il-central-1"));
         assert!(unavailable("iot-wireless", "us-gov-west-1"));

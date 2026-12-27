@@ -1,12 +1,6 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-//! Fuzzes the argument checks of `aws-inventory report` (untrusted command
-//! line text): `check_request` never panics; an accepted request has at most
-//! 16 distinct library queries, none a bundled sample or `missing_details`,
-//! none with a `.snap` source; `--output` carries the format's extension;
-//! and refusals come in the model's order.
-
 #[allow(
     dead_code,
     reason = "the binary uses every item; this target uses some"
@@ -83,7 +77,6 @@ fuzz_target!(|data: &[u8]| {
                 Reason::InvalidQuery | Reason::TooManyQueries | Reason::QueryNeedsDatabase
             ));
             if refusal.reason != Reason::InvalidQuery {
-                // Every id was valid: invalid_query comes first.
                 assert!(
                     queries
                         .iter()

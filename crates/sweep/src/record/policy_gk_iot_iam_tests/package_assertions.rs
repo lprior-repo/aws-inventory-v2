@@ -81,7 +81,6 @@ async fn given_bound_package_when_native_duplicate_owner_is_equal_absent_or_host
             crate::test_store::expire_single_lease(&reader, &scenario.sweep, generation, None)
                 .await?;
             scenario.store.release_lease(lease).await?;
-            // Release fences the previous owner before the next claim.
             let released: Vec<(i64, i64, Option<Vec<u8>>)> = sqlx::query_as(
                 "SELECT generation,lease_until,token FROM work_queue WHERE sweep_id=$1 AND state=0",
             )

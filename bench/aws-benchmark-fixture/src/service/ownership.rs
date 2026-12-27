@@ -19,9 +19,6 @@ impl Service<'_> {
         }
     }
 
-    /// Proves the exact resource is present and tagged with this plan's owner.
-    /// Absence is a missing-resource `CallError` (`is_missing`); a present
-    /// resource owned by anything else is `CallError::Foreign`.
     pub(super) async fn probe(
         &self,
         name: &str,
@@ -65,8 +62,6 @@ impl Service<'_> {
         owned.ok_or_else(|| CallError::Foreign { arn, owner: OWNER })
     }
 
-    /// Like `probe`, but an absent resource is `None`. Foreign and other
-    /// errors are returned unchanged.
     pub(super) async fn existing(
         &self,
         name: &str,
@@ -122,8 +117,6 @@ impl Service<'_> {
         stop: &CancellationToken,
         arn: &str,
     ) -> Result<Option<Existing>, CallError> {
-        // GetFunction has a dedicated 100 rps budget, unlike ListTags. It
-        // returns a code URL, which we neither access nor log.
         let out = call(
             stop,
             Some(&self.tags),
@@ -152,8 +145,6 @@ impl Service<'_> {
         arn: &str,
         may_be_propagating: bool,
     ) -> Result<Option<Existing>, CallError> {
-        // DynamoDB allows at most 50 tags on a table, but exposes pagination.
-        // A listed or recently created table can still be inactive for tag reads.
         let retry = if may_be_propagating {
             Retry::SettlingTableTags
         } else {

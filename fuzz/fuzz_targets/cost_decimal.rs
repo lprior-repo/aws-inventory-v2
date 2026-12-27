@@ -1,10 +1,5 @@
 #![no_main]
 
-//! Every double converts without panicking to decimal text with no exponent,
-//! at most 10 fractional digits and no negative zero, within half a unit of
-//! the tenth digit of its shortest decimal, ties to even; timestamps of any
-//! INT64 value convert without panicking.
-
 use aws_inventory::cost_command::convert::{
     ConvError, MAX_LINE_UNITS, TimeUnit, cost_to_decimal, double_to_decimal, round_shortest,
     scaled_magnitude, timestamp_text,
@@ -77,7 +72,6 @@ fuzz_target!(|data: &[u8]| {
         let text = timestamp_text(integer, unit).expect("every INT64 timestamp has a date");
         assert!(text.ends_with('Z'));
     }
-    // Plain digit strings from the rest of the input.
     if let Some(rest) = data.get(8..) {
         let digits: String = rest
             .iter()

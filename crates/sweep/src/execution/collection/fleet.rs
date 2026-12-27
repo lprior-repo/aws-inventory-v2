@@ -90,8 +90,6 @@ async fn initialize_target(
     store: &impl InventoryStore,
     target: SweepTarget<'_>,
 ) -> Result<(SweepId, AccountId, bool), SweepError> {
-    // Identity is verified before any account manifest, root work or resources
-    // are written. A misconfigured profile cannot inventory the wrong target.
     let account = bootstrap_account(bootstrap).await?;
     if &account != target.account {
         return Err(SweepError::Operation(

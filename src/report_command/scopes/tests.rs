@@ -22,8 +22,6 @@ fn kind(name: &str) -> Result<Kind, Box<dyn std::error::Error>> {
     Ok(Kind::parse(name)?)
 }
 
-/// Instances have two root operations, volumes one, and attachments are
-/// enumerated only under a parent.
 fn plans() -> Result<Plans, Box<dyn std::error::Error>> {
     let mut plans = Plans::default();
     plans.roots.insert(
@@ -258,7 +256,6 @@ fn production_catalog_plans_every_root_kind_once() -> TestResult {
             .keys()
             .all(|kind| !plans.fallback.contains_key(kind))
     );
-    // A kind with no root plan falls back to its smallest enumeration operation.
     let mut smallest: BTreeMap<Kind, Operation> = BTreeMap::new();
     for plan in catalog.plans() {
         if !matches!(plan.purpose(), PlanPurpose::Enumeration) {
@@ -331,8 +328,6 @@ const KINDS: [&str; 3] = [
 ];
 
 proptest! {
-    /// `CoverageHonest`: a scope is complete only when stored keys of its
-    /// operation exist and all are complete; row order never matters.
     #[test]
     fn section_scopes_are_honest_and_order_free(
         stored in proptest::collection::vec((0..2_usize, 0..4_usize, outcome()), 0..12),
@@ -370,7 +365,6 @@ proptest! {
                 prop_assert_eq!(scope.outcome, ScopeOutcome::Unobserved);
             }
         }
-        // Every held resource of a root kind is under every root operation of its kind.
         for key in &resources {
             if let Some(operations) = plans.roots.get(&key.kind) {
                 for (service, operation) in operations {

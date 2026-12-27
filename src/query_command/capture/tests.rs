@@ -184,7 +184,6 @@ fn coverage_folds_each_pair_over_every_planned_key() -> TestResult {
             ),
         ]
     );
-    // A branch is its own planned key; the unbranched row does not cover it.
     let planned = [branched.clone()];
     let unbranched = [row(A, "us-east-1", &first, complete)?];
     assert_eq!(
@@ -315,7 +314,6 @@ fn capture_limits_name_scopes_first_then_bytes() -> TestResult {
     let kind = kind()?;
     let registration =
         subject_registration(&catalog, Subject::Instances).map_err(|error| error.to_string())?;
-    // 16,384 observed scopes plus one orphan pass the scope cap.
     let observed = (0..MAX_CAPTURED_SCOPES)
         .map(|index| -> TestResult<CapturedScope> {
             Ok(CapturedScope::new(
@@ -341,7 +339,6 @@ fn capture_limits_name_scopes_first_then_bytes() -> TestResult {
     let held = vec![(key("000000000001", "us-east-1", "i-held")?, record("x")?)];
     assert!(build_capture(contract(&catalog), &registration, &kind, observed, held).is_ok());
 
-    // Under the scope cap, a byte overflow is `too_large`.
     let big = "x".repeat(16_000_000);
     let resources = (0..5)
         .map(|index| Ok((key(A, "us-east-1", &format!("i-{index}"))?, record(&big)?)))
@@ -375,7 +372,6 @@ fn capture_limits_name_scopes_first_then_bytes() -> TestResult {
         .err(),
         Some(Reason::TooLarge)
     );
-    // An invalid contract is never an answer.
     let mut broken = contract(&catalog);
     broken.endpoint_host.clear();
     assert_eq!(
@@ -444,8 +440,6 @@ fn rows_from(
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
-    /// `CoverageHonest`: the fold equals a direct reading of the rule, and
-    /// it does not depend on row order.
     #[test]
     fn coverage_matches_the_reference_fold_in_any_order(spec in arbitrary_rows(), planned_count in 0_usize..3, rotate in 0_usize..24) {
         let roots = vec![
@@ -486,7 +480,6 @@ proptest! {
         prop_assert_eq!(folded.len(), pairs.len());
     }
 
-    /// `captured_scopes` never makes an unobserved pair Complete.
     #[test]
     fn orphans_are_never_complete(spec in arbitrary_rows(), extra in proptest::collection::vec((0_u8..3, 0_u8..2), 0..8)) {
         let kind = kind().map_err(|e| TestCaseError::fail(e.to_string()))?;

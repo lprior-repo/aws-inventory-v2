@@ -8,8 +8,6 @@ use crate::{ScopeOutcome, SweepSummary};
 #[derive(Clone, Debug, Default)]
 pub struct SweepControl {
     pub cancel: CancellationToken,
-    /// Bounds each cancellation drain/release phase. None retains 30 seconds.
-    /// Scoped workers must join; this is not a hard whole-account return deadline.
     pub shutdown_grace: Option<std::time::Duration>,
     pub progress: Option<Sender<ProgressEvent>>,
     pub attempts: Option<std::sync::Arc<crate::AttemptedOperations>>,

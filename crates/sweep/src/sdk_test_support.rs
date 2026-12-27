@@ -62,8 +62,6 @@ impl SdkReplay {
         Self::new_inner(responses, false).await
     }
 
-    /// Loopback-only replay for tests whose client environment does not resolve
-    /// the hostname used by the broader host-prefix fixtures.
     pub(crate) async fn new_loopback(
         responses: impl IntoIterator<Item = ReplayResponse>,
     ) -> io::Result<Self> {
@@ -333,15 +331,8 @@ fn json_to_value(fields: &catalog_tool::smithy::Registry, input: &Json) -> TestR
     }
 }
 
-/// Replay authority. A subdomain of `localhost` resolves to loopback, and so do
-/// names built by prepending a Smithy `hostPrefix` (`api.replay.localhost`,
-/// `control-storage-replay.localhost`), which bare `localhost` cannot offer for
-/// hyphen prefixes.
 const REPLAY_HOST: &str = "replay.localhost";
 
-/// Modeled Smithy `hostPrefix` values, as literal labels. webpki rejects a
-/// wildcard over `localhost` and cannot match hyphen prefixes or nested labels
-/// with one, so every concrete name gets its own SAN.
 const REPLAY_HOST_PREFIXES: [&str; 37] = [
     "analytics-",
     "api-fulfill.",

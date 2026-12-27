@@ -1,7 +1,3 @@
-//! `Render` of the inventory and waste sections, then the format's
-//! encoder into memory, every cap a refusal. Pure and deterministic: the
-//! same source and inputs give the same bytes.
-
 use super::args::QueryTarget;
 use super::decision::Withheld;
 use super::decision::{self, Counts, Coverage, Reason, Refusal, refuse};
@@ -39,30 +35,23 @@ use inventory_assessment::{
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 use serde_json::{Value, json};
 
-/// Each CSV file and the whole bundle.
 pub(crate) const MAX_CSV_BYTES: usize = 64 * 1024 * 1024;
-/// The section id the library's PDF and CSV paths read.
 pub(crate) const SECTION: &str = "inventory";
 pub(crate) const COST_SCOPE: &str = "all accounts";
 
-/// Where the report's data came from, as the report names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Identity {
-    /// One `REPEATABLE READ READ ONLY` snapshot; `observed_at_ms` is the
-    /// clock when it was opened.
     Database {
         name: String,
         oid: u32,
         observed_at_ms: i64,
     },
-    /// The `.snap` file `HistoryIndex` chose as of `--as-of-local-ms`.
     Snapshot {
         sha256: [u8; 32],
         finished_at_ms: i64,
     },
 }
 
-/// One `--query` entry of the report.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Answered(LibraryAnswer),
@@ -76,7 +65,6 @@ pub(crate) struct QueryEntry {
     pub outcome: Outcome,
 }
 
-/// Everything the report shows, already decided.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Report<'a> {
     pub identity: &'a Identity,
@@ -87,17 +75,9 @@ pub(crate) struct Report<'a> {
     pub scopes: &'a [SectionScope],
     pub waste: &'a super::waste::Waste<'a>,
     pub cost: Option<&'a cost::Report>,
-    /// `None` without `--query`.
     pub queries: Option<&'a [QueryEntry]>,
 }
 
-/// The evidence source of every resource and scope: one byte naming the
-/// kind of source (`d`atabase or `s`napshot); `client_report.source` names
-/// the source itself. The library encodes each link byte as one JSON number
-/// under a 6- or 7-segment path, and `json::decode` admits 262,144 such
-/// segments, so a 69-byte `snap:<sha256>` link would make a section of more
-/// than about 300 resources undecodable; one byte keeps a full section (4,096
-/// resources and 4,096 scopes) within the decoder's budget.
 pub(crate) const fn source_link(identity: &Identity) -> &'static [u8] {
     match identity {
         Identity::Database { .. } => b"d",
@@ -119,7 +99,6 @@ pub(crate) fn complete_scopes(scopes: &[SectionScope]) -> usize {
         .count()
 }
 
-/// `section_status`.
 pub(crate) fn status(counts: Counts, scopes: &[SectionScope]) -> SectionStatus {
     if decision::section_complete(counts, scopes.len(), complete_scopes(scopes)) {
         SectionStatus::Complete
@@ -136,8 +115,6 @@ const fn eligibility(coverage: Coverage) -> (Eligibility, bool) {
     }
 }
 
-/// Both resource denominators: known and equal to the counts when every
-/// resource is classified, unknown otherwise.
 pub(crate) fn denominators(counts: Counts) -> Option<(ResourceDenominator, ResourceDenominator)> {
     if counts.unclassified()? != 0 {
         return Some((ResourceDenominator::Unknown, ResourceDenominator::Unknown));
@@ -156,12 +133,6 @@ pub(crate) fn denominators(counts: Counts) -> Option<(ResourceDenominator, Resou
     ))
 }
 
-/// The one `inventory` section. A `ViewError` is a bug in this mapping,
-/// never a refusal: every bound was checked in `Select`. Each incomplete
-/// scope's view explanation is its outcome name, because the library
-/// encodes explanation bytes as JSON numbers that count against the
-/// decoder's budget; the full sentence (`scopes::explanation`) is in
-/// `client_report.scopes`, `scopes.csv` and the PDF's "Scopes" page.
 pub(crate) fn build_view<'a>(
     report: &Report<'a>,
     link: &'a [u8],
@@ -272,8 +243,6 @@ fn query_value(entry: &QueryEntry) -> Value {
     }
 }
 
-/// `client_report`: source, selection, estate (counts and every resource's
-/// disposition and reason), section scopes, cost and query entries.
 pub(crate) fn client_value(report: &Report<'_>) -> Value {
     let counts = report.counts;
     json!({
@@ -320,10 +289,6 @@ fn output_too_large(format: &str, detail: impl std::fmt::Display) -> Refusal {
 
 type Rendered<T> = anyhow::Result<Result<T, Refusal>>;
 
-/// JSON: the library view plus the `client_report` root extension, at most
-/// 16 MiB (`MAX_ASSESSMENT_JSON_BYTES`).
-/// It is written only if `json::decode` reads it back: the decoder's own
-/// number budgets (tokens, path bytes, path segments) are part of the cap.
 pub(crate) fn render_json(view: &AssessmentView<'_>, report: &Report<'_>) -> Rendered<Vec<u8>> {
     let text =
         match json::encode_with_extension(view, Some(("client_report", client_value(report)))) {
@@ -346,7 +311,6 @@ pub(crate) fn render_json(view: &AssessmentView<'_>, report: &Report<'_>) -> Ren
     }
 }
 
-/// The decoder budgets a well-formed report can exceed.
 pub(crate) fn decoder_budget(field: &str) -> bool {
     matches!(
         field,
@@ -354,9 +318,6 @@ pub(crate) fn decoder_budget(field: &str) -> bool {
     )
 }
 
-/// One bundle file. Fields use `inventory.csv`'s encoder: quoted when
-/// needed, and a stored value a spreadsheet would run as a formula gets a
-/// leading `'`. A field over the encoder's bound is an error, never cut.
 fn csv_text(
     header: &str,
     rows: impl IntoIterator<Item = Vec<String>>,
@@ -480,7 +441,6 @@ fn scalar_text(scalar: &inventory_assessment::query::q03::Scalar) -> String {
     }
 }
 
-/// The `queries.csv` column a library answer column fills.
 pub(crate) fn query_column(name: &str) -> usize {
     match name {
         "account_id" => 4,
@@ -495,7 +455,6 @@ pub(crate) fn query_column(name: &str) -> usize {
 pub(crate) const QUERIES_HEADER: &str =
     "query_id,name,status,reason,account,region,resource_id,state,count,detail";
 
-/// The `detail` of the one row of a query answered with no rows.
 const NO_ROWS: &str = "no_rows";
 
 fn query_rows(entries: &[QueryEntry]) -> Vec<Vec<String>> {
@@ -514,7 +473,6 @@ fn query_rows(entries: &[QueryEntry]) -> Vec<Vec<String>> {
         match &entry.outcome {
             Outcome::Withheld(withheld) => rows.push(head("withheld", withheld.as_str())),
             Outcome::Answered(answer) => {
-                // An honest zero still has its row: the query was answered.
                 if answer.rows.is_empty() {
                     let mut row = head("answered", "");
                     if let Some(detail) = row.last_mut() {
@@ -540,14 +498,10 @@ fn query_rows(entries: &[QueryEntry]) -> Vec<Vec<String>> {
     rows
 }
 
-/// The CSV bundle's files, in publication order: `report.csv`,
-/// `inventory.csv`, `estate.csv`, `scopes.csv`, then `cost.csv` with
-/// `--cur-dir` and `queries.csv` with `--query`, followed by `waste.csv`.
 pub(crate) fn render_csv(
     view: &AssessmentView<'_>,
     report: &Report<'_>,
 ) -> Rendered<Vec<(&'static str, Vec<u8>)>> {
-    // share_view encodes the view as JSON first; that cap is a refusal too.
     match json::encode(view) {
         Ok(_) => {}
         Err(JsonError::InvalidField("json_bytes")) => {
@@ -626,8 +580,6 @@ fn bounds_limits(max_bytes: usize, files: usize) -> anyhow::Result<OutputLimits>
     Ok(OutputLimits::new(u128::try_from(max_bytes)?, files).validate()?)
 }
 
-/// The files as one bounded report: each file and the whole at most
-/// `max_bytes`, or `output_too_large`.
 pub(crate) fn prepare(
     files: &[&[u8]],
     max_bytes: usize,
@@ -656,9 +608,6 @@ pub(crate) fn prepare(
     }
 }
 
-/// The PDF wraps lines at spaces and so keeps one space of a run; every
-/// space it would drop is written as `\u{0020}`, the PDF's own notation for
-/// other white space.
 fn pdf_value(value: &str) -> String {
     let mut text = String::with_capacity(value.len());
     let mut characters = value.chars().peekable();
@@ -674,8 +623,6 @@ fn pdf_value(value: &str) -> String {
     text
 }
 
-/// The four counts, then every resource with its full identity,
-/// disposition and reason: the report body names a resource by id alone.
 fn estate_lines(report: &Report<'_>) -> Vec<String> {
     let counts = report.counts;
     let mut lines = vec![
@@ -698,8 +645,6 @@ fn estate_lines(report: &Report<'_>) -> Vec<String> {
     lines
 }
 
-/// The scope counts, what each incomplete outcome present means, and every
-/// incomplete scope with its account and region.
 fn scope_lines(scopes: &[SectionScope]) -> Vec<String> {
     let mut lines = vec![format!(
         "{} of {} root scopes complete.",
@@ -816,7 +761,6 @@ fn query_lines(entries: &[QueryEntry]) -> Vec<String> {
     lines
 }
 
-/// The PDF appendix: source, estate, cost and query pages.
 pub(crate) fn appendix(report: &Report<'_>) -> ReportAppendix {
     let mut appendix = ReportAppendix::default();
     appendix.push_section(
@@ -841,8 +785,6 @@ pub(crate) fn appendix(report: &Report<'_>) -> ReportAppendix {
     appendix
 }
 
-/// PDF: `render_pdf` of the `inventory` template plus the appendix, at most
-/// 64 pages and 2 MiB.
 pub(crate) fn render_pdf(view: &AssessmentView<'_>, report: &Report<'_>) -> Rendered<Vec<u8>> {
     let policy = RedactionPolicy::new(&[], &[], &[]);
     let presentation = compose_report(

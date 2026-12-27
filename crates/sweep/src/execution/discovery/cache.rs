@@ -114,7 +114,6 @@ impl DiscoveryGuard<'_> {
             .entries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // The channel identifies one generation even after expiry or cancellation.
         if let Some(entry) = entries.get_mut(&self.key)
             && matches!(&*entry, CacheEntry::Discovering(signal) if signal.same_channel(&self.signal))
         {
@@ -160,7 +159,6 @@ impl EndpointCache {
             _ => {}
         }
         if entries.len() >= MAX_LEASES && !entries.contains_key(key) {
-            // Evict only a completed lease, and scan only on a full cache.
             let oldest = entries
                 .iter()
                 .filter_map(|(candidate, entry)| match entry {
@@ -174,7 +172,6 @@ impl EndpointCache {
                 .min_by_key(|(_, expires)| *expires)
                 .map(|(candidate, _)| candidate.clone());
             let Some(oldest) = oldest else {
-                // Subscribe under the registry lock so a completion cannot be missed.
                 let retry_at = entries
                     .values()
                     .filter_map(|entry| match entry {
@@ -270,7 +267,6 @@ impl EndpointCache {
                         Some(DiscoveryOutcome::Failed(error)) => {
                             return Err(error.into_sweep_error());
                         }
-                        // A cancelled leader or an expired publication allows a new election.
                         _ => {}
                     }
                 }
@@ -284,8 +280,6 @@ impl EndpointCache {
                         let expires = now
                             .checked_add(ttl)
                             .ok_or(SweepError::Operation("endpoint lease expiry overflow"))?;
-                        // The TTL starts before discovery. The leader must reject
-                        // stale results just as waiters and later cache hits do.
                         if expires <= Instant::now() {
                             return Err(SweepError::Operation("endpoint expired during discovery"));
                         }

@@ -3,8 +3,6 @@ use inventory_engine::inventory::{
     CompleteCatalog, DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry,
 };
 
-// Use a local provider with an observable side effect. Its output has no
-// expiration, so the whole sweep should make exactly one provider call.
 fn counting_provider(fixture: &Fixture, fail: bool) -> Result<PathBuf> {
     let script = fixture.root.path().join("provide");
     let output = if fail {
@@ -94,8 +92,6 @@ async fn blocked_readiness(fixture: &Fixture, args: &[&str]) -> Result<()> {
     let calls = counting_provider(fixture, false)?;
     create_store(fixture).await?.close().await;
     let url = fixture.database.url();
-    // Block the initial schema_version query itself. Locking kind_schemas
-    // would only exercise the later store-open step, after readiness.
     let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
     let mut gate = pool.begin().await?;
     sqlx::query("LOCK TABLE inventory.metadata IN ACCESS EXCLUSIVE MODE")

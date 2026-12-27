@@ -1,22 +1,11 @@
-//! Pure, dependency-free arithmetic of the report roll-up (`Fold`).
-//!
-//! Every bucket is a `Sum` of whole library buckets. A library bucket of `n`
-//! lines has |units| <= n * `MAX_LINE_UNITS` because each line passed the
-//! per-line bound, so with at most `MAX_BILL_LINES` lines no sum overflows
-//! `i128` (`OverflowUnreachable`; Kani harness below).
-
-/// `MAX_BILL_LINES` (finance::bill), repeated here so the Kani harnesses need
-/// no other crate; a unit test keeps the two equal.
 pub const MAX_LINES: usize = 100_000;
 
-/// Signed amount in units of 10^-10 and the number of lines it sums.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sum {
     pub units: i128,
     pub lines: usize,
 }
 
-/// `total + (units, lines)`, or `None` on overflow.
 pub fn add(total: Sum, units: i128, lines: usize) -> Option<Sum> {
     Some(Sum {
         units: total.units.checked_add(units)?,
@@ -24,15 +13,10 @@ pub fn add(total: Sum, units: i128, lines: usize) -> Option<Sum> {
     })
 }
 
-/// Candidate-join verdict of one line against the stored keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The line's normalized identity is stored.
     Matched,
-    /// The identity normalized but no stored resource has it.
     NotStored,
-    /// No usage account, no resource ID, or an identity that does not
-    /// normalize.
     Unnormalized,
 }
 
@@ -42,7 +26,6 @@ pub struct CandidateCounts {
     pub unmatched: usize,
 }
 
-/// `matched + unmatched = verdicts.len()` (`CandidatePartition`).
 pub fn count_verdicts(verdicts: &[Verdict]) -> CandidateCounts {
     let matched = verdicts
         .iter()
@@ -54,10 +37,8 @@ pub fn count_verdicts(verdicts: &[Verdict]) -> CandidateCounts {
     }
 }
 
-/// Number of charge categories (`ChargeCategory` has eight variants).
 pub const CATEGORY_COUNT: usize = 8;
 
-/// Adds `units` over `lines` to category `index` (< `CATEGORY_COUNT`).
 pub fn add_category(
     totals: &mut [Sum; CATEGORY_COUNT],
     index: usize,
@@ -74,12 +55,6 @@ mod verification {
     use super::super::convert::MAX_LINE_UNITS;
     use super::*;
 
-    /// `OverflowUnreachable`: every line passed |line| <= MAX_LINE_UNITS,
-    /// so any sum of at most `MAX_LINES` lines, and so every bucket and every
-    /// partial roll-up, lies within `MAX_LINES * MAX_LINE_UNITS` (triangle
-    /// inequality). Adding two values within that bound never overflows
-    /// `i128`, and adding one more line to a sum of fewer than `MAX_LINES`
-    /// lines stays within the bound.
     #[kani::proof]
     fn bounded_sums_never_overflow() {
         const LINE: i128 = 10_000_000_000_000_000_000_000_000;
@@ -113,14 +88,12 @@ mod verification {
             && step.lines == MAX_LINES));
     }
 
-    /// `MAX_LINES * MAX_LINE_UNITS` fits in `i128`.
     #[kani::proof]
     fn line_bound_product_fits() {
         let limit = 100_000u128.checked_mul(MAX_LINE_UNITS);
         assert!(limit.is_some_and(|limit| limit <= i128::MAX.unsigned_abs()));
     }
 
-    /// `CandidatePartition`: matched + unmatched = lines.
     #[kani::proof]
     #[kani::unwind(6)]
     fn verdicts_partition_lines() {
@@ -142,9 +115,6 @@ mod verification {
         assert!(counts.matched == matched);
     }
 
-    /// `CategoryPartition` / `CategoryConservation`: every line lands in
-    /// exactly one category, so the category counts sum to the lines and the
-    /// category totals to the sum of the lines.
     #[kani::proof]
     #[kani::unwind(10)]
     fn categories_partition_lines() {

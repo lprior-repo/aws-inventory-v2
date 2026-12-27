@@ -39,8 +39,6 @@ async fn resume_root(case: &cases::Case) -> TestResult {
     let bindings = abandoned.bindings().to_vec();
     let generation = abandoned.generation();
     drop(abandoned);
-    // Freeze the abandoned lease against PostgreSQL's clock so store reopen
-    // time cannot make the first reclaim check expire it by accident.
     let mut connection = PgConnection::connect(scenario.database.url()).await?;
     sqlx::query(
         "UPDATE inventory.work_queue SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + 60000 WHERE sweep_id=$1",

@@ -61,7 +61,6 @@ fn classify_selects_the_account_in_key_order_and_conserves_counts() -> TestResul
             .collect::<Vec<_>>(),
         ["i-1", "i-2", "bucket-1"]
     );
-    // The selection classifies exactly as the whole source does.
     for item in &selected {
         assert!(everything.contains(item));
     }

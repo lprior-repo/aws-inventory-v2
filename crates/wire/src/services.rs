@@ -100,8 +100,6 @@ impl Gate {
             | RuntimeProtocol::AwsJson11
             | RuntimeProtocol::RestJson1 => WireProtocol::Json,
             RuntimeProtocol::AwsQuery => WireProtocol::QueryXml,
-            // EC2 puts members directly under <XxxResponse>, with no *Result
-            // wrapper, which is the root-member layout the Xml scan reads.
             RuntimeProtocol::Ec2Query | RuntimeProtocol::RestXml => WireProtocol::Xml,
             RuntimeProtocol::RpcV2Cbor => return Ok(None),
         };
@@ -112,7 +110,6 @@ impl Gate {
                 .map(|(_, member)| member)
                 .filter(|member| member.binding != Binding::Payload)
         };
-        // Only restJson1 honours jsonName; awsJson 1.0/1.1 use member names.
         let json_names = service.protocol == RuntimeProtocol::RestJson1;
         let wire = |member: &MemberIr| match protocol {
             WireProtocol::Json if json_names => member.json_name().to_owned(),
@@ -438,7 +435,6 @@ mod tests {
 
     #[test]
     fn ec2_presence_scans_members_directly_under_the_response() -> TestResult {
-        // EC2 responses have no *Result wrapper: <DescribeTagsResponse><tagSet/>.
         let ec2 = service(
             RuntimeProtocol::Ec2Query,
             member("Tags", None, Some("tagSet"))?,

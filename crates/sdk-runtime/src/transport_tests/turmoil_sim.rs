@@ -1,7 +1,3 @@
-//! Deterministic network simulations of connection admission. The real
-//! `MetadataConnector` (connection permits, admission deadline, connect
-//! deadline and per-origin circuit) dials over turmoil sockets with seeded
-//! latency and partitions, behind a real hyper client and server.
 use std::{
     convert::Infallible,
     error::Error,
@@ -43,7 +39,6 @@ const SLOW: Duration = Duration::from_secs(10);
 type SimResult<T = ()> = Result<T, Box<dyn Error>>;
 type SimClient = Client<MetadataConnector<TurmoilConnector>, Full<Bytes>>;
 
-/// Dials turmoil sockets and counts every dial it is asked to make.
 #[derive(Clone)]
 struct TurmoilConnector {
     dials: Arc<AtomicUsize>,
@@ -109,8 +104,6 @@ impl hyper::rt::Write for SimConnection {
     }
 }
 
-/// The client side of one simulation: a hyper client over the real connector.
-/// Each request holds its origin's activity, as the production client does.
 struct Dialer {
     client: SimClient,
     dials: Arc<AtomicUsize>,
@@ -167,7 +160,6 @@ fn simulation(seed: u64) -> turmoil::Builder {
     builder
 }
 
-/// An HTTP/1.1 origin that echoes the request path, after `SLOW` for `/slow`.
 fn origin(sim: &mut turmoil::Sim<'_>, name: &str, accepted: &Arc<AtomicUsize>) {
     let accepted = Arc::clone(accepted);
     sim.host(name, move || {

@@ -1,7 +1,3 @@
-//! `aws-inventory query execute` and MCP `named_query` for library questions
-//! against a disposable PostgreSQL database whose schema is created from the
-//! embedded catalog (`specs/tla/query_library`).
-
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     record::{Exclusions, FieldId, KeyRef, Record, RecordBuilder, ValueRef},
@@ -68,7 +64,6 @@ fn answer(url: &str, args: &[&str]) -> TestResult<Value> {
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-/// A refusal: exit 3, nothing on standard output, the reason on stderr.
 fn refusal(url: &str, args: &[&str], with_database: bool) -> TestResult<String> {
     let mut full = vec!["execute"];
     full.extend(args);
@@ -120,7 +115,6 @@ fn scopes(value: &Value) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// The engine's scope key of a root plan in one account and region.
 fn root_key(account: &str, region: &str, service: &str, operation: &str) -> Vec<u8> {
     let mut key = Vec::new();
     for part in [account, region, service, operation] {
@@ -159,7 +153,6 @@ const VOLUME_ROOTS: [(&str, &str); 1] = [("ec2", "DescribeVolumes")];
 const BUCKET_ROOTS: [(&str, &str); 2] =
     [("s3", "ListBuckets"), ("amplifybackend", "ListS3Buckets")];
 
-/// A record with `path` set to `state` (nested maps for longer paths).
 fn record(path: &[u32], state: Option<&str>) -> TestResult<Record> {
     let mut builder = RecordBuilder::new(4_096, 16, 4)?;
     builder.begin_map(None)?;
@@ -222,8 +215,6 @@ async fn store(
     Ok(())
 }
 
-/// One MCP server; stdin stays open until every response arrived (the server
-/// cancels requests still running when its input closes).
 fn mcp(url: &str, frames: &[&str]) -> TestResult<Vec<Value>> {
     use std::io::BufRead as _;
     let mut child = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
@@ -266,7 +257,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     let registry = SchemaRegistry::new(bytes, runtime.schemas().to_vec())?;
     inventory_engine::inventory::postgres::schema::create_fresh(pool, &registry).await?;
 
-    // Instances: A in two regions, B in one; every root key complete.
     for (account, region) in [(A, EAST), (A, WEST), (B, EAST)] {
         observe(pool, account, region, &INSTANCE_ROOTS, "complete").await?;
     }
@@ -279,7 +269,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     ] {
         store(pool, INSTANCE, account, region, id, &record(&state, value)?).await?;
     }
-    // A stale row: a later complete sweep no longer listed it.
     sqlx::query(
         "INSERT INTO inventory.resource_scopes(account,region,kind,id,scope_key,last_seen,missing_complete,observed_sweep) VALUES($1,$2,$3,'i-2',$4,10,1,'s1')",
     )
@@ -316,7 +305,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         identifiers.pointer("/filters"),
         Some(&json!({"account_id": null, "region": null}))
     );
-    // The same answer by name, byte for byte.
     let by_name = cli(
         url,
         &["execute", "ailib01.identifiers", "--database-env", ENV],
@@ -340,7 +328,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         json!([[B, EAST, "i-4", "not_captured"]])
     );
 
-    // Volumes: a second subject, one root plan; account B never swept.
     observe(pool, A, EAST, &VOLUME_ROOTS, "complete").await?;
     store(
         pool,
@@ -365,12 +352,9 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         refusal(url, &["Q11", "--account", NEVER], true)?,
         "not_swept"
     );
-    // A subject never swept at all, and one with no root plan in the catalog.
     check_eq!(refusal(url, &["Q31"], true)?, "not_swept");
     check_eq!(refusal(url, &["Q181"], true)?, "not_swept");
 
-    // Coverage: one missing planned root key of A/us-west-2 refuses every
-    // selection that includes it; B still answers.
     sqlx::query("DELETE FROM inventory.scope_outcomes WHERE scope_key=$1")
         .bind(root_key(A, WEST, "ec2", "DescribeInstanceImageMetadata"))
         .execute(pool)
@@ -388,7 +372,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(refusal(url, &["Q12"], true)?, "coverage_incomplete");
     observe(pool, A, WEST, &INSTANCE_ROOTS, "complete").await?;
     check_eq!(rows(&answer(url, &["Q12"])?), json!([[A, 3], [B, 1]]));
-    // A stored resource in a pair with no observed root scope (late gate).
     store(pool, INSTANCE, B, WEST, "i-5", &record(&state, None)?).await?;
     check_eq!(refusal(url, &["Q11"], true)?, "coverage_incomplete");
     check_eq!(
@@ -400,7 +383,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         json!([[A, 2], [B, 1]])
     );
 
-    // Requests checked before any database access.
     check_eq!(refusal(url, &["Q11"], false)?, "database_required");
     check_eq!(
         refusal(url, &["Q11", "--account", ""], true)?,
@@ -419,11 +401,9 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         )?,
         "db_unavailable"
     );
-    // Bundled samples still run offline, filters or not.
     let bundled = cli(url, &["execute", "Q1", "--account", ""])?;
     check!(bundled.status.success(), "{bundled:?}");
 
-    // The stored catalog must be the embedded one.
     sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='catalog_digest'")
         .bind([7_u8; 32].as_slice())
         .execute(pool)
@@ -437,9 +417,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         .execute(pool)
         .await?;
 
-    // Buckets: both root plans are account-scoped, so their keys are stored
-    // under the Global region. A bucket stored under its own region has no
-    // observed root scope there and is refused; one under Global answers.
     observe(pool, A, "global", &BUCKET_ROOTS, "complete").await?;
     check_eq!(rows(&answer(url, &["Q111"])?), json!([]));
     check_eq!(
@@ -469,7 +446,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     )
     .await?;
     check_eq!(refusal(url, &["Q111"], true)?, "coverage_incomplete");
-    // Its own region has no observed root scope at all.
     check_eq!(
         refusal(url, &["Q111", "--region", EAST], true)?,
         "not_swept"
@@ -479,7 +455,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         json!([[A, "global", "bucket-global"]])
     );
 
-    // More than one 1,000-key page of root scopes, then one past the cap.
     sqlx::query(
         "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at)
          SELECT 's1', int4send(12)||convert_to(lpad(n::text,12,'0'),'UTF8')||int4send(9)||convert_to('us-east-1','UTF8')
@@ -507,7 +482,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         json!([])
     );
 
-    // One resource past the row cap refuses; a narrower selection answers.
     observe(pool, A, EAST, &[("ec2", "DescribeSnapshots")], "complete").await?;
     observe(pool, B, EAST, &[("ec2", "DescribeSnapshots")], "complete").await?;
     let snapshot = record(&[26_130], Some("completed"))?;
@@ -542,13 +516,11 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         rows(&answer(url, &["Q32", "--account", B])?),
         json!([[B, 1]])
     );
-    // q03's output cap: 16,384 identifiers are more than 10,000 rows.
     check_eq!(
         refusal(url, &["Q31", "--account", A], true)?,
         "result_too_large"
     );
 
-    // MCP named_query for library ids, with and without filters.
     let responses = mcp(
         url,
         &[
@@ -560,7 +532,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         ],
     )?;
     check_eq!(responses.len(), 5, "{responses:?}");
-    // An answer is the tool's text; a refusal is a JSON-RPC error.
     let payload = |index: usize| -> TestResult<Value> {
         let response = responses
             .get(index)

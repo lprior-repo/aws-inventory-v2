@@ -57,9 +57,6 @@ fn entry(builder: Builder, decoder: &mut Decoder<'_>, strict: bool) -> Result<Bu
     }
 }
 
-/// Skips a value that `text` rejected. `text` rewinds to the value's start
-/// before returning an error, so the whole value is skipped, not just the
-/// header byte the failed read consumed.
 fn skip_value(builder: Builder, decoder: &mut Decoder<'_>) -> Result<Builder, Error> {
     decoder.skip()?;
     Ok(builder)

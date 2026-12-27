@@ -1,9 +1,3 @@
-//! `aws-inventory deployed`: copies the export rows the shared deployment rule
-//! calls deployed resources and reports how every other row was counted.
-//!
-//! A record required by the evidence pass or classification rule that cannot
-//! be read counts as `unreadable`. A malformed CBOR sequence aborts the run.
-
 #[cfg(test)]
 use anyhow::anyhow;
 use anyhow::{Context, Result};
@@ -32,8 +26,6 @@ fn open_export(input: &Path) -> Result<BufReader<File>> {
     Ok(BufReader::new(crate::catalog::open_regular(input)?))
 }
 
-/// First pass: the VPCs, security groups, roles and key aliases the
-/// second pass needs to tell AWS-created resources from the owner's.
 fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) -> Result<Observed> {
     Ok(x05::snapshot_evidence(input, catalog, digest)?)
 }

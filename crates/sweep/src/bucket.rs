@@ -7,8 +7,6 @@ pub(crate) fn key(account: &str, region: &Region, group: &str) -> String {
     [account, region.as_str(), group].join("/")
 }
 
-/// Reviewed group labels are service-local. Identical labels such as `read`
-/// must not share throttling feedback across unrelated AWS services.
 pub(crate) fn quota_key(account: &str, region: &Region, service: &str, group: &str) -> String {
     if group == service {
         key(account, region, service)
@@ -33,10 +31,6 @@ pub fn cold_quota_group<'a>(plan: &'a CallablePlan<'_>) -> &'a str {
 fn admission_group<'a>(service: &'a str, operation: &'a str, reviewed: Option<&'a str>) -> &'a str {
     match reviewed {
         Some(group) => group,
-        // EC2 documents individual request buckets for each API, per account
-        // and Region. Coupling unrelated EC2 reads to one service bucket hides
-        // available capacity. Explicit catalog grouping still takes precedence.
-        // https://docs.aws.amazon.com/ec2/latest/devguide/ec2-api-throttling.html
         None if matches!(service, "ec2" | "sfn") => operation,
         None if service == "lambda" && matches!(operation, "GetFunction" | "GetPolicy") => {
             operation

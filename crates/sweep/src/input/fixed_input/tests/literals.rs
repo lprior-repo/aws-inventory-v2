@@ -63,7 +63,6 @@ fn payload_accepts_two_bytes_and_rejects_three() -> TestResult {
 
 #[test]
 fn unicode_length_counts_characters_so_two_characters_fit_and_three_do_not() -> TestResult {
-    // "éé" is two characters in four UTF-8 bytes: exactly at the limit of two.
     accepted(compiled(
         PROTOCOL,
         with_field("Unicode", overlay::FixedValue::String("éé".into()))?,

@@ -67,7 +67,6 @@ pub use regional_emulators::{RegionalEmulator, RegionalEmulators, select_regiona
 pub struct SweepConfig {
     pub region: Option<String>,
     pub max_pages: u32,
-    /// Bounded parallel collectors sharing account quotas, page slots and progress.
     pub account_execution_workers: usize,
     pub resume: bool,
     pub endpoint: Option<String>,
@@ -77,9 +76,7 @@ pub struct SweepConfig {
     pub pool_idle_per_host: Option<usize>,
     pub slice_timeout_secs: Option<u64>,
     pub max_page_size: Option<u32>,
-    /// Milliseconds from CLI start until the runtime catalog has been loaded.
     pub catalog_loaded_ms: u64,
-    /// CLI start instant used as the origin for phase timing.
     pub phase_origin: Option<std::time::Instant>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -190,12 +187,10 @@ pub struct SweepSummary {
     pub enabled_regions: std::collections::BTreeSet<String>,
     pub child_scope_census: ChildScopeCensus,
     pub metrics: SweepMetrics,
-    /// Observed throttling thresholds; an AWS 429 does not reveal the quota.
     pub aws_limits: Vec<inventory_engine::limiter::BucketLimit>,
 }
 
 impl ScopeOutcomes {
-    /// Counts scopes that did not complete, or returns `None` on overflow.
     #[must_use]
     pub fn incomplete_count(&self) -> Option<u64> {
         [
@@ -277,7 +272,6 @@ pub enum SweepError {
 }
 
 impl SweepError {
-    /// True when the sweep stopped because its cancellation token fired, not because it failed.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         matches!(

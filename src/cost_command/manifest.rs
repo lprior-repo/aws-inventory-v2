@@ -1,5 +1,3 @@
-//! Pure reading of an AWS Data Exports CUR 2.0 manifest (`ReadManifest`).
-
 use super::refusal::{Reason, Refusal, refuse};
 use inventory_assessment::finance::{
     bill::{MAX_BILL_FILES, MAX_BILL_LINES},
@@ -9,21 +7,15 @@ use serde::Deserialize;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use std::collections::BTreeSet;
 
-/// Largest manifest read: room for `MAX_BILL_FILES` long S3 URIs.
 pub const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
-/// Suffix of every manifest name AWS writes (`<export>-Manifest.json` or
-/// `Manifest.json`).
 pub const MANIFEST_SUFFIX: &str = "Manifest.json";
 
-/// The parts to read, in manifest order, and the row count AWS claims.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManifestPlan {
-    /// Paths relative to `--cur-dir`, each `data/BILLING_PERIOD=P/...`.
     pub parts: Vec<String>,
     pub row_count: usize,
 }
 
-/// `metadata/BILLING_PERIOD=P`: where the manifest of period `period` lives.
 pub fn metadata_dir(period: &str) -> Result<String, Refusal> {
     if BillingPeriod::parse(period).is_err() {
         return Err(refuse(
@@ -34,8 +26,6 @@ pub fn metadata_dir(period: &str) -> Result<String, Refusal> {
     Ok(format!("metadata/BILLING_PERIOD={period}"))
 }
 
-/// Picks the one manifest among the regular files directly in the metadata
-/// directory.
 pub fn select_manifest<'a>(names: &'a [String], period: &str) -> Result<&'a str, Refusal> {
     let manifests = names
         .iter()
@@ -98,7 +88,6 @@ fn object<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(input: D) -> Re
     input.deserialize_map(Object(std::marker::PhantomData))
 }
 
-/// Parses the manifest and checks its data-file list and row count.
 pub fn plan_manifest(bytes: &[u8], period: &str) -> Result<ManifestPlan, Refusal> {
     let mut input = serde_json::Deserializer::from_slice(bytes);
     let manifest: Manifest = object(&mut input)
@@ -142,10 +131,6 @@ pub fn plan_manifest(bytes: &[u8], period: &str) -> Result<ManifestPlan, Refusal
     Ok(ManifestPlan { parts, row_count })
 }
 
-/// Maps a `dataFiles` URI to its path under `--cur-dir`.
-///
-/// The URI must be a `.parquet` file and contain `/data/BILLING_PERIOD=P/`
-/// exactly once; every path component after it must be a plain name.
 pub fn local_part(uri: &str, period: &str) -> Result<String, Refusal> {
     part_path(uri, period).map(str::to_owned)
 }

@@ -123,10 +123,6 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
         );
         let tag_calls = peer.tag_calls();
         if matches!(mode, Mode::Repeat) {
-            // The collector may speculatively start the next page before the
-            // previous page's repeated-token result is committed. That
-            // bounded request is harmless; the repeated token still yields a
-            // partial outcome and preserves the prior snapshot.
             anyhow::ensure!(
                 (2..=3).contains(&tag_calls),
                 "{mode:?}: tag calls={tag_calls}"
@@ -189,8 +185,6 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
     let pool = connect(&fixture.database).await?;
     let checkpoint = tokio::time::timeout(DEADLINE, async {
         peer.wait_for_checkpoint().await?;
-        // The next wire request can start while the current page is committing.
-        // Prove publication independently before interrupting the process.
         loop {
             let pending = pending_tag_checkpoints(&pool).await?;
             if !pending.is_empty() {

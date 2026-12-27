@@ -1,8 +1,5 @@
 #![no_main]
 
-//! The manifest parser never panics, and every plan it accepts holds unique
-//! Parquet parts inside the requested partition and a bounded row count.
-
 use aws_inventory::cost_command::manifest::{plan_manifest, select_manifest};
 use libfuzzer_sys::fuzz_target;
 use std::collections::BTreeSet;
@@ -26,7 +23,6 @@ fuzz_target!(|data: &[u8]| {
             assert!(!part.chars().any(char::is_control));
         }
     }
-    // Names derived from the input: never panics, picks at most one.
     let names: Vec<String> = String::from_utf8_lossy(data)
         .split('\n')
         .map(str::to_owned)

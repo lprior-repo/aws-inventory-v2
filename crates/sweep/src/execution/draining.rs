@@ -37,15 +37,12 @@ pub(super) async fn drain_work(
 ) -> Result<SweepSummary, SweepError> {
     let executor = context.bootstrap.executor;
     let slice_exhausted = std::sync::atomic::AtomicBool::new(false);
-    // Both worker count and any configured shared page budget apply.
     let max_in_flight = shared::scheduler_width(context.page_slots);
     let workers = context
         .bootstrap
         .config
         .account_execution_workers
         .min(max_in_flight);
-    // One line per drain: a sweep that dispatches in a single file shows up
-    // here as `workers = 1` before any claim is made.
     tracing::trace!(target: "inventory_sched", kind = "workers", workers,
         configured = context.bootstrap.config.account_execution_workers,
         bounded = context.page_slots.is_some());
@@ -218,7 +215,6 @@ async fn claim(
     let waiting = std::time::Instant::now();
     let mut reservation =
         super::shared::reserve(context.page_slots, limit, context.bootstrap.executor).await?;
-    // The slice may have ended while another worker held the last slot.
     if !may_claim(context.bootstrap.executor, budget, slice_exhausted) {
         return Ok(Vec::new());
     }
@@ -236,7 +232,6 @@ async fn claim(
     let metrics = &context.bootstrap.metrics;
     metrics.claim_timed(waiting, claiming, leases.is_empty());
     metrics.claimed(leases.len());
-    // Names only the claiming thread and counts. Scope keys stay out.
     let thread = std::thread::current();
     tracing::trace!(target: "inventory_sched", kind = "claim",
         thread = thread.name().unwrap_or("main"),

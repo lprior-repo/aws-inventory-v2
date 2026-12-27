@@ -97,7 +97,6 @@ fn write_profile(root: &Path, emulator: &Emulator) -> Result<Profile> {
     })
 }
 
-/// Rejects issued keys the SDK signer cannot represent: an alphanumeric access key id and a visible-ASCII secret, each at most 128 bytes.
 fn validated_keys(id: &str, secret: &str) -> Result<Credentials> {
     ensure!(
         !id.is_empty() && id.len() <= 128 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()),

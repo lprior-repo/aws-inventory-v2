@@ -41,8 +41,6 @@ async fn read_committed(owner: &mut PgConnection, url: &str, role: &str) -> Resu
     )))
     .execute(&mut *owner)
     .await?;
-    // The proxy blocks HTTP, but a different EC2 page may still be committing.
-    // Keep one committed prefix stable across the owner, reader and SQL CLI.
     let mut gate = owner.begin().await?;
     sqlx::query("LOCK TABLE inventory.resources IN SHARE MODE")
         .execute(&mut *gate)

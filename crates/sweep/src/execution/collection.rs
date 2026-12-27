@@ -61,8 +61,6 @@ pub(super) struct ResourcesOptions {
     pub dispatch: inventory_sdk_runtime::dispatch::Gate,
 }
 
-/// Local-only setup. Keep the exact options with the client so discovery
-/// cannot accidentally use another endpoint, trust bundle or pool settings.
 pub struct StandaloneTransport {
     config: SweepConfig,
     http_client: SharedHttpClient,
@@ -93,8 +91,6 @@ impl StandaloneTransport {
         Self::with_connect_timeout(config, None).await
     }
 
-    /// Override the single DNS, TCP and TLS budget for this sweep, including
-    /// discovery. The operation timer still covers setup and the response.
     pub async fn with_connect_timeout(
         config: SweepConfig,
         connect_timeout: Option<Duration>,

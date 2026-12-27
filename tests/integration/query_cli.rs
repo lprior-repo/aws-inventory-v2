@@ -35,7 +35,6 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
         .get("queries")
         .and_then(Value::as_array)
         .ok_or("queries missing")?;
-    // The two bundled samples first, then the 100 library questions.
     if queries.len() != 102 {
         return Err(format!("expected 2 + 100 queries, got {}", queries.len()).into());
     }

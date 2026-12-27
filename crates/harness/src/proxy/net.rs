@@ -1,19 +1,12 @@
-//! The proxy's socket seam. Production binds and dials kernel sockets through
-//! Tokio; deterministic simulations substitute turmoil sockets so the same
-//! session, owner and forwarding code runs over a seeded virtual network.
 use std::{future::Future, io, net::SocketAddr};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-/// A connected byte stream the proxy can serve or forward over.
 pub(crate) trait Stream: AsyncRead + AsyncWrite + Unpin + Send + 'static {
-    /// Make the eventual close abortive (RST) instead of graceful (FIN).
     fn abort_on_close(&self) -> io::Result<()>;
 
-    /// Send small writes immediately instead of coalescing them.
     fn disable_coalescing(&self) -> io::Result<()>;
 }
 
-/// How the proxy binds its front listener and dials its upstream.
 pub(crate) trait Network: Send + Sync + 'static {
     type Stream: Stream;
     type Listener: Send + Sync + 'static;
@@ -27,7 +20,6 @@ pub(crate) trait Network: Send + Sync + 'static {
     fn connect(host: &str, port: u16) -> impl Future<Output = io::Result<Self::Stream>> + Send;
 }
 
-/// Kernel sockets through Tokio: the only network production uses.
 pub(crate) struct Kernel;
 
 impl Network for Kernel {

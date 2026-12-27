@@ -17,7 +17,6 @@ const MAX_ENDPOINTS: usize = 65_536;
 #[derive(Default)]
 pub(crate) struct ResolvedEndpoints {
     entries: SkipMap<(usize, RegionId), Arc<ResolvedEndpoint>>,
-    // Includes reservations in flight. A losing publisher returns its slot.
     slots: AtomicUsize,
 }
 
@@ -55,8 +54,6 @@ impl ResolvedEndpoints {
             _ => super::routing::resolve(plan, region)?,
         };
         let endpoint = Arc::new(endpoint);
-        // Enforce the exact cache bound even when multiple regions miss at once.
-        // At capacity, routing still succeeds without retaining a new entry.
         if self
             .slots
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {

@@ -207,7 +207,6 @@ fn customer_profiles_masked_denial_is_not_authoritative_absence() -> TestResult 
     let plan = catalog
         .lookup("customer-profiles", "GetDomain")
         .ok_or("GetDomain plan missing")?;
-    // The provider uses the same modeled error for absence and access denial.
     let error = service_error(
         StatusCode::NOT_FOUND,
         Some("ResourceNotFoundException"),

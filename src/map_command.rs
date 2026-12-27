@@ -17,20 +17,15 @@ use inventory_read::model::{
 use std::{collections::BTreeSet, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-/// Most relationships read for one resource in a single batched frontier query.
 const FRONTIER_EDGES: usize = 100;
-/// Largest relationship read for one resource when the batched read was cut short.
 const NODE_EDGES: usize = 4_000;
-/// Evidence key recorded on every edge read from the stored relationship table.
 const STORED_EDGE_EVIDENCE: &str = "inventory.edges";
 
-/// What was read from PostgreSQL for one map.
 pub(crate) struct ScopeRead {
     pub nodes: Vec<ResourceKey>,
     pub edges: Vec<GraphEdge>,
 }
 
-/// Counts reported on standard error after a map is drawn.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct MapSummary {
     pub resources: usize,
@@ -154,10 +149,6 @@ fn graph_node(key: &ResourceKey) -> GraphNode {
     }
 }
 
-/// Draws a complete read of one scope in the requested format.
-///
-/// Relationships whose target lies outside the scope are left out and counted,
-/// because the map only holds the resources that were read.
 pub(crate) fn render(read: &ScopeRead, format: MapFormat) -> Result<(String, MapSummary)> {
     let members = read
         .nodes
@@ -360,7 +351,6 @@ mod tests {
                     },
                 "{format:?}: unexpected summary {summary:?}"
             );
-            // Mermaid percent-encodes hyphens in labels, so match the hex part of each ID.
             for id in ["0123456789abcdef0", "Subnet", "VPC", "Instance"] {
                 anyhow::ensure!(text.contains(id), "{format:?} is missing {id}");
             }

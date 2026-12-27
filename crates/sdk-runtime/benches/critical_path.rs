@@ -3,9 +3,6 @@ use inventory_core::catalog::runtime::{ExecutionIndex, RuntimeCatalog};
 use inventory_engine::inventory::{CompleteCatalog, SchemaRegistry};
 use std::hint::black_box;
 
-// Match the same generated full catalog used by the inventory CLI. File I/O is
-// intentionally outside these measurements so each iteration measures parse,
-// store registry construction, or plan-index preparation.
 const CATALOG_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../catalog/aws-api.catalog");
 const REPRESENTATIVE_OPERATION: &str = "ec2:DescribeReplaceRootVolumeTasks";
 

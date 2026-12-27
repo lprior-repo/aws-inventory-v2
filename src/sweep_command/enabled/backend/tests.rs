@@ -297,8 +297,6 @@ async fn acknowledge(store: &PgStore, marker: PendingProjection) -> Result<u64> 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn transport_profile_and_probe_progress_while_the_calling_thread_decodes_the_catalog()
 -> Result<()> {
-    // Model a synchronous decoder that cannot yield until both I/O futures
-    // have been polled. A join on the decoding thread would deadlock.
     let (started, arrivals) = std::sync::mpsc::sync_channel(3);
     let release = CancellationToken::new();
     let input = |name: &'static str| {
@@ -678,8 +676,6 @@ async fn failed_transport_drops_pending_resolution_and_read_only_probe() -> Resu
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn synchronous_store_work_cannot_block_the_next_aws_poll() -> Result<()> {
-    // Simulate a registry build that cannot yield until AWS has polled again.
-    // Both branches on the same task would stall until recv_timeout fails.
     let (building, started) = tokio::sync::oneshot::channel();
     let (release, gate) = std::sync::mpsc::sync_channel(1);
     let store = async move {

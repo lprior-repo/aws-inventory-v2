@@ -1,7 +1,3 @@
-//! `aws-inventory query`: the bundled q08 samples, unchanged, and the
-//! inventory library questions (`specs/tla/query_library`). Decisions live
-//! in the pure submodules; this file and `capture::read_*` are the shell.
-
 use crate::cli::QueryCommand;
 use inventory_assessment::query::{
     library::{
@@ -26,7 +22,6 @@ use library_run::LibraryAnswer;
 use select::{LibraryRequest, Surface, Target};
 
 const OFFLINE_ROW_LIMIT: usize = 1_000;
-/// Exit code of a library refusal: nothing on standard output.
 const REFUSED: u8 = 3;
 
 #[derive(Debug, thiserror::Error)]
@@ -61,7 +56,6 @@ impl From<q07::NamedQueryRunError> for LocalQueryCliError {
 
 type CliResult = Result<(String, std::process::ExitCode), LocalQueryCliError>;
 
-/// The library's validated definition of one question.
 pub(crate) fn library_query<'a>(
     library: &'a InventoryLibrary<'_>,
     schema: &q03::SnapshotSchema,
@@ -181,13 +175,11 @@ pub(super) async fn execute(
     rendered.map_err(anyhow::Error::from)
 }
 
-/// A refusal writes nothing to standard output.
 fn refused(reason: Reason) -> (String, ExitCode) {
     eprintln!("aws-inventory: query refused: {}", reason.as_str());
     (String::new(), ExitCode::from(REFUSED))
 }
 
-/// Connection bounds of one CLI library read.
 const CLI_READ_OPTIONS: NativeReadOptions = NativeReadOptions {
     max_connections: 1,
     acquire_timeout: Duration::from_secs(5),
@@ -195,9 +187,6 @@ const CLI_READ_OPTIONS: NativeReadOptions = NativeReadOptions {
     max_snapshot_age: Duration::from_secs(60),
 };
 
-/// The shell of one library request: every database read in one native
-/// snapshot, then the pure capture and run. Refusals are `Ok(Err(reason))`;
-/// `Err` is a failure that is no refusal (a query error mid-read).
 pub(crate) async fn execute_library(
     catalog: &RuntimeCatalog<'_>,
     request: &LibraryRequest,
@@ -261,8 +250,6 @@ type Read = (
     )>,
 );
 
-/// `OpenSnapshot`, `ReadScopes` (with the early gate) and `ReadPage`, all on
-/// one native snapshot.
 async fn read_capture(
     reader: &NativeReader,
     catalog: &RuntimeCatalog<'_>,

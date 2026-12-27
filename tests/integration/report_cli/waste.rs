@@ -196,7 +196,6 @@ async fn waste_scenario(url: &str, pool: &PgPool) -> TestResult {
     let unknown = format!("arn:aws:rds:{EAST}:{A}:snapshot:old-protection-unknown");
     let day_90 = format!("arn:aws:rds:{EAST}:{A}:snapshot:day-90");
     let undated = format!("arn:aws:rds:{EAST}:{A}:snapshot:undated");
-    // The classifier uses UTC calendar days, not rounded elapsed durations.
     let now = i64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?

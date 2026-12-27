@@ -119,7 +119,6 @@ fn projection_errors_map_to_refusals() {
     );
 }
 
-/// An instance stored with an optional `State.Name`.
 #[derive(Clone, Debug)]
 struct Stored {
     account: &'static str,
@@ -143,8 +142,6 @@ fn instance(state: Option<&str>) -> TestResult<Record> {
     Ok(builder.finish()?)
 }
 
-/// A capture as the shell builds it: every (account, region) of `swept`
-/// observed Complete, every stored instance a resource.
 fn fixture(swept: &[(&str, &str)], stored: &[Stored]) -> TestResult<CapturedInventory> {
     let catalog = catalog()?;
     let kind = Kind::parse(Subject::Instances.catalog_kind())?;
@@ -307,8 +304,6 @@ async fn answers_list_the_scopes_they_cover_and_refuse_an_orphan_scope() -> Test
             .all(|row| row.last().map(String::as_str) == Some("not_captured"))
     );
 
-    // A resource in a pair with no observed root scope: the library's own
-    // gate refuses every selection that includes it.
     let orphaned = fixture(
         &swept,
         &[rows.to_vec(), vec![stored(A, "eu-west-1", "i-9", None)]].concat(),
@@ -326,7 +321,6 @@ async fn answers_list_the_scopes_they_cover_and_refuse_an_orphan_scope() -> Test
             Err(Reason::CoverageIncomplete)
         );
     }
-    // A selection that leaves the orphan out still answers.
     assert!(
         run(
             &orphaned,
@@ -491,9 +485,6 @@ fn arbitrary_inventory() -> impl Strategy<Value = Vec<Stored>> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
-    /// `RowsMatchSpec`: each question equals a direct evaluation over the
-    /// stored rows of the selection, and the listed scopes are exactly the
-    /// observed pairs the selection covers.
     #[test]
     fn every_question_equals_a_direct_evaluation(stored in arbitrary_inventory(), account in proptest::option::of(0_usize..2), region in proptest::option::of(0_usize..3)) {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().map_err(|e| TestCaseError::fail(e.to_string()))?;

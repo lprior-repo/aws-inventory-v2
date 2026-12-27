@@ -22,8 +22,6 @@ impl Measurement {
     }
 }
 
-// Count independent row buffers at selection and on conversion to persistent
-// records. This deliberately excludes allocator activity for IDs and batches.
 fn measure<'a>(
     page: &Record,
     mut selected: impl Iterator<Item = Result<RecordView<'a>, SweepError>>,

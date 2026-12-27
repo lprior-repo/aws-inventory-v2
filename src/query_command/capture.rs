@@ -1,6 +1,3 @@
-//! `ReadScopes`, `ReadPage` and `Capture` of the model: pure folding and
-//! capture construction, plus the thin shell that reads one native snapshot.
-
 use super::decision::{self, Fold, KeyOutcome, Reason, ScopeFold};
 use inventory_assessment::query::library::{
     projection::{
@@ -25,7 +22,6 @@ use inventory_read::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One planned root enumeration key of a subject: plan x branch.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct PlannedRoot {
     pub service: ServiceId,
@@ -33,13 +29,10 @@ pub(crate) struct PlannedRoot {
     pub branch: Option<String>,
 }
 
-/// The stored catalog must be the catalog whose field ids decode the records.
 pub(crate) fn catalog_matches(contract: &NativeReadContract, catalog: &RuntimeCatalog<'_>) -> bool {
     contract.catalog_digest == *catalog.source_digest()
 }
 
-/// Root stages (enumeration plans with no parent binding) whose plan emits
-/// the subject's catalog kind: one key per branch, or the unbranched key.
 pub(crate) fn planned_roots(
     catalog: &RuntimeCatalog<'_>,
     subject: Subject,
@@ -67,8 +60,6 @@ pub(crate) fn planned_roots(
     Ok(roots.into_iter().collect())
 }
 
-/// The `(service, operation)` filter of the scope read, or `None` when the
-/// subject has no root plan: an empty filter would select every operation.
 pub(crate) fn root_operations(
     planned: &[PlannedRoot],
 ) -> Result<Option<Vec<(ServiceId, OperationId)>>, Reason> {
@@ -105,7 +96,6 @@ const fn coverage(fold: Fold) -> CapturedCoverage {
     }
 }
 
-/// The encoded root key a plan writes for one account and region.
 fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> Option<Vec<u8>> {
     let key = ScopeKey::new(
         account.clone(),
@@ -124,9 +114,6 @@ fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> Opti
 
 type Pair<'a> = (&'a AccountId, &'a Region);
 
-/// `captured_coverage`: one scope per (account, region) holding any stored
-/// root key of the subject, folded over every row of that pair and checked
-/// for every planned root key. Order of `rows` never matters.
 pub(crate) fn captured_coverage(
     rows: &[StoredScopeOutcome],
     planned: &[PlannedRoot],
@@ -154,7 +141,6 @@ pub(crate) fn captured_coverage(
         .collect()
 }
 
-/// The early gate over the folded observed scopes.
 pub(crate) fn early_gate(observed: &[CapturedScope]) -> Option<Reason> {
     decision::early_gate(
         observed.len(),
@@ -164,9 +150,6 @@ pub(crate) fn early_gate(observed: &[CapturedScope]) -> Option<Reason> {
     )
 }
 
-/// `captured_scopes`: the observed scopes plus `Unknown(MissingScope)` for
-/// every (account, region) holding a stored resource but no observed root
-/// scope. Never Complete for an unobserved pair.
 pub(crate) fn captured_scopes(
     mut observed: Vec<CapturedScope>,
     resources: &[ResourceKey],
@@ -192,12 +175,10 @@ pub(crate) fn captured_scopes(
     observed
 }
 
-/// Detail evidence is not stored, so none is ever claimed.
 pub(crate) const fn captured_detail() -> CapturedDetail {
     CapturedDetail::Missing(DetailMissingReason::NotCaptured)
 }
 
-/// The bytes `CapturedInventory::new` charges one resource: its key and record.
 pub(crate) fn resource_charge(key: &ResourceKey, record: &Record) -> usize {
     [
         key.account.as_str().len(),
@@ -210,8 +191,6 @@ pub(crate) fn resource_charge(key: &ResourceKey, record: &Record) -> usize {
     .fold(0, usize::saturating_add)
 }
 
-/// Pure `Capture`: scopes with orphans, every detail `NotCaptured`, the
-/// subject's schema and field only.
 pub(crate) fn build_capture(
     contract: NativeReadContract,
     registration: &SubjectRegistration,
@@ -245,7 +224,6 @@ pub(crate) fn build_capture(
     })
 }
 
-/// A native read error that is a refusal rather than a failure.
 pub(crate) fn read_refusal(error: &NativeReadError) -> Option<Reason> {
     match error {
         NativeReadError::SnapshotExpired => Some(Reason::SnapshotExpired),
@@ -256,8 +234,6 @@ pub(crate) fn read_refusal(error: &NativeReadError) -> Option<Reason> {
 
 pub(crate) type Outcome<T> = Result<Result<T, Reason>, NativeReadError>;
 
-/// Every page of the subject's stored root scope keys in the selection;
-/// refuses at row `MAX_CAPTURED_SCOPES + 1`.
 pub(crate) async fn read_scopes(
     snapshot: &mut NativeSnapshot,
     operations: &[(ServiceId, OperationId)],
@@ -294,8 +270,6 @@ const RESOURCE_PAGE: NativePageBudget = NativePageBudget {
 const MAX_RESOURCE_BYTES: usize = 33_554_432;
 const MAX_DETAIL_PAGE_BYTES: usize = 67_108_864;
 
-/// Every stored resource of the subject in the selection, stale rows
-/// included, in key order; refuses past the row or byte cap, never a prefix.
 pub(crate) async fn read_resources(
     snapshot: &mut NativeSnapshot,
     kind: &Kind,

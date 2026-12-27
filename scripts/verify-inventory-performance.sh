@@ -1,27 +1,16 @@
 #!/usr/bin/env bash
-# No AWS account, credentials or profiler required. Run in a clean checkout
-# with the catalog bootstrapped and PostgreSQL 18 binaries on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PROPTEST_CASES=1024
 export INVENTORY_TEST_PG_STAT_STATEMENTS=1
 
-# Run these lanes separately from correctness checks. Prepare both binaries
-# from release builds with matching dependencies, features and catalog inputs.
-# The provenance check includes the whole Cargo.lock digest. Rebuild both
-# sources with one compatible lockfile or treat the samples as incomparable.
-# --paired BASELINE_CMDB_BENCH NEW_RESULT_DIRECTORY
-# --paired-db BASELINE_CMDB_BENCH NEW_RESULT_DIRECTORY [SCENARIO_FILTER] (requires jq)
-# --emulator RELEASE_COLLECTOR RESULT_FILE
 case ${1:-} in
     --paired-db)
         [[ -n ${INVENTORY_POSTGRES_URL:+set} ]] || { echo "Set INVENTORY_POSTGRES_URL to a disposable PostgreSQL fixture URL" >&2; exit 2; }
         command -v jq >/dev/null || { echo "--paired-db requires jq to read Cargo's JSON build output" >&2; exit 2; }
         [[ ( $# == 3 || $# == 4 ) && -x $2 && ! -e $3 ]] || { echo "Expected a baseline executable, a new result directory and an optional scenario filter" >&2; exit 2; }
         mkdir -p "$3"
-        # The baseline may itself be in Cargo's release target directory.
         cp -- "$2" "$3/baseline-bin"
-        # Build before either measured round. No build overlaps the samples.
         cargo build --release --locked -p cmdb-bench --no-default-features \
             --message-format=json-render-diagnostics > "$3/build.jsonl"
         candidate=$(jq -ern '
@@ -50,7 +39,6 @@ case ${1:-} in
                 if [[ -r $file ]]; then printf '%s ' "$file"; cat "$file"; fi
             done
         } > "$3/host.txt"
-        # The connection URL is deliberately omitted from the evidence.
         "${bench[@]}" suite postgres-settings > "$3/postgres-settings.tsv"
         data_directory=$(awk -F '\t' '$1 == "data_directory" {print $2}' "$3/postgres-settings.tsv")
         if [[ -d $data_directory && -e $data_directory/PG_VERSION ]]; then
@@ -91,7 +79,6 @@ case ${1:-} in
         inputs=(suite run --profile smoke --family cpu,network --seed 20261213 --workers 2 --warmup 2 --samples 7)
         "$2" "${inputs[@]}" --out "$3/baseline"
         "${bench[@]}" "${inputs[@]}" --out "$3/candidate"
-        # Comparison rejects incomplete coverage or incompatible provenance.
         exec "${bench[@]}" suite compare --baseline "$3/baseline/report.json" \
             --candidate "$3/candidate/report.json" --min-samples 7 --out "$3/comparison"
         ;;

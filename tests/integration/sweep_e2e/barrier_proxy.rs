@@ -147,7 +147,6 @@ impl Drop for BarrierProxy {
 }
 
 fn signal_shutdown(sender: oneshot::Sender<()>) {
-    // A dropped receiver means the proxy task already returned, so there is nothing left to stop.
     let _already_stopped = sender.send(()).is_err();
 }
 
@@ -281,7 +280,6 @@ async fn collect_response(body: &mut hyper::body::Incoming) -> Result<Vec<u8>> {
         };
         let data = match frame.context("reading emulator HTTP response")?.into_data() {
             Ok(data) => data,
-            // Trailers cannot survive the rebuild of the response for the SDK client, so fail instead of dropping them.
             Err(_) => {
                 anyhow::bail!("emulator response carried trailers, which the proxy cannot forward")
             }
@@ -302,7 +300,6 @@ async fn collect_response(body: &mut hyper::body::Incoming) -> Result<Vec<u8>> {
     anyhow::bail!("emulator response exceeded its bounded frame budget")
 }
 
-/// Owns the hyper connection driver. Dropping it, including when an outer deadline cancels the request, aborts the socket task.
 struct ConnectionTask(JoinHandle<hyper::Result<()>>);
 
 impl ConnectionTask {

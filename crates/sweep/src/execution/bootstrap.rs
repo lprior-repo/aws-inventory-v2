@@ -52,9 +52,6 @@ fn region_plan<'a, 'b>(
     })
 }
 
-/// A fresh standalone sweep has a private executor. Like STS, account-independent
-/// discovery can use its bootstrap bucket before the account ID is available.
-/// Keep resume and account-bound discovery on the identity-first path.
 pub(super) async fn standalone_discovery(
     context: &BootstrapContext<'_, '_, impl CredentialSource>,
 ) -> Result<(AccountId, Vec<Region>), SweepError> {

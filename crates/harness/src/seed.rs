@@ -299,7 +299,6 @@ fn credentials_from_default_profile(text: &str) -> Result<Credentials, HarnessEr
             "aws_secret_access_key" if !value.is_empty() && secret_key.is_none() => {
                 secret_key = Some(value.to_owned());
             }
-            // Refuse token-based or provider-backed profiles for this local-only command.
             "aws_session_token" | "aws_security_token" | "credential_process" | "role_arn" => {
                 return Err(HarnessError::invalid(
                     "emulator credentials must be static fixture credentials",

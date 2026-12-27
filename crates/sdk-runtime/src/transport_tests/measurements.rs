@@ -1,4 +1,3 @@
-//! Local comparison fixtures. Timings are diagnostic and never gate correctness.
 use super::*;
 use std::io::{Read as _, Write as _};
 

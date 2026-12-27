@@ -276,8 +276,6 @@ async fn ready_error_stops_refill_and_all_admitted_pages_drain() {
 #[tokio::test(start_paused = true)]
 async fn claim_resolving_after_page_error_does_not_admit_more_work() -> Result<(), SweepError> {
     verify_failed_refill(&[0, 1]).await?;
-    // A one-slot reservation while a successor occupies the other slot
-    // reproduces the shortest counterexample in the unguarded TLA+ model.
     verify_failed_refill(&[1]).await
 }
 
@@ -396,8 +394,6 @@ async fn standalone_admits_all_ready_work_across_claim_batches() {
                         notified.await;
                     }
                     completed.set(completed.get().saturating_add(1));
-                    // Every page may be polled early, but none may complete
-                    // until the unbounded standalone queue has been admitted.
                     assert_eq!(admitted.get(), READY);
                     Ok(SweepSummary {
                         resource_writes: 1,

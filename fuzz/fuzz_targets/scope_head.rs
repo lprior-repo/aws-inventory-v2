@@ -1,11 +1,6 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-//! Fuzzes `decode_scope_head`, the decoder of stored scope keys (untrusted
-//! PostgreSQL bytes): it never panics, a decoded head is exactly the bytes
-//! the engine's encoder writes for it followed by its parent flag, and the
-//! read's filter selects a head by its own fields.
-
 use inventory_core::inventory::page_charge::put_scope_text;
 use inventory_read::pg::{ScopeOutcomeFilter, decode_scope_head, head_matches};
 use libfuzzer_sys::fuzz_target;

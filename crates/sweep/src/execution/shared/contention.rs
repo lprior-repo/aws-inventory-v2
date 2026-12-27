@@ -1,6 +1,3 @@
-//! Deterministic admission comparison. Eight accounts queue before 64 held
-//! slots return, either together or eight per millisecond. Hold admitted work
-//! for 4 ms so a late account cannot get credit for another account's slots.
 use super::*;
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use tokio::time::{Instant, sleep};
@@ -108,9 +105,6 @@ struct Drain {
     claims: usize,
 }
 
-// Drain 128 pages per account with staggered arrivals and staggered release
-// of pre-existing work. Every grant covers at least one page, so there are
-// at most 1024 claims. A fixed service time models one batch of parallel pages.
 async fn mixed_arrivals(fair: bool, window_ms: u64) -> TestResult<Drain> {
     let slots = PageSlots::new(64);
     let executor = ApiExecutor::new(ExecutorConfig::default())?;

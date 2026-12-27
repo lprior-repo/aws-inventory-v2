@@ -404,8 +404,6 @@ async fn observe_reads(
     wait_for_page_commit(owner, &checkpoint).await?;
     let reader = prepare_reader(owner, owner_url, role).await?;
     install_writer_pause(owner).await?;
-    // CREATE TRIGGER waits for earlier writers. Only now is the committed
-    // prefix stable, with every subsequent insert gated by our session lock.
     let expected: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.resources")
         .fetch_one(&mut *owner)
         .await?;

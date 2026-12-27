@@ -70,8 +70,10 @@ pub struct SweepArgs {
     pub max_pages: u32,
     #[arg(long)]
     pub account_execution_workers: Option<usize>,
-    /// Bound outstanding pages across all workers, including staged successors (default unlimited).
-    #[arg(long)]
+    #[arg(
+        help = "Bound outstanding pages across all workers, including staged successors (default unlimited)",
+        long
+    )]
     pub max_in_flight_pages: Option<std::num::NonZeroU16>,
     #[arg(
         long,

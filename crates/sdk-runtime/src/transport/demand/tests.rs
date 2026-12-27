@@ -51,8 +51,6 @@ async fn run_race() -> TestResult {
         let mut stream = BufReader::new(acceptor.accept(stream).await?);
         read_get(&mut stream, "first").await?;
         first_seen.notify_one();
-        // Force a second TCP connection. Hold its TLS handshake open while
-        // the first socket becomes available for Hyper to reuse.
         let (mut spare, _) = listener.accept().await?;
         check_eq(spare.read_u8().await?, 0x16)?;
         stream
@@ -60,9 +58,6 @@ async fn run_race() -> TestResult {
             .await?;
         stream.flush().await?;
         read_get(&mut stream, "second").await?;
-        // The pooled request has reached the server. Withhold its response
-        // headers until the losing TLS setup closes. Cleanup at headers or
-        // body consumption would deadlock here and hit the test deadline.
         tokio::io::copy(&mut spare, &mut tokio::io::sink()).await?;
         stream
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n")
