@@ -9,6 +9,8 @@ mod oracle;
 #[cfg(test)]
 mod tests;
 mod values;
+#[cfg(test)]
+mod values_tests;
 
 use super::{
     ScenarioSeedOracle, SeedResourceIdentity, SeedResourcePair, TypedSeedOracle,

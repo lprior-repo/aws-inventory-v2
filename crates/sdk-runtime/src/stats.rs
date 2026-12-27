@@ -122,7 +122,6 @@ struct SocketSnapshot {
 struct ScopedEndpointPhases(HashMap<(Arc<str>, Arc<str>), EndpointPhaseTotals>);
 
 impl ScopedEndpointPhases {
-
     fn record_scoped(
         &mut self,
         key: (Arc<str>, Arc<str>),
@@ -336,7 +335,6 @@ impl SharedStatistics {
     }
 
     pub(crate) fn track_socket_telemetry(&self, telemetry: &Arc<SocketTelemetry>) {
-
         let primary = self.0.primary_socket.get_or_init(|| Arc::clone(telemetry));
         if Arc::ptr_eq(primary, telemetry) {
             return;
@@ -715,7 +713,9 @@ mod tests {
     fn scoped_registries_stay_within_their_bounds() -> TestResult {
         let statistics = SharedStatistics::default();
 
-        let total = super::MAX_ENDPOINT_PHASES.max(super::MAX_METRIC_SCOPES).saturating_add(16);
+        let total = super::MAX_ENDPOINT_PHASES
+            .max(super::MAX_METRIC_SCOPES)
+            .saturating_add(16);
         for index in 0..total {
             let scope = statistics.metric_scope(&format!("service-{index}"), "us-east-1");
             statistics.record_connection(
@@ -754,9 +754,7 @@ mod tests {
         let first = statistics.metric_scope("service-0", "us-east-1");
         let same = statistics.metric_scope("service-0", "us-east-1");
         if !Arc::ptr_eq(&first, &same) {
-            return Err(
-                std::io::Error::other("bounded interning lost an existing scope").into(),
-            );
+            return Err(std::io::Error::other("bounded interning lost an existing scope").into());
         }
         Ok(())
     }

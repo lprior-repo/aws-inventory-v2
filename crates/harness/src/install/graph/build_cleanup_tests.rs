@@ -84,11 +84,7 @@ fn given_stale_observation_when_quarantine_moves_replacement_then_replacement_is
         super::super::DIRECTORY_FLAGS,
         rustix::fs::Mode::empty(),
     )?;
-    let observed = rustix::fs::statat(
-        &root,
-        c"original",
-        rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
-    )?;
+    let observed = rustix::fs::statat(&root, c"original", rustix::fs::AtFlags::SYMLINK_NOFOLLOW)?;
     fs::write(directory.path().join("foreign"), b"foreign")?;
     rustix::fs::renameat(&root, c"foreign", &root, c"original")?;
     super::cleanup_quarantine(root.as_fd(), c"original", observed)?;
@@ -98,8 +94,7 @@ fn given_stale_observation_when_quarantine_moves_replacement_then_replacement_is
 }
 
 #[test]
-fn given_quarantined_replacement_when_name_refilled_then_latest_arrival_is_dropped()
--> TestResult {
+fn given_quarantined_replacement_when_name_refilled_then_latest_arrival_is_dropped() -> TestResult {
     let directory = tempfile::tempdir()?;
     fs::write(directory.path().join("original"), b"original")?;
     let root = rustix::fs::open(
@@ -107,11 +102,7 @@ fn given_quarantined_replacement_when_name_refilled_then_latest_arrival_is_dropp
         super::super::DIRECTORY_FLAGS,
         rustix::fs::Mode::empty(),
     )?;
-    let observed = rustix::fs::statat(
-        &root,
-        c"original",
-        rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
-    )?;
+    let observed = rustix::fs::statat(&root, c"original", rustix::fs::AtFlags::SYMLINK_NOFOLLOW)?;
     fs::write(directory.path().join("foreign"), b"foreign")?;
     rustix::fs::renameat(&root, c"foreign", &root, c"original")?;
     let quarantine = c".graph-cleanup-race";

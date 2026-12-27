@@ -113,7 +113,7 @@ const FRESHNESS: &str = r#"WITH RECURSIVE provider_codes(code,class) AS (
 ), matched AS (
     SELECT d.scope_key,d.sweep_id,d.outcome,d.observed_at,d.names
     FROM decoded d
-    WHERE d.field=4 AND ($3::text IS NULL OR strpos(lower(
+    WHERE d.field=4 AND ($3::text IS NULL OR array_position(d.names,NULL) IS NOT NULL OR strpos(lower(
         encode(decode(d.names[1],'hex'),'escape')||'/'||encode(decode(d.names[2],'hex'),'escape')||' '||
         encode(decode(d.names[3],'hex'),'escape')||':'||encode(decode(d.names[4],'hex'),'escape')||' '||
         d.sweep_id),$3::text)>0)
@@ -206,7 +206,6 @@ const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
     count(*) FILTER (WHERE state=1) AS leased FROM inventory.work_queue WHERE state IN (0,1)";
 
 impl Snapshot {
-
     pub async fn scope_coverage(
         &mut self,
         now_ms: i64,

@@ -1,6 +1,4 @@
-use inventory_assessment::maps::graph::{
-    CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence,
-};
+use inventory_assessment::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage};
 use inventory_assessment::maps::html::{RenderError, RenderLimits, render_html_with_path_panel};
 use inventory_assessment::maps::html_path::{
     HtmlPathPublication, HtmlPathRenderError, HtmlPathSelection, PathEndpoint, render_path_panel,
@@ -16,19 +14,18 @@ use inventory_assessment::snapshot::s05::{
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{EdgeSource, ResourceKey};
 use std::error::Error;
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv18/consumer.rs"]
 mod consumer;
 #[path = "aiv18/panel_bounds.rs"]
 mod panel_bounds;
 #[path = "aiv18/properties.rs"]
 mod properties;
-
-const ACCOUNT: &str = "123456789012";
-const REGION: &str = "us-east-1";
-const KIND: &str = "aws::ec2::instance";
 
 #[path = "../test_support/reference_records.rs"]
 #[allow(
@@ -45,11 +42,7 @@ fn node(nodes: &[ResourceKey], index: usize) -> Result<&ResourceKey, Box<dyn Err
 }
 
 fn expect(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
-    if condition {
-        Ok(())
-    } else {
-        Err(message.into())
-    }
+    aiv_common::expect(condition, message)
 }
 
 fn one_below(value: usize) -> Result<usize, Box<dyn Error>> {
@@ -59,16 +52,11 @@ fn one_below(value: usize) -> Result<usize, Box<dyn Error>> {
 }
 
 fn key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
-    Ok(ResourceKey {
-        account: AccountId::parse(ACCOUNT)?,
-        region: Region::parse(REGION)?,
-        kind: Kind::parse(KIND)?,
-        id: ResourceId::parse(id)?,
-    })
+    Ok(aiv_common::instance_key(id)?)
 }
 
 fn endpoint(id: &str) -> Result<Endpoint<'_>, Box<dyn Error>> {
-    Ok(Endpoint::new(ACCOUNT, REGION, KIND, id)?)
+    Ok(aiv_common::instance_endpoint(id)?)
 }
 
 fn verified_edge<'a>(
@@ -123,12 +111,7 @@ fn graph<'a>(
     edges: &'a [ReferenceOutcome<'a>],
     coverage: SnapshotCoverage,
 ) -> Result<CanonicalGraph<'a>, Box<dyn Error>> {
-    Ok(CanonicalGraph::from_snapshot(&SnapshotEvidence {
-        coverage,
-        nodes,
-        edges,
-        evidence: &[],
-    })?)
+    Ok(aiv_common::canonical_graph(nodes, edges, coverage)?)
 }
 
 fn select_for_test<'a>(

@@ -77,14 +77,6 @@ impl ResolvedAddr {
         &self.ips
     }
 
-    pub fn socket_addrs(&self, port: u16) -> Vec<SocketAddr> {
-        self.ips
-            .iter()
-            .copied()
-            .map(|ip| SocketAddr::new(ip, port))
-            .collect()
-    }
-
     pub fn ttl(&self) -> Duration {
         self.ttl
     }
@@ -122,10 +114,6 @@ pub enum DnsError {
 }
 
 impl DnsError {
-    pub fn is_nxdomain(&self) -> bool {
-        matches!(self, Self::NxDomain { .. })
-    }
-
     pub fn into_io_error(self) -> io::Error {
         match self {
             Self::Io { kind, message } => io::Error::new(kind, message),
@@ -889,15 +877,6 @@ impl DnsResolver {
             .await;
 
         result.clone()
-    }
-
-    pub async fn resolve_socket_addrs(
-        &self,
-        host: &str,
-        port: u16,
-    ) -> Result<Vec<SocketAddr>, DnsError> {
-        let resolved = self.resolve(host).await?;
-        Ok(resolved.socket_addrs(port))
     }
 
     async fn resolve_uncached(

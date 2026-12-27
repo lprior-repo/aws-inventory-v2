@@ -95,7 +95,6 @@ pub async fn run<S: InventoryStore + ProjectionStore>(
     credentials: &impl CredentialSource,
     control: crate::SweepControl,
 ) -> Result<SweepSummary, SweepError> {
-
     store.validate_runtime_catalog(catalog).await?;
     PreparedSweep::prepare(catalog, config, credentials, control)
         .await?
@@ -406,7 +405,6 @@ fn parse_regions(
     rows: &[inventory_core::record::Record],
     path: &[inventory_core::record::FieldId],
 ) -> Result<Vec<Region>, SweepError> {
-
     let mut seen = std::collections::BTreeSet::new();
     let mut regions = Vec::new();
     for row in rows {

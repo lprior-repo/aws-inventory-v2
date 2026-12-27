@@ -454,9 +454,7 @@ pub(crate) fn persisted_scope_identity(bytes: &[u8]) -> Option<(&str, &str)> {
     persisted_scope_operation_identity(bytes).map(|(account, region, _, _)| (account, region))
 }
 
-pub(crate) fn persisted_root_operation_identity(
-    bytes: &[u8],
-) -> Option<(&str, &str, &str, &str)> {
+pub(crate) fn persisted_root_operation_identity(bytes: &[u8]) -> Option<(&str, &str, &str, &str)> {
     let (identity, is_root) = persisted_scope_operation_identity_with_parent(bytes)?;
     is_root.then_some(identity)
 }

@@ -78,10 +78,6 @@ impl ParquetReportPlan {
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
         CURRENT_PARQUET_SCHEMA.schema(family)
     }
-
-    pub fn schema_is_compatible_with(&self, family: SchemaFamily, candidate: Schema<'_>) -> bool {
-        self.schema(family).is_compatible_with(candidate)
-    }
 }
 
 pub fn prepare_report<'view, 'data>(

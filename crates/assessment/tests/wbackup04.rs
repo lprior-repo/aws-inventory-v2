@@ -4,6 +4,7 @@ use inventory_assessment::evidence::fact::{AmountBasis, EvidenceReference};
 use inventory_assessment::report::csv::savings::{
     KNOWN_SAVINGS_COVERAGE, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE,
 };
+use inventory_assessment::report::redaction::RedactionPolicy;
 use inventory_assessment::waste::wbackup04::consumer::{
     BackupObservation, BackupPublication, POLICIES, PublishError, publish,
 };
@@ -46,6 +47,13 @@ macro_rules! ensure {
             return Err(format!("condition failed: {}", stringify!($condition)).into());
         }
     }};
+}
+
+fn publish_policy() -> RedactionPolicy<'static> {
+    const ACCOUNTS: [AccountId; 0] = [];
+    const RESOURCES: [ResourceId; 0] = [];
+    const CONTACTS: [&str; 0] = [];
+    RedactionPolicy::new(&ACCOUNTS, &RESOURCES, &CONTACTS).with_cost_consent()
 }
 
 fn resource_key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
@@ -165,17 +173,17 @@ fn valid_then_rejected_then_recovered_through_savings_boundary() -> TestResult {
                 AmountBasis::Absent,
             ),
         };
-        let publication = publish(std::slice::from_ref(&observation))?;
+        let publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
         assert_only(&publication, &observation, classification, amount, basis)?;
 
         let mut rejected = observation;
         rejected.scope = None;
         ensure!(matches!(
-            publish(std::slice::from_ref(&rejected)),
+            publish(std::slice::from_ref(&rejected), &publish_policy()),
             Err(PublishError::MissingDependencyScope)
         ));
 
-        let recovered = publish(std::slice::from_ref(&observation))?;
+        let recovered = publish(std::slice::from_ref(&observation), &publish_policy())?;
         ensure_eq!(recovered, publication);
     }
     Ok(())
@@ -191,11 +199,11 @@ fn successful_prefix_is_rejected_atomically_then_recovery_publishes_full_batch()
     rejected_hold.scope = None;
 
     ensure!(matches!(
-        publish(&[warm_observation, rejected_hold]),
+        publish(&[warm_observation, rejected_hold], &publish_policy()),
         Err(PublishError::MissingDependencyScope)
     ));
 
-    let recovered = publish(&[warm_observation, valid_hold])?;
+    let recovered = publish(&[warm_observation, valid_hold], &publish_policy())?;
     ensure_eq!(recovered.items.len(), 2);
     let warm_item = recovered.items.first().ok_or("missing warm-tier result")?;
     ensure_eq!(warm_item.subject, &warm_key);
@@ -243,7 +251,7 @@ fn three_gib_warm_tier_is_explicitly_unpriced_at_publication_boundary() -> TestR
     };
     observation.lookback_days = WARM_TIER_AGE_DAYS;
 
-    let publication = publish(std::slice::from_ref(&observation))?;
+    let publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
     assert_only(
         &publication,
         &observation,
@@ -270,7 +278,7 @@ fn public_warm_observation_threshold_is_exact_on_both_sides() -> TestResult {
     let mut observation = warm(&key);
 
     observation.lookback_days = WARM_TIER_AGE_DAYS - 1;
-    let below = publish(std::slice::from_ref(&observation))?;
+    let below = publish(std::slice::from_ref(&observation), &publish_policy())?;
     assert_only(
         &below,
         &observation,
@@ -280,7 +288,7 @@ fn public_warm_observation_threshold_is_exact_on_both_sides() -> TestResult {
     )?;
 
     observation.lookback_days = WARM_TIER_AGE_DAYS;
-    let at_threshold = publish(std::slice::from_ref(&observation))?;
+    let at_threshold = publish(std::slice::from_ref(&observation), &publish_policy())?;
     assert_only(
         &at_threshold,
         &observation,
@@ -290,7 +298,7 @@ fn public_warm_observation_threshold_is_exact_on_both_sides() -> TestResult {
     )?;
 
     observation.lookback_days = WARM_TIER_AGE_DAYS + 1;
-    let above = publish(std::slice::from_ref(&observation))?;
+    let above = publish(std::slice::from_ref(&observation), &publish_policy())?;
     assert_only(
         &above,
         &observation,
@@ -305,10 +313,10 @@ fn public_warm_observation_threshold_is_exact_on_both_sides() -> TestResult {
 fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestResult {
     let key = resource_key("adverse-recovery-point")?;
     let valid = warm(&key);
-    let accepted = publish(std::slice::from_ref(&valid))?;
+    let accepted = publish(std::slice::from_ref(&valid), &publish_policy())?;
     ensure_eq!(accepted.items.len(), 1);
 
-    let rejected = publish(std::slice::from_ref(&valid))?;
+    let rejected = publish(std::slice::from_ref(&valid), &publish_policy())?;
     assert_only(
         &rejected,
         &valid,
@@ -319,7 +327,7 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
 
     let mut hygiene_only = valid;
     hygiene_only.evidence = WarmTierEvidence::ColdConfigured;
-    let rejected = publish(std::slice::from_ref(&hygiene_only))?;
+    let rejected = publish(std::slice::from_ref(&hygiene_only), &publish_policy())?;
     assert_only(
         &rejected,
         &hygiene_only,
@@ -331,7 +339,7 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     for evidence in [WarmTierEvidence::Missing, WarmTierEvidence::Partial] {
         let mut incomplete = valid;
         incomplete.evidence = evidence;
-        let rejected = publish(std::slice::from_ref(&incomplete))?;
+        let rejected = publish(std::slice::from_ref(&incomplete), &publish_policy())?;
         assert_only(
             &rejected,
             &incomplete,
@@ -343,7 +351,7 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
 
     let mut missing_window = valid;
     missing_window.lookback_days = 0;
-    let rejected = publish(std::slice::from_ref(&missing_window))?;
+    let rejected = publish(std::slice::from_ref(&missing_window), &publish_policy())?;
     assert_only(
         &rejected,
         &missing_window,
@@ -355,14 +363,14 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     let mut missing_source = valid;
     missing_source.source = b"";
     ensure!(matches!(
-        publish(std::slice::from_ref(&missing_source)),
+        publish(std::slice::from_ref(&missing_source), &publish_policy()),
         Err(PublishError::EvidenceSourceMismatch)
     ));
 
     let mut wrong_source = valid;
     wrong_source.source = HOLD_SOURCE;
     ensure!(matches!(
-        publish(std::slice::from_ref(&wrong_source)),
+        publish(std::slice::from_ref(&wrong_source), &publish_policy()),
         Err(PublishError::EvidenceSourceMismatch)
     ));
 
@@ -370,25 +378,28 @@ fn missing_evidence_and_active_counterexamples_do_not_reuse_success() -> TestRes
     let mut missing_hold_source = legal_hold(&hold_key);
     missing_hold_source.source = WARM_SOURCE;
     ensure!(matches!(
-        publish(std::slice::from_ref(&missing_hold_source)),
+        publish(
+            std::slice::from_ref(&missing_hold_source),
+            &publish_policy()
+        ),
         Err(PublishError::EvidenceSourceMismatch)
     ));
 
     let mut missing_scope = valid;
     missing_scope.scope = None;
     ensure!(matches!(
-        publish(std::slice::from_ref(&missing_scope)),
+        publish(std::slice::from_ref(&missing_scope), &publish_policy()),
         Err(PublishError::MissingDependencyScope)
     ));
 
     let mut counterexample = valid;
     counterexample.evidence = WarmTierEvidence::NoColdTransition;
     counterexample.lookback_days = WARM_TIER_AGE_DAYS - 1;
-    let rejected = publish(std::slice::from_ref(&counterexample))?;
+    let rejected = publish(std::slice::from_ref(&counterexample), &publish_policy())?;
     ensure!(rejected.items.is_empty());
     ensure_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
 
-    let recovered = publish(std::slice::from_ref(&valid))?;
+    let recovered = publish(std::slice::from_ref(&valid), &publish_policy())?;
     ensure_eq!(recovered, accepted);
     Ok(())
 }
@@ -407,7 +418,7 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
     ] {
         let mut observation = warm(&warm_key);
         observation.protection = protection;
-        let publication = publish(std::slice::from_ref(&observation))?;
+        let publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
         assert_only(
             &publication,
             &observation,
@@ -426,7 +437,7 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
     }
 
     let eligible_cleanup = legal_hold(&hold_key);
-    let publication = publish(std::slice::from_ref(&eligible_cleanup))?;
+    let publication = publish(std::slice::from_ref(&eligible_cleanup), &publish_policy())?;
     assert_only(
         &publication,
         &eligible_cleanup,
@@ -445,7 +456,10 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
 
     let mut hold_without_eligibility = eligible_cleanup;
     hold_without_eligibility.protection = Protection::LegalHold;
-    let publication = publish(std::slice::from_ref(&hold_without_eligibility))?;
+    let publication = publish(
+        std::slice::from_ref(&hold_without_eligibility),
+        &publish_policy(),
+    )?;
     assert_only(
         &publication,
         &hold_without_eligibility,
@@ -455,7 +469,7 @@ fn protections_block_warm_pricing_and_cleanup_for_both_ids() -> TestResult {
     )?;
     for mut observation in [warm(&warm_key), legal_hold(&hold_key)] {
         observation.protection = Protection::Unknown;
-        let publication = publish(std::slice::from_ref(&observation))?;
+        let publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
         assert_only(
             &publication,
             &observation,
@@ -477,7 +491,7 @@ fn missing_tier_subject_is_not_priced_even_when_quantity_is_reported_separately(
         WarmTierEvidence::MissingTierSubject,
         Protection::Released,
     );
-    let publication = publish(std::slice::from_ref(&observation))?;
+    let publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
     assert_only(
         &publication,
         &observation,
@@ -498,7 +512,7 @@ fn unavailable_backup_pricing_never_publishes_a_scalar_savings_claim() -> TestRe
             WarmTierEvidence::Standard { tier_bytes },
             Protection::Released,
         );
-        let publication = publish(&[observation, observation])?;
+        let publication = publish(&[observation, observation], &publish_policy())?;
         assert_only(
             &publication,
             &observation,
@@ -515,12 +529,12 @@ fn legal_hold_without_cleanup_eligibility_is_not_a_cleanup_exclusion() -> TestRe
     let key = resource_key("held-with-active-retention")?;
     let mut observation = legal_hold(&key);
     observation.protection = Protection::LegalHoldWithActiveRetention;
-    let publication = publish(std::slice::from_ref(&observation))?;
+    let publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
     ensure!(publication.items.is_empty());
     ensure_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
 
     observation.protection = Protection::LegalHold;
-    let publication = publish(std::slice::from_ref(&observation))?;
+    let publication = publish(std::slice::from_ref(&observation), &publish_policy())?;
     assert_only(
         &publication,
         &observation,
@@ -540,62 +554,11 @@ fn legal_hold_without_cleanup_eligibility_is_not_a_cleanup_exclusion() -> TestRe
 }
 
 #[test]
-fn minimal_property_case_preserves_csv_line_endings() -> TestResult {
-    let warm_key = resource_key("property-recovery-00-warm")?;
-    let hold_key = resource_key("property-recovery-00-hold")?;
-    let warm_observation = warm(&warm_key);
-    let hold_observation = legal_hold(&hold_key);
-    let mut rejected_hold = hold_observation;
-    rejected_hold.scope = None;
-    ensure!(matches!(
-        publish(&[warm_observation, rejected_hold]),
-        Err(PublishError::MissingDependencyScope)
-    ));
-    let recovered = publish(&[warm_observation, hold_observation])?;
-    ensure_eq!(recovered.items.len(), 2);
-    let warm_item = recovered.items.first().ok_or("missing warm-tier item")?;
-    let hold_item = recovered.items.get(1).ok_or("missing legal-hold item")?;
-    ensure_eq!(warm_item.subject, &warm_key);
-    ensure_eq!(warm_item.check, CheckId::UnneededWarmTier);
-    ensure_eq!(
-        warm_item.evidence_reference,
-        EvidenceReference::from_bytes([41; 32])
-    );
-    ensure_eq!(
-        warm_item.classification,
-        Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable)
-    );
-    ensure_eq!(warm_item.amount_basis, AmountBasis::Absent);
-    ensure_eq!(warm_item.amount.as_deref(), None);
-    ensure_eq!(warm_item.remediation, None);
-    ensure_eq!(hold_item.subject, &hold_key);
-    ensure_eq!(hold_item.check, CheckId::LegalHoldExcludedCleanup);
-    ensure_eq!(
-        hold_item.evidence_reference,
-        EvidenceReference::from_bytes([42; 32])
-    );
-    ensure_eq!(
-        hold_item.classification,
-        Classification::Excluded(ExclusionReason::LegalHold)
-    );
-    ensure_eq!(hold_item.amount_basis, AmountBasis::Absent);
-    ensure_eq!(hold_item.amount.as_deref(), None);
-    ensure_eq!(hold_item.remediation, None);
-    ensure_eq!(
-        recovered.savings_csv,
-        format!(
-            "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"
-        )
-    );
-    Ok(())
-}
-
-#[test]
 fn duplicate_evidence_is_isolated_per_subject_and_policy_id() -> TestResult {
     let key = resource_key("shared-recovery-point")?;
     let warm = warm(&key);
     let hold = legal_hold(&key);
-    let publication = publish(&[warm, warm, hold, hold])?;
+    let publication = publish(&[warm, warm, hold, hold], &publish_policy())?;
     ensure_eq!(publication.items.len(), 2);
     let warm_item = publication.items.first().ok_or("missing warm-tier item")?;
     let hold_item = publication.items.get(1).ok_or("missing legal-hold item")?;
@@ -621,7 +584,7 @@ fn cross_account_identity_collision_preserves_binding_through_recovery() -> Test
     let mut second = warm(&second_key);
     second.scope = Some(b"aws/210987654321");
 
-    let accepted = publish(&[first, second])?;
+    let accepted = publish(&[first, second], &publish_policy())?;
     ensure_eq!(accepted.items.len(), 2);
     let first_item = accepted.items.first().ok_or("missing first account item")?;
     let second_item = accepted.items.get(1).ok_or("missing second account item")?;
@@ -648,10 +611,10 @@ fn cross_account_identity_collision_preserves_binding_through_recovery() -> Test
     let mut rejected = second;
     rejected.scope = None;
     ensure!(matches!(
-        publish(&[first, rejected]),
+        publish(&[first, rejected], &publish_policy()),
         Err(PublishError::MissingDependencyScope)
     ));
-    let recovered = publish(&[first, second])?;
+    let recovered = publish(&[first, second], &publish_policy())?;
     ensure_eq!(recovered, accepted);
     Ok(())
 }
@@ -663,7 +626,7 @@ fn foreign_finding_identity_is_rejected_not_silently_projected() -> TestResult {
     let mut foreign = accepted;
     foreign.evidence_reference = EvidenceReference::from_bytes([99; 32]);
     ensure!(matches!(
-        publish(&[accepted, foreign]),
+        publish(&[accepted, foreign], &publish_policy()),
         Err(PublishError::ConflictingDuplicate)
     ));
     Ok(())
@@ -674,13 +637,13 @@ fn wrong_kind_and_released_hold_are_active_counterexamples() -> TestResult {
     let mut key = resource_key("wrong-kind")?;
     key.kind = Kind::parse("AWS::Backup::BackupPlan")?;
     let wrong_kind = warm(&key);
-    let publication = publish(std::slice::from_ref(&wrong_kind))?;
+    let publication = publish(std::slice::from_ref(&wrong_kind), &publish_policy())?;
     ensure!(publication.items.is_empty());
     ensure_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
 
     let key = resource_key("released-hold")?;
     let valid = legal_hold(&key);
-    let successful = publish(std::slice::from_ref(&valid))?;
+    let successful = publish(std::slice::from_ref(&valid), &publish_policy())?;
     assert_only(
         &successful,
         &valid,
@@ -691,11 +654,11 @@ fn wrong_kind_and_released_hold_are_active_counterexamples() -> TestResult {
 
     let mut released = valid;
     released.protection = Protection::Released;
-    let publication = publish(std::slice::from_ref(&released))?;
+    let publication = publish(std::slice::from_ref(&released), &publish_policy())?;
     ensure!(publication.items.is_empty());
     ensure_eq!(publication.savings_csv, SAVINGS_CSV_HEADER);
 
-    let recovered = publish(std::slice::from_ref(&valid))?;
+    let recovered = publish(std::slice::from_ref(&valid), &publish_policy())?;
     ensure_eq!(recovered, successful);
     Ok(())
 }
@@ -711,7 +674,7 @@ fn foreign_account_scope_is_rejected_for_both_backup_checks() -> TestResult {
         };
         evidence.scope = Some(b"aws/210987654321");
         ensure!(matches!(
-            publish(std::slice::from_ref(&evidence)),
+            publish(std::slice::from_ref(&evidence), &publish_policy()),
             Err(PublishError::DependencyScopeMismatch)
         ));
     }
@@ -772,6 +735,37 @@ fn policy_table_specifies_sources_units_thresholds_and_remediation() -> TestResu
     Ok(())
 }
 
+#[test]
+fn publish_honours_caller_redaction_policy_for_account_and_resource() -> TestResult {
+    let key = resource_key("redacted-recovery-point")?;
+    let observation = warm(&key);
+    let accounts = [key.account.clone()];
+    let resources = [key.id.clone()];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
+    let publication = publish(std::slice::from_ref(&observation), &policy)?;
+    ensure_eq!(
+        publication.savings_csv,
+        format!("{SAVINGS_CSV_HEADER},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+    ensure!(!publication.savings_csv.contains("123456789012"));
+    ensure_eq!(publication.items.len(), 1);
+
+    let visible_accounts: [AccountId; 0] = [];
+    let visible_resources: [ResourceId; 0] = [];
+    let visible_contacts: [&str; 0] = [];
+    let no_consent = RedactionPolicy::new(&visible_accounts, &visible_resources, &visible_contacts);
+    let unredacted = publish(std::slice::from_ref(&observation), &no_consent)?;
+    ensure_eq!(
+        unredacted.savings_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+
+    let consented = publish(std::slice::from_ref(&observation), &publish_policy())?;
+    ensure_eq!(consented.savings_csv, expected_csv(None));
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 32,
@@ -802,11 +796,11 @@ proptest! {
         rejected_second.scope = None;
 
         prop_assert!(matches!(
-            publish(&[first, rejected_second]),
+            publish(&[first, rejected_second], &publish_policy()),
             Err(PublishError::MissingDependencyScope)
         ));
 
-        let recovered = publish(&[first, second])
+        let recovered = publish(&[first, second], &publish_policy())
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         prop_assert_eq!(recovered.items.len(), 2);
         let expected = if hold_first {

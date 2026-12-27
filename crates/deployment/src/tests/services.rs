@@ -1,5 +1,3 @@
-
-
 use super::*;
 
 fn decide(kind: &str, value: &Value) -> Result<Deployment> {
@@ -133,12 +131,10 @@ fn dhcp_options_aws_default_excluded_owner_configured_deployed() -> Result<()> {
             ("ntp-servers", &["169.254.169.123"]),
         ],
         &[("domain-name-servers", &["AmazonProvidedDNS"])],
-
         &[
             ("domain-name", &["corp.compute.internal"]),
             ("domain-name-servers", &["AmazonProvidedDNS"]),
         ],
-
         &[
             ("domain-name", &["ap-northeast-1.compute.internal"]),
             ("domain-name-servers", &["AmazonProvidedDNS"]),

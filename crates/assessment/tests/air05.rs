@@ -10,9 +10,13 @@ use inventory_assessment::report::action_plan::{
     ActionPlan, ActionPlanError, ActionPlanReport, ActionScheduleInput, ActionUrgency,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use std::error::Error;
+use tests_mqr_support::default_ec2_resource as resource;
 
 const SOURCE: &[u8] = b"cur://aws/action-plan";
 
@@ -55,15 +59,6 @@ fn evidence_finding_with_coverage(
         u64::from(reference) + 1,
         envelope,
     )?)
-}
-
-fn resource() -> Result<ResourceKey, Box<dyn Error>> {
-    Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse("AWS::EC2::Instance")?,
-        id: ResourceId::parse("i-0abc1234")?,
-    })
 }
 
 fn finding(reference: u8) -> Result<Finding, Box<dyn Error>> {

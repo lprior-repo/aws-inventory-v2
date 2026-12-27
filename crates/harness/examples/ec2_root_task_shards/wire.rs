@@ -269,11 +269,18 @@ async fn replay_sends_every_recorded_token_at_once_and_compares_each_page() -> T
 }
 
 #[tokio::test]
-async fn replay_rejects_a_page_whose_modeled_payload_changed_under_the_same_task_id() -> TestResult {
+async fn replay_rejects_a_page_whose_modeled_payload_changed_under_the_same_task_id() -> TestResult
+{
     let (api, mut peer) = peer::start().await?;
     let pending = "<item><replaceRootVolumeTaskId>replace-replay</replaceRootVolumeTaskId><instanceId>i-12345678</instanceId><taskState>pending</taskState><startTime>2025-01-02T03:04:05Z</startTime><imageId>ami-reviewed</imageId><snapshotId>snap-reviewed</snapshotId><deleteReplacedRootVolume>false</deleteReplacedRootVolume></item>";
-    let succeeded = pending.replace("<taskState>pending</taskState>", "<taskState>succeeded</taskState>");
-    let failed = pending.replace("<taskState>pending</taskState>", "<taskState>failed</taskState>");
+    let succeeded = pending.replace(
+        "<taskState>pending</taskState>",
+        "<taskState>succeeded</taskState>",
+    );
+    let failed = pending.replace(
+        "<taskState>pending</taskState>",
+        "<taskState>failed</taskState>",
+    );
     let walk = tokio::spawn({
         let api = api.clone();
         async move { token_walk(&api).await }
@@ -358,7 +365,8 @@ async fn token_walk_rejects_a_page_row_without_a_task_id() -> TestResult {
 }
 
 #[tokio::test]
-async fn probe_chain_rejects_an_explicitly_empty_continuation_and_accepts_a_clean_end() -> TestResult {
+async fn probe_chain_rejects_an_explicitly_empty_continuation_and_accepts_a_clean_end() -> TestResult
+{
     for (next, expected) in [(Some(""), false), (None, true)] {
         let (api, mut peer) = peer::start().await?;
         let probe = Probe {
@@ -385,7 +393,6 @@ async fn probe_chain_rejects_an_explicitly_empty_continuation_and_accepts_a_clea
 
 #[tokio::test]
 async fn region_is_parallel_only_when_both_walks_return_the_same_tokens() -> TestResult {
-
     for (stable, expected) in [(true, true), (false, false)] {
         let (api, mut peer) = peer::start().await?;
         let job =

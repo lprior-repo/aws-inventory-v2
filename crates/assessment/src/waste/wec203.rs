@@ -320,15 +320,10 @@ fn outcome_currency(check: CheckId, evidence: &Ec2Evidence<'_>) -> Option<Curren
     }
 }
 
-fn invalid_hour_units(check: CheckId, evidence: &Ec2Evidence<'_>) -> bool {
-    match check {
-        CheckId::LegacyGenerationPriceGap => evidence
-            .billed_hours
-            .is_some_and(|hours| hours.unit() != Unit::Hours),
-        CheckId::BurstableCreditPremium => evidence
-            .billed_hours
-            .is_some_and(|hours| hours.unit() != Unit::Hours),
-    }
+fn invalid_hour_units(evidence: &Ec2Evidence<'_>) -> bool {
+    evidence
+        .billed_hours
+        .is_some_and(|hours| hours.unit() != Unit::Hours)
 }
 
 fn burst_credit_status<'id, 'data>(
@@ -422,22 +417,6 @@ fn burst_credit_status<'id, 'data>(
     }
 }
 
-pub fn assess_burstable_with_cur2<'a, 'id, 'data>(
-    evidence: &Ec2Evidence<'a>,
-    billing: &'id BillReconciliation<'id, 'data>,
-    costs: &Cur2CostEvidence,
-) -> AssessmentOutcome<'a> {
-    let mut outcome = assess_one(CheckId::BurstableCreditPremium, evidence);
-    if matches!(
-        outcome.classification,
-        Classification::NotAssessed(NotAssessedReason::MissingCreditHours)
-            | Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
-    ) {
-        outcome.credit_evidence = Some(burst_credit_status(evidence, billing, costs));
-    }
-    outcome
-}
-
 fn legacy_config() -> PolicyConfig {
     PolicyConfig {
         required_lookback_hours: REQUIRED_LOOKBACK_HOURS,
@@ -499,7 +478,7 @@ pub fn assess_one<'a>(check: CheckId, evidence: &Ec2Evidence<'a>) -> AssessmentO
             };
         }
     };
-    if invalid_hour_units(check, evidence) {
+    if invalid_hour_units(evidence) {
         return AssessmentOutcome {
             check_id: check,
             resource: evidence.resource,
@@ -586,10 +565,6 @@ fn same_subject(left: &Ec2Evidence<'_>, right: &Ec2Evidence<'_>) -> bool {
     left.resource == right.resource && left.subject_key == right.subject_key
 }
 
-fn duplicate_evidence_matches(left: &Ec2Evidence<'_>, right: &Ec2Evidence<'_>) -> bool {
-    left == right
-}
-
 pub fn assess_many<'a>(
     evidence: &[Ec2Evidence<'a>],
 ) -> Result<Vec<AssessmentOutcome<'a>>, EvidenceBatchError> {
@@ -600,7 +575,7 @@ pub fn assess_many<'a>(
             if !same_subject(existing, candidate) {
                 continue;
             }
-            if !duplicate_evidence_matches(existing, candidate) {
+            if existing != candidate {
                 return Err(EvidenceBatchError::ConflictingDuplicateEvidence);
             }
             duplicate = true;

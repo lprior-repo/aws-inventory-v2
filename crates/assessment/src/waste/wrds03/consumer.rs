@@ -459,7 +459,7 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
         result.classification =
             super::classify_bound(input.check, input.evidence, input.cost, observation_valid);
         let invalid_priced_binding = input.check == CheckId::OverprovisionedProxyCapacity
-            && input.cost.usd_micros_per_month.is_some()
+            && input.cost.scaled_units_per_month.is_some()
             && !pricing_binding_matches(input.cost, &result)
             && matches!(
                 result.classification,
@@ -470,7 +470,7 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
         }
         let binding_valid = observation_valid
             && (input.check != CheckId::OverprovisionedProxyCapacity
-                || input.cost.usd_micros_per_month.is_none()
+                || input.cost.scaled_units_per_month.is_none()
                 || pricing_binding_matches(input.cost, &result));
         if let Some((existing, existing_valid, conflicted, existing_cost)) = results
             .iter_mut()

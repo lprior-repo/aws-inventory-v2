@@ -81,7 +81,6 @@ mod tests {
         Finding, ReasonCode,
     };
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
-    const _: () = ();
 
     fn finding_for_kind(kind: &str) -> Result<Finding, Box<dyn std::error::Error>> {
         let resource = ResourceKey {

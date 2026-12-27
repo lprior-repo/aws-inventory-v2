@@ -102,14 +102,6 @@ impl BalancingLog {
     pub fn is_empty(&self) -> bool {
         self.findings.is_empty()
     }
-
-    pub const fn account(&self) -> &AccountId {
-        &self.account
-    }
-
-    pub const fn region(&self) -> &Region {
-        &self.region
-    }
 }
 
 fn evidence_source(check: CheckId) -> &'static [u8] {

@@ -473,7 +473,7 @@ proptest! {
 
         let mut intake = ContainersIntake::new();
         let pod_template = pod_evidence(pod_utilization);
-        let mut evidence = if idle {
+        let evidence = if idle {
             ContainersEvidence {
                 desired_nodes: Some(quantity),
                 ..idle_evidence(node_utilization)
@@ -484,9 +484,6 @@ proptest! {
                 ..pod_template
             }
         };
-        if !idle {
-            evidence.requested_cpu_millicores = Some(quantity);
-        }
         let mut observation = if idle {
             idle_observation(&key, evidence, 41)
         } else {
@@ -500,10 +497,7 @@ proptest! {
             record_containers_observation(&mut intake, observation, SECTION),
             expected_result,
         );
-        if duplicate && signal {
-            let repeated = Ok(ContainersIntakeOutcome::Duplicate);
-            prop_assert_eq!(record_containers_observation(&mut intake, observation, SECTION), repeated);
-        } else if duplicate && !signal {
+        if duplicate {
             let repeated = Ok(ContainersIntakeOutcome::Duplicate);
             prop_assert_eq!(record_containers_observation(&mut intake, observation, SECTION), repeated);
         }

@@ -1,5 +1,3 @@
-
-
 pub mod convert;
 pub mod fold;
 pub mod manifest;
@@ -20,6 +18,12 @@ use std::time::Duration;
 const MAX_PART_ROW_GROUP_BYTES: u64 = 64 * 1024 * 1024;
 
 const MAX_RETAINED_BYTES: u64 = 32 * 1024 * 1024;
+
+#[derive(Default)]
+struct ExportBudget {
+    rows: usize,
+    retained: u64,
+}
 
 fn owned_row_bytes(row: &OwnedRow) -> u64 {
     const OVERHEAD: u64 = 64;
@@ -53,7 +57,6 @@ pub enum Format {
 
 #[derive(Clone, Debug)]
 pub struct Request {
-
     pub cur_dir: PathBuf,
 
     pub period: String,
@@ -64,7 +67,6 @@ pub struct Request {
 
 #[derive(Clone, Debug)]
 pub struct Part {
-
     pub file_id: String,
     pub rows: Vec<OwnedRow>,
 }
@@ -92,21 +94,19 @@ impl Export {
 
 pub async fn run(request: &Request) -> Result<String, Refusal> {
     let export = read_export(&request.cur_dir, &request.period)?;
+    let ledger = reconcile(&export)?;
     let stored = match &request.database_env {
-        Some(name) => Some(read_stored_keys(name, &lookup_keys(&export)?).await?),
+        Some(name) => Some(read_stored_keys(name, &lookup_keys(&ledger)).await?),
         None => None,
     };
-    let report = cost_report(&export, &request.period, stored.as_ref())?;
+    let report = cost_report(&export, &ledger, &request.period, stored.as_ref())?;
     Ok(match request.format {
         Format::Json => report::render_json(&report),
         Format::Csv => report::render_csv(&report),
     })
 }
 
-fn with_ledger<T>(
-    export: &Export,
-    use_ledger: impl FnOnce(&report::Ledger<'_, '_>) -> Result<T, Refusal>,
-) -> Result<T, Refusal> {
+pub fn reconcile(export: &Export) -> Result<report::Ledger<'_, '_>, Refusal> {
     report::validate_counts(export.row_count(), export.claimed_rows)?;
     let views: Vec<Vec<_>> = export
         .parts
@@ -121,51 +121,45 @@ fn with_ledger<T>(
         .filter(|(_, rows)| !rows.is_empty())
         .map(|(part, rows)| BillExport::new(&part.file_id, rows))
         .collect();
-    use_ledger(&report::reconcile(&exports)?)
+    report::reconcile(&exports)
 }
 
-pub fn lookup_keys(export: &Export) -> Result<Vec<CandidateKey>, Refusal> {
-    with_ledger(export, |ledger| {
-        Ok(report::distinct_keys(&report::candidate_keys(
-            &ledger.reconciliation,
-        )))
-    })
+pub fn lookup_keys(ledger: &report::Ledger<'_, '_>) -> Vec<CandidateKey> {
+    report::distinct_keys(&report::candidate_keys(&ledger.reconciliation))
 }
 
 pub fn cost_report(
     export: &Export,
+    ledger: &report::Ledger<'_, '_>,
     period: &str,
     stored: Option<&BTreeSet<CandidateKey>>,
 ) -> Result<report::Report, Refusal> {
-    with_ledger(export, |ledger| {
-        let verdicts = stored.map(|stored| {
-            report::verdicts(&report::candidate_keys(&ledger.reconciliation), stored)
-        });
-        report::build_report(
-            period,
-            export.parts.len(),
-            ledger,
-            &export.rounded_rows(),
-            verdicts.as_deref(),
-        )
-    })
+    let verdicts = stored
+        .map(|stored| report::verdicts(&report::candidate_keys(&ledger.reconciliation), stored));
+    report::build_report(
+        period,
+        export.parts.len(),
+        ledger,
+        &export.rounded_rows(),
+        verdicts.as_deref(),
+    )
 }
 
 pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
     let bytes = read_manifest(cur_dir, period)?;
     let plan = manifest::plan_manifest(&bytes, period)?;
     let mut parts = Vec::with_capacity(plan.parts.len());
-    let mut count = 0usize;
+    let mut budget = ExportBudget::default();
     for file_id in plan.parts {
         let path = cur_dir.join(&file_id);
-        let file = std::fs::File::open(&path).map_err(|error| match error.kind() {
+        let file = open_no_follow(&path).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => refuse(
                 Reason::PartMissing,
                 format!("{file_id} is listed in the manifest but missing"),
             ),
             _ => refuse(Reason::UnreadablePart, format!("{file_id}: {error}")),
         })?;
-        let rows = read_part(file, &file_id, period, &mut count)?;
+        let rows = read_budgeted_part(file, &file_id, period, &mut budget)?;
         parts.push(Part { file_id, rows });
     }
     Ok(Export {
@@ -174,8 +168,26 @@ pub fn read_export(cur_dir: &Path, period: &str) -> Result<Export, Refusal> {
     })
 }
 
+fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
 fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
-    let directory = cur_dir.join(manifest::metadata_dir(period));
+    let directory = cur_dir.join(manifest::metadata_dir(period)?);
     let no_manifest = |why: String| {
         refuse(
             Reason::NoManifest,
@@ -183,22 +195,32 @@ fn read_manifest(cur_dir: &Path, period: &str) -> Result<Vec<u8>, Refusal> {
         )
     };
     let entries = std::fs::read_dir(&directory).map_err(|error| no_manifest(error.to_string()))?;
-    let mut names = Vec::new();
+    let mut names = Vec::with_capacity(2);
     for entry in entries {
         let entry = entry.map_err(|error| no_manifest(error.to_string()))?;
-
-        let is_file = std::fs::metadata(entry.path())
-            .ok()
-            .is_none_or(|metadata| metadata.is_file());
-        if let (true, Ok(name)) = (is_file, entry.file_name().into_string()) {
-            names.push(name);
+        let name = entry.file_name();
+        if !name
+            .as_encoded_bytes()
+            .ends_with(manifest::MANIFEST_SUFFIX.as_bytes())
+        {
+            continue;
+        }
+        if entry
+            .file_type()
+            .is_ok_and(|kind| !kind.is_file() && !kind.is_symlink())
+        {
+            continue;
+        }
+        names.push(name);
+        if names.len() == 2 {
+            names.sort_unstable();
+            break;
         }
     }
-    names.sort();
-    let name = manifest::select_manifest(&names, period)?;
+    let name = manifest::select_candidates(names.into_iter(), period)?;
     let path = directory.join(name);
     let bad = |why: String| refuse(Reason::BadManifest, format!("{}: {why}", path.display()));
-    let file = std::fs::File::open(&path).map_err(|error| bad(error.to_string()))?;
+    let file = open_no_follow(&path).map_err(|error| bad(error.to_string()))?;
     let mut bytes = Vec::new();
     file.take(manifest::MAX_MANIFEST_BYTES.saturating_add(1))
         .read_to_end(&mut bytes)
@@ -221,26 +243,37 @@ pub fn read_part<R: ChunkReader + 'static>(
     period: &str,
     count: &mut usize,
 ) -> Result<Vec<OwnedRow>, Refusal> {
+    let mut budget = ExportBudget {
+        rows: *count,
+        retained: 0,
+    };
+    let rows = read_budgeted_part(source, file_id, period, &mut budget)?;
+    *count = budget.rows;
+    Ok(rows)
+}
 
-    let mut read = *count;
-    let rows = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        read_part_rows(source, file_id, period, &mut read)
+fn read_budgeted_part<R: ChunkReader + 'static>(
+    source: R,
+    file_id: &str,
+    period: &str,
+    budget: &mut ExportBudget,
+) -> Result<Vec<OwnedRow>, Refusal> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        read_part_rows(source, file_id, period, budget)
     }))
     .unwrap_or_else(|_| {
         Err(refuse(
             Reason::UnreadablePart,
             format!("{file_id}: the Parquet reader rejected the file"),
         ))
-    })?;
-    *count = read;
-    Ok(rows)
+    })
 }
 
 fn read_part_rows<R: ChunkReader + 'static>(
     source: R,
     file_id: &str,
     period: &str,
-    count: &mut usize,
+    budget: &mut ExportBudget,
 ) -> Result<Vec<OwnedRow>, Refusal> {
     let unreadable = |why: String| refuse(Reason::UnreadablePart, format!("{file_id}: {why}"));
     let reader =
@@ -261,10 +294,10 @@ fn read_part_rows<R: ChunkReader + 'static>(
         .get_row_iter(Some(projection.schema.clone()))
         .map_err(|error| unreadable(error.to_string()))?;
     let mut owned = Vec::new();
-    let mut retained = 0_u64;
     for row in rows {
         let row = row.map_err(|error| unreadable(error.to_string()))?;
-        let number = count
+        let number = budget
+            .rows
             .checked_add(1)
             .filter(|number| *number <= MAX_BILL_LINES)
             .ok_or_else(|| {
@@ -272,19 +305,20 @@ fn read_part_rows<R: ChunkReader + 'static>(
                     Reason::TooManyRows,
                     format!(
                         "{file_id} holds row {} of the export; at most {MAX_BILL_LINES} are read, and the command refuses rather than truncate",
-                        count.saturating_add(1)
+                        budget.rows.saturating_add(1)
                     ),
                 )
             })?;
         let projected = project_row(&row, &projection, period, number, file_id)?;
-        retained = retained.saturating_add(owned_row_bytes(&projected));
-        if retained > MAX_RETAINED_BYTES {
+        budget.retained = budget.retained.saturating_add(owned_row_bytes(&projected));
+        if budget.retained > MAX_RETAINED_BYTES {
             return Err(unreadable(format!(
-                "the projected rows retain {retained} bytes, above the {MAX_RETAINED_BYTES} byte bound"
+                "the export's projected rows retain {} bytes, above the {MAX_RETAINED_BYTES} byte bound",
+                budget.retained
             )));
         }
         owned.push(projected);
-        *count = number;
+        budget.rows = number;
     }
     Ok(owned)
 }

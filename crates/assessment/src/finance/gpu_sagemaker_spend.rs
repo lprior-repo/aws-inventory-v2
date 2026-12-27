@@ -12,7 +12,7 @@ use core::cmp::Ordering;
 use inventory_core::inventory::ResourceKey;
 use thiserror::Error;
 
-mod decision;
+pub(crate) mod decision;
 
 use decision::ProductClass;
 pub use decision::ProductClass as ComputeProduct;

@@ -135,7 +135,6 @@ SignalPresent(input) ==
          /\ input.res.needed # MissingRate
          /\ input.res.lookback # MissingRate
          /\ input.res.lookback >= 720
-         /\ input.res.capacity = 100
          /\ input.res.p95 # MissingRate
     ELSE /\ input.res.connections # MissingRate
          /\ input.res.queries # MissingRate
@@ -181,7 +180,7 @@ Classify(input) ==
     THEN IF input.res.connections > 0 \/ input.res.queries > 0
          THEN "below-threshold"
          ELSE "not-assessed"
-    ELSE IF input.res.p95 > 25
+    ELSE IF input.res.p95 * 4 > input.res.capacity
                         THEN "below-threshold"
                         ELSE IF ~PriceCanPublish(input)
                              THEN "not-assessed"
@@ -389,7 +388,7 @@ Decides(input) ==
     Eligible(input) /\ ObservationBindingValid(input) /\ QuantitiesValid(input)
         /\ PriceCanPublish(input) /\ SignalPresent(input)
         /\ ~ProtectionBlocks(input)
-        /\ IF input.check = "proxy-overprovisioned" THEN input.res.p95 <= 25 ELSE TRUE
+        /\ IF input.check = "proxy-overprovisioned" THEN input.res.p95 * 4 <= input.res.capacity ELSE TRUE
         /\ ~( /\ input.check = "aurora-idle" /\ input.res.connections > 0)
 
 ThresholdEitherSide ==

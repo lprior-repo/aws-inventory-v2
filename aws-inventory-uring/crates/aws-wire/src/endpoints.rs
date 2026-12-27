@@ -146,13 +146,16 @@ impl EndpointOverride {
     }
 
     pub fn host_header(&self) -> String {
-        let is_default = (self.scheme == "https" && self.port == 443)
-            || (self.scheme == "http" && self.port == 80);
-        if is_default {
-            self.host.clone()
-        } else {
-            format!("{}:{}", self.host, self.port)
-        }
+        host_header(&self.scheme, &self.host, self.port)
+    }
+}
+
+pub(crate) fn host_header(scheme: &str, host: &str, port: u16) -> String {
+    let is_default = (scheme == "https" && port == 443) || (scheme == "http" && port == 80);
+    if is_default {
+        host.to_owned()
+    } else {
+        format!("{host}:{port}")
     }
 }
 
@@ -217,13 +220,7 @@ impl ResolvedEndpoint {
     }
 
     pub fn host_header(&self) -> String {
-        let is_default = (self.scheme == "https" && self.port == 443)
-            || (self.scheme == "http" && self.port == 80);
-        if is_default {
-            self.host.clone()
-        } else {
-            format!("{}:{}", self.host, self.port)
-        }
+        host_header(&self.scheme, &self.host, self.port)
     }
 
     pub fn authority(&self) -> String {
@@ -456,7 +453,6 @@ fn format_cache_key<'a>(
 #[derive(Clone, Debug, Default)]
 pub struct EndpointResolver {
     override_endpoint: Option<EndpointOverride>,
-    s3_force_path_style: bool,
     sts_regional_endpoints: bool,
 }
 
@@ -468,11 +464,6 @@ impl EndpointResolver {
     pub fn with_endpoint_override(mut self, url: &str) -> Result<Self, EndpointError> {
         self.override_endpoint = Some(EndpointOverride::parse(url)?);
         Ok(self)
-    }
-
-    pub fn with_s3_force_path_style(mut self, force: bool) -> Self {
-        self.s3_force_path_style = force;
-        self
     }
 
     pub fn with_sts_regional_endpoints(mut self, regional: bool) -> Self {
@@ -556,14 +547,9 @@ impl EndpointResolver {
             return Err(EndpointError::InvalidBucket(bucket_name.to_owned()));
         }
 
-        let requested_style = style.unwrap_or(if self.s3_force_path_style {
-            S3AddressingStyle::Path
-        } else {
-            S3AddressingStyle::VirtualHosted
-        });
+        let requested_style = style.unwrap_or(S3AddressingStyle::VirtualHosted);
 
         let use_virtual = matches!(requested_style, S3AddressingStyle::VirtualHosted)
-            && !self.s3_force_path_style
             && self.override_endpoint.is_none()
             && is_virtual_host_compatible_bucket(bucket_name);
 

@@ -267,21 +267,20 @@ async fn regional_bundle(sizes: &[usize]) -> Result<Vec<u8>, SweepError> {
         std::fs::write(
             directory.path().join(format!("ca-{index}.pem")),
             vec![b'A'; *size],
-        ).map_err(|_| SweepError::InvalidConfig("ca write failed"))?;
+        )
+        .map_err(|_| SweepError::InvalidConfig("ca write failed"))?;
         std::fs::write(
             directory.path().join(format!("credentials-{index}")),
-            format!(
-                "aws_access_key_id = KEY-{index}\naws_secret_access_key = secret-{index}\n"
-            ),
-        ).map_err(|_| SweepError::InvalidConfig("credentials write failed"))?;
+            format!("aws_access_key_id = KEY-{index}\naws_secret_access_key = secret-{index}\n"),
+        )
+        .map_err(|_| SweepError::InvalidConfig("credentials write failed"))?;
         rows.push_str(&format!(
             "{region}\thttps://127.0.0.1:19001\tca-{index}.pem\tcredentials-{index}\n"
         ));
     }
-    let routes = crate::RegionalEmulators::parse(
-        &format!("home\tus-east-1\n{rows}"),
-        directory.path(),
-    ).map_err(SweepError::InvalidConfig)?;
+    let routes =
+        crate::RegionalEmulators::parse(&format!("home\tus-east-1\n{rows}"), directory.path())
+            .map_err(SweepError::InvalidConfig)?;
     Ok(regional_ca_bundle(&routes).await?)
 }
 
@@ -294,7 +293,9 @@ async fn regional_ca_bundle_never_exceeds_its_one_mib_limit() -> TestResult {
 
     assert!(matches!(
         regional_bundle(&[LIMIT]).await,
-        Err(SweepError::InvalidConfig("combined CA bundles exceed 1 MiB"))
+        Err(SweepError::InvalidConfig(
+            "combined CA bundles exceed 1 MiB"
+        ))
     ));
 
     let pair = regional_bundle(&[LIMIT / 2 - 1, LIMIT / 2 - 1]).await?;
@@ -302,7 +303,9 @@ async fn regional_ca_bundle_never_exceeds_its_one_mib_limit() -> TestResult {
 
     assert!(matches!(
         regional_bundle(&[LIMIT / 2, LIMIT / 2]).await,
-        Err(SweepError::InvalidConfig("combined CA bundles exceed 1 MiB"))
+        Err(SweepError::InvalidConfig(
+            "combined CA bundles exceed 1 MiB"
+        ))
     ));
     Ok(())
 }

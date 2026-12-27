@@ -18,14 +18,10 @@ pub enum Json {
 }
 
 impl Json {
-
     pub fn object(entries: Vec<(&str, Json)>) -> Self {
         let mut normalized: Vec<(String, Json)> = Vec::with_capacity(entries.len());
         for (key, value) in entries {
-            match normalized
-                .iter_mut()
-                .find(|(name, _)| name.as_str() == key)
-            {
+            match normalized.iter_mut().find(|(name, _)| name.as_str() == key) {
                 Some((_, slot)) => *slot = value,
                 None => normalized.push((key.to_string(), value)),
             }

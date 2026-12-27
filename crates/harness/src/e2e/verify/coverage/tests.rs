@@ -397,13 +397,8 @@ fn given_enabled_region_without_persisted_context_when_coverage_is_reported_then
         .filter(|region| region != "global")
         .collect();
     assert_eq!(derived.len(), 1);
-    let derived_obligations = coverage.scope_obligations(
-        &expected,
-        selection,
-        "us-east-1",
-        &contexts,
-        &derived,
-    )?;
+    let derived_obligations =
+        coverage.scope_obligations(&expected, selection, "us-east-1", &contexts, &derived)?;
     assert_eq!(derived_obligations["ec2:DescribeVpcs"].len(), 1);
 
     let east = ScopeKey::new(
@@ -422,10 +417,7 @@ fn given_enabled_region_without_persisted_context_when_coverage_is_reported_then
     )?;
     let mut partial = super::super::coverage_status::Evidence::default();
     partial.set_obligations(obligations.clone());
-    partial.scope_probe(
-        east.clone(),
-        super::super::coverage_status::Probe::Complete,
-    );
+    partial.scope_probe(east.clone(), super::super::coverage_status::Probe::Complete);
     partial.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
     let work = tempfile::tempdir()?;
     let report = work.path().join("strict.report");

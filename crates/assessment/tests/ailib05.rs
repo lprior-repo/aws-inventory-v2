@@ -1,13 +1,11 @@
 use inventory_assessment::query::{
     library::{
-        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib05,
+        self, InventoryLibrary, LibraryRunError, Question, ailib05,
         projection::{
             CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
         },
     },
-    q03::{
-        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-    },
+    q03::{EvalRow, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema},
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -16,11 +14,13 @@ use inventory_core::{
 };
 use proptest::prelude::*;
 use std::{error::Error, sync::Arc};
-use tokio_util::sync::CancellationToken;
 
+#[path = "../test_support/ailib_common.rs"]
+mod ailib_common;
 #[path = "../test_support/inventory_questions.rs"]
 mod inventory_questions;
 
+use ailib_common::{assert_rows, expected_name, expected_schema, run_consumer, run_pack};
 use inventory_questions::{CapturedQuestionFixture, FixtureResult};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -242,103 +242,6 @@ fn expect_coverage_incomplete(result: Result<QueryOutcome, LibraryRunError>) -> 
     }
 }
 
-fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
-    let (names, scalar) = match question {
-        Question::Identifiers => (vec!["account_id", "region", "resource_id"], "text"),
-        Question::CountByAccount => (vec!["account_id", "resource_count"], "count"),
-        Question::CountByRegion => (vec!["region", "resource_count"], "count"),
-        Question::ByState => (
-            vec!["account_id", "region", "state", "resource_count"],
-            "state",
-        ),
-        Question::MissingDetails => (
-            vec![
-                "account_id",
-                "region",
-                "resource_id",
-                "detail_missing_reason",
-            ],
-            "missing",
-        ),
-    };
-    names
-        .into_iter()
-        .map(|name| {
-            let (scalar_type, nullable) = match (scalar, name) {
-                ("count", "resource_count") => (Q03ScalarType::Integer, false),
-                (_, "resource_count") => (Q03ScalarType::Integer, false),
-                ("state", "state") => (Q03ScalarType::Text, true),
-                ("missing", "detail_missing_reason") => (Q03ScalarType::Text, true),
-                _ => (Q03ScalarType::Text, false),
-            };
-            (name, scalar_type, nullable)
-        })
-        .collect()
-}
-
-fn assert_rows(outcome: QueryOutcome, question: Question, rows: Vec<EvalRow>) -> TestResult {
-    let (expected_columns, _) = expected(question);
-    match outcome {
-        QueryOutcome::Complete {
-            columns,
-            rows: actual_rows,
-            ..
-        } => {
-            assert_eq!(
-                columns
-                    .iter()
-                    .map(|column| column.name.as_str())
-                    .collect::<Vec<_>>(),
-                expected_columns
-            );
-            assert_eq!(actual_rows, rows);
-            Ok(())
-        }
-        other => Err(std::io::Error::other(format!(
-            "expected complete {question:?} result, received {other:?}"
-        ))
-        .into()),
-    }
-}
-
-async fn run_pack(
-    pack: &InventoryPack<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    pack.run(
-        question,
-        projection,
-        account,
-        region,
-        QueryBudget::default(),
-        &CancellationToken::new(),
-    )
-    .await
-}
-
-async fn run_consumer(
-    consumer: &InventoryLibrary<'_>,
-    question: Question,
-    projection: &library::projection::BoundProjection,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> Result<QueryOutcome, LibraryRunError> {
-    consumer
-        .run(
-            Subject::Subnets,
-            question,
-            projection,
-            account,
-            region,
-            QueryBudget::default(),
-            &CancellationToken::new(),
-        )
-        .await
-}
-
 #[tokio::test]
 async fn all_five_subnet_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
@@ -416,22 +319,20 @@ async fn all_five_subnet_questions_match_independent_native_fixture_answers() ->
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&library, question, &projection, None, None).await?,
+            run_consumer(
+                &library,
+                Subject::Subnets,
+                question,
+                &projection,
+                None,
+                None,
+            )
+            .await?,
             question,
             rows,
         )?;
     }
     Ok(())
-}
-
-fn expected_name(question: Question) -> &'static str {
-    match question {
-        Question::Identifiers => "identifiers",
-        Question::CountByAccount => "count_by_account",
-        Question::CountByRegion => "count_by_region",
-        Question::ByState => "by_state",
-        Question::MissingDetails => "missing_details",
-    }
 }
 
 #[tokio::test]
@@ -445,7 +346,15 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
     // missing-detail row is separate evidence and must not join that group.
     let expected_states = expected(Question::ByState).1;
     assert_observed_null_and_missing_state_are_distinct(&expected_states)?;
-    let observed_states = run_consumer(&library, Question::ByState, &baseline, None, None).await?;
+    let observed_states = run_consumer(
+        &library,
+        Subject::Subnets,
+        Question::ByState,
+        &baseline,
+        None,
+        None,
+    )
+    .await?;
     assert_rows(observed_states, Question::ByState, expected_states)?;
     let missing_rows = expected(Question::MissingDetails).1;
     if missing_rows.len() != 2
@@ -459,7 +368,15 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
         .into());
     }
     assert_rows(
-        run_consumer(&library, Question::MissingDetails, &baseline, None, None).await?,
+        run_consumer(
+            &library,
+            Subject::Subnets,
+            Question::MissingDetails,
+            &baseline,
+            None,
+            None,
+        )
+        .await?,
         Question::MissingDetails,
         missing_rows,
     )?;
@@ -470,19 +387,46 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
         .into_parts();
     for question in Question::ALL {
         expect_coverage_incomplete(
-            run_consumer(&library, question, &adverse, Some(ACCOUNT_A), Some(EAST)).await,
+            run_consumer(
+                &library,
+                Subject::Subnets,
+                question,
+                &adverse,
+                Some(ACCOUNT_A),
+                Some(EAST),
+            )
+            .await,
         )?;
         expect_coverage_incomplete(
-            run_consumer(&library, question, &adverse, Some(ACCOUNT_A), None).await,
+            run_consumer(
+                &library,
+                Subject::Subnets,
+                question,
+                &adverse,
+                Some(ACCOUNT_A),
+                None,
+            )
+            .await,
         )?;
         expect_coverage_incomplete(
-            run_consumer(&library, question, &adverse, None, Some(EAST)).await,
+            run_consumer(
+                &library,
+                Subject::Subnets,
+                question,
+                &adverse,
+                None,
+                Some(EAST),
+            )
+            .await,
         )?;
-        expect_coverage_incomplete(run_consumer(&library, question, &adverse, None, None).await)?;
+        expect_coverage_incomplete(
+            run_consumer(&library, Subject::Subnets, question, &adverse, None, None).await,
+        )?;
     }
     assert_rows(
         run_consumer(
             &library,
+            Subject::Subnets,
             Question::CountByRegion,
             &adverse,
             Some(ACCOUNT_B),
@@ -495,6 +439,7 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
     assert_rows(
         run_consumer(
             &library,
+            Subject::Subnets,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_B),
@@ -511,7 +456,7 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
     let recovered = fixture.recovered().project(Subject::Subnets)?.into_parts();
     for question in Question::ALL {
         assert_rows(
-            run_consumer(&library, question, &recovered, None, None).await?,
+            run_consumer(&library, Subject::Subnets, question, &recovered, None, None).await?,
             question,
             expected(question).1,
         )?;
@@ -530,6 +475,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     assert_rows(
         run_consumer(
             &library,
+            Subject::Subnets,
             Question::CountByAccount,
             &baseline,
             Some(ACCOUNT_A),
@@ -546,7 +492,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&library, question, &adverse, None, None).await,
+            run_consumer(&library, Subject::Subnets, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -559,6 +505,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     assert!(matches!(
         run_consumer(
             &library,
+            Subject::Subnets,
             Question::CountByAccount,
             &adverse,
             Some(ACCOUNT_A),
@@ -570,6 +517,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     assert!(matches!(
         run_consumer(
             &library,
+            Subject::Subnets,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_A),
@@ -581,6 +529,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     assert_rows(
         run_consumer(
             &library,
+            Subject::Subnets,
             Question::CountByAccount,
             &adverse,
             Some(ACCOUNT_B),
@@ -593,6 +542,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     assert_rows(
         run_consumer(
             &library,
+            Subject::Subnets,
             Question::Identifiers,
             &adverse,
             Some(ACCOUNT_B),
@@ -610,7 +560,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_consumer(&library, question, &recovered, None, None).await?,
+            run_consumer(&library, Subject::Subnets, question, &recovered, None, None).await?,
             question,
             rows.clone(),
         )?;
@@ -655,7 +605,7 @@ proptest! {
                 let rows = expected(question).1;
                 let direct = run_pack(&pack, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_consumer(&library, question, &permuted, None, None).await
+                let consumed = run_consumer(&library, Subject::Subnets, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(consumed, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

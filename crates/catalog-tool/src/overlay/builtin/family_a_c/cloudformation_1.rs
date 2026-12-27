@@ -34,7 +34,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListGeneratedTemplates",
-            list_keyed_items("GeneratedTemplateId", "Summaries")?,
+            list_keyed_items("GeneratedTemplateId", "Summaries", "NextToken")?,
         ),
         (
             "ListHookResults",
@@ -44,7 +44,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListResourceScans",
-            list_keyed_items("ResourceScanId", "ResourceScanSummaries")?,
+            list_keyed_items("ResourceScanId", "ResourceScanSummaries", "NextToken")?,
         ),
         (
             "ListStackRefactors",
@@ -86,19 +86,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         (
             "ListStackSets",
-            list_keyed_items("StackSetId", "Summaries")?,
+            list_keyed_items("StackSetId", "Summaries", "NextToken")?,
         ),
     ])
-}
-
-fn list_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path(key)?],
-        ..read(
-            items,
-            Identity::Key(vec![path(key)?]),
-            Scope::Region,
-            token("NextToken", "NextToken")?,
-        )?
-    })
 }

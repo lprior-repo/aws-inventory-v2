@@ -145,7 +145,6 @@ pub struct FleetTotals {
 }
 
 impl FleetTotals {
-
     pub fn new(plan: &FleetPlan) -> Self {
         Self {
             plan: Some(*plan.fingerprint()),

@@ -2572,14 +2572,26 @@ fn public_parser_accepts_all_lifecycle_kinds_and_rejects_invalid_followup_dates(
         assert!(candidate_calendar_matches);
     }
     assert!(is_exact_rds_milestone(&admitted, &row, expected_date));
-    kani::cover!(published && !bad_date && kind == MilestoneKind::Deprecation,
-        "deprecation accepted with published date after success");
-    kani::cover!(published && !bad_date && kind == MilestoneKind::Block,
-        "block accepted with published date after success");
-    kani::cover!(published && bad_date && kind == MilestoneKind::Deprecation
-        && candidate == Err(LifecycleInputError::InvalidDate),
-        "deprecation invalid date rejected after success");
-    kani::cover!(published && bad_date && kind == MilestoneKind::Block
-        && candidate == Err(LifecycleInputError::InvalidDate),
-        "block invalid date rejected after success");
+    kani::cover!(
+        published && !bad_date && kind == MilestoneKind::Deprecation,
+        "deprecation accepted with published date after success"
+    );
+    kani::cover!(
+        published && !bad_date && kind == MilestoneKind::Block,
+        "block accepted with published date after success"
+    );
+    kani::cover!(
+        published
+            && bad_date
+            && kind == MilestoneKind::Deprecation
+            && candidate == Err(LifecycleInputError::InvalidDate),
+        "deprecation invalid date rejected after success"
+    );
+    kani::cover!(
+        published
+            && bad_date
+            && kind == MilestoneKind::Block
+            && candidate == Err(LifecycleInputError::InvalidDate),
+        "block invalid date rejected after success"
+    );
 }

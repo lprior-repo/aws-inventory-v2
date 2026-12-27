@@ -260,13 +260,6 @@ impl RouteTableFields {
         text(route_table.record().root(), self.vpc_id)
     }
 
-    pub fn subnet_vpc_id(self, subnet: &Observation) -> Result<Option<&str>, RouteFactReason> {
-        if subnet.key().kind.as_str() != "AWS::EC2::Subnet" {
-            return Ok(None);
-        }
-        text(subnet.record().root(), self.vpc_id)
-    }
-
     pub fn parse<'a>(
         self,
         source: &'a Observation,

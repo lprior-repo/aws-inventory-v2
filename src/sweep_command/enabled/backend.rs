@@ -261,11 +261,12 @@ where
             let (store, configured) = tokio::try_join!(
                 async {
                     let value = (&mut probe).await??;
-                    Ok::<_, anyhow::Error>(start_store(value))
+                    start_store(value).await?
                 },
                 async { profile.await? },
             )?;
-            Ok::<_, anyhow::Error>((resolve(configured).await?, store))
+            let credentials = resolve(configured).await?;
+            Ok::<_, anyhow::Error>((credentials, start_input(async move { Ok(store) })))
         };
         let (client, (credentials, store)) = tokio::try_join!(biased; transport, credentials)?;
         return Ok(((credentials, client), store));
@@ -329,7 +330,7 @@ async fn collect(
     store: &Arc<PgStore>,
     options: &SweepArgs,
     prepared: PreparedSweep<'_, '_, SweepCredentials>,
-    _cancel: &CancellationToken,
+    cancel: &CancellationToken,
     _phase_origin: std::time::Instant,
 ) -> Result<std::process::ExitCode> {
     let prepared = match options.max_in_flight_pages {
@@ -338,7 +339,7 @@ async fn collect(
     };
     #[cfg(feature = "memory-shadow")]
     if options.memory_shadow {
-        return collect_memory_shadow(store, options, prepared, _cancel, _phase_origin).await;
+        return collect_memory_shadow(store, options, prepared, cancel, _phase_origin).await;
     }
     let summary = if options.direct_page_commits {
         prepared.run_deferred_projection(store.as_ref()).await?
@@ -359,7 +360,7 @@ async fn collect(
         tracing::debug!(?drained, "sweep writer drained");
         summary
     };
-    finish(store, options, summary, None).await
+    finish(store, options, summary, None, cancel).await
 }
 
 #[cfg(feature = "memory-shadow")]
@@ -435,7 +436,7 @@ async fn collect_memory_shadow(
     );
     summary.rows = rows;
     summary.resource_writes = resource_writes;
-    finish(store, options, summary, Some("on")).await
+    finish(store, options, summary, Some("on"), cancel).await
 }
 
 #[cfg(feature = "memory-shadow")]

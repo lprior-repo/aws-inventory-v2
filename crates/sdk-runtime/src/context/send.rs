@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 use std::future::Future;
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use aws_smithy_runtime::client::auth::no_auth::{NO_AUTH_SCHEME_ID, NoAuthScheme};
 use aws_smithy_runtime::client::identity::IdentityCache;
@@ -229,6 +229,9 @@ impl Context {
                 .call(request)
                 .await
                 .map_err(|error| map_sdk_error(&WireError::dispatch_failure(error)))?;
+            self.shared
+                .clock
+                .observe(response.headers().get("date"), SystemTime::now());
             let body = std::mem::replace(response.body_mut(), SdkBody::taken());
             match body.collect().await {
                 Ok(collected) => {

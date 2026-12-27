@@ -20,6 +20,9 @@ pub enum CredentialError {
 
 impl CredentialError {
     pub fn is_retryable(&self) -> bool {
+        if self.sts_refused() {
+            return false;
+        }
         match self {
             Self::Provider(
                 CredentialsError::InvalidConfiguration(_)
@@ -49,15 +52,26 @@ impl CredentialError {
     }
 
     fn sts_throttled(&self) -> bool {
+        self.any_cause(|cause| {
+            sts_operation_code(cause, STS_THROTTLE_CODES)
+                || cause.to_string() == CREDENTIAL_PROVIDER_THROTTLED
+        })
+    }
+
+    fn sts_refused(&self) -> bool {
+        self.any_cause(|cause| {
+            sts_operation_code(cause, STS_REFUSAL_CODES)
+                || sts_modeled_code(cause, STS_MODELED_REFUSALS)
+        })
+    }
+
+    fn any_cause(&self, matches: impl Fn(&(dyn Error + 'static)) -> bool) -> bool {
         let Self::Provider(inner) = self else {
             return false;
         };
-        let mut current: Option<&(dyn std::error::Error + 'static)> = Some(inner);
+        let mut current: Option<&(dyn Error + 'static)> = Some(inner);
         while let Some(cause) = current {
-            // A replayed cached throttle carries the redacted marker instead
-            // of the original STS error.
-            if sts_operation_throttled(cause) || cause.to_string() == CREDENTIAL_PROVIDER_THROTTLED
-            {
+            if matches(cause) {
                 return true;
             }
             current = cause.source();
@@ -183,20 +197,38 @@ const STS_THROTTLE_CODES: &[&str] = &[
     "EC2ThrottledException",
 ];
 
-fn sts_operation_throttled(error: &(dyn Error + 'static)) -> bool {
+const STS_REFUSAL_CODES: &[&str] = &[
+    "AccessDenied",
+    "AccessDeniedException",
+    "InvalidClientTokenId",
+    "SignatureDoesNotMatch",
+    "UnrecognizedClientException",
+    "MissingAuthenticationToken",
+    "OptInRequired",
+    "ValidationError",
+];
+
+const STS_MODELED_REFUSALS: &[&str] = &[
+    "MalformedPolicyDocumentException",
+    "RegionDisabledException",
+];
+
+fn sts_modeled_code(error: &(dyn Error + 'static), codes: &[&str]) -> bool {
     let text = error.to_string();
-    let Some(code) = text
-        .strip_prefix("unhandled error (")
+    let name = text.split_once(':').map_or(text.as_str(), |(name, _)| name);
+    codes.contains(&name)
+}
+
+fn sts_operation_code(error: &(dyn Error + 'static), codes: &[&str]) -> bool {
+    let text = error.to_string();
+    text.strip_prefix("unhandled error (")
         .and_then(|rest| rest.strip_suffix(')'))
-    else {
-        return false;
-    };
-    STS_THROTTLE_CODES.contains(&code)
+        .is_some_and(|code| codes.contains(&code))
 }
 
 #[cfg(test)]
 mod throttle_tests {
-    use super::{CREDENTIAL_PROVIDER_THROTTLED, CredentialError};
+    use super::{CREDENTIAL_PROVIDER_THROTTLED, CredentialError, Failure};
     use aws_credential_types::provider::error::CredentialsError;
     use std::error::Error;
     use std::fmt;
@@ -276,9 +308,66 @@ mod throttle_tests {
         let rendered = format!("{denied} {denied:?}");
         assert!(!rendered.contains("private-provider-material"));
         assert!(!rendered.contains(CREDENTIAL_PROVIDER_THROTTLED));
-        assert_eq!(
-            denied.to_string(),
-            "an error occurred while loading credentials"
-        );
+        assert!(matches!(denied, CredentialsError::InvalidConfiguration(_)));
+    }
+
+    #[test]
+    fn refused_assume_role_calls_are_terminal_and_transient_ones_retry() {
+        for code in [
+            "AccessDenied",
+            "InvalidClientTokenId",
+            "SignatureDoesNotMatch",
+            "ValidationError",
+        ] {
+            assert!(!provider(code).is_retryable(), "{code} was retryable");
+            assert!(
+                !Failure::capture(&provider(code)).error().is_retryable(),
+                "{code} was cached as retryable"
+            );
+        }
+        for code in [
+            "InternalFailure",
+            "ServiceUnavailable",
+            "ThrottlingException",
+        ] {
+            assert!(provider(code).is_retryable(), "{code} was terminal");
+        }
+    }
+
+    #[derive(Debug)]
+    struct ModeledSts(&'static str);
+
+    impl fmt::Display for ModeledSts {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str(self.0)
+        }
+    }
+
+    impl Error for ModeledSts {}
+
+    fn modeled(text: &'static str) -> CredentialError {
+        CredentialError::Provider(CredentialsError::provider_error(ModeledSts(text)))
+    }
+
+    #[test]
+    fn modeled_sts_refusals_are_terminal_with_or_without_a_message() {
+        for text in [
+            "MalformedPolicyDocumentException",
+            "MalformedPolicyDocumentException: the policy is not valid JSON",
+            "RegionDisabledException",
+            "RegionDisabledException: STS is not activated in this region",
+        ] {
+            assert!(!modeled(text).is_retryable(), "{text} was retryable");
+            assert!(
+                !Failure::capture(&modeled(text)).error().is_retryable(),
+                "{text} was cached as retryable"
+            );
+        }
+        for text in [
+            "ExpiredTokenException: the source session may refresh",
+            "dispatch failure: RegionDisabledException",
+        ] {
+            assert!(modeled(text).is_retryable(), "{text} was terminal");
+        }
     }
 }

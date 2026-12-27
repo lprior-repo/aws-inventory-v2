@@ -1,7 +1,7 @@
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
 #[cfg(not(inventory_verus))]
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::prices::{
     p01::Currency,
@@ -13,6 +13,8 @@ use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv,
 };
+#[cfg(not(inventory_verus))]
+use crate::waste::live_consumer::{self, format_priced_amount, is_historical, source_link_matches};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::{Region, ResourceKey};
 
@@ -258,8 +260,7 @@ impl LambdaRates {
             || rate.unit() != "Lambda-GB-Second"
             || rate.amount().currency() != Currency::USD
             || rate.amount().scaled_units() <= 0
-            || rate.begin_range().bytes().any(|byte| byte != b'0')
-            || rate.end_range() != "Inf"
+            || !rate.is_untiered()
             || !metadata.applies_to().is_empty()
             || !dimension_description_matches(check, rate.description())
         {
@@ -1254,14 +1255,6 @@ impl SavingsRecommendation<'_> {
 }
 
 #[cfg(not(inventory_verus))]
-fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
-    view.historical_sections()
-        .iter()
-        .flat_map(|section| section.findings().iter())
-        .any(|historical| historical.finding() == finding.finding())
-}
-
-#[cfg(not(inventory_verus))]
 fn result_identity_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
     let Some(binding) = result.input().binding.as_ref() else {
         return false;
@@ -1279,18 +1272,6 @@ fn result_evidence_matches(result: &LambdaResult, finding: &FindingView<'_>) -> 
             .binding
             .as_ref()
             .is_some_and(|binding| binding.matches_observation(finding))
-}
-
-#[cfg(not(inventory_verus))]
-fn source_link_matches(
-    section: &SectionView<'_>,
-    finding: &FindingView<'_>,
-    source: &[u8],
-) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
 }
 
 #[cfg(not(inventory_verus))]
@@ -1353,17 +1334,6 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
 }
 
 #[cfg(not(inventory_verus))]
-fn format_priced_amount(micros: i128) -> String {
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        format!("{whole}.00")
-    } else {
-        format!("{whole}.{:06}", fraction)
-    }
-}
-
-#[cfg(not(inventory_verus))]
 #[derive(Debug, thiserror::Error)]
 pub enum LambdaReportError {
     #[error("Lambda savings input could not be validated: {0}")]
@@ -1388,14 +1358,10 @@ fn require_usd_currency(currency: &str) -> Result<(), SavingsInputError> {
 #[cfg(not(inventory_verus))]
 fn outcome_amount_text(outcome: Classification) -> Result<Option<String>, SavingsInputError> {
     match outcome {
-        Classification::Priced { monthly_savings } if monthly_savings <= 0 => {
-            Err(SavingsInputError::InvalidAmount)
-        }
         Classification::Priced { monthly_savings } => {
-            Ok(Some(format_priced_amount(monthly_savings)))
+            live_consumer::priced_amount_text(monthly_savings).map(Some)
         }
-        Classification::NotAssessed(_) => Ok(None),
-        Classification::NotEligible => Ok(None),
+        Classification::NotAssessed(_) | Classification::NotEligible => Ok(None),
     }
 }
 

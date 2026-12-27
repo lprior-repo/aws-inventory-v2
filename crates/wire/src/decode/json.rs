@@ -730,7 +730,10 @@ fn legacy_timestamp(
 
 fn epoch(number: Number) -> Result<DateTime, DecodeError> {
     match number {
-        Number::Float(seconds) => Ok(DateTime::from_secs_f64(seconds)),
+        Number::Float(seconds) if (-I64_LIMIT..I64_LIMIT).contains(&seconds) => {
+            Ok(DateTime::from_secs_f64(seconds))
+        }
+        Number::Float(_) => Err(invalid("epoch-seconds value out of range")),
         Number::NegInt(seconds) => Ok(DateTime::from_secs(seconds)),
         Number::PosInt(seconds) => i64::try_from(seconds)
             .map(DateTime::from_secs)

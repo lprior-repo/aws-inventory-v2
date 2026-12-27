@@ -39,12 +39,15 @@ pub(super) async fn guarded(
     Ok(())
 }
 
-/// Drain every owned task, retaining the last error in observed join order.
 pub(super) async fn join_all(tasks: &mut JoinSet<Result<()>>) -> Result<()> {
     let mut result = Ok(());
     while let Some(joined) = tasks.join_next().await {
-        if let Err(error) = joined.unwrap_or(Err(Error::Task)) {
-            result = Err(error);
+        let ended = match joined {
+            Ok(ended) => ended,
+            Err(_) => Err(Error::Task),
+        };
+        if result.is_ok() {
+            result = ended;
         }
     }
     result
@@ -116,6 +119,23 @@ mod tests {
         assert!(matches!(result, Err(Error::Deadline)));
         assert!(abort.is_cancelled() && dependent.is_cancelled());
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn the_first_failure_survives_later_ones_and_every_task_is_drained() {
+        let mut tasks = JoinSet::new();
+        let first_done = CancellationToken::new();
+        let later = first_done.clone();
+        tasks.spawn(async move {
+            let _done = first_done.drop_guard();
+            Err(Error::Deadline)
+        });
+        tasks.spawn(async move {
+            later.cancelled().await;
+            Err(Error::Draining)
+        });
+        assert!(matches!(join_all(&mut tasks).await, Err(Error::Deadline)));
+        assert!(tasks.is_empty());
     }
 
     #[tokio::test]

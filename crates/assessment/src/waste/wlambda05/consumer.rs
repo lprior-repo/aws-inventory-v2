@@ -1,6 +1,6 @@
 use super::{
-    Architecture, CheckId, Classification, FunctionEvidence, LambdaPolicy, LambdaRates,
-    NotAssessedReason,
+    AccountDurationUsage, Architecture, CheckId, Classification, FunctionEvidence, LambdaPolicy,
+    LambdaPriceError, LambdaRates, NotAssessedReason,
 };
 use crate::evidence::fact::{EvidenceReference, ResourceScope, StableId};
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
@@ -79,7 +79,7 @@ pub fn classify_batch(
     policy: LambdaPolicy,
     rates: LambdaRates,
 ) -> Vec<LambdaResult> {
-    classify_batch_with_rates(view, inputs, policy, Ok(rates), None)
+    classify_batch_with_rates(view, inputs, policy, |_| Ok(rates), None)
 }
 
 pub fn classify_batch_with_price_index(
@@ -88,26 +88,47 @@ pub fn classify_batch_with_price_index(
     policy: LambdaPolicy,
     index: &crate::prices::p02::PriceIndex,
 ) -> Vec<LambdaResult> {
+    let rates = LambdaRates::from_price_index(index);
+    classify_batch_with_rates(view, inputs, policy, |_| rates, Some(index.region()))
+}
+
+pub fn classify_batch_with_price_index_and_usage(
+    view: &AssessmentView<'_>,
+    inputs: &[LambdaInput],
+    policy: LambdaPolicy,
+    index: &crate::prices::p02::PriceIndex,
+    usage: AccountDurationUsage,
+) -> Vec<LambdaResult> {
     classify_batch_with_rates(
         view,
         inputs,
         policy,
-        LambdaRates::from_price_index(index),
+        |input| {
+            LambdaRates::from_price_index_for_usage(
+                index,
+                usage,
+                input.evidence.duration_gb_seconds,
+                input.evidence.arch_share_scaled,
+            )
+        },
         Some(index.region()),
     )
 }
 
-fn classify_batch_with_rates(
+fn classify_batch_with_rates<F>(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
     policy: LambdaPolicy,
-    rates: Result<LambdaRates, super::LambdaPriceError>,
+    rates: F,
     price_region: Option<&Region>,
-) -> Vec<LambdaResult> {
+) -> Vec<LambdaResult>
+where
+    F: Fn(&LambdaInput) -> Result<LambdaRates, LambdaPriceError>,
+{
     let mut results: Vec<LambdaResult> = Vec::new();
     for input in inputs {
         let input_classification =
-            super::classify_with_price_result(input.check, input.evidence, policy, rates);
+            super::classify_with_price_result(input.check, input.evidence, policy, rates(input));
         let mut result = LambdaResult {
             binding: input.binding.clone(),
             check: input.check,
@@ -290,6 +311,23 @@ pub fn assess_lambda_with_price_index(
 ) -> LambdaAssessment {
     LambdaAssessment {
         items: classify_batch_with_price_index(view, &request.inputs, request.policy, index),
+    }
+}
+
+pub fn assess_lambda_with_price_index_and_usage(
+    view: &AssessmentView<'_>,
+    request: &LambdaRequest,
+    index: &crate::prices::p02::PriceIndex,
+    usage: AccountDurationUsage,
+) -> LambdaAssessment {
+    LambdaAssessment {
+        items: classify_batch_with_price_index_and_usage(
+            view,
+            &request.inputs,
+            request.policy,
+            index,
+            usage,
+        ),
     }
 }
 

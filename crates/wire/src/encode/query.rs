@@ -8,7 +8,7 @@ use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_core::record::Value;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
-use super::EncodeError;
+use super::{EncodeError, smithy_format};
 use crate::MAX_DEPTH;
 use crate::ir::{
     ElementIr, ListIr, MapIr, MemberIr, OperationIr, ServiceIr, ShapeId, ShapeIr, ShapeKind,
@@ -91,14 +91,6 @@ fn escape(text: &str, out: &mut Vec<u8>) {
 
 fn unsupported(target: &ShapeIr) -> EncodeError {
     EncodeError::invalid(format!("unsupported input shape {}", target.name))
-}
-
-fn smithy_format(format: TimestampFormat) -> Format {
-    match format {
-        TimestampFormat::DateTime => Format::DateTime,
-        TimestampFormat::HttpDate => Format::HttpDate,
-        TimestampFormat::EpochSeconds => Format::EpochSeconds,
-    }
 }
 
 fn ordinal(index: usize) -> Encoder {

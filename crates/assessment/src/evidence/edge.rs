@@ -7,8 +7,8 @@ use vstd::prelude::*;
 use inventory_core::inventory::ScopeOutcome;
 
 use crate::snapshot::s05::{
-    Endpoint, EndpointEvidenceSet, ReferenceOutcome, Resolution, ResolutionStatus,
-    MAX_SECTION_ENTRIES,
+    Endpoint, EndpointEvidenceSet, MAX_SECTION_ENTRIES, ReferenceOutcome, Resolution,
+    ResolutionStatus,
 };
 use crate::snapshot::s06::{AuthorityScope, AuthoritySnapshot, RecordOutcome, SweepOutcome};
 

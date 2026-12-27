@@ -55,6 +55,21 @@ fn policy_contract_declares_exact_expiry_minimum() {
 }
 
 #[test]
+fn deployed_non_preview_stack_is_not_reported_as_undeployed() {
+    let mut case = evidence();
+    case.preview_environment = Some(false);
+    assert_eq!(
+        classify(&case),
+        Classification::NoFinding(NoFindingReason::NotPreviewEnvironment)
+    );
+    case.deployed = Some(false);
+    assert_eq!(
+        classify(&case),
+        Classification::NoFinding(NoFindingReason::StackNotDeployed)
+    );
+}
+
+#[test]
 fn expiry_boundary_requires_full_ownership_scope_and_emits_only_stack_finding()
 -> Result<(), Box<dyn Error>> {
     let mut case = evidence();

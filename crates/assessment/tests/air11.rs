@@ -12,22 +12,12 @@ use inventory_assessment::report::csv::lifecycle::{
     project_lifecycle as project_lifecycle_with_safe,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-use inventory_core::inventory::{AccountId, EpochMillis, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{EpochMillis, ResourceKey};
 use proptest::prelude::*;
 
-fn resource(
-    account: &str,
-    region: &str,
-    kind: &str,
-    id: &str,
-) -> Result<ResourceKey, Box<dyn Error>> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse(region)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
-}
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::typed_resource_key as resource;
 
 fn safe_view<'view>(
     view: &AssessmentView<'view>,

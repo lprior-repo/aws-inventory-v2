@@ -204,9 +204,6 @@ impl KindMap {
     pub fn reviewed(&self) -> &str {
         &self.reviewed
     }
-    pub fn review_provenance(&self) -> &str {
-        &self.reviewer
-    }
     pub fn lookup(&self, cfn_type: &str) -> Option<&KindEntry> {
         self.entries
             .binary_search_by(|entry| entry.cfn_type.as_str().cmp(cfn_type))

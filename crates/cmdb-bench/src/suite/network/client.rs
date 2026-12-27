@@ -21,7 +21,6 @@ pub(super) struct Factory {
 
 impl Factory {
     pub(super) fn new(case: &Case, ca_pem: Option<&[u8]>) -> SuiteResult<Self> {
-
         let components = RuntimeComponentsBuilder::for_tests()
             .with_time_source(Some(aws_smithy_async::time::SystemTimeSource::new()))
             .build()?;
@@ -87,33 +86,25 @@ pub(super) async fn execute(
     let mut latencies = Vec::new();
     latencies.try_reserve_exact(requests.len())?;
     stream::iter(requests)
-        .map(|request| send(request, case, factory, connector, payload))
+        .map(|request| async move {
+            send_timed(
+                request,
+                case,
+                factory,
+                connector,
+                payload,
+                async |received, status, id, protocol, payload| {
+                    validate(received, status, id, protocol, payload)
+                },
+            )
+            .await
+        })
         .buffer_unordered(case.concurrency)
         .try_fold(latencies, |mut latencies, latency| async move {
             latencies.push(latency);
             Ok(latencies)
         })
         .await
-}
-
-async fn send(
-    request: Request,
-    case: &Case,
-    factory: &Factory,
-    connector: Option<&SharedHttpConnector>,
-    payload: &Bytes,
-) -> SuiteResult<u64> {
-    send_timed(
-        request,
-        case,
-        factory,
-        connector,
-        payload,
-        async |received, status, id, protocol, payload| {
-            validate(received, status, id, protocol, payload)
-        },
-    )
-    .await
 }
 
 async fn send_timed(
@@ -135,7 +126,14 @@ async fn send_timed(
     let received =
         tokio::time::timeout(Duration::from_secs(30), receive(connector, request.request))
             .await??;
-    verify(received, request.status, &request.id, case.protocol, payload).await?;
+    verify(
+        received,
+        request.status,
+        &request.id,
+        case.protocol,
+        payload,
+    )
+    .await?;
     Ok(u64::try_from(started.elapsed().as_nanos())?)
 }
 
@@ -202,8 +200,8 @@ fn validate(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::Fault;
+    use super::*;
 
     fn response() -> Received {
         Received {

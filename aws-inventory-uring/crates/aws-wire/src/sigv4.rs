@@ -5,8 +5,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const EMPTY_PAYLOAD_SHA256: &str =
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-pub const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
-
 const MAX_CACHE_ENTRIES: usize = 256;
 
 pub const MAX_CANONICAL_REQUEST_BYTES: usize = 1024 * 1024;
@@ -484,39 +482,6 @@ impl SigV4Signer {
     ) -> Result<SignedHeaders, SigV4Error> {
         let mut scratch = SigV4Scratch::new();
         self.sign_request_into(creds, req, &mut scratch)?;
-        Ok(scratch_to_signed_headers(scratch))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn sign_with_payload_hash(
-        &mut self,
-        creds: &Credentials,
-        method: &str,
-        host: &str,
-        path: &str,
-        query: &str,
-        extra_headers: &[(&str, &str)],
-        payload_hash: &str,
-        region: &str,
-        service: &str,
-        amz_date: &str,
-        sign_payload_hash_header: bool,
-    ) -> Result<SignedHeaders, SigV4Error> {
-        let mut scratch = SigV4Scratch::new();
-        self.sign_with_payload_hash_into(
-            creds,
-            method,
-            host,
-            path,
-            query,
-            extra_headers,
-            payload_hash,
-            region,
-            service,
-            amz_date,
-            sign_payload_hash_header,
-            &mut scratch,
-        )?;
         Ok(scratch_to_signed_headers(scratch))
     }
 }

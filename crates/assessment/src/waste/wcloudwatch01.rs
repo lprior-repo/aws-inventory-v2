@@ -9,7 +9,6 @@ use crate::evidence::fact::{
 pub mod flux_core;
 pub use flux_core::{DailyIncomingObservation, Observed, STALE_LOOKBACK_DAYS, is_excluded};
 
-pub const MAX_DAILY_OBSERVATIONS: usize = STALE_LOOKBACK_DAYS;
 pub const MAX_EVIDENCE_ROWS: usize = MAX_LOG_ENTRIES / 2;
 pub const BILLING_QUANTITY_SCALE: i128 = 1_000_000;
 pub const LOG_GROUP_SOURCE: &str = "logs:DescribeLogGroups";
@@ -274,13 +273,10 @@ fn evidence_summary(evidence: &LogGroupEvidence) -> EvidenceSummary {
         daily_incoming_bytes: evidence
             .daily_incoming_bytes
             .iter()
-            .take(MAX_DAILY_OBSERVATIONS)
+            .take(STALE_LOOKBACK_DAYS)
             .cloned()
             .collect(),
-        daily_observation_count: evidence
-            .daily_incoming_bytes
-            .len()
-            .min(MAX_DAILY_OBSERVATIONS),
+        daily_observation_count: evidence.daily_incoming_bytes.len().min(STALE_LOOKBACK_DAYS),
         daily_window_complete: evidence.daily_incoming_bytes.len() == STALE_LOOKBACK_DAYS
             && evidence
                 .daily_incoming_bytes
@@ -552,7 +548,7 @@ pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckRe
             NotAssessedReason::EvidenceSourceMismatch(DAILY_METRIC_SOURCE),
         );
     }
-    if evidence.daily_incoming_bytes.len() > MAX_DAILY_OBSERVATIONS {
+    if evidence.daily_incoming_bytes.len() > STALE_LOOKBACK_DAYS {
         return not_assessed(
             id,
             evidence,
@@ -688,13 +684,6 @@ pub fn evaluate_stale_billed_log_storage(evidence: &LogGroupEvidence) -> CheckRe
     )
 }
 
-pub fn evaluate_wcloudwatch01(evidence: &LogGroupEvidence) -> [CheckResult; 2] {
-    [
-        evaluate_infinite_log_retention(evidence),
-        evaluate_stale_billed_log_storage(evidence),
-    ]
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PackError {
     #[error("assessment pack exceeds its row limit")]
@@ -773,7 +762,10 @@ pub fn evaluate_pack(evidence: &[LogGroupEvidence]) -> Result<Vec<CheckResult>, 
                 ));
             }
         } else {
-            results.extend(evaluate_wcloudwatch01(row));
+            results.extend([
+                evaluate_infinite_log_retention(row),
+                evaluate_stale_billed_log_storage(row),
+            ]);
         }
     }
     let mut log = FindingLog::new();

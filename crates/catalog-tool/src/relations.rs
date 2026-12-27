@@ -81,12 +81,7 @@ fn publish(root: &Path, output: &remap::Output, mode: ReportMode) -> Result<(), 
         report::publish(&report_path, &output.report, mode)?;
         return Ok(());
     }
-    publish_artifacts(
-        &rows_path,
-        &report_path,
-        &output.rows,
-        &output.report,
-    )?;
+    publish_artifacts(&rows_path, &report_path, &output.rows, &output.report)?;
     Ok(())
 }
 
@@ -96,18 +91,16 @@ fn publish_artifacts(
     rows: &str,
     report: &str,
 ) -> Result<(), report::ReportError> {
-    let mut rows_publication = crate::package::begin_publish(rows_path).map_err(|source| {
-        report::ReportError::Io {
+    let mut rows_publication =
+        crate::package::begin_publish(rows_path).map_err(|source| report::ReportError::Io {
             file: rows_path.to_path_buf(),
             source,
-        }
-    })?;
-    let mut report_publication = crate::package::begin_publish(report_path).map_err(|source| {
-        report::ReportError::Io {
+        })?;
+    let mut report_publication =
+        crate::package::begin_publish(report_path).map_err(|source| report::ReportError::Io {
             file: report_path.to_path_buf(),
             source,
-        }
-    })?;
+        })?;
     rows_publication
         .stage(|file| -> io::Result<()> {
             file.write_all(rows.as_bytes())?;

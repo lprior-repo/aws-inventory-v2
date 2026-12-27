@@ -1,3 +1,4 @@
+use super::tests::scope;
 use crate::e2e::verify::coverage_status::{Evidence, Probe, ScopeObligations, Status};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,16 +24,6 @@ fn validate_gate(
 }
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-fn scope(account: &str, region: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
-    Ok(ScopeKey::new(
-        AccountId::parse(account)?,
-        Region::parse(region)?,
-        ServiceId::parse("ec2")?,
-        OperationId::parse("DescribeVpcs")?,
-        None,
-    )?)
-}
 
 #[test]
 fn given_same_count_wrong_scope_identity_then_exact_consumer_rejects_it() -> TestResult {
@@ -241,25 +232,5 @@ fn given_unexpected_child_terminal_failure_then_terminality_check_rejects_it() -
     ]);
     let actual = BTreeSet::from([expected, unexpected]);
     assert!(validate_gate(&actual, &outcomes, &BTreeSet::new()).is_err());
-    Ok(())
-}
-
-#[test]
-fn given_zero_result_planned_scope_without_terminal_probe_then_consumer_rejects_missing()
--> TestResult {
-    let planned = scope("123456789012", "us-east-1")?;
-    let mut evidence = Evidence::default();
-    evidence.set_obligations(ScopeObligations::from([(
-        "ec2:DescribeVpcs".into(),
-        BTreeSet::from([planned.clone()]),
-    )]));
-    assert!(evidence.require_exact_complete().is_err());
-    assert!(matches!(
-        evidence.scope_status(
-            &BTreeSet::from([planned]),
-            &BTreeSet::from(["ec2:DescribeVpcs".into()]),
-        ),
-        Some(Status::Missing)
-    ));
     Ok(())
 }

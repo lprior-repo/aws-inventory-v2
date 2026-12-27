@@ -901,7 +901,6 @@ fn empty_queue_suggests_clearing_search_or_filter_when_searching() {
 #[test]
 fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_returned() -> TestResult
 {
-
     let Err(error) = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 60) else {
         return Err("a refused thread must not start a worker".into());
     };
@@ -933,7 +932,6 @@ fn first_result<T>(worker: &OperationsWorker, job: impl FnOnce(ResultEvent) -> T
 #[test]
 fn given_a_stack_size_the_system_allows_when_a_refresh_is_queued_then_the_worker_serves_it()
 -> TestResult {
-
     let worker = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 20)?;
     worker.refresh(UNREACHABLE_DB.to_owned(), 1, view(OutcomeFilter::All, ""))?;
     let (request, result) = first_result(&worker, |event| (event.request, event.result))?;
@@ -970,7 +968,6 @@ fn accept_worker(listener: &std::net::TcpListener) -> TestResult<std::net::TcpSt
 #[test]
 fn given_a_worker_mid_refresh_when_two_more_refreshes_arrive_then_the_third_is_refused()
 -> TestResult {
-
     let worker = OperationsWorker::start(SignalToUI::default())?;
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let target = format!("postgres://nobody@{}/absent", listener.local_addr()?);
@@ -991,7 +988,6 @@ fn given_a_worker_mid_refresh_when_two_more_refreshes_arrive_then_the_third_is_r
 
 #[test]
 fn given_a_worker_mid_refresh_when_the_panel_goes_away_then_drop_is_prompt() -> TestResult {
-
     let worker = OperationsWorker::start(SignalToUI::default())?;
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let target = format!("postgres://nobody@{}/absent", listener.local_addr()?);
@@ -1014,7 +1010,6 @@ fn given_a_worker_mid_refresh_when_the_panel_goes_away_then_drop_is_prompt() -> 
 
 #[test]
 fn a_worker_whose_thread_never_started_reports_that_it_stopped() {
-
     let (commands, receiver) = mpsc::sync_channel(1);
     drop(receiver);
     let worker = OperationsWorker {

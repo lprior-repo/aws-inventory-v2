@@ -146,18 +146,6 @@ impl TlsConfigOptions {
     }
 
     #[must_use]
-    pub fn with_alpn_protocols(mut self, protocols: Vec<Vec<u8>>) -> Self {
-        self.alpn_protocols = protocols;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_session_cache_entries(mut self, entries: usize) -> Self {
-        self.session_cache_entries = entries;
-        self
-    }
-
-    #[must_use]
     pub const fn with_classical_tls(mut self, enabled: bool) -> Self {
         self.classical_tls = enabled;
         self
@@ -291,11 +279,6 @@ impl TlsConfig {
     }
 
     #[must_use]
-    pub const fn client_config(&self) -> &Arc<ClientConfig> {
-        &self.inner
-    }
-
-    #[must_use]
     pub const fn is_classical_tls(&self) -> bool {
         self.classical_tls
     }
@@ -383,12 +366,6 @@ impl TlsStream {
         stream
     }
 
-    pub fn reset_handshake_timer(&mut self) {
-        if self.handshake_stats.is_none() {
-            self.handshake_started_at = Instant::now();
-        }
-    }
-
     #[must_use]
     pub fn is_handshaking(&self) -> bool {
         self.conn.is_handshaking()
@@ -420,14 +397,6 @@ impl TlsStream {
     }
 
     #[must_use]
-    pub fn handshake_elapsed(&self) -> Duration {
-        match self.handshake_stats {
-            Some(stats) => stats.duration,
-            None => self.handshake_started_at.elapsed(),
-        }
-    }
-
-    #[must_use]
     pub fn negotiated_protocol(&self) -> Option<NegotiatedProtocol> {
         if let Some(stats) = self.handshake_stats {
             return Some(stats.negotiated_protocol);
@@ -436,18 +405,6 @@ impl TlsStream {
             return Some(NegotiatedProtocol::from_alpn(self.conn.alpn_protocol()));
         }
         None
-    }
-
-    #[must_use]
-    pub fn negotiated_alpn(&self) -> Option<&[u8]> {
-        self.conn.alpn_protocol()
-    }
-
-    #[must_use]
-    pub fn negotiated_kx_group(&self) -> Option<NamedGroup> {
-        self.conn
-            .negotiated_key_exchange_group()
-            .map(|group| group.name())
     }
 
     pub fn feed_ciphertext(&mut self, mut ciphertext: &[u8]) -> Result<TlsReadStatus, TlsError> {
@@ -535,13 +492,6 @@ impl TlsStream {
         Ok(written)
     }
 
-    pub fn write_plaintext(&mut self, plaintext: &[u8]) -> Result<usize, TlsError> {
-        if plaintext.is_empty() {
-            return Ok(0);
-        }
-        self.conn.writer().write(plaintext).map_err(TlsError::Io)
-    }
-
     pub fn write_all_plaintext(&mut self, plaintext: &[u8]) -> Result<(), TlsError> {
         if plaintext.is_empty() {
             return Ok(());
@@ -550,20 +500,6 @@ impl TlsStream {
             .writer()
             .write_all(plaintext)
             .map_err(TlsError::Io)
-    }
-
-    pub fn read_plaintext(&mut self, dst: &mut [u8]) -> Result<usize, TlsError> {
-        if dst.is_empty() {
-            return Ok(0);
-        }
-        match self.conn.reader().read(dst) {
-            Ok(n) => {
-                self.plaintext_bytes_available = self.plaintext_bytes_available.saturating_sub(n);
-                Ok(n)
-            }
-            Err(err) if err.kind() == io::ErrorKind::WouldBlock => Ok(0),
-            Err(err) => Err(TlsError::Io(err)),
-        }
     }
 
     pub fn read_plaintext_into(&mut self, dst: &mut Vec<u8>) -> Result<usize, TlsError> {
@@ -594,11 +530,6 @@ impl TlsStream {
     #[must_use]
     pub const fn connection(&self) -> &ClientConnection {
         &self.conn
-    }
-
-    #[must_use]
-    pub fn connection_mut(&mut self) -> &mut ClientConnection {
-        &mut self.conn
     }
 
     fn maybe_record_handshake_complete(&mut self) {

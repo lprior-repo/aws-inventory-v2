@@ -58,7 +58,10 @@ fn classification(error: &SweepError) -> (&'static str, Option<&'static str>) {
         SweepError::Api(ApiError::Transient(_))
         | SweepError::Api(ApiError::RetryAfter { .. })
         | SweepError::Api(ApiError::RetryExhausted { .. }) => ("transport", None),
-        SweepError::Api(ApiError::Denied(message)) => provider_code(message, "denied"),
+        SweepError::Api(ApiError::Denied(message)) => match provider_code(message, "denied") {
+            ("input_shape", _) => ("denied", None),
+            classified => classified,
+        },
         SweepError::Api(ApiError::Permanent(message)) => match message.as_str() {
             value if value.starts_with("response decode failure:") => ("decode", None),
             value => provider_code(value, "unknown"),
@@ -121,10 +124,7 @@ mod tests {
         assert_eq!(detail(&denied), "scope-failure:v1:denied:AccessDenied");
         assert_eq!(detail(&disabled), "scope-failure:v1:disabled:OptInRequired");
         assert!(is_confirmed_disabled(&disabled));
-        assert_eq!(
-            detail(&denied_shape),
-            "scope-failure:v1:input_shape:ValidationException"
-        );
+        assert_eq!(detail(&denied_shape), "scope-failure:v1:denied");
         assert_eq!(detail(&embedded_code), "scope-failure:v1:denied");
         assert_eq!(detail(&prerequisite), "scope-failure:v1:prerequisite");
         assert_eq!(

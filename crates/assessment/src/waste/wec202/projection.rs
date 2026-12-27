@@ -46,15 +46,6 @@ impl<'a> Finding<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
-pub enum UnpricedReason {
-    NotAssessed(NotAssessedReason),
-    NotEligible,
-    Excluded(&'static str),
-    BelowThreshold,
-}
-
 pub const MAX_SUBJECT_ID_BYTES: usize = 4096;
 
 const MAX_ROW_BYTES: usize = 8704;
@@ -207,38 +198,12 @@ fn subject_id_text(subject_id: &str) -> Result<String, Wec202ProjectionError> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{
-        CheckId, Classification, Exclusion, InstanceEvidence, InstanceKind, ObservationEvidence,
-        Wec202Config,
-    };
+    use super::super::tests::mem_inst;
+    use super::super::{CheckId, Classification, Exclusion, InstanceEvidence, Wec202Config};
     use super::*;
 
     fn cfg() -> Wec202Config {
         Wec202Config::default()
-    }
-
-    fn obs(lookback: Option<i128>) -> ObservationEvidence {
-        ObservationEvidence {
-            lookback_days: lookback,
-            required_min_days: 14,
-        }
-    }
-
-    fn mem_inst(gib: i128, peak: Option<i128>, cost: i128, target: i128) -> InstanceEvidence {
-        InstanceEvidence {
-            kind: InstanceKind::MemoryOptimized,
-            provisioned_memory_gib: gib,
-            observed_peak_memory_gib: peak,
-            accelerator_count: 0,
-            observed_peak_accelerator_pct: None,
-            observation: obs(Some(30)),
-            monthly_cost_cents: Some(cost),
-            target_monthly_cost_cents: Some(target),
-            #[cfg(not(inventory_verus))]
-            resource_identity_digest: None,
-            instance_type_digest: None,
-            exclusion: None,
-        }
     }
 
     fn pure_projection_finding(subject_id: i128) -> Finding<'static> {

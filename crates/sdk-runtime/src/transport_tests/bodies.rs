@@ -106,6 +106,58 @@ async fn gzip_response_is_decoded_with_both_size_limits() -> TestResult {
 }
 
 #[tokio::test]
+async fn only_an_outermost_gzip_layer_is_decoded_and_stripped() -> TestResult {
+    use std::io::Write;
+
+    use flate2::{Compression, write::GzEncoder};
+    use http::header::CONTENT_ENCODING;
+
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(b"inner")?;
+    let compressed = Bytes::from(encoder.finish()?);
+    let cases: [(&[&'static str], bool, &[&str]); 6] = [
+        (&["GZIP"], true, &[]),
+        (&["br, gzip"], true, &["br"]),
+        (&["br", "gzip"], true, &["br"]),
+        (&["zstd, br", "gzip, identity"], true, &["zstd, br"]),
+        (&["gzip, br"], false, &["gzip, br"]),
+        (&["gzip", "br"], false, &["gzip", "br"]),
+    ];
+    for (sent, decodes, left) in cases {
+        let mut encoded = response(SdkBody::from(compressed.clone()))?;
+        for value in sent {
+            encoded.headers_mut().try_append(CONTENT_ENCODING, *value)?;
+        }
+        let mut decoded = prepare_response(encoded, 256, SharedStatistics::default(), false, None)
+            .await
+            .map_err(std::io::Error::other)?;
+        ensure(
+            decoded
+                .headers()
+                .get_all(CONTENT_ENCODING)
+                .eq(left.iter().copied()),
+            "the remaining encodings must be kept in order",
+        )?;
+        let body = decoded
+            .take_body()
+            .collect()
+            .await
+            .map_err(std::io::Error::other)?
+            .to_bytes();
+        let expected = if decodes {
+            &b"inner"[..]
+        } else {
+            compressed.as_ref()
+        };
+        ensure(
+            body.as_ref() == expected,
+            "gzip must be decoded only when outermost",
+        )?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn empty_gzip_response_decodes_to_an_empty_body() -> TestResult {
     use http::header::CONTENT_ENCODING;
 

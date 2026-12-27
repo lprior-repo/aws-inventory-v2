@@ -339,10 +339,6 @@ impl EvidenceCoverage {
         }
     }
 
-    pub const fn includes_complete(&self) -> bool {
-        self.complete
-    }
-
     pub const fn includes_partial(&self) -> bool {
         self.partial
     }

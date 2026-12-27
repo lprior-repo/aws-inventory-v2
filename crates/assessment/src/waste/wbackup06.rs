@@ -1072,13 +1072,11 @@ pub fn consume_savings_csv<'a>(
     lookback: i128,
     currency: &'a str,
 ) -> Result<String, BatchSavingsError> {
-    use crate::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv};
+    use crate::report::csv::savings::{
+        BillingPeriod, SavingsRecommendationInput, encode_savings_csv,
+    };
 
-    let mut output = String::new();
-    output
-        .try_reserve_exact(SAVINGS_CSV_HEADER.len())
-        .map_err(|_| BatchSavingsError::Allocation)?;
-    output.push_str(SAVINGS_CSV_HEADER);
+    let mut priced = Vec::new();
     for assessment in consume_subjects(rows, threshold, lookback) {
         for finding in assessment.all() {
             let Finding::Match {
@@ -1132,43 +1130,37 @@ pub fn consume_savings_csv<'a>(
                 id if id == CheckId::ExpiredAmiArchive.as_str() => CheckId::ExpiredAmiArchive,
                 _ => continue,
             };
-            let record = {
-                let mut amount = String::new();
-                let Some(recommendation) = priced_recommendation(
-                    BackupPricingContext {
-                        check,
-                        evidence,
-                        threshold,
-                        lookback,
-                        currency,
-                        period: BillingPeriod::Monthly,
-                    },
-                    finding_view,
-                    &mut amount,
-                )?
-                else {
-                    continue;
-                };
-                let recommendations = [recommendation];
-                encode_savings_csv(view, safe_report, &recommendations)?
-            };
-            let Some(row) = record.get(SAVINGS_CSV_HEADER.len()..) else {
-                continue;
-            };
-            output
-                .len()
-                .checked_add(row.len())
-                .filter(|length| {
-                    *length <= crate::report::csv::savings::MAX_SAVINGS_CSV_OUTPUT_BYTES
-                })
-                .ok_or(crate::report::csv::savings::SavingsProjectionError::OutputTooLarge)?;
-            output
-                .try_reserve(row.len())
-                .map_err(|_| BatchSavingsError::Allocation)?;
-            output.push_str(row);
+            let mut amount = String::new();
+            if priced_recommendation(
+                BackupPricingContext {
+                    check,
+                    evidence,
+                    threshold,
+                    lookback,
+                    currency,
+                    period: BillingPeriod::Monthly,
+                },
+                finding_view,
+                &mut amount,
+            )?
+            .is_some()
+            {
+                priced.push((finding_view, amount));
+            }
         }
     }
-    Ok(output)
+    let recommendations = priced
+        .iter()
+        .map(|(finding, amount)| {
+            SavingsRecommendationInput::new(
+                *finding,
+                Some(amount),
+                currency,
+                BillingPeriod::Monthly,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(encode_savings_csv(view, safe_report, &recommendations)?)
 }
 
 #[cfg(test)]

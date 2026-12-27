@@ -581,8 +581,7 @@ impl StreamRates {
             || rate.dimension_code() != dimension_code
             || rate.unit() != "MetricUpdate"
             || rate.amount().currency() != currency
-            || !rate.begin_range().bytes().all(|byte| byte == b'0')
-            || rate.end_range() != "Inf"
+            || !rate.is_untiered()
         {
             return Self::unresolved();
         }
@@ -686,8 +685,7 @@ fn offer_binding(
             || candidate.dimension_code() != rate.dimension_code()
             || candidate.amount().currency() != Currency::USD
             || candidate.unit() != "MetricUpdate"
-            || !candidate.begin_range().bytes().all(|byte| byte == b'0')
-            || candidate.end_range() != "Inf"
+            || !candidate.is_untiered()
         {
             continue;
         }

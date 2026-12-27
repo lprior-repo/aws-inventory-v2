@@ -594,14 +594,15 @@ fn cost_report_is_the_pipeline_over_an_export() -> Result<(), Refusal> {
             .collect(),
         claimed_rows: 3,
     };
-    let keys = crate::cost_command::lookup_keys(&export)?;
+    let ledger = crate::cost_command::reconcile(&export)?;
+    let keys = crate::cost_command::lookup_keys(&ledger);
     assert_eq!(keys.len(), 2);
     let stored: BTreeSet<CandidateKey> = keys.iter().take(1).cloned().collect();
-    let report = crate::cost_command::cost_report(&export, "2026-01", Some(&stored))?;
+    let report = crate::cost_command::cost_report(&export, &ledger, "2026-01", Some(&stored))?;
     assert_eq!(report, run(&parts, Some(&stored))?);
     assert_eq!(report.parts, 3);
     assert_eq!(report.candidate.map(|counts| counts.matched), Some(1));
-    let unjoined = crate::cost_command::cost_report(&export, "2026-01", None)?;
+    let unjoined = crate::cost_command::cost_report(&export, &ledger, "2026-01", None)?;
     assert_eq!(unjoined, run(&parts, None)?);
     assert_eq!(
         serde_json::from_str::<Value>(&render_json(&report)).ok(),
@@ -612,11 +613,9 @@ fn cost_report_is_the_pipeline_over_an_export() -> Result<(), Refusal> {
         ..export
     };
     assert_eq!(
-        crate::cost_command::lookup_keys(&wrong).map_err(|refusal| refusal.reason),
-        Err(Reason::RowCountMismatch)
-    );
-    assert_eq!(
-        crate::cost_command::cost_report(&wrong, "2026-01", None).map_err(|refusal| refusal.reason),
+        crate::cost_command::reconcile(&wrong)
+            .map(|_| ())
+            .map_err(|refusal| refusal.reason),
         Err(Reason::RowCountMismatch)
     );
     Ok(())

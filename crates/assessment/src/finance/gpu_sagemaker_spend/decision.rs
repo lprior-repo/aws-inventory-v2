@@ -102,7 +102,7 @@ fn is_sagemaker_gpu_usage(usage: &str, region: &str) -> bool {
     is_gpu_instance_type(instance_type)
 }
 
-fn valid_region_token(token: &str, region: &str) -> bool {
+pub(crate) fn valid_region_token(token: &str, region: &str) -> bool {
     matches!(
         (token, region),
         ("USE1", "us-east-1")

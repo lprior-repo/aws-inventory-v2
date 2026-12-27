@@ -38,7 +38,10 @@ pub(crate) fn plan(workspace: &Path, args: &SweepArgs) -> Result<Plan, String> {
                 .filter(|step| !step.kind.is_empty())
                 .map(|step| step.service.clone())
                 .collect();
-            Ok(ParsedRecipe { name, step_services })
+            Ok(ParsedRecipe {
+                name,
+                step_services,
+            })
         })
         .collect::<Result<Vec<_>, String>>()?;
     plan_recipes(seeds, args, recipes)
@@ -56,12 +59,7 @@ fn plan_recipes(
     recipes: Vec<ParsedRecipe>,
 ) -> Result<Plan, String> {
     let names: Vec<String> = recipes.iter().map(|recipe| recipe.name.clone()).collect();
-    if names.is_empty()
-        || args
-            .services
-            .iter()
-            .any(|service| !names.contains(service))
-    {
+    if names.is_empty() || args.services.iter().any(|service| !names.contains(service)) {
         return Err("requested seed service has no recipe".into());
     }
     let services = if args.profile == Profile::Full && args.services.is_empty() {
@@ -140,7 +138,10 @@ mod tests {
     use super::{ParsedRecipe, plan_recipes};
     use std::path::PathBuf;
 
-    fn parse_args(profile: &str, services: &[&str]) -> Result<super::super::args::SweepArgs, String> {
+    fn parse_args(
+        profile: &str,
+        services: &[&str],
+    ) -> Result<super::super::args::SweepArgs, String> {
         let mut words: Vec<String> = vec![
             "--collector".into(),
             "c".into(),
@@ -155,8 +156,8 @@ mod tests {
     }
 
     #[test]
-    fn pure_planner_derives_services_from_recipes_and_steps() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn pure_planner_derives_services_from_recipes_and_steps()
+    -> Result<(), Box<dyn std::error::Error>> {
         let recipes = vec![
             ParsedRecipe {
                 name: "s3".into(),
@@ -178,8 +179,8 @@ mod tests {
     }
 
     #[test]
-    fn pure_planner_full_profile_defaults_to_empty_services() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn pure_planner_full_profile_defaults_to_empty_services()
+    -> Result<(), Box<dyn std::error::Error>> {
         let recipes = vec![ParsedRecipe {
             name: "s3".into(),
             step_services: vec!["dynamodb".into()],

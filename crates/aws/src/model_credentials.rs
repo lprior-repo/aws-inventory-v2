@@ -31,6 +31,11 @@ struct Inner {
     admission: tokio::sync::Semaphore,
 }
 
+enum Admitted<'a> {
+    Published(aws_credential_types::Credentials),
+    Leader(tokio::sync::SemaphorePermit<'a>),
+}
+
 impl fmt::Debug for ProfileCredentials {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -120,8 +125,7 @@ impl ProfileCredentials {
         if let Some(credentials) = self.try_cached()? {
             return Ok(credentials);
         }
-        self.refresh().await?;
-        self.try_cached()?.ok_or(CredentialError::Expired)
+        self.refresh().await
     }
 
     pub fn credentials_provider(&self) -> SharedCredentialsProvider {
@@ -140,15 +144,11 @@ impl ProfileCredentials {
     }
 
     #[tracing::instrument(level = "debug", skip_all, name = "credentials.refresh")]
-    async fn refresh(&self) -> Result<(), CredentialError> {
+    async fn refresh(&self) -> Result<aws_credential_types::Credentials, CredentialError> {
         let Ok(_admission) = self.inner.admission.try_acquire() else {
             // Publication can race the first cache miss. A completed refresh
             // needs neither a waiter slot nor another provider call.
-            return self
-                .inner
-                .cache
-                .read(cache::Now::capture(), |_| ())?
-                .ok_or(CredentialError::Busy);
+            return self.cached_raw()?.ok_or(CredentialError::Busy);
         };
         let deadline = Instant::now()
             .checked_add(self.inner.options.resolve_timeout)
@@ -162,28 +162,24 @@ impl ProfileCredentials {
             tokio::select! {
                 biased;
                 () = self.inner.published.notified() => {
-                    if self.inner.cache.read(cache::Now::capture(), |_| ())?.is_some() {
-                        return Ok(None);
+                    if let Some(credentials) = self.cached_raw()? {
+                        return Ok(Admitted::Published(credentials));
                     }
                     acquire.await
                 }
                 permit = &mut acquire => permit,
             }
-            .map(Some)
+            .map(Admitted::Leader)
             .map_err(|_| CredentialError::CacheUnavailable)
         })
         .await
         .map_err(|_| CredentialError::Timeout)??;
-        if refresh.is_none() {
-            return Ok(());
-        }
-        if self
-            .inner
-            .cache
-            .read(cache::Now::capture(), |_| ())?
-            .is_some()
-        {
-            return Ok(());
+        let _permit = match refresh {
+            Admitted::Published(credentials) => return Ok(credentials),
+            Admitted::Leader(permit) => permit,
+        };
+        if let Some(credentials) = self.cached_raw()? {
+            return Ok(credentials);
         }
         let loaded = self.fetch(deadline).await;
         let result = self.inner.cache.publish(

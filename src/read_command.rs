@@ -37,8 +37,7 @@ pub(super) async fn run(command: ReadCommand) -> Result<ExitCode> {
     let result = execute(&reader, spec, command, &cancel).await;
     let joined = watcher.finish("joining read signal watcher").await;
     reader.close().await;
-    joined?;
-    result
+    crate::command_output::settle(result, joined)
 }
 
 async fn execute(
@@ -139,7 +138,7 @@ fn query(options: &ReadSourceArgs) -> Result<QuerySpec> {
             "query-file is mutually exclusive with inline filter flags"
         );
         let mut bytes = Vec::new();
-        std::fs::File::open(path)?
+        crate::catalog::open_regular(path)?
             .take(65_537)
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= 65_536, "query file exceeds 64 KiB");

@@ -487,7 +487,6 @@ Use the existing lanes for the rest of the system:
 | Concern | Existing lane |
 |---|---|
 | Full collector, emulator, graph projection and account readiness | `cmdb-bench sweep`, plus [fleet end-to-end verification](FLEET_E2E.md) |
-| Official SDK versus generated JSON/XML decoding, request encoding and signing | [fastpath workspace](../bench/fastpath/README.md) and its existing platform workflow |
 | Scheduler completion/claim behavior | `cargo test --release -p inventory-sweep benchmark_ready_completion_claims -- --ignored --nocapture` |
 | Real account endpoints, permissions, service-specific behavior and quotas | [disposable AWS verification](DISPOSABLE_AWS_E2E.md) and the live-account runbook |
 | Native graph server plans and traversal | Existing opt-in `inventory-graph` Falkor integration tests |

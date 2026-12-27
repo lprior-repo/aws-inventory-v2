@@ -54,14 +54,13 @@ pub fn encode_scoped_savings<'data>(
     {
         return Ok(None);
     }
-    let current = current_finding(view, log, assessment.subject)?;
+    let finding = current_finding(view, log, assessment.subject)?;
     require_original(
-        &current,
+        &finding,
         priced.original(),
         priced.resource(),
         assessment.id,
     )?;
-    let finding = current.into_finding();
     let (amount, currency) = amount_and_currency(finding.finding(), priced)?;
     let recommendation =
         SavingsRecommendationInput::new(finding, Some(&amount), &currency, billing_period)?;

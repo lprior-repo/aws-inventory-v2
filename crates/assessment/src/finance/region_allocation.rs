@@ -76,13 +76,6 @@ impl std::fmt::Display for BillRegionSummaryError<'_> {
 }
 
 impl BillRegionSummaryError<'_> {
-    pub const fn ledger_error(&self) -> Option<&BillError<'_>> {
-        match self {
-            Self::Ledger(error) => Some(error),
-            Self::Allocation(_) => None,
-        }
-    }
-
     pub const fn allocation_error(&self) -> Option<RegionAllocationError> {
         match self {
             Self::Ledger(_) => None,

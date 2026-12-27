@@ -22,9 +22,6 @@ pub enum PredicateObserved {
     ScheduleValuesDistinct,
     ScheduleValuesIdentical,
     Unprotected,
-    Protected(ProtectionState),
-    ChainEmpty,
-    ChainFresh,
     NewestAmiAgeDays(i64),
     LiveLaunchTemplateReference,
 }
@@ -48,7 +45,6 @@ pub enum MissingField {
     AmiCreationDate,
     LaunchTemplateReferences,
     PlanWindowStart,
-    PlanWindowEnd,
     BackupPlanWindowEnd,
     BackupPlanEntries,
     BackupPlanScheduleSet,

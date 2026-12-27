@@ -21,8 +21,29 @@ pub fn read_catalog(path: &Path) -> Result<Vec<u8>> {
         .with_context(|| format!("reading catalog {}", path.display()))
 }
 
+pub fn open_regular(path: &Path) -> Result<File> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    let file = options
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    ensure!(
+        file.metadata()
+            .with_context(|| format!("inspecting {}", path.display()))?
+            .is_file(),
+        "{} is not a regular file",
+        path.display()
+    );
+    Ok(file)
+}
+
 pub fn read_bounded(path: &Path, maximum: usize) -> Result<Vec<u8>> {
-    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let file = open_regular(path)?;
     let mut bytes = Vec::new();
     file.take(u64::try_from(maximum)?.saturating_add(1))
         .read_to_end(&mut bytes)?;
@@ -76,6 +97,24 @@ mod tests {
                 .any(|kind| kind == "AWS::CertificateManager::Certificate"),
             "ACM certificate is sourced via ListTagsForCertificate"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn read_bounded_refuses_a_directory() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        assert!(read_bounded(dir.path(), 1024).is_err());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_bounded_refuses_a_fifo_without_blocking() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let fifo = dir.path().join("pipe");
+        let status = std::process::Command::new("mkfifo").arg(&fifo).status()?;
+        ensure!(status.success(), "mkfifo failed");
+        assert!(read_bounded(&fifo, 1024).is_err());
         Ok(())
     }
 

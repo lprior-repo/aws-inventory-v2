@@ -1,5 +1,3 @@
-
-
 use super::{ClassifyError, Deployment, Stored, field, flag, text};
 use inventory_core::{
     catalog::Catalog,
@@ -28,7 +26,6 @@ pub(crate) const AWS_ALIAS_PREFIX: &str = "alias/aws/";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Evidence {
-
     scopes: HashMap<String, HashMap<String, Scope>>,
 
     empty: Scope,
@@ -89,7 +86,6 @@ struct VpcSources {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Scope {
-
     vpc_sources: HashMap<String, VpcSources>,
 
     pub(crate) security_groups: HashMap<String, LinkedFlag>,
@@ -191,7 +187,6 @@ fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
     }
 }
 impl Evidence {
-
     #[must_use]
     pub fn vpc_state(&self, stored: Stored<'_>, vpc: &str) -> VpcEvidenceState {
         self.scope(stored).vpc_state(vpc)

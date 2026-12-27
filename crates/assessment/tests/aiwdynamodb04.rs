@@ -437,37 +437,15 @@ fn assert_rejected(
     policy: Policy,
 ) -> TestResult<Value> {
     let adverse = observation(case, resource, evidence);
-    let adverse_batch = std::slice::from_ref(&adverse);
-    expect!(
-        recommendations_for_view(view, adverse_batch, policy)
-            .map_err(|error| context_error("rejected recommendations", error))?
-            .is_empty()
-    );
-    let rejected = encode_dynamodb_report(view, adverse_batch, policy)
-        .map_err(|error| context_error("rejected report", error))?;
-    assert_empty_report(&rejected)?;
+    assert_unbound(view, std::slice::from_ref(&adverse), policy)?;
 
     let valid = observation(case, resource, case.valid);
-    let mut adverse_with_valid_reference = adverse.clone();
+    let mut adverse_with_valid_reference = adverse;
     adverse_with_valid_reference.evidence_reference = valid.evidence_reference;
     let mixed = [valid.clone(), adverse_with_valid_reference.clone()];
-    expect!(
-        recommendations_for_view(view, &mixed, policy)
-            .map_err(|error| context_error("mixed recommendations", error))?
-            .is_empty()
-    );
-    let mixed_report = encode_dynamodb_report(view, &mixed, policy)
-        .map_err(|error| context_error("mixed report", error))?;
-    assert_empty_report(&mixed_report)?;
+    assert_unbound(view, &mixed, policy)?;
     let adverse_first = [adverse_with_valid_reference, valid.clone()];
-    expect!(
-        recommendations_for_view(view, &adverse_first, policy)
-            .map_err(|error| context_error("adverse-first recommendations", error))?
-            .is_empty()
-    );
-    let adverse_first_report = encode_dynamodb_report(view, &adverse_first, policy)
-        .map_err(|error| context_error("adverse-first report", error))?;
-    assert_empty_report(&adverse_first_report)?;
+    assert_unbound(view, &adverse_first, policy)?;
 
     let recovered = [valid];
     let recovered_recommendations = recommendations_for_view(view, &recovered, policy)
@@ -482,16 +460,15 @@ fn assert_rejected(
 
 fn assert_unbound(
     view: &AssessmentView<'_>,
-    observation: DynamoDbObservation,
+    observations: &[DynamoDbObservation],
     policy: Policy,
 ) -> TestResult<()> {
-    let observations = [observation];
     expect!(
-        recommendations_for_view(view, &observations, policy)
+        recommendations_for_view(view, observations, policy)
             .map_err(|error| context_error("unbound recommendations", error))?
             .is_empty()
     );
-    let report = encode_dynamodb_report(view, &observations, policy)
+    let report = encode_dynamodb_report(view, observations, policy)
         .map_err(|error| context_error("unbound report", error))?;
     assert_empty_report(&report)?;
     Ok(())
@@ -561,7 +538,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
                 );
             }
         }
-        assert_unbound(&assessment_view, forged, policy)?;
+        assert_unbound(&assessment_view, &[forged], policy)?;
         for adverse in [
             case.missing_signal,
             case.missing_interval,
@@ -571,16 +548,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
             let valid = observation(case, resource, case.valid);
             let mut adverse_first = observation(case, resource, adverse);
             adverse_first.evidence_reference = valid.evidence_reference;
-            let adverse_first_batch = [adverse_first, valid];
-            expect!(
-                recommendations_for_view(&assessment_view, &adverse_first_batch, policy)
-                    .map_err(|error| context_error("adverse-first recommendations", error))?
-                    .is_empty()
-            );
-            let adverse_first_report =
-                encode_dynamodb_report(&assessment_view, &adverse_first_batch, policy)
-                    .map_err(|error| context_error("adverse-first report", error))?;
-            assert_empty_report(&adverse_first_report)?;
+            assert_unbound(&assessment_view, &[adverse_first, valid], policy)?;
         }
 
         let mut stale_timestamp = observation(case, resource, case.valid);
@@ -604,7 +572,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
             stale_period,
             wrong_check,
         ] {
-            assert_unbound(&assessment_view, unbound, policy)?;
+            assert_unbound(&assessment_view, &[unbound], policy)?;
         }
         let recovered = assert_accepted(&assessment_view, case, resource, case.valid, policy)?;
         expect_eq!(recovered, accepted_report);

@@ -73,27 +73,9 @@ fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
-fn finding(source: &[u8], subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
-            usd_micros: 125_000_000,
-        },
-    )?;
-    Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([17; 32]),
-        17,
-        envelope,
-    )?)
-}
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::gross_cost_finding as finding;
 
 struct Fixture {
     view: AssessmentView<'static>,

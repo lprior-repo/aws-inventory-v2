@@ -87,14 +87,8 @@ fn trusted_host(address: &str, suffix: &str) -> Result<(), SweepError> {
 fn trusted_label(label: &str) -> bool {
     !label.is_empty()
         && label.len() <= 63
-        && label
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        && label
-            .as_bytes()
-            .last()
-            .is_some_and(u8::is_ascii_alphanumeric)
+        && !label.starts_with('-')
+        && !label.ends_with('-')
         && label
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')

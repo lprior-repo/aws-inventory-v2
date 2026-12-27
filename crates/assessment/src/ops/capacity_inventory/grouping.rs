@@ -1,20 +1,19 @@
-use super::identity_core::{compare_node_identity, node_identity_comparator, ResourceIdentity};
 #[cfg(inventory_verus)]
 use super::identity_core::identity_view;
-#[cfg(inventory_verus)]
-use vstd::std_specs::slice::{cmp_fn_total_on, compare_le, sorted_by_le};
+use super::identity_core::{ResourceIdentity, compare_node_identity, node_identity_comparator};
 #[cfg(inventory_verus)]
 use super::identity_proofs::{
     functional_projection, identity_less, identity_less_total, identity_less_unequal,
-    identity_order_deterministic,
-    identity_order_matches, identity_order_matches_relation, identity_orders_opposite,
-    identity_orders_transitive, node_identities, node_identities_view, nondecreasing,
-    nondecreasing_from_pairwise, order_matches_relation, projected_identity, projection_matches,
-    projection_requires,
+    identity_order_deterministic, identity_order_matches, identity_order_matches_relation,
+    identity_orders_opposite, identity_orders_transitive, node_identities, node_identities_view,
+    nondecreasing, nondecreasing_from_pairwise, order_matches_relation, projected_identity,
+    projection_matches, projection_requires,
 };
+use std::cmp::Ordering;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
-use std::cmp::Ordering;
+#[cfg(inventory_verus)]
+use vstd::std_specs::slice::{cmp_fn_total_on, compare_le, sorted_by_le};
 
 #[cfg(inventory_verus)]
 verus! {
@@ -300,9 +299,15 @@ where
         decreases rows@.len() - index,
     ))]
     while index < rows.len() {
-        let previous_index = index.checked_sub(1).ok_or(GroupingError::DuplicateCountOverflow)?;
-        let previous = *rows.get(previous_index).ok_or(GroupingError::DuplicateCountOverflow)?;
-        let current = *rows.get(index).ok_or(GroupingError::DuplicateCountOverflow)?;
+        let previous_index = index
+            .checked_sub(1)
+            .ok_or(GroupingError::DuplicateCountOverflow)?;
+        let previous = *rows
+            .get(previous_index)
+            .ok_or(GroupingError::DuplicateCountOverflow)?;
+        let current = *rows
+            .get(index)
+            .ok_or(GroupingError::DuplicateCountOverflow)?;
         #[cfg(inventory_verus)]
         proof! {
             projection_requires(project, previous);
@@ -313,7 +318,9 @@ where
         let ordering = compare_node_identity(previous_key, current_key);
         let equal = ordering_is_equal(ordering);
         if equal {
-            duplicates = duplicates.checked_add(1).ok_or(GroupingError::DuplicateCountOverflow)?;
+            duplicates = duplicates
+                .checked_add(1)
+                .ok_or(GroupingError::DuplicateCountOverflow)?;
         }
         #[cfg(inventory_verus)]
         proof! {
@@ -331,7 +338,9 @@ where
             assert((keys[index as int - 1] == keys[index as int]) == equal);
             reveal(adjacent_duplicate_count);
         }
-        index = index.checked_add(1).ok_or(GroupingError::DuplicateCountOverflow)?;
+        index = index
+            .checked_add(1)
+            .ok_or(GroupingError::DuplicateCountOverflow)?;
         #[cfg(inventory_verus)]
         proof! { reveal(adjacent_duplicate_count); }
     }

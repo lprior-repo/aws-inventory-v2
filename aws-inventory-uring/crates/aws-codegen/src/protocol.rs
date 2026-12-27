@@ -67,18 +67,6 @@ impl Protocol {
         })
     }
 
-    pub const fn trait_id(self) -> &'static str {
-        match self {
-            Self::AwsJson1_0 => "aws.protocols#awsJson1_0",
-            Self::AwsJson1_1 => "aws.protocols#awsJson1_1",
-            Self::RestJson1 => "aws.protocols#restJson1",
-            Self::AwsQuery => "aws.protocols#awsQuery",
-            Self::Ec2Query => "aws.protocols#ec2Query",
-            Self::RestXml => "aws.protocols#restXml",
-            Self::RpcV2Cbor => "smithy.protocols#rpcv2Cbor",
-        }
-    }
-
     pub const fn wire_enum_variant(self) -> &'static str {
         match self {
             Self::AwsJson1_0 => "aws_wire::Protocol::AwsJson1_0",
@@ -108,10 +96,6 @@ impl Protocol {
 
     pub const fn is_json(self) -> bool {
         matches!(self, Self::AwsJson1_0 | Self::AwsJson1_1 | Self::RestJson1)
-    }
-
-    pub const fn is_cbor(self) -> bool {
-        matches!(self, Self::RpcV2Cbor)
     }
 
     pub const fn uses_target_header(self) -> bool {

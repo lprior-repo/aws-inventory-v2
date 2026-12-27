@@ -1,12 +1,12 @@
+use crate::maps::graph::decision::identity_core;
 #[cfg(inventory_verus)]
 use crate::maps::graph::decision::identity_proofs;
-use crate::maps::graph::decision::identity_core;
-#[path = "capacity_inventory/grouping.rs"]
-mod grouping;
 #[path = "capacity_inventory/census.rs"]
 mod census;
 #[path = "capacity_inventory/decision.rs"]
 mod decision;
+#[path = "capacity_inventory/grouping.rs"]
+mod grouping;
 
 mod relationships;
 mod report;
@@ -14,12 +14,12 @@ pub use relationships::{
     CapacityRelationshipCoverage, CapacityRelationshipTotal, RelationshipCoverageState,
     RelationshipMeasureTotal, UnresolvedCapacity,
 };
+use relationships::{
+    build_relationship_coverage, build_relationship_totals, collect_memberships,
+    relationship_order, unresolved_capacity, unresolved_order,
+};
 pub use report::{
     CapacityInventoryReport, CapacityReportError, CapacityReportRow, CapacityReportState,
-};
-use relationships::{
-    build_relationship_coverage, build_relationship_totals, collect_memberships, relationship_order,
-    unresolved_capacity, unresolved_order,
 };
 
 use std::cmp::Ordering;
@@ -29,7 +29,7 @@ use inventory_core::record::{FieldId, ValueRef};
 
 use crate::evidence::edge::{EdgeIndex, EdgeIndexError, NativeAuthorityEvidence, ScopeEvidence};
 use crate::snapshot::s02::{
-    ScopeCoverage, SweepCompletion, SweepSnapshot, MAX_SWEEP_ACCOUNTS, MAX_SWEEP_REGIONS,
+    MAX_SWEEP_ACCOUNTS, MAX_SWEEP_REGIONS, ScopeCoverage, SweepCompletion, SweepSnapshot,
 };
 use crate::snapshot::s05::{Endpoint, EndpointEvidenceSet, ReferenceOutcome};
 use crate::snapshot::s18::CompleteInventory;
@@ -62,7 +62,9 @@ impl CapacityUnit {
 
     pub const fn semantics(self) -> &'static str {
         match self {
-            Self::Instances => "native EC2 reservation instance counts; not interchangeable compute capacity",
+            Self::Instances => {
+                "native EC2 reservation instance counts; not interchangeable compute capacity"
+            }
             Self::Dpus => "native Athena DPU counts; currently unsupported by the evidence catalog",
         }
     }
@@ -247,7 +249,9 @@ impl CapacityResource {
     pub const fn measure(&self, measure: CapacityMeasure) -> Option<u64> {
         match (self.unit, measure) {
             (CapacityUnit::Instances, CapacityMeasure::TotalInstances)
-            | (CapacityUnit::Dpus, CapacityMeasure::TargetDpus) => self.values.first().copied().flatten(),
+            | (CapacityUnit::Dpus, CapacityMeasure::TargetDpus) => {
+                self.values.first().copied().flatten()
+            }
             (CapacityUnit::Instances, CapacityMeasure::AvailableInstances)
             | (CapacityUnit::Dpus, CapacityMeasure::AllocatedDpus) => {
                 let [_, value] = self.values;
@@ -260,7 +264,9 @@ impl CapacityResource {
     pub const fn unknown_reason(&self, measure: CapacityMeasure) -> Option<CapacityUnknownReason> {
         match (self.unit, measure) {
             (CapacityUnit::Instances, CapacityMeasure::TotalInstances)
-            | (CapacityUnit::Dpus, CapacityMeasure::TargetDpus) => self.reasons.first().copied().flatten(),
+            | (CapacityUnit::Dpus, CapacityMeasure::TargetDpus) => {
+                self.reasons.first().copied().flatten()
+            }
             (CapacityUnit::Instances, CapacityMeasure::AvailableInstances)
             | (CapacityUnit::Dpus, CapacityMeasure::AllocatedDpus) => {
                 let [_, reason] = self.reasons;
@@ -322,7 +328,9 @@ impl CapacityInventory {
     }
 
     pub fn has_unsupported_scope(&self) -> bool {
-        self.coverage.iter().any(|row| row.state == CapacityCoverageState::Unsupported)
+        self.coverage
+            .iter()
+            .any(|row| row.state == CapacityCoverageState::Unsupported)
     }
 
     pub fn report(&self) -> Result<CapacityInventoryReport<'_>, CapacityReportError> {
@@ -337,9 +345,12 @@ impl CapacityInventory {
         measure: CapacityMeasure,
     ) -> Option<&CapacityTotal> {
         let sought = (account, region, unit, measure);
-        self.totals.binary_search_by(|total| {
-            (&total.account, &total.region, total.unit, total.measure).cmp(&sought)
-        }).ok().and_then(|index| self.totals.get(index))
+        self.totals
+            .binary_search_by(|total| {
+                (&total.account, &total.region, total.unit, total.measure).cmp(&sought)
+            })
+            .ok()
+            .and_then(|index| self.totals.get(index))
     }
 }
 
@@ -392,7 +403,13 @@ pub fn derive_capacity_inventory(
     edge_scopes: &[ScopeEvidence<'_, '_>],
     snapshot: &SweepSnapshot,
 ) -> Result<CapacityInventory, CapacityInventoryError> {
-    derive_capacity_inventory_bound(observations.iter(), relationships, edge_scopes, None, snapshot)
+    derive_capacity_inventory_bound(
+        observations.iter(),
+        relationships,
+        edge_scopes,
+        None,
+        snapshot,
+    )
 }
 
 pub fn derive_capacity_inventory_for_inventory(
@@ -419,7 +436,13 @@ pub fn derive_capacity_inventory_with_census(
     census: &EndpointEvidenceSet<'_>,
     snapshot: &SweepSnapshot,
 ) -> Result<CapacityInventory, CapacityInventoryError> {
-    derive_capacity_inventory_bound(observations.iter(), relationships, edge_scopes, Some(census), snapshot)
+    derive_capacity_inventory_bound(
+        observations.iter(),
+        relationships,
+        edge_scopes,
+        Some(census),
+        snapshot,
+    )
 }
 
 fn derive_capacity_inventory_bound<'observation>(
@@ -429,7 +452,11 @@ fn derive_capacity_inventory_bound<'observation>(
     census: Option<&EndpointEvidenceSet<'_>>,
     snapshot: &SweepSnapshot,
 ) -> Result<CapacityInventory, CapacityInventoryError> {
-    if observations.clone().take(MAX_CAPACITY_RESOURCES + 1).count() > MAX_CAPACITY_RESOURCES
+    if observations
+        .clone()
+        .take(MAX_CAPACITY_RESOURCES + 1)
+        .count()
+        > MAX_CAPACITY_RESOURCES
         || relationships.len() > MAX_CAPACITY_RELATIONSHIPS
     {
         return Err(CapacityInventoryError::InputLimitExceeded);
@@ -451,22 +478,39 @@ fn derive_capacity_inventory_bound<'observation>(
         evidenced_count,
         duplicate_count,
     } = unique_capacity_resources(observations, fields, snapshot, &mut coverage)?;
-    unresolved.try_reserve(census_unresolved.len())
+    unresolved
+        .try_reserve(census_unresolved.len())
         .map_err(|_| CapacityInventoryError::Allocation)?;
     unresolved.extend(census_unresolved);
-    let outcome_count = relationships.len().checked_mul(2)
+    let outcome_count = relationships
+        .len()
+        .checked_mul(2)
         .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-    unresolved.try_reserve(outcome_count).map_err(|_| CapacityInventoryError::Allocation)?;
-    measurement_issues.try_reserve(outcome_count).map_err(|_| CapacityInventoryError::Allocation)?;
+    unresolved
+        .try_reserve(outcome_count)
+        .map_err(|_| CapacityInventoryError::Allocation)?;
+    measurement_issues
+        .try_reserve(outcome_count)
+        .map_err(|_| CapacityInventoryError::Allocation)?;
     let mut relationship_issues = Vec::new();
-    relationship_issues.try_reserve(outcome_count).map_err(|_| CapacityInventoryError::Allocation)?;
+    relationship_issues
+        .try_reserve(outcome_count)
+        .map_err(|_| CapacityInventoryError::Allocation)?;
     let mut measures = Vec::new();
     reserve(
         &mut measures,
-        resources.len().checked_mul(2).ok_or(CapacityInventoryError::InputLimitExceeded)?,
+        resources
+            .len()
+            .checked_mul(2)
+            .ok_or(CapacityInventoryError::InputLimitExceeded)?,
     )?;
     for resource in &resources {
-        append_resource_measures(resource, &mut measures, &mut unresolved, &mut measurement_issues);
+        append_resource_measures(
+            resource,
+            &mut measures,
+            &mut unresolved,
+            &mut measurement_issues,
+        );
     }
     let relationship_coverage = build_relationship_coverage(&resources, &index)?;
     let memberships = collect_memberships(
@@ -487,22 +531,34 @@ fn derive_capacity_inventory_bound<'observation>(
     let mut relationship_totals =
         build_relationship_totals(&memberships, &resources, &coverage, &relationship_issues)?;
     relationship_totals.sort_unstable_by(relationship_order);
-    let capacity_complete = coverage.iter().filter(|row| row.unit.supported())
-        .all(|row| decision::total_is_complete(row.state == CapacityCoverageState::Complete, false, false))
-        && totals.iter().filter(|total| total.unit.supported())
-            .all(|total| decision::total_is_complete(
-                total.state == CapacityTotalState::Complete,
-                false,
-                false,
-            ));
-    let relationships_complete = relationship_coverage.iter()
+    let capacity_complete = coverage
+        .iter()
+        .filter(|row| row.unit.supported())
+        .all(|row| {
+            decision::total_is_complete(row.state == CapacityCoverageState::Complete, false, false)
+        })
+        && totals
+            .iter()
+            .filter(|total| total.unit.supported())
+            .all(|total| {
+                decision::total_is_complete(
+                    total.state == CapacityTotalState::Complete,
+                    false,
+                    false,
+                )
+            });
+    let relationships_complete = relationship_coverage
+        .iter()
         .all(|row| row.state() == RelationshipCoverageState::Complete)
-        && unresolved.iter().all(|row| decision::unresolved_relationship_retained(
-            row.reason().is_relationship_issue(),
-            false,
-        ))
-        && relationship_totals.iter().all(|total| total.state() == CapacityTotalState::Complete);
-    let unsupported = coverage.iter().any(|row| row.state == CapacityCoverageState::Unsupported);
+        && unresolved.iter().all(|row| {
+            decision::unresolved_relationship_retained(row.reason().is_relationship_issue(), false)
+        })
+        && relationship_totals
+            .iter()
+            .all(|total| total.state() == CapacityTotalState::Complete);
+    let unsupported = coverage
+        .iter()
+        .any(|row| row.state == CapacityCoverageState::Unsupported);
     let projection_complete = decision::complete_scope_projection(
         snapshot.identity().completion() == SweepCompletion::Complete,
         evidenced_count,
@@ -527,9 +583,15 @@ fn derive_capacity_inventory_bound<'observation>(
     })
 }
 
-fn mark_capacity_census_unavailable(snapshot: &SweepSnapshot, coverage: &mut [CapacityScopeCoverage]) {
+fn mark_capacity_census_unavailable(
+    snapshot: &SweepSnapshot,
+    coverage: &mut [CapacityScopeCoverage],
+) {
     if snapshot.identity().completion() == SweepCompletion::Complete {
-        for row in coverage.iter_mut().filter(|row| row.unit.supported() && row.state == CapacityCoverageState::Complete) {
+        for row in coverage
+            .iter_mut()
+            .filter(|row| row.unit.supported() && row.state == CapacityCoverageState::Complete)
+        {
             row.state = CapacityCoverageState::Partial;
         }
     }
@@ -538,15 +600,22 @@ fn mark_capacity_census_unavailable(snapshot: &SweepSnapshot, coverage: &mut [Ca
 fn measure_fields() -> Result<[MeasureFields; 2], CapacityInventoryError> {
     let ec2 = [
         FieldId::new(TOTAL_INSTANCE_COUNT).map_err(|_| CapacityInventoryError::InvalidFieldId)?,
-        FieldId::new(AVAILABLE_INSTANCE_COUNT).map_err(|_| CapacityInventoryError::InvalidFieldId)?,
+        FieldId::new(AVAILABLE_INSTANCE_COUNT)
+            .map_err(|_| CapacityInventoryError::InvalidFieldId)?,
     ];
     let athena = [
         FieldId::new(TARGET_DPUS).map_err(|_| CapacityInventoryError::InvalidFieldId)?,
         FieldId::new(ALLOCATED_DPUS).map_err(|_| CapacityInventoryError::InvalidFieldId)?,
     ];
     Ok([
-        MeasureFields { unit: CapacityUnit::Instances, fields: ec2 },
-        MeasureFields { unit: CapacityUnit::Dpus, fields: athena },
+        MeasureFields {
+            unit: CapacityUnit::Instances,
+            fields: ec2,
+        },
+        MeasureFields {
+            unit: CapacityUnit::Dpus,
+            fields: athena,
+        },
     ])
 }
 
@@ -554,9 +623,14 @@ fn build_coverage(
     snapshot: &SweepSnapshot,
 ) -> Result<Vec<CapacityScopeCoverage>, CapacityInventoryError> {
     let identity = snapshot.identity();
-    let pairs = identity.accounts().len().checked_mul(identity.regions().len())
+    let pairs = identity
+        .accounts()
+        .len()
+        .checked_mul(identity.regions().len())
         .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-    let count = pairs.checked_mul(2).ok_or(CapacityInventoryError::InputLimitExceeded)?;
+    let count = pairs
+        .checked_mul(2)
+        .ok_or(CapacityInventoryError::InputLimitExceeded)?;
     if count > MAX_CAPACITY_SCOPE_ROWS {
         return Err(CapacityInventoryError::InputLimitExceeded);
     }
@@ -591,16 +665,31 @@ fn scope_state(
     }
     let (service, operation) = service_operation(unit);
     let identity = snapshot.identity();
-    let selected = identity.services().iter().any(|value| value.as_str() == service)
-        && identity.operations().iter().any(|value| value.as_str() == operation);
+    let selected = identity
+        .services()
+        .iter()
+        .any(|value| value.as_str() == service)
+        && identity
+            .operations()
+            .iter()
+            .any(|value| value.as_str() == operation);
     if !selected {
         return CapacityCoverageState::Unobserved;
     }
     let sought = (account, region, service, operation);
-    let outcome = snapshot.coverage().binary_search_by(|scope| {
-        (scope.account(), scope.region(), scope.service().as_str(), scope.operation().as_str())
-            .cmp(&sought)
-    }).ok().and_then(|index| snapshot.coverage().get(index))
+    let outcome = snapshot
+        .coverage()
+        .binary_search_by(|scope| {
+            (
+                scope.account(),
+                scope.region(),
+                scope.service().as_str(),
+                scope.operation().as_str(),
+            )
+                .cmp(&sought)
+        })
+        .ok()
+        .and_then(|index| snapshot.coverage().get(index))
         .map(ScopeCoverage::outcome);
     match outcome {
         Some(ScopeOutcome::Complete) if identity.completion() == SweepCompletion::Complete => {
@@ -638,7 +727,12 @@ fn unique_capacity_resources<'observation>(
     let capacity = observations.clone().count();
     reserve(&mut candidates, capacity)?;
     reserve(&mut unresolved, capacity)?;
-    reserve(&mut issues, capacity.checked_mul(2).ok_or(CapacityInventoryError::InputLimitExceeded)?)?;
+    reserve(
+        &mut issues,
+        capacity
+            .checked_mul(2)
+            .ok_or(CapacityInventoryError::InputLimitExceeded)?,
+    )?;
     for observation in observations {
         match observation.key().kind.as_str() {
             EC2_KIND => candidates.push(observation),
@@ -653,8 +747,9 @@ fn unique_capacity_resources<'observation>(
         }
     }
     let evidenced_count = candidates.len();
-    let duplicate_count = grouping::sort_and_count_duplicates(&mut candidates, observation_identity)
-        .map_err(|_| CapacityInventoryError::InputLimitExceeded)?;
+    let duplicate_count =
+        grouping::sort_and_count_duplicates(&mut candidates, observation_identity)
+            .map_err(|_| CapacityInventoryError::InputLimitExceeded)?;
     let mut resources = Vec::new();
     reserve(&mut resources, candidates.len())?;
     let mut cursor = 0;
@@ -665,18 +760,30 @@ fn unique_capacity_resources<'observation>(
         let key = observation.key();
         let unit = CapacityUnit::Instances;
         let start = cursor;
-        cursor = cursor.checked_add(1).ok_or(CapacityInventoryError::InputLimitExceeded)?;
+        cursor = cursor
+            .checked_add(1)
+            .ok_or(CapacityInventoryError::InputLimitExceeded)?;
         while candidates.get(cursor).is_some_and(|candidate| {
             grouping::same_resource(*candidate, observation, observation_identity)
         }) {
-            cursor = cursor.checked_add(1).ok_or(CapacityInventoryError::InputLimitExceeded)?;
+            cursor = cursor
+                .checked_add(1)
+                .ok_or(CapacityInventoryError::InputLimitExceeded)?;
         }
         if !scope_contains(snapshot, key) {
-            unresolved.push(unresolved_resource(key, Some(unit), CapacityUnknownReason::ResourceOutsideScope));
+            unresolved.push(unresolved_resource(
+                key,
+                Some(unit),
+                CapacityUnknownReason::ResourceOutsideScope,
+            ));
             continue;
         }
         if !selected_capacity_scope(snapshot, unit) {
-            unresolved.push(unresolved_resource(key, Some(unit), CapacityUnknownReason::UnselectedCapacityScope));
+            unresolved.push(unresolved_resource(
+                key,
+                Some(unit),
+                CapacityUnknownReason::UnselectedCapacityScope,
+            ));
             continue;
         }
         let group = candidates
@@ -699,7 +806,9 @@ fn unique_capacity_resources<'observation>(
             }
             continue;
         }
-        let measure_fields = fields.iter().find(|entry| entry.unit == unit)
+        let measure_fields = fields
+            .iter()
+            .find(|entry| entry.unit == unit)
             .ok_or(CapacityInventoryError::InvalidFieldId)?;
         let [first_field, second_field] = measure_fields.fields;
         let [first_measure, second_measure] = CapacityMeasure::for_unit(unit);
@@ -709,7 +818,12 @@ fn unique_capacity_resources<'observation>(
         ];
         let values = parsed.map(|value| value.as_ref().ok().copied());
         let reasons = parsed.map(|value| value.as_ref().err().copied());
-        resources.push(CapacityResource { key: key.clone(), unit, values, reasons });
+        resources.push(CapacityResource {
+            key: key.clone(),
+            unit,
+            values,
+            reasons,
+        });
     }
     Ok(CapacityResourceBatch {
         resources,
@@ -721,14 +835,30 @@ fn unique_capacity_resources<'observation>(
 }
 
 fn scope_contains(snapshot: &SweepSnapshot, key: &ResourceKey) -> bool {
-    snapshot.identity().accounts().binary_search(&key.account).is_ok()
-        && snapshot.identity().regions().binary_search(&key.region).is_ok()
+    snapshot
+        .identity()
+        .accounts()
+        .binary_search(&key.account)
+        .is_ok()
+        && snapshot
+            .identity()
+            .regions()
+            .binary_search(&key.region)
+            .is_ok()
 }
 
 fn selected_capacity_scope(snapshot: &SweepSnapshot, unit: CapacityUnit) -> bool {
     let (service, operation) = service_operation(unit);
-    snapshot.identity().services().iter().any(|value| value.as_str() == service)
-        && snapshot.identity().operations().iter().any(|value| value.as_str() == operation)
+    snapshot
+        .identity()
+        .services()
+        .iter()
+        .any(|value| value.as_str() == service)
+        && snapshot
+            .identity()
+            .operations()
+            .iter()
+            .any(|value| value.as_str() == operation)
 }
 
 fn unresolved_resource(
@@ -765,11 +895,16 @@ fn read_measure(
     field: FieldId,
     measure: CapacityMeasure,
 ) -> Result<u64, CapacityUnknownReason> {
-    match observation.record().root().get_field(field)
-        .map_err(|_| CapacityUnknownReason::InvalidMeasurement(measure))? {
+    match observation
+        .record()
+        .root()
+        .get_field(field)
+        .map_err(|_| CapacityUnknownReason::InvalidMeasurement(measure))?
+    {
         None => Err(CapacityUnknownReason::MissingMeasurement(measure)),
-        Some(ValueRef::Int(value)) if value >= 0 => u64::try_from(value)
-            .map_err(|_| CapacityUnknownReason::InvalidMeasurement(measure)),
+        Some(ValueRef::Int(value)) if value >= 0 => {
+            u64::try_from(value).map_err(|_| CapacityUnknownReason::InvalidMeasurement(measure))
+        }
         Some(ValueRef::Int(_)) => Err(CapacityUnknownReason::NegativeMeasurement(measure)),
         Some(_) => Err(CapacityUnknownReason::InvalidMeasurement(measure)),
     }
@@ -781,18 +916,29 @@ fn append_resource_measures(
     unresolved: &mut Vec<UnresolvedCapacity>,
     issues: &mut Vec<MeasurementIssue>,
 ) {
-    for (index, measure) in CapacityMeasure::for_unit(resource.unit).into_iter().enumerate() {
+    for (index, measure) in CapacityMeasure::for_unit(resource.unit)
+        .into_iter()
+        .enumerate()
+    {
         match (resource.values.get(index), resource.reasons.get(index)) {
             (Some(Some(value)), _) => measures.push(MeasureRow {
-                key: resource.key.clone(), unit: resource.unit, measure, value: *value,
+                key: resource.key.clone(),
+                unit: resource.unit,
+                measure,
+                value: *value,
             }),
             (_, Some(Some(reason))) => {
-                unresolved.push(unresolved_resource(&resource.key, Some(resource.unit), *reason));
+                unresolved.push(unresolved_resource(
+                    &resource.key,
+                    Some(resource.unit),
+                    *reason,
+                ));
                 issues.push(measurement_issue(&resource.key, resource.unit, measure));
             }
             _ => {
                 unresolved.push(unresolved_resource(
-                    &resource.key, Some(resource.unit),
+                    &resource.key,
+                    Some(resource.unit),
                     CapacityUnknownReason::InvalidMeasurement(measure),
                 ));
                 issues.push(measurement_issue(&resource.key, resource.unit, measure));
@@ -810,15 +956,28 @@ struct MeasureRow {
 }
 
 fn measure_order(left: &MeasureRow, right: &MeasureRow) -> Ordering {
-    (&left.key.account, &left.key.region, left.unit, left.measure, &left.key)
-        .cmp(&(&right.key.account, &right.key.region, right.unit, right.measure, &right.key))
+    (
+        &left.key.account,
+        &left.key.region,
+        left.unit,
+        left.measure,
+        &left.key,
+    )
+        .cmp(&(
+            &right.key.account,
+            &right.key.region,
+            right.unit,
+            right.measure,
+            &right.key,
+        ))
 }
 
 fn set_scope_issue(coverage: &mut [CapacityScopeCoverage], key: &ResourceKey, unit: CapacityUnit) {
     if let Ok(index) = coverage.binary_search_by(|row| {
         (&row.account, &row.region, row.unit).cmp(&(&key.account, &key.region, unit))
     }) && let Some(row) = coverage.get_mut(index)
-        && row.state == CapacityCoverageState::Complete {
+        && row.state == CapacityCoverageState::Complete
+    {
         row.state = CapacityCoverageState::Partial;
     }
 }
@@ -829,7 +988,10 @@ fn build_totals(
     measures: &[MeasureRow],
     issues: &[MeasurementIssue],
 ) -> Result<Vec<CapacityTotal>, CapacityInventoryError> {
-    let axes_count = snapshot.identity().accounts().len()
+    let axes_count = snapshot
+        .identity()
+        .accounts()
+        .len()
         .checked_mul(snapshot.identity().regions().len())
         .and_then(|count| count.checked_mul(4))
         .ok_or(CapacityInventoryError::InputLimitExceeded)?;
@@ -841,12 +1003,24 @@ fn build_totals(
                 let scope_state = coverage_state_for(coverage, account, region, unit);
                 for measure in CapacityMeasure::for_unit(unit) {
                     accumulators.push(TotalAccumulator {
-                        account: account.clone(), region: region.clone(), unit, measure,
-                        value: 0, known_resources: 0, overflow: false,
-                        issue: unit.supported() && issues.binary_search(&MeasurementIssue {
-                            account: account.clone(), region: region.clone(), unit, measure,
-                        }).is_ok(),
-                        observed: false, coverage: scope_state,
+                        account: account.clone(),
+                        region: region.clone(),
+                        unit,
+                        measure,
+                        value: 0,
+                        known_resources: 0,
+                        overflow: false,
+                        issue: unit.supported()
+                            && issues
+                                .binary_search(&MeasurementIssue {
+                                    account: account.clone(),
+                                    region: region.clone(),
+                                    unit,
+                                    measure,
+                                })
+                                .is_ok(),
+                        observed: false,
+                        coverage: scope_state,
                     });
                 }
             }
@@ -854,12 +1028,22 @@ fn build_totals(
     }
     for row in measures {
         let Ok(index) = accumulators.binary_search_by(|total| {
-            (&total.account, &total.region, total.unit, total.measure)
-                .cmp(&(&row.key.account, &row.key.region, row.unit, row.measure))
-        }) else { continue };
-        let Some(total) = accumulators.get_mut(index) else { continue };
+            (&total.account, &total.region, total.unit, total.measure).cmp(&(
+                &row.key.account,
+                &row.key.region,
+                row.unit,
+                row.measure,
+            ))
+        }) else {
+            continue;
+        };
+        let Some(total) = accumulators.get_mut(index) else {
+            continue;
+        };
         total.observed = true;
-        total.known_resources = total.known_resources.checked_add(1)
+        total.known_resources = total
+            .known_resources
+            .checked_add(1)
             .ok_or(CapacityInventoryError::InputLimitExceeded)?;
         match total.value.checked_add(row.value) {
             Some(value) => total.value = value,
@@ -882,13 +1066,20 @@ fn finalize_total(total: TotalAccumulator) -> Result<CapacityTotal, CapacityInve
         CapacityTotalState::Complete
     };
     let observed = match state {
-        CapacityTotalState::Overflow | CapacityTotalState::Unsupported | CapacityTotalState::Unobserved => None,
+        CapacityTotalState::Overflow
+        | CapacityTotalState::Unsupported
+        | CapacityTotalState::Unobserved => None,
         CapacityTotalState::Partial if !total.observed => None,
         CapacityTotalState::Complete | CapacityTotalState::Partial => Some(total.value),
     };
     Ok(CapacityTotal {
-        account: total.account, region: total.region, unit: total.unit, measure: total.measure,
-        observed, known_resources: total.known_resources, state,
+        account: total.account,
+        region: total.region,
+        unit: total.unit,
+        measure: total.measure,
+        observed,
+        known_resources: total.known_resources,
+        state,
     })
 }
 
@@ -898,18 +1089,25 @@ pub(super) fn coverage_state_for(
     region: &Region,
     unit: CapacityUnit,
 ) -> CapacityCoverageState {
-    coverage.binary_search_by(|row| {
-        (&row.account, &row.region, row.unit).cmp(&(account, region, unit))
-    }).ok().and_then(|index| coverage.get(index))
+    coverage
+        .binary_search_by(|row| (&row.account, &row.region, row.unit).cmp(&(account, region, unit)))
+        .ok()
+        .and_then(|index| coverage.get(index))
         .map_or(CapacityCoverageState::Unobserved, |row| row.state)
 }
 
-
 pub(super) fn endpoint(key: &ResourceKey) -> Result<Endpoint<'_>, CapacityInventoryError> {
-    Endpoint::new(key.account.as_str(), key.region.as_str(), key.kind.as_str(), key.id.as_str())
-        .map_err(|_| CapacityInventoryError::InvalidEndpoint)
+    Endpoint::new(
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    )
+    .map_err(|_| CapacityInventoryError::InvalidEndpoint)
 }
 
 pub(super) fn reserve<T>(values: &mut Vec<T>, count: usize) -> Result<(), CapacityInventoryError> {
-    values.try_reserve_exact(count).map_err(|_| CapacityInventoryError::Allocation)
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| CapacityInventoryError::Allocation)
 }

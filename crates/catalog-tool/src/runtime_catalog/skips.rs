@@ -1,17 +1,17 @@
 use super::RuntimeCatalogCompileError;
-use std::collections::BTreeSet;
 use crate::{
     kind_map::KindMap,
     overlay::{
         CallableOperation, CheckError, CheckedOverlays, Emission, Identity, ItemSelector,
-        KindClassification, MapKeyExclusion, MemberPath, OperationOverlay,
-        ResourceProjection, SkipEvidence,
+        KindClassification, MapKeyExclusion, MemberPath, OperationOverlay, ResourceProjection,
+        SkipEvidence,
     },
 };
 use inventory_core::catalog::runtime::{
     CallablePlan, Emission as RuntimeEmission, IdentityFieldPlan, IdentityLeafPlan, IdentityPlan,
     PlanScope, RelationSource, ResourceEmissionPlan, RuntimeCatalog,
 };
+use std::collections::BTreeSet;
 
 pub(crate) fn validate(checked: &CheckedOverlays, kinds: &KindMap) -> Result<(), CheckError> {
     checked.services().iter().try_for_each(|service| {
@@ -316,10 +316,8 @@ fn stages_differ(parent: &CallablePlan<'_>, child: &CallablePlan<'_>) -> bool {
     let parent_stages = stages(parent).collect::<BTreeSet<_>>();
     let child_stages = stages(child).collect::<BTreeSet<_>>();
     parent_stages != child_stages
-        || stages(parent)
-            .any(|(_, _, _, emission)| emission != METADATA_EMISSION_RANK)
-        || stages(child)
-            .any(|(_, _, _, emission)| emission != METADATA_EMISSION_RANK)
+        || stages(parent).any(|(_, _, _, emission)| emission != METADATA_EMISSION_RANK)
+        || stages(child).any(|(_, _, _, emission)| emission != METADATA_EMISSION_RANK)
 }
 
 fn stages<'a>(
@@ -454,7 +452,7 @@ mod tests {
     use super::*;
     use crate::kind_map::{ApiOnlyMapping, MappingSource, OperationMapping};
     use crate::overlay::{
-        Binding, ExecutionBranch, OverlayClass, OperationName, Paginator, Scope, ServiceOverlay,
+        Binding, ExecutionBranch, OperationName, OverlayClass, Paginator, Scope, ServiceOverlay,
     };
     use inventory_core::catalog::runtime::RuntimeCatalog;
     use std::collections::BTreeMap;
@@ -639,11 +637,11 @@ mod tests {
                 .map_err(|error| error.to_string())?;
         let base_catalog =
             RuntimeCatalog::from_bytes(&base_bytes).map_err(|error| error.to_string())?;
-        let digest = SkipEvidence::fingerprint(&base_catalog, "example", "ListThings", "DescribeThing")
-            .map_err(|error| error.to_string())?;
-        let (bytes, checked) =
-            compile_skip_fixture(parent_branches, child_branches, Some(&digest))
+        let digest =
+            SkipEvidence::fingerprint(&base_catalog, "example", "ListThings", "DescribeThing")
                 .map_err(|error| error.to_string())?;
+        let (bytes, checked) = compile_skip_fixture(parent_branches, child_branches, Some(&digest))
+            .map_err(|error| error.to_string())?;
         let catalog = RuntimeCatalog::from_bytes(&bytes).map_err(|error| error.to_string())?;
         validate_receipts(&catalog, &checked).map_err(|error| error.to_string())
     }
@@ -651,40 +649,59 @@ mod tests {
     #[test]
     fn given_missing_child_branch_when_stage_sets_compared_then_receipts_rejected() -> TestResult {
         let error = validated_receipts(
-            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Region)],
+            vec![
+                skip_branch("manual", Scope::Region),
+                skip_branch("automated", Scope::Region),
+            ],
             vec![skip_branch("manual", Scope::Region)],
         )
         .err()
         .ok_or("stage-set gap accepted")?;
-        assert!(error.contains("branch resource scope or emission differs"), "{error}");
+        assert!(
+            error.contains("branch resource scope or emission differs"),
+            "{error}"
+        );
         Ok(())
     }
 
     #[test]
     fn given_matching_stage_sets_when_receipts_validated_then_accepted() -> TestResult {
         validated_receipts(
-            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Region)],
-            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Region)],
+            vec![
+                skip_branch("manual", Scope::Region),
+                skip_branch("automated", Scope::Region),
+            ],
+            vec![
+                skip_branch("manual", Scope::Region),
+                skip_branch("automated", Scope::Region),
+            ],
         )?;
         Ok(())
     }
 
     #[test]
-    fn given_branch_scope_mismatch_when_stage_sets_compared_then_receipts_rejected()
-    -> TestResult {
+    fn given_branch_scope_mismatch_when_stage_sets_compared_then_receipts_rejected() -> TestResult {
         let error = validated_receipts(
-            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Region)],
-            vec![skip_branch("manual", Scope::Region), skip_branch("automated", Scope::Account)],
+            vec![
+                skip_branch("manual", Scope::Region),
+                skip_branch("automated", Scope::Region),
+            ],
+            vec![
+                skip_branch("manual", Scope::Region),
+                skip_branch("automated", Scope::Account),
+            ],
         )
         .err()
         .ok_or("scope mismatch accepted")?;
-        assert!(error.contains("branch resource scope or emission differs"), "{error}");
+        assert!(
+            error.contains("branch resource scope or emission differs"),
+            "{error}"
+        );
         Ok(())
     }
 
     #[test]
-    fn given_extra_parent_branch_when_stage_sets_compared_then_receipts_rejected()
-    -> TestResult {
+    fn given_extra_parent_branch_when_stage_sets_compared_then_receipts_rejected() -> TestResult {
         let error = validated_receipts(
             vec![
                 skip_branch("manual", Scope::Region),
@@ -695,7 +712,10 @@ mod tests {
         )
         .err()
         .ok_or("extra parent branch accepted")?;
-        assert!(error.contains("branch resource scope or emission differs"), "{error}");
+        assert!(
+            error.contains("branch resource scope or emission differs"),
+            "{error}"
+        );
         Ok(())
     }
 
@@ -704,7 +724,10 @@ mod tests {
         let error = validated_receipts(vec![], vec![skip_branch("manual", Scope::Region)])
             .err()
             .ok_or("branchless/branched mismatch accepted")?;
-        assert!(error.contains("branch resource scope or emission differs"), "{error}");
+        assert!(
+            error.contains("branch resource scope or emission differs"),
+            "{error}"
+        );
         Ok(())
     }
 

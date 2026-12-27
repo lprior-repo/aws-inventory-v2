@@ -108,7 +108,7 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             graph_url,
             graph_name,
         } => execute(async move {
-            graph_rebuild::run(&database, &catalog, &graph_url, &graph_name)
+            graph_rebuild::run(database.as_str(), &catalog, graph_url.as_str(), &graph_name)
                 .await
                 .map(CommandOutput::Report)
         }),

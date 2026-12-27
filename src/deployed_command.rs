@@ -29,8 +29,7 @@ pub fn run(input: &Path, catalog_path: &Path, output: impl Write) -> Result<Coun
 }
 
 fn open_export(input: &Path) -> Result<BufReader<File>> {
-    let file = File::open(input).with_context(|| format!("opening {}", input.display()))?;
-    Ok(BufReader::new(file))
+    Ok(BufReader::new(crate::catalog::open_regular(input)?))
 }
 
 /// First pass: the VPCs, security groups, roles and key aliases the
@@ -39,15 +38,56 @@ fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) ->
     Ok(x05::snapshot_evidence(input, catalog, digest)?)
 }
 
+const MAX_SPOOL_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+
+struct BoundedSpool<'a> {
+    file: &'a mut File,
+    remaining: u64,
+}
+
+impl Write for BoundedSpool<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if u64::try_from(bytes.len()).map_err(io::Error::other)? > self.remaining {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "deployed export exceeds its staging size limit",
+            ));
+        }
+        let written = self.file.write(bytes)?;
+        self.remaining = self
+            .remaining
+            .saturating_sub(u64::try_from(written).map_err(io::Error::other)?);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
 fn write_verified_export(
+    input: impl BufRead,
+    output: impl Write,
+    catalog: Catalog<'_>,
+    observed: &Observed,
+    digest: &str,
+) -> Result<Counts> {
+    write_verified_export_bounded(input, output, catalog, observed, digest, MAX_SPOOL_BYTES)
+}
+
+fn write_verified_export_bounded(
     input: impl BufRead,
     mut output: impl Write,
     catalog: Catalog<'_>,
     observed: &Observed,
     digest: &str,
+    maximum: u64,
 ) -> Result<Counts> {
     let mut spool = tempfile::tempfile().context("opening deployed export staging file")?;
-    let mut staged = BufWriter::new(&mut spool);
+    let mut staged = BufWriter::new(BoundedSpool {
+        file: &mut spool,
+        remaining: maximum,
+    });
     let counts = select(input, &mut staged, catalog, observed, digest)?;
     staged.flush()?;
     drop(staged);

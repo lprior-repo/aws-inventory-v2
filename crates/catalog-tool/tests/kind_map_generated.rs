@@ -167,6 +167,13 @@ fn kind_map_given_invalid_generated_rows_when_loaded_then_validation_is_not_bypa
         given_hand()?.with_generated(&vec![b'a'; 2_097_153], &Exceptions::none()),
         Err(KindMapError::TooLarge)
     ));
+    assert!(matches!(
+        given_hand()?.with_generated(
+            b"api\tAWS::ApiOnly::Widget\tkind\tValid reason\napi\tAWS::ApiOnly::Widget\tkind\tValid reason\n",
+            &Exceptions::none()
+        ),
+        Err(KindMapError::InvalidRow { line: 1, reason: "duplicate generated key" })
+    ));
     Ok(())
 }
 

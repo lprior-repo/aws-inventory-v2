@@ -1,3 +1,36 @@
+fn savings_csv<'view>(
+    view: &'view AssessmentView<'view>,
+    assessment: &DynamoDbAssessment,
+    recommendations: &[SavingsRecommendation<'view>],
+) -> String {
+    let amounts: Vec<_> = recommendations.iter().map(priced_amount_text).collect();
+    let inputs: Vec<_> = recommendations
+        .iter()
+        .zip(&amounts)
+        .map(|(recommendation, amount)| {
+            savings_input(
+                view,
+                assessment,
+                recommendation,
+                amount.as_deref(),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("recommendation reaches the public savings input")
+            .expect("priced row is published")
+        })
+        .collect();
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = crate::report::redaction::RedactionPolicy::new(&accounts, &resources, &contacts)
+        .with_cost_consent();
+    let report = crate::report::redaction::share_view(view, &policy)
+        .expect("deployed batch can be shared with cost consent");
+    crate::report::csv::savings::encode_savings_csv(view, &report, &inputs)
+        .expect("rows reach the public CSV report consumer")
+}
+
 #[test]
 fn batch_report_prices_distinct_dimension_rates_and_retention_blocks_only_affected_item() {
     let inputs = [
@@ -74,32 +107,7 @@ fn batch_report_prices_read_and_write_with_distinct_dimension_rates() {
         item.check == CheckId::ExcessWriteUnits
             && item.priced_monthly_savings_micros() == Some(219_000)
     }));
-    let amounts: Vec<_> = recommendations.iter().map(priced_amount_text).collect();
-    let csv_inputs: Vec<_> = recommendations
-        .iter()
-        .zip(&amounts)
-        .map(|(recommendation, amount)| {
-            savings_input(
-                &view,
-                &assessment,
-                recommendation,
-                amount.as_deref(),
-                "USD",
-                BillingPeriod::Monthly,
-            )
-            .expect("batch recommendations reach the public savings input")
-            .expect("priced batch row is published")
-        })
-        .collect();
-    let accounts: [AccountId; 0] = [];
-    let resources: [ResourceId; 0] = [];
-    let contacts: [&str; 0] = [];
-    let policy = crate::report::redaction::RedactionPolicy::new(&accounts, &resources, &contacts)
-        .with_cost_consent();
-    let report = crate::report::redaction::share_view(&view, &policy)
-        .expect("deployed batch can be shared with cost consent");
-    let csv = crate::report::csv::savings::encode_savings_csv(&view, &report, &csv_inputs)
-        .expect("batch reaches the public CSV report consumer");
+    let csv = savings_csv(&view, &assessment, &recommendations);
     assert!(csv.contains("123456789012,0.146000,USD,monthly,known\r\n"));
     assert!(csv.contains("123456789012,0.219000,USD,monthly,known\r\n"));
     assert_eq!(csv.lines().count(), 3);
@@ -202,33 +210,7 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
             ),
             Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
         );
-        let amounts: Vec<_> = recs.iter().map(priced_amount_text).collect();
-        let csv_inputs: Vec<_> = recs
-            .iter()
-            .zip(&amounts)
-            .map(|(recommendation, amount)| {
-                savings_input(
-                    &view,
-                    &assessment,
-                    recommendation,
-                    amount.as_deref(),
-                    "USD",
-                    BillingPeriod::Monthly,
-                )
-                .expect("authenticated current finding reaches CSV input")
-                .expect("priced result becomes a savings row")
-            })
-            .collect();
-        let accounts: [AccountId; 0] = [];
-        let resources: [ResourceId; 0] = [];
-        let contacts: [&str; 0] = [];
-        let report_policy =
-            crate::report::redaction::RedactionPolicy::new(&accounts, &resources, &contacts)
-                .with_cost_consent();
-        let safe_report = crate::report::redaction::share_view(&view, &report_policy)
-            .expect("current assessment creates a share-safe report");
-        let csv = crate::report::csv::savings::encode_savings_csv(&view, &safe_report, &csv_inputs)
-            .expect("read and write policies reach the public CSV encoder");
+        let csv = savings_csv(&view, &assessment, &recs);
         assert_eq!(
             csv,
             format!(
@@ -252,29 +234,7 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
         assert_eq!(recovered, assessment);
         let recovered_recs = current_recommendations(&view, &recovered);
         assert_eq!(recovered_recs, recs);
-        let recovered_amounts: Vec<_> = recovered_recs.iter().map(priced_amount_text).collect();
-        let recovered_csv_inputs: Vec<_> = recovered_recs
-            .iter()
-            .zip(&recovered_amounts)
-            .map(|(recommendation, amount)| {
-                savings_input(
-                    &view,
-                    &recovered,
-                    recommendation,
-                    amount.as_deref(),
-                    "USD",
-                    BillingPeriod::Monthly,
-                )
-                .expect("recovered current finding reaches CSV input")
-                .expect("recovered priced result becomes a savings row")
-            })
-            .collect();
-        let recovered_csv = crate::report::csv::savings::encode_savings_csv(
-            &view,
-            &safe_report,
-            &recovered_csv_inputs,
-        )
-        .expect("recovered read/write finding reaches the public CSV encoder");
+        let recovered_csv = savings_csv(&view, &recovered, &recovered_recs);
         assert_eq!(recovered_csv, csv);
     }
 }

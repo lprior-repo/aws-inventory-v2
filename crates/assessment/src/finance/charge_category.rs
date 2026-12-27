@@ -78,7 +78,11 @@ mod tests {
             ("FlatRateSubscription", "Plan", ChargeCategory::Fee),
             // AWS's CUR 2.0 table dictionary spells this type with "Flate".
             ("FlateRateSubscription", "Plan", ChargeCategory::Fee),
-            ("FlateRateSubscriptions", "Plan", ChargeCategory::Unclassified),
+            (
+                "FlateRateSubscriptions",
+                "Plan",
+                ChargeCategory::Unclassified,
+            ),
             ("RIFeeX", "RIFee", ChargeCategory::Unclassified),
         ] {
             let row = Cur2ExportRow {

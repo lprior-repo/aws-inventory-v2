@@ -476,7 +476,7 @@ fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i1
     let selected = resolve_item_rate(index, query).ok()?;
     let rate = selected.rate();
     let expected_unit = matches!(rate.unit(), "Hrs" | "Hours" | "hours");
-    let full_range = rate.begin_range() == "0" && rate.end_range() == "Inf";
+    let full_range = rate.is_untiered();
     let usd = rate.amount().currency() == Currency::USD;
     let nonnegative_rate = rate.amount().scaled_units() >= 0;
     if !valid_extended_support_offer(expected_unit, full_range, usd, nonnegative_rate) {

@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -19,11 +19,7 @@ fn ensure(condition: bool, message: &str) -> TestResult {
     }
 }
 
-fn ensure_eq<T: std::fmt::Debug + PartialEq>(
-    actual: T,
-    expected: T,
-    message: &str,
-) -> TestResult {
+fn ensure_eq<T: std::fmt::Debug + PartialEq>(actual: T, expected: T, message: &str) -> TestResult {
     if actual == expected {
         Ok(())
     } else {
@@ -1052,7 +1048,10 @@ fn rate_policy_is_decided_from_explicit_inputs() -> TestResult {
 #[tokio::test(start_paused = true)]
 async fn a_configured_policy_pins_the_gate_without_reading_the_environment() -> TestResult {
     let gate = DialGate::new(super::rate_policy(Some(1_500), false), None);
-    ensure(gate.rate() == 1_500, "the configured rate did not set the initial pace")?;
+    ensure(
+        gate.rate() == 1_500,
+        "the configured rate did not set the initial pace",
+    )?;
     for _ in 0..8 {
         gate.sample(true);
     }

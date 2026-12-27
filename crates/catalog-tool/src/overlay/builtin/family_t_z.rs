@@ -108,6 +108,21 @@ fn inventory(
     lowering::operation(OverlayClass::Enumerate, scope, items, identity, paginator)
 }
 
+fn keyed_listing(
+    items: &str,
+    key: &str,
+    queryable: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    let mut operation = inventory(
+        items,
+        Identity::Key(paths(&[key])?),
+        token("NextToken", "NextToken")?,
+        Scope::Region,
+    )?;
+    operation.queryable = paths(queryable)?;
+    Ok(operation)
+}
+
 fn regional_arn(items: &str, arn: &str) -> Result<OperationOverlay, NameError> {
     inventory(
         items,

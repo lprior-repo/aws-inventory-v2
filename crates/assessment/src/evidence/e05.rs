@@ -236,10 +236,6 @@ impl Assessment {
         Ok(Some(Money::new(units, currency)))
     }
 
-    pub fn checked_totals_by_basis(&self) -> Result<BasisTotals, AssessmentError> {
-        self.checked_basis_totals()
-    }
-
     pub fn checked_basis_totals(&self) -> Result<BasisTotals, AssessmentError> {
         let mut gross = AmountAccumulator::default();
         let mut incremental = AmountAccumulator::default();

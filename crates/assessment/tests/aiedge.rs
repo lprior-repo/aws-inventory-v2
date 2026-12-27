@@ -12,7 +12,6 @@ use inventory_assessment::snapshot::s05::{
     CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
     Resolution, ResolutionStatus,
 };
-use inventory_assessment::snapshot::s06;
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, Observation, ScopeOutcome};

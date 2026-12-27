@@ -11,11 +11,14 @@ use inventory_assessment::snapshot::s05::{
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{EdgeSource, ResourceKey};
 use sha2::Digest;
 
 #[path = "aiv01/acceptance.rs"]
 mod acceptance;
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv01/canonicalization.rs"]
 mod canonicalization;
 #[path = "aiv01/edge_order_adversarial.rs"]
@@ -34,7 +37,7 @@ mod ordering;
 mod reference_records;
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    key_with("123456789012", "us-east-1", "aws::ec2::instance", id)
+    aiv_common::instance_key(id)
 }
 
 fn key_with(
@@ -43,28 +46,15 @@ fn key_with(
     kind: &str,
     id: &str,
 ) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse(region)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(account, region, kind, id)
 }
 
 fn endpoint(id: &str) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", id)
+    aiv_common::instance_endpoint(id)
 }
 
 fn reference(id: &str) -> Result<Reference<'_>, inventory_assessment::snapshot::s05::CodecError> {
-    reference_with(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
-        RelationTargetMode::CanonicalId,
-        &[],
-        id,
-        &["aws::ec2::instance"],
-    )
+    aiv_common::reference_with("123456789012", "us-east-1", "aws::ec2::instance", id)
 }
 
 fn reference_with<'a>(

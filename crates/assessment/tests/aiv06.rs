@@ -2,7 +2,7 @@ use inventory_assessment::maps::application::{
     ApplicationDependencyStatus, ApplicationResourceStatus, ApplicationView,
     ApplicationViewCoverage, ApplicationViewError,
 };
-use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
+use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage};
 use inventory_assessment::ownership::app::{
     ApplicationEvidenceSource, ApplicationId, ApplicationMembershipInput, ApplicationProvenance,
     ApplicationRejection, ApprovedMapping, CatalogCoverage, CatalogEntry, EvidenceCoverage,
@@ -17,27 +17,22 @@ use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
 use std::error::Error;
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "../test_support/reference_records.rs"]
 mod reference_records;
 
-const ACCOUNT: &str = "123456789012";
-const REGION: &str = "us-east-1";
-const KIND: &str = "aws::ec2::instance";
 const EDGE_KEYS: &[&str] = &["dependency-evidence-a", "dependency-evidence-b"];
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(ACCOUNT)?,
-        region: Region::parse(REGION)?,
-        kind: Kind::parse(KIND)?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::instance_key(id)
 }
 
 fn endpoint(id: &str) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new(ACCOUNT, REGION, KIND, id)
+    aiv_common::instance_endpoint(id)
 }
 
 fn policy() -> Result<OwnershipPolicy, inventory_assessment::ownership::u01::PolicyError> {
@@ -102,12 +97,7 @@ fn graph<'a>(
     edges: &'a [ReferenceOutcome<'a>],
     coverage: SnapshotCoverage,
 ) -> Result<CanonicalGraph<'a>, inventory_assessment::maps::graph::GraphError> {
-    CanonicalGraph::from_snapshot(&SnapshotEvidence {
-        coverage,
-        nodes,
-        edges,
-        evidence: &[],
-    })
+    aiv_common::canonical_graph(nodes, edges, coverage)
 }
 
 fn verified_edge<'a>(

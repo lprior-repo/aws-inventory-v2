@@ -1,4 +1,4 @@
-use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
+use inventory_core::inventory::ResourceKey;
 
 use super::{
     CheckId, Classification, Protection, WARM_TIER_AGE_DAYS, WARM_TIER_MIN_MONTHLY,
@@ -242,23 +242,19 @@ fn prepare<'a>(observation: BackupObservation<'a>) -> Result<Option<Prepared<'a>
     }))
 }
 
-fn same_subject(left: &BackupObservation<'_>, right: &BackupObservation<'_>) -> bool {
-    left.check == right.check && left.resource == right.resource
-}
-
 pub fn publish<'a>(
     observations: &[BackupObservation<'a>],
+    redaction: &RedactionPolicy<'_>,
 ) -> Result<BackupPublication<'a>, PublishError> {
     if observations.len() > MAX_OBSERVATIONS {
         return Err(PublishError::TooManyObservations);
     }
-    let mut seen = bounded_vec(observations.len())?;
+    let mut seen: Vec<BackupObservation<'a>> = bounded_vec(observations.len())?;
     let mut prepared = bounded_vec(observations.len())?;
     for &observation in observations {
-        if let Some(previous) = seen
-            .iter()
-            .find(|previous| same_subject(previous, &observation))
-        {
+        if let Some(previous) = seen.iter().find(|previous| {
+            previous.check == observation.check && previous.resource == observation.resource
+        }) {
             if *previous == observation {
                 continue;
             }
@@ -269,11 +265,12 @@ pub fn publish<'a>(
             prepared.push(item);
         }
     }
-    publish_prepared(prepared)
+    publish_prepared(prepared, redaction)
 }
 
 fn publish_prepared<'a>(
     prepared: Vec<Prepared<'a>>,
+    redaction: &RedactionPolicy<'_>,
 ) -> Result<BackupPublication<'a>, PublishError> {
     let mut builder = ViewBuilder::new();
     let observed_at_ms = prepared.iter().fold(0, |latest, item| {
@@ -358,11 +355,7 @@ fn publish_prepared<'a>(
             BillingPeriod::Monthly,
         )?);
     }
-    let accounts: [AccountId; 0] = [];
-    let resources: [ResourceId; 0] = [];
-    let contacts: [&str; 0] = [];
-    let redaction = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    let safe = share_view(&view, &redaction)?;
+    let safe = share_view(&view, redaction)?;
     let savings_csv = encode_savings_csv(&view, &safe, &recommendations)?;
     drop(recommendations);
     drop(safe);

@@ -66,8 +66,9 @@ async fn serve_store(
     };
 
     let result = serve(&env, interval, env.profiles.len()).await;
-    watcher.finish("joining serve signal watcher").await?;
-    match result {
+    let joined = watcher.finish("joining serve signal watcher").await;
+    let result = result.map_err(|error| anyhow::anyhow!("cadence scheduler failed: {error}"));
+    match crate::command_output::settle(result, joined) {
         Ok(report) => {
             info!(
                 passes = report.passes,
@@ -81,7 +82,7 @@ async fn serve_store(
         }
         Err(e) => {
             error!(error = %e, "cadence scheduler error");
-            anyhow::bail!("cadence scheduler failed: {e}")
+            Err(e)
         }
     }
 }
@@ -96,26 +97,29 @@ fn exit_code(interrupted: u64, failed: u64) -> ExitCode {
     }
 }
 
-async fn load_profiles(options: &ServeArgs) -> Result<Vec<ProfileConfig>> {
-    let profile_names = if let Some(name) = &options.profile {
-        name.split(',')
-            .map(|p| p.trim().to_owned())
-            .filter(|p| !p.is_empty())
-            .collect::<Vec<_>>()
-    } else {
-        vec!["default".to_owned()]
-    };
+fn profile_names(selected: Option<&str>) -> Vec<&str> {
+    let mut names = Vec::new();
+    for name in selected.map_or("default", |names| names).split(',') {
+        let name = name.trim();
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
 
-    let mut profiles = Vec::with_capacity(profile_names.len());
-    for name in profile_names {
+async fn load_profiles(options: &ServeArgs) -> Result<Vec<ProfileConfig>> {
+    let names = profile_names(options.profile.as_deref());
+    let mut profiles = Vec::with_capacity(names.len());
+    for name in names {
         info!(profile = name, "loading credentials");
         let credentials =
-            match ProfileCredentials::load(Some(&name), options.region.as_deref()).await {
+            match ProfileCredentials::load(Some(name), options.region.as_deref()).await {
                 Ok(c) => c,
                 Err(e) => anyhow::bail!("loading credentials for profile {name}: {e}"),
             };
         profiles.push(ProfileConfig {
-            name,
+            name: name.to_owned(),
             credentials,
             account: tokio::sync::Mutex::new(None),
             blocked: tokio::sync::Mutex::new(None),
@@ -398,6 +402,13 @@ mod tests {
         )?)));
         assert!(matches(RunStart::Resume(sweep)));
         Ok(())
+    }
+
+    #[test]
+    fn a_profile_named_twice_is_swept_once_per_pass() {
+        assert_eq!(profile_names(Some("b, a,b,,a ,c")), ["b", "a", "c"]);
+        assert_eq!(profile_names(None), ["default"]);
+        assert!(profile_names(Some(" ,")).is_empty());
     }
 
     #[test]

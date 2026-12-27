@@ -54,6 +54,9 @@ pub struct ComponentCost {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl ComponentCost {
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.usd_micros_per_month.is_none() && result.scaled_units_per_month.is_none(),
+    ))]
     pub const fn unpriced() -> Self {
         Self {
             usd_micros_per_month: None,
@@ -65,34 +68,21 @@ impl ComponentCost {
 
     #[cfg(any(test, kani, inventory_verus))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.usd_micros_per_month == usd_micros_per_month
-            && result.scaled_units_per_month == match usd_micros_per_month {
-                Some(v) => Some(if v as int * 10_000int > i128::MAX as int {
-                    i128::MAX
-                } else if v as int * 10_000int < i128::MIN as int {
-                    i128::MIN
-                } else {
-                    (v as int * 10_000int) as i128
-                }),
-                None => None,
-            },
+        result.usd_micros_per_month
+                == Self::unbound_spec(usd_micros_per_month).usd_micros_per_month
+            && result.scaled_units_per_month
+                == Self::unbound_spec(usd_micros_per_month).scaled_units_per_month,
     ))]
     pub const fn unbound(usd_micros_per_month: Option<i128>) -> Self {
+        let Some(usd_micros) = usd_micros_per_month else {
+            return Self::unpriced();
+        };
+        let Some(scaled_units) = usd_micros.checked_mul(10_000) else {
+            return Self::unpriced();
+        };
         Self {
-            scaled_units_per_month: match usd_micros_per_month {
-                Some(v) => Some(match v.checked_mul(10_000) {
-                    Some(scaled) => scaled,
-                    None => {
-                        if v > 0 {
-                            i128::MAX
-                        } else {
-                            i128::MIN
-                        }
-                    }
-                }),
-                None => None,
-            },
-            usd_micros_per_month,
+            usd_micros_per_month: Some(usd_micros),
+            scaled_units_per_month: Some(scaled_units),
             #[cfg(not(inventory_verus))]
             pricing_binding: None,
         }
@@ -105,7 +95,6 @@ pub enum NotAssessedReason {
     MissingProxyCapacity,
     MissingObservedNeed,
     MissingProxyP95Connections,
-    ProxyCapacityNotAtContractMaximum,
     MissingConnectionCount,
     MissingQueryCount,
     MissingClusterState,
@@ -136,18 +125,12 @@ verus! {
 
 impl ComponentCost {
     pub open spec fn unbound_spec(usd_micros_per_month: Option<i128>) -> Self {
-        Self {
-            usd_micros_per_month,
-            scaled_units_per_month: match usd_micros_per_month {
-                Some(v) => Some(if v as int * 10_000int > i128::MAX as int {
-                    i128::MAX
-                } else if v as int * 10_000int < i128::MIN as int {
-                    i128::MIN
-                } else {
-                    (v as int * 10_000int) as i128
-                }),
-                None => None,
+        match usd_micros_per_month {
+            Some(v) if i128::MIN as int <= v as int * 10_000int <= i128::MAX as int => Self {
+                usd_micros_per_month,
+                scaled_units_per_month: Some((v as int * 10_000int) as i128),
             },
+            _ => Self { usd_micros_per_month: None, scaled_units_per_month: None },
         }
     }
 }
@@ -246,15 +229,13 @@ pub open spec fn classify_proxy_spec(e: RdsEvidence, cost: i128) -> Classificati
                     Some(hours) if hours < 720 => Classification::NotAssessed(
                         NotAssessedReason::InsufficientLookbackHours,
                     ),
-                    Some(_) if capacity != 100 => {
-                        Classification::NotAssessed(NotAssessedReason::ProxyCapacityNotAtContractMaximum)
-                    }
                     Some(_) if e.proxy_p95_connections.is_none() => Classification::NotAssessed(
                         NotAssessedReason::MissingProxyP95Connections,
                     ),
-                    Some(_) if e.proxy_p95_connections.unwrap() > 25 => {
-                        Classification::BelowThreshold { delta: 0 }
-                    }
+                    Some(_) if match e.proxy_p95_connections.unwrap().checked_mul(4) {
+                        Some(limit) => limit > capacity,
+                        None => true,
+                    } => Classification::BelowThreshold { delta: 0 },
                     Some(_) => {
                         match capacity.checked_sub(needed) {
                             None => Classification::NotAssessed(
@@ -538,9 +519,8 @@ pub fn threshold_classification(delta: i128) -> Classification {
     else if e.observed_needed_capacity_units == None { v == Classification::NotAssessed(NotAssessedReason::MissingObservedNeed) }
     else if e.lookback_hours == None { v == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours) }
     else if e.lookback_hours.unwrap() < 720 { v == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours) }
-    else if e.proxy_capacity_units.unwrap() != 100 { v == Classification::NotAssessed(NotAssessedReason::ProxyCapacityNotAtContractMaximum) }
     else if e.proxy_p95_connections == None { v == Classification::NotAssessed(NotAssessedReason::MissingProxyP95Connections) }
-    else if e.proxy_p95_connections.unwrap() > 25 { v == Classification::BelowThreshold { delta: 0 } }
+    else if match e.proxy_p95_connections.unwrap().checked_mul(4) { Some(limit) => limit > e.proxy_capacity_units.unwrap(), None => true } { v == Classification::BelowThreshold { delta: 0 } }
     else if i128::MIN > e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()
         || e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap() > i128::MAX
         || i128::MIN > (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost
@@ -632,15 +612,13 @@ fn classify_proxy(e: RdsEvidence, cost: i128) -> Classification {
             }
         }
     }
-    if capacity != 100 {
-        return Classification::NotAssessed(NotAssessedReason::ProxyCapacityNotAtContractMaximum);
-    }
     let p95_connections = match e.proxy_p95_connections {
         Some(value) => value,
         None => return Classification::NotAssessed(NotAssessedReason::MissingProxyP95Connections),
     };
-    if p95_connections > 25 {
-        return Classification::BelowThreshold { delta: 0 };
+    match p95_connections.checked_mul(4) {
+        Some(limit) if limit <= capacity => {}
+        _ => return Classification::BelowThreshold { delta: 0 },
     }
     let capacity_savings = capacity.checked_sub(needed);
     #[cfg(inventory_verus)]

@@ -173,11 +173,7 @@ targets = [{ account = "444444444444", home_region = "us-east-1" }, { account = 
         &HOST,
     )?;
     let first_target = first.targets().first().ok_or("missing target")?;
-    let own = AccountOutcome::new(
-        &first,
-        first_target.id(),
-        report(first_target.account()),
-    )?;
+    let own = AccountOutcome::new(&first, first_target.id(), report(first_target.account()))?;
 
     let foreign_target = second.targets().get(1).ok_or("missing target")?;
     let foreign = AccountOutcome::new(

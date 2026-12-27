@@ -1,8 +1,12 @@
 //! Pure reading of an AWS Data Exports CUR 2.0 manifest (`ReadManifest`).
 
 use super::refusal::{Reason, Refusal, refuse};
-use inventory_assessment::finance::bill::{MAX_BILL_FILES, MAX_BILL_LINES};
-use serde_json::Value;
+use inventory_assessment::finance::{
+    bill::{MAX_BILL_FILES, MAX_BILL_LINES},
+    cur_line::BillingPeriod,
+};
+use serde::Deserialize;
+use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use std::collections::BTreeSet;
 
 /// Largest manifest read: room for `MAX_BILL_FILES` long S3 URIs.
@@ -20,76 +24,107 @@ pub struct ManifestPlan {
 }
 
 /// `metadata/BILLING_PERIOD=P`: where the manifest of period `period` lives.
-pub fn metadata_dir(period: &str) -> String {
-    format!("metadata/BILLING_PERIOD={period}")
+pub fn metadata_dir(period: &str) -> Result<String, Refusal> {
+    if BillingPeriod::parse(period).is_err() {
+        return Err(refuse(
+            Reason::InvalidLine,
+            format!("{period} is not a YYYY-MM billing period"),
+        ));
+    }
+    Ok(format!("metadata/BILLING_PERIOD={period}"))
 }
 
 /// Picks the one manifest among the regular files directly in the metadata
 /// directory.
 pub fn select_manifest<'a>(names: &'a [String], period: &str) -> Result<&'a str, Refusal> {
-    let mut manifests = names.iter().filter(|name| name.ends_with(MANIFEST_SUFFIX));
+    let manifests = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| name.ends_with(MANIFEST_SUFFIX));
+    select_candidates(manifests, period)
+}
+
+pub(super) fn select_candidates<T: AsRef<std::ffi::OsStr>>(
+    mut manifests: impl Iterator<Item = T>,
+    period: &str,
+) -> Result<T, Refusal> {
+    let directory = metadata_dir(period)?;
     match (manifests.next(), manifests.next()) {
         (Some(name), None) => Ok(name),
         (None, _) => Err(refuse(
             Reason::NoManifest,
-            format!(
-                "no *{MANIFEST_SUFFIX} directly under {}",
-                metadata_dir(period)
-            ),
+            format!("no *{MANIFEST_SUFFIX} directly under {directory}"),
         )),
         (Some(first), Some(second)) => Err(refuse(
             Reason::AmbiguousManifest,
             format!(
-                "{} holds more than one manifest ({first}, {second}, ...)",
-                metadata_dir(period)
+                "{directory} holds more than one manifest ({}, {}, ...)",
+                first.as_ref().to_string_lossy(),
+                second.as_ref().to_string_lossy()
             ),
         )),
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    data_files: Vec<String>,
+    #[serde(deserialize_with = "object")]
+    additional_info: AdditionalInfo,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdditionalInfo {
+    row_count: u64,
+}
+
+fn object<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(input: D) -> Result<T, D::Error> {
+    struct Object<T>(std::marker::PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a JSON object")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<T, M::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+
+    input.deserialize_map(Object(std::marker::PhantomData))
+}
+
 /// Parses the manifest and checks its data-file list and row count.
 pub fn plan_manifest(bytes: &[u8], period: &str) -> Result<ManifestPlan, Refusal> {
-    let manifest: Value = serde_json::from_slice(bytes).map_err(|error| {
-        refuse(
-            Reason::BadManifest,
-            format!("manifest is not JSON: {error}"),
-        )
-    })?;
-    let files = manifest
-        .get("dataFiles")
-        .and_then(Value::as_array)
-        .ok_or_else(|| refuse(Reason::BadManifest, "manifest has no dataFiles array"))?;
-    let claimed = manifest
-        .get("additionalInfo")
-        .and_then(|info| info.get("rowCount"))
-        .and_then(Value::as_u64)
-        .ok_or_else(|| {
-            refuse(
-                Reason::BadManifest,
-                "manifest has no non-negative integer additionalInfo.rowCount",
-            )
-        })?;
-    let mut parts = Vec::new();
+    let mut input = serde_json::Deserializer::from_slice(bytes);
+    let manifest: Manifest = object(&mut input)
+        .and_then(|manifest| input.end().map(|()| manifest))
+        .map_err(|error| refuse(Reason::BadManifest, format!("invalid manifest: {error}")))?;
+    let claimed = manifest.additional_info.row_count;
+    let mut parts = Vec::with_capacity(manifest.data_files.len().min(MAX_BILL_FILES));
     let mut seen = BTreeSet::new();
-    for file in files {
-        let uri = file
-            .as_str()
-            .ok_or_else(|| refuse(Reason::BadManifest, "a dataFiles entry is not a string"))?;
-        let part = local_part(uri, period)?;
-        if !seen.insert(part.clone()) {
+    for uri in &manifest.data_files {
+        let part = part_path(uri, period)?;
+        if !seen.insert(part) {
             return Err(refuse(
                 Reason::DuplicatePart,
                 format!("the manifest lists {part} more than once"),
             ));
         }
-        parts.push(part);
+        if parts.len() < MAX_BILL_FILES {
+            parts.push(part.to_owned());
+        }
     }
-    if parts.len() > MAX_BILL_FILES {
+    if manifest.data_files.len() > MAX_BILL_FILES {
         return Err(refuse(
             Reason::TooManyParts,
             format!(
                 "the manifest lists {} parts; at most {MAX_BILL_FILES} are read",
-                parts.len()
+                manifest.data_files.len()
             ),
         ));
     }
@@ -112,6 +147,10 @@ pub fn plan_manifest(bytes: &[u8], period: &str) -> Result<ManifestPlan, Refusal
 /// The URI must be a `.parquet` file and contain `/data/BILLING_PERIOD=P/`
 /// exactly once; every path component after it must be a plain name.
 pub fn local_part(uri: &str, period: &str) -> Result<String, Refusal> {
+    part_path(uri, period).map(str::to_owned)
+}
+
+fn part_path<'a>(uri: &'a str, period: &str) -> Result<&'a str, Refusal> {
     const MARKER: &str = "/data/BILLING_PERIOD=";
     if !uri.ends_with(".parquet") {
         return Err(refuse(
@@ -145,7 +184,8 @@ pub fn local_part(uri: &str, period: &str) -> Result<String, Refusal> {
             "has an empty, '.', '..' or control-character path component",
         ));
     }
-    Ok(format!("data/BILLING_PERIOD={period}/{rest}"))
+    uri.get(start.saturating_add(1)..)
+        .ok_or_else(|| bad("is not a data file URI"))
 }
 
 fn plain_component(component: &str) -> bool {

@@ -7,34 +7,32 @@ use inventory_assessment::maps::graph::{
 };
 use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{EdgeSource, ResourceKey};
 use proptest::prelude::*;
 
 #[path = "ais05/support.rs"]
 mod verified_edge_fixtures;
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv21/oracle.rs"]
 mod oracle;
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(verified_edge_fixtures::ACCOUNT)?,
-        region: Region::parse(verified_edge_fixtures::REGION)?,
-        kind: Kind::parse(verified_edge_fixtures::KIND)?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(
+        verified_edge_fixtures::ACCOUNT,
+        verified_edge_fixtures::REGION,
+        verified_edge_fixtures::KIND,
+        id,
+    )
 }
 
 fn graph<'a>(
     nodes: &'a [ResourceKey],
     edges: &'a [ReferenceOutcome<'a>],
 ) -> Result<CanonicalGraph<'a>, inventory_assessment::maps::graph::GraphError> {
-    CanonicalGraph::from_snapshot(&SnapshotEvidence {
-        coverage: SnapshotCoverage::Complete,
-        nodes,
-        edges,
-        evidence: &[],
-    })
+    aiv_common::canonical_graph(nodes, edges, SnapshotCoverage::Complete)
 }
 
 fn verified_edge<'a>(

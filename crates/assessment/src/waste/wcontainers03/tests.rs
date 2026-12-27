@@ -1,18 +1,5 @@
 use super::*;
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-
-fn containers_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
-    let account = AccountId::parse("123456789012")?;
-    let region = Region::parse("us-east-1")?;
-    let kind = Kind::parse(kind)?;
-    let id = ResourceId::parse(id)?;
-    Ok(ResourceKey {
-        account,
-        region,
-        kind,
-        id,
-    })
-}
+use crate::waste::test_fixtures::resource_key;
 
 fn containers_binding(
     check: CheckId,
@@ -23,7 +10,7 @@ fn containers_binding(
     period: u64,
 ) -> ContainersBinding {
     ContainersBinding {
-        resource: containers_resource(kind, subject).expect("valid containers resource"),
+        resource: resource_key(kind, subject).expect("valid containers resource"),
         source: source.to_string(),
         stable_id: consumer::containers_finding_version(
             check.as_str().as_bytes(),
@@ -566,10 +553,7 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
 #[cfg(test)]
 mod consumer {
     use super::*;
-    use crate::evidence::fact::{
-        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
-        FactError, Finding, ReasonCode,
-    };
+    use crate::evidence::fact::{AmountBasis, Eligibility, EvidenceReference, FactError, Finding};
     use crate::evidence::view::{
         AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
         ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
@@ -578,8 +562,7 @@ mod consumer {
         BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, UNKNOWN_SAVINGS_COVERAGE,
         encode_savings_csv,
     };
-    use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceKey};
 
     fn containers_finding(
         rule_id: &[u8],
@@ -635,31 +618,14 @@ mod consumer {
         evidence_reference: EvidenceReference,
         period: u64,
     ) -> Result<Finding, FactError> {
-        let scope = b"aws/123456789012";
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, scope)?,
-            if basis == AmountBasis::Absent {
-                CoverageClass::NoCoverage
-            } else {
-                CoverageClass::Fresh
-            },
-            if basis == AmountBasis::Absent {
-                ReasonCode::FieldAbsent
-            } else {
-                ReasonCode::None
-            },
-            1_735_689_600_000,
-            1000,
-            basis,
-        )?;
-        Finding::new(
+        crate::waste::test_fixtures::finding_with_reference(
             rule_id,
             rule_version,
-            subject.as_bytes(),
+            subject,
             source,
+            basis,
             evidence_reference,
             period,
-            envelope,
         )
     }
 
@@ -724,80 +690,16 @@ mod consumer {
         Ok(builder.finish())
     }
 
-    fn safe_report_with_consent<'view, 'data>(
-        view: &'view AssessmentView<'data>,
-        cost_consent: bool,
-    ) -> Result<ShareSafeReport<'data>, Box<dyn std::error::Error>> {
-        let accounts: [AccountId; 0] = [];
-        let resources: [ResourceId; 0] = [];
-        let contacts: [&str; 0] = [];
-        let mut policy = RedactionPolicy::new(&accounts, &resources, &contacts);
-        if cost_consent {
-            policy = policy.with_cost_consent();
-        }
-        Ok(share_view(view, &policy)?)
-    }
-
-    /// Drive the full public path: pure assessment -> view findings ->
-    /// `recommendations` -> `savings_input` -> `encode_savings_csv`.
-    /// Returns the CSV, or the error string on the expected failure branch.
-    fn project_savings(
+    crate::waste::test_fixtures::project_savings! {
         check: CheckId,
-        kind: &str,
-        subject: &str,
-        quantity: i128,
-        rate: Option<i128>,
-        cost_consent: bool,
-    ) -> Result<String, String> {
-        let resource_key = containers_resource(kind, subject).map_err(|error| error.to_string())?;
-        let resource_finding = containers_finding(
-            check.as_str().as_bytes(),
-            subject,
-            b"cur://containers",
-            AmountBasis::Gross {
-                usd_micros: 10_000_000,
-            },
-            23,
-            17,
-        )
-        .map_err(|error| error.to_string())?;
-        let keys = [resource_key];
-        let findings = [&resource_finding];
-        let view = view_for(&findings, &keys).map_err(|error| error.to_string())?;
-        let mut input = match check {
-            CheckId::UnattachedVolume => volume_input(subject, quantity),
-            CheckId::EmptyCluster => cluster_input(subject, quantity),
-        };
-        input.binding = containers_binding(check, kind, subject, "cur://containers", 23, 17);
-        let assessment = assess_containers(
-            &view,
-            &request(
-                vec![input],
-                ContainersRates {
-                    rate_per_unit: rate,
-                },
-            ),
-        );
-        let mut recommendations = recommendations(&view, &assessment);
-        let current = current_recommendations(&view, &assessment);
-        assert_eq!(recommendations.len(), current.len());
-        let Some(recommendation) = recommendations.pop() else {
-            return Err("no recommendation produced".to_string());
-        };
-        let amount_text = priced_amount_text(&recommendation);
-        let input = savings_input(
-            &view,
-            &assessment,
-            &recommendation,
-            amount_text.as_deref(),
-            "USD",
-            BillingPeriod::Monthly,
-        )
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "no priced savings row produced".to_string())?;
-        let safe =
-            safe_report_with_consent(&view, cost_consent).map_err(|error| error.to_string())?;
-        encode_savings_csv(&view, &safe, &[input]).map_err(|error| error.to_string())
+        source: "cur://containers",
+        finding: containers_finding,
+        binding: containers_binding,
+        assess: assess_containers,
+        rates: ContainersRates,
+        input_arms:
+            CheckId::UnattachedVolume => volume_input,
+            CheckId::EmptyCluster => cluster_input,
     }
 
     #[test]
@@ -883,7 +785,7 @@ mod consumer {
     #[test]
     fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() {
         let volume_key =
-            containers_resource("AWS::EC2::Volume", "vol-0abc1234").expect("volume resource key");
+            resource_key("AWS::EC2::Volume", "vol-0abc1234").expect("volume resource key");
         let volume_finding = containers_finding(
             CheckId::UnattachedVolume.as_str().as_bytes(),
             "vol-0abc1234",
@@ -949,7 +851,7 @@ mod consumer {
         );
 
         let cluster_key =
-            containers_resource("AWS::EKS::Cluster", "cl-0abc1234").expect("cluster resource key");
+            resource_key("AWS::EKS::Cluster", "cl-0abc1234").expect("cluster resource key");
         let cluster_finding = containers_finding(
             CheckId::EmptyCluster.as_str().as_bytes(),
             "cl-0abc1234",

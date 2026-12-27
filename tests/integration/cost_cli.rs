@@ -1,5 +1,3 @@
-
-
 #[path = "cost_cli/fixture.rs"]
 mod fixture;
 
@@ -347,7 +345,6 @@ async fn every_export_fault_refuses_with_its_reason() -> Result {
 
 #[tokio::test]
 async fn a_part_the_parquet_reader_panics_on_is_unreadable() -> Result {
-
     let dir = ExportDir::new()?;
     std::fs::write(
         dir.data("bad.snappy.parquet"),
@@ -366,9 +363,33 @@ async fn a_part_the_parquet_reader_panics_on_is_unreadable() -> Result {
 }
 
 #[cfg(unix)]
+#[test]
+fn manifest_selection_uses_exact_native_filenames() -> Result {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = ExportDir::new()?;
+    let metadata = dir.path().join(format!("metadata/BILLING_PERIOD={PERIOD}"));
+    dir.manifest(&[], 0)?;
+    std::fs::rename(
+        metadata.join("cost-export-Manifest.json"),
+        metadata.join(OsStr::from_bytes(b"\xff-Manifest.json")),
+    )?;
+    std::fs::write(metadata.join(OsStr::from_bytes(b"\xfe-unrelated")), b"")?;
+    check_eq!(read_export(&dir.path(), PERIOD)?.claimed_rows, 0);
+
+    dir.manifest(&[], 0)?;
+    check!(
+        read_export(&dir.path(), PERIOD)
+            .is_err_and(|error| error.reason == Reason::AmbiguousManifest),
+        "both manifests must count"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn a_manifest_entry_that_cannot_be_inspected_still_counts() -> Result {
-
     let dir = ExportDir::new()?;
     dir.manifest(&[ExportDir::uri("cost-export-00001.snappy.parquet")], 1)?;
     std::os::unix::fs::symlink(
@@ -385,6 +406,47 @@ async fn a_manifest_entry_that_cannot_be_inspected_still_counts() -> Result {
             .join(format!("metadata/BILLING_PERIOD={PERIOD}/Manifest.json")),
     )?;
     check_eq!(refusal(&alone).await, Some(Reason::BadManifest));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_manifest_symlink_to_a_file_outside_the_export_is_not_followed() -> Result {
+    let dir = ExportDir::new()?;
+    dir.manifest(&[], 0)?;
+    let inside = dir.path().join(format!(
+        "metadata/BILLING_PERIOD={PERIOD}/cost-export-Manifest.json"
+    ));
+    let outside = tempfile::tempdir()?;
+    let target = outside.path().join("elsewhere-Manifest.json");
+    std::fs::copy(&inside, &target)?;
+    std::fs::remove_file(&inside)?;
+    std::os::unix::fs::symlink(&target, &inside)?;
+    assert!(
+        read_export(&dir.path(), PERIOD)
+            .is_err_and(|refusal| refusal.reason == Reason::BadManifest),
+        "a symlinked manifest must be refused, not read through the link"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_listed_part_that_is_not_a_plain_file_in_the_export_is_refused() -> Result {
+    let dir = ExportDir::new()?;
+    let outside = tempfile::tempdir()?;
+    let target = outside.path().join("elsewhere.snappy.parquet");
+    write_part(&target, &[usage(ACCOUNT_A, 1.0)], Variant::Documented)?;
+    std::os::unix::fs::symlink(&target, dir.data("linked.snappy.parquet"))?;
+    dir.manifest(&[ExportDir::uri("linked.snappy.parquet")], 1)?;
+    check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
+
+    let made = std::process::Command::new("mkfifo")
+        .arg(dir.data("pipe.snappy.parquet"))
+        .status()?;
+    assert!(made.success(), "mkfifo failed: {made}");
+    dir.manifest(&[ExportDir::uri("pipe.snappy.parquet")], 1)?;
+    check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
     Ok(())
 }
 
@@ -430,13 +492,44 @@ fn random_ascii(len: usize, seed: u32) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+#[test]
+fn projected_row_budget_spans_all_listed_parts() -> Result {
+    let dir = ExportDir::new()?;
+    let mut row = usage(ACCOUNT_A, 1.0);
+    row.resource = Some("x".repeat(16 * 1024));
+    let first = dir.data("first.parquet");
+    write_part(&first, &vec![row; 704], Variant::Documented)?;
+    std::fs::copy(&first, dir.data("second.parquet"))?;
+    std::fs::copy(&first, dir.data("third.parquet"))?;
+
+    let mut files = vec![
+        ExportDir::uri("first.parquet"),
+        ExportDir::uri("second.parquet"),
+    ];
+    dir.manifest(&files, 1408)?;
+    check_eq!(read_export(&dir.path(), PERIOD)?.row_count(), 1408);
+
+    files.push(ExportDir::uri("third.parquet"));
+    dir.manifest(&files, 2112)?;
+    let error = read_export(&dir.path(), PERIOD)
+        .err()
+        .ok_or("over-budget export accepted")?;
+    check_eq!(error.reason, Reason::UnreadablePart);
+    check!(error.detail.contains("third.parquet"), "{}", error.detail);
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_oversized_resource_string_is_refused_not_retained() -> Result {
     let dir = ExportDir::new()?;
     let mut row = usage(ACCOUNT_A, 1.0);
 
     row.resource = Some(random_ascii(48 * 1024 * 1024, 0x0C0F_EE5));
-    write_part(&dir.data("wide.snappy.parquet"), &[row], Variant::Documented)?;
+    write_part(
+        &dir.data("wide.snappy.parquet"),
+        &[row],
+        Variant::Documented,
+    )?;
     dir.manifest(&[ExportDir::uri("wide.snappy.parquet")], 1)?;
     check_eq!(refusal(&dir).await, Some(Reason::UnreadablePart));
     Ok(())

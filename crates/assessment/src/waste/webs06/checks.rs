@@ -115,8 +115,6 @@ verus! {
                         CoreClassification::NotAssessed(CoreReason::InvalidRate)
                     } else if provisioned < 0 {
                         CoreClassification::NotAssessed(CoreReason::InvalidQuantity)
-                    } else if provisioned != 100 {
-                        CoreClassification::NotEligible
                     } else {
                         let gap = (m as int) - (g as int);
                         if gap > i128::MAX || gap < i128::MIN {
@@ -353,9 +351,6 @@ verified_classification_items! {
             assert(spec_core_legacy(provisioned, magnetic, gp3, threshold, unprotected)
                 == CoreClassification::NotAssessed(CoreReason::InvalidQuantity));
             return CoreClassification::NotAssessed(CoreReason::InvalidQuantity);
-        }
-        if provisioned != 100 {
-            return CoreClassification::NotEligible;
         }
         let gap = match super::flux_core::checked_rate_gap(magnetic_rate, gp3_rate) {
             Some(gap) => gap,
@@ -1389,8 +1384,8 @@ mod tests {
     }
 
     #[test]
-    fn legacy_magnetic_wrong_volume_size_is_not_eligible() {
-        for provisioned in [99, 101, 499, 500] {
+    fn legacy_magnetic_savings_scale_with_anything_but_exact_sample_size() {
+        for (provisioned, savings) in [(1, 2), (99, 198), (101, 202), (16_384, 32_768)] {
             assert_eq!(
                 classify(
                     CheckId::LegacyMagneticRateGap,
@@ -1398,9 +1393,21 @@ mod tests {
                     rates(),
                     THRESHOLD
                 ),
-                Classification::NotEligible
+                Classification::Priced {
+                    monthly_savings: savings,
+                    guidance: Guidance::Actionable,
+                }
             );
         }
+        assert_eq!(
+            classify(
+                CheckId::LegacyMagneticRateGap,
+                standard_vol(0),
+                rates(),
+                THRESHOLD
+            ),
+            Classification::BelowThreshold { delta: 0 }
+        );
     }
 
     #[test]

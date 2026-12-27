@@ -1,5 +1,3 @@
-
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::budget::{MAX_HELD, admit};
@@ -32,7 +30,6 @@ struct Group<'a> {
 }
 
 impl ExploreGraph {
-
     pub fn seed(&mut self, hood: &Hood) {
         self.nodes.clear();
         self.stacks.clear();
@@ -1120,7 +1117,6 @@ mod tests {
 
     #[test]
     fn given_cap_nearly_full_when_hood_brings_only_held_nodes_then_root_is_expanded() {
-
         let mut graph = seeded(&fan("root", "a", "Svc", MAX_HELD - 2));
         assert_eq!(graph.held(), MAX_HELD - 1);
 
@@ -1184,7 +1180,6 @@ mod tests {
                         }
                     }
                     6 => {
-
                         let drawn: BTreeSet<String> = graph
                             .visible()
                             .nodes
@@ -1203,7 +1198,6 @@ mod tests {
                         }
                     }
                     _ => {
-
                         let hood = random_hood(&mut rng);
                         graph.seed(&hood);
                         history.clear();

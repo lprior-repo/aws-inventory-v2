@@ -14,6 +14,8 @@ mod consumer_context;
 mod coverage_metadata;
 #[path = "aii06/resource_identity.rs"]
 mod resource_identity;
+#[path = "../test_support/aii06_temp_state_dir.rs"]
+mod temp_state_dir;
 #[path = "aii06/wire_v4.rs"]
 mod wire_v4;
 

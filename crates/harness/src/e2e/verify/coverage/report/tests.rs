@@ -41,7 +41,7 @@ fn given_persisted_failure_details_when_read_then_only_valid_codes_are_reported(
     }
 }
 
-fn scope(account: &str, region: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
+pub(super) fn scope(account: &str, region: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
     Ok(ScopeKey::new(
         AccountId::parse(account)?,
         Region::parse(region)?,

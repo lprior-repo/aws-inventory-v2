@@ -14,30 +14,6 @@ pub use decision::{
 };
 
 #[cfg(not(inventory_verus))]
-fn date_is_current_for_finding(
-    finding: crate::evidence::view::FindingView<'_>,
-    price_date: crate::prices::p01::PriceDate,
-) -> bool {
-    let Ok(timestamp_seconds) =
-        i64::try_from(finding.finding().envelope().observed_at_ms() / 1_000)
-    else {
-        return false;
-    };
-    let Ok(observed) = time::OffsetDateTime::from_unix_timestamp(timestamp_seconds) else {
-        return false;
-    };
-    let Ok(month) = time::Month::try_from(price_date.month()) else {
-        return false;
-    };
-    let Ok(effective) =
-        time::Date::from_calendar_date(i32::from(price_date.year()), month, price_date.day())
-    else {
-        return false;
-    };
-    effective <= observed.date()
-}
-
-#[cfg(not(inventory_verus))]
 impl OnDemandRate {
     /// Bind a resolved on-demand quote to the exact deployed finding and its
     /// observed quantity. Pricing metadata comes from the validated price
@@ -76,8 +52,11 @@ impl OnDemandRate {
             || resolved_rate.unit() != Unit::Hours
             || price.hours().amount().scaled_units() != quantity_scaled
             || price.rate_date() > price.source().source_date()
-            || !date_is_current_for_finding(finding, price.rate_date())
-            || !date_is_current_for_finding(finding, price.source().source_date())
+            || !super::priced_consumer::date_is_current_for_finding(finding, price.rate_date())
+            || !super::priced_consumer::date_is_current_for_finding(
+                finding,
+                price.source().source_date(),
+            )
         {
             return Err(crate::prices::p04::Ec2PriceError::Unpriced);
         }
@@ -152,8 +131,8 @@ impl OnDemandRate {
                 .source_partition
                 .accepts_region(finding.resource().region.as_str())
             && binding.effective_date <= binding.source_date
-            && date_is_current_for_finding(finding, binding.source_date)
-            && date_is_current_for_finding(finding, binding.effective_date)
+            && super::priced_consumer::date_is_current_for_finding(finding, binding.source_date)
+            && super::priced_consumer::date_is_current_for_finding(finding, binding.effective_date)
             && binding.sku_digest != [0; 32]
             && binding.effective_date.year() >= 1970
             && binding.source_sha256 != [0; 32]

@@ -122,15 +122,7 @@ impl Database {
     }
 
     pub async fn snapshot(&self) -> Result<Snapshot, StoreError> {
-        self.snapshot_configured(false).await
-    }
-
-    pub async fn snapshot_with_edge_lock(&self) -> Result<Snapshot, StoreError> {
-        self.snapshot_configured(true).await
-    }
-
-    async fn snapshot_configured(&self, lock_edges: bool) -> Result<Snapshot, StoreError> {
-        let mut snapshot = self.begin_read_snapshot(lock_edges).await?;
+        let mut snapshot = self.begin_read_snapshot().await?;
         let supported = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM inventory.metadata
                            WHERE key='schema_version' AND value=$1),
@@ -145,16 +137,11 @@ impl Database {
         Ok(snapshot)
     }
 
-    async fn begin_read_snapshot(&self, lock_edges: bool) -> Result<Snapshot, sqlx::Error> {
-        let mut tx = self
+    async fn begin_read_snapshot(&self) -> Result<Snapshot, sqlx::Error> {
+        let tx = self
             .pool
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await?;
-        if lock_edges {
-            sqlx::query("LOCK TABLE inventory.edges IN ACCESS SHARE MODE")
-                .execute(&mut *tx)
-                .await?;
-        }
         let snapshot_id = NEXT_READ_SNAPSHOT_ID
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
                 id.checked_add(1).filter(|_| id != 0)

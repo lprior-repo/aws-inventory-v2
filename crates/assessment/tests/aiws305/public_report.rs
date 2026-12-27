@@ -1,8 +1,6 @@
 use super::*;
 
-use inventory_assessment::report::csv::savings::{
-    BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv,
-};
+use inventory_assessment::report::csv::savings::{SAVINGS_CSV_HEADER, encode_savings_csv};
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::ws305::intake::{
     BucketFindingIdentity, BucketProjectionError, RULE_VERSION, current_savings_recommendation,
@@ -32,8 +30,6 @@ fn report(
             },
             claim.section,
             amount,
-            "USD",
-            BillingPeriod::Monthly,
         )?);
     }
     let view = builder.finish();
@@ -105,6 +101,36 @@ fn a_retired_or_cleared_finding_leaves_no_savings_row() -> Result<(), Box<dyn Er
         BucketProjectionError::SectionNotCurrent
     );
     assert_eq!(report(&ledger, &[])?.0, SAVINGS_CSV_HEADER);
+    Ok(())
+}
+
+#[test]
+fn a_section_never_shows_a_finding_from_another_ledger() -> Result<(), Box<dyn Error>> {
+    let index = price_index(&[])?;
+    let bucket = |account| resource_key(account, "us-east-1", "AWS::S3::Bucket", "same-name");
+    let [first, second] = [bucket("123456789012")?, bucket("210987654321")?];
+    let mine = observe(REPLICA, unused_replica(50), &first, 1);
+    let theirs = observe(REPLICA, unused_replica(50), &second, 1);
+    let mut ledger = Ledger::default();
+    ledger.publish(&mine, &index)?;
+    let mut other = Ledger::default();
+    other.publish(&theirs, &index)?;
+
+    for log in [FindingLog::default(), other.log] {
+        let mixed = Ledger {
+            log,
+            sections: std::mem::take(&mut ledger.sections),
+        };
+        assert_eq!(
+            mixed.section(mine.section)?,
+            (SectionStatus::Partial, Vec::new())
+        );
+        assert_eq!(
+            projection_error(&mixed, &mine)?,
+            BucketProjectionError::IdentityNotBound
+        );
+        ledger.sections = mixed.sections;
+    }
     Ok(())
 }
 

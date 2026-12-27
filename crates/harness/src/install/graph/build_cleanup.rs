@@ -119,11 +119,9 @@ fn cleanup_quarantine(
 
 fn cleanup_quarantine_name(attempt: usize) -> Result<CString, HarnessError> {
     let mut nonce = [0_u8; 16];
-    let count = rustix::rand::getrandom(
-        nonce.as_mut_slice(),
-        rustix::rand::GetRandomFlags::empty(),
-    )
-    .map_err(std::io::Error::from)?;
+    let count =
+        rustix::rand::getrandom(nonce.as_mut_slice(), rustix::rand::GetRandomFlags::empty())
+            .map_err(std::io::Error::from)?;
     if count != nonce.len() {
         return Err(HarnessError::invalid("incomplete cleanup nonce entropy"));
     }
@@ -157,14 +155,8 @@ fn cleanup_restore_replacement(
 ) -> Result<(), HarnessError> {
     match rustix::fs::statat(fd, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW) {
         Ok(_) => {
-            rustix::fs::renameat_with(
-                fd,
-                quarantine,
-                fd,
-                name,
-                rustix::fs::RenameFlags::EXCHANGE,
-            )
-            .map_err(std::io::Error::from)?;
+            rustix::fs::renameat_with(fd, quarantine, fd, name, rustix::fs::RenameFlags::EXCHANGE)
+                .map_err(std::io::Error::from)?;
             rustix::fs::unlinkat(fd, quarantine, rustix::fs::AtFlags::empty())
                 .map_err(std::io::Error::from)?;
         }

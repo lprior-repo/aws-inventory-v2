@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use aws_smithy_runtime_api::box_error::BoxError;
 use aws_smithy_runtime_api::client::orchestrator::HttpResponse;
+use aws_smithy_runtime_api::http::Headers;
 use aws_smithy_types::body::SdkBody;
 use bytes::{Buf, Bytes};
 use futures_util::stream;
@@ -84,6 +85,31 @@ pub(crate) fn bounded_response(
     Ok(response)
 }
 
+fn encodings(headers: &Headers) -> impl Iterator<Item = &str> {
+    headers
+        .get_all(CONTENT_ENCODING)
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .filter(|encoding| !encoding.is_empty() && !encoding.eq_ignore_ascii_case("identity"))
+}
+
+fn outermost_is_gzip(headers: &Headers) -> bool {
+    encodings(headers)
+        .last()
+        .is_some_and(|encoding| encoding.eq_ignore_ascii_case("gzip"))
+}
+
+fn strip_outermost_encoding(headers: &mut Headers) -> Result<(), BoxError> {
+    let mut remaining = encodings(headers).collect::<Vec<_>>();
+    remaining.pop();
+    let remaining = remaining.join(", ");
+    headers.remove(CONTENT_ENCODING);
+    if !remaining.is_empty() {
+        headers.try_insert(CONTENT_ENCODING, remaining)?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn prepare_response(
     response: HttpResponse,
     limit: usize,
@@ -91,14 +117,7 @@ pub(crate) async fn prepare_response(
     http_error: bool,
     activity: Option<Arc<RequestActivity>>,
 ) -> Result<HttpResponse, BoxError> {
-    let is_gzip = response
-        .headers()
-        .get(CONTENT_ENCODING)
-        .is_some_and(|value| {
-            value
-                .split(',')
-                .any(|encoding| encoding.trim().eq_ignore_ascii_case("gzip"))
-        });
+    let is_gzip = outermost_is_gzip(response.headers());
     let mut response = bounded_response(response, limit, stats, http_error || is_gzip, activity)?;
     if http_error && !is_gzip {
         let body = response.take_body().collect().await?.to_bytes();
@@ -111,19 +130,12 @@ pub(crate) async fn decode_gzip_response(
     mut response: HttpResponse,
     limit: usize,
 ) -> Result<HttpResponse, BoxError> {
-    let is_gzip = response
-        .headers()
-        .get(CONTENT_ENCODING)
-        .is_some_and(|value| {
-            value
-                .split(',')
-                .any(|encoding| encoding.trim().eq_ignore_ascii_case("gzip"))
-        });
+    let is_gzip = outermost_is_gzip(response.headers());
     if !is_gzip {
         return Ok(response);
     }
     let decoded = inflate(response.take_body(), limit).await?;
-    response.headers_mut().remove(CONTENT_ENCODING);
+    strip_outermost_encoding(response.headers_mut())?;
     response.headers_mut().remove(CONTENT_LENGTH);
     *response.body_mut() = SdkBody::from(Bytes::from(decoded));
     Ok(response)

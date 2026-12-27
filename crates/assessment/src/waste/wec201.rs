@@ -859,33 +859,62 @@ fn has_partial_identity(identity: &Ec2ResourceIdentity<'_>) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
-fn partial_identity_matches(
-    partial: &Ec2ResourceIdentity<'_>,
-    complete: &Ec2ResourceIdentity<'_>,
-) -> bool {
-    partial.kind == complete.kind
-        && (partial.account.is_empty() || partial.account == complete.account)
-        && (partial.region.is_empty() || partial.region == complete.region)
-        && (partial.resource_id.is_empty() || partial.resource_id == complete.resource_id)
-}
-
-#[cfg(not(inventory_verus))]
-fn has_ambiguous_scope(subjects: &[SubjectEvidence<'_>], subject: &SubjectEvidence<'_>) -> bool {
-    subjects.iter().any(|other| {
-        !has_dependency_scope(other)
-            && has_partial_identity(&other.identity)
-            && partial_identity_matches(&other.identity, &subject.identity)
+fn partial_identities<'a>(
+    complete: Ec2ResourceIdentity<'a>,
+) -> impl Iterator<Item = Ec2ResourceIdentity<'a>> {
+    [
+        (false, false, true),
+        (false, true, false),
+        (false, true, true),
+        (true, false, false),
+        (true, false, true),
+        (true, true, false),
+        (true, true, true),
+    ]
+    .into_iter()
+    .map(move |(account, region, resource_id)| Ec2ResourceIdentity {
+        account: if account { "" } else { complete.account },
+        region: if region { "" } else { complete.region },
+        kind: complete.kind,
+        resource_id: if resource_id {
+            ""
+        } else {
+            complete.resource_id
+        },
     })
 }
 
 #[cfg(not(inventory_verus))]
-fn has_complete_identity_match(
-    subjects: &[SubjectEvidence<'_>],
-    subject: &SubjectEvidence<'_>,
-) -> bool {
-    subjects.iter().any(|other| {
-        has_dependency_scope(other) && partial_identity_matches(&subject.identity, &other.identity)
-    })
+struct PartialScopes<'a> {
+    observed: std::collections::HashSet<Ec2ResourceIdentity<'a>>,
+    resolved: std::collections::HashSet<Ec2ResourceIdentity<'a>>,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> PartialScopes<'a> {
+    fn new(subjects: &[SubjectEvidence<'a>]) -> Self {
+        let observed: std::collections::HashSet<_> = subjects
+            .iter()
+            .map(|subject| subject.identity)
+            .filter(has_partial_identity)
+            .collect();
+        let resolved = if observed.is_empty() {
+            std::collections::HashSet::new()
+        } else {
+            subjects
+                .iter()
+                .filter(|subject| has_dependency_scope(subject))
+                .flat_map(|subject| partial_identities(subject.identity))
+                .filter(|partial| observed.contains(partial))
+                .collect()
+        };
+        Self { observed, resolved }
+    }
+
+    fn make_ambiguous(&self, complete: Ec2ResourceIdentity<'a>) -> bool {
+        !self.observed.is_empty()
+            && partial_identities(complete).any(|partial| self.observed.contains(&partial))
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -912,25 +941,17 @@ pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<Wa
         (SubjectEvidence<'a>, bool, Option<usize>),
     > = std::collections::HashMap::with_capacity(subjects.len());
     let mut items: Vec<WasteItem<'a>> = Vec::with_capacity(subjects.len());
-    let has_ambiguous_scope_records = subjects.iter().any(|subject| {
-        subject.identity.kind == "AWS::EC2::Instance"
-            && !has_dependency_scope(subject)
-            && has_partial_identity(&subject.identity)
-    });
+    let partial_scopes = PartialScopes::new(subjects);
     for subject in subjects {
         if subject.identity.kind != "AWS::EC2::Instance" {
             continue;
         }
         let scope_missing = !has_dependency_scope(subject);
 
-        if scope_missing
-            && has_partial_identity(&subject.identity)
-            && has_complete_identity_match(subjects, subject)
-        {
+        if partial_scopes.resolved.contains(&subject.identity) {
             continue;
         }
-        let scope_ambiguous =
-            !scope_missing && has_ambiguous_scope_records && has_ambiguous_scope(subjects, subject);
+        let scope_ambiguous = !scope_missing && partial_scopes.make_ambiguous(subject.identity);
         if let Some((first, conflicted, item_index)) = seen.get_mut(&subject.identity) {
             if (scope_missing
                 || scope_ambiguous
@@ -940,7 +961,7 @@ pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<Wa
                 && (!*conflicted || scope_missing || scope_ambiguous)
             {
                 *conflicted = true;
-                let reason = if scope_missing || scope_ambiguous {
+                let reason = if scope_missing || scope_ambiguous || !has_dependency_scope(first) {
                     NotAssessedReason::MissingDependencyScope
                 } else {
                     NotAssessedReason::DuplicateEvidence

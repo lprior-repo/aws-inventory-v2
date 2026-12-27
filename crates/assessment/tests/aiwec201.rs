@@ -1008,6 +1008,40 @@ fn public_consumer_rejects_invalid_running_quantities_and_recovers() -> std::io:
 }
 
 #[test]
+fn a_record_without_its_scope_decides_the_reason_in_every_order() -> std::io::Result<()> {
+    let first_record = subject(identity("i-order"), "run-a", running());
+    let changed = subject(identity("i-order"), "run-b", running());
+    let unscoped = SubjectEvidence {
+        billing_period: "",
+        ..first_record
+    };
+    let orders: [&[SubjectEvidence<'_>]; 8] = [
+        &[unscoped, first_record],
+        &[first_record, unscoped],
+        &[unscoped, first_record, changed],
+        &[unscoped, changed, first_record],
+        &[first_record, unscoped, changed],
+        &[changed, unscoped, first_record],
+        &[first_record, changed, unscoped],
+        &[changed, first_record, unscoped],
+    ];
+    for order in orders {
+        let items = run_slice(order, &THRESHOLDS);
+        try_assert_eq!(items.len(), 1);
+        try_assert_eq!(
+            first(&items)?.reason,
+            Some(NotAssessedReason::MissingDependencyScope)
+        );
+    }
+    let conflicting = run_slice(&[first_record, changed], &THRESHOLDS);
+    try_assert_eq!(
+        first(&conflicting)?.reason,
+        Some(NotAssessedReason::DuplicateEvidence)
+    );
+    Ok(())
+}
+
+#[test]
 fn public_consumer_rejects_partial_account_region_and_resource_scope_in_both_orders()
 -> std::io::Result<()> {
     let valid_identity = identity("i-partial-scope");

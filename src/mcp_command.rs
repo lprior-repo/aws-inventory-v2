@@ -1,8 +1,9 @@
 use crate::cli::{McpArgs, ReadConnectionArgs};
+use crate::command_output::settle;
 use crate::query_command::{
     decision::Reason,
     execute_library,
-    library_run::answer_json,
+    library_run::{answer_json, hex, scalar_json},
     select::{self, Surface, Target},
 };
 use inventory_assessment::query::{
@@ -55,8 +56,7 @@ pub(super) async fn run(options: McpArgs) -> anyhow::Result<ExitCode> {
     })
     .await;
     let joined = watcher.finish("joining MCP signal watcher").await;
-    joined?;
-    result?;
+    settle(result.map_err(anyhow::Error::from), joined)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -277,16 +277,6 @@ fn outcome_json(
     Ok(result)
 }
 
-fn scalar_json(scalar: &q03::Scalar) -> Value {
-    match scalar {
-        q03::Scalar::Null => Value::Null,
-        q03::Scalar::Boolean(value) => json!(value),
-        q03::Scalar::Integer(value) => json!(value),
-        q03::Scalar::Text(value) => json!(value.as_ref()),
-        q03::Scalar::TimestampMillis(value) => json!(value),
-    }
-}
-
 async fn search(
     arguments: Value,
     budget: q09::ToolBudget,
@@ -471,8 +461,7 @@ async fn path(
     if cancel.is_cancelled() {
         let finish = snapshot.finish().await.map_err(|error| error.to_string());
         database.close().await;
-        finish?;
-        return Err("Request cancelled".to_owned());
+        return settle(Err("Request cancelled".to_owned()), finish);
     }
     let outcome = tokio::select! {
         biased;
@@ -481,8 +470,7 @@ async fn path(
     };
     let finish = snapshot.finish().await.map_err(|error| error.to_string());
     database.close().await;
-    finish?;
-    outcome
+    settle(outcome, finish)
 }
 
 async fn search_path(
@@ -688,13 +676,8 @@ async fn expand_path_frontier(
                     incomplete = true;
                     break;
                 }
-                let edge_index = match edges.iter().position(|present| present == edge) {
-                    Some(existing) => existing,
-                    None => {
-                        edges.push(edge.clone());
-                        edges.len().saturating_sub(1)
-                    }
-                };
+                let edge_index = edges.len();
+                edges.push(edge.clone());
                 visited.insert(neighbor_key.clone());
                 let parent = steps
                     .get(*index)
@@ -941,10 +924,6 @@ impl std::io::Write for BoundedSize {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    base16ct::lower::encode_string(bytes)
 }
 
 #[cfg(test)]

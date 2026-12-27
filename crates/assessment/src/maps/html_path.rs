@@ -196,25 +196,6 @@ pub(crate) fn render_panel_into(
     render_panel(output, selection)
 }
 
-pub fn render_selected_path_panel(
-    graph: &CanonicalGraph<'_>,
-    source: Option<&ResourceKey>,
-    target: Option<&ResourceKey>,
-    limits: super::path::PathLimits,
-) -> Result<String, HtmlPathError> {
-    let selection = select_path(graph, source, target, limits)?;
-    render_path_panel(&selection).map_err(HtmlPathError::Render)
-}
-
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum HtmlPathError {
-    #[error("path selection failed: {0}")]
-    Selection(#[from] PathError),
-    #[error("path explanation HTML could not be rendered: {0}")]
-    Render(#[from] HtmlPathRenderError),
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum HtmlPathRenderError {

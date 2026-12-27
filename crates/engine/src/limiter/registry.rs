@@ -4,6 +4,9 @@ use super::*;
 use tokio::sync::OwnedSemaphorePermit;
 
 mod retention;
+mod retired;
+
+use retired::Retired;
 
 const EVICT_BATCH: usize = 1_024;
 
@@ -12,7 +15,7 @@ pub(super) struct Registry {
     buckets: HashMap<String, Arc<Bucket>>,
     service_windows: HashMap<String, Arc<AdaptiveConcurrency>>,
     learned: HashMap<String, usize>,
-    retired: HashMap<String, BucketLimit>,
+    retired: Retired,
     budget: Option<QuotaBudget>,
     retained: Option<OwnedSemaphorePermit>,
 }
@@ -87,7 +90,7 @@ impl Registry {
     }
 
     pub(super) fn observations(&self) -> Vec<BucketLimit> {
-        let mut observations = self.retired.clone();
+        let mut observations = self.retired.snapshot();
         self.buckets.iter().for_each(|(key, bucket)| {
             let current = bucket.observation(key);
             observations
@@ -105,6 +108,13 @@ impl Registry {
         self.buckets
             .try_reserve(1)
             .map_err(|_| ApiError::Exhausted("bucket registry allocation failed".into()))?;
+        if self.buckets.contains_key(key) {
+            return Err(ApiError::Permanent("duplicate bucket registration".into()));
+        }
+        let service_concurrency = match service_key(key) {
+            Some(service) => Some(self.shared_window(service)?),
+            None => None,
+        };
         let prior = self.retired.remove(key);
         let target = self.learned.remove(key).or_else(|| {
             prior
@@ -112,18 +122,8 @@ impl Registry {
                 .and_then(|observation| observation.concurrency_target)
                 .and_then(|target| usize::try_from(target).ok())
         });
-        let service_concurrency = match service_key(key) {
-            Some(service) => Some(self.shared_window(service)?),
-            None => None,
-        };
         let bucket = Arc::new(Bucket::new(target, prior, service_concurrency));
-        if self
-            .buckets
-            .insert(key.to_owned(), Arc::clone(&bucket))
-            .is_some()
-        {
-            return Err(ApiError::Permanent("duplicate bucket registration".into()));
-        }
+        self.buckets.insert(key.to_owned(), Arc::clone(&bucket));
         self.retain_key(retained);
         Ok(bucket)
     }
@@ -173,10 +173,7 @@ impl Registry {
         {
             self.service_windows.remove(service);
         }
-        self.retired
-            .entry(key.clone())
-            .and_modify(|retired| merge_observation(retired, &observation))
-            .or_insert(observation);
+        self.retired.insert(&key, observation);
         if let Some(target) = target {
             self.learned.insert(key, target);
         } else {

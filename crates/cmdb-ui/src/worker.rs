@@ -102,7 +102,6 @@ pub struct WorkerConfig {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefreshTimeouts {
-
     pub refresh: Duration,
 
     pub classify: Duration,

@@ -98,25 +98,18 @@ pub fn assess_deployed(
             deletion_protected: db.deletion_protected,
             backup_retention_blocks_deletion: db.backup_retention_blocks_deletion,
         };
-        let unmatched = if db.scope.is_none() || ambiguous_reservation_scope {
-            Evidence {
-                continuously_unmatched: None,
-                reservation_scope: None,
-                reserved_units: None,
-                active_matching_units: None,
-                ..base
-            }
-        } else if reservation.is_some() {
-            base
-        } else {
-            Evidence {
-                continuously_unmatched: None,
-                reservation_scope: None,
-                reserved_units: None,
-                active_matching_units: None,
-                ..base
-            }
-        };
+        let unmatched =
+            if db.scope.is_some() && !ambiguous_reservation_scope && reservation.is_some() {
+                base
+            } else {
+                Evidence {
+                    continuously_unmatched: None,
+                    reservation_scope: None,
+                    reserved_units: None,
+                    active_matching_units: None,
+                    ..base
+                }
+            };
         inputs.push(Input {
             check: CheckId::UnmatchedReservedDb,
             evidence: unmatched,
@@ -216,7 +209,6 @@ pub fn assess(inputs: &[Input]) -> Assessment {
 
 fn assess_all(inputs: &[Input]) -> Assessment {
     let mut items: Vec<ResultItem> = Vec::new();
-    let mut conflicts: Vec<bool> = Vec::new();
     for input in inputs {
         let classification = classify(input.check, input.evidence);
         let item = ResultItem {
@@ -226,10 +218,9 @@ fn assess_all(inputs: &[Input]) -> Assessment {
             classification,
             cleanup_guidance: cleanup_guidance(input.check, input.evidence, classification),
         };
-        if let Some((existing, conflict)) = items
+        if let Some(existing) = items
             .iter_mut()
-            .zip(conflicts.iter_mut())
-            .find(|(existing, _)| existing.check == item.check && existing.subject == item.subject)
+            .find(|existing| existing.check == item.check && existing.subject == item.subject)
         {
             if existing.evidence != item.evidence
                 || existing.classification != item.classification
@@ -242,16 +233,10 @@ fn assess_all(inputs: &[Input]) -> Assessment {
                 } else {
                     CleanupGuidance::NotApplicable
                 };
-                *conflict = true;
-            }
-            if *conflict {
-                existing.classification =
-                    Classification::NotAssessed(NotAssessedReason::MissingObservation);
             }
             continue;
         }
         items.push(item);
-        conflicts.push(false);
     }
     Assessment { items }
 }
@@ -265,39 +250,6 @@ mod tests {
     fn policy_thresholds_require_complete_thirty_day_observations() {
         assert_eq!(super::decision::UNMATCHED_THRESHOLD_HOURS, 30 * 24);
         assert_eq!(STOPPED_THRESHOLD_HOURS, 30 * 24);
-    }
-
-    fn cleanup_evidence() -> Evidence {
-        Evidence {
-            subject: [9; 32],
-            resource_kind: ResourceKind::RdsDbInstance,
-            lifecycle: Lifecycle::Stopped,
-            scope_complete: true,
-            lookback_hours: Some(720),
-            observed_hours: Some(720),
-            status_age_hours: Some(721),
-            continuously_stopped: Some(true),
-            continuously_unmatched: None,
-            reservation_scope: Some(ReservationScope {
-                account: 7,
-                region: 2,
-                engine: 3,
-                db_class: 4,
-                multi_az: false,
-            }),
-            deployed_scope: Some(ReservationScope {
-                account: 7,
-                region: 2,
-                engine: 3,
-                db_class: 4,
-                multi_az: false,
-            }),
-            reserved_units: Some(2),
-            active_matching_units: Some(1),
-            retained_storage_gib: Some(100),
-            deletion_protected: Some(true),
-            backup_retention_blocks_deletion: Some(true),
-        }
     }
 
     fn scope() -> ReservationScope {
@@ -865,18 +817,6 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         );
         Ok(())
-    }
-
-    #[test]
-    fn current_report_batch_is_id_bound_unpriced_and_recovers_after_rejection()
-    -> Result<(), Box<dyn std::error::Error>> {
-        consumer::tests::current_report_batch_is_id_bound_unpriced_and_recovers_after_rejection()
-    }
-
-    #[test]
-    fn stale_or_conflicting_report_binding_is_rejected_without_partial_output()
-    -> Result<(), Box<dyn std::error::Error>> {
-        consumer::tests::stale_or_conflicting_report_binding_is_rejected_without_partial_output()
     }
 
     #[test]

@@ -196,7 +196,10 @@ async fn enqueue_pages(
     handle: &inventory_writer::WriterHandle,
     pages: Vec<BatchCommit>,
     arrival_us: u64,
-) -> (Vec<inventory_writer::CommitTicket>, Option<Box<dyn Error + Send + Sync>>) {
+) -> (
+    Vec<inventory_writer::CommitTicket>,
+    Option<Box<dyn Error + Send + Sync>>,
+) {
     let mut tickets = Vec::with_capacity(pages.len());
     for page in pages {
         tokio::time::sleep(Duration::from_micros(arrival_us)).await;
@@ -219,7 +222,9 @@ async fn settle(writer: Writer, tickets: Vec<CommitTicket>) -> BenchResult<Write
         .await;
     let mut commit_error = None;
     for outcome in outcomes {
-        if commit_error.is_none() && let Err(error) = outcome {
+        if commit_error.is_none()
+            && let Err(error) = outcome
+        {
             commit_error = Some(error.to_string());
         }
     }
@@ -297,7 +302,9 @@ mod tests {
             .err()
             .ok_or("rejected sql-trickle page commit unexpectedly succeeded")?;
         assert!(
-            error.to_string().contains("group commit outcome may be durable"),
+            error
+                .to_string()
+                .contains("group commit outcome may be durable"),
             "{error}"
         );
         let completed: i64 =
@@ -359,7 +366,9 @@ mod tests {
         assert!(rest.is_empty(), "closed writer accepted an extra page");
         let error = enqueue_error.ok_or("closed writer unexpectedly accepted work")?;
         assert!(
-            error.to_string().contains("group writer is not accepting work"),
+            error
+                .to_string()
+                .contains("group writer is not accepting work"),
             "{error}"
         );
 

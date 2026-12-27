@@ -189,7 +189,6 @@ fn evidence_complete_for_owned(
     incomplete_evidence: &HashMap<String, HashMap<String, IncompleteEvidence>>,
     stored: Stored<'_>,
 ) -> bool {
-
     if stored.kind == "AWS::EC2::VPC" {
         return true;
     }

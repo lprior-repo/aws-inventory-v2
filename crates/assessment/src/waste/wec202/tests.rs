@@ -7,14 +7,19 @@ fn cfg() -> Wec202Config {
     Wec202Config::default()
 }
 
-fn obs(lookback: Option<i128>) -> ObservationEvidence {
+pub(super) fn obs(lookback: Option<i128>) -> ObservationEvidence {
     ObservationEvidence {
         lookback_days: lookback,
         required_min_days: 14,
     }
 }
 
-fn mem_inst(gib: i128, peak: Option<i128>, cost: i128, target: i128) -> InstanceEvidence {
+pub(super) fn mem_inst(
+    gib: i128,
+    peak: Option<i128>,
+    cost: i128,
+    target: i128,
+) -> InstanceEvidence {
     InstanceEvidence {
         kind: InstanceKind::MemoryOptimized,
         provisioned_memory_gib: gib,

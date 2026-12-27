@@ -25,6 +25,21 @@ pub(super) fn execute(
     runtime.block_on(command)
 }
 
+pub(super) fn settle<T, E: std::fmt::Display>(
+    result: Result<T, E>,
+    cleanup: Result<(), E>,
+) -> Result<T, E> {
+    match (result, cleanup) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Ok(_), Err(error)) => Err(error),
+        (Err(primary), Ok(())) => Err(primary),
+        (Err(primary), Err(error)) => {
+            tracing::warn!(%error, "cleanup also failed");
+            Err(primary)
+        }
+    }
+}
+
 pub(super) fn write_report(value: &impl serde::Serialize) -> Result<()> {
     let mut output = std::io::BufWriter::new(std::io::stdout().lock());
     ciborium::into_writer(value, &mut output)?;
@@ -120,4 +135,17 @@ fn write_bucket(output: &mut impl Write, limit: &inventory_sweep::BucketLimit) -
             .map_or_else(|| "unlimited".to_owned(), |value| value.to_string())
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::settle;
+
+    #[test]
+    fn a_failed_cleanup_never_hides_the_first_error() {
+        assert_eq!(settle(Ok(7), Ok::<(), &str>(())), Ok(7));
+        assert_eq!(settle(Ok(7), Err("cleanup")), Err("cleanup"));
+        assert_eq!(settle(Err::<(), _>("work"), Ok(())), Err("work"));
+        assert_eq!(settle(Err::<(), _>("work"), Err("cleanup")), Err("work"));
+    }
 }

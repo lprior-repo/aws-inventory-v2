@@ -551,10 +551,6 @@ impl HpackEncoder {
         self.dynamic.len()
     }
 
-    pub fn dynamic_table_size(&self) -> usize {
-        self.dynamic.size()
-    }
-
     pub fn set_max_table_size(&mut self, new_size: usize) {
         self.dynamic.set_max_size(new_size);
         self.pending_table_size_update = Some(new_size);
@@ -1699,17 +1695,6 @@ impl H2Connection {
     pub fn consume_sent(&mut self, n: usize) {
         let drain_len = n.min(self.send_buf.len());
         self.send_buf.drain(..drain_len);
-    }
-
-    pub fn send_ping(&mut self, opaque: [u8; 8]) -> Result<(), H2Error> {
-        encode_frame(FrameType::Ping, 0, 0, &opaque, &mut self.send_buf)
-    }
-
-    pub fn send_goaway(&mut self, error_code: u32) -> Result<(), H2Error> {
-        let mut payload = [0u8; 8];
-        payload[0..4].copy_from_slice(&0u32.to_be_bytes());
-        payload[4..8].copy_from_slice(&error_code.to_be_bytes());
-        encode_frame(FrameType::GoAway, 0, 0, &payload, &mut self.send_buf)
     }
 
     pub fn stream(&self, stream_id: u32) -> Option<&H2Stream> {

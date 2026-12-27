@@ -226,32 +226,24 @@ impl UringReactor {
     pub(super) fn submit_connect_inner(
         &mut self,
         addr: SocketAddr,
-        udp: bool,
         callback: Option<CompletionCallback>,
     ) -> Result<(ConnId, OpId), IoError> {
         let domain = match addr {
             SocketAddr::V4(_) => Domain::IPV4,
             SocketAddr::V6(_) => Domain::IPV6,
         };
-        let (sock_type, proto) = if udp {
-            (Type::DGRAM, Protocol::UDP)
-        } else {
-            (Type::STREAM, Protocol::TCP)
-        };
-        let sock = Socket::new(domain, sock_type, Some(proto))?;
-        if !udp {
-            if let Err(e) = sock.set_tcp_nodelay(self.config.tcp_nodelay) {
-                trace!(?e, "set_nodelay failed");
-            }
-            if let Err(e) = sock.set_keepalive(true) {
-                trace!(?e, "set_keepalive failed");
-            }
-            let any = match addr {
-                SocketAddr::V4(_) => SocketAddr::from(([0, 0, 0, 0], 0)),
-                SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)),
-            };
-            sock.bind(&SockAddr::from(any))?;
+        let sock = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
+        if let Err(e) = sock.set_tcp_nodelay(self.config.tcp_nodelay) {
+            trace!(?e, "set_nodelay failed");
         }
+        if let Err(e) = sock.set_keepalive(true) {
+            trace!(?e, "set_keepalive failed");
+        }
+        let any = match addr {
+            SocketAddr::V4(_) => SocketAddr::from(([0, 0, 0, 0], 0)),
+            SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)),
+        };
+        sock.bind(&SockAddr::from(any))?;
 
         let sock_addr = SockAddr::from(addr);
         let sock_raw = sock.as_raw_socket() as usize;
@@ -259,34 +251,6 @@ impl UringReactor {
         let conn_id = self.alloc_conn_id();
         let op_id = self.alloc_op_id();
         self.submitted_total = self.submitted_total.saturating_add(1);
-
-        if udp {
-            let res = match sock.connect(&sock_addr) {
-                Ok(()) => 0,
-                Err(e) => -os_code(&e),
-            };
-            self.conns.insert(
-                conn_id,
-                ConnEntry {
-                    fd: Some(OwnedSocket::from(sock)),
-                    peer_addr: addr,
-                    connected: false,
-                },
-            );
-            self.ops.insert(
-                op_id,
-                InFlightOp {
-                    state: OpState::Connect {
-                        conn: conn_id,
-                        _addr: Box::new(sock_addr),
-                    },
-                    callback,
-                    ov: None,
-                },
-            );
-            self.raw_cqes.push((op_id.0, res));
-            return Ok((conn_id, op_id));
-        }
 
         let Some(connect_ex) = self.connect_ex else {
             return Err(IoError::Os(io::Error::other("ConnectEx is unavailable")));

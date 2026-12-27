@@ -97,6 +97,66 @@ fn run_export(source: &[u8], digest: &str) -> Result<(Counts, Vec<u8>)> {
 }
 
 #[test]
+fn spool_bound_admits_exactly_the_cap_and_rejects_one_byte_more() -> Result<()> {
+    let catalog = Catalog::open(include_bytes!("../../catalog/aws-api.catalog"))?;
+    let (source, _) = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;
+    let evidence = snapshot_evidence(source.as_slice(), catalog, "test")?;
+    let (_, selected) = run_export(&source, "test")?;
+    let cap = u64::try_from(selected.len()).map_err(|error| anyhow!("cap: {error}"))?;
+    assert!(cap > 0, "fixture selects no bytes");
+    let mut output = Vec::new();
+    write_verified_export_bounded(
+        source.as_slice(),
+        &mut output,
+        catalog,
+        &evidence,
+        "test",
+        cap,
+    )?;
+    assert_eq!(output, selected);
+    let mut output = Vec::new();
+    let result = write_verified_export_bounded(
+        source.as_slice(),
+        &mut output,
+        catalog,
+        &evidence,
+        "test",
+        cap - 1,
+    );
+    assert!(
+        result.is_err(),
+        "one byte under the selected size succeeded"
+    );
+    assert!(output.is_empty(), "under-cap export leaked selected bytes");
+    Ok(())
+}
+
+#[test]
+fn spool_bound_aborts_before_any_bytes_are_published() -> Result<()> {
+    let catalog = Catalog::open(include_bytes!("../../catalog/aws-api.catalog"))?;
+    let (source, _) = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;
+    let evidence = snapshot_evidence(source.as_slice(), catalog, "test")?;
+    let mut output = Vec::new();
+    let result = write_verified_export_bounded(
+        source.as_slice(),
+        &mut output,
+        catalog,
+        &evidence,
+        "test",
+        1,
+    );
+    assert!(
+        result
+            .err()
+            .context("over-bound export succeeded")?
+            .chain()
+            .any(|cause| cause.to_string().contains("staging size limit"))
+    );
+    assert!(output.is_empty(), "over-bound export leaked selected bytes");
+    Ok(())
+}
+
+#[test]
 fn late_fatal_row_never_publishes_valid_prefix() -> Result<()> {
     let catalog = Catalog::open(include_bytes!("../../catalog/aws-api.catalog"))?;
     let (mut source, _) = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;

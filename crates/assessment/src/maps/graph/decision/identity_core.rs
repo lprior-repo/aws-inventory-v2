@@ -3,8 +3,7 @@ use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[cfg(inventory_verus)]
 use super::identity_proofs::{
-    byte_less, identity_less, identity_order_at, lex_less, lex_witness,
-    lex_witness_implies_less,
+    byte_less, identity_less, identity_order_at, lex_less, lex_witness, lex_witness_implies_less,
 };
 
 #[cfg(inventory_verus)]
@@ -194,7 +193,10 @@ checked_bytes!(
         IdentityOrder::Equal => identity_view(left) == identity_view(right),
     },
 ))]
-pub(crate) fn compare_identity(left: ResourceIdentity<'_>, right: ResourceIdentity<'_>) -> IdentityOrder {
+pub(crate) fn compare_identity(
+    left: ResourceIdentity<'_>,
+    right: ResourceIdentity<'_>,
+) -> IdentityOrder {
     #[cfg(inventory_verus)]
     proof! {}
     let order = compare_bytes(left.0, right.0);

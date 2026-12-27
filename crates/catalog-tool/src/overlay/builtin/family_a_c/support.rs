@@ -20,6 +20,22 @@ pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
     lowering::token(path, input, output)
 }
 
+pub(super) fn list_keyed_items(
+    key: &str,
+    items: &str,
+    cursor: &str,
+) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        queryable: vec![path(key)?],
+        ..read(
+            items,
+            Identity::Key(vec![path(key)?]),
+            Scope::Region,
+            token(cursor, cursor)?,
+        )?
+    })
+}
+
 pub(super) fn reviewed_service<const N: usize>(
     name: &str,
     reviewed: [Vec<(&str, OperationOverlay)>; N],

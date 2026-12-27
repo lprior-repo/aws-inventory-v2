@@ -461,7 +461,6 @@ impl HttpConnector for SdkConnector {
 
 fn connection_error(error: BoxError, telemetry: &SocketTelemetry) -> ConnectorError {
     if is_origin_circuit_open(error.as_ref()) {
-
         if is_network_timeout(error.as_ref()) {
             return ConnectorError::timeout(error);
         }
@@ -600,7 +599,6 @@ impl HttpConnector for CappedConnector {
 }
 
 fn record_request_host(stats: &SharedStatistics, request_uri: &str) {
-
     if let Some(rest) = request_uri
         .strip_prefix("https://")
         .or_else(|| request_uri.strip_prefix("http://"))

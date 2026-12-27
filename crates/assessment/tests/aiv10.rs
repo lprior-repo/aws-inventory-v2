@@ -32,7 +32,7 @@ use inventory_assessment::snapshot::s05::{
 };
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
 use inventory_core::inventory::{
-    AccountId, EdgeSource, Kind, Observation, Region, ResourceId, ResourceKey, ScopeOutcome,
+    AccountId, EdgeSource, Observation, ResourceId, ResourceKey, ScopeOutcome,
 };
 use inventory_core::record::{Exclusions, FieldId, KeyRef, RecordBuilder, ValueRef};
 use std::error::Error;
@@ -44,6 +44,9 @@ const ID: &str = "i-0123ABcd";
 const EVIDENCE_KEY: &[&str] = &["assessment-aiv10-reference"];
 
 mod aib05_fixture;
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv22/oracle.rs"]
 mod mermaid_oracle;
 
@@ -54,16 +57,11 @@ fn catalog() -> Result<RuntimeCatalog<'static>, Box<dyn Error>> {
 }
 
 fn key() -> Result<ResourceKey, Box<dyn Error>> {
-    Ok(ResourceKey {
-        account: AccountId::parse(ACCOUNT)?,
-        region: Region::parse(REGION)?,
-        kind: Kind::parse(KIND)?,
-        id: ResourceId::parse(ID)?,
-    })
+    Ok(aiv_common::key_with(ACCOUNT, REGION, KIND, ID)?)
 }
 
 fn endpoint() -> Result<Endpoint<'static>, Box<dyn Error>> {
-    Ok(Endpoint::new(ACCOUNT, REGION, KIND, ID)?)
+    Ok(aiv_common::endpoint_with(ACCOUNT, REGION, KIND, ID)?)
 }
 
 fn row<'a>(number: usize, resource_id: Option<&'a str>, amount: &'a str) -> Cur2ExportRow<'a> {

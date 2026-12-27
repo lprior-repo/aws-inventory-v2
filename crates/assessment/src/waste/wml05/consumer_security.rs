@@ -299,7 +299,7 @@ fn historical_finding_never_prices_even_when_still_current() -> TestResult<()> {
     let key = old_input.binding.resource.clone();
     let old = wml_finding_for_input(&old_input)?;
     let new = wml_finding_for_input(&new_input)?;
-    let other_key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc0000")?;
+    let other_key = resource_key("AWS::SageMaker::InferenceComponent", "ic-0abc0000")?;
     let other = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc0000",
@@ -517,7 +517,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() -> TestResult<()> {
 
 #[test]
 fn same_id_cross_account_and_source_cannot_transfer_finding() -> TestResult<()> {
-    let key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
+    let key = resource_key("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
     let finding = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",
@@ -564,7 +564,7 @@ fn same_id_cross_account_and_source_cannot_transfer_finding() -> TestResult<()> 
 
 #[test]
 fn foreign_policy_rule_id_cannot_be_attributed_to_wml05() -> TestResult<()> {
-    let key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-foreign")?;
+    let key = resource_key("AWS::SageMaker::InferenceComponent", "ic-foreign")?;
     let foreign_finding = wml_finding(
         b"wml04.unused_inference_component",
         "ic-foreign",
@@ -599,7 +599,7 @@ fn foreign_policy_rule_id_cannot_be_attributed_to_wml05() -> TestResult<()> {
 
 #[test]
 fn check_cannot_bind_to_a_different_aws_resource_kind() -> TestResult<()> {
-    let key = wml_resource("AWS::EC2::Instance", "ic-foreign-kind")?;
+    let key = resource_key("AWS::EC2::Instance", "ic-foreign-kind")?;
     let input = captured_input(
         CheckId::UnusedInferenceComponent,
         "AWS::EC2::Instance",
@@ -631,7 +631,7 @@ fn check_cannot_bind_to_a_different_aws_resource_kind() -> TestResult<()> {
 
 #[test]
 fn same_id_cross_region_and_kind_cannot_transfer_finding() -> TestResult<()> {
-    let key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
+    let key = resource_key("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
     let finding = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",
@@ -667,7 +667,7 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() -> TestResult<()> {
 
 #[test]
 fn same_id_different_stable_evidence_cannot_transfer_finding() -> TestResult<()> {
-    let key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
+    let key = resource_key("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
     let finding = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",

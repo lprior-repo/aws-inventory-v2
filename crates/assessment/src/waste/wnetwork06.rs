@@ -2,9 +2,7 @@ mod decision;
 
 pub use decision::*;
 
-use crate::prices::p01::{
-    DecimalScaled, Money, PriceDate, Rate, Unit, UsageQuantity, price_quantity,
-};
+use crate::prices::p01::{DecimalScaled, Money, Rate, Unit, UsageQuantity, price_quantity};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,12 +197,4 @@ pub fn assess_many(observations: &[NetworkObservation]) -> Vec<Assessment> {
             }
         })
         .collect()
-}
-
-pub fn price_date(
-    year: u16,
-    month: u8,
-    day: u8,
-) -> Result<PriceDate, crate::prices::p01::PriceError> {
-    PriceDate::new(year, month, day)
 }

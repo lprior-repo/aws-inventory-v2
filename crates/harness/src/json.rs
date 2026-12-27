@@ -6,10 +6,6 @@ pub fn canonical(value: &Value, ensure_ascii: bool) -> String {
     out
 }
 
-pub fn canonical_utf8(value: &Value) -> String {
-    canonical(value, false)
-}
-
 fn write_value(out: &mut String, value: &Value, ascii: bool) {
     match value {
         Value::Null => out.push_str("null"),

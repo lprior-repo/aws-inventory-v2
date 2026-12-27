@@ -1,5 +1,3 @@
-
-
 use parquet::basic::Compression;
 use parquet::data_type::{ByteArray, ByteArrayType, DoubleType, Int64Type};
 use parquet::file::properties::WriterProperties;
@@ -48,7 +46,6 @@ pub fn usage(account: &'static str, cost: f64) -> CurRow {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {
-
     Documented,
 
     Micros,
@@ -177,7 +174,6 @@ pub fn write_part(path: &Path, rows: &[CurRow], variant: Variant) -> Result {
                     .write_batch(&present, Some(&defs), None)?;
             }
             "key" | "value" => {
-
                 let defs = vec![1i16; rows.len()];
                 let reps = vec![0i16; rows.len()];
                 column

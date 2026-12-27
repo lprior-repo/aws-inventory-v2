@@ -1,6 +1,6 @@
 use super::o26::{
-    compare_pressure, rank_quota_pressure, Confidence, QuotaPressureInput, QuotaRankingError,
-    RankedQuota,
+    Confidence, QuotaPressureInput, QuotaRankingError, RankedQuota, compare_pressure,
+    rank_quota_pressure,
 };
 
 pub type QuotaPressureReportInput<'a> = QuotaPressureInput<'a>;

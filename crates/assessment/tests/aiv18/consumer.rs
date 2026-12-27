@@ -1,8 +1,9 @@
+use super::aiv_common::{ACCOUNT, INSTANCE_KIND, REGION};
 use super::*;
 use inventory_assessment::maps::html_path::{HtmlPathPublication, HtmlPathRenderError};
 
 fn identity(id: &str) -> String {
-    format!("{ACCOUNT} / {REGION} / {KIND} / {id}")
+    format!("{ACCOUNT} / {REGION} / {INSTANCE_KIND} / {id}")
 }
 
 fn expected_known_panel(source: &str, target: &str) -> String {
@@ -39,14 +40,6 @@ fn expected_disconnected_panel(source: &str, target: &str) -> String {
 
 fn expected_invalid_target_panel() -> &'static str {
     "<section class=\"path-explanation\" aria-labelledby=\"path-heading\"><h2 id=\"path-heading\">Selected path explanation</h2>\n<p class=\"path-status invalid-selection\" data-endpoint=\"target\">Invalid target selection. Choose a target resource present in this map.</p>\n</section>\n"
-}
-
-fn expect(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
-    if condition {
-        Ok(())
-    } else {
-        Err(message.into())
-    }
 }
 
 fn checked_panel(document: &str) -> Result<&str, Box<dyn Error>> {

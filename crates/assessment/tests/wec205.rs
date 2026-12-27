@@ -1,7 +1,7 @@
 use inventory_assessment::waste::wec205::{
     AsgSignal, Assessment, COMPLETE_30_DAY_COVERAGE, Evidence, Exclusion, NotAssessedReason,
     Observation, Outcome, PolicyId, ReportEvidence, ReportState, ReservationSignal, SignalEvidence,
-    SubjectId, SubjectKind, UnpricedReason, assess_all, consume, consume_report, consume_subjects,
+    SubjectId, SubjectKind, UnpricedReason, assess, assess_all, consume_report, consume_subjects,
 };
 
 fn reservation() -> Evidence {
@@ -47,7 +47,7 @@ fn asg() -> Evidence {
 #[test]
 fn public_consumer_reports_only_matching_id_and_evidenced_excess() {
     assert_eq!(
-        consume(PolicyId::UnusedCapacityReservation, reservation()),
+        assess(PolicyId::UnusedCapacityReservation, reservation()),
         Assessment {
             subject_id: SubjectId(101),
             id: PolicyId::UnusedCapacityReservation,
@@ -63,11 +63,11 @@ fn public_consumer_reports_only_matching_id_and_evidenced_excess() {
         }
     );
     assert_eq!(
-        consume(PolicyId::OverprovisionedAsgFloor, reservation()).outcome,
+        assess(PolicyId::OverprovisionedAsgFloor, reservation()).outcome,
         Outcome::NotEligible
     );
     assert_eq!(
-        consume(PolicyId::OverprovisionedAsgFloor, asg()),
+        assess(PolicyId::OverprovisionedAsgFloor, asg()),
         Assessment {
             subject_id: SubjectId(202),
             id: PolicyId::OverprovisionedAsgFloor,
@@ -83,11 +83,11 @@ fn public_consumer_reports_only_matching_id_and_evidenced_excess() {
         }
     );
     assert_eq!(
-        consume(PolicyId::UnusedCapacityReservation, asg()).outcome,
+        assess(PolicyId::UnusedCapacityReservation, asg()).outcome,
         Outcome::NotEligible
     );
     assert_eq!(
-        consume(PolicyId::UnusedCapacityReservation, reservation()).outcome,
+        assess(PolicyId::UnusedCapacityReservation, reservation()).outcome,
         Outcome::Unpriced {
             evidence: SignalEvidence::UnusedReservation {
                 reserved_units: 4,
@@ -202,7 +202,7 @@ fn public_consumer_rejects_negative_lookback_and_incomplete_daily_coverage() {
             ..valid
         };
         assert_eq!(
-            consume(id, negative).outcome,
+            assess(id, negative).outcome,
             Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
         let row = consume_report(&[negative])
@@ -256,7 +256,7 @@ fn public_consumer_rejects_negative_lookback_and_incomplete_daily_coverage() {
         };
         for invalid in invalid_quantity {
             assert_eq!(
-                consume(id, invalid).outcome,
+                assess(id, invalid).outcome,
                 Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)
             );
             let row = consume_report(&[invalid])
@@ -290,7 +290,7 @@ fn public_consumer_rejects_negative_lookback_and_incomplete_daily_coverage() {
             },
         };
         assert_eq!(
-            consume(id, partial).outcome,
+            assess(id, partial).outcome,
             Outcome::NotAssessed(NotAssessedReason::ShortObservation)
         );
     }
@@ -303,7 +303,7 @@ fn public_consumer_rejects_negative_lookback_and_incomplete_daily_coverage() {
         ..asg()
     };
     assert_eq!(
-        consume(PolicyId::OverprovisionedAsgFloor, missing_schedule).outcome,
+        assess(PolicyId::OverprovisionedAsgFloor, missing_schedule).outcome,
         Outcome::NotAssessed(NotAssessedReason::MissingSignal)
     );
     let missing_health = Evidence {
@@ -314,7 +314,7 @@ fn public_consumer_rejects_negative_lookback_and_incomplete_daily_coverage() {
         ..asg()
     };
     assert_eq!(
-        consume(PolicyId::OverprovisionedAsgFloor, missing_health).outcome,
+        assess(PolicyId::OverprovisionedAsgFloor, missing_health).outcome,
         Outcome::NotAssessed(NotAssessedReason::MissingHealthPolicy)
     );
     let failover = Evidence {
@@ -325,7 +325,7 @@ fn public_consumer_rejects_negative_lookback_and_incomplete_daily_coverage() {
         ..asg()
     };
     assert_eq!(
-        consume(PolicyId::OverprovisionedAsgFloor, failover).outcome,
+        assess(PolicyId::OverprovisionedAsgFloor, failover).outcome,
         Outcome::Excluded(Exclusion::FailoverReserve)
     );
 }
@@ -341,7 +341,7 @@ fn public_consumer_keeps_nonzero_reservation_usage_as_no_match() {
         ..reservation()
     };
     assert_eq!(
-        consume(PolicyId::UnusedCapacityReservation, active).outcome,
+        assess(PolicyId::UnusedCapacityReservation, active).outcome,
         Outcome::NoMatch,
     );
 }
@@ -357,7 +357,7 @@ fn public_consumer_rejects_negative_quantities() {
         ..reservation()
     };
     assert_eq!(
-        consume(PolicyId::UnusedCapacityReservation, zero_reserved).outcome,
+        assess(PolicyId::UnusedCapacityReservation, zero_reserved).outcome,
         Outcome::NotAssessed(NotAssessedReason::InvalidQuantity),
     );
     let used_over_reserved = Evidence {
@@ -369,7 +369,7 @@ fn public_consumer_rejects_negative_quantities() {
         ..reservation()
     };
     assert_eq!(
-        consume(PolicyId::UnusedCapacityReservation, used_over_reserved).outcome,
+        assess(PolicyId::UnusedCapacityReservation, used_over_reserved).outcome,
         Outcome::NotAssessed(NotAssessedReason::InvalidQuantity),
     );
     let negative_used = Evidence {
@@ -381,7 +381,7 @@ fn public_consumer_rejects_negative_quantities() {
         ..reservation()
     };
     assert_eq!(
-        consume(PolicyId::UnusedCapacityReservation, negative_used).outcome,
+        assess(PolicyId::UnusedCapacityReservation, negative_used).outcome,
         Outcome::NotAssessed(NotAssessedReason::InvalidQuantity),
     );
 
@@ -396,7 +396,7 @@ fn public_consumer_rejects_negative_quantities() {
         ..asg()
     };
     assert_eq!(
-        consume(PolicyId::OverprovisionedAsgFloor, negative_peak).outcome,
+        assess(PolicyId::OverprovisionedAsgFloor, negative_peak).outcome,
         Outcome::NotAssessed(NotAssessedReason::InvalidQuantity),
     );
 }
@@ -437,8 +437,8 @@ fn duplicate_same_subject_report_rows_deduplicate_unit_evidence() {
 
 #[test]
 fn independent_unpriced_assessments_do_not_create_savings_authority() {
-    let first = consume(PolicyId::UnusedCapacityReservation, reservation());
-    let second = consume(PolicyId::UnusedCapacityReservation, reservation());
+    let first = assess(PolicyId::UnusedCapacityReservation, reservation());
+    let second = assess(PolicyId::UnusedCapacityReservation, reservation());
     let expected = Outcome::Unpriced {
         evidence: SignalEvidence::UnusedReservation {
             reserved_units: 4,
@@ -491,11 +491,11 @@ fn evidence_scope_recovery_restores_only_unit_findings_without_quote_authority()
         ),
     ] {
         assert_eq!(
-            consume(id, invalid).outcome,
+            assess(id, invalid).outcome,
             Outcome::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
         );
         assert_eq!(
-            consume(id, valid).outcome,
+            assess(id, valid).outcome,
             Outcome::Unpriced {
                 evidence: expected_evidence,
                 excess_units: 4,
@@ -648,7 +648,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
 
     for (index, id, valid, rejected, expected) in cases {
         assert_eq!(
-            consume(id, valid).outcome,
+            assess(id, valid).outcome,
             Outcome::Unpriced {
                 evidence: match id {
                     PolicyId::UnusedCapacityReservation => SignalEvidence::UnusedReservation {
@@ -667,7 +667,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
             }
         );
         assert_eq!(
-            consume(id, rejected),
+            assess(id, rejected),
             Assessment {
                 subject_id: rejected.subject_id,
                 id,
@@ -990,7 +990,7 @@ fn public_consumer_protection_and_retention_preserve_each_policy_and_recover() {
             },
         ),
     ] {
-        let accepted = consume(id, evidence);
+        let accepted = assess(id, evidence);
         assert_eq!(accepted.id, id);
         assert_eq!(
             accepted.outcome,
@@ -1006,7 +1006,7 @@ fn public_consumer_protection_and_retention_preserve_each_policy_and_recover() {
                 exclusion: Some(exclusion),
                 ..evidence
             };
-            let excluded = consume(id, controlled);
+            let excluded = assess(id, controlled);
             assert_eq!(excluded.subject_id, evidence.subject_id);
             assert_eq!(excluded.id, id);
             assert_eq!(excluded.outcome, Outcome::Excluded(exclusion));
@@ -1041,7 +1041,7 @@ fn public_consumer_protection_and_retention_preserve_each_policy_and_recover() {
                 ))
             );
 
-            let recovered = consume(id, evidence);
+            let recovered = assess(id, evidence);
             assert_eq!(recovered, accepted);
             let recovered_row = consume_report(&[evidence])
                 .rows()
@@ -1081,7 +1081,7 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
         ..reservation()
     };
     assert_eq!(
-        consume(PolicyId::UnusedCapacityReservation, active_reservation).outcome,
+        assess(PolicyId::UnusedCapacityReservation, active_reservation).outcome,
         Outcome::NoMatch
     );
     let active_reservation_row = consume_report(&[active_reservation])
@@ -1114,7 +1114,7 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
         ..asg()
     };
     assert_eq!(
-        consume(PolicyId::OverprovisionedAsgFloor, active_asg).outcome,
+        assess(PolicyId::OverprovisionedAsgFloor, active_asg).outcome,
         Outcome::NoMatch
     );
     let active_asg_row = consume_report(&[active_asg])
@@ -1147,7 +1147,7 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
         ..asg()
     };
     assert_eq!(
-        consume(PolicyId::OverprovisionedAsgFloor, demand_above_floor).outcome,
+        assess(PolicyId::OverprovisionedAsgFloor, demand_above_floor).outcome,
         Outcome::NoMatch
     );
     let scheduled_demand_three = Evidence {
@@ -1161,7 +1161,7 @@ fn active_reservation_and_asg_counterexamples_do_not_match() {
         ..asg()
     };
     assert_eq!(
-        consume(PolicyId::OverprovisionedAsgFloor, scheduled_demand_three).outcome,
+        assess(PolicyId::OverprovisionedAsgFloor, scheduled_demand_three).outcome,
         Outcome::NoMatch
     );
 }
@@ -1176,7 +1176,7 @@ fn public_batch_consumer_rejects_other_and_conflicting_observations() {
         PolicyId::UnusedCapacityReservation,
         PolicyId::OverprovisionedAsgFloor,
     ] {
-        assert_eq!(consume(id, other).outcome, Outcome::NotEligible);
+        assert_eq!(assess(id, other).outcome, Outcome::NotEligible);
     }
     let both_types_same_subject = [
         reservation(),
@@ -1190,12 +1190,12 @@ fn public_batch_consumer_rejects_other_and_conflicting_observations() {
     assert_eq!(mixed[0].id, PolicyId::UnusedCapacityReservation);
     assert_eq!(
         mixed[0].outcome,
-        consume(PolicyId::UnusedCapacityReservation, reservation()).outcome
+        assess(PolicyId::UnusedCapacityReservation, reservation()).outcome
     );
     assert_eq!(mixed[1].id, PolicyId::OverprovisionedAsgFloor);
     assert_eq!(
         mixed[1].outcome,
-        consume(PolicyId::OverprovisionedAsgFloor, asg()).outcome
+        assess(PolicyId::OverprovisionedAsgFloor, asg()).outcome
     );
     let other_rows = consume_subjects(&[other]);
     assert_eq!(other_rows.len(), 2);
@@ -1475,19 +1475,19 @@ proptest::proptest! {
         let asg_left_outcome = asg_outcome(left, right);
         let asg_right_outcome = asg_outcome(right, left);
         proptest::prop_assert_eq!(
-            consume(PolicyId::UnusedCapacityReservation, reservation_left).outcome,
+            assess(PolicyId::UnusedCapacityReservation, reservation_left).outcome,
             reservation_left_outcome,
         );
         proptest::prop_assert_eq!(
-            consume(PolicyId::UnusedCapacityReservation, reservation_right).outcome,
+            assess(PolicyId::UnusedCapacityReservation, reservation_right).outcome,
             reservation_right_outcome,
         );
         proptest::prop_assert_eq!(
-            consume(PolicyId::OverprovisionedAsgFloor, asg_left).outcome,
+            assess(PolicyId::OverprovisionedAsgFloor, asg_left).outcome,
             asg_left_outcome,
         );
         proptest::prop_assert_eq!(
-            consume(PolicyId::OverprovisionedAsgFloor, asg_right).outcome,
+            assess(PolicyId::OverprovisionedAsgFloor, asg_right).outcome,
             asg_right_outcome,
         );
 

@@ -15,6 +15,8 @@ use crate::report::csv::savings::{
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
+#[cfg(not(inventory_verus))]
+use crate::waste::live_consumer::hash_option_i128;
 
 #[cfg(not(inventory_verus))]
 use std::convert::TryFrom;
@@ -183,18 +185,6 @@ pub fn cloudwatch_evidence_reference(
     evidence: &CloudWatchEvidence,
     source: &[u8],
 ) -> EvidenceReference {
-    fn hash_option_i128(hasher: &mut blake3::Hasher, value: Option<i128>) {
-        match value {
-            Some(value) => {
-                hasher.update(&[1]);
-                hasher.update(&value.to_le_bytes());
-            }
-            None => {
-                hasher.update(&[0]);
-            }
-        }
-    }
-
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"aws-inventory/cloudwatch-evidence/v2\0");
     hasher.update(&[match check {

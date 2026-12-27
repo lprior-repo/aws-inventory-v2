@@ -263,12 +263,13 @@ pub(crate) fn read_history(
     catalog: &RuntimeCatalog<'_>,
     plans: &Plans,
     account: Option<&AccountId>,
+    cancel: &CancellationToken,
 ) -> Result<Source, Refusal> {
     let paths = asof_sql_command::selected_snapshot_paths(dir).map_err(history_invalid)?;
     let index = asof_sql_command::build_history(identity, &paths, 0).map_err(history_invalid)?;
     index
         .with_as_of_bytes(identity, as_of_local_ms, |_, snapshot, bytes| {
-            read_snap(snapshot, bytes, catalog, plans, account)
+            read_snap(snapshot, bytes, catalog, plans, account, cancel)
         })
         .map_err(history_invalid)?
         .ok_or_else(|| {
@@ -300,8 +301,8 @@ fn read_snap(
     catalog: &RuntimeCatalog<'_>,
     plans: &Plans,
     account: Option<&AccountId>,
+    cancel: &CancellationToken,
 ) -> Result<Source, Refusal> {
-    let cancel = CancellationToken::new();
     let scope = q01::Scope {
         partition: snapshot.identity().partition.as_str(),
         account: None,
@@ -311,7 +312,7 @@ fn read_snap(
     let (mut count, mut size) = (0_usize, 0_usize);
     let mut after = None;
     loop {
-        let page = q01::query(snapshot, catalog, scope, after, q01::MAX_PAGE_SIZE, &cancel)
+        let page = q01::query(snapshot, catalog, scope, after, q01::MAX_PAGE_SIZE, cancel)
             .map_err(|error| match error {
                 q01::RelationError::Query(q01::QueryError::ResourceLimit) => too_large(count),
                 other => history_invalid(other),

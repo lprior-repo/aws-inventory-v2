@@ -354,32 +354,6 @@ impl EdgeFrame {
         self.rows.iter().map(|(_, edge)| edge)
     }
 
-    pub fn try_from_ordered_rows(
-        snapshot_id: u64,
-        source_status: ReadStatus,
-        reference_status: ReadStatus,
-        rows: Vec<(Cursor, Edge)>,
-    ) -> Result<Self, FrameError> {
-        match decision::snapshot_admission_code(
-            snapshot_id,
-            source_status.snapshot_id,
-            reference_status.snapshot_id,
-            source_status.outcome == ScopeOutcome::Complete,
-            reference_status.outcome == ScopeOutcome::Complete,
-        ) {
-            0 => {}
-            1 => return Err(FrameError::SnapshotMismatch),
-            _ => return Err(FrameError::IncompleteEvidence),
-        }
-        frame_wire_len(&rows)?;
-        Ok(Self {
-            snapshot_id,
-            source_status,
-            reference_status,
-            rows,
-        })
-    }
-
     #[cfg_attr(inventory_verus, verus_verify)]
     pub fn encode_to_vec(&self) -> Result<Vec<u8>, FrameError> {
         if self.rows.len() > MAX_EDGE_ROWS {

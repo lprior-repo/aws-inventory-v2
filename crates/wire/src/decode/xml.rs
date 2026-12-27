@@ -196,7 +196,9 @@ impl<'c, 'a> Xml<'c, 'a> {
             let Some(member) = find(shape, tag.start_el(), document_only, self.lenient) else {
                 continue;
             };
-            if self.context.excluded(member) {
+            let from_attribute =
+                member.xml_attribute && fields.contains_key(&Key::Field(member.field));
+            if from_attribute || self.context.excluded(member) {
                 continue;
             }
             self.member(member, &mut tag, depth, fields)?;
@@ -318,12 +320,12 @@ impl<'c, 'a> Xml<'c, 'a> {
         let mut variant = Variant::Absent;
         while let Some(mut inner) = tag.next_tag() {
             let Some(member) = find(shape, inner.start_el(), false, self.lenient) else {
-                if !self.lenient {
+                if !self.lenient || matches!(variant, Variant::Absent) {
                     variant = Variant::Unknown;
                 }
                 continue;
             };
-            if self.lenient && !matches!(variant, Variant::Absent) {
+            if self.lenient && matches!(variant, Variant::Known(_)) {
                 return Err(DecodeError::malformed(MIXED_VARIANTS));
             }
             let mut fields = BTreeMap::new();
@@ -457,13 +459,18 @@ impl<'c, 'a> Xml<'c, 'a> {
 
     fn float<T>(&self, target: &ShapeIr, text: &str) -> Result<T, DecodeError>
     where
-        T: Parse + FromStr,
+        T: Parse + FromStr + Copy + Into<f64>,
         T::Err: Display,
     {
         if self.lenient && !matches!(text, "NaN" | "Infinity" | "-Infinity") {
-            return text
+            let parsed: T = text
                 .parse()
-                .map_err(|error: T::Err| DecodeError::malformed(error.to_string()));
+                .map_err(|error: T::Err| DecodeError::malformed(error.to_string()))?;
+            return if parsed.into().is_finite() {
+                Ok(parsed)
+            } else {
+                Err(DecodeError::malformed(format!("invalid float: {text}")))
+            };
         }
         T::parse_smithy_primitive(text).map_err(|_| expected(target))
     }

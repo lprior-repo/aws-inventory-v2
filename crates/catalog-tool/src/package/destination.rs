@@ -43,7 +43,6 @@ pub fn begin_publish(destination: &Path) -> io::Result<Publication> {
 }
 
 impl Publication {
-
     pub fn stage<T, E: From<io::Error>>(
         &mut self,
         write: impl FnOnce(&mut File) -> Result<T, E>,
@@ -61,7 +60,9 @@ impl Publication {
                 "destination changed since publication sampling",
             ));
         }
-        self.temporary.persist(&absolute).map_err(|error| error.error)?;
+        self.temporary
+            .persist(&absolute)
+            .map_err(|error| error.error)?;
         Ok(())
     }
 }
@@ -230,7 +231,10 @@ mod tests {
         let fixture = tempfile::tempdir()?;
         let destination = fixture.path().join("out.bin");
         fs::write(&destination, b"initial")?;
-        fs::write(publication_lock(&std::path::absolute(&destination)?), b"held")?;
+        fs::write(
+            publication_lock(&std::path::absolute(&destination)?),
+            b"held",
+        )?;
         let error = begin_publish(&destination)
             .err()
             .ok_or_else(|| io::Error::other("held lock accepted"))?;
@@ -245,7 +249,8 @@ mod tests {
         let destination = fixture.path().join("out.bin");
         assert_eq!(sample(&destination)?, None);
         fs::write(&destination, b"payload")?;
-        let sampled = sample(&destination)?.ok_or_else(|| io::Error::other("present destination unsampled"))?;
+        let sampled = sample(&destination)?
+            .ok_or_else(|| io::Error::other("present destination unsampled"))?;
         let mut digest = Sha256::new();
         digest.update(b"payload");
         let expected: [u8; 32] = digest.finalize().into();

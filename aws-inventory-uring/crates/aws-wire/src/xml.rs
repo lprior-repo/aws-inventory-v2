@@ -797,20 +797,6 @@ fn write_json_number(out: &mut Vec<u8>, raw: &[u8]) -> Option<()> {
     Some(())
 }
 
-#[inline(always)]
-pub fn scratch_span(start: usize, end: usize) -> Result<Span, DecodeError> {
-    match (u32::try_from(start), u32::try_from(end)) {
-        (Ok(a), Ok(b)) if b < u32::MAX => Ok(Span {
-            start: a,
-            end: b,
-            kind: Kind::Container,
-            dirty: false,
-            ctl: true,
-        }),
-        _ => Err(DecodeError::TooLarge),
-    }
-}
-
 thread_local! {
     static SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
 }

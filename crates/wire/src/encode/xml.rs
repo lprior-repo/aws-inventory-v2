@@ -4,7 +4,7 @@ use aws_smithy_xml::encode::{ElWriter, ScopeWriter, XmlWriter};
 use inventory_core::catalog::TimestampFormat;
 use inventory_core::record::Value;
 
-use super::EncodeError;
+use super::{EncodeError, smithy_format};
 use crate::MAX_DEPTH;
 use crate::ir::{
     ElementIr, MapIr, MemberIr, OperationIr, ServiceIr, ShapeId, ShapeIr, ShapeKind, XmlNamespaceIr,
@@ -117,14 +117,6 @@ fn qualified<'a, 'b>(
     match namespace {
         Some(namespace) => element.write_ns(&namespace.uri, namespace.prefix.as_deref()),
         None => element,
-    }
-}
-
-fn smithy_format(format: TimestampFormat) -> Format {
-    match format {
-        TimestampFormat::DateTime => Format::DateTime,
-        TimestampFormat::HttpDate => Format::HttpDate,
-        TimestampFormat::EpochSeconds => Format::EpochSeconds,
     }
 }
 

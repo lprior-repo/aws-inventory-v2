@@ -1,10 +1,6 @@
 use super::support::*;
 use crate::overlay::{
-    ExecutionBranch,
-    TagEndpoint,
-    TagEndpointParent,
-    TagEndpointRequest,
-    TagEndpointSelector,
+    ExecutionBranch, TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndpointSelector,
 };
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {

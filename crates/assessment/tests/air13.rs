@@ -1,7 +1,4 @@
-use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    ReasonCode,
-};
+use inventory_assessment::evidence::fact::{Eligibility, Finding};
 use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
@@ -12,9 +9,13 @@ use inventory_assessment::report::parquet::{
     ResourceLifecycleMetadata, Schema, SchemaError, SchemaFamily, prepare_report,
     prepare_report_with_resource_metadata, project_view, project_view_with_resource_metadata,
 };
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::ResourceKey;
 use proptest::prelude::*;
 use std::error::Error;
+
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::{cost_finding as finding, ec2_resource as resource_key};
 
 fn add_resource_section<'a>(
     builder: &mut ViewBuilder<'a>,
@@ -70,38 +71,6 @@ fn bounded_resource_view(resources: &[ResourceKey]) -> Result<AssessmentView<'_>
         add_resource_section(&mut builder, "bounded-overflow", chunk)?;
     }
     Ok(builder.finish())
-}
-
-fn resource_key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
-    Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse("AWS::EC2::Instance")?,
-        id: ResourceId::parse(id)?,
-    })
-}
-
-fn finding(source: &[u8], subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
-    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?;
-    let envelope = Envelope::new(
-        context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
-            usd_micros: 125_000_000,
-        },
-    )?;
-    Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([7; 32]),
-        17,
-        envelope,
-    )?)
 }
 
 fn populated_view<'a>(

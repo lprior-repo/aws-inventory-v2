@@ -3,6 +3,7 @@ use inventory_assessment::prices::{
     p02::{PriceInstant, ingest_offer_file},
     rate::{RateQuery, resolve_rate},
 };
+use inventory_assessment::report::redaction::RedactionPolicy;
 use inventory_assessment::waste::wnetwork03::{
     BillingPartition, BlockReason, Consumer, Decision, DependencyScope, EvidenceSource, Interval,
     NetworkKind, Observation, PRICE_SCALE, PolicyId, Protection, ProvenQuantity, Provenance,
@@ -333,6 +334,10 @@ fn real_price_index_rate_is_required_for_billing_assessment() -> TestResult {
     Ok(())
 }
 
+const fn priced_policy() -> RedactionPolicy<'static> {
+    RedactionPolicy::new(&[], &[], &[]).with_cost_consent()
+}
+
 #[test]
 fn sub_micro_billed_total_is_not_reported_as_gross() -> TestResult {
     for (policy, id) in [
@@ -581,7 +586,7 @@ fn assert_report_projection(
         policies,
         "wrong projected policy identities",
     )?;
-    let csv = consumer.savings_csv(true)?;
+    let csv = consumer.savings_csv(&priced_policy())?;
     require_eq(
         csv.lines().count(),
         policies.len() + 1,

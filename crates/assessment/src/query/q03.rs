@@ -62,11 +62,6 @@ impl<'a> SnapshotQuery<'a> {
         self.tables
     }
 
-    /// Split a pinned query into owned inputs for a bounded blocking worker.
-    pub fn into_owned_parts(self) -> (SnapshotTables, CompiledReadPlan) {
-        (self.tables.clone(), self.query.plan)
-    }
-
     /// Create owned worker inputs without consuming this pinned query.
     pub fn cloned_parts(&self) -> (SnapshotTables, CompiledReadPlan) {
         (self.tables.clone(), self.query.plan.clone())

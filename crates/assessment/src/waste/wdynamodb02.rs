@@ -358,13 +358,7 @@ pub struct SavingsRecommendation<'view> {
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SavingsOutcome {
-    Priced { monthly_savings_micros: i128 },
-    NotPriced { reason: NotAssessedReason },
-    NotEligible,
-    BelowThreshold,
-}
+pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;
 
 #[cfg(not(inventory_verus))]
 fn outcome_from_classification(classification: Classification) -> SavingsOutcome {
@@ -768,18 +762,6 @@ fn result_evidence_matches(result: &DynamoDbResult, finding: &FindingView<'_>) -
 }
 
 #[cfg(not(inventory_verus))]
-fn source_link_matches(
-    section: &SectionView<'_>,
-    finding: &FindingView<'_>,
-    source: &[u8],
-) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
-}
-
-#[cfg(not(inventory_verus))]
 fn finding_for_result<'view>(
     view: &AssessmentView<'view>,
     result: &DynamoDbResult,
@@ -805,9 +787,11 @@ fn finding_scope_is_known(finding: &FindingView<'_>) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+use super::live_consumer::source_link_matches;
+#[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, ResourceScope, StableId};
 #[cfg(not(inventory_verus))]
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 #[cfg(not(inventory_verus))]

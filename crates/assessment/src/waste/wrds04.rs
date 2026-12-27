@@ -15,33 +15,6 @@ pub use decision::{
 #[cfg(not(inventory_verus))]
 pub use decision::ObservationAggregation;
 
-pub const OVERSIZED_MINIMUM_THRESHOLD: i128 = PolicySlot::ServerlessMinimum.threshold();
-pub const IOPS_HEADROOM_THRESHOLD: i128 = PolicySlot::ProvisionedIops.threshold();
-
-#[cfg(not(inventory_verus))]
-fn date_is_current_for_finding(
-    finding: crate::evidence::view::FindingView<'_>,
-    price_date: crate::prices::p01::PriceDate,
-) -> bool {
-    let Ok(timestamp_seconds) =
-        i64::try_from(finding.finding().envelope().observed_at_ms() / 1_000)
-    else {
-        return false;
-    };
-    let Ok(observed) = time::OffsetDateTime::from_unix_timestamp(timestamp_seconds) else {
-        return false;
-    };
-    let Ok(month) = time::Month::try_from(price_date.month()) else {
-        return false;
-    };
-    let Ok(effective) =
-        time::Date::from_calendar_date(i32::from(price_date.year()), month, price_date.day())
-    else {
-        return false;
-    };
-    effective <= observed.date()
-}
-
 #[cfg(not(inventory_verus))]
 impl SavingsRate {
     pub(crate) fn from_rds_binding(mut binding: RateBinding, excess_units: i128) -> Option<Self> {
@@ -84,8 +57,8 @@ impl SavingsRate {
                 .source_partition
                 .accepts_region(finding.resource().region.as_str())
             && binding.effective_date <= binding.source_date
-            && date_is_current_for_finding(finding, binding.source_date)
-            && date_is_current_for_finding(finding, binding.effective_date)
+            && super::priced_consumer::date_is_current_for_finding(finding, binding.source_date)
+            && super::priced_consumer::date_is_current_for_finding(finding, binding.effective_date)
             && binding.source_sha256 != [0; 32]
             && binding.currency == crate::prices::p01::Currency::USD
             && binding.unit_price == self.usd_micros_per_unit.unwrap_or(-1)

@@ -1,5 +1,5 @@
 use inventory_assessment::maps::graph::{
-    CanonicalGraph, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, SnapshotCoverage, SnapshotEvidence,
+    CanonicalGraph, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, SnapshotCoverage,
 };
 use inventory_assessment::maps::layout::{MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
 use inventory_assessment::maps::mermaid::{
@@ -21,28 +21,21 @@ const CANDIDATES: &[&str] = &[KIND];
 #[path = "ais05/support.rs"]
 mod verified_edge_fixtures;
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "aiv22/oracle.rs"]
 mod oracle;
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(ACCOUNT)?,
-        region: Region::parse(REGION)?,
-        kind: Kind::parse(KIND)?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(ACCOUNT, REGION, KIND, id)
 }
 
 fn graph<'a>(
     nodes: &'a [ResourceKey],
     edges: &'a [ReferenceOutcome<'a>],
 ) -> Result<CanonicalGraph<'a>, inventory_assessment::maps::graph::GraphError> {
-    CanonicalGraph::from_snapshot(&SnapshotEvidence {
-        coverage: SnapshotCoverage::Complete,
-        nodes,
-        edges,
-        evidence: &[],
-    })
+    aiv_common::canonical_graph(nodes, edges, SnapshotCoverage::Complete)
 }
 
 fn scene<'a>(

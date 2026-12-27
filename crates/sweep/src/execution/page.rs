@@ -764,12 +764,12 @@ async fn commit_page(
                 .lock()
                 .map_err(|_| SweepError::Operation("child scope census lock poisoned"))?
                 .extend(admitted_children);
-            let summary = report_commit(result, done, rows)?;
+            let paged = report_commit(result, next, done, children, rows)?;
             context.progress.emit(|| crate::ProgressEvent::Page {
-                rows: summary.rows,
-                resource_writes: summary.resource_writes,
+                rows: paged.summary.rows,
+                resource_writes: paged.summary.resource_writes,
             });
-            Ok(Paged::committed(summary, next, done, children))
+            Ok(paged)
         }
         Err(StoreError::StaleLease) => Ok(Paged::last(SweepSummary::default())),
         Err(error) => Err(SweepError::Store(error)),
@@ -794,26 +794,52 @@ async fn store_commit(
 
 fn report_commit(
     result: inventory_engine::inventory::CommitResult,
+    next: Option<WorkLease>,
     done: bool,
+    children: bool,
     rows: u64,
-) -> Result<SweepSummary, SweepError> {
+) -> Result<Paged, SweepError> {
     let writes = result
         .stats
         .resources_inserted
         .checked_add(result.stats.resources_changed)
         .and_then(|value| value.checked_add(result.stats.resources_deleted))
         .ok_or(SweepError::Operation("resource write count overflow"))?;
-    if result.repeated_token {
-        return Ok(summary(StoredOutcome::Partial, rows, writes));
-    }
-    if done {
-        Ok(summary(StoredOutcome::Complete, rows, writes))
+    let summary = if result.repeated_token {
+        summary(StoredOutcome::Partial, rows, writes)
+    } else if done {
+        summary(StoredOutcome::Complete, rows, writes)
     } else {
-        Ok(SweepSummary {
+        SweepSummary {
             resource_writes: writes,
             rows,
             ..SweepSummary::default()
-        })
+        }
+    };
+    let settled = done || result.repeated_token;
+    Ok(Paged::committed(summary, next, settled, children))
+}
+#[cfg(test)]
+mod commit_report_tests {
+    use super::*;
+    use inventory_engine::inventory::{ChangeStats, CommitResult};
+
+    #[test]
+    fn a_repeated_token_settles_the_scope_and_wakes_no_claimer()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let committed = |repeated_token| CommitResult {
+            stats: ChangeStats::default(),
+            next_generation: None,
+            repeated_token,
+        };
+        let settled = report_commit(committed(true), None, false, false, 4)?;
+        assert_eq!(settled.summary.outcomes.partial, 1);
+        assert!(!settled.work_available);
+
+        let requeued = report_commit(committed(false), None, false, false, 4)?;
+        assert_eq!(requeued.summary.scopes, 0);
+        assert!(requeued.work_available);
+        Ok(())
     }
 }
 #[cfg(test)]

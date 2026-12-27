@@ -39,7 +39,7 @@ impl KindMap {
             }
             if !line.is_empty() {
                 let row = parse(line, exceptions, index)?;
-                apply(&mut self, row, &mut seen)?;
+                apply(&mut self, row, &mut seen, index)?;
             }
         }
         finish(&mut self)?;
@@ -175,13 +175,13 @@ fn display_path(path: &str, index: usize) -> Result<Option<&str>, KindMapError> 
     Ok(Some(path))
 }
 
-fn apply(map: &mut KindMap, row: Row, keys: &mut Keys) -> Result<(), KindMapError> {
+fn apply(map: &mut KindMap, row: Row, keys: &mut Keys, index: usize) -> Result<(), KindMapError> {
     let key = row.key();
     if keys.hand.contains(&key) {
         return Ok(());
     }
     if !keys.generated.insert(key) {
-        return Err(row_error(0, "duplicate generated key"));
+        return Err(row_error(index, "duplicate generated key"));
     }
     match row {
         Row::Cfn(row) => map.entries.push(row),

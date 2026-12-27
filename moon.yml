@@ -38,22 +38,12 @@ tasks:
     inputs: ['@group(workspace)']
     options:
       runInCI: false
-  perf-profile-otel-test:
-    command: [cargo, test, --locked, --offline, --manifest-path, bench/fastpath/profile-otel/Cargo.toml]
-    inputs: [bench/fastpath/profile-otel/**/*]
-  samply-stacks-test:
-    command: [cargo, test, --offline, --locked, --manifest-path, bench/fastpath/scripts/samply-stacks/Cargo.toml]
   perf-check:
     command: [cargo, clippy, --locked, -p, cmdb-bench, --no-default-features, --bin, cmdb-bench, --, -D, warnings]
   perf-test:
     command: [cargo, test, --locked, -p, cmdb-bench, --no-default-features]
   perf-list:
     command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, list, --profile, full, --family, all]
-  perf-trace-export-test:
-    inputs: ['bench/fastpath/trace-export/**/*']
-    command: [cargo, test, --offline, --locked, --manifest-path, bench/fastpath/trace-export/Cargo.toml, --target-dir, target/trace-export]
-    options:
-      cache: false
   perf-smoke:
     command: [cargo, run, --locked, --release, -p, cmdb-bench, --no-default-features, --, suite, run, --profile, smoke, --family, 'cpu,network', --out, target/perf-smoke]
   catalog-inputs:
@@ -201,10 +191,6 @@ tasks:
       cache: false
   formal-closed-sweep-seed:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, closed-sweep-seed]
-    options:
-      cache: false
-  perf-flamegraph-test:
-    command: [cargo, test, --offline, --locked, --manifest-path, bench/fastpath/scripts/perf-flamegraph/Cargo.toml]
     options:
       cache: false
   formal-proof-shell-syntax:

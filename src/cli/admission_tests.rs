@@ -2,6 +2,48 @@ use super::{Cli, Command};
 use clap::{Parser, error::ErrorKind};
 
 #[test]
+fn credential_urls_mask_their_password_in_debug_and_display()
+-> Result<(), Box<dyn std::error::Error>> {
+    let secret = "postgres://reader:top-secret@db.example/inventory";
+    let parsed = Cli::try_parse_from(["inventory", "sql", "--database", secret])?;
+    let Command::Sql(options) = parsed.command else {
+        return Err("expected sql command".into());
+    };
+    let url = options.database.as_ref().ok_or("database is not set")?;
+    assert_eq!(url.as_str(), secret);
+    assert!(!format!("{url:?}").contains("top-secret"));
+    assert!(!format!("{url}").contains("top-secret"));
+    assert!(!format!("{options:?}").contains("top-secret"));
+
+    let graph = Cli::try_parse_from([
+        "inventory",
+        "rebuild-graph",
+        "--database",
+        "postgres://writer:db-pass@db.example/inventory",
+        "--graph-url",
+        "redis://:graph-pass@graph.example:6379",
+        "--graph-name",
+        "aws_inventory",
+    ])?;
+    let Command::RebuildGraph {
+        database,
+        graph_url,
+        ..
+    } = graph.command
+    else {
+        return Err("expected rebuild-graph command".into());
+    };
+    assert_eq!(
+        database.as_str(),
+        "postgres://writer:db-pass@db.example/inventory"
+    );
+    assert_eq!(graph_url.as_str(), "redis://:graph-pass@graph.example:6379");
+    assert!(!format!("{database:?}").contains("db-pass"));
+    assert!(!format!("{graph_url:?}").contains("graph-pass"));
+    Ok(())
+}
+
+#[test]
 fn sweep_and_serve_accept_account_worker_overrides() -> Result<(), Box<dyn std::error::Error>> {
     for command in ["sweep", "serve"] {
         let parsed = Cli::try_parse_from([

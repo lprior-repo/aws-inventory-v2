@@ -13,7 +13,7 @@ use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_core::record::Value;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
-use super::EncodeError;
+use super::{EncodeError, smithy_format};
 use crate::ir::{
     Binding, MemberIr, OperationIr, QueryLiteral, ServiceIr, ShapeId, ShapeIr, ShapeKind,
     UriSegment,
@@ -131,14 +131,6 @@ fn unsupported(target: &ShapeIr) -> EncodeError {
 
 fn missing(member: &MemberIr) -> EncodeError {
     EncodeError::Build(BuildError::missing_field(snake_case(&member.name)))
-}
-
-fn smithy_format(format: TimestampFormat) -> Format {
-    match format {
-        TimestampFormat::DateTime => Format::DateTime,
-        TimestampFormat::HttpDate => Format::HttpDate,
-        TimestampFormat::EpochSeconds => Format::EpochSeconds,
-    }
 }
 
 fn textual(kind: &ShapeKind) -> bool {

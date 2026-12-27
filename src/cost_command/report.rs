@@ -309,9 +309,7 @@ fn buckets(map: &BTreeMap<String, Sum>, key: &str) -> Value {
 
 /// JSON rendering, ordered by currency and then bucket key, bytewise.
 pub fn render_json(report: &Report) -> String {
-    let mut text = serde_json::to_string_pretty(&report_value(report)).unwrap_or_default();
-    text.push('\n');
-    text
+    format!("{:#}\n", report_value(report))
 }
 
 /// The JSON object `render_json` prints; the client report embeds it.

@@ -90,6 +90,7 @@ pub enum NotAssessedReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoFindingReason {
     StackNotDeployed,
+    NotPreviewEnvironment,
     ExpiryThresholdNotReached,
 }
 
@@ -118,7 +119,7 @@ pub fn classify(evidence: &StackEvidence) -> Classification {
         return Classification::NotAssessed(NotAssessedReason::MissingPreviewMarker);
     };
     if !preview_environment {
-        return Classification::NoFinding(NoFindingReason::StackNotDeployed);
+        return Classification::NoFinding(NoFindingReason::NotPreviewEnvironment);
     }
     let Some(stack_complete) = evidence.stack_complete else {
         return Classification::NotAssessed(NotAssessedReason::MissingStackCompletion);
@@ -288,7 +289,6 @@ pub fn assess(observations: &[StackObservation]) -> Result<Assessment, Assessmen
             .find(|item: &&AssessmentItem| item.resource == observation.resource)
         {
             if existing.evidence != observation.evidence
-                || existing.resource != observation.resource
                 || existing.evidence_reference != observation.evidence_reference
                 || existing.period != observation.period
                 || existing.observed_at_ms != observation.observed_at_ms

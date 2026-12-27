@@ -37,13 +37,7 @@ impl OriginKey {
     }
 
     pub fn authority(&self) -> String {
-        let is_default = (self.scheme == "https" && self.port == 443)
-            || (self.scheme == "http" && self.port == 80);
-        if is_default {
-            self.host.clone()
-        } else {
-            format!("{}:{}", self.host, self.port)
-        }
+        crate::endpoints::host_header(&self.scheme, &self.host, self.port)
     }
 }
 
@@ -408,16 +402,6 @@ impl OriginPool {
         }
     }
 
-    pub fn with_idle_timeout(mut self, timeout: Duration) -> Self {
-        self.idle_timeout = timeout;
-        self
-    }
-
-    pub fn with_h1_max_conns(mut self, max_conns: usize) -> Self {
-        self.h1_max_conns = max_conns.clamp(1, PARALLEL_DIALS);
-        self
-    }
-
     pub fn dial_gate(&self) -> &Arc<DialGate> {
         &self.dial_gate
     }
@@ -513,16 +497,6 @@ impl OriginPool {
         }
     }
 
-    pub fn get_h2_mut(&mut self, origin: &OriginKey) -> Option<&mut PooledConn> {
-        self.origins.get_mut(origin)?.h2_conn.as_mut()
-    }
-
-    pub fn drop_h2(&mut self, origin: &OriginKey) {
-        if let Some(slot) = self.origins.get_mut(origin) {
-            slot.h2_conn = None;
-        }
-    }
-
     pub fn checkin_h1(&mut self, mut conn: PooledConn) {
         let Some(slot) = self.origins.get_mut(&conn.origin) else {
             return;
@@ -541,29 +515,6 @@ impl OriginPool {
         if slot.h1_idle.len() < self.h1_max_conns {
             slot.h1_idle.push_back(conn);
         }
-    }
-
-    pub fn evict_idle(&mut self, now: Instant) -> usize {
-        let timeout = self.idle_timeout;
-        let mut evicted = 0usize;
-        for slot in self.origins.values_mut() {
-            let before = slot.h1_idle.len();
-            slot.h1_idle
-                .retain(|c| c.reusable && !c.is_idle_expired(now, timeout));
-            evicted = evicted.saturating_add(before.saturating_sub(slot.h1_idle.len()));
-
-            if let Some(h2) = &slot.h2_conn
-                && (!h2.reusable || h2.is_idle_expired(now, timeout))
-            {
-                slot.h2_conn = None;
-                evicted = evicted.saturating_add(1);
-            }
-        }
-        evicted
-    }
-
-    pub fn evict_origin(&mut self, origin: &OriginKey) {
-        self.origins.remove(origin);
     }
 
     pub fn stats(&self, origin: &OriginKey) -> OriginStats {

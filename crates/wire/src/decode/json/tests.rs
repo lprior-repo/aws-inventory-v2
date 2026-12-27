@@ -675,7 +675,7 @@ fn nesting_beyond_the_limits_is_rejected() -> TestResult<()> {
 #[test]
 fn scalar_values_and_error_texts_follow_the_reference() -> TestResult<()> {
     let services = services()?;
-    let cases: [ServiceCase; 30] = [
+    let cases: [ServiceCase; 33] = [
         (
             "ecs",
             "Cluster",
@@ -845,6 +845,27 @@ fn scalar_values_and_error_texts_follow_the_reference() -> TestResult<()> {
             "CreationDateTime",
             "-1",
             Ok(json!("-1:0")),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "CreationDateTime",
+            "1e400",
+            Err("invalid input: epoch-seconds value out of range"),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "CreationDateTime",
+            "-1e400",
+            Err("invalid input: epoch-seconds value out of range"),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "CreationDateTime",
+            "9223372036854775808.0",
+            Err("invalid input: epoch-seconds value out of range"),
         ),
         (
             "dynamodb",

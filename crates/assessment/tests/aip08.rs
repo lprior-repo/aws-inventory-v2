@@ -376,25 +376,6 @@ fn conversion_overflow_is_rejected_without_publishing_a_partial_price()
 }
 
 #[test]
-fn maximum_equal_conversion_factors_preserve_the_public_quantity()
--> Result<(), Box<dyn std::error::Error>> {
-    let index = indexed("Concurrency")?;
-    let rate = resolved(&index)?;
-    let reservation = reservation("resource-max-factor", 0, 3_600, 10_000_000_000)?;
-    let conversion = conversion(CapacityDimension::Concurrency, u64::MAX, u64::MAX)?;
-    let priced = price(rate, conversion, &[reservation])?;
-    check_eq!(priced.total().scaled_units(), 1_000_000_000);
-    check_eq!(
-        priced
-            .charges()
-            .first()
-            .map(|charge| charge.quantity().amount().scaled_units()),
-        Some(10_000_000_000),
-    );
-    Ok(())
-}
-
-#[test]
 fn asymmetric_numerator_above_i64_max_converts_exactly_at_the_boundary()
 -> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;

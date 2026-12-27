@@ -1155,36 +1155,6 @@ fn key_run_validates_the_indexed_source_row() {
     );
 }
 
-fn urn_and_component_decisions() {
-    let nonempty: bool = kani::any();
-    let bounded: bool = kani::any();
-    let clean: bool = kani::any();
-    let segment = decision::segment_admitted(nonempty, bounded, clean);
-    assert_eq!(segment, nonempty && bounded && clean);
-    kani::cover!(segment, "valid segment admitted");
-    kani::cover!(!nonempty, "empty segment rejected");
-    kani::cover!(!bounded, "overlong segment rejected");
-    kani::cover!(!clean, "dirty segment rejected");
-
-    let has_prefix: bool = kani::any();
-    let segment_count_ok: bool = kani::any();
-    let components_admitted: bool = kani::any();
-    let urn = decision::urn_admitted(
-        bounded,
-        clean,
-        has_prefix,
-        segment_count_ok,
-        components_admitted,
-    );
-    assert_eq!(
-        urn,
-        bounded && clean && has_prefix && segment_count_ok && components_admitted
-    );
-    kani::cover!(urn, "valid URN admitted");
-    kani::cover!(!has_prefix, "missing URN prefix rejected");
-    kani::cover!(!components_admitted, "invalid URN component rejected");
-}
-
 #[kani::proof]
 fn provider_reference_and_optional_identity_decisions() {
     let base_urn_admitted: bool = kani::any();

@@ -13,7 +13,7 @@ Step ==
     /\ joined < Len(input)
     /\ LET event == input[joined + 1] IN
         /\ joined' = joined + 1
-        /\ result' = IF event = 0 THEN result ELSE event
+        /\ result' = IF event = 0 \/ result # 0 THEN result ELSE event
         /\ done' = (EarlyReturn /\ event # 0)
     /\ UNCHANGED input
 Finish ==
@@ -26,9 +26,9 @@ Finish ==
 Next == Step \/ Finish
 Spec == Init /\ [][Next]_vars
 Positions == {i \in 1..joined: input[i] # 0}
-LastError == IF Positions = {} THEN 0
-             ELSE CHOOSE i \in Events: \E p \in Positions:
-                          /\ input[p] = i /\ \A j \in Positions: j <= p
-LastObserved == result = LastError
+FirstError == IF Positions = {} THEN 0
+              ELSE CHOOSE i \in Events: \E p \in Positions:
+                           /\ input[p] = i /\ \A j \in Positions: p <= j
+FirstObserved == result = FirstError
 DrainAll == done => joined = Len(input)
 =============================================================================

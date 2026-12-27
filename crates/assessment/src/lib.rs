@@ -50,8 +50,12 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
+    mod live_consumer;
+    mod priced_consumer;
     #[cfg(not(inventory_verus))]
     pub mod registry;
+    #[cfg(test)]
+    mod test_fixtures;
     pub mod wbackup01;
     pub mod wbackup02;
     pub mod wbackup03;
@@ -106,6 +110,8 @@ pub mod waste {
     pub mod wnetwork01;
     pub mod wnetwork02;
     pub mod wnetwork03;
+    pub mod wnetwork04;
+    pub mod wnetwork05;
     pub mod wnetwork06;
     pub mod wnetwork07;
     pub mod wnetwork08;

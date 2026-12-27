@@ -1,5 +1,5 @@
 use super::*;
-use catalog_tool::{endpoints, kind_map, overlay, runtime_catalog, smithy};
+use catalog_tool::smithy;
 use inventory_core::{
     catalog::runtime::{Emission, RelationSource, RuntimeCatalogError},
     inventory::AccountId,
@@ -48,57 +48,11 @@ fn catalog() -> TestResult<RuntimeCatalog<'static>> {
 }
 
 fn compile() -> TestResult<Vec<u8>> {
-    let root = tempfile::tempdir()?;
-    crate::pinned_model::install(
-        &root.path().join("models"),
+    crate::execution::test_catalog::compile_services(&[(
         SERVICE,
         "2015-12-10",
         &["ListPortfolios", OPERATION],
-    )?;
-    let embedded = overlay::embedded()?;
-    let policy = embedded
-        .iter()
-        .find(|policy| policy.service() == SERVICE)
-        .ok_or("production service absent")?;
-    let selected = ["ListPortfolios", OPERATION]
-        .into_iter()
-        .map(|operation| {
-            let key = overlay::OperationName::new(operation)?;
-            Ok((
-                operation,
-                policy
-                    .operations()
-                    .get(&key)
-                    .ok_or("production operation absent")?
-                    .clone(),
-            ))
-        })
-        .collect::<TestResult<Vec<_>>>()?;
-    let policies = [overlay::ServiceOverlay::new(SERVICE, selected)?];
-    let checked = overlay::check_policies(
-        root.path(),
-        &policies,
-        &catalog_tool::classes::DenyList::builtin(),
-    )?;
-    let fields = smithy::Registry::parse(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../catalog/field-ids.txt"
-    )))?;
-    let base = smithy::build_catalog(
-        root.path(),
-        &fields,
-        "a1da0bc9d6861a87acff780146319b8a05e48b59",
-    )?;
-    let kinds = kind_map::embedded(include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../catalog/cloudcontrol-universal.json"
-    )))?;
-    Ok(runtime_catalog::augment(
-        &base,
-        &checked,
-        &kinds,
-        &endpoints::verified_endpoints(root.path())?,
-    )?)
+    )])
 }
 
 fn field(name: &str) -> TestResult<FieldId> {

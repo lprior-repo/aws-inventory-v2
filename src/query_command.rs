@@ -13,7 +13,7 @@ use inventory_assessment::query::{
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::Kind};
 use inventory_read::native::{NativeReadOptions, NativeReader};
 use serde_json::{Value, json};
-use std::{fmt::Write as _, process::ExitCode, time::Duration};
+use std::{process::ExitCode, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) mod capture;
@@ -37,8 +37,6 @@ enum LocalQueryCliError {
     Execution(q07::NamedQueryRunError),
     #[error("could not serialize local query output: {0}")]
     Output(#[from] serde_json::Error),
-    #[error("could not format local query digest: {0}")]
-    DigestFormat(#[from] std::fmt::Error),
     #[error("could not construct local query output object")]
     OutputShape,
     #[error("local named query was cancelled")]
@@ -342,10 +340,7 @@ fn render_list(
             );
         }
     }
-    let entries: Vec<Value> = queries
-        .iter()
-        .map(query_summary)
-        .collect::<Result<_, _>>()?;
+    let entries: Vec<Value> = queries.iter().map(query_summary).collect();
     let output = serde_json::to_string_pretty(&json!({"queries": entries}))?;
     Ok((output, std::process::ExitCode::SUCCESS))
 }
@@ -362,7 +357,7 @@ fn render_library_query(query: &q07::ValidatedNamedQuery<'_>, question: Question
 }
 
 fn render_query(query: &q07::ValidatedNamedQuery<'_>) -> CliResult {
-    let plan_hash = hex_digest(query.plan_hash())?;
+    let plan_hash = library_run::hex(&query.plan_hash());
     let relations: Vec<&str> = query
         .required_relations()
         .iter()
@@ -380,13 +375,13 @@ fn render_query(query: &q07::ValidatedNamedQuery<'_>) -> CliResult {
     Ok((output, std::process::ExitCode::SUCCESS))
 }
 
-fn query_summary(query: &q07::ValidatedNamedQuery<'_>) -> Result<Value, std::fmt::Error> {
-    Ok(json!({
+fn query_summary(query: &q07::ValidatedNamedQuery<'_>) -> Value {
+    json!({
         "id": query.id().to_string(),
         "name": query.name(),
         "version": query.version(),
-        "plan_hash": hex_digest(query.plan_hash())?,
-    }))
+        "plan_hash": library_run::hex(&query.plan_hash()),
+    })
 }
 
 fn render_outcome(query: &q07::ValidatedNamedQuery<'_>, outcome: q03::QueryOutcome) -> CliResult {
@@ -436,12 +431,12 @@ fn render_rows(
     let column_names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
     let values: Vec<Vec<Value>> = rows
         .iter()
-        .map(|row| row.0.iter().map(scalar_json).collect())
+        .map(|row| row.0.iter().map(library_run::scalar_json).collect())
         .collect();
-    let digest = hex_digest(provenance.catalog_digest)?;
+    let digest = library_run::hex(&provenance.catalog_digest);
     let mut result = json!({
         "status": status,
-        "query": query_summary(query)?,
+        "query": query_summary(query),
         "columns": column_names,
         "rows": values,
         "provenance": {
@@ -458,22 +453,4 @@ fn render_rows(
     }
     let output = serde_json::to_string_pretty(&result)?;
     Ok((output, exit_code))
-}
-
-fn scalar_json(scalar: &q03::Scalar) -> Value {
-    match scalar {
-        q03::Scalar::Null => Value::Null,
-        q03::Scalar::Boolean(value) => json!(value),
-        q03::Scalar::Integer(value) => json!(value),
-        q03::Scalar::Text(value) => json!(value.as_ref()),
-        q03::Scalar::TimestampMillis(value) => json!(value),
-    }
-}
-
-fn hex_digest(bytes: [u8; 32]) -> Result<String, std::fmt::Error> {
-    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
-    for byte in bytes {
-        write!(&mut output, "{byte:02x}")?;
-    }
-    Ok(output)
 }

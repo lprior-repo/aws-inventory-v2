@@ -324,10 +324,6 @@ impl FastContext {
         add_saturating(&self.shared.total_successful_latency_ns, elapsed_ns);
     }
 
-    pub fn successful_call_count(&self) -> u64 {
-        self.shared.successful_calls.load(Ordering::Relaxed)
-    }
-
     pub fn total_successful_latency_ns(&self) -> u64 {
         self.shared
             .total_successful_latency_ns

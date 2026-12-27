@@ -9,14 +9,14 @@ use std::path::{Path, PathBuf};
 
 #[path = "h05/decision.rs"]
 pub(super) mod decision;
+#[cfg(inventory_verus)]
+#[path = "../../../../proofaiq06.rs"]
+mod proofaiq06;
 #[path = "h05/selector.rs"]
 pub(super) mod selector;
 #[cfg(inventory_verus)]
 #[path = "h05/verus_proofs.rs"]
 mod verus_proofs;
-#[cfg(inventory_verus)]
-#[path = "../../../../proofaiq06.rs"]
-mod proofaiq06;
 
 use selector::{select_as_of_snapshot, selected_snapshot_record};
 
@@ -83,7 +83,10 @@ impl HistoryPolicy {
         })
     }
 
-    pub fn from_utc(timezone: FixedOffset, retention_start_utc_ms: i64) -> Result<Self, HistoryError> {
+    pub fn from_utc(
+        timezone: FixedOffset,
+        retention_start_utc_ms: i64,
+    ) -> Result<Self, HistoryError> {
         if retention_start_utc_ms < 0 {
             return Err(HistoryError::InvalidTimestamp);
         }

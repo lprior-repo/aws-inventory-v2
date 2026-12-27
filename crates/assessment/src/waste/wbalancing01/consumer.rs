@@ -226,9 +226,8 @@ pub fn encode_batch_scoped_savings<'data>(
         if matches.next().is_some() {
             return Err(BatchSavingsError::AmbiguousScopedPrice);
         }
-        let current = current_finding(view, log, *subject)?;
-        require_original(&current, scoped.original(), scoped.resource(), *id)?;
-        let finding = current.into_finding();
+        let finding = current_finding(view, log, *subject)?;
+        require_original(&finding, scoped.original(), scoped.resource(), *id)?;
         let (amount, currency) = amount_and_currency(finding.finding(), scoped)?;
         prepared.push(PreparedRecommendation {
             finding,

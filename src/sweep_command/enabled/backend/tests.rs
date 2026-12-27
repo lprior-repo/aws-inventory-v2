@@ -361,6 +361,46 @@ async fn fresh_profile_can_bootstrap_before_probe_returns_but_resume_waits() -> 
 }
 
 #[tokio::test(start_paused = true)]
+async fn resume_resolves_no_credentials_until_the_store_has_started() -> Result<()> {
+    for ready in [false, true] {
+        let (open, opened) = tokio::sync::oneshot::channel::<Result<&str>>();
+        let resolved = CancellationToken::new();
+        let inputs = await_inputs_starting_store(
+            start_input(async { Ok("probe") }),
+            start_input(async { Ok("profile") }),
+            true,
+            start_input(async { Ok(()) }),
+            |_| start_input(async move { opened.await? }),
+            async |profile| {
+                resolved.cancel();
+                Ok(profile)
+            },
+        );
+        tokio::pin!(inputs);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), &mut inputs)
+                .await
+                .is_err()
+        );
+        assert!(!resolved.is_cancelled());
+        let outcome = if ready {
+            Ok("store")
+        } else {
+            Err(anyhow::anyhow!("schema is not current"))
+        };
+        assert!(open.send(outcome).is_ok());
+        match inputs.await {
+            Ok(((credentials, ()), store)) => {
+                assert_eq!((credentials, store.await??), ("profile", "store"));
+            }
+            Err(error) => assert_eq!(error.to_string(), "schema is not current"),
+        }
+        assert_eq!(resolved.is_cancelled(), ready);
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn failed_readiness_cancels_a_stalled_profile() -> Result<()> {
     let probe = start_input(async { Err::<(), _>(anyhow::anyhow!("probe failed")) });
     let (guard, dropped) = tokio::sync::oneshot::channel::<()>();

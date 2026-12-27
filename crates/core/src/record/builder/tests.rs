@@ -194,6 +194,30 @@ fn limits_are_inclusive_and_failures_are_terminal() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn header_size_matches_the_cbor_header_width_at_every_boundary() -> TestResult {
+    for length in [
+        0,
+        23,
+        24,
+        255,
+        256,
+        65_535,
+        65_536,
+        u64::from(u32::MAX),
+        u64::from(u32::MAX).saturating_add(1),
+    ] {
+        let mut encoder = minicbor::Encoder::new(Vec::new());
+        encoder.array(length)?;
+        assert_eq!(
+            super::encoding::header_size(usize::try_from(length)?),
+            encoder.into_writer().len(),
+            "{length}"
+        );
+    }
+    Ok(())
+}
+
 fn builder(bytes: usize, nodes: usize, depth: usize) -> Result<RecordBuilder, BuildError> {
     RecordBuilder::new(bytes, nodes, depth)
 }

@@ -1,8 +1,6 @@
-
-
 use std::{
-    sync::atomic::{AtomicUsize, Ordering},
     sync::Arc,
+    sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
 
@@ -27,7 +25,10 @@ async fn a_settle_between_lazy_construction_and_registration_is_not_lost() -> Te
 
     let notified = notify.notified();
 
-    check!(accepted.load(Ordering::Acquire) != 0, "sample saw no pending work");
+    check!(
+        accepted.load(Ordering::Acquire) != 0,
+        "sample saw no pending work"
+    );
 
     accepted.fetch_sub(1, Ordering::AcqRel);
     notify.notify_waiters();
@@ -39,7 +40,10 @@ async fn a_settle_between_lazy_construction_and_registration_is_not_lost() -> Te
         notified,
     )
     .await;
-    check!(outcome.is_ok(), "settle between sample and registration was lost");
+    check!(
+        outcome.is_ok(),
+        "settle between sample and registration was lost"
+    );
     check_eq!(accepted.load(Ordering::Acquire), 0);
     Ok(())
 }
@@ -49,12 +53,11 @@ async fn a_settle_after_registration_releases_the_waiter_on_the_next_poll() -> T
     let barrier = AccountBarrier::new();
     barrier.accepted();
     let start = Instant::now();
-    let waiting = barrier
-        .wait(
-            start
-                .checked_add(Duration::from_secs(60))
-                .ok_or("barrier deadline overflow")?,
-        );
+    let waiting = barrier.wait(
+        start
+            .checked_add(Duration::from_secs(60))
+            .ok_or("barrier deadline overflow")?,
+    );
     tokio::pin!(waiting);
 
     check!(futures_util::poll!(waiting.as_mut()).is_pending());

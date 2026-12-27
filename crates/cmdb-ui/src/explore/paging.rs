@@ -1,5 +1,3 @@
-
-
 use std::collections::BTreeSet;
 
 use super::budget::{MAX_HELD, admit};
@@ -7,7 +5,6 @@ use super::model::ExploreGraph;
 use super::{Hood, HoodNode, Merge, PAGE_SIZE, PageRequest};
 
 impl ExploreGraph {
-
     pub fn held(&self) -> usize {
         self.nodes.len()
     }

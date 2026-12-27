@@ -305,7 +305,11 @@ fn structures() -> TestResult<Vec<ShapeIr>> {
         ),
         bound(Binding::Payload, member(303, "Raw", STRING)?),
     ];
-    let empty = vec![bound(header, member(311, "Header", STRING)?)];
+    let stamps = Binding::Header(HeaderName::from_static("x-stamps"));
+    let empty = vec![
+        bound(header, member(311, "Header", STRING)?),
+        bound(stamps, member(312, "Stamps", STAMPS)?),
+    ];
     let unwrapped = vec![member(321, "Location", MODE)?];
     Ok(vec![
         composite("Leaf", ShapeKind::Structure, leaf)?,

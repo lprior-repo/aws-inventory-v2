@@ -1,4 +1,4 @@
-use super::{inventory, path, paths, token};
+use super::{inventory, keyed_listing, path, paths, token};
 use crate::overlay::{Binding, FixedValue, Identity, NameError, OperationOverlay, Scope};
 
 pub(super) fn describe_applications() -> Result<OperationOverlay, NameError> {
@@ -187,19 +187,4 @@ pub(super) fn list_agentic_persona_configurations() -> Result<OperationOverlay, 
         "Id",
         &["Id", "Name", "Description"],
     )
-}
-
-fn keyed_listing(
-    items: &str,
-    key: &str,
-    queryable: &[&str],
-) -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        items,
-        Identity::Key(paths(&[key])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(queryable)?;
-    Ok(operation)
 }

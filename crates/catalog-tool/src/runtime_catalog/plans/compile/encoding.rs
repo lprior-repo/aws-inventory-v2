@@ -374,16 +374,25 @@ fn binding_references(binding: &Binding, service: &str, operation: &str) -> bool
         Binding::FromAny(alternatives) => alternatives
             .iter()
             .any(|alternative| alternative.operation.as_str() == operation),
-        Binding::From { operation: name, .. }
-        | Binding::FromArn { operation: name, .. }
-        | Binding::FromUrl { operation: name, .. }
-        | Binding::Context { operation: name, .. }
-        | Binding::FromBranch { operation: name, .. }
-        | Binding::ContextFromBranch { operation: name, .. } => name.as_str() == operation,
-        Binding::Account
-        | Binding::AccountList
-        | Binding::Region
-        | Binding::RegionList => false,
+        Binding::From {
+            operation: name, ..
+        }
+        | Binding::FromArn {
+            operation: name, ..
+        }
+        | Binding::FromUrl {
+            operation: name, ..
+        }
+        | Binding::Context {
+            operation: name, ..
+        }
+        | Binding::FromBranch {
+            operation: name, ..
+        }
+        | Binding::ContextFromBranch {
+            operation: name, ..
+        } => name.as_str() == operation,
+        Binding::Account | Binding::AccountList | Binding::Region | Binding::RegionList => false,
     }
 }
 
@@ -783,10 +792,7 @@ mod tests {
         );
     }
 
-    fn binding_branch(
-        discriminator: &str,
-        bind: BTreeMap<MemberPath, Binding>,
-    ) -> ExecutionBranch {
+    fn binding_branch(discriminator: &str, bind: BTreeMap<MemberPath, Binding>) -> ExecutionBranch {
         ExecutionBranch {
             discriminator: discriminator.to_owned(),
             fixed: BTreeMap::new(),
@@ -853,8 +859,8 @@ mod tests {
     }
 
     #[test]
-    fn given_from_service_binding_when_service_differs_then_expansion_does_not_bind()
-    -> TestResult {
+    fn given_from_service_binding_when_service_differs_then_expansion_does_not_bind() -> TestResult
+    {
         let id = MemberPath::new("Id")?;
         let overlay = OperationOverlay {
             bind: BTreeMap::from([(

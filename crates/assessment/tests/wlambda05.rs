@@ -14,10 +14,12 @@ use inventory_assessment::prices::p02::{PriceIndex, ingest_offer_file};
 use inventory_assessment::report::csv::savings::BillingPeriod;
 use inventory_assessment::waste::wlambda05::consumer::{
     LambdaInput, LambdaRequest, SavingsOutcome, assess_lambda, assess_lambda_with_price_index,
-    classify_batch, current_recommendations, priced_amount_text, recommendations, savings_input,
+    assess_lambda_with_price_index_and_usage, classify_batch, current_recommendations,
+    priced_amount_text, recommendations, savings_input,
 };
 use inventory_assessment::waste::wlambda05::{
-    Architecture, CheckId, FunctionEvidence, LambdaPolicy, LambdaRates, NotAssessedReason,
+    AccountDurationUsage, Architecture, CheckId, FunctionEvidence, LambdaPolicy, LambdaPriceError,
+    LambdaRates, NotAssessedReason,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -1813,6 +1815,200 @@ fn other_gb_second_offers_do_not_collide_with_standard_duration() -> Result<(), 
     require_eq!(
         LambdaRates::from_price_index(&index),
         Ok(LambdaRates::resolved(166_667, 133_334))
+    );
+    Ok(())
+}
+
+#[test]
+fn usage_spans_price_the_duration_tiers_they_reach() -> Result<(), Box<dyn Error>> {
+    let offers = tiered_duration_offers(PRICE_REGION, "Lambda-GB-Second", "Lambda-GB-Second-ARM");
+    let (index, _source) = lambda_offer_index(PRICE_REGION, &offers)?;
+    let usage = |x86: u64, arm: u64| AccountDurationUsage {
+        x86_gb_seconds: Some(x86),
+        arm_gb_seconds: Some(arm),
+    };
+    let quote =
+        |usage| LambdaRates::from_price_index_for_usage(&index, usage, Some(200), Some(10_000));
+    require_eq!(
+        quote(usage(2_000_000_000, 8_000_000_000)),
+        Ok(LambdaRates::resolved(166_667, 120_001))
+    );
+    require_eq!(
+        quote(usage(7_000_000_000, 20_000_000_000)),
+        Ok(LambdaRates::resolved(150_000, 106_667))
+    );
+    require_eq!(
+        quote(usage(16_000_000_000, 1_000_000_000)),
+        Ok(LambdaRates::resolved(133_334, 133_334))
+    );
+    Ok(())
+}
+
+#[test]
+fn usage_boundaries_and_zero_move_use_half_open_tiers() -> Result<(), Box<dyn Error>> {
+    let offers = tiered_duration_offers(PRICE_REGION, "Lambda-GB-Second", "Lambda-GB-Second-ARM");
+    let (index, _source) = lambda_offer_index(PRICE_REGION, &offers)?;
+    let usage = |x86: u64, arm: u64| AccountDurationUsage {
+        x86_gb_seconds: Some(x86),
+        arm_gb_seconds: Some(arm),
+    };
+    let quote = |usage, duration, share| {
+        LambdaRates::from_price_index_for_usage(&index, usage, duration, share)
+    };
+    require_eq!(
+        quote(usage(6_000_000_000, 7_500_000_000), Some(200), Some(10_000)),
+        Ok(LambdaRates::resolved(166_667, 120_001))
+    );
+    require_eq!(
+        quote(
+            usage(15_000_000_000, 18_750_000_000),
+            Some(200),
+            Some(10_000)
+        ),
+        Ok(LambdaRates::resolved(150_000, 106_667))
+    );
+    require_eq!(
+        quote(usage(6_000_000_000, 7_500_000_000), Some(0), Some(10_000)),
+        Ok(LambdaRates::resolved(150_000, 120_001))
+    );
+    require_eq!(
+        quote(usage(1_000_000_000, 0), Some(200), Some(5_000)),
+        Ok(LambdaRates::resolved(166_667, 133_334))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_span_across_a_boundary_quotes_lowest_x86_and_highest_arm_rates() -> Result<(), Box<dyn Error>>
+{
+    let offers = tiered_duration_offers(PRICE_REGION, "Lambda-GB-Second", "Lambda-GB-Second-ARM");
+    let (index, _source) = lambda_offer_index(PRICE_REGION, &offers)?;
+    let usage = AccountDurationUsage {
+        x86_gb_seconds: Some(6_000_000_100),
+        arm_gb_seconds: Some(7_499_999_900),
+    };
+    require_eq!(
+        LambdaRates::from_price_index_for_usage(&index, usage, Some(200), Some(10_000)),
+        Ok(LambdaRates::resolved(150_000, 133_334))
+    );
+    Ok(())
+}
+
+#[test]
+fn unknown_usage_keeps_first_tier_rates() -> Result<(), Box<dyn Error>> {
+    let offers = tiered_duration_offers(PRICE_REGION, "Lambda-GB-Second", "Lambda-GB-Second-ARM");
+    let (index, _source) = lambda_offer_index(PRICE_REGION, &offers)?;
+    require_eq!(
+        LambdaRates::from_price_index_for_usage(
+            &index,
+            AccountDurationUsage::default(),
+            Some(200),
+            Some(10_000)
+        ),
+        Ok(LambdaRates::resolved(166_667, 133_334))
+    );
+    let x86_only = AccountDurationUsage {
+        x86_gb_seconds: Some(7_000_000_000),
+        arm_gb_seconds: None,
+    };
+    require_eq!(
+        LambdaRates::from_price_index_for_usage(&index, x86_only, Some(200), Some(10_000)),
+        Ok(LambdaRates::resolved(150_000, 133_334))
+    );
+    Ok(())
+}
+
+#[test]
+fn contradictory_usage_and_broken_tier_spans_fail_closed() -> Result<(), Box<dyn Error>> {
+    let offers = tiered_duration_offers(PRICE_REGION, "Lambda-GB-Second", "Lambda-GB-Second-ARM");
+    let (index, _source) = lambda_offer_index(PRICE_REGION, &offers)?;
+    let contradictory = AccountDurationUsage {
+        x86_gb_seconds: Some(100),
+        arm_gb_seconds: Some(0),
+    };
+    require_eq!(
+        LambdaRates::from_price_index_for_usage(&index, contradictory, Some(200), Some(10_000)),
+        Err(LambdaPriceError::InvalidRate)
+    );
+
+    let index_of = |x86: &[(&str, &str, &str)], arm: &[(&str, &str, &str)]| {
+        let offers = [
+            LambdaOffer {
+                sku: "LAMBDA-X86-SKU",
+                group: "AWS-Lambda-Duration",
+                usage_type: "Lambda-GB-Second",
+                region: PRICE_REGION,
+                tiers: x86,
+            },
+            LambdaOffer {
+                sku: "LAMBDA-ARM-SKU",
+                group: "AWS-Lambda-Duration-ARM",
+                usage_type: "Lambda-GB-Second-ARM",
+                region: PRICE_REGION,
+                tiers: arm,
+            },
+        ];
+        lambda_offer_index(PRICE_REGION, &offers)
+    };
+    let arm_tiers = [
+        ("0", "7500000000", "0.0000133334"),
+        ("7500000000", "Inf", "0.0000120001"),
+    ];
+    let gap = [
+        ("0", "1000000000", "0.0000166667"),
+        ("2000000000", "Inf", "0.0000150000"),
+    ];
+    let (gap_index, _source) = index_of(&gap, &arm_tiers)?;
+    let usage = |x86: u64, arm: u64| AccountDurationUsage {
+        x86_gb_seconds: Some(x86),
+        arm_gb_seconds: Some(arm),
+    };
+    require_eq!(
+        LambdaRates::from_price_index_for_usage(
+            &gap_index,
+            usage(1_500_000_000, 1_000_000_000),
+            Some(200),
+            Some(10_000)
+        ),
+        Err(LambdaPriceError::MissingRate)
+    );
+
+    let missing_top = [("0", "6000000000", "0.0000166667")];
+    let (missing_top_index, _source) = index_of(&missing_top, &arm_tiers)?;
+    require_eq!(
+        LambdaRates::from_price_index_for_usage(
+            &missing_top_index,
+            usage(7_000_000_000, 1_000_000_000),
+            Some(200),
+            Some(10_000)
+        ),
+        Err(LambdaPriceError::MissingRate)
+    );
+    Ok(())
+}
+
+#[test]
+fn consumer_usage_selects_the_duration_tiers_crossed_by_the_move() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = finding(16, 56)?;
+    let view = view_for(&finding, &resource)?;
+    let mut lambda_request = request(&finding, &resource);
+    assert_at_mut(&mut lambda_request.inputs, 0)?
+        .evidence
+        .duration_gb_seconds = Some(200);
+    let offers = tiered_duration_offers(PRICE_REGION, "Lambda-GB-Second", "Lambda-GB-Second-ARM");
+    let (index, _source) = lambda_offer_index(PRICE_REGION, &offers)?;
+    let usage = AccountDurationUsage {
+        x86_gb_seconds: Some(7_000_000_000),
+        arm_gb_seconds: Some(20_000_000_000),
+    };
+    let assessment =
+        assess_lambda_with_price_index_and_usage(&view, &lambda_request, &index, usage);
+    require_eq!(
+        assert_at(assessment.items(), 0)?.classification,
+        inventory_assessment::waste::wlambda05::Classification::Priced {
+            monthly_savings: 866,
+        }
     );
     Ok(())
 }

@@ -169,17 +169,6 @@ impl PricingFixture {
         self.evidence_at("2026-12-19T00:00:00Z")
     }
 
-    fn try_price<'a>(
-        &'a self,
-        observed: &Observation<ObservationKey>,
-        original: &Finding,
-        view: &AssessmentView<'_>,
-        log: &FindingLog,
-    ) -> Result<ScopedPrice<'a, 'a>, PricingAdapterError> {
-        let evidence = self.evidence().expect("fixture timestamp is valid");
-        self.try_price_at(observed, original, view, log, evidence)
-    }
-
     fn try_price_at<'a>(
         &'a self,
         observed: &Observation<ObservationKey>,
@@ -218,7 +207,8 @@ impl PricingFixture {
         view: &AssessmentView<'_>,
         log: &FindingLog,
     ) -> Result<ScopedPrice<'a, 'a>, PricingAdapterError> {
-        self.try_price(observed, original, view, log)
+        let evidence = self.evidence().expect("fixture timestamp is valid");
+        self.try_price_at(observed, original, view, log, evidence)
     }
 }
 
@@ -1895,10 +1885,6 @@ fn compare_observation_keys<S: SubjectSortKey>(left: &S, right: &S) -> std::cmp:
     S::compare(left, right)
 }
 
-fn reversed_comparison<S: SubjectSortKey>(left: &S, right: &S) -> std::cmp::Ordering {
-    compare_observation_keys(right, left)
-}
-
 fn report_finding_observed_at(
     id: CheckId,
     resource: &ResourceKey,
@@ -2061,7 +2047,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
     let safe_report = share_view(&view, &policy)?;
     let deployed = report_deployed_evidence();
     let observed = observation_from_deployed_evidence(id, &finding, &fixture.resource, &deployed)?;
-    let scoped = fixture.try_price(&observed, &finding, &view, &log)?;
+    let scoped = fixture.price(&observed, &finding, &view, &log)?;
     let deployed_input = [DeployedPolicyInput {
         id,
         finding: &finding,
@@ -2195,8 +2181,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         item_at(&valid_batch.items, 0)?.amount_minor(),
         Some(6 * core::MONEY_SCALE)
     );
-    let report_finding =
-        super::identity::current_finding(&view, &log, finding.observation_key())?.into_finding();
+    let report_finding = super::identity::current_finding(&view, &log, finding.observation_key())?;
     assert_eq!(
         super::report::validated_amount_minor(report_finding.finding(), &scoped.price())?,
         6 * core::MONEY_SCALE,

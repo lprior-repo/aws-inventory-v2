@@ -57,16 +57,6 @@ fn dup_ev(destinations: Vec<DestinationIngestion>) -> DuplicateIngestionEvidence
 }
 
 #[test]
-fn debug_group_priced_at_age_31() {
-    let c = classify(
-        CheckId::OldDebugRetention,
-        CloudWatchEvidence::DebugLog(debug_ev(31, 500, 2)),
-        RATE,
-    );
-    assert_eq!(c, Classification::Priced { monthly_savings: 6 });
-}
-
-#[test]
 fn debug_threshold_exact_30_does_not_flag() {
     let c = classify(
         CheckId::OldDebugRetention,

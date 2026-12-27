@@ -154,20 +154,18 @@ fn instant_unix_millis(at: PriceInstant) -> Option<i128> {
         .checked_add(i128::from(at.second_of_day()).checked_mul(1_000)?)
 }
 
+/// Kind validation precedes interval validation, exactly as in the batch
+/// report path; a price is only resolved for a matching assessment instant.
 pub fn assess_networking(
     observation: NetworkingObservation<'_>,
     index: &PriceIndex,
     input: Option<NetworkingEvidence<'_>>,
 ) -> Assessment {
-    if observation.resource.kind.as_str() == "AWS::EC2::NatGateway"
-        && !assessment_time_matches(observation)
-    {
-        return Assessment::NotAssessed {
-            subject: observation.evidence.subject,
-            reason: NotAssessedReason::InvalidInterval,
-        };
-    }
-    let proven = proven_price(observation, index, input);
+    let proven = if assessment_time_matches(observation) {
+        proven_price(observation, index, input)
+    } else {
+        None
+    };
     assess_observation(observation, proven)
 }
 
@@ -261,22 +259,15 @@ fn assess_batch_item<'a>(
     inputs: &BTreeMap<ResourceKey, NetworkingEvidence<'_>>,
 ) -> NetworkWasteReportItem<'a> {
     match observation {
-        Some(observation) => {
-            let proven = if assessment_time_matches(observation) {
-                proven_price(
-                    observation,
-                    index,
-                    inputs.get(observation.resource).copied(),
-                )
-            } else {
-                None
-            };
-            NetworkWasteReportItem {
-                subject,
-                resource: Some(observation.resource),
-                assessment: assess_observation(observation, proven),
-            }
-        }
+        Some(observation) => NetworkWasteReportItem {
+            subject,
+            resource: Some(observation.resource),
+            assessment: assess_networking(
+                observation,
+                index,
+                inputs.get(observation.resource).copied(),
+            ),
+        },
         None => NetworkWasteReportItem {
             subject,
             resource: None,

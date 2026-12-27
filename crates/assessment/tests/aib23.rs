@@ -542,7 +542,7 @@ fn unknown_bedrock_usage_metric_is_retained_as_unverified_spend() {
 
 #[test]
 fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
-    let mut known_row = row(
+    let known_row = row(
         20,
         "1.00",
         "Amazon Bedrock",

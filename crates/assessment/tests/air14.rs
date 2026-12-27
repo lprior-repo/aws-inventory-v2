@@ -1,6 +1,5 @@
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    NextAction, ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, Finding, NextAction, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
@@ -13,8 +12,7 @@ use inventory_assessment::report::parquet::{
     project_rows_for_audience, project_rows_for_audience_with_resource_metadata,
 };
 use inventory_core::inventory::{
-    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
-    ServiceId,
+    AccountId, OperationId, Region, ResourceKey, ScopeKey, ScopeOutcome, ServiceId,
 };
 use parquet::data_type::{ByteArray, ByteArrayType, FixedLenByteArray, Int32Type};
 use parquet::errors::ParquetError;
@@ -46,37 +44,9 @@ fn scope_key(resource: Option<&ResourceKey>, operation: &str) -> Result<ScopeKey
     )?)
 }
 
-fn resource_key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
-    Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse("AWS::EC2::Instance")?,
-        id: ResourceId::parse(id)?,
-    })
-}
-
-fn finding(source: &[u8], subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
-    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?;
-    let envelope = Envelope::new(
-        context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
-            usd_micros: 125_000_000,
-        },
-    )?;
-    Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([7; 32]),
-        17,
-        envelope,
-    )?)
-}
+#[path = "../test_support/tests_mqr_support.rs"]
+mod tests_mqr_support;
+use tests_mqr_support::{cost_finding as finding, ec2_resource as resource_key};
 
 #[path = "air14/boundaries.rs"]
 mod boundaries;

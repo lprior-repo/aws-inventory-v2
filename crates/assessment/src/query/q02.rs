@@ -135,20 +135,6 @@ impl ProjectedField<'_> {
             _ => None,
         }
     }
-
-    pub fn as_boolean(&self) -> Option<bool> {
-        match self.value {
-            FieldValue::Boolean(value) => value,
-            _ => None,
-        }
-    }
-
-    pub fn as_timestamp(&self) -> Option<(i64, u32)> {
-        match self.value {
-            FieldValue::Timestamp(value) => value,
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

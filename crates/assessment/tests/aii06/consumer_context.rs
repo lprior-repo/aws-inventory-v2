@@ -1,34 +1,8 @@
 use super::*;
+use crate::temp_state_dir::TempStateDir;
 use inventory_assessment::iac::terraform_coverage::read_state_source;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-struct FileFixture(PathBuf);
-
-impl FileFixture {
-    fn new() -> io::Result<Self> {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(io::Error::other)?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "assessment-aii06-consumer-{}-{stamp}",
-            std::process::id()
-        ));
-        fs::create_dir(&root)?;
-        Ok(Self(root))
-    }
-}
-
-impl Drop for FileFixture {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("failed to remove Terraform consumer fixture: {error}");
-        }
-    }
-}
 
 fn consumer_state_with_outputs(serial: u64, lineage: &str, outputs: Value) -> Vec<u8> {
     json!({
@@ -167,8 +141,8 @@ fn numeric_instance_identity_is_rejected_and_parser_recovers_to_distinct_state()
 
 #[test]
 fn numeric_overflow_cannot_reuse_the_prior_file_capture() -> io::Result<()> {
-    let fixture = FileFixture::new()?;
-    let path = fixture.0.join("index.tfstate");
+    let fixture = TempStateDir::new("consumer")?;
+    let path = fixture.path().join("index.tfstate");
     for (typed, quoted) in [(false, false), (true, false), (true, true)] {
         for (serial, token) in [
             (40, "8e646456992"),
@@ -212,8 +186,8 @@ fn numeric_overflow_cannot_reuse_the_prior_file_capture() -> io::Result<()> {
 
 #[test]
 fn opentofu_depends_on_rejects_late_wrong_shape_and_recovers_on_both_consumers() -> io::Result<()> {
-    let fixture = FileFixture::new()?;
-    let path = fixture.0.join("state.tfstate");
+    let fixture = TempStateDir::new("consumer")?;
+    let path = fixture.path().join("state.tfstate");
     let outputs = json!({
         "bucket_name": {"value": "assets", "type": "string", "sensitive": false}
     });
@@ -386,8 +360,8 @@ fn opentofu_depends_on_rejects_late_wrong_shape_and_recovers_on_both_consumers()
 #[test]
 fn file_consumer_preserves_root_module_parity_and_rejects_invalid_version_after_success()
 -> io::Result<()> {
-    let fixture = FileFixture::new()?;
-    let path = fixture.0.join("state.tfstate");
+    let fixture = TempStateDir::new("consumer")?;
+    let path = fixture.path().join("state.tfstate");
     let mut document = json!({
         "version": 4,
         "terraform_version": "1.10.0",
@@ -441,8 +415,8 @@ fn file_consumer_preserves_root_module_parity_and_rejects_invalid_version_after_
 
 #[test]
 fn file_consumer_rechecks_same_path_after_unreadable_and_invalid_evidence() -> io::Result<()> {
-    let fixture = FileFixture::new()?;
-    let path = fixture.0.join("state.tfstate");
+    let fixture = TempStateDir::new("consumer")?;
+    let path = fixture.path().join("state.tfstate");
 
     let first = valid_state(17, "file-consumer-first", "first-file-id");
     fs::write(&path, &first)?;
@@ -496,8 +470,8 @@ fn file_consumer_rechecks_same_path_after_unreadable_and_invalid_evidence() -> i
 
 #[test]
 fn file_consumer_rejects_later_scalar_identity_and_recovers_same_path() -> io::Result<()> {
-    let fixture = FileFixture::new()?;
-    let path = fixture.0.join("state.tfstate");
+    let fixture = TempStateDir::new("consumer")?;
+    let path = fixture.path().join("state.tfstate");
     let mut document = json!({
         "version": 4,
         "serial": 68,
@@ -610,8 +584,8 @@ fn file_consumer_rejects_later_scalar_identity_and_recovers_same_path() -> io::R
 
 #[test]
 fn file_consumer_validates_each_wire_field_for_terraform_and_opentofu() -> io::Result<()> {
-    let fixture = FileFixture::new()?;
-    let path = fixture.0.join("state.tfstate");
+    let fixture = TempStateDir::new("consumer")?;
+    let path = fixture.path().join("state.tfstate");
 
     for (engine, serial, provider, id) in [
         (
@@ -802,8 +776,8 @@ fn replay_dynamic_collection_case(
 #[test]
 fn dynamic_collections_require_homogeneous_elements_and_recover_at_file_boundary() -> io::Result<()>
 {
-    let fixture = FileFixture::new()?;
-    let path = fixture.0.join("state.tfstate");
+    let fixture = TempStateDir::new("consumer")?;
+    let path = fixture.path().join("state.tfstate");
     let initial_bytes = consumer_state_with_outputs(
         90,
         "dynamic-collections-initial",
@@ -848,8 +822,8 @@ fn dynamic_collections_require_homogeneous_elements_and_recover_at_file_boundary
 
 #[test]
 fn file_consumer_normalizes_unset_deposed_markers_and_recovers_after_faults() -> io::Result<()> {
-    let fixture = FileFixture::new()?;
-    let path = fixture.0.join("state.tfstate");
+    let fixture = TempStateDir::new("consumer")?;
+    let path = fixture.path().join("state.tfstate");
     let mut document = json!({
         "version": 4,
         "serial": 70,

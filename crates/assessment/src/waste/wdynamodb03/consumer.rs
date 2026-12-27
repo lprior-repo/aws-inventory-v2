@@ -1,7 +1,7 @@
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
 #[cfg(not(inventory_verus))]
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{
     BillingPeriod, MAX_SAVINGS_RECOMMENDATIONS, SavingsInputError, SavingsProjectionError,
@@ -9,6 +9,8 @@ use crate::report::csv::savings::{
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
+#[cfg(not(inventory_verus))]
+use crate::waste::live_consumer::{self, format_priced_amount, is_historical, source_link_matches};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
 
@@ -98,26 +100,6 @@ impl DynamoDbAssessment {
     pub fn publication(&self) -> &[DynamoDbResult] {
         &self.publication
     }
-}
-
-#[cfg(not(inventory_verus))]
-fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
-    view.historical_sections()
-        .iter()
-        .flat_map(|section| section.findings().iter())
-        .any(|historical| historical.finding() == finding.finding())
-}
-
-#[cfg(not(inventory_verus))]
-fn source_link_matches(
-    section: &SectionView<'_>,
-    finding: &FindingView<'_>,
-    source: &[u8],
-) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
 }
 
 #[cfg(not(inventory_verus))]
@@ -351,28 +333,18 @@ pub fn current_recommendations<'data>(
 }
 
 #[cfg(not(inventory_verus))]
-fn format_amount(micros: i128) -> String {
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        format!("{whole}.00")
-    } else {
-        format!("{whole}.{fraction:06}")
-    }
-}
-
-#[cfg(not(inventory_verus))]
 pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
-    recommendation.priced_amount_micros().map(format_amount)
+    recommendation
+        .priced_amount_micros()
+        .map(format_priced_amount)
 }
 
 #[cfg(not(inventory_verus))]
 fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, SavingsInputError> {
     match outcome {
-        SavingsOutcome::Priced { usd_micros, .. } if usd_micros <= 0 => {
-            Err(SavingsInputError::InvalidAmount)
+        SavingsOutcome::Priced { usd_micros, .. } => {
+            live_consumer::priced_amount_text(usd_micros).map(Some)
         }
-        SavingsOutcome::Priced { usd_micros, .. } => Ok(Some(format_amount(usd_micros))),
         _ => Ok(None),
     }
 }
@@ -505,17 +477,4 @@ pub fn project_savings_csv<'data>(
         inputs.push(input);
     }
     Ok(encode_savings_csv(view, safe_report, &inputs)?)
-}
-
-#[cfg(not(inventory_verus))]
-pub fn assess_and_project_savings_csv<'data>(
-    view: &AssessmentView<'data>,
-    safe_report: &ShareSafeReport<'data>,
-    request: &DynamoDbRequest,
-    currency: &str,
-    billing_period: BillingPeriod,
-) -> Result<(DynamoDbAssessment, String), DynamoDbSavingsProjectionError> {
-    let assessment = assess_dynamodb(view, request);
-    let csv = project_savings_csv(view, safe_report, &assessment, currency, billing_period)?;
-    Ok((assessment, csv))
 }

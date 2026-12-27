@@ -115,10 +115,8 @@ pub fn parse(text: &str) -> Result<Run> {
             seen = [HashSet::new(), HashSet::new()];
         }
         let phase = row.get("phase").and_then(Value::as_str);
-        for (((name, fields), samples), seen) in PHASES
-            .iter()
-            .zip(phases.iter_mut())
-            .zip(seen.iter_mut())
+        for (((name, fields), samples), seen) in
+            PHASES.iter().zip(phases.iter_mut()).zip(seen.iter_mut())
         {
             if phase != Some(name) {
                 continue;
@@ -171,7 +169,9 @@ fn note_sample(
         .and_then(Value::as_u64)
         .ok_or_else(|| format!("{name}: missing or invalid sample identifier"))?;
     if !seen.insert(sample) {
-        return Err(format!("{name}: duplicate sample {sample} within one invocation"));
+        return Err(format!(
+            "{name}: duplicate sample {sample} within one invocation"
+        ));
     }
     Ok(())
 }

@@ -109,10 +109,6 @@ impl RawValue {
         Self::leaf(RawValueKind::UnresolvedExpression(reason), 0)
     }
 
-    pub fn from_terraform_literal(value: String) -> Self {
-        Self::string(value)
-    }
-
     pub fn from_terraform_expression(expression: &str) -> Self {
         Self::terraform_expression(expression)
     }
@@ -668,16 +664,6 @@ fn normalize_raw_property(raw: RawProperty, remaining_nodes: &mut usize) -> Conf
         RawProperty::Absent => ConfiguredValue::Absent,
         RawProperty::Present(value) => normalize_value(value.kind, 0, remaining_nodes),
     }
-}
-
-pub fn normalize_declared_property_for_source(
-    source: DeclaredConfigSource,
-    resource_type: &str,
-    property: &str,
-    raw: RawProperty,
-) -> Result<DeclaredProperty, DeclaredConfigError> {
-    validate_resource_type_for_source(resource_type, source)?;
-    normalize_declared_property_with_type(resource_type.to_owned(), property, raw)
 }
 
 pub fn normalize_declared_property(

@@ -70,18 +70,27 @@ async fn await_ontology(worker: &DataWorker) -> TestResult<crate::ontology::mode
     let waited = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         for _ in 0..20_000_000 {
             for event in worker.drain() {
-                if let WorkerEvent::Ontology { model, error: None, samples: _ } = event {
+                if let WorkerEvent::Ontology {
+                    model,
+                    error: None,
+                    samples: _,
+                } = event
+                {
                     return Ok(model);
                 }
             }
             tokio::task::yield_now().await;
         }
-        Err::<crate::ontology::model::OntologyModel, String>("ontology event poll budget exhausted".to_owned())
+        Err::<crate::ontology::model::OntologyModel, String>(
+            "ontology event poll budget exhausted".to_owned(),
+        )
     })
     .await;
     waited
         .map_err(|elapsed| Box::new(elapsed) as Box<dyn std::error::Error>)?
-        .map_err(|msg| Box::<std::io::Error>::new(std::io::Error::other(msg)) as Box<dyn std::error::Error>)
+        .map_err(|msg| {
+            Box::<std::io::Error>::new(std::io::Error::other(msg)) as Box<dyn std::error::Error>
+        })
 }
 
 #[tokio::test]
@@ -90,7 +99,12 @@ async fn postgres_given_a_self_edge_when_ontology_runs_then_the_relation_appear(
     let fixture = fixtures::Fixture::new().await?;
     let worker = fixture.worker(None);
     let result: TestResult = async {
-        let root = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "self-ref");
+        let root = fixtures::node(
+            fixtures::ACCOUNT,
+            fixtures::REGION,
+            fixtures::KIND,
+            "self-ref",
+        );
         let link = fixtures::edge(&root, &root, "references", "model");
         fixture
             .commit(
@@ -110,7 +124,11 @@ async fn postgres_given_a_self_edge_when_ontology_runs_then_the_relation_appear(
             .find(|relation| relation.relation == "references")
             .ok_or("the self-edge relation is missing from the ontology")?;
         assert_eq!(relation.from_kind, fixtures::KIND);
-        assert_eq!(relation.to_kind, fixtures::KIND, "a self edge folds kind onto itself");
+        assert_eq!(
+            relation.to_kind,
+            fixtures::KIND,
+            "a self edge folds kind onto itself"
+        );
         assert!(relation.count >= 1, "the self edge must be counted");
         Ok(())
     }

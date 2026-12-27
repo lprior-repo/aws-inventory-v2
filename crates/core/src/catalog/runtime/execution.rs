@@ -1,5 +1,3 @@
-
-
 mod adjacency;
 mod consumers;
 mod dependency;

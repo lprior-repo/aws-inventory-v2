@@ -62,8 +62,7 @@ pub fn resolve_published_rate(
                 || rate.unit() != "GB-Second"
                 || rate.amount().currency() != Currency::USD
                 || !rate.effective_interval().contains_instant(at)
-                || !rate.begin_range().bytes().all(|byte| byte == b'0')
-                || rate.end_range() != "Inf"
+                || !rate.is_untiered()
             {
                 continue;
             }
@@ -386,14 +385,6 @@ impl<'view> SavingsRecommendation<'view> {
 }
 
 #[cfg(not(inventory_verus))]
-fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
-    view.historical_sections()
-        .iter()
-        .flat_map(|section| section.findings().iter())
-        .any(|historical| historical.finding() == finding.finding())
-}
-
-#[cfg(not(inventory_verus))]
 fn result_identity_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
     finding.finding().rule_id() == result.check.as_str().as_bytes()
         && result.binding.matches_identity(finding)
@@ -402,18 +393,6 @@ fn result_identity_matches(result: &LambdaResult, finding: &FindingView<'_>) -> 
 #[cfg(not(inventory_verus))]
 fn result_evidence_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
     result_identity_matches(result, finding) && result.binding.matches_observation(finding)
-}
-
-#[cfg(not(inventory_verus))]
-fn source_link_matches(
-    section: &SectionView<'_>,
-    finding: &FindingView<'_>,
-    source: &[u8],
-) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
 }
 
 #[cfg(not(inventory_verus))]
@@ -478,25 +457,11 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
 }
 
 #[cfg(not(inventory_verus))]
-fn format_priced_amount(micros: i128) -> String {
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        format!("{whole}.00")
-    } else {
-        format!("{whole}.{:06}", fraction)
-    }
-}
-
-#[cfg(not(inventory_verus))]
 fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, SavingsInputError> {
     match outcome {
         SavingsOutcome::Priced {
             monthly_savings_micros,
-        } if monthly_savings_micros <= 0 => Err(SavingsInputError::InvalidAmount),
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } => Ok(Some(format_priced_amount(monthly_savings_micros))),
+        } => live_consumer::priced_amount_text(monthly_savings_micros).map(Some),
         SavingsOutcome::FindingWithoutSavings
         | SavingsOutcome::NotPriced { .. }
         | SavingsOutcome::NotEligible => Ok(None),
@@ -593,9 +558,11 @@ pub fn current_recommendations<'view>(
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
 #[cfg(not(inventory_verus))]
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+#[cfg(not(inventory_verus))]
+use crate::waste::live_consumer::{self, format_priced_amount, is_historical, source_link_matches};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
 

@@ -12,11 +12,12 @@ use inventory_assessment::snapshot::s05::{
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{
-    AccountId, EdgeSource, Kind, Observation, Region, ResourceId, ResourceKey,
-};
+use inventory_core::inventory::{EdgeSource, Observation, ResourceKey};
 use inventory_core::record::Exclusions;
 
+#[allow(dead_code, unused_imports)]
+#[path = "../test_support/aiv_common.rs"]
+mod aiv_common;
 #[path = "../test_support/reference_records.rs"]
 mod reference_records;
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
@@ -29,16 +30,11 @@ fn key_in(
     kind: &str,
     id: &str,
 ) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse(region)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
+    aiv_common::key_with(account, region, kind, id)
 }
 
 fn endpoint(id: &str) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", id)
+    aiv_common::instance_endpoint(id)
 }
 
 fn endpoint_in<'a>(
@@ -47,7 +43,7 @@ fn endpoint_in<'a>(
     kind: &'a str,
     id: &'a str,
 ) -> Result<Endpoint<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Endpoint::new(account, region, kind, id)
+    aiv_common::endpoint_with(account, region, kind, id)
 }
 
 fn verified_edge<'a>(

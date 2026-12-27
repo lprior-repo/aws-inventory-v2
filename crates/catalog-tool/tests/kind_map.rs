@@ -102,7 +102,7 @@ fn coverage_expands_explicit_unmapped_reason_and_preserves_review_roles() -> Tes
     assert!(map.bootstrap_for("ec2", "GetCallerIdentity").is_none());
     assert_eq!(map.source_version(), 1);
     assert_ne!(map.source_sha256(), &[0; 32]);
-    assert_eq!(map.review_provenance(), "Automated test reviewer");
+    assert_eq!(map.reviewer(), "Automated test reviewer");
     Ok(())
 }
 

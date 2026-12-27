@@ -1,4 +1,4 @@
-use super::{ProjectionError, validate};
+use super::{ProjectionError, settle, validate};
 
 #[test]
 fn graph_names_and_batches_are_strictly_bounded() -> Result<(), Box<dyn std::error::Error>> {
@@ -64,4 +64,20 @@ fn graph_and_endpoint_byte_limits_accept_the_boundary_and_reject_the_next_byte()
         );
         Ok::<_, Box<dyn std::error::Error>>(())
     })
+}
+
+#[test]
+fn a_failed_release_never_hides_the_projection_error() {
+    let busy = || Err(ProjectionError::DeliveryBusy);
+    assert!(matches!(settle(Ok(7), Ok(())), Ok(7)));
+    assert!(matches!(
+        settle(Ok(7), busy()),
+        Err(ProjectionError::DeliveryBusy)
+    ));
+    for released in [Ok(()), busy()] {
+        assert!(matches!(
+            settle::<u8>(Err(ProjectionError::Query), released),
+            Err(ProjectionError::Query)
+        ));
+    }
 }
