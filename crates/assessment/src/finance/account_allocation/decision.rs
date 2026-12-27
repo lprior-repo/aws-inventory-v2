@@ -191,6 +191,45 @@ pub(super) fn subtract_middle_with_borrow(left: u64, right: u64, incoming: bool)
     (middle, first || second)
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn magnitude192(low: u64, middle: u64, high: u64) -> int {
+        low as int + 18446744073709551616int * (middle as int)
+            + 340282366920938463463374607431768211456int * (high as int)
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (magnitude192(left_low, left_middle, left_high)
+        >= magnitude192(right_low, right_middle, right_high)),
+    result.is_some() ==> magnitude192((result->Some_0).0, (result->Some_0).1, (result->Some_0).2)
+        == magnitude192(left_low, left_middle, left_high)
+            - magnitude192(right_low, right_middle, right_high),
+))]
+#[cfg_attr(flux, flux::sig(fn(left_low: u64, left_middle: u64, left_high: u64,
+    right_low: u64, right_middle: u64, right_high: u64)
+    -> Option<(
+        u64[flux_core::num::wrap_once(left_low - right_low, 0, u64::MAX)],
+        u64[flux_core::num::wrap_once(flux_core::num::wrap_once(left_middle - right_middle, 0, u64::MAX) - (if left_low < right_low { 1 } else { 0 }), 0, u64::MAX)],
+        u64[left_high - right_high - (if left_middle < right_middle || flux_core::num::wrap_once(left_middle - right_middle, 0, u64::MAX) < (if left_low < right_low { 1 } else { 0 }) { 1 } else { 0 })]
+    )>[left_high >= right_high + (if left_middle < right_middle || flux_core::num::wrap_once(left_middle - right_middle, 0, u64::MAX) < (if left_low < right_low { 1 } else { 0 }) { 1 } else { 0 })]))]
+pub(super) fn subtract_magnitudes(
+    left_low: u64,
+    left_middle: u64,
+    left_high: u64,
+    right_low: u64,
+    right_middle: u64,
+    right_high: u64,
+) -> Option<(u64, u64, u64)> {
+    let (low, borrow_low) = subtract_limb(left_low, right_low);
+    let (middle, borrow_middle) = subtract_middle_with_borrow(left_middle, right_middle, borrow_low);
+    match subtract_high_with_borrow(left_high, right_high, borrow_middle) {
+        Some(high) => Some((low, middle, high)),
+        None => None,
+    }
+}
+
 #[cfg(not(inventory_verus))]
 pub(super) fn checked_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
     let mut total = WideSum::ZERO;
@@ -286,20 +325,6 @@ impl WideSum {
         ))
     }
 
-    fn subtract_magnitudes(
-        left_low: u64,
-        left_middle: u64,
-        left_high: u64,
-        right_low: u64,
-        right_middle: u64,
-        right_high: u64,
-    ) -> Option<(u64, u64, u64)> {
-        let (low, borrow_low) = subtract_limb(left_low, right_low);
-        let (middle, borrow_middle) = subtract_middle_with_borrow(left_middle, right_middle, borrow_low);
-        let high = subtract_high_with_borrow(left_high, right_high, borrow_middle)?;
-        Some((low, middle, high))
-    }
-
     fn to_i128(self) -> Option<i128> {
         if let Some(total) = self.fast {
             return Some(total);
@@ -308,7 +333,7 @@ impl WideSum {
         let (low, middle, high, negative) = match comparison {
             Ordering::Equal => return Some(0),
             Ordering::Greater => {
-                let (low, middle, high) = Self::subtract_magnitudes(
+                let (low, middle, high) = subtract_magnitudes(
                     self.positive_low,
                     self.positive_middle,
                     self.positive_high,
@@ -319,7 +344,7 @@ impl WideSum {
                 (low, middle, high, false)
             }
             Ordering::Less => {
-                let (low, middle, high) = Self::subtract_magnitudes(
+                let (low, middle, high) = subtract_magnitudes(
                     self.negative_low,
                     self.negative_middle,
                     self.negative_high,
