@@ -1483,3 +1483,61 @@ fn wide_same_category_excursion_cancels_to_zero_across_rotations() {
         permuted.rotate_left(1);
     }
 }
+
+#[test]
+fn extreme_signed_allocations_match_bigint_oracle() {
+    use num_bigint::BigInt;
+    let cases: &[&[i128]] = &[
+        &[i128::MAX, 1, -2],
+        &[i128::MIN, -1, 2],
+        &[i128::MAX, i128::MAX, 2],
+        &[i128::MIN, i128::MIN],
+        &[i128::MAX, i128::MAX, i128::MIN],
+        &[i128::MIN, i128::MIN, i128::MAX, i128::MAX, 1],
+        &[i128::MIN, i128::MIN, i128::MAX, i128::MAX, 3],
+        &[i128::MAX, i128::MAX, i128::MIN, i128::MIN, 1],
+        &[0, 1i128 << 64, -(1i128 << 64)],
+    ];
+    let ids = ["signed-a", "signed-b", "signed-c", "signed-d", "signed-e"];
+    let categories = [
+        ChargeCategory::Usage,
+        ChargeCategory::Credit,
+        ChargeCategory::Refund,
+        ChargeCategory::Tax,
+        ChargeCategory::Fee,
+    ];
+    for &amounts in cases {
+        let oracle = amounts.iter().copied().fold(BigInt::from(0), |sum, amount| {
+            sum + BigInt::from(amount)
+        });
+        let expected = i128::try_from(oracle).ok();
+        for one_category in [true, false] {
+            let mut charges: Vec<_> = amounts.iter().copied().zip(ids).zip(categories)
+                .map(|((amount, id), category)| extreme_allocation_charge(
+                    id, amount, if one_category { ChargeCategory::Usage } else { category },
+                )).collect();
+            for _ in 0..2 {
+                match expected {
+                    Some(expected) => {
+                        let totals = allocate_account_charges(&charges)
+                            .expect("BigInt predicts representable allocation");
+                        assert_extreme_allocation_totals(&totals, expected, amounts.len());
+                        if one_category {
+                            assert_eq!(totals.categories().len(), 1);
+                            assert_eq!(totals.categories()[0].amount().scaled_units(), expected);
+                        } else {
+                            assert_eq!(totals.categories().len(), amounts.len());
+                            for (category, amount) in totals.categories().iter().zip(amounts) {
+                                assert_eq!(category.amount().scaled_units(), *amount);
+                                assert_eq!(category.line_count(), 1);
+                            }
+                        }
+                    }
+                    None => assert_eq!(allocate_account_charges(&charges),
+                        Err(AccountAllocationError::Overflow)),
+                }
+                charges.reverse();
+            }
+        }
+    }
+}
