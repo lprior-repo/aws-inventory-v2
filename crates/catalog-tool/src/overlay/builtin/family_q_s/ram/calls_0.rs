@@ -1,37 +1,33 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "GetResourceShares",
-        "resourceShares",
-        "resourceShareArn",
-        Inventory::LOWER_NEXT_REGION,
-    )
-    .input(&[Input::String("resourceOwner", "SELF")])
-    .tags("tags"),
-    Inventory::arn(
+    arn("GetResourceShares", "resourceShares", "resourceShareArn")
+        .lower()
+        .input(&[Input::String("resourceOwner", "SELF")])
+        .tags("tags"),
+    arn(
         "GetResourceShareInvitations",
         "resourceShareInvitations",
         "resourceShareInvitationArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
+    )
+    .lower(),
+    key(
         "ListPermissionAssociations",
         "permissions",
         &["resourceShareArn", "arn", "permissionVersion"],
-        Inventory::LOWER_NEXT_REGION,
     )
+    .lower()
     .input(&[Input::String("resourceOwner", "SELF")]),
-    Inventory::key(
+    key(
         "ListSourceAssociations",
         "sourceAssociations",
         &["resourceShareArn", "sourceId", "sourceType"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
+    )
+    .lower(),
+    key(
         "ListReplacePermissionAssociationsWork",
         "replacePermissionAssociationsWorks",
         &["id"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
+    )
+    .lower(),
 ];

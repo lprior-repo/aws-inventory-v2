@@ -1,12 +1,10 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT, Row};
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_arn(
         "DescribeAgreement",
         "Agreement",
         "Arn",
-        None,
         &[
             "Arn",
             "AgreementId",
@@ -22,15 +20,14 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("Tags")
-    .bind(&[
-        BindingSpec::From("AgreementId", "ListAgreements", "AgreementId"),
-        BindingSpec::From("ServerId", "ListAgreements", "ServerId"),
-    ]),
-    Row::arn(
+    .same2(
+        ("AgreementId", "ListAgreements"),
+        ("ServerId", "ListAgreements"),
+    ),
+    Row::get_arn(
         "DescribeCertificate",
         "Certificate",
         "Arn",
-        None,
         &[
             "Arn",
             "CertificateId",
@@ -44,16 +41,11 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("Tags")
-    .bind(&[BindingSpec::From(
-        "CertificateId",
-        "ListCertificates",
-        "CertificateId",
-    )]),
-    Row::arn(
+    .same("CertificateId", "ListCertificates"),
+    Row::get_arn(
         "DescribeConnector",
         "Connector",
         "Arn",
-        None,
         &[
             "Arn",
             "ConnectorId",
@@ -68,25 +60,19 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("Tags")
-    .bind(&[BindingSpec::From(
-        "ConnectorId",
-        "ListConnectors",
-        "ConnectorId",
-    )]),
-    Row::arn(
+    .same("ConnectorId", "ListConnectors"),
+    Row::get_arn(
         "DescribeProfile",
         "Profile",
         "Arn",
-        None,
         &["Arn", "ProfileId", "ProfileType", "As2Id"],
     )
     .tags("Tags")
-    .bind(&[BindingSpec::From("ProfileId", "ListProfiles", "ProfileId")]),
-    Row::arn(
+    .same("ProfileId", "ListProfiles"),
+    Row::get_arn(
         "DescribeServer",
         "Server",
         "Arn",
-        None,
         &[
             "Arn",
             "Certificate",
@@ -105,12 +91,11 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("Tags")
-    .bind(&[BindingSpec::From("ServerId", "ListServers", "ServerId")]),
-    Row::arn(
+    .same("ServerId", "ListServers"),
+    Row::get_arn(
         "DescribeWebApp",
         "WebApp",
         "Arn",
-        None,
         &[
             "Arn",
             "WebAppId",
@@ -121,25 +106,21 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("Tags")
-    .bind(&[BindingSpec::From("WebAppId", "ListWebApps", "WebAppId")]),
-    Row::arn(
+    .same("WebAppId", "ListWebApps"),
+    Row::get_arn(
         "DescribeWorkflow",
         "Workflow",
         "Arn",
-        None,
         &["Arn", "Description", "WorkflowId"],
     )
     .tags("Tags")
-    .bind(&[BindingSpec::From(
-        "WorkflowId",
-        "ListWorkflows",
-        "WorkflowId",
-    )]),
-    Row::arn(
+    .same("WorkflowId", "ListWorkflows"),
+    Row::list_arn(
         "ListAgreements",
         "Agreements",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "Arn",
             "AgreementId",
@@ -150,13 +131,13 @@ const ROWS: &[Row] = &[
             "PartnerProfileId",
         ],
     )
-    .bind(&[BindingSpec::From("ServerId", "ListServers", "ServerId")])
-    .page(100),
-    Row::arn(
+    .same("ServerId", "ListServers"),
+    Row::list_arn(
         "ListCertificates",
         "Certificates",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "Arn",
             "CertificateId",
@@ -165,21 +146,20 @@ const ROWS: &[Row] = &[
             "Type",
             "Description",
         ],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListConnectors",
         "Connectors",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &["Arn", "ConnectorId", "Url"],
-    )
-    .page(100),
+    ),
     Row::arn(
         "ListHostKeys",
         "HostKeys",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &[
             "Arn",
             "HostKeyId",
@@ -190,9 +170,5 @@ const ROWS: &[Row] = &[
             "SecretId",
         ],
     )
-    .bind(&[BindingSpec::From("ServerId", "ListServers", "ServerId")]),
+    .same("ServerId", "ListServers"),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

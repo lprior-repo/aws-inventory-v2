@@ -20,153 +20,54 @@ pub const MAX_CAPTURED_RESOURCES: usize = q03::MAX_INPUT_ROWS;
 pub const MAX_CAPTURED_BYTES: usize = q03::MAX_WORK_BYTES;
 const MAX_STATE_PATH_DEPTH: usize = 8;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Subject {
-    Instances,
-    Volumes,
-    Snapshots,
-    Vpcs,
-    Subnets,
-    Addresses,
-    NatGateways,
-    LoadBalancers,
-    Databases,
-    Clusters,
-    Buckets,
-    Functions,
-    Queues,
-    Topics,
-    Containers,
-    LogGroups,
-    Backups,
-    Certificates,
-    Endpoints,
-    Stacks,
+macro_rules! inventory_subjects {
+    ($($subject:ident => ($pack:expr, $base:literal, $native:expr, $catalog:expr),)+) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Subject { $($subject,)+ }
+
+        impl Subject {
+            pub const ALL: [Self; 20] = [$(Self::$subject,)+];
+
+            pub const fn pack_number(self) -> u8 {
+                match self { $(Self::$subject => $pack,)+ }
+            }
+
+            pub(super) const fn query_id_base(self) -> u32 {
+                match self { $(Self::$subject => $base,)+ }
+            }
+
+            pub const fn native_kind(self) -> &'static str {
+                match self { $(Self::$subject => $native,)+ }
+            }
+
+            pub const fn catalog_kind(self) -> &'static str {
+                match self { $(Self::$subject => $catalog,)+ }
+            }
+        }
+    };
 }
 
-impl Subject {
-    pub const ALL: [Self; 20] = [
-        Self::Instances,
-        Self::Volumes,
-        Self::Snapshots,
-        Self::Vpcs,
-        Self::Subnets,
-        Self::Addresses,
-        Self::NatGateways,
-        Self::LoadBalancers,
-        Self::Databases,
-        Self::Clusters,
-        Self::Buckets,
-        Self::Functions,
-        Self::Queues,
-        Self::Topics,
-        Self::Containers,
-        Self::LogGroups,
-        Self::Backups,
-        Self::Certificates,
-        Self::Endpoints,
-        Self::Stacks,
-    ];
-
-    pub const fn pack_number(self) -> u8 {
-        match self {
-            Self::Instances => 1,
-            Self::Volumes => 2,
-            Self::Snapshots => 3,
-            Self::Vpcs => 4,
-            Self::Subnets => 5,
-            Self::Addresses => 6,
-            Self::NatGateways => 7,
-            Self::LoadBalancers => 8,
-            Self::Databases => 9,
-            Self::Clusters => 10,
-            Self::Buckets => 11,
-            Self::Functions => 12,
-            Self::Queues => 13,
-            Self::Topics => 14,
-            Self::Containers => 15,
-            Self::LogGroups => super::decision_core::LOG_GROUP_PACK_NUMBER,
-            Self::Backups => 17,
-            Self::Certificates => 18,
-            Self::Endpoints => 19,
-            Self::Stacks => 20,
-        }
-    }
-
-    pub(super) const fn query_id_base(self) -> u32 {
-        match self {
-            Self::Instances => 10,
-            Self::Volumes => 20,
-            Self::Snapshots => 30,
-            Self::Vpcs => 40,
-            Self::Subnets => 50,
-            Self::Addresses => 60,
-            Self::NatGateways => 70,
-            Self::LoadBalancers => 80,
-            Self::Databases => 90,
-            Self::Clusters => 100,
-            Self::Buckets => 110,
-            Self::Functions => 120,
-            Self::Queues => 130,
-            Self::Topics => 140,
-            Self::Containers => 150,
-            Self::LogGroups => 160,
-            Self::Backups => 170,
-            Self::Certificates => 180,
-            Self::Endpoints => 190,
-            Self::Stacks => 200,
-        }
-    }
-
-    pub const fn native_kind(self) -> &'static str {
-        match self {
-            Self::Instances => "aws::ec2::instance",
-            Self::Volumes => "aws::ec2::volume",
-            Self::Snapshots => "aws::ec2::snapshot",
-            Self::Vpcs => "aws::ec2::vpc",
-            Self::Subnets => "aws::ec2::subnet",
-            Self::Addresses => "aws::ec2::eip",
-            Self::NatGateways => "aws::ec2::nat_gateway",
-            Self::LoadBalancers => "aws::elasticloadbalancing::load_balancer",
-            Self::Databases => "aws::rds::db_instance",
-            Self::Clusters => "aws::eks::cluster",
-            Self::Buckets => "aws::s3::bucket",
-            Self::Functions => "aws::lambda::function",
-            Self::Queues => "aws::sqs::queue",
-            Self::Topics => "aws::sns::topic",
-            Self::Containers => "aws::ecs::cluster",
-            Self::LogGroups => "aws::logs::log_group",
-            Self::Backups => "aws::backup::backup_vault",
-            Self::Certificates => "aws::acm::certificate",
-            Self::Endpoints => "aws::ec2::vpc_endpoint",
-            Self::Stacks => "aws::cloudformation::stack",
-        }
-    }
-
-    pub const fn catalog_kind(self) -> &'static str {
-        match self {
-            Self::Instances => super::decision_core::EC2_INSTANCE_CATALOG_KIND,
-            Self::Volumes => "AWS::EC2::Volume",
-            Self::Snapshots => "AWS::EC2::Snapshot",
-            Self::Vpcs => "AWS::EC2::VPC",
-            Self::Subnets => "AWS::EC2::Subnet",
-            Self::Addresses => "AWS::EC2::EIP",
-            Self::NatGateways => "AWS::EC2::NatGateway",
-            Self::LoadBalancers => "AWS::ElasticLoadBalancing::LoadBalancer",
-            Self::Databases => "AWS::RDS::DBInstance",
-            Self::Clusters => "AWS::EKS::Cluster",
-            Self::Buckets => "AWS::S3::Bucket",
-            Self::Functions => "AWS::Lambda::Function",
-            Self::Queues => "AWS::SQS::Queue",
-            Self::Topics => "AWS::SNS::Topic",
-            Self::Containers => "AWS::ECS::Cluster",
-            Self::LogGroups => super::decision_core::LOG_GROUP_CATALOG_KIND,
-            Self::Backups => "AWS::Backup::BackupVault",
-            Self::Certificates => "AWS::ACM::Certificate",
-            Self::Endpoints => "AWS::EC2::VPCEndpoint",
-            Self::Stacks => "AWS::CloudFormation::Stack",
-        }
-    }
+inventory_subjects! {
+    Instances => (1, 10, "aws::ec2::instance", super::decision_core::EC2_INSTANCE_CATALOG_KIND),
+    Volumes => (2, 20, "aws::ec2::volume", "AWS::EC2::Volume"),
+    Snapshots => (3, 30, "aws::ec2::snapshot", "AWS::EC2::Snapshot"),
+    Vpcs => (4, 40, "aws::ec2::vpc", "AWS::EC2::VPC"),
+    Subnets => (5, 50, "aws::ec2::subnet", "AWS::EC2::Subnet"),
+    Addresses => (6, 60, "aws::ec2::eip", "AWS::EC2::EIP"),
+    NatGateways => (7, 70, "aws::ec2::nat_gateway", "AWS::EC2::NatGateway"),
+    LoadBalancers => (8, 80, "aws::elasticloadbalancing::load_balancer", "AWS::ElasticLoadBalancing::LoadBalancer"),
+    Databases => (9, 90, "aws::rds::db_instance", "AWS::RDS::DBInstance"),
+    Clusters => (10, 100, "aws::eks::cluster", "AWS::EKS::Cluster"),
+    Buckets => (11, 110, "aws::s3::bucket", "AWS::S3::Bucket"),
+    Functions => (12, 120, "aws::lambda::function", "AWS::Lambda::Function"),
+    Queues => (13, 130, "aws::sqs::queue", "AWS::SQS::Queue"),
+    Topics => (14, 140, "aws::sns::topic", "AWS::SNS::Topic"),
+    Containers => (15, 150, "aws::ecs::cluster", "AWS::ECS::Cluster"),
+    LogGroups => (super::decision_core::LOG_GROUP_PACK_NUMBER, 160, "aws::logs::log_group", super::decision_core::LOG_GROUP_CATALOG_KIND),
+    Backups => (17, 170, "aws::backup::backup_vault", "AWS::Backup::BackupVault"),
+    Certificates => (18, 180, "aws::acm::certificate", "AWS::ACM::Certificate"),
+    Endpoints => (19, 190, "aws::ec2::vpc_endpoint", "AWS::EC2::VPCEndpoint"),
+    Stacks => (20, 200, "aws::cloudformation::stack", "AWS::CloudFormation::Stack"),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

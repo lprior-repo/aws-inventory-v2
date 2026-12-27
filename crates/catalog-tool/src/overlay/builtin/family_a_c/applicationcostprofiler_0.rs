@@ -1,9 +1,7 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("GetReportDefinition", project!(
-            read("$", keys(&["reportId"])?, Scope::Region, Paginator::None)?, ["reportId"],
-            expand: from_binding("reportId", "ListReportDefinitions", "reportId")?)),
+    ("GetReportDefinition", key_query_cursor("$", &["reportId"], Paginator::None, &["reportId"], None, Some(("reportId", "ListReportDefinitions", "reportId")))?),
     key_listing("ListReportDefinitions", "reportDefinitions", "reportId", "nextToken")?,
 }}
 

@@ -1,16 +1,14 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeProfilingGroup", project!(
-            super::regional_arn("profilingGroup", "arn", None)?, ["arn"],
-            expand: from_binding("profilingGroupName", "ListProfilingGroups", "name")?, tags: Some(path("tags")?))),
+    ("DescribeProfilingGroup", arn_expanded_tagged("profilingGroup", "arn", None, &["arn"], ("profilingGroupName", "ListProfilingGroups", "name"), "tags")?),
     ("ListProfilingGroups", OperationOverlay {
             fixed: [(path("includeDescription")?, FixedValue::Boolean(true))]
                 .into_iter()
                 .collect(),
             tags: Some(path("tags")?),
             queryable: vec![path("arn")?],
-            ..super::regional_arn("profilingGroups", "arn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("profilingGroups", "arn", NEXT_TOKEN)?
         }),
 }}
 

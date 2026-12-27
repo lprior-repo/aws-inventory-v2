@@ -198,17 +198,12 @@ struct OwnerAssignment {
 }
 
 fn reserve_rows<'a, T>(capacity: usize) -> Result<Vec<&'a T>, OrganizationError> {
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(capacity)
-        .map_err(|_| OrganizationError::Allocation)?;
+    let rows = crate::try_vec_exact(capacity, OrganizationError::Allocation)?;
     Ok(rows)
 }
 
 fn reserve_values<T>(capacity: usize) -> Result<Vec<T>, OrganizationError> {
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(capacity)
-        .map_err(|_| OrganizationError::Allocation)?;
+    let values = crate::try_vec_exact(capacity, OrganizationError::Allocation)?;
     Ok(values)
 }
 

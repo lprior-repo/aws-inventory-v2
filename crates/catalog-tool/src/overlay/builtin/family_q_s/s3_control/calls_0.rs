@@ -1,120 +1,86 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListAccessPoints",
-        "AccessPointList",
-        "AccessPointArn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[
+    arn("ListAccessPoints", "AccessPointList", "AccessPointArn").input(&[
         Input::Account("AccountId"),
         Input::String("DataSourceType", "ALL"),
     ]),
-    Inventory::arn(
+    arn(
         "ListAccessPointsForObjectLambda",
         "ObjectLambdaAccessPointList",
         "ObjectLambdaAccessPointArn",
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Account("AccountId")]),
-    Inventory::arn(
+    arn(
         "ListStorageLensConfigurations",
         "StorageLensConfigurationList",
         "StorageLensArn",
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Account("AccountId")]),
-    Inventory::arn(
+    arn(
         "ListStorageLensGroups",
         "StorageLensGroupList",
         "StorageLensGroupArn",
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Account("AccountId")]),
-    Inventory::arn(
+    arn(
         "ListAccessGrantsInstances",
         "AccessGrantsInstancesList",
         "AccessGrantsInstanceArn",
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Account("AccountId")]),
-    Inventory::arn(
+    arn(
         "ListAccessGrantsLocations",
         "AccessGrantsLocationsList",
         "AccessGrantsLocationArn",
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Account("AccountId")])
     .query(&["IAMRoleArn"]),
-    Inventory::key("ListJobs", "Jobs", &["JobId"], Inventory::NEXT_REGION)
+    key("ListJobs", "Jobs", &["JobId"]).input(&[Input::Account("AccountId")]),
+    arn("ListRegionalBuckets", "RegionalBucketList", "BucketArn")
         .input(&[Input::Account("AccountId")]),
-    Inventory::arn(
-        "ListRegionalBuckets",
-        "RegionalBucketList",
-        "BucketArn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AccountId")]),
-    Inventory::arn(
-        "ListAccessGrants",
-        "AccessGrantsList",
-        "AccessGrantArn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AccountId")]),
-    Inventory::arn(
+    arn("ListAccessGrants", "AccessGrantsList", "AccessGrantArn")
+        .input(&[Input::Account("AccountId")]),
+    arn(
         "GetStorageLensGroup",
         "StorageLensGroup",
         "StorageLensGroupArn",
-        Inventory::NONE_REGION,
     )
+    .none()
     .input(&[
         Input::Account("AccountId"),
         Input::Parent("Name", "ListStorageLensGroups", "Name"),
     ])
     .query(&["Name"]),
-    Inventory::arn(
-        "GetAccessGrantsInstance",
-        "$",
-        "AccessGrantsInstanceArn",
-        Inventory::NONE_REGION,
-    )
-    .input(&[Input::Account("AccountId")])
-    .query(&[
-        "AccessGrantsInstanceId",
-        "IdentityCenterInstanceArn",
-        "IdentityCenterApplicationArn",
-    ]),
-    Inventory::arn(
-        "GetAccessGrant",
-        "$",
-        "AccessGrantArn",
-        Inventory::NONE_REGION,
-    )
-    .input(&[
-        Input::Account("AccountId"),
-        Input::Parent("AccessGrantId", "ListAccessGrants", "AccessGrantId"),
-    ])
-    .query(&[
-        "AccessGrantId",
-        "AccessGrantsLocationId",
-        "Permission",
-        "ApplicationArn",
-    ]),
-    Inventory::arn(
-        "GetAccessGrantsLocation",
-        "$",
-        "AccessGrantsLocationArn",
-        Inventory::NONE_REGION,
-    )
-    .input(&[
-        Input::Account("AccountId"),
-        Input::Parent(
+    arn("GetAccessGrantsInstance", "$", "AccessGrantsInstanceArn")
+        .none()
+        .input(&[Input::Account("AccountId")])
+        .query(&[
+            "AccessGrantsInstanceId",
+            "IdentityCenterInstanceArn",
+            "IdentityCenterApplicationArn",
+        ]),
+    arn("GetAccessGrant", "$", "AccessGrantArn")
+        .none()
+        .input(&[
+            Input::Account("AccountId"),
+            Input::Parent("AccessGrantId", "ListAccessGrants", "AccessGrantId"),
+        ])
+        .query(&[
+            "AccessGrantId",
             "AccessGrantsLocationId",
-            "ListAccessGrantsLocations",
-            "AccessGrantsLocationId",
-        ),
-    ])
-    .query(&["AccessGrantsLocationId", "LocationScope", "IAMRoleArn"]),
+            "Permission",
+            "ApplicationArn",
+        ]),
+    arn("GetAccessGrantsLocation", "$", "AccessGrantsLocationArn")
+        .none()
+        .input(&[
+            Input::Account("AccountId"),
+            Input::Parent(
+                "AccessGrantsLocationId",
+                "ListAccessGrantsLocations",
+                "AccessGrantsLocationId",
+            ),
+        ])
+        .query(&["AccessGrantsLocationId", "LocationScope", "IAMRoleArn"]),
 ];

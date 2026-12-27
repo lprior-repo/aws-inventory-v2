@@ -1,3 +1,4 @@
+use super::super::assembly::MAX_PAGE_CHILDREN;
 use super::*;
 use inventory_core::catalog::runtime::StageId;
 use inventory_core::record::ContentHash;
@@ -184,12 +185,7 @@ fn append_enumeration(
     children: &mut Vec<WorkSpec>,
     expected: &mut Vec<ScopeKey>,
 ) -> Result<(), SweepError> {
-    for branch in child
-        .branches()
-        .iter()
-        .map(Some)
-        .chain(std::iter::once(None).filter(|_| child.branches().is_empty()))
-    {
+    for branch in branches_or_none(child) {
         let expected_scope = enumeration::expected_scope_for_row(
             context,
             child,
@@ -233,16 +229,24 @@ fn append_tags(
         return Ok(());
     }
     let target_stage = target_stage(child, row.row.scope.branch());
-    for branch in child
-        .branches()
-        .iter()
-        .filter(|branch| target_stage.is_none_or(|source| branch.discriminator.as_str() == source))
-        .map(Some)
-        .chain(child.branches().is_empty().then_some(None))
-    {
+    for branch in branches_or_none(child).filter(|branch| {
+        target_stage.is_none_or(|source| {
+            branch.is_some_and(|branch| branch.discriminator.as_str() == source)
+        })
+    }) {
         append_tag_branch(context, child, row, branch, budget, children, expected)?;
     }
     Ok(())
+}
+
+fn branches_or_none<'a>(
+    child: &'a CallablePlan<'_>,
+) -> impl Iterator<Item = Option<&'a ExecutionBranch>> {
+    let branches = child.branches();
+    branches
+        .iter()
+        .map(Some)
+        .chain(branches.is_empty().then_some(None))
 }
 
 fn target_stage<'a>(child: &CallablePlan<'_>, source: Option<&'a str>) -> Option<&'a str> {

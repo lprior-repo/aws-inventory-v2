@@ -1,27 +1,20 @@
-use super::rows::{BindingSpec, FixedSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT_LOWER, Row};
 
-const ROWS: &[Row] = &[
-    Row::key(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_key(
         "GetIdentitySource",
         "$",
         &["policyStoreId", "identitySourceId"],
-        None,
         &["identitySourceId", "policyStoreId", "principalEntityType"],
     )
-    .bind(&[
-        BindingSpec::From("policyStoreId", "ListIdentitySources", "policyStoreId"),
-        BindingSpec::From(
-            "identitySourceId",
-            "ListIdentitySources",
-            "identitySourceId",
-        ),
-    ]),
-    Row::arn(
+    .same2(
+        ("policyStoreId", "ListIdentitySources"),
+        ("identitySourceId", "ListIdentitySources"),
+    ),
+    Row::get_arn(
         "GetPolicyStore",
         "$",
         "arn",
-        None,
         &[
             "policyStoreId",
             "arn",
@@ -30,82 +23,57 @@ const ROWS: &[Row] = &[
             "cedarVersion",
         ],
     )
-    .fixed(&[FixedSpec::Boolean("tags", true)])
+    .fixed_bool("tags", true)
     .tags("tags")
-    .bind(&[BindingSpec::From(
-        "policyStoreId",
-        "ListPolicyStores",
-        "policyStoreId",
-    )]),
-    Row::arn(
+    .same("policyStoreId", "ListPolicyStores"),
+    Row::get_arn(
         "GetPolicyStoreAlias",
         "$",
         "aliasArn",
-        None,
         &["aliasName", "policyStoreId", "aliasArn", "state"],
     )
-    .bind(&[BindingSpec::From(
-        "aliasName",
-        "ListPolicyStoreAliases",
-        "aliasName",
-    )]),
-    Row::key(
+    .same("aliasName", "ListPolicyStoreAliases"),
+    Row::list_key(
         "ListIdentitySources",
         "identitySources",
         &["policyStoreId", "identitySourceId"],
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        50,
         &["identitySourceId", "policyStoreId", "principalEntityType"],
     )
-    .bind(&[BindingSpec::From(
-        "policyStoreId",
-        "ListPolicyStores",
-        "policyStoreId",
-    )])
-    .page(50),
-    Row::key(
+    .same("policyStoreId", "ListPolicyStores"),
+    Row::list_key(
         "ListPolicies",
         "policies",
         &["policyStoreId", "policyId"],
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        50,
         &["policyStoreId", "policyId", "policyType", "effect", "name"],
     )
-    .bind(&[BindingSpec::From(
-        "policyStoreId",
-        "ListPolicyStores",
-        "policyStoreId",
-    )])
-    .page(50),
-    Row::arn(
+    .same("policyStoreId", "ListPolicyStores"),
+    Row::list_arn(
         "ListPolicyStoreAliases",
         "policyStoreAliases",
         "aliasArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        50,
         &["aliasName", "policyStoreId", "aliasArn", "state"],
-    )
-    .page(50),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListPolicyStores",
         "policyStores",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        50,
         &["policyStoreId", "arn", "description"],
-    )
-    .page(50),
-    Row::key(
+    ),
+    Row::list_key(
         "ListPolicyTemplates",
         "policyTemplates",
         &["policyStoreId", "policyTemplateId"],
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        50,
         &["policyStoreId", "policyTemplateId", "description", "name"],
     )
-    .bind(&[BindingSpec::From(
-        "policyStoreId",
-        "ListPolicyStores",
-        "policyStoreId",
-    )])
-    .page(50),
+    .same("policyStoreId", "ListPolicyStores"),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

@@ -80,7 +80,7 @@ plans! { part_1 {
             .into_iter()
             .collect(),
             queryable: vec![path("arn")?],
-            ..super::regional_arn("packageGroups", "arn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("packageGroups", "arn", NEXT_TOKEN)?
         }),
     arn_listing("ListRepositories", "repositories", "arn", "nextToken")?,
 }}

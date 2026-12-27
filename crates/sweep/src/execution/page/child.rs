@@ -40,8 +40,6 @@ use inventory_engine::inventory::{SweepId, WorkSpec};
 #[cfg(test)]
 use inventory_core::inventory::Observation;
 
-const MAX_PAGE_CHILDREN: usize = 10_000;
-
 pub(crate) struct Context<'a, 'catalog> {
     consumers: &'a ConsumerIndex<'a, 'catalog>,
     parent_plan: &'a CallablePlan<'catalog>,

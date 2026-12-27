@@ -524,10 +524,10 @@ fn preview_cdk(
             },
         )?;
     }
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(pending.len())
-        .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
+    let mut output = crate::try_vec_exact(
+        pending.len(),
+        DeclaredConfigError::ConfigurationLimitExceeded,
+    )?;
     for preview in pending {
         output.push(preview.finish()?);
     }
@@ -680,10 +680,10 @@ fn preview_pulumi(
         None if export.resources().is_empty() => return Ok(Vec::new().into_boxed_slice()),
         _ => return Err(DeclaredConfigPreviewError::MalformedSource),
     };
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(export.resources().len())
-        .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
+    let mut output = crate::try_vec_exact(
+        export.resources().len(),
+        DeclaredConfigError::ConfigurationLimitExceeded,
+    )?;
     let decode_budget = PulumiDecodeBudget {
         root,
         remaining_nodes: Cell::new(None),
@@ -859,10 +859,7 @@ fn convert_array(
     if values.len() > MAX_PREVIEW_NODES.saturating_sub(budget.nodes) {
         return Err(UnknownReason::ValueLimitExceeded);
     }
-    let mut items = Vec::new();
-    items
-        .try_reserve_exact(values.len())
-        .map_err(|_| UnknownReason::ValueLimitExceeded)?;
+    let mut items = crate::try_vec_exact(values.len(), UnknownReason::ValueLimitExceeded)?;
     for value in values {
         items.push(convert_value(
             decoded,

@@ -104,10 +104,7 @@ fn validate_binding(view: &AssessmentView<'_>, row: BoundDeployedDb<'_>) -> bool
 fn deduplicate_rows<'view>(
     rows: &[BoundDeployedDb<'view>],
 ) -> Result<Vec<BoundDeployedDb<'view>>, ReportAssessmentError> {
-    let mut unique = Vec::new();
-    unique
-        .try_reserve_exact(rows.len())
-        .map_err(|_| ReportAssessmentError::Allocation)?;
+    let mut unique = crate::try_vec_exact(rows.len(), ReportAssessmentError::Allocation)?;
     for row in rows {
         let check = super::decision::report_check_for_lifecycle(row.deployed.lifecycle)
             .ok_or(ReportAssessmentError::NotCurrentFinding)?;
@@ -138,16 +135,11 @@ pub fn assess_report<'view>(
         return Err(ReportAssessmentError::NotCurrentFinding);
     }
     let unique = deduplicate_rows(deployed)?;
-    let mut deployed_facts = Vec::new();
-    deployed_facts
-        .try_reserve_exact(unique.len())
-        .map_err(|_| ReportAssessmentError::Allocation)?;
+    let mut deployed_facts = crate::try_vec_exact(unique.len(), ReportAssessmentError::Allocation)?;
     deployed_facts.extend(unique.iter().map(|row| row.deployed));
     let assessment: Assessment = assess_deployed(&deployed_facts, reservations, window);
-    let mut items = Vec::new();
-    items
-        .try_reserve_exact(assessment.items.len())
-        .map_err(|_| ReportAssessmentError::Allocation)?;
+    let mut items =
+        crate::try_vec_exact(assessment.items.len(), ReportAssessmentError::Allocation)?;
     for result in assessment.items {
         let check = result.check;
         let finding = unique

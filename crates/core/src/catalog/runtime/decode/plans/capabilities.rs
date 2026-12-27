@@ -79,7 +79,7 @@ fn read_values(
                         return Err(RuntimeCatalogError::Capability);
                     }
                     let value = shape.map_value()?.ok_or(RuntimeCatalogError::Capability)?;
-                    if !matches!(tags::target_kind(service, value)?, "string" | "enum") {
+                    if !super::validation::text_kind(tags::target_kind(service, value)?) {
                         return Err(RuntimeCatalogError::Capability);
                     }
                     let key = metadata::text(fields, 3)?;
@@ -123,10 +123,10 @@ fn string_path(
     item: crate::catalog::Target,
     path: &[FieldId],
 ) -> Result<(), RuntimeCatalogError> {
-    if !matches!(
-        tags::target_kind(service, tags::resolve(service, item, path)?)?,
-        "string" | "enum"
-    ) {
+    if !super::validation::text_kind(tags::target_kind(
+        service,
+        tags::resolve(service, item, path)?,
+    )?) {
         return Err(RuntimeCatalogError::Capability);
     }
     Ok(())

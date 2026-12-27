@@ -212,10 +212,8 @@ impl<'a, 'scope> ServerlessView<'a, 'scope> {
         trigger_coverage: &'scope [TriggerCoverageEvidence<'a>],
         scopes: &'scope [crate::evidence::edge::ScopeEvidence<'scope, 'a>],
     ) -> Result<Self, ServerlessError> {
-        let mut owned_coverage = Vec::new();
-        owned_coverage
-            .try_reserve_exact(trigger_coverage.len())
-            .map_err(|_| ServerlessError::Allocation)?;
+        let mut owned_coverage =
+            crate::try_vec_exact(trigger_coverage.len(), ServerlessError::Allocation)?;
         owned_coverage.extend_from_slice(trigger_coverage);
         Self::from_owned_evidence(input, owned_coverage, scopes)
     }
@@ -414,10 +412,7 @@ fn persisted_trigger_coverage<'a>(
     inventory: &'a CompleteInventory<'a>,
     nodes: &'a [ResourceKey],
 ) -> Result<Vec<TriggerCoverageEvidence<'a>>, ServerlessError> {
-    let mut coverage = Vec::new();
-    coverage
-        .try_reserve_exact(nodes.len())
-        .map_err(|_| ServerlessError::Allocation)?;
+    let mut coverage = crate::try_vec_exact(nodes.len(), ServerlessError::Allocation)?;
     for key in nodes {
         if decision::is_lambda_invocation_kind(key.kind.as_str())
             && inventory.has_complete_trigger_enumeration(catalog, key)

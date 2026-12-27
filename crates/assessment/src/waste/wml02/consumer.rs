@@ -835,16 +835,10 @@ impl MonthlyEvidence {
         )
     }
 
-    pub const fn monthly_spend_usd_micros(self) -> i128 {
-        self.monthly_spend_usd_micros
-    }
-
-    pub const fn usage_rate_usd_micros(self) -> i128 {
-        self.usage_rate_usd_micros
-    }
-
-    pub const fn source_checksum(self) -> [u8; 32] {
-        self.source_checksum
+    read_fields! {
+        const_take monthly_spend_usd_micros: i128;
+        const_take usage_rate_usd_micros: i128;
+        const_take source_checksum: [u8; 32];
     }
 }
 

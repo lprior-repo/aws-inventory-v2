@@ -305,10 +305,7 @@ impl<'a> VpcTopology<'a> {
         members: &HashSet<EndpointIdentity<'_>>,
     ) -> Result<Vec<VpcEdge<'a>>, VpcError> {
         let edges = self.graph.edges();
-        let mut projected = Vec::new();
-        projected
-            .try_reserve_exact(edges.len())
-            .map_err(|_| VpcError::Allocation)?;
+        let mut projected = crate::try_vec_exact(edges.len(), VpcError::Allocation)?;
         for outcome in edges.iter().copied() {
             if !relation_admitted(
                 outcome.relation(),
@@ -404,10 +401,10 @@ impl<'a> VpcTopology<'a> {
         let fields =
             RouteTableFields::resolve(catalog.catalog()).map_err(|_| VpcError::RouteFields)?;
         let mut budget = MAX_ROUTE_ROWS;
-        let mut facts = Vec::new();
-        facts
-            .try_reserve_exact(observations.size_hint().0.min(MAX_ROUTE_TABLES))
-            .map_err(|_| VpcError::Allocation)?;
+        let mut facts = crate::try_vec_exact(
+            observations.size_hint().0.min(MAX_ROUTE_TABLES),
+            VpcError::Allocation,
+        )?;
         let mut has_route_evidence = false;
         let mut observation_count = 0usize;
         let mut table_count = 0usize;

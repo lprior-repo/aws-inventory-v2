@@ -1,13 +1,10 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeComputeEnvironments", project!(
-            super::regional_arn("computeEnvironments", "computeEnvironmentArn", Some(("nextToken", "nextToken")))?, ["computeEnvironmentArn"], tags: Some(path("tags")?))),
+    ("DescribeComputeEnvironments", arn_tagged("computeEnvironments", "computeEnvironmentArn", NEXT_TOKEN, &["computeEnvironmentArn"], "tags")?),
     ("DescribeJobDefinitions", denied(DenyReason::Secret)),
-    ("DescribeJobQueues", project!(
-            super::regional_arn("jobQueues", "jobQueueArn", Some(("nextToken", "nextToken")))?, ["jobQueueArn"], tags: Some(path("tags")?))),
-    ("DescribeServiceEnvironments", project!(
-            super::regional_arn("serviceEnvironments", "serviceEnvironmentArn", Some(("nextToken", "nextToken")))?, ["serviceEnvironmentArn"], tags: Some(path("tags")?))),
+    ("DescribeJobQueues", arn_tagged("jobQueues", "jobQueueArn", NEXT_TOKEN, &["jobQueueArn"], "tags")?),
+    ("DescribeServiceEnvironments", arn_tagged("serviceEnvironments", "serviceEnvironmentArn", NEXT_TOKEN, &["serviceEnvironmentArn"], "tags")?),
 }}
 
 reviewed_deferrals! {

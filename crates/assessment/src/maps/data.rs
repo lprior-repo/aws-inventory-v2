@@ -236,10 +236,7 @@ pub fn project_data<'a>(
         .iter()
         .filter_map(|edge| relation_for(edge, &configured))
         .count();
-    let mut stores = Vec::new();
-    stores
-        .try_reserve_exact(store_count)
-        .map_err(|_| ProjectionError::Allocation)?;
+    let mut stores = crate::try_vec_exact(store_count, ProjectionError::Allocation)?;
     stores.extend(
         graph
             .nodes()
@@ -247,10 +244,7 @@ pub fn project_data<'a>(
             .copied()
             .filter(|node| decision::is_data_store_kind(node.kind.as_str())),
     );
-    let mut links = Vec::new();
-    links
-        .try_reserve_exact(link_count)
-        .map_err(|_| ProjectionError::Allocation)?;
+    let mut links = crate::try_vec_exact(link_count, ProjectionError::Allocation)?;
     for outcome in graph.edges().iter().copied() {
         let Some(relation) = relation_for(outcome, &configured) else {
             continue;
@@ -285,10 +279,7 @@ fn configured_data_relations<'catalog>(
             count.checked_add(plan.target_kinds.len())
         })
         .ok_or(ProjectionError::Allocation)?;
-    let mut configured = Vec::new();
-    configured
-        .try_reserve_exact(capacity)
-        .map_err(|_| ProjectionError::Allocation)?;
+    let mut configured = crate::try_vec_exact(capacity, ProjectionError::Allocation)?;
     for plan in catalog.relationships() {
         for target_kind in plan.target_kinds.iter() {
             configured.push(ConfiguredDataRelation {

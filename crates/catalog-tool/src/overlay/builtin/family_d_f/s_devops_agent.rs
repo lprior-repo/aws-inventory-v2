@@ -1,4 +1,4 @@
-use super::support::{corr, inventory_rows, kkey, page, reviewed_with_model_deferrals, tok};
+use super::support::{corr, inventory_rows, kkey, next, page, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,35 +6,35 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "devops-agent",
         inventory_rows! {
-            "ListAgentSpaces" => listed("agentSpaces", kkey(&["agentSpaceId"]), tok("nextToken"),
+            "ListAgentSpaces" => listed("agentSpaces", kkey(&["agentSpaceId"]), next(),
                 &["agentSpaceId", "name"]),
             "ListPrivateConnections" => listed("privateConnections", kkey(&["name"]), page(),
                 &["name", "type", "resourceGatewayId", "vpcId", "resourceConfigurationId", "status"]),
-            "ListServices" => listed("services", kkey(&["serviceId"]), tok("nextToken"),
+            "ListServices" => listed("services", kkey(&["serviceId"]), next(),
                 &["serviceId", "name", "serviceType", "privateConnectionName", "createdAt", "updatedAt"])
                 .exclude(&["services.additionalServiceDetails.mcpserverdatadog.description", "services.additionalServiceDetails.mcpserver.description", "services.additionalServiceDetails.mcpserversplunk.description", "services.additionalServiceDetails.mcpservernewrelic.description", "services.additionalServiceDetails.mcpserversigv4.description", "services.additionalServiceDetails.mcpserversigv4.customHeaders", "services.additionalServiceDetails.remoteagent.description", "services.additionalServiceDetails.remoteagentsigv4.description"]),
-            "ListAssets" => bound("items", corr(&["agentSpaceId"], &["assetId"]), tok("nextToken"),
+            "ListAssets" => bound("items", corr(&["agentSpaceId"], &["assetId"]), next(),
                 &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
                 &["assetId", "assetType", "version", "createdAt", "updatedAt"]),
             "ListAssetFiles" => bound("items", corr(&["agentSpaceId", "assetId"], &["path", "version"]),
-                tok("nextToken"),
+                next(),
                 &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId"), ("assetId", "ListAssets", "assetId")],
                 &["path", "version", "createdAt", "updatedAt"]),
             "ListAssetVersions" => bound("items", corr(&["agentSpaceId", "assetId"], &["version"]),
-                tok("nextToken"),
+                next(),
                 &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId"), ("assetId", "ListAssets", "assetId")],
                 &["version", "createdAt", "updatedAt"]),
             "ListAssociations" => bound("associations", corr(&["agentSpaceId"], &["associationId"]),
-                tok("nextToken"), &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
+                next(), &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
                 &["agentSpaceId", "associationId", "serviceId", "status", "createdAt", "updatedAt"])
                 .exclude(&["associations.configuration"]),
-            "ListBacklogTasks" => bound("tasks", kkey(&["agentSpaceId", "taskId"]), tok("nextToken"),
+            "ListBacklogTasks" => bound("tasks", kkey(&["agentSpaceId", "taskId"]), next(),
                 &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
                 &["agentSpaceId", "taskId", "title", "taskType", "priority", "status", "createdAt", "updatedAt"]),
-            "ListGoals" => bound("goals", corr(&["agentSpaceId"], &["goalId"]), tok("nextToken"),
+            "ListGoals" => bound("goals", corr(&["agentSpaceId"], &["goalId"]), next(),
                 &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
                 &["goalId", "title", "status", "goalType", "createdAt", "updatedAt", "lastEvaluatedAt", "version"]),
-            "ListTriggers" => bound("items", corr(&["agentSpaceId"], &["triggerId"]), tok("nextToken"),
+            "ListTriggers" => bound("items", corr(&["agentSpaceId"], &["triggerId"]), next(),
                 &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
                 &["triggerId", "agentSpaceId", "type", "status", "createdAt", "updatedAt"])
                 .exclude(&["items.condition", "items.action"]),

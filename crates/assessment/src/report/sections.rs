@@ -95,10 +95,7 @@ pub fn select_sections<'view, 'data>(
         return Ok(Vec::new());
     }
 
-    let mut selected = Vec::new();
-    selected
-        .try_reserve_exact(requested.len())
-        .map_err(|_| SectionSelectionError::Allocation)?;
+    let mut selected = crate::try_vec_exact(requested.len(), SectionSelectionError::Allocation)?;
 
     for section_id in requested {
         let section = view.section(section_id.name());

@@ -5,25 +5,21 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
         (
             "ListRooms",
-            policy::query(
-                policy::tags(
-                    policy::enumerate("rooms", policy::arn("arn")?, policy::NEXT_LOWER)?,
-                    "tags",
-                )?,
+            policy::tagged_listing_for(
+                "rooms",
+                policy::arn("arn")?,
+                policy::NEXT_LOWER,
+                "tags",
                 &["arn"],
             )?,
         ),
         (
             "ListLoggingConfigurations",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "loggingConfigurations",
-                        policy::arn("arn")?,
-                        policy::NEXT_LOWER,
-                    )?,
-                    "tags",
-                )?,
+            policy::tagged_listing_for(
+                "loggingConfigurations",
+                policy::arn("arn")?,
+                policy::NEXT_LOWER,
+                "tags",
                 &["arn"],
             )?,
         ),

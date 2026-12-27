@@ -1,32 +1,13 @@
-use super::super::construction::Decisions;
-use crate::classes::DenyReason;
-
-pub(super) const DECISIONS: Decisions = Decisions {
-    deferred: &[],
-    denied: &[
-        (DenyReason::ReferenceData, &["ListPluginTypeMetadata"]),
-        (
-            DenyReason::Mutating,
-            &[
-                "PutFeedback",
-                "PutGroup",
-                "StartDataSourceSyncJob",
-                "StopDataSourceSyncJob",
-                "TagResource",
-                "UntagResource",
-                "UpdateApplication",
-                "UpdateChatControlsConfiguration",
-                "UpdateChatResponseConfiguration",
-                "UpdateDataAccessor",
-                "UpdateDataSource",
-                "UpdateIndex",
-                "UpdatePlugin",
-                "UpdateRetriever",
-                "UpdateSubscription",
-                "UpdateUser",
-                "UpdateWebExperience",
-            ],
-        ),
-        (DenyReason::Content, &["SearchRelevantContent"]),
-    ],
-};
+service_decisions! {
+    defer {}
+    deny {
+        ReferenceData => [ListPluginTypeMetadata],
+        Mutating => [
+            PutFeedback, PutGroup, StartDataSourceSyncJob, StopDataSourceSyncJob, TagResource,
+            UntagResource, UpdateApplication, UpdateChatControlsConfiguration,
+            UpdateChatResponseConfiguration, UpdateDataAccessor, UpdateDataSource, UpdateIndex,
+            UpdatePlugin, UpdateRetriever, UpdateSubscription, UpdateUser, UpdateWebExperience,
+        ],
+        Content => [SearchRelevantContent],
+    }
+}

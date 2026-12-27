@@ -9,7 +9,7 @@ plans! { part_0 {
                 "exportsInfo",
                 Identity::Key(vec![path("exportId")?]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("DescribeExportTasks", OperationOverlay {
@@ -18,7 +18,7 @@ plans! { part_0 {
                 "exportsInfo",
                 Identity::Key(vec![path("exportId")?]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("DescribeImportTasks", OperationOverlay {
@@ -30,7 +30,7 @@ plans! { part_0 {
                 "tasks",
                 Identity::Key(vec![path("importTaskId")?]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
 }}

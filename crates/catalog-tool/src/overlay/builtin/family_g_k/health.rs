@@ -2,10 +2,8 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![];
-    policy::finish(
+    policy::finish_empty(
         "health",
-        approved,
         DEFERRED,
         "DescribeAffectedAccountsForOrganization requires EventArn, whose only discovery path is the denied event-content operation. DescribeEventAggregates and the organization aggregates summarize customer events rather than owned resources. DescribeTags, DescribeTagsForOrganization and tag-key/onboarding calls lack an owned-resource identity; they are tag-service metadata, not inventory.",
         &[

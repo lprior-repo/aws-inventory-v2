@@ -567,16 +567,10 @@ pub struct LambdaAssessment {
 }
 
 impl LambdaAssessment {
-    pub fn items(&self) -> &[LambdaResult] {
-        &self.items
-    }
-
-    pub fn priced_total_window_savings(&self) -> i128 {
-        self.priced_total_window_savings
-    }
-
-    pub fn publication(&self) -> &[LambdaResult] {
-        &self.publication
+    read_fields! {
+        borrow items: &[LambdaResult];
+        value priced_total_window_savings: i128;
+        borrow publication: &[LambdaResult];
     }
 }
 
@@ -922,10 +916,7 @@ pub fn assess_lambda_savings_csv(
     let assessment = assess_lambda_bound(view, inputs, policy, rates);
     let recommendations = lambda_recommendations(view, &assessment);
     let priced_count = assessment.publication().len();
-    let mut amounts = Vec::new();
-    amounts
-        .try_reserve_exact(priced_count)
-        .map_err(|_| SavingsProjectionError::Allocation)?;
+    let mut amounts = crate::try_vec_exact(priced_count, SavingsProjectionError::Allocation)?;
     amounts.extend(recommendations.iter().filter_map(|recommendation| {
         recommendation
             .window_amount_text()
@@ -934,9 +925,7 @@ pub fn assess_lambda_savings_csv(
     if amounts.len() != priced_count {
         return Err(SavingsProjectionError::UnboundEvidence);
     }
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(priced_count)
-        .map_err(|_| SavingsProjectionError::Allocation)?;
+    let mut rows = crate::try_vec_exact(priced_count, SavingsProjectionError::Allocation)?;
     for (finding, amount) in &amounts {
         rows.push(
             SavingsRecommendationInput::new(*finding, Some(amount), "USD", BillingPeriod::Daily)

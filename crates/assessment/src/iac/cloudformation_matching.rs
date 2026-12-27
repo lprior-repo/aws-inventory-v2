@@ -250,10 +250,8 @@ fn match_cdk_artifact(
     if resources.len() > MAX_MATCH_DECLARATIONS {
         return Err(MatchError::CdkDeclarationLimitExceeded);
     }
-    let mut result = Vec::new();
-    result
-        .try_reserve_exact(resources.len())
-        .map_err(|_| MatchError::CdkDeclarationLimitExceeded)?;
+    let mut result =
+        crate::try_vec_exact(resources.len(), MatchError::CdkDeclarationLimitExceeded)?;
     for tagged in assembly
         .declarations()
         .filter(|tagged| tagged.artifact_id == artifact_id)
@@ -320,10 +318,8 @@ fn match_declarations(
     source: Option<(&str, &str)>,
 ) -> Result<Box<[MatchedCfnDeclaration]>, MatchError> {
     validate_match_limits(declarations, mappings)?;
-    let mut results = Vec::new();
-    results
-        .try_reserve_exact(declarations.len())
-        .map_err(|_| MatchError::MatchInputLimitExceeded)?;
+    let mut results =
+        crate::try_vec_exact(declarations.len(), MatchError::MatchInputLimitExceeded)?;
     for declaration in declarations {
         results.push(match_declaration(
             inventory,

@@ -7,8 +7,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         "DescribeClientVpnConnections" => plan!(
             Expand Region "Connections", keys(&["ClientVpnEndpointId", "ConnectionId"])?, cursor("NextToken", "NextToken")?,
             bind: from_binding("ClientVpnEndpointId", "DescribeClientVpnEndpoints", "ClientVpnEndpointId")?),
-        "DescribeClientVpnEndpoints" => plan!(
-            Enumerate Region "ClientVpnEndpoints", keys(&["ClientVpnEndpointId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeClientVpnEndpoints" => super::tagged_list("ClientVpnEndpoints", "ClientVpnEndpointId")?,
         "DescribeClientVpnTargetNetworks" => plan!(
             Expand Region "ClientVpnTargetNetworks", keys(&["AssociationId"])?, cursor("NextToken", "NextToken")?,
             bind: from_binding("ClientVpnEndpointId", "DescribeClientVpnEndpoints", "ClientVpnEndpointId")?),
@@ -18,23 +17,16 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
             page_size: Some(255)),
         "DescribeCustomerGateways" => plan!(
             Enumerate Region "CustomerGateways", keys(&["CustomerGatewayId"])?, Paginator::None, tags: Some(path("Tags")?)),
-        "DescribeDeclarativePoliciesReports" => plan!(
-            Enumerate Region "Reports", keys(&["ReportId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeDhcpOptions" => plan!(
-            Enumerate Region "DhcpOptions", keys(&["DhcpOptionsId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeEgressOnlyInternetGateways" => plan!(
-            Enumerate Region "EgressOnlyInternetGateways", keys(&["EgressOnlyInternetGatewayId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeElasticGpus" => plan!(
-            Enumerate Region "ElasticGpuSet", keys(&["ElasticGpuId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeExportImageTasks" => plan!(
-            Enumerate Region "ExportImageTasks", keys(&["ExportImageTaskId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeDeclarativePoliciesReports" => super::tagged_list("Reports", "ReportId")?,
+        "DescribeDhcpOptions" => super::tagged_list("DhcpOptions", "DhcpOptionsId")?,
+        "DescribeEgressOnlyInternetGateways" => super::tagged_list("EgressOnlyInternetGateways", "EgressOnlyInternetGatewayId")?,
+        "DescribeElasticGpus" => super::tagged_list("ElasticGpuSet", "ElasticGpuId")?,
+        "DescribeExportImageTasks" => super::tagged_list("ExportImageTasks", "ExportImageTaskId")?,
         "DescribeExportTasks" => plan!(
             Enumerate Region "ExportTasks", keys(&["ExportTaskId"])?, Paginator::None, tags: Some(path("Tags")?)),
-        "DescribeFastLaunchImages" => plan!(
-            Enumerate Region "FastLaunchImages", keys(&["ImageId"])?, cursor("NextToken", "NextToken")?),
+        "DescribeFastLaunchImages" => super::regional_list("FastLaunchImages", "ImageId")?,
         "DescribeFastSnapshotRestores" => plan!(
             Enumerate Region "FastSnapshotRestores", keys(&["SnapshotId", "AvailabilityZone"])?, cursor("NextToken", "NextToken")?),
-        "DescribeFlowLogs" => plan!(
-            Enumerate Region "FlowLogs", keys(&["FlowLogId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeFlowLogs" => super::tagged_list("FlowLogs", "FlowLogId")?,
     })
 }

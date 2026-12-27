@@ -4,21 +4,16 @@ use crate::overlay::{FixedValue, NameError, OperationOverlay, Paginator};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(operations! {
-        "DescribeInstanceSqlHaStates" => plan!(
-            Enumerate Region "Instances", keys(&["InstanceId"])?, cursor("NextToken", "NextToken")?),
+        "DescribeInstanceSqlHaStates" => super::regional_list("Instances", "InstanceId")?,
         "DescribeInstanceStatus" => plan!(
             Enumerate Region "InstanceStatuses", keys(&["InstanceId"])?, cursor("NextToken", "NextToken")?,
             fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true)), (path("IncludeAllInstances")?, FixedValue::Boolean(true))].into_iter().collect()),
-        "DescribeInstanceTopology" => plan!(
-            Enumerate Region "Instances", keys(&["InstanceId"])?, cursor("NextToken", "NextToken")?),
+        "DescribeInstanceTopology" => super::regional_list("Instances", "InstanceId")?,
         "DescribeIpamByoasn" => plan!(
             Enumerate Region "Byoasns", keys(&["IpamId", "Asn"])?, cursor("NextToken", "NextToken")?),
-        "DescribeIpamInternetRegistryAssociations" => plan!(
-            Enumerate Region "IpamInternetRegistryAssociations", keys(&["IpamInternetRegistryAssociationId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeIpamPolicies" => plan!(
-            Enumerate Region "IpamPolicies", keys(&["IpamPolicyId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeIpamPoolAllocations" => plan!(
-            Enumerate Region "IpamPoolAllocations", keys(&["IpamPoolAllocationId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeIpamInternetRegistryAssociations" => super::tagged_list("IpamInternetRegistryAssociations", "IpamInternetRegistryAssociationId")?,
+        "DescribeIpamPolicies" => super::tagged_list("IpamPolicies", "IpamPolicyId")?,
+        "DescribeIpamPoolAllocations" => super::tagged_list("IpamPoolAllocations", "IpamPoolAllocationId")?,
         "DescribeIpamPools" => plan!(
             Enumerate Region "IpamPools", keys(&["IpamPoolId"])?, cursor("NextToken", "NextToken")?,
             tags: Some(path("Tags")?),

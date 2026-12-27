@@ -1,7 +1,7 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeDomains", project!(super::regional_arn("DomainStatusList", "ARN", None)?, ["ARN"])),
+    ("DescribeDomains", arn_query("DomainStatusList", "ARN", None, &["ARN"])?),
 }}
 
 reviewed_deferrals! {

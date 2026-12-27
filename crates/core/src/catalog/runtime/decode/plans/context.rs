@@ -1,4 +1,4 @@
-use super::{BindingSource, CallablePlan, RuntimeCatalogError, tags};
+use super::{BindingSource, CallablePlan, RuntimeCatalogError, tags, validation};
 use crate::{
     catalog::{
         Target,
@@ -130,12 +130,11 @@ pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogE
                 base(&binding.source),
                 BindingSource::OperationArn { .. } | BindingSource::OperationUrl { .. }
             ) || transformed_text)
-                && (!matches!(source_kind, "string" | "enum")
-                    || !matches!(destination_kind, "string" | "enum"))
+                && (!validation::text_kind(source_kind) || !validation::text_kind(destination_kind))
             {
                 return Err(RuntimeCatalogError::Capability);
             }
-            if transformed_filter && !matches!(source_kind, "string" | "enum") {
+            if transformed_filter && !validation::text_kind(source_kind) {
                 return Err(RuntimeCatalogError::Capability);
             }
         }
@@ -170,10 +169,10 @@ pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogE
             }
             let parent = plans.get(index).ok_or(RuntimeCatalogError::Capability)?;
             require_projection(parent, *source, path)?;
-            if !matches!(
-                tags::target_kind(parent.service(), target(parent, *source, path)?)?,
-                "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean"
-            ) {
+            if !validation::scalar_kind(tags::target_kind(
+                parent.service(),
+                target(parent, *source, path)?,
+            )?) {
                 return Err(RuntimeCatalogError::Capability);
             }
             Ok(())
@@ -354,7 +353,7 @@ fn validate_alternatives(
 }
 
 fn compatible(left: &str, right: &str) -> bool {
-    left == right || matches!((left, right), ("string", "enum") | ("enum", "string"))
+    left == right || (validation::text_kind(left) && validation::text_kind(right))
 }
 
 fn identity_fields(

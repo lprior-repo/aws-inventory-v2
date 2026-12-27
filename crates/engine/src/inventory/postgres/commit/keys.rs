@@ -52,10 +52,17 @@ impl<'a> Keys<'a> {
 pub(in crate::inventory::postgres) fn decode(
     row: &PgRow,
 ) -> Result<ResourceKey, crate::inventory::StoreError> {
+    decode_named(row, ["account", "region", "kind", "id"])
+}
+
+pub(in crate::inventory::postgres) fn decode_named(
+    row: &PgRow,
+    [account, region, kind, id]: [&str; 4],
+) -> Result<ResourceKey, crate::inventory::StoreError> {
     Ok(ResourceKey {
-        account: AccountId::parse(row.try_get("account")?)?,
-        region: Region::parse(row.try_get("region")?)?,
-        kind: Kind::parse(row.try_get("kind")?)?,
-        id: ResourceId::parse(row.try_get("id")?)?,
+        account: AccountId::parse(row.try_get(account)?)?,
+        region: Region::parse(row.try_get(region)?)?,
+        kind: Kind::parse(row.try_get(kind)?)?,
+        id: ResourceId::parse(row.try_get(id)?)?,
     })
 }

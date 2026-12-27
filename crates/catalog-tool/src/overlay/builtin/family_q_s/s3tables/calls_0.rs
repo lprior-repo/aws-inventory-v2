@@ -1,19 +1,11 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListTableBuckets",
-        "tableBuckets",
-        "arn",
-        Inventory::CONT_REGION,
-    ),
-    Inventory::arn("ListTables", "tables", "tableARN", Inventory::CONT_REGION)
+    arn("ListTableBuckets", "tableBuckets", "arn").continuation(),
+    arn("ListTables", "tables", "tableARN")
+        .continuation()
         .input(&[Input::Parent("tableBucketARN", "ListTableBuckets", "arn")]),
-    Inventory::key(
-        "ListTableMigrations",
-        "migrations",
-        &["migrationId"],
-        Inventory::LOWER_NEXT_REGION,
-    )
-    .input(&[Input::Parent("tableBucketARN", "ListTableBuckets", "arn")]),
+    key("ListTableMigrations", "migrations", &["migrationId"])
+        .lower()
+        .input(&[Input::Parent("tableBucketARN", "ListTableBuckets", "arn")]),
 ];

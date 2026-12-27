@@ -1,4 +1,4 @@
-use super::support::{inventory_rows, kkey, page, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, kkey, next_token, page, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -8,17 +8,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListDomainNames" => listed("DomainNames", kkey(&["DomainName"]), page(),
                 &["DomainName", "EngineType"]).string("EngineType", "Elasticsearch"),
             "ListVpcEndpoints" => listed("VpcEndpointSummaryList", kkey(&["VpcEndpointId"]),
-                tok2("NextToken", "NextToken"), &["VpcEndpointId", "Status"]),
+                next_token(), &["VpcEndpointId", "Status"]),
             "DescribeInboundCrossClusterSearchConnections" => listed("CrossClusterSearchConnections",
-                kkey(&["CrossClusterSearchConnectionId"]), tok2("NextToken", "NextToken"),
+                kkey(&["CrossClusterSearchConnectionId"]), next_token(),
                 &["CrossClusterSearchConnectionId"]),
             "DescribeOutboundCrossClusterSearchConnections" => listed("CrossClusterSearchConnections",
-                kkey(&["CrossClusterSearchConnectionId"]), tok2("NextToken", "NextToken"),
+                kkey(&["CrossClusterSearchConnectionId"]), next_token(),
                 &["CrossClusterSearchConnectionId"]),
             "DescribePackages" => listed("PackageDetailsList", kkey(&["PackageID"]),
-                tok2("NextToken", "NextToken"), &["PackageID", "PackageName", "PackageType", "PackageStatus"]),
+                next_token(), &["PackageID", "PackageName", "PackageType", "PackageStatus"]),
             "DescribeReservedElasticsearchInstances" => listed("ReservedElasticsearchInstances",
-                kkey(&["ReservedElasticsearchInstanceId"]), tok2("NextToken", "NextToken"),
+                kkey(&["ReservedElasticsearchInstanceId"]), next_token(),
                 &["ReservedElasticsearchInstanceId", "ReservationName", "State"]),
         }?,
         &[super::s_elasticsearch_service_decisions_0::ENTRIES],

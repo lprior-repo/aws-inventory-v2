@@ -1,64 +1,34 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
+    arn(
         "ListTrialComponents",
         "TrialComponentSummaries",
         "TrialComponentArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
-        "ListWorkforces",
-        "Workforces",
-        "WorkforceArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListWorkteams",
-        "Workteams",
-        "WorkteamArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListActions",
-        "ActionSummaries",
-        "ActionArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListArtifacts",
-        "ArtifactSummaries",
-        "ArtifactArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListContexts",
-        "ContextSummaries",
-        "ContextArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
+    arn("ListWorkforces", "Workforces", "WorkforceArn"),
+    arn("ListWorkteams", "Workteams", "WorkteamArn"),
+    arn("ListActions", "ActionSummaries", "ActionArn"),
+    arn("ListArtifacts", "ArtifactSummaries", "ArtifactArn"),
+    arn("ListContexts", "ContextSummaries", "ContextArn"),
+    key(
         "ListAssociations",
         "AssociationSummaries",
         &["SourceArn", "DestinationArn", "AssociationType"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListAIBenchmarkJobs",
         "AIBenchmarkJobs",
         "AIBenchmarkJobArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListAIRecommendationJobs",
         "AIRecommendationJobs",
         "AIRecommendationJobArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListAIWorkloadConfigs",
         "AIWorkloadConfigs",
         "AIWorkloadConfigArn",
-        Inventory::NEXT_REGION,
     ),
 ];

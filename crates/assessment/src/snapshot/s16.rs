@@ -207,10 +207,7 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
     let mut aggregate_exclusions = 0usize;
     let mut aggregate_values = 0usize;
     let mut aggregate_map_key_exclusions = 0usize;
-    let mut ordered = Vec::new();
-    ordered
-        .try_reserve_exact(facets.len())
-        .map_err(|_| MergeError::FacetLimit)?;
+    let mut ordered = crate::try_vec_exact(facets.len(), MergeError::FacetLimit)?;
     ordered.extend_from_slice(facets);
 
     for facet in &ordered {
@@ -461,10 +458,7 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
     excluded_map_keys.sort_unstable();
     excluded_map_keys.dedup();
     let exclusions = Exclusions::new(excluded_fields)?.with_map_keys(excluded_map_keys)?;
-    let mut field_owners = Vec::new();
-    field_owners
-        .try_reserve_exact(owners.len())
-        .map_err(|_| MergeError::ValueLimit)?;
+    let mut field_owners = crate::try_vec_exact(owners.len(), MergeError::ValueLimit)?;
     field_owners.extend(
         owners
             .into_iter()
@@ -755,10 +749,7 @@ fn remove_owned_prefix(
         ))
         .take_while(|(path, _)| path.starts_with(prefix))
         .count();
-    let mut removals = Vec::new();
-    removals
-        .try_reserve_exact(subtree_len)
-        .map_err(|_| MergeError::ValueLimit)?;
+    let mut removals = crate::try_vec_exact(subtree_len, MergeError::ValueLimit)?;
     for (path, _) in owners
         .range::<[Key], _>((
             std::ops::Bound::Included(prefix),
@@ -820,10 +811,7 @@ fn remove_prefix<V>(fields: &mut BTreeMap<Path, V>, prefix: &[Key]) -> Result<()
         ))
         .take_while(|(path, _)| path.starts_with(prefix))
         .count();
-    let mut removals = Vec::new();
-    removals
-        .try_reserve_exact(subtree_len)
-        .map_err(|_| MergeError::ValueLimit)?;
+    let mut removals = crate::try_vec_exact(subtree_len, MergeError::ValueLimit)?;
     for (path, _) in fields
         .range::<[Key], _>((
             std::ops::Bound::Included(prefix),
@@ -858,10 +846,7 @@ fn observations_equivalent(left: &Observation, right: &Observation) -> bool {
 }
 
 fn clone_path(path: &[Key]) -> Result<Path, MergeError> {
-    let mut cloned = Vec::new();
-    cloned
-        .try_reserve_exact(path.len())
-        .map_err(|_| MergeError::ValueLimit)?;
+    let mut cloned = crate::try_vec_exact(path.len(), MergeError::ValueLimit)?;
     cloned.extend(path.iter().cloned());
     Ok(cloned)
 }
@@ -874,9 +859,7 @@ fn record_fields(record: &Record) -> Result<BTreeMap<Path, Value>, MergeError> {
         .map_err(|_| MergeError::ValueLimit)?;
     for entry in record.root().iter()? {
         let (key, value) = entry?;
-        let mut path = Vec::new();
-        path.try_reserve_exact(1)
-            .map_err(|_| MergeError::ValueLimit)?;
+        let mut path = crate::try_vec_exact(1, MergeError::ValueLimit)?;
         path.push(key.to_key());
         pending.push((path, value));
     }
@@ -909,10 +892,7 @@ fn record_fields(record: &Record) -> Result<BTreeMap<Path, Value>, MergeError> {
 }
 
 fn record_from_fields(fields: BTreeMap<Path, Value>) -> Result<Record, MergeError> {
-    let mut entries = Vec::new();
-    entries
-        .try_reserve_exact(fields.len())
-        .map_err(|_| MergeError::ValueLimit)?;
+    let mut entries = crate::try_vec_exact(fields.len(), MergeError::ValueLimit)?;
     entries.extend(fields);
     entries.sort_unstable_by(|(left, _), (right, _)| {
         right.len().cmp(&left.len()).then(left.cmp(right))
@@ -987,8 +967,7 @@ fn add_path_components(current: usize, additional: usize) -> Result<usize, Merge
 }
 
 fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), MergeError> {
-    let mut pending = Vec::new();
-    pending.try_reserve(1).map_err(|_| MergeError::ValueLimit)?;
+    let mut pending = crate::try_vec(1, MergeError::ValueLimit)?;
     pending.push((ValueRef::Map(record.root()), 0usize, 0usize, true));
     let mut values = 0usize;
     let mut path_components = 0usize;
@@ -1166,9 +1145,7 @@ fn facet_order(left: &RecordFacet<'_>, right: &RecordFacet<'_>) -> Ordering {
 }
 
 fn record_paths_admitted(record: &Record, fields: &[Path]) -> Result<bool, RecordError> {
-    let mut path = Vec::new();
-    path.try_reserve_exact(MAX_DEPTH + 1)
-        .map_err(|_| RecordError::SizeLimit)?;
+    let mut path = crate::try_vec_exact(MAX_DEPTH + 1, RecordError::SizeLimit)?;
     for entry in record.root().iter()? {
         let (key, value) = entry?;
         path.push(key);

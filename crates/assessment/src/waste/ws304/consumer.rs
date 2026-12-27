@@ -35,24 +35,12 @@ pub struct Ws304Item {
 }
 
 impl Ws304Item {
-    pub fn subject_id(&self) -> i128 {
-        self.subject_id
-    }
-
-    pub fn check(&self) -> CheckId {
-        self.check
-    }
-
-    pub fn result(&self) -> CheckResult {
-        self.result
-    }
-
-    pub fn pricing_evidence(&self) -> PricingEvidenceStatus {
-        self.pricing_evidence
-    }
-
-    pub fn evidence(&self) -> ObjectEvidence {
-        self.evidence
+    read_fields! {
+        value subject_id: i128;
+        value check: CheckId;
+        value result: CheckResult;
+        value pricing_evidence: PricingEvidenceStatus;
+        value evidence: ObjectEvidence;
     }
 }
 

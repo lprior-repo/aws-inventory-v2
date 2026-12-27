@@ -2,17 +2,10 @@ use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping};
 
-pub(super) const CFN: &[CfnMapping<'static>] = &[
-    CfnMapping::canonical("AWS::IoTSiteWise::Project"),
-    CfnMapping::canonical("AWS::IoTSiteWise::Dashboard"),
-    CfnMapping::canonical("AWS::IoTSiteWise::AccessPolicy"),
-    CfnMapping::canonical("AWS::IoTSiteWise::Workspace"),
-    CfnMapping::canonical("AWS::IoTSiteWise::Application"),
-    CfnMapping::canonical("AWS::IoTSiteWise::Dataset"),
-    CfnMapping::canonical("AWS::IoTSiteWise::Pipeline"),
-    CfnMapping::canonical("AWS::IoTSiteWise::Task"),
-    CfnMapping::canonical("AWS::IoTTwinMaker::Scene"),
-    CfnMapping::canonical("AWS::IoTTwinMaker::SyncJob"),
+pub(super) const CFN: &[CfnMapping<'static>] = crate::kind_map::source::canonical_rows![
+    IoTSiteWise => [Project, Dashboard, AccessPolicy, Workspace, Application, Dataset, Pipeline,
+        Task],
+    IoTTwinMaker => [Scene, SyncJob],
 ];
 
 pub(super) const API: &[ApiOnlyMapping<'static>] = &[ApiOnlyMapping {
@@ -22,19 +15,19 @@ pub(super) const API: &[ApiOnlyMapping<'static>] = &[ApiOnlyMapping {
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
     "iotsitewise" => {
-        "ListProjects" => "AWS::IoTSiteWise::Project",
-        "ListDashboards" => "AWS::IoTSiteWise::Dashboard",
-        "ListAccessPolicies" => "AWS::IoTSiteWise::AccessPolicy",
-        "ListWorkspaces" => "AWS::IoTSiteWise::Workspace",
-        "ListApplications" => "AWS::IoTSiteWise::Application",
-        "ListDatasets" => "AWS::IoTSiteWise::Dataset",
-        "ListPipelines" => "AWS::IoTSiteWise::Pipeline",
-        "ListTasks" => "AWS::IoTSiteWise::Task",
-        "ListTimeSeries" => "AWS::ApiOnly::IoTSiteWiseTimeSeries",
+        IoTSiteWise::Project => [ListProjects],
+        IoTSiteWise::Dashboard => [ListDashboards],
+        IoTSiteWise::AccessPolicy => [ListAccessPolicies],
+        IoTSiteWise::Workspace => [ListWorkspaces],
+        IoTSiteWise::Application => [ListApplications],
+        IoTSiteWise::Dataset => [ListDatasets],
+        IoTSiteWise::Pipeline => [ListPipelines],
+        IoTSiteWise::Task => [ListTasks],
+        ApiOnly::IoTSiteWiseTimeSeries => [ListTimeSeries],
     },
     "iottwinmaker" => {
-        "ListScenes" => "AWS::IoTTwinMaker::Scene",
-        "ListSyncJobs" => "AWS::IoTTwinMaker::SyncJob",
+        IoTTwinMaker::Scene => [ListScenes],
+        IoTTwinMaker::SyncJob => [ListSyncJobs],
     },
 ];
 

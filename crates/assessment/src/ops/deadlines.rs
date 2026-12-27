@@ -130,10 +130,7 @@ impl<'a> DeadlineCalendar<'a> {
 fn export_dated_entries<'a>(
     report: &DeadlineReport<'a>,
 ) -> Result<Vec<DeadlineCalendarEntry<'a>>, DeadlineError> {
-    let mut dated = Vec::new();
-    dated
-        .try_reserve_exact(report.pending.len())
-        .map_err(|_| DeadlineError::Allocation)?;
+    let mut dated = crate::try_vec_exact(report.pending.len(), DeadlineError::Allocation)?;
     for pending in &report.pending {
         dated.push(DeadlineCalendarEntry {
             date: pending.date,
@@ -149,10 +146,7 @@ fn export_dated_entries<'a>(
 fn reserve_undated_source_ids<'a>(
     report: &DeadlineReport<'a>,
 ) -> Result<Vec<&'a str>, DeadlineError> {
-    let mut undated = Vec::new();
-    undated
-        .try_reserve_exact(report.unknown.len())
-        .map_err(|_| DeadlineError::Allocation)?;
+    let mut undated = crate::try_vec_exact(report.unknown.len(), DeadlineError::Allocation)?;
     for unknown in &report.unknown {
         undated.push(unknown.signal.source);
     }

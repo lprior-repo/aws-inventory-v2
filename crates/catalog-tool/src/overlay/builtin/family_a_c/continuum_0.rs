@@ -1,7 +1,7 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("ListCollectors", project!(super::regional_arn("items", "collectorArn", None)?, ["collectorArn"])),
+    ("ListCollectors", arn_query("items", "collectorArn", None, &["collectorArn"])?),
     arn_listing("ListEnvironments", "items", "environmentArn", "nextToken")?,
     arn_listing("ListIntegrations", "items", "integrationArn", "nextToken")?,
 }}

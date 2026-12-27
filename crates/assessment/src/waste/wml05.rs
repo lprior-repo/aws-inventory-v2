@@ -670,49 +670,42 @@ pub fn classify_batch(
     policy: WmlPolicy,
     rates: WmlRates,
 ) -> Vec<WmlResult> {
-    let mut results: Vec<WmlResult> = Vec::new();
-    let mut binding_validity: Vec<bool> = Vec::new();
-    for input in inputs {
-        let payload_matches = input.binding.evidence_reference
-            == wml_payload_reference(&input.binding, input.check, input.evidence);
-        let classification = if payload_matches {
-            classify(input.check, input.evidence, policy, rates)
-        } else {
-            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
-        };
-        let mut result = WmlResult {
-            binding: input.binding.clone(),
-            check: input.check,
-            evidence: input.evidence,
-            classification,
-        };
-        let binding_valid = payload_matches
-            && aws_resource_kind_matches_check(input.check, input.binding.resource.kind.as_str())
-            && evidence_kind_matches_check(input.check, input.evidence.resource_kind)
-            && finding_for_result(view, &result).is_some();
-        if !binding_valid {
-            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-        }
-        if let Some((existing, existing_valid)) = results
-            .iter_mut()
-            .zip(binding_validity.iter_mut())
-            .find(|(existing, _)| {
-                existing.check == input.check
-                    && existing.binding.resource == input.binding.resource
-                    && existing.binding.source == input.binding.source
-                    && existing.binding.stable_id == input.binding.stable_id
-            })
-        {
-            if binding_valid && !*existing_valid {
-                *existing = result;
-                *existing_valid = true;
+    live_consumer::collect_first_valid(
+        inputs,
+        |input| {
+            let payload_matches = input.binding.evidence_reference
+                == wml_payload_reference(&input.binding, input.check, input.evidence);
+            let classification = if payload_matches {
+                classify(input.check, input.evidence, policy, rates)
+            } else {
+                Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+            };
+            let mut result = WmlResult {
+                binding: input.binding.clone(),
+                check: input.check,
+                evidence: input.evidence,
+                classification,
+            };
+            let binding_valid = payload_matches
+                && aws_resource_kind_matches_check(
+                    input.check,
+                    input.binding.resource.kind.as_str(),
+                )
+                && evidence_kind_matches_check(input.check, input.evidence.resource_kind)
+                && finding_for_result(view, &result).is_some();
+            if !binding_valid {
+                result.classification =
+                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
             }
-            continue;
-        }
-        results.push(result);
-        binding_validity.push(binding_valid);
-    }
-    results
+            (result, binding_valid)
+        },
+        |existing, input| {
+            existing.check == input.check
+                && existing.binding.resource == input.binding.resource
+                && existing.binding.source == input.binding.source
+                && existing.binding.stable_id == input.binding.stable_id
+        },
+    )
 }
 
 #[cfg(not(inventory_verus))]
@@ -825,48 +818,7 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
 }
 
 #[cfg(not(inventory_verus))]
-pub fn savings_input<'view, 'data>(
-    view: &AssessmentView<'data>,
-    assessment: &WmlAssessment,
-    recommendation: &SavingsRecommendation<'data>,
-    amount: Option<&'view str>,
-    currency: &'view str,
-    billing_period: BillingPeriod,
-) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
-where
-    'data: 'view,
-{
-    if matches!(
-        recommendation.outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } if monthly_savings_micros <= 0
-    ) {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let Some(validated) = live_consumer::validated_savings(
-        live_consumer::verified_result(
-            view,
-            recommendation.finding,
-            assessment.items(),
-            |result| {
-                (result.check == recommendation.check
-                    && result_evidence_matches(result, &recommendation.finding))
-                .then_some(result.binding.source.as_bytes())
-            },
-            finding_for_result,
-        )?,
-        |result| outcome_from_classification(result.classification),
-        &recommendation.outcome,
-        |outcome: &SavingsOutcome| outcome.amount_text(),
-        amount,
-        |_| Ok(()),
-    )?
-    else {
-        return Ok(None);
-    };
-    live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
-}
+live_consumer::impl_savings_input!(WmlAssessment);
 
 #[cfg(not(inventory_verus))]
 pub fn current_recommendations<'view>(

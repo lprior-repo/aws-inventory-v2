@@ -40,18 +40,19 @@ fn render_edge(
     row_step: usize,
 ) -> Result<(), RenderError> {
     let stable_id = edge_identity_id(route)?;
-    write!(output, "<g id=\"relationship-{stable_id}-{index}\" class=\"edge change-unknown evidence-{}\" data-direction=\"from-to\" data-status=\"{}\" data-change=\"unknown\" data-provenance=\"", status_class(route.resolution()), status_label(route.resolution())).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<g id=\"relationship-{stable_id}-{index}\" class=\"edge change-unknown evidence-{}\" data-direction=\"from-to\" data-status=\"{}\" data-change=\"unknown\" data-provenance=\"",
+        status_class(route.resolution()),
+        status_label(route.resolution())
+    )?;
     render_edge_record(output, route)?;
     render_edge_geometry(output, route, index, node_height, row_step)?;
     if route.destination().is_some() {
         escaped(output, route.edge().relation())?;
-        output
-            .write_str("</text>")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str("</text>")?;
     }
-    output
-        .write_str("</g>")
-        .map_err(|_| RenderError::SizeOverflow)
+    output.write_str("</g>").map_err(RenderError::from)
 }
 
 fn render_edge_record(
@@ -61,13 +62,9 @@ fn render_edge_record(
     let source = route.source().ok_or(RenderError::InvalidScene)?.node();
     let edge = route.edge();
     escaped(output, edge.provenance().as_str())?;
-    output
-        .write_str("\" data-relation=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-relation=\"")?;
     escaped(output, edge.relation())?;
-    output
-        .write_str("\" data-source=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-source=\"")?;
     escaped_identity(output, source)?;
     for (name, value) in [
         ("account", source.account.as_str()),
@@ -75,7 +72,7 @@ fn render_edge_record(
         ("kind", source.kind.as_str()),
         ("id", source.id.as_str()),
     ] {
-        write!(output, "\" data-source-{name}=\"").map_err(|_| RenderError::SizeOverflow)?;
+        write!(output, "\" data-source-{name}=\"")?;
         escaped(output, value)?;
     }
     write!(
@@ -86,30 +83,17 @@ fn render_edge_record(
         } else {
             "reference"
         }
-    )
-    .map_err(|_| RenderError::SizeOverflow)?;
+    )?;
     escaped(output, edge.target().account())?;
-    output
-        .write_str("\" data-target-region=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-region=\"")?;
     escaped(output, edge.target().region())?;
-    output
-        .write_str("\" data-target-resource-kind=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-resource-kind=\"")?;
     escaped(output, edge.target().kind())?;
-    output
-        .write_str("\" data-target-value=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-value=\"")?;
     escaped(output, edge.target().value())?;
-    output
-        .write_str("\" data-claim-kind=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str(claim_kind(edge.claimed_resolution()))
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str("\"><title>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-claim-kind=\"")?;
+    output.write_str(claim_kind(edge.claimed_resolution()))?;
+    output.write_str("\"><title>")?;
     render_edge_title(output, route)?;
     render_reference_metadata(output, edge)?;
     render_claim_metadata(output, edge.claimed_resolution())
@@ -120,48 +104,30 @@ fn render_reference_metadata(
     edge: &ReferenceOutcome<'_>,
 ) -> Result<(), RenderError> {
     let target = edge.target();
-    output
-        .write_str("</title><metadata data-reference-value=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</title><metadata data-reference-value=\"")?;
     escaped(output, target.value())?;
-    output
-        .write_str("\"><reference-value>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\"><reference-value>")?;
     escaped(output, target.value())?;
-    output
-        .write_str("</reference-value><reference-scope account=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</reference-value><reference-scope account=\"")?;
     escaped(output, target.account())?;
-    output
-        .write_str("\" region=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" region=\"")?;
     escaped(output, target.region())?;
-    output
-        .write_str("\" kind=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" kind=\"")?;
     escaped(output, target.kind())?;
-    output
-        .write_str("\" mode=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" mode=\"")?;
     escaped(output, mode_label(target.mode()))?;
-    output
-        .write_str("\" path=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" path=\"")?;
     for (index, field) in target.path().iter().enumerate() {
         if index > 0 {
-            output
-                .write_char('.')
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_char('.')?;
         }
-        write!(output, "{field}").map_err(|_| RenderError::SizeOverflow)?;
+        write!(output, "{field}")?;
     }
-    output
-        .write_str("\">")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\">")?;
     render_reference_components(output, edge)?;
     output
         .write_str("</reference-scope></metadata>")
-        .map_err(|_| RenderError::SizeOverflow)
+        .map_err(RenderError::from)
 }
 
 fn render_reference_components(
@@ -173,31 +139,21 @@ fn render_reference_components(
             output,
             "<component index=\"{index}\" mode=\"{}\" path=\"",
             mode_label(component.mode())
-        )
-        .map_err(|_| RenderError::SizeOverflow)?;
+        )?;
         for (path_index, field) in component.path().iter().enumerate() {
             if path_index > 0 {
-                output
-                    .write_char('.')
-                    .map_err(|_| RenderError::SizeOverflow)?;
+                output.write_char('.')?;
             }
-            write!(output, "{field}").map_err(|_| RenderError::SizeOverflow)?;
+            write!(output, "{field}")?;
         }
-        output
-            .write_str("\" value=\"")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str("\" value=\"")?;
         escaped(output, component.value())?;
-        output
-            .write_str("\"/>")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str("\"/>")?;
     }
     for (index, kind) in edge.target().candidate_kinds().iter().enumerate() {
-        write!(output, "<candidate-kind index=\"{index}\">")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        write!(output, "<candidate-kind index=\"{index}\">")?;
         escaped(output, kind)?;
-        output
-            .write_str("</candidate-kind>")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str("</candidate-kind>")?;
     }
     Ok(())
 }
@@ -208,33 +164,22 @@ fn render_claim_metadata(
 ) -> Result<(), RenderError> {
     match resolution {
         Resolution::Resolved(endpoint) => {
-            output
-                .write_str("<metadata data-claim-kind=\"resolved\" data-claimed-endpoint=\"")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str("<metadata data-claim-kind=\"resolved\" data-claimed-endpoint=\"")?;
             escaped_endpoint(output, *endpoint)?;
-            output
-                .write_str("\"/>")
-                .map_err(|_| RenderError::SizeOverflow)
+            output.write_str("\"/>").map_err(RenderError::from)
         }
         Resolution::Ambiguous(candidates) => {
-            output
-                .write_str("<metadata data-claim-kind=\"ambiguous\">")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str("<metadata data-claim-kind=\"ambiguous\">")?;
             for (index, endpoint) in candidates.iter().enumerate() {
-                write!(output, "<candidate index=\"{index}\" endpoint=\"")
-                    .map_err(|_| RenderError::SizeOverflow)?;
+                write!(output, "<candidate index=\"{index}\" endpoint=\"")?;
                 escaped_endpoint(output, *endpoint)?;
-                output
-                    .write_str("\"/>")
-                    .map_err(|_| RenderError::SizeOverflow)?;
+                output.write_str("\"/>")?;
             }
-            output
-                .write_str("</metadata>")
-                .map_err(|_| RenderError::SizeOverflow)
+            output.write_str("</metadata>").map_err(RenderError::from)
         }
         Resolution::Unresolved => output
             .write_str("<metadata data-claim-kind=\"unresolved\"/>")
-            .map_err(|_| RenderError::SizeOverflow),
+            .map_err(RenderError::from),
     }
 }
 
@@ -326,21 +271,19 @@ fn render_resolved_geometry(
         output,
         "<path class=\"relationship {}\" data-target-kind=\"resource\" data-target=\"",
         status_class(route.resolution())
-    )
-    .map_err(|_| RenderError::SizeOverflow)?;
+    )?;
     escaped_identity(output, destination.node())?;
     write!(
         output,
         "\" d=\"M {} {} C {} {}, {} {}, {} {}\" marker-end=\"url(#arrowhead)\"/>",
         start_x, source_y, control_start, source_y, control_end, target_y, end_x, target_y
-    )
-    .map_err(|_| RenderError::SizeOverflow)?;
+    )?;
     write!(
         output,
         "<text class=\"relation-label\" x=\"{label_x}\" y=\"{}\">",
         source_y.checked_sub(10).ok_or(RenderError::SizeOverflow)?
     )
-    .map_err(|_| RenderError::SizeOverflow)
+    .map_err(RenderError::from)
 }
 
 fn render_reference_geometry(
@@ -356,36 +299,32 @@ fn render_reference_geometry(
     let marker_x = from_x.checked_add(54).ok_or(RenderError::SizeOverflow)?;
     let label_x = from_x.checked_add(70).ok_or(RenderError::SizeOverflow)?;
     let label_y = ref_y.checked_add(4).ok_or(RenderError::SizeOverflow)?;
-    write!(output, "<path class=\"relationship {}\" data-target-kind=\"reference\" d=\"M {} {} L {} {}\" marker-end=\"url(#arrowhead)\"/><circle class=\"reference-marker\" cx=\"{marker_x}\" cy=\"{ref_y}\" r=\"8\"/><text class=\"claim-label\" x=\"{label_x}\" y=\"{label_y}\">", status_class(route.resolution()), from_x, source_y, marker_x, ref_y).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<path class=\"relationship {}\" data-target-kind=\"reference\" d=\"M {} {} L {} {}\" marker-end=\"url(#arrowhead)\"/><circle class=\"reference-marker\" cx=\"{marker_x}\" cy=\"{ref_y}\" r=\"8\"/><text class=\"claim-label\" x=\"{label_x}\" y=\"{label_y}\">",
+        status_class(route.resolution()),
+        from_x,
+        source_y,
+        marker_x,
+        ref_y
+    )?;
     render_reference(output, route.edge())?;
-    output
-        .write_str("</text>")
-        .map_err(|_| RenderError::SizeOverflow)
+    output.write_str("</text>").map_err(RenderError::from)
 }
 
 fn render_endpoint_metadata(
     output: &mut impl FmtWrite,
     key: &ResourceKey,
 ) -> Result<(), RenderError> {
-    output
-        .write_str("<metadata data-target-kind=\"resource\" data-target-account=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("<metadata data-target-kind=\"resource\" data-target-account=\"")?;
     escaped(output, key.account.as_str())?;
-    output
-        .write_str("\" data-target-region=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-region=\"")?;
     escaped(output, key.region.as_str())?;
-    output
-        .write_str("\" data-target-resource-kind=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-resource-kind=\"")?;
     escaped(output, key.kind.as_str())?;
-    output
-        .write_str("\" data-target-id=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-id=\"")?;
     escaped(output, key.id.as_str())?;
-    output
-        .write_str("\"/>")
-        .map_err(|_| RenderError::SizeOverflow)
+    output.write_str("\"/>").map_err(RenderError::from)
 }
 
 fn render_edge_title(
@@ -396,17 +335,13 @@ fn render_edge_title(
         output,
         route.source().ok_or(RenderError::InvalidScene)?.node(),
     )?;
-    output
-        .write_str(" → ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" → ")?;
     if let Some(destination) = route.destination() {
         escaped_identity(output, destination.node())?;
     } else {
         render_reference(output, route.edge())?;
     }
-    output
-        .write_str("; ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("; ")?;
     escaped(output, status_label(route.resolution()))
 }
 
@@ -421,7 +356,13 @@ pub(super) fn render_relationship_evidence(
     if !has_evidence {
         return Ok(());
     }
-    write!(output, "<g class=\"relationship-evidence\"><text class=\"section-title\" x=\"24\" y=\"{}\">Relationship evidence</text>", graph_bottom.checked_add(18).ok_or(RenderError::SizeOverflow)?).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<g class=\"relationship-evidence\"><text class=\"section-title\" x=\"24\" y=\"{}\">Relationship evidence</text>",
+        graph_bottom
+            .checked_add(18)
+            .ok_or(RenderError::SizeOverflow)?
+    )?;
     let mut row = 0usize;
     for (edge_index, route) in scene.routes().enumerate() {
         for (key_index, key) in route.edge().evidence_keys().iter().enumerate() {
@@ -447,7 +388,10 @@ pub(super) fn render_relationship_evidence(
                 .checked_sub(prefix)
                 .ok_or(RenderError::SizeOverflow)?
                 .max(1);
-            write!(output, "<text class=\"evidence-key\" id=\"relationship-evidence-{edge_index}-{key_index}\" x=\"24\" y=\"{y}\">edge {edge_index}, evidence {key_index}: ").map_err(|_| RenderError::SizeOverflow)?;
+            write!(
+                output,
+                "<text class=\"evidence-key\" id=\"relationship-evidence-{edge_index}-{key_index}\" x=\"24\" y=\"{y}\">edge {edge_index}, evidence {key_index}: "
+            )?;
             let mut wrapped = TextWrap {
                 output,
                 x: text_x,
@@ -458,16 +402,12 @@ pub(super) fn render_relationship_evidence(
             };
             wrapped.push(key)?;
             wrapped.finish()?;
-            output
-                .write_str("</text>")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str("</text>")?;
             row = row
                 .checked_add(lines.max(1))
                 .ok_or(RenderError::SizeOverflow)?;
         }
     }
-    output
-        .write_str("</g>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</g>")?;
     Ok(())
 }

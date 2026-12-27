@@ -1,47 +1,26 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("GetCollaboration", project!(
-            super::regional_arn("collaboration", "arn", None)?, ["arn"],
-            expand: from_binding("collaborationIdentifier", "ListCollaborations", "id")?)),
+    ("GetCollaboration", arn_expanded("collaboration", "arn", None, &["arn"], ("collaborationIdentifier", "ListCollaborations", "id"))?),
 }}
 
 plans! { part_1 {
-    ("GetConfiguredTable", project!(
-            super::regional_arn("configuredTable", "arn", None)?, ["arn"],
-            expand: from_binding("configuredTableIdentifier", "ListConfiguredTables", "id")?)),
-    ("GetMembership", project!(
-            super::regional_arn("membership", "arn", None)?, ["arn"],
-            expand: from_binding("membershipIdentifier", "ListMemberships", "id")?)),
-    ("ListAnalysisTemplates", project!(
-            super::regional_arn("analysisTemplateSummaries", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("membershipIdentifier", "ListMemberships", "id")?)),
+    ("GetConfiguredTable", arn_expanded("configuredTable", "arn", None, &["arn"], ("configuredTableIdentifier", "ListConfiguredTables", "id"))?),
+    ("GetMembership", arn_expanded("membership", "arn", None, &["arn"], ("membershipIdentifier", "ListMemberships", "id"))?),
+    ("ListAnalysisTemplates", arn_expanded("analysisTemplateSummaries", "arn", NEXT_TOKEN, &["arn"], ("membershipIdentifier", "ListMemberships", "id"))?),
 }}
 
 plans! { part_2 {
     arn_listing("ListCollaborations", "collaborationList", "arn", "nextToken")?,
-    ("ListConfiguredAudienceModelAssociations", project!(
-            super::regional_arn("configuredAudienceModelAssociationSummaries", "arn", Some(("nextToken", "nextToken")))?, ["arn", "configuredAudienceModelArn"],
-            expand: from_binding("membershipIdentifier", "ListMemberships", "id")?)),
-    ("ListConfiguredTableAssociations", project!(
-            super::regional_arn("configuredTableAssociationSummaries", "arn", Some(("nextToken", "nextToken")))?, ["arn", "configuredTableId"],
-            expand: from_binding("membershipIdentifier", "ListMemberships", "id")?)),
-    ("ListConfiguredTables", project!(
-            super::regional_arn("configuredTableSummaries", "arn", Some(("nextToken", "nextToken")))?, ["arn", "id"])),
-    ("ListIdMappingTables", project!(
-            super::regional_arn("idMappingTableSummaries", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("membershipIdentifier", "ListMemberships", "id")?)),
-    ("ListIdNamespaceAssociations", project!(
-            super::regional_arn("idNamespaceAssociationSummaries", "arn", Some(("nextToken", "nextToken")))?, ["arn", "inputReferenceConfig.inputReferenceArn"],
-            expand: from_binding("membershipIdentifier", "ListMemberships", "id")?)),
-    ("ListIntermediateTables", project!(
-            super::regional_arn("intermediateTableSummaries", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("membershipIdentifier", "ListMemberships", "id")?)),
+    ("ListConfiguredAudienceModelAssociations", arn_expanded("configuredAudienceModelAssociationSummaries", "arn", NEXT_TOKEN, &["arn", "configuredAudienceModelArn"], ("membershipIdentifier", "ListMemberships", "id"))?),
+    ("ListConfiguredTableAssociations", arn_expanded("configuredTableAssociationSummaries", "arn", NEXT_TOKEN, &["arn", "configuredTableId"], ("membershipIdentifier", "ListMemberships", "id"))?),
+    ("ListConfiguredTables", arn_query("configuredTableSummaries", "arn", NEXT_TOKEN, &["arn", "id"])?),
+    ("ListIdMappingTables", arn_expanded("idMappingTableSummaries", "arn", NEXT_TOKEN, &["arn"], ("membershipIdentifier", "ListMemberships", "id"))?),
+    ("ListIdNamespaceAssociations", arn_expanded("idNamespaceAssociationSummaries", "arn", NEXT_TOKEN, &["arn", "inputReferenceConfig.inputReferenceArn"], ("membershipIdentifier", "ListMemberships", "id"))?),
+    ("ListIntermediateTables", arn_expanded("intermediateTableSummaries", "arn", NEXT_TOKEN, &["arn"], ("membershipIdentifier", "ListMemberships", "id"))?),
     ("ListMembers", deferred("ListCollaborations includes collaborations the caller owns, joins, or is invited to; member records expose other accounts in shared collaborations, not caller-owned resources.")),
     arn_listing("ListMemberships", "membershipSummaries", "arn", "nextToken")?,
-    ("ListPrivacyBudgetTemplates", project!(
-            super::regional_arn("privacyBudgetTemplateSummaries", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("membershipIdentifier", "ListMemberships", "id")?)),
+    ("ListPrivacyBudgetTemplates", arn_expanded("privacyBudgetTemplateSummaries", "arn", NEXT_TOKEN, &["arn"], ("membershipIdentifier", "ListMemberships", "id"))?),
 }}
 
 model_deferrals! { pub(super),

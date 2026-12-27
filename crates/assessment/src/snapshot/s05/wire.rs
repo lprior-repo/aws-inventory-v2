@@ -100,10 +100,7 @@ pub(super) fn decode_outcome<'a>(
     if !evidence_count_admitted(evidence_count) {
         return Err(CodecError::Evidence);
     }
-    let mut evidence_keys = Vec::new();
-    evidence_keys
-        .try_reserve_exact(evidence_count)
-        .map_err(|_| CodecError::Evidence)?;
+    let mut evidence_keys = crate::try_vec_exact(evidence_count, CodecError::Evidence)?;
     for _ in 0..evidence_count {
         evidence_keys.push(read_text(
             decoder,
@@ -157,10 +154,7 @@ pub(super) fn decode_candidates<'a>(
     target: &Reference<'_>,
     count: usize,
 ) -> Result<Box<[Endpoint<'a>]>, CodecError> {
-    let mut candidates = Vec::new();
-    candidates
-        .try_reserve_exact(count)
-        .map_err(|_| CodecError::Bound)?;
+    let mut candidates = crate::try_vec_exact(count, CodecError::Bound)?;
     for _ in 0..count {
         let candidate = decode_candidate(decoder, target)?;
         if candidates

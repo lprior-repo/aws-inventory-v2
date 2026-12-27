@@ -10,6 +10,61 @@ use crate::{
 pub(super) type Entry = (&'static str, OperationOverlay);
 pub(super) type Query = &'static [&'static str];
 pub(super) type Bindings = &'static [(&'static str, &'static str, &'static str)];
+pub(super) type Decision = (&'static str, Review);
+
+#[derive(Clone, Copy)]
+pub(super) enum Review {
+    Summary(&'static str),
+    Requires(&'static str, &'static str),
+    Directory(&'static str),
+    Mutating(&'static str),
+    FreeTier(&'static str),
+    Custom(&'static str, &'static str),
+    Exact(&'static str),
+}
+
+impl Review {
+    pub(super) const fn summary(excerpt: &'static str) -> Self {
+        Self::Summary(excerpt)
+    }
+    pub(super) const fn requires(fields: &'static str, excerpt: &'static str) -> Self {
+        Self::Requires(fields, excerpt)
+    }
+    pub(super) const fn directory(excerpt: &'static str) -> Self {
+        Self::Directory(excerpt)
+    }
+    pub(super) const fn mutating(excerpt: &'static str) -> Self {
+        Self::Mutating(excerpt)
+    }
+    pub(super) const fn free_tier(excerpt: &'static str) -> Self {
+        Self::FreeTier(excerpt)
+    }
+    pub(super) const fn custom(prefix: &'static str, excerpt: &'static str) -> Self {
+        Self::Custom(prefix, excerpt)
+    }
+    pub(super) const fn exact(reason: &'static str) -> Self {
+        Self::Exact(reason)
+    }
+
+    fn render(self) -> String {
+        const SUMMARY: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection.";
+        const DIRECTORY: &str = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized.";
+        const MUTATING: &str =
+            "State-changing operation; no inventory read capability is approved.";
+        const FREE_TIER: &str = "Free Tier account-plan, usage, and activity APIs describe billing/usage rather than independently identifiable AWS infrastructure resources.";
+        match self {
+            Self::Summary(excerpt) => format!("{SUMMARY} Pinned operation: {excerpt}"),
+            Self::Requires(fields, excerpt) => format!(
+                "Requires {fields}; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: {excerpt}"
+            ),
+            Self::Directory(excerpt) => format!("{DIRECTORY} Pinned operation: {excerpt}"),
+            Self::Mutating(excerpt) => format!("{MUTATING} Pinned operation: {excerpt}"),
+            Self::FreeTier(excerpt) => format!("{FREE_TIER} Pinned operation: {excerpt}"),
+            Self::Custom(prefix, excerpt) => format!("{prefix} Pinned operation: {excerpt}"),
+            Self::Exact(reason) => reason.to_owned(),
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum K {
@@ -92,6 +147,9 @@ pub(super) const fn bound(
 pub(super) const fn karn(member: &'static str) -> K {
     K::Arn(member)
 }
+pub(super) const fn arn() -> K {
+    karn("arn")
+}
 pub(super) const fn kkey(members: &'static [&'static str]) -> K {
     K::Key(members)
 }
@@ -107,8 +165,17 @@ pub(super) const fn page() -> P {
 pub(super) const fn tok(output: &'static str) -> P {
     P::Token("nextToken", output)
 }
+pub(super) const fn next_token() -> P {
+    tok2("NextToken", "NextToken")
+}
+pub(super) const fn next() -> P {
+    tok("nextToken")
+}
 pub(super) const fn tok2(input: &'static str, output: &'static str) -> P {
     P::Token(input, output)
+}
+pub(super) const fn marker() -> P {
+    tok2("Marker", "Marker")
 }
 pub(super) const fn trunc(input: &'static str, output: &'static str, more: &'static str) -> P {
     P::Truncated(input, output, more)
@@ -244,6 +311,14 @@ macro_rules! inventory_rows {
 
 pub(super) use inventory_rows;
 
+macro_rules! decisions {
+    ($($operation:literal => $reason:expr,)+) => {
+        pub(super) const ENTRIES: &[super::support::Decision] = &[$(($operation, $reason)),+];
+    };
+}
+
+pub(super) use decisions;
+
 pub(super) fn entries(values: &[Op]) -> Result<Vec<Entry>, NameError> {
     values.iter().map(|value| value.entry()).collect()
 }
@@ -288,7 +363,7 @@ pub(super) fn denied_only(
 
 pub(super) fn deferred_only(
     service_name: &'static str,
-    dispositions: &'static [&'static [(&'static str, &'static str)]],
+    dispositions: &'static [&'static [Decision]],
 ) -> Result<ServiceOverlay, NameError> {
     reviewed(service_name, Vec::new(), dispositions, &[])
 }
@@ -296,7 +371,7 @@ pub(super) fn deferred_only(
 pub(super) fn reviewed(
     service_name: &str,
     callable: Vec<Entry>,
-    dispositions: &[&[(&'static str, &'static str)]],
+    dispositions: &[&[Decision]],
     denials: &[(&'static str, DenyReason)],
 ) -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(service_name, callable, dispositions, denials, &[])
@@ -305,7 +380,7 @@ pub(super) fn reviewed(
 pub(super) fn reviewed_with_model_deferrals(
     service_name: &str,
     callable: Vec<Entry>,
-    dispositions: &[&[(&'static str, &'static str)]],
+    dispositions: &[&[Decision]],
     denials: &[(&'static str, DenyReason)],
     model_deferrals: &[&'static str],
 ) -> Result<ServiceOverlay, NameError> {
@@ -318,7 +393,7 @@ pub(super) fn reviewed_with_model_deferrals(
                 dispositions
                     .iter()
                     .flat_map(|chunk| chunk.iter())
-                    .map(|(operation, reason)| deferred(operation, reason)),
+                    .map(|&(operation, reason)| deferred(operation, &reason.render())),
             )
             .chain(
                 denials

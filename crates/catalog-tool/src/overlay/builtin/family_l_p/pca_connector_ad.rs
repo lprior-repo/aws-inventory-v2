@@ -2,78 +2,35 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CreateConnector,
-            CreateDirectoryRegistration,
-            CreateServicePrincipalName,
-            CreateTemplate,
-            CreateTemplateGroupAccessControlEntry,
-            DeleteConnector,
-            DeleteDirectoryRegistration,
-            DeleteServicePrincipalName,
-            DeleteTemplate,
-            DeleteTemplateGroupAccessControlEntry,
-            TagResource,
-            UntagResource,
-            UpdateTemplate,
-            UpdateTemplateGroupAccessControlEntry
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(ops![GetConnector], "ConnectorArn"),
-    Group::context(ops![GetDirectoryRegistration], "DirectoryRegistrationArn"),
-    Group::context(
-        ops![GetServicePrincipalName],
-        "DirectoryRegistrationArn, ConnectorArn",
-    ),
-    Group::context(ops![GetTemplate], "TemplateArn"),
-    Group::context(
-        ops![GetTemplateGroupAccessControlEntry],
-        "TemplateArn, GroupSecurityIdentifier",
-    ),
-    Group::context(ops![ListTagsForResource], "ResourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CreateConnector, CreateDirectoryRegistration, CreateServicePrincipalName, CreateTemplate,
+        CreateTemplateGroupAccessControlEntry, DeleteConnector, DeleteDirectoryRegistration,
+        DeleteServicePrincipalName, DeleteTemplate, DeleteTemplateGroupAccessControlEntry,
+        TagResource, UntagResource, UpdateTemplate, UpdateTemplateGroupAccessControlEntry,
+    ],
+    context("ConnectorArn") => [GetConnector],
+    context("DirectoryRegistrationArn") => [GetDirectoryRegistration],
+    context("DirectoryRegistrationArn, ConnectorArn") => [GetServicePrincipalName],
+    context("TemplateArn") => [GetTemplate],
+    context("TemplateArn, GroupSecurityIdentifier") => [GetTemplateGroupAccessControlEntry],
+    context("ResourceArn") => [ListTagsForResource],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListConnectors",
-        "Connectors",
-        Id::Arn("Arn"),
-        Some(("NextToken", "NextToken")),
-        &["Arn", "CertificateAuthorityArn", "DirectoryId", "Status"],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListDirectoryRegistrations",
-        "DirectoryRegistrations",
-        Id::Arn("Arn"),
-        Some(("NextToken", "NextToken")),
-        &["Arn", "DirectoryId", "Status"],
-        None,
-    ),
+    inventory!(Region "ListConnectors", "Connectors", Id::Arn("Arn"), Next,
+        &["Arn", "CertificateAuthorityArn", "DirectoryId", "Status"]),
+    inventory!(Region "ListDirectoryRegistrations", "DirectoryRegistrations", Id::Arn("Arn"), Next,
+        &["Arn", "DirectoryId", "Status"]),
     Resource {
         bindings: &[("ConnectorArn", "ListConnectors", "Arn")],
-        ..Resource::regional_inventory(
-            "ListTemplates",
-            "Templates",
-            Id::Arn("Arn"),
-            Some(("NextToken", "NextToken")),
-            &["Arn", "ConnectorArn", "Name", "Status"],
-            None,
-        )
+        ..inventory!(Region "ListTemplates", "Templates", Id::Arn("Arn"), Next,
+            &["Arn", "ConnectorArn", "Name", "Status"])
     },
     Resource {
         bindings: &[("TemplateArn", "ListTemplates", "Arn")],
-        ..Resource::regional_inventory(
-            "ListTemplateGroupAccessControlEntries",
-            "AccessControlEntries",
-            Id::Correlated(&["TemplateArn"], &["GroupSecurityIdentifier"]),
-            Some(("NextToken", "NextToken")),
-            &["TemplateArn", "GroupSecurityIdentifier", "GroupDisplayName"],
-            None,
-        )
+        ..inventory!(Region "ListTemplateGroupAccessControlEntries", "AccessControlEntries", Id::Correlated(&["TemplateArn"], &["GroupSecurityIdentifier"]), Next,
+            &["TemplateArn", "GroupSecurityIdentifier", "GroupDisplayName"])
     },
     Resource {
         bindings: &[(
@@ -81,14 +38,8 @@ const RESOURCES: &[Resource] = &[
             "ListDirectoryRegistrations",
             "Arn",
         )],
-        ..Resource::regional_inventory(
-            "ListServicePrincipalNames",
-            "ServicePrincipalNames",
-            Id::Correlated(&["DirectoryRegistrationArn"], &["ConnectorArn"]),
-            Some(("NextToken", "NextToken")),
-            &["DirectoryRegistrationArn", "ConnectorArn", "Status"],
-            None,
-        )
+        ..inventory!(Region "ListServicePrincipalNames", "ServicePrincipalNames", Id::Correlated(&["DirectoryRegistrationArn"], &["ConnectorArn"]), Next,
+            &["DirectoryRegistrationArn", "ConnectorArn", "Status"])
     },
 ];
 

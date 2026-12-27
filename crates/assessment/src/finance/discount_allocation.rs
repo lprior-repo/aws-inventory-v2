@@ -397,10 +397,10 @@ fn update_usage_capacities(
     capacities: &mut HashMap<usize, i128>,
     allocations: &[AllocatedChargeGroup],
 ) -> Result<(), DiscountAllocationError> {
-    let mut updates = Vec::new();
-    updates
-        .try_reserve(allocations.len())
-        .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+    let mut updates = crate::try_vec(
+        allocations.len(),
+        DiscountAllocationError::AllocationFailure,
+    )?;
     for allocation in allocations {
         let capacity = capacities.get(&allocation.row_number()).copied().ok_or(
             DiscountAllocationError::MissingUsageCapacity {
@@ -457,10 +457,7 @@ fn index_eligible_usage<'data>(
         };
         match index.entry(key) {
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let mut targets = Vec::new();
-                targets
-                    .try_reserve(1)
-                    .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+                let mut targets = crate::try_vec(1, DiscountAllocationError::AllocationFailure)?;
                 targets.push(*row);
                 entry.insert(targets);
             }

@@ -79,10 +79,8 @@ pub(super) fn ownership_coverage_report(
     if bindings.len() > MAX_OWNERSHIP_COVERAGE_BINDINGS {
         return Err(OwnershipCoverageError::TooManyBindings);
     }
-    let mut ordered: Vec<&OwnershipCoverageBinding<'_>> = Vec::new();
-    ordered
-        .try_reserve_exact(bindings.len())
-        .map_err(|_| OwnershipCoverageError::Allocation)?;
+    let mut ordered: Vec<&OwnershipCoverageBinding<'_>> =
+        crate::try_vec_exact(bindings.len(), OwnershipCoverageError::Allocation)?;
     ordered.extend(bindings.iter());
     ordered.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
     if ordered
@@ -100,10 +98,8 @@ pub(super) fn ownership_coverage_report(
         })
         .filter(|count| *count <= MAX_OWNERSHIP_COVERAGE_BINDINGS)
         .ok_or(OwnershipCoverageError::TooManyBindings)?;
-    let mut inventory_resources = Vec::new();
-    inventory_resources
-        .try_reserve_exact(inventory_count)
-        .map_err(|_| OwnershipCoverageError::Allocation)?;
+    let mut inventory_resources =
+        crate::try_vec_exact(inventory_count, OwnershipCoverageError::Allocation)?;
     inventory_resources.extend(
         view.sections()
             .iter()
@@ -147,10 +143,7 @@ pub(super) fn ownership_coverage_report(
         })
         .filter(|count| *count <= MAX_OWNERSHIP_COVERAGE_BINDINGS)
         .ok_or(OwnershipCoverageError::TooManyBindings)?;
-    let mut assets = Vec::new();
-    assets
-        .try_reserve_exact(selected_count)
-        .map_err(|_| OwnershipCoverageError::Allocation)?;
+    let mut assets = crate::try_vec_exact(selected_count, OwnershipCoverageError::Allocation)?;
     for section in selected
         .sections()
         .iter()

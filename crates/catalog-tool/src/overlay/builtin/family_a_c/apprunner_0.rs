@@ -1,12 +1,8 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeAutoScalingConfiguration", project!(
-            super::regional_arn("AutoScalingConfiguration", "AutoScalingConfigurationArn", None)?, ["AutoScalingConfigurationArn"],
-            expand: from_binding( "AutoScalingConfigurationArn", "ListAutoScalingConfigurations", "AutoScalingConfigurationArn", )?)),
-    ("DescribeObservabilityConfiguration", project!(
-            super::regional_arn("ObservabilityConfiguration", "ObservabilityConfigurationArn", None)?, ["ObservabilityConfigurationArn"],
-            expand: from_binding( "ObservabilityConfigurationArn", "ListObservabilityConfigurations", "ObservabilityConfigurationArn", )?)),
+    ("DescribeAutoScalingConfiguration", arn_expanded("AutoScalingConfiguration", "AutoScalingConfigurationArn", None, &["AutoScalingConfigurationArn"], ("AutoScalingConfigurationArn", "ListAutoScalingConfigurations", "AutoScalingConfigurationArn"))?),
+    ("DescribeObservabilityConfiguration", arn_expanded("ObservabilityConfiguration", "ObservabilityConfigurationArn", None, &["ObservabilityConfigurationArn"], ("ObservabilityConfigurationArn", "ListObservabilityConfigurations", "ObservabilityConfigurationArn"))?),
     ("DescribeService", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("ServiceArn", "ListServices", "ServiceArn")?,
@@ -36,15 +32,11 @@ plans! { part_0 {
             ],
             ..super::regional_arn("Service", "ServiceArn", None)?
         }),
-    ("DescribeVpcConnector", project!(
-            super::regional_arn("VpcConnector", "VpcConnectorArn", None)?, ["VpcConnectorArn"],
-            expand: from_binding("VpcConnectorArn", "ListVpcConnectors", "VpcConnectorArn")?)),
+    ("DescribeVpcConnector", arn_expanded("VpcConnector", "VpcConnectorArn", None, &["VpcConnectorArn"], ("VpcConnectorArn", "ListVpcConnectors", "VpcConnectorArn"))?),
 }}
 
 plans! { part_1 {
-    ("DescribeVpcIngressConnection", project!(
-            super::regional_arn("VpcIngressConnection", "VpcIngressConnectionArn", None)?, ["VpcIngressConnectionArn"],
-            expand: from_binding( "VpcIngressConnectionArn", "ListVpcIngressConnections", "VpcIngressConnectionArn", )?)),
+    ("DescribeVpcIngressConnection", arn_expanded("VpcIngressConnection", "VpcIngressConnectionArn", None, &["VpcIngressConnectionArn"], ("VpcIngressConnectionArn", "ListVpcIngressConnections", "VpcIngressConnectionArn"))?),
     ("ListAutoScalingConfigurations", OperationOverlay {
             fixed: [(path("LatestOnly")?, FixedValue::Boolean(false))]
                 .into_iter()
@@ -53,7 +45,7 @@ plans! { part_1 {
             ..super::regional_arn(
                 "AutoScalingConfigurationSummaryList",
                 "AutoScalingConfigurationArn",
-                Some(("NextToken", "NextToken")),
+                NEXT_TOKEN_UPPER,
             )?
         }),
     arn_listing("ListConnections", "ConnectionSummaryList", "ConnectionArn", "NextToken")?,
@@ -65,7 +57,7 @@ plans! { part_1 {
             ..super::regional_arn(
                 "ObservabilityConfigurationSummaryList",
                 "ObservabilityConfigurationArn",
-                Some(("NextToken", "NextToken")),
+                NEXT_TOKEN_UPPER,
             )?
         }),
     arn_listing("ListServices", "ServiceSummaryList", "ServiceArn", "NextToken")?,

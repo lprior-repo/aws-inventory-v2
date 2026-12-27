@@ -11,7 +11,7 @@ plans! { part_0 {
             ..super::regional_arn(
                 "frameworkMetadataList",
                 "arn",
-                Some(("nextToken", "nextToken")),
+                NEXT_TOKEN,
             )?
         }),
 }}
@@ -29,7 +29,7 @@ plans! { part_1 {
             ..super::regional_arn(
                 "controlMetadataList",
                 "arn",
-                Some(("nextToken", "nextToken")),
+                NEXT_TOKEN,
             )?
         }),
 }}

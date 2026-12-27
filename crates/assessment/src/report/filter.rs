@@ -508,14 +508,9 @@ pub(super) fn project_report_with_ordered_metadata<'view, 'data>(
     filter: ReportFilter<'_>,
     ordered_metadata: &[&ResourceMetadata<'data>],
 ) -> Result<FilteredReport<'view, 'data>, FilterError> {
-    let mut sections = Vec::new();
-    sections
-        .try_reserve_exact(view.sections().len())
-        .map_err(|_| FilterError::Allocation)?;
-    let mut historical_sections = Vec::new();
-    historical_sections
-        .try_reserve_exact(view.historical_sections().len())
-        .map_err(|_| FilterError::Allocation)?;
+    let mut sections = crate::try_vec_exact(view.sections().len(), FilterError::Allocation)?;
+    let mut historical_sections =
+        crate::try_vec_exact(view.historical_sections().len(), FilterError::Allocation)?;
     let mut unknown = UnknownRows::default();
     for section in view.sections() {
         sections.push(project_section(
@@ -550,10 +545,8 @@ pub(super) fn order_and_validate_metadata<'metadata, 'data>(
     if metadata.len() > MAX_RESOURCE_METADATA {
         return Err(FilterError::TooManyMetadata);
     }
-    let mut ordered: Vec<&'metadata ResourceMetadata<'data>> = Vec::new();
-    ordered
-        .try_reserve_exact(metadata.len())
-        .map_err(|_| FilterError::Allocation)?;
+    let mut ordered: Vec<&'metadata ResourceMetadata<'data>> =
+        crate::try_vec_exact(metadata.len(), FilterError::Allocation)?;
     ordered.extend(metadata.iter());
     ordered.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
     let unique = !ordered
@@ -568,10 +561,7 @@ pub(super) fn order_and_validate_metadata<'metadata, 'data>(
     if resource_count > MAX_RESOURCE_METADATA {
         return Err(FilterError::TooManyMetadata);
     }
-    let mut resources = Vec::new();
-    resources
-        .try_reserve_exact(resource_count)
-        .map_err(|_| FilterError::Allocation)?;
+    let mut resources = crate::try_vec_exact(resource_count, FilterError::Allocation)?;
     resources.extend(
         view.sections()
             .iter()
@@ -622,10 +612,8 @@ fn project_explanations<'data>(
     section: &SectionView<'data>,
     retained: &[ScopeOutcomeEvidence<'data>],
 ) -> Result<Vec<ScopeExplanation<'data>>, FilterError> {
-    let mut explanations = Vec::new();
-    explanations
-        .try_reserve_exact(section.scope_explanations().len())
-        .map_err(|_| FilterError::Allocation)?;
+    let mut explanations =
+        crate::try_vec_exact(section.scope_explanations().len(), FilterError::Allocation)?;
     explanations.extend(section.scope_explanations().iter().copied().filter(|item| {
         retained
             .iter()
@@ -640,10 +628,7 @@ fn project_links<'view, 'data>(
     metadata: &[&ResourceMetadata<'data>],
     unknown: &mut UnknownRows<'data>,
 ) -> Result<Vec<&'view SourceLink<'data>>, FilterError> {
-    let mut links = Vec::new();
-    links
-        .try_reserve_exact(section.source_links().len())
-        .map_err(|_| FilterError::Allocation)?;
+    let mut links = crate::try_vec_exact(section.source_links().len(), FilterError::Allocation)?;
     for link in section.source_links() {
         let resource = link.resource();
         let outcome = filter.resource_matches(resource, metadata_for(metadata, resource));
@@ -663,10 +648,8 @@ fn project_resources<'data>(
     metadata: &[&ResourceMetadata<'data>],
     unknown: &mut UnknownRows<'data>,
 ) -> Result<Vec<ResourceCoverageEvidence<'data>>, FilterError> {
-    let mut retained = Vec::new();
-    retained
-        .try_reserve_exact(section.resource_coverage().len())
-        .map_err(|_| FilterError::Allocation)?;
+    let mut retained =
+        crate::try_vec_exact(section.resource_coverage().len(), FilterError::Allocation)?;
     for evidence in section.resource_coverage() {
         let resource = evidence.resource();
         let outcome = filter.resource_matches(resource, metadata_for(metadata, resource));
@@ -686,10 +669,8 @@ fn project_scopes<'data>(
     metadata: &[&ResourceMetadata<'data>],
     unknown: &mut UnknownRows<'data>,
 ) -> Result<Vec<ScopeOutcomeEvidence<'data>>, FilterError> {
-    let mut retained = Vec::new();
-    retained
-        .try_reserve_exact(section.scope_outcomes().len())
-        .map_err(|_| FilterError::Allocation)?;
+    let mut retained =
+        crate::try_vec_exact(section.scope_outcomes().len(), FilterError::Allocation)?;
     for evidence in section.scope_outcomes() {
         let scope = evidence.scope();
         let binding = scope
@@ -711,10 +692,7 @@ fn project_findings<'data>(
     filter: ReportFilter<'_>,
     metadata: &[&ResourceMetadata<'data>],
 ) -> Result<Vec<FindingView<'data>>, FilterError> {
-    let mut retained = Vec::new();
-    retained
-        .try_reserve_exact(section.findings().len())
-        .map_err(|_| FilterError::Allocation)?;
+    let mut retained = crate::try_vec_exact(section.findings().len(), FilterError::Allocation)?;
     for finding in section.findings() {
         if filter
             .resource_matches(

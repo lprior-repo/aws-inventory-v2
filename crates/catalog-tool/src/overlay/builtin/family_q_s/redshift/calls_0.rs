@@ -1,73 +1,69 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "DescribeClusterSnapshots",
-        "Snapshots",
-        "SnapshotArn",
-        Inventory::MARKER_REGION,
-    )
-    .tags("Tags")
-    .query(&["ClusterIdentifier"]),
-    Inventory::key(
+    arn("DescribeClusterSnapshots", "Snapshots", "SnapshotArn")
+        .marker()
+        .tags("Tags")
+        .query(&["ClusterIdentifier"]),
+    key(
         "DescribeClusterParameterGroups",
         "ParameterGroups",
         &["ParameterGroupName"],
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
-    Inventory::key(
+    key(
         "DescribeClusterSecurityGroups",
         "ClusterSecurityGroups",
         &["ClusterSecurityGroupName"],
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
-    Inventory::key(
+    key(
         "DescribeClusterSubnetGroups",
         "ClusterSubnetGroups",
         &["ClusterSubnetGroupName"],
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
-    Inventory::key(
+    key(
         "DescribeHsmClientCertificates",
         "HsmClientCertificates",
         &["HsmClientCertificateIdentifier"],
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
-    Inventory::key(
+    key(
         "DescribeHsmConfigurations",
         "HsmConfigurations",
         &["HsmConfigurationIdentifier"],
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
-    Inventory::key(
+    key(
         "DescribeEventSubscriptions",
         "EventSubscriptionsList",
         &["CustSubscriptionId"],
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
-    Inventory::key(
+    key(
         "DescribeReservedNodes",
         "ReservedNodes",
         &["ReservedNodeId"],
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::key(
+    )
+    .marker(),
+    key(
         "DescribeEndpointAccess",
         "EndpointAccessList",
         &["EndpointName"],
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::arn(
+    )
+    .marker(),
+    arn(
         "DescribeRedshiftIdcApplications",
         "RedshiftIdcApplications",
         "RedshiftIdcApplicationArn",
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
 ];

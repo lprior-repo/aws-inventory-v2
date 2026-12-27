@@ -1,8 +1,7 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("GetIntelligenceConfiguration", project!(
-            read("$", keys(&["accountId"])?, Scope::Region, Paginator::None)?, ["accountId"])),
+    ("GetIntelligenceConfiguration", key_query_cursor("$", &["accountId"], Paginator::None, &["accountId"], None, None)?),
 }}
 
 plans! { part_1 {
@@ -23,7 +22,7 @@ plans! { part_2 {
     ("ListAnomalies", deferred("Anomaly observations lack a reviewed stable identity and bounded discovery contract.")),
     ("ListExperimentRuns", deferred("Experiment runs lack a reviewed stable identity and safe parent enumeration.")),
     ("ListExperiments", deferred("Experiment summaries lack a reviewed stable identity and inventory scope.")),
-    ("ListLookups", project!(super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?, ["name"])),
+    ("ListLookups", arn_query("items", "arn", NEXT_TOKEN, &["name"])?),
     ("ListObservations", deferred("Observations lack a reviewed stable identity and bounded discovery contract.")),
     ("ListOmniSlos", deferred("Requires spaceId; no reviewed space-scoped enumeration or stable SLO identity is available.")),
 }}

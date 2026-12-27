@@ -1,47 +1,24 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListConnectors",
-        "Connectors",
-        "ConnectorArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListConnectorsV2",
-        "Connectors",
-        "ConnectorArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListAutomationRulesV2",
-        "Rules",
-        "RuleArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
-        "ListExportJobsV2",
-        "Items",
-        &["ExportJobId"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
+    arn("ListConnectors", "Connectors", "ConnectorArn"),
+    arn("ListConnectorsV2", "Connectors", "ConnectorArn"),
+    arn("ListAutomationRulesV2", "Rules", "RuleArn"),
+    key("ListExportJobsV2", "Items", &["ExportJobId"]),
+    key(
         "ListFreeTrialStatusesV2",
         "AccountFreeTrialStatuses",
         &["AccountId"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::AccountList("AccountIds")]),
-    Inventory::key(
+    key(
         "ListInvitations",
         "Invitations",
         &["AccountId", "InvitationId"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
+    key(
         "ListOrganizationAdminAccounts",
         "AdminAccounts",
         &["AccountId"],
-        Inventory::NEXT_REGION,
     ),
 ];

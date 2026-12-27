@@ -2,98 +2,44 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CreateConfigurationSet,
-            CreateConfigurationSetEventDestination,
-            CreateDedicatedIpPool,
-            CreateDeliverabilityTestReport,
-            CreateEmailIdentity,
-            DeleteConfigurationSet,
-            DeleteConfigurationSetEventDestination,
-            DeleteDedicatedIpPool,
-            DeleteEmailIdentity,
-            PutAccountDedicatedIpWarmupAttributes,
-            PutAccountSendingAttributes,
-            PutConfigurationSetDeliveryOptions,
-            PutConfigurationSetReputationOptions,
-            PutConfigurationSetSendingOptions,
-            PutConfigurationSetTrackingOptions,
-            PutDedicatedIpInPool,
-            PutDedicatedIpWarmupAttributes,
-            PutDeliverabilityDashboardOption,
-            PutEmailIdentityDkimAttributes,
-            PutEmailIdentityFeedbackAttributes,
-            PutEmailIdentityMailFromAttributes,
-            SendEmail,
-            TagResource,
-            UntagResource,
-            UpdateConfigurationSetEventDestination
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::summary(ops![
-        GetAccount,
-        GetDedicatedIps,
-        GetDeliverabilityDashboardOptions,
-        ListDeliverabilityTestReports
-    ]),
-    Group::context(ops![GetBlacklistReports], "BlacklistItemNames"),
-    Group::context(
-        ops![GetConfigurationSetEventDestinations],
-        "ConfigurationSetName",
-    ),
-    Group::context(ops![GetDedicatedIp], "Ip"),
-    Group::context(ops![GetDeliverabilityTestReport], "ReportId"),
-    Group::context(ops![GetDomainDeliverabilityCampaign], "CampaignId"),
-    Group::context(
-        ops![GetDomainStatisticsReport],
-        "Domain, StartDate, EndDate",
-    ),
-    Group::context(ops![GetEmailIdentity], "EmailIdentity"),
-    Group::context(
-        ops![ListDomainDeliverabilityCampaigns],
-        "StartDate, EndDate, SubscribedDomain",
-    ),
-    Group::context(ops![ListTagsForResource], "ResourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CreateConfigurationSet, CreateConfigurationSetEventDestination, CreateDedicatedIpPool,
+        CreateDeliverabilityTestReport, CreateEmailIdentity, DeleteConfigurationSet,
+        DeleteConfigurationSetEventDestination, DeleteDedicatedIpPool, DeleteEmailIdentity,
+        PutAccountDedicatedIpWarmupAttributes, PutAccountSendingAttributes,
+        PutConfigurationSetDeliveryOptions, PutConfigurationSetReputationOptions,
+        PutConfigurationSetSendingOptions, PutConfigurationSetTrackingOptions, PutDedicatedIpInPool,
+        PutDedicatedIpWarmupAttributes, PutDeliverabilityDashboardOption,
+        PutEmailIdentityDkimAttributes, PutEmailIdentityFeedbackAttributes,
+        PutEmailIdentityMailFromAttributes, SendEmail, TagResource, UntagResource,
+        UpdateConfigurationSetEventDestination,
+    ],
+    summary => [
+        GetAccount, GetDedicatedIps, GetDeliverabilityDashboardOptions,
+        ListDeliverabilityTestReports,
+    ],
+    context("BlacklistItemNames") => [GetBlacklistReports],
+    context("ConfigurationSetName") => [GetConfigurationSetEventDestinations],
+    context("Ip") => [GetDedicatedIp],
+    context("ReportId") => [GetDeliverabilityTestReport],
+    context("CampaignId") => [GetDomainDeliverabilityCampaign],
+    context("Domain, StartDate, EndDate") => [GetDomainStatisticsReport],
+    context("EmailIdentity") => [GetEmailIdentity],
+    context("StartDate, EndDate, SubscribedDomain") => [ListDomainDeliverabilityCampaigns],
+    context("ResourceArn") => [ListTagsForResource],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListConfigurationSets",
-        "ConfigurationSets",
-        Id::Key(&["$"]),
-        Some(("NextToken", "NextToken")),
-        &["$"],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListDedicatedIpPools",
-        "DedicatedIpPools",
-        Id::Key(&["$"]),
-        Some(("NextToken", "NextToken")),
-        &["$"],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListEmailIdentities",
-        "EmailIdentities",
-        Id::Key(&["IdentityName"]),
-        Some(("NextToken", "NextToken")),
-        &["IdentityName", "IdentityType"],
-        None,
-    ),
+    inventory!(Region "ListConfigurationSets", "ConfigurationSets", Id::Key(&["$"]), Next,
+        &["$"]),
+    inventory!(Region "ListDedicatedIpPools", "DedicatedIpPools", Id::Key(&["$"]), Next, &["$"]),
+    inventory!(Region "ListEmailIdentities", "EmailIdentities", Id::Key(&["IdentityName"]), Next,
+        &["IdentityName", "IdentityType"]),
     Resource {
         bindings: &[("ConfigurationSetName", "ListConfigurationSets", "$")],
-        ..Resource::regional_inventory(
-            "GetConfigurationSet",
-            "$",
-            Id::Key(&["ConfigurationSetName"]),
-            None,
-            &["ConfigurationSetName"],
-            Some("Tags"),
-        )
+        ..inventory!(Region "GetConfigurationSet", "$", Id::Key(&["ConfigurationSetName"]), None,
+            &["ConfigurationSetName"], tags: "Tags")
     },
 ];
 

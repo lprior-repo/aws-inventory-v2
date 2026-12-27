@@ -2,7 +2,7 @@ use crate::evidence::view::MAX_RESOURCE_COVERAGE;
 use crate::report::redaction::{SafeResourceRow, ShareSafeReport};
 use thiserror::Error;
 
-use super::field::{FieldError, append_field, encoded_field_len};
+use super::field::{self, FieldError};
 
 mod decision;
 
@@ -11,7 +11,6 @@ pub const MAX_INVENTORY_CSV_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
 pub const INVENTORY_CSV_HEADER: &str =
     "account,resource_type,resource_id,region,cost_micros,risk_score,coverage\r\n";
 const INVENTORY_CSV_COLUMNS: usize = 7;
-const CSV_LINE_ENDING: &str = "\r\n";
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum InventoryCsvError {
@@ -144,32 +143,17 @@ enum CsvField<'a> {
     Text(&'a str),
 }
 
-impl CsvField<'_> {
-    fn encoded_len(self) -> Result<usize, InventoryCsvError> {
+impl<'a> CsvField<'a> {
+    const fn as_text(self) -> &'a str {
         match self {
-            Self::Text(value) => Ok(encoded_field_len(value)?),
-        }
-    }
-
-    fn append(self, output: &mut String) -> Result<(), InventoryCsvError> {
-        match self {
-            Self::Text(value) => Ok(append_field(output, value)?),
+            Self::Text(value) => value,
         }
     }
 }
 
 fn record_len(fields: &[CsvField<'_>; INVENTORY_CSV_COLUMNS]) -> Result<usize, InventoryCsvError> {
-    let field_bytes = fields.iter().try_fold(0usize, |total, field| {
-        decision::admitted_output_length(total, field.encoded_len()?, usize::MAX)
-            .ok_or(InventoryCsvError::OutputTooLarge)
-    })?;
-    let punctuation = fields
-        .len()
-        .checked_sub(1)
-        .and_then(|separators| separators.checked_add(CSV_LINE_ENDING.len()))
-        .ok_or(InventoryCsvError::OutputTooLarge)?;
-    decision::admitted_output_length(field_bytes, punctuation, usize::MAX)
-        .ok_or(InventoryCsvError::OutputTooLarge)
+    let values = fields.map(CsvField::as_text);
+    field::encoded_record_len(&values).map_err(InventoryCsvError::Field)
 }
 
 fn append_record(
@@ -177,18 +161,13 @@ fn append_record(
     fields: &[CsvField<'_>; INVENTORY_CSV_COLUMNS],
     output_limit: usize,
 ) -> Result<(), InventoryCsvError> {
-    let measured_bytes = record_len(fields)?;
+    let values = fields.map(CsvField::as_text);
+    let measured_bytes = field::encoded_record_len(&values).map_err(InventoryCsvError::Field)?;
     if decision::admitted_output_length(output.len(), measured_bytes, output_limit).is_none() {
         return Err(InventoryCsvError::OutputTooLarge);
     }
     let start = output.len();
-    for (index, field) in fields.iter().copied().enumerate() {
-        if index > 0 {
-            output.push(',');
-        }
-        field.append(output)?;
-    }
-    output.push_str(CSV_LINE_ENDING);
+    field::append_record(output, &values).map_err(InventoryCsvError::Field)?;
     let appended_bytes = output
         .len()
         .checked_sub(start)

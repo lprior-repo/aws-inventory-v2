@@ -1,46 +1,28 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, correlated, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
-        "ListSystems",
-        "systemSummaries",
-        &["systemId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListServices",
-        "serviceSummaries",
-        "serviceArn",
-        Inventory::LOWER_NEXT_REGION,
-    )
-    .input(&[Input::Account("accountId")]),
-    Inventory::arn(
-        "ListPolicies",
-        "policySummaries",
-        "policyArn",
-        Inventory::LOWER_NEXT_REGION,
-    )
-    .input(&[Input::Account("accountId")]),
-    Inventory::key(
+    key("ListSystems", "systemSummaries", &["systemId"]).lower(),
+    arn("ListServices", "serviceSummaries", "serviceArn")
+        .lower()
+        .input(&[Input::Account("accountId")]),
+    arn("ListPolicies", "policySummaries", "policyArn")
+        .lower()
+        .input(&[Input::Account("accountId")]),
+    key(
         "ListDependencies",
         "dependencySummaries",
         &["serviceArn", "dependencyId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::correlated(
-        "ListTests",
-        "tests",
-        "serviceArn",
-        &["testId"],
-        Inventory::LOWER_NEXT_REGION,
     )
-    .input(&[Input::Parent("serviceArn", "ListServices", "serviceArn")]),
-    Inventory::correlated(
+    .lower(),
+    correlated("ListTests", "tests", "serviceArn", &["testId"])
+        .lower()
+        .input(&[Input::Parent("serviceArn", "ListServices", "serviceArn")]),
+    correlated(
         "ListInputSources",
         "inputSourceSummaries",
         "serviceArn",
         &["inputSourceId"],
-        Inventory::LOWER_NEXT_REGION,
     )
+    .lower()
     .input(&[Input::Parent("serviceArn", "ListServices", "serviceArn")]),
 ];

@@ -1,8 +1,8 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn};
 
-pub(super) const CALLS: &[Inventory] = &[Inventory::arn(
+pub(super) const CALLS: &[Inventory] = &[arn(
     "ListLinkedWhatsAppBusinessAccounts",
     "linkedAccounts",
     "arn",
-    Inventory::LOWER_NEXT_REGION,
-)];
+)
+.lower()];

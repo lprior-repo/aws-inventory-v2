@@ -1,9 +1,9 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("ListDashboards", project!(read("dashboards", arn("arn")?, Scope::Account, token("nextToken", "nextToken")?)?, ["arn"])),
+    ("ListDashboards", project!(read("dashboards", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),
     ("ListScheduledReports", project!(
-            read("scheduledReports", arn("arn")?, Scope::Account, token("nextToken", "nextToken")?)?, ["arn"])),
+            read("scheduledReports", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),
 }}
 
 reviewed_deferrals! {

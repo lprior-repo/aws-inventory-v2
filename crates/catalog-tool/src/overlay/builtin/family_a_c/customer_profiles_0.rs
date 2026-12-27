@@ -1,14 +1,11 @@
 use super::support::*;
 
 plans! { part_1 {
-    ("GetDomain", project!(
-            read("$", keys(&["DomainName"])?, Scope::Region, Paginator::None)?, ["DomainName"],
-            expand: from_binding("DomainName", "ListDomains", "DomainName")?, tags: Some(path("Tags")?))),
+    ("GetDomain", key_query_cursor("$", &["DomainName"], Paginator::None, &["DomainName"], Some("Tags"), Some(("DomainName", "ListDomains", "DomainName")))?),
 }}
 
 plans! { part_2 {
-    ("ListDomains", project!(
-            read("Items", keys(&["DomainName"])?, Scope::Region, token("NextToken", "NextToken")?)?, ["DomainName"], tags: Some(path("Tags")?))),
+    ("ListDomains", key_query_cursor("Items", &["DomainName"], same_token("NextToken")?, &["DomainName"], Some("Tags"), None)?),
 }}
 
 plans! { part_3 {

@@ -1,15 +1,9 @@
-use super::super::construction::Decisions;
-use crate::classes::DenyReason;
-
-pub(super) const DECISIONS: Decisions = Decisions {
-    deferred: &[],
-    denied: &[(
-        DenyReason::Mutating,
-        &[
-            "UpdateAppVersion",
-            "UpdateAppVersionAppComponent",
-            "UpdateAppVersionResource",
-            "UpdateResiliencyPolicy",
+service_decisions! {
+    defer {}
+    deny {
+        Mutating => [
+            UpdateAppVersion, UpdateAppVersionAppComponent, UpdateAppVersionResource,
+            UpdateResiliencyPolicy,
         ],
-    )],
-};
+    }
+}

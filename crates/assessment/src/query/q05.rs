@@ -263,9 +263,7 @@ fn build_resources<'a>(
     period: PeriodId<'a>,
     cancel: &CancellationToken,
 ) -> Result<(Vec<ResourcePeriodRow<'a>>, BTreeMap<&'a ResourceKey, usize>), JoinError> {
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(resources.len())
-        .map_err(|_| JoinError::Allocation)?;
+    let mut rows = crate::try_vec_exact(resources.len(), JoinError::Allocation)?;
     let mut positions = BTreeMap::new();
     for (index, resource) in resources.iter().enumerate() {
         if cancel.is_cancelled() {

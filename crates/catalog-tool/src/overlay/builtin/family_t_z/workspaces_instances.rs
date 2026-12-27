@@ -1,10 +1,10 @@
-use super::{Policy, reviewed, workspaces_instances_plans_1};
+use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "workspaces-instances",
-        workspaces_instances_plans_1::plans()?,
+        super::rows::compiled(super::workspaces_instances_plans_1::ROWS)?,
         &[
             (
                 "AssociateVolume CreateVolume CreateWorkspaceInstance DeleteVolume DeleteWorkspaceInstance DisassociateVolume ModifyVolume TagResource UntagResource",

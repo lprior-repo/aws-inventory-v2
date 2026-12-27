@@ -2,12 +2,9 @@ use super::support::*;
 
 plans! { part_0 {
     arn_listing("DescribeConnectorProfiles", "connectorProfileDetails", "connectorProfileArn", "nextToken")?,
-    ("DescribeFlow", project!(
-            super::regional_arn("$", "flowArn", None)?, ["flowArn"],
-            expand: from_binding("flowName", "ListFlows", "flowName")?, tags: Some(path("tags")?))),
+    ("DescribeFlow", arn_expanded_tagged("$", "flowArn", None, &["flowArn"], ("flowName", "ListFlows", "flowName"), "tags")?),
     key_listing("ListConnectors", "connectors", "connectorLabel", "nextToken")?,
-    ("ListFlows", project!(
-            super::regional_arn("flows", "flowArn", Some(("nextToken", "nextToken")))?, ["flowArn"], tags: Some(path("tags")?))),
+    ("ListFlows", arn_tagged("flows", "flowArn", NEXT_TOKEN, &["flowArn"], "tags")?),
 }}
 
 model_deferrals! { pub(super),

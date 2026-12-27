@@ -227,10 +227,8 @@ fn encode_rows<'data>(
     safe_report: &ShareSafeReport<'_>,
     validated: &[(FindingView<'data>, String)],
 ) -> Result<String, ProjectionError> {
-    let mut recommendations = Vec::new();
-    recommendations
-        .try_reserve_exact(validated.len())
-        .map_err(|_| ProjectionError::AmountNotRepresentable)?;
+    let mut recommendations =
+        crate::try_vec_exact(validated.len(), ProjectionError::AmountNotRepresentable)?;
     for (finding, amount) in validated {
         recommendations.push(SavingsRecommendationInput::new(
             *finding,

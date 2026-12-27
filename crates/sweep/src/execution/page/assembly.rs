@@ -14,8 +14,8 @@ use inventory_core::{
 
 pub(super) const ROWS_PER_CHECKPOINT: usize = 32;
 pub(super) const MAX_PAGE_ROWS: usize = 100_000;
-const MAX_PAGE_REFERENCES: usize = 10_000;
-const MAX_PAGE_CHILDREN: usize = 10_000;
+pub(super) const MAX_PAGE_REFERENCES: usize = 10_000;
+pub(super) const MAX_PAGE_CHILDREN: usize = 10_000;
 const MAX_PAGE_TAG_PAIRS: usize = 50_000;
 
 pub(super) struct Context<'a, 'catalog> {

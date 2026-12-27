@@ -2,85 +2,32 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CreateBroker,
-            CreateConfiguration,
-            CreateTags,
-            CreateUser,
-            DeleteBroker,
-            DeleteConfiguration,
-            DeleteTags,
-            DeleteUser,
-            Promote,
-            RebootBroker,
-            UpdateBroker,
-            UpdateConfiguration,
-            UpdateUser
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::summary(ops![
-        DescribeBrokerEngineTypes,
-        DescribeBrokerInstanceOptions
-    ]),
-    Group::context(
-        ops![DescribeConfiguration, ListConfigurationRevisions],
-        "ConfigurationId",
-    ),
-    Group::context(
-        ops![DescribeConfigurationRevision],
-        "ConfigurationId, ConfigurationRevision",
-    ),
-    Group::context(ops![DescribeSharedResources, ListUsers], "BrokerId"),
-    Group::context(ops![DescribeUser], "BrokerId, Username"),
-    Group::context(ops![ListTags], "ResourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CreateBroker, CreateConfiguration, CreateTags, CreateUser, DeleteBroker,
+        DeleteConfiguration, DeleteTags, DeleteUser, Promote, RebootBroker, UpdateBroker,
+        UpdateConfiguration, UpdateUser,
+    ],
+    summary => [DescribeBrokerEngineTypes, DescribeBrokerInstanceOptions],
+    context("ConfigurationId") => [DescribeConfiguration, ListConfigurationRevisions],
+    context("ConfigurationId, ConfigurationRevision") => [DescribeConfigurationRevision],
+    context("BrokerId") => [DescribeSharedResources, ListUsers],
+    context("BrokerId, Username") => [DescribeUser],
+    context("ResourceArn") => [ListTags],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListBrokers",
-        "BrokerSummaries",
-        Id::Arn("BrokerArn"),
-        Some(("NextToken", "NextToken")),
-        &[
-            "BrokerArn",
-            "BrokerId",
-            "BrokerName",
-            "BrokerState",
-            "EngineType",
-            "HostInstanceType",
-        ],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListConfigurations",
-        "Configurations",
-        Id::Arn("Arn"),
-        Some(("NextToken", "NextToken")),
-        &["Arn", "EngineType", "Id", "Name"],
-        Some("Tags"),
-    ),
+    inventory!(Region "ListBrokers", "BrokerSummaries", Id::Arn("BrokerArn"), Next,
+        &["BrokerArn", "BrokerId", "BrokerName", "BrokerState", "EngineType", "HostInstanceType"]),
+    inventory!(Region "ListConfigurations", "Configurations", Id::Arn("Arn"), Next,
+        &["Arn", "EngineType", "Id", "Name"], tags: "Tags"),
     Resource {
         bindings: &[("BrokerId", "ListBrokers", "BrokerId")],
-        ..Resource::regional_inventory(
-            "DescribeBroker",
-            "$",
-            Id::Arn("BrokerArn"),
-            None,
+        ..inventory!(Region "DescribeBroker", "$", Id::Arn("BrokerArn"), None,
             &[
-                "BrokerArn",
-                "BrokerId",
-                "BrokerName",
-                "BrokerState",
-                "EngineType",
-                "HostInstanceType",
-                "PendingHostInstanceType",
-                "StorageType",
-            ],
-            Some("Tags"),
-        )
+                "BrokerArn", "BrokerId", "BrokerName", "BrokerState", "EngineType",
+                "HostInstanceType", "PendingHostInstanceType", "StorageType",
+            ], tags: "Tags")
     },
 ];
 

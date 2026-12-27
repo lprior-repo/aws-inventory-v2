@@ -4,6 +4,20 @@
 #[cfg(test)]
 extern crate self as inventory_assessment;
 
+fn try_vec_exact<T, E>(capacity: usize, allocation_error: E) -> Result<Vec<T>, E> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(capacity)
+        .map_err(|_| allocation_error)?;
+    Ok(values)
+}
+
+fn try_vec<T, E>(capacity: usize, allocation_error: E) -> Result<Vec<T>, E> {
+    let mut values = Vec::new();
+    values.try_reserve(capacity).map_err(|_| allocation_error)?;
+    Ok(values)
+}
+
 macro_rules! read_fields {
     ($($mode:ident $field:ident: $ty:ty;)+) => {
         $(read_fields!(@$mode $field: $ty);)+

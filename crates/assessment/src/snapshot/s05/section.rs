@@ -45,10 +45,7 @@ impl<'a> ReferenceSection<'a> {
             return Err(CodecError::Bound);
         }
         if entries.capacity() > MAX_SECTION_ENTRIES {
-            let mut compact = Vec::new();
-            compact
-                .try_reserve_exact(entries.len())
-                .map_err(|_| CodecError::Bound)?;
+            let mut compact = crate::try_vec_exact(entries.len(), CodecError::Bound)?;
             compact.append(&mut entries);
             entries = compact;
         }
@@ -101,10 +98,7 @@ impl<'a> ReferenceSection<'a> {
     }
 
     pub fn encode_to_vec(&self) -> Result<Vec<u8>, CodecError> {
-        let mut output = Vec::new();
-        output
-            .try_reserve_exact(self.encoded_size)
-            .map_err(|_| CodecError::Bound)?;
+        let mut output = crate::try_vec_exact(self.encoded_size, CodecError::Bound)?;
         {
             let mut encoder = Encoder::new(&mut output);
             self.write(&mut encoder)?;
@@ -222,10 +216,7 @@ impl<'a> ReferenceSection<'a> {
         if decoder.array().map_err(|_| CodecError::Malformed)? != Some(declared) {
             return Err(CodecError::Malformed);
         }
-        let mut entries = Vec::new();
-        entries
-            .try_reserve_exact(count)
-            .map_err(|_| CodecError::Bound)?;
+        let mut entries = crate::try_vec_exact(count, CodecError::Bound)?;
         for _ in 0..count {
             entries.push(decode_outcome(&mut decoder)?);
         }

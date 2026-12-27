@@ -389,9 +389,7 @@ pub fn evaluate_snapshot_batch(
         .checked_add(EVAL_BATCH_ROWS)
         .ok_or(EvalError::WorkOverflow)?
         .min(evaluation.rows.len());
-    let mut rows = Vec::new();
-    rows.try_reserve(end.saturating_sub(cursor.offset))
-        .map_err(|_| EvalError::Allocation)?;
+    let mut rows = crate::try_vec(end.saturating_sub(cursor.offset), EvalError::Allocation)?;
     rows.extend(
         evaluation
             .rows
@@ -521,9 +519,7 @@ fn load_source(
             break;
         }
         state.pause_after_batch()?;
-        let mut row = Vec::new();
-        row.try_reserve(input.len())
-            .map_err(|_| EvalError::Allocation)?;
+        let mut row = crate::try_vec(input.len(), EvalError::Allocation)?;
         row.extend(input.iter().cloned());
         rows.try_reserve(1).map_err(|_| EvalError::Allocation)?;
         rows.push(WorkRow(row));
@@ -620,9 +616,7 @@ fn joined_row(left: &WorkRow, right: &[Scalar]) -> Result<Vec<Scalar>, EvalError
         .len()
         .checked_add(right.len())
         .ok_or(EvalError::WorkOverflow)?;
-    let mut row = Vec::new();
-    row.try_reserve(capacity)
-        .map_err(|_| EvalError::Allocation)?;
+    let mut row = crate::try_vec(capacity, EvalError::Allocation)?;
     row.extend(left.0.iter().cloned());
     row.extend(right.iter().cloned());
     Ok(row)
@@ -695,10 +689,7 @@ fn project_rows(
             break;
         }
         state.pause_after_batch()?;
-        let mut values = Vec::new();
-        values
-            .try_reserve(plan.projection.len())
-            .map_err(|_| EvalError::Allocation)?;
+        let mut values = crate::try_vec(plan.projection.len(), EvalError::Allocation)?;
         for item in &plan.projection {
             values.push(eval_expr(&item.expression, &row, plan, tables.schema())?);
         }
@@ -726,10 +717,7 @@ fn project_aggregates(
     if !plan.group_by.is_empty() {
         return project_grouped(rows, plan, tables, state);
     }
-    let mut values = Vec::new();
-    values
-        .try_reserve(plan.projection.len())
-        .map_err(|_| EvalError::Allocation)?;
+    let mut values = crate::try_vec(plan.projection.len(), EvalError::Allocation)?;
     for item in &plan.projection {
         let ExprPlan::Function { function, argument } = &item.expression else {
             return Err(EvalError::TypeMismatch);
@@ -759,8 +747,7 @@ fn project_aggregates(
         state.reason = Some(TruncationReason::WorkLimit);
         return Ok(Vec::new());
     }
-    let mut result = Vec::new();
-    result.try_reserve(1).map_err(|_| EvalError::Allocation)?;
+    let mut result = crate::try_vec(1, EvalError::Allocation)?;
     result.push(WorkRow(values));
     Ok(result)
 }
@@ -775,10 +762,7 @@ fn project_grouped(
     if state.reason.is_some() {
         return Ok(Vec::new());
     }
-    let mut output = Vec::new();
-    output
-        .try_reserve(groups.len())
-        .map_err(|_| EvalError::Allocation)?;
+    let mut output = crate::try_vec(groups.len(), EvalError::Allocation)?;
     for (key, members) in &groups {
         state.check()?;
         let Some(projected) = project_group(&key.0, members, plan, tables, state)? else {
@@ -838,10 +822,7 @@ fn project_group(
 ) -> Result<Option<WorkRow>, EvalError> {
     let key_bytes = row_encoded_bytes(key)?;
     let first = members.first().ok_or(EvalError::SchemaMismatch)?;
-    let mut projected = Vec::new();
-    projected
-        .try_reserve(plan.projection.len())
-        .map_err(|_| EvalError::Allocation)?;
+    let mut projected = crate::try_vec(plan.projection.len(), EvalError::Allocation)?;
     for item in &plan.projection {
         match &item.expression {
             ExprPlan::Function { function, argument } => {
@@ -1053,14 +1034,9 @@ fn stable_order(
     if rows.len() < 2 || !charge_sort(rows.len(), state)? {
         return Ok(());
     }
-    let mut keyed = Vec::new();
-    keyed
-        .try_reserve_exact(rows.len())
-        .map_err(|_| EvalError::Allocation)?;
+    let mut keyed = crate::try_vec_exact(rows.len(), EvalError::Allocation)?;
     for row in rows.iter() {
-        let mut key = Vec::new();
-        key.try_reserve_exact(plan.order_by.len())
-            .map_err(|_| EvalError::Allocation)?;
+        let mut key = crate::try_vec_exact(plan.order_by.len(), EvalError::Allocation)?;
         for item in &plan.order_by {
             key.push(eval_expr(&item.expression, row, plan, tables.schema())?);
         }
@@ -1077,10 +1053,7 @@ fn stable_order_projected(
     if rows.len() < 2 || !charge_sort(rows.len(), state)? {
         return Ok(());
     }
-    let mut positions = Vec::new();
-    positions
-        .try_reserve_exact(plan.order_by.len())
-        .map_err(|_| EvalError::Allocation)?;
+    let mut positions = crate::try_vec_exact(plan.order_by.len(), EvalError::Allocation)?;
     for item in &plan.order_by {
         positions.push(
             plan.projection
@@ -1089,14 +1062,9 @@ fn stable_order_projected(
                 .ok_or(EvalError::TypeMismatch)?,
         );
     }
-    let mut keyed = Vec::new();
-    keyed
-        .try_reserve_exact(rows.len())
-        .map_err(|_| EvalError::Allocation)?;
+    let mut keyed = crate::try_vec_exact(rows.len(), EvalError::Allocation)?;
     for row in rows.iter() {
-        let mut key = Vec::new();
-        key.try_reserve_exact(positions.len())
-            .map_err(|_| EvalError::Allocation)?;
+        let mut key = crate::try_vec_exact(positions.len(), EvalError::Allocation)?;
         for position in &positions {
             key.push(
                 row.0
@@ -1144,10 +1112,7 @@ fn sort_by_keys(
             }
         }
     }
-    let mut keyed = Vec::new();
-    keyed
-        .try_reserve_exact(rows.len())
-        .map_err(|_| EvalError::Allocation)?;
+    let mut keyed = crate::try_vec_exact(rows.len(), EvalError::Allocation)?;
     keyed.extend(keys.into_iter().zip(rows.drain(..)));
     keyed.sort_by(|(left, _), (right, _)| compare_keys(left, right, plan));
     state.check()?;
@@ -1193,10 +1158,7 @@ fn limit_output(
     let semantic_rows = plan.limit.map_or(available, |limit| available.min(limit));
     let budget_limited = semantic_rows > budget.max_rows;
     let max_rows = semantic_rows.min(budget.max_rows);
-    let mut output = Vec::new();
-    output
-        .try_reserve(max_rows)
-        .map_err(|_| EvalError::Allocation)?;
+    let mut output = crate::try_vec(max_rows, EvalError::Allocation)?;
     let mut bytes = 0usize;
     let mut cells = 0usize;
     for row in rows.iter().skip(offset) {

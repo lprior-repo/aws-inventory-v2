@@ -2,10 +2,8 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![];
-    policy::finish(
+    policy::finish_empty(
         "kinesis-video-signaling",
-        approved,
         DEFERRED,
         "ICE configuration discloses username/password credentials and Alexa offer sends signaling content; every operation is denied.",
         &[

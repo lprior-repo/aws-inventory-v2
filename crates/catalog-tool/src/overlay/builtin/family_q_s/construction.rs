@@ -55,35 +55,6 @@ impl Inventory {
         tags: None,
         queryable: &[],
     };
-    pub(super) const LOWER_NEXT_REGION: Self = Self {
-        token: Some(("nextToken", "nextToken")),
-        ..Self::NEXT_REGION
-    };
-    pub(super) const MARKER_REGION: Self = Self {
-        token: Some(("Marker", "Marker")),
-        ..Self::NEXT_REGION
-    };
-    pub(super) const NONE_REGION: Self = Self {
-        token: None,
-        ..Self::NEXT_REGION
-    };
-    pub(super) const PAGE_NEXT_REGION: Self = Self {
-        token: Some(("PageToken", "NextPageToken")),
-        ..Self::NEXT_REGION
-    };
-    pub(super) const CONT_REGION: Self = Self {
-        token: Some(("continuationToken", "continuationToken")),
-        ..Self::NEXT_REGION
-    };
-    pub(super) const MARKER_NEXT_REGION: Self = Self {
-        token: Some(("Marker", "NextMarker")),
-        ..Self::NEXT_REGION
-    };
-    pub(super) const PAGE_REGION: Self = Self {
-        token: Some(("PageToken", "PageToken")),
-        ..Self::NEXT_REGION
-    };
-
     pub(super) const fn arn(
         operation: &'static str,
         items: &'static str,
@@ -162,6 +133,41 @@ impl Inventory {
         self
     }
 
+    pub(super) const fn lower(mut self) -> Self {
+        self.token = Some(("nextToken", "nextToken"));
+        self
+    }
+
+    pub(super) const fn marker(mut self) -> Self {
+        self.token = Some(("Marker", "Marker"));
+        self
+    }
+
+    pub(super) const fn none(mut self) -> Self {
+        self.token = None;
+        self
+    }
+
+    pub(super) const fn page_next(mut self) -> Self {
+        self.token = Some(("PageToken", "NextPageToken"));
+        self
+    }
+
+    pub(super) const fn continuation(mut self) -> Self {
+        self.token = Some(("continuationToken", "continuationToken"));
+        self
+    }
+
+    pub(super) const fn marker_next(mut self) -> Self {
+        self.token = Some(("Marker", "NextMarker"));
+        self
+    }
+
+    pub(super) const fn page(mut self) -> Self {
+        self.token = Some(("PageToken", "PageToken"));
+        self
+    }
+
     pub(super) const fn tags(mut self, tags: &'static str) -> Self {
         self.tags = Some(tags);
         self
@@ -176,6 +182,49 @@ impl Inventory {
         self.scope = scope;
         self
     }
+}
+
+pub(super) const fn arn(
+    operation: &'static str,
+    items: &'static str,
+    member: &'static str,
+) -> Inventory {
+    Inventory::arn(operation, items, member, Inventory::NEXT_REGION)
+}
+
+pub(super) const fn key(
+    operation: &'static str,
+    items: &'static str,
+    members: &'static [&'static str],
+) -> Inventory {
+    Inventory::key(operation, items, members, Inventory::NEXT_REGION)
+}
+
+pub(super) const fn correlated(
+    operation: &'static str,
+    items: &'static str,
+    request: &'static str,
+    selected: &'static [&'static str],
+) -> Inventory {
+    Inventory::correlated(operation, items, request, selected, Inventory::NEXT_REGION)
+}
+
+pub(super) const fn correlated_request(
+    operation: &'static str,
+    items: &'static str,
+    requests: &'static [&'static str],
+    selected: &'static [&'static str],
+) -> Inventory {
+    Inventory::correlated_request(operation, items, requests, selected, Inventory::NEXT_REGION)
+}
+
+pub(super) const fn template(
+    operation: &'static str,
+    items: &'static str,
+    template: &'static str,
+    members: &'static [&'static str],
+) -> Inventory {
+    Inventory::template(operation, items, template, members, Inventory::NEXT_REGION)
 }
 
 pub(super) struct Decisions {

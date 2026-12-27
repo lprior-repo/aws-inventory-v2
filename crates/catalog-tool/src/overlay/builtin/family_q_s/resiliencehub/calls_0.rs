@@ -1,31 +1,17 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListApps",
-        "appSummaries",
-        "appArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListResiliencyPolicies",
-        "resiliencyPolicies",
-        "policyArn",
-        Inventory::LOWER_NEXT_REGION,
-    )
-    .tags("tags"),
-    Inventory::arn(
-        "ListAppAssessments",
-        "assessmentSummaries",
-        "assessmentArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListApps", "appSummaries", "appArn").lower(),
+    arn("ListResiliencyPolicies", "resiliencyPolicies", "policyArn")
+        .lower()
+        .tags("tags"),
+    arn("ListAppAssessments", "assessmentSummaries", "assessmentArn").lower(),
+    arn(
         "ListRecommendationTemplates",
         "recommendationTemplates",
         "recommendationTemplateArn",
-        Inventory::LOWER_NEXT_REGION,
     )
+    .lower()
     .input(&[Input::Parent(
         "assessmentArn",
         "ListAppAssessments",

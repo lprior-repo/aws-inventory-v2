@@ -1,40 +1,40 @@
-use super::support::{corr, inventory_rows, kkey, reviewed_with_model_deferrals, tok};
+use super::support::{corr, inventory_rows, kkey, next, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "deadline",
         inventory_rows! {
-            "ListFarms" => listed("farms", kkey(&["farmId"]), tok("nextToken"),
+            "ListFarms" => listed("farms", kkey(&["farmId"]), next(),
                 &["farmId", "kmsKeyArn", "displayName"]),
-            "ListLicenseEndpoints" => listed("licenseEndpoints", kkey(&["licenseEndpointId"]), tok("nextToken"),
+            "ListLicenseEndpoints" => listed("licenseEndpoints", kkey(&["licenseEndpointId"]), next(),
                 &["licenseEndpointId", "status", "statusMessage", "vpcId"]),
-            "ListMonitors" => listed("monitors", kkey(&["monitorId"]), tok("nextToken"),
+            "ListMonitors" => listed("monitors", kkey(&["monitorId"]), next(),
                 &["monitorId", "roleArn", "displayName"]),
-            "ListFleets" => bound("fleets", corr(&["farmId"], &["fleetId"]), tok("nextToken"),
+            "ListFleets" => bound("fleets", corr(&["farmId"], &["fleetId"]), next(),
                 &[("farmId", "ListFarms", "farmId")],
                 &["farmId", "fleetId", "displayName", "status", "statusMessage", "autoScalingStatus"]),
-            "ListQueues" => bound("queues", corr(&["farmId"], &["queueId"]), tok("nextToken"),
+            "ListQueues" => bound("queues", corr(&["farmId"], &["queueId"]), next(),
                 &[("farmId", "ListFarms", "farmId")], &["farmId", "queueId", "displayName", "status"]),
-            "ListLimits" => bound("limits", corr(&["farmId"], &["limitId"]), tok("nextToken"),
+            "ListLimits" => bound("limits", corr(&["farmId"], &["limitId"]), next(),
                 &[("farmId", "ListFarms", "farmId")],
                 &["farmId", "limitId", "displayName", "amountRequirementName"]),
-            "ListBudgets" => bound("budgets", corr(&["farmId"], &["budgetId"]), tok("nextToken"),
+            "ListBudgets" => bound("budgets", corr(&["farmId"], &["budgetId"]), next(),
                 &[("farmId", "ListFarms", "farmId")], &["budgetId", "displayName", "status"]),
             "ListStorageProfiles" => bound("storageProfiles", corr(&["farmId"], &["storageProfileId"]),
-                tok("nextToken"), &[("farmId", "ListFarms", "farmId")],
+                next(), &[("farmId", "ListFarms", "farmId")],
                 &["storageProfileId", "displayName", "osFamily"]),
             "ListQueueEnvironments" => bound("environments",
-                corr(&["farmId", "queueId"], &["queueEnvironmentId"]), tok("nextToken"),
+                corr(&["farmId", "queueId"], &["queueEnvironmentId"]), next(),
                 &[("queueId", "ListQueues", "queueId")], &["queueEnvironmentId", "name", "priority"])
                 .inherit(&[("farmId", "ListQueues", "farmId")]),
             "ListQueueFleetAssociations" => bound("queueFleetAssociations",
-                corr(&["farmId"], &["queueId", "fleetId"]), tok("nextToken"),
+                corr(&["farmId"], &["queueId", "fleetId"]), next(),
                 &[("farmId", "ListFarms", "farmId")], &["queueId", "fleetId", "status"]),
             "ListQueueLimitAssociations" => bound("queueLimitAssociations",
-                corr(&["farmId"], &["queueId", "limitId"]), tok("nextToken"),
+                corr(&["farmId"], &["queueId", "limitId"]), next(),
                 &[("farmId", "ListFarms", "farmId")], &["queueId", "limitId", "status"]),
-            "ListVolumes" => bound("volumes", corr(&["farmId", "fleetId"], &["volumeId"]), tok("nextToken"),
+            "ListVolumes" => bound("volumes", corr(&["farmId", "fleetId"], &["volumeId"]), next(),
                 &[("fleetId", "ListFleets", "fleetId")],
                 &["farmId", "fleetId", "volumeId", "state", "availabilityZoneId", "attachedWorkerId"])
                 .inherit(&[("farmId", "ListFleets", "farmId")]),

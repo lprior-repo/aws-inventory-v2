@@ -6,28 +6,23 @@ use crate::overlay::{
 };
 
 plans! { part_0 {
-    ("DescribeDeliveries", project!(
-            super::regional_arn("deliveries", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
+    ("DescribeDeliveries", arn_tagged("deliveries", "arn", NEXT_TOKEN, &["arn"], "tags")?),
 }}
 
 plans! { part_1 {
-    ("DescribeDeliveryDestinations", project!(
-            super::regional_arn("deliveryDestinations", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
-    ("DescribeDeliverySources", project!(
-            super::regional_arn("deliverySources", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
+    ("DescribeDeliveryDestinations", arn_tagged("deliveryDestinations", "arn", NEXT_TOKEN, &["arn"], "tags")?),
+    ("DescribeDeliverySources", arn_tagged("deliverySources", "arn", NEXT_TOKEN, &["arn"], "tags")?),
     arn_listing("DescribeDestinations", "destinations", "arn", "nextToken")?,
     key_listing("DescribeExportTasks", "exportTasks", "taskId", "nextToken")?,
     key_listing("DescribeImportTasks", "imports", "importId", "nextToken")?,
     arn_listing("DescribeLogGroups", "logGroups", "logGroupArn", "nextToken")?,
-    ("DescribeLogStreams", project!(
-            super::regional_arn("logStreams", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("logGroupName", "DescribeLogGroups", "logGroupName")?)),
+    ("DescribeLogStreams", arn_expanded("logStreams", "arn", NEXT_TOKEN, &["arn"], ("logGroupName", "DescribeLogGroups", "logGroupName"))?),
 }}
 
 plans! { part_2 {
     arn_listing("DescribeLookupTables", "lookupTables", "lookupTableArn", "nextToken")?,
     ("DescribeMetricFilters", project!(
-            read("metricFilters", Identity::Key(vec![path("logGroupName")?, path("filterName")?]), Scope::Region, token("nextToken", "nextToken")?)?, ["logGroupName", "filterName"])),
+            read("metricFilters", Identity::Key(vec![path("logGroupName")?, path("filterName")?]), Scope::Region, same_token("nextToken")?)?, ["logGroupName", "filterName"])),
     ("DescribeResourcePolicies", OperationOverlay {
             branches: ["ACCOUNT", "RESOURCE"]
                 .into_iter()
@@ -69,7 +64,7 @@ plans! { part_2 {
                     )?,
                 ])),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("DescribeSubscriptionFilters", OperationOverlay {
@@ -81,7 +76,7 @@ plans! { part_2 {
                 IdentityField::Request(path("logGroupName")?),
                 IdentityField::Selected(path("filterName")?),
             ])),
-            paginator: Some(token("nextToken", "nextToken")?),
+            paginator: Some(same_token("nextToken")?),
             ..empty()
         }),
     ("GetLogEvents", denied(DenyReason::Content)),
@@ -89,8 +84,7 @@ plans! { part_2 {
 
 plans! { part_3 {
     ("ListAnomalies", denied(DenyReason::Content)),
-    ("ListIntegrations", project!(
-            read("integrationSummaries", keys(&["integrationName"])?, Scope::Region, Paginator::None)?, ["integrationName"])),
+    ("ListIntegrations", key_query_cursor("integrationSummaries", &["integrationName"], Paginator::None, &["integrationName"], None, None)?),
     arn_listing("ListLogAnomalyDetectors", "anomalyDetectors", "anomalyDetectorArn", "nextToken")?,
     arn_listing("ListLogGroups", "logGroups", "logGroupArn", "nextToken")?,
     arn_listing("ListScheduledQueries", "scheduledQueries", "scheduledQueryArn", "nextToken")?,

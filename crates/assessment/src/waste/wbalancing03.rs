@@ -620,9 +620,7 @@ pub fn consume_batch(
     if requests.len() > MAX_BATCH_INPUTS {
         return Err(BatchError::TooManyInputs);
     }
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(requests.len())
-        .map_err(|_| BatchError::AllocationFailed)?;
+    let mut rows = crate::try_vec_exact(requests.len(), BatchError::AllocationFailed)?;
     for (request, price) in requests.iter().zip(prices) {
         rows.push(consume(*request, *price));
     }

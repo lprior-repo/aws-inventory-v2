@@ -1,15 +1,14 @@
+use crate::kind_map::MappingSource;
 use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::api_only_rows;
-use crate::kind_map::{CfnMapping, MappingSource};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
-    cfn: &[
-        CfnMapping::canonical("AWS::DMS::DataProvider"),
-        CfnMapping::canonical("AWS::EMR::StudioSessionMapping"),
-        CfnMapping::canonical("AWS::DirectConnect::DirectConnectGatewayAssociation"),
-        CfnMapping::canonical("AWS::FMS::ApplicationsList"),
-        CfnMapping::canonical("AWS::FMS::ProtocolsList"),
+    cfn: crate::kind_map::source::canonical_rows![
+        DMS => [DataProvider],
+        EMR => [StudioSessionMapping],
+        DirectConnect => [DirectConnectGatewayAssociation],
+        FMS => [ApplicationsList, ProtocolsList],
     ],
     api_only: api_only_rows![
         "AWS::ApiOnly::DataExchangeEventAction" => "Revision-publication automation event action is distinct from a DataExchange grant and has no pinned CFN type.",
@@ -36,67 +35,49 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         "AWS::ApiOnly::DRSRecoveryPlanExecutionStep" => "DRS recovery-plan execution-step status has its own ARN and is distinct from a plan step definition; no pinned CFN execution-step type.",
     ],
     operations: operation_rows![
-        "dataexchange" => {
-            "ListEventActions" => "AWS::ApiOnly::DataExchangeEventAction",
-        },
+        "dataexchange" => { ApiOnly::DataExchangeEventAction => [ListEventActions] },
         "directory-service" => {
-            "DescribeEventTopics" => "AWS::ApiOnly::DirectoryServiceEventTopicSubscription",
+            ApiOnly::DirectoryServiceEventTopicSubscription => [DescribeEventTopics],
         },
-        "elasticache" => {
-            "DescribeReservedCacheNodes" => "AWS::ApiOnly::ElastiCacheReservedCacheNode",
-        },
+        "elasticache" => { ApiOnly::ElastiCacheReservedCacheNode => [DescribeReservedCacheNodes] },
         "elasticsearch-service" => {
-            "DescribeReservedElasticsearchInstances" => "AWS::ApiOnly::ElasticsearchReservedInstance",
+            ApiOnly::ElasticsearchReservedInstance => [DescribeReservedElasticsearchInstances],
         },
         "frauddetector" => {
-            "GetBatchImportJobs" => "AWS::ApiOnly::FraudDetectorBatchImportJob",
-            "GetBatchPredictionJobs" => "AWS::ApiOnly::FraudDetectorBatchPredictionJob",
+            ApiOnly::FraudDetectorBatchImportJob => [GetBatchImportJobs],
+            ApiOnly::FraudDetectorBatchPredictionJob => [GetBatchPredictionJobs],
         },
-        "fsx" => {
-            "DescribeDataRepositoryTasks" => "AWS::ApiOnly::FSxDataRepositoryTask",
-        },
+        "fsx" => { ApiOnly::FSxDataRepositoryTask => [DescribeDataRepositoryTasks] },
         "emr" => {
-            "ListNotebookExecutions" => "AWS::ApiOnly::EMRNotebookExecution",
-            "ListStudioSessionMappings" => "AWS::EMR::StudioSessionMapping",
+            ApiOnly::EMRNotebookExecution => [ListNotebookExecutions],
+            EMR::StudioSessionMapping => [ListStudioSessionMappings],
         },
-        "dataexchange" => {
-            "ListDataSetRevisions" => "AWS::ApiOnly::DataExchangeRevision",
-        },
-        "ecr" => {
-            "DescribeImages" => "AWS::ApiOnly::ECRImage",
-        },
-        "ecr-public" => {
-            "DescribeImages" => "AWS::ApiOnly::ECRPublicImage",
-        },
+        "dataexchange" => { ApiOnly::DataExchangeRevision => [ListDataSetRevisions] },
+        "ecr" => { ApiOnly::ECRImage => [DescribeImages] },
+        "ecr-public" => { ApiOnly::ECRPublicImage => [DescribeImages] },
         "detective" => {
-            "ListInvitations" => "AWS::ApiOnly::DetectiveInvitation",
-            "ListOrganizationAdminAccounts" => "AWS::ApiOnly::DetectiveOrganizationAdministrator",
+            ApiOnly::DetectiveInvitation => [ListInvitations],
+            ApiOnly::DetectiveOrganizationAdministrator => [ListOrganizationAdminAccounts],
         },
         "direct-connect" => {
-            "DescribeDirectConnectGatewayAssociationProposals" => "AWS::ApiOnly::DirectConnectGatewayAssociationProposal",
-            "DescribeDirectConnectGatewayAssociations" => "AWS::DirectConnect::DirectConnectGatewayAssociation",
-            "DescribeDirectConnectGatewayAttachments" => "AWS::ApiOnly::DirectConnectGatewayAttachment",
+            ApiOnly::DirectConnectGatewayAssociationProposal => [DescribeDirectConnectGatewayAssociationProposals],
+            DirectConnect::DirectConnectGatewayAssociation => [DescribeDirectConnectGatewayAssociations],
+            ApiOnly::DirectConnectGatewayAttachment => [DescribeDirectConnectGatewayAttachments],
         },
-        "endusermessaging" => {
-            "ListJobs" => "AWS::ApiOnly::EndUserMessagingJob",
-        },
-        "dsql" => {
-            "ListStreams" => "AWS::ApiOnly::DSQLStream",
-        },
+        "endusermessaging" => { ApiOnly::EndUserMessagingJob => [ListJobs] },
+        "dsql" => { ApiOnly::DSQLStream => [ListStreams] },
         "emr-serverless" => {
-            "ListJobRuns" => "AWS::ApiOnly::EMRServerlessJobRun",
-            "ListSessions" => "AWS::ApiOnly::EMRServerlessSession",
+            ApiOnly::EMRServerlessJobRun => [ListJobRuns],
+            ApiOnly::EMRServerlessSession => [ListSessions],
         },
-        "detective" => {
-            "ListMembers" => "AWS::ApiOnly::DetectiveGraphMembership",
-        },
+        "detective" => { ApiOnly::DetectiveGraphMembership => [ListMembers] },
         "fms" => {
-            "ListAppsLists" => "AWS::FMS::ApplicationsList",
-            "ListProtocolsLists" => "AWS::FMS::ProtocolsList",
+            FMS::ApplicationsList => [ListAppsLists],
+            FMS::ProtocolsList => [ListProtocolsLists],
         },
         "drs" => {
-            "ListRecoveryPlanSteps" => "AWS::ApiOnly::DRSRecoveryPlanStep",
-            "ListRecoveryPlanExecutionSteps" => "AWS::ApiOnly::DRSRecoveryPlanExecutionStep",
+            ApiOnly::DRSRecoveryPlanStep => [ListRecoveryPlanSteps],
+            ApiOnly::DRSRecoveryPlanExecutionStep => [ListRecoveryPlanExecutionSteps],
         },
     ],
     relations: relation_rows![

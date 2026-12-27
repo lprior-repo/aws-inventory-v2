@@ -5,103 +5,51 @@ use crate::{
     overlay::{NameError, ServiceOverlay},
 };
 
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            AssociateChannel,
-            AssociateManagedNotificationAccountContact,
-            AssociateManagedNotificationAdditionalChannel,
-            AssociateOrganizationalUnit,
-            CreateEventRule,
-            CreateNotificationConfiguration,
-            DeleteEventRule,
-            DeleteNotificationConfiguration,
-            DeregisterNotificationHub,
-            DisableNotificationsAccessForOrganization,
-            DisassociateChannel,
-            DisassociateManagedNotificationAccountContact,
-            DisassociateManagedNotificationAdditionalChannel,
-            DisassociateOrganizationalUnit,
-            EnableNotificationsAccessForOrganization,
-            RegisterNotificationHub,
-            TagResource,
-            UntagResource,
-            UpdateEventRule,
-            UpdateManagedNotificationChannelAssociation,
-            UpdateNotificationConfiguration
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(
-        ops![
-            GetEventRule,
-            GetManagedNotificationChildEvent,
-            GetManagedNotificationConfiguration,
-            GetManagedNotificationEvent,
-            GetNotificationConfiguration,
-            GetNotificationEvent,
-            ListTagsForResource
-        ],
-        "arn",
-    ),
-    Group::summary(ops![GetNotificationsAccessForOrganization]),
-    Group::context(
-        ops![ListChannels, ListMemberAccounts, ListOrganizationalUnits],
-        "notificationConfigurationArn",
-    ),
-    Group::context(
-        ops![ListManagedNotificationChildEvents],
-        "aggregateManagedNotificationEventArn",
-    ),
-    Group::defer(
-        ops![ListManagedNotificationEvents],
-        "Managed notification events are event history, not durable notification configuration.",
-    ),
-    Group::defer(
-        ops![ListNotificationEvents],
-        "Notification events are event history, not durable notification configuration.",
-    ),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        AssociateChannel, AssociateManagedNotificationAccountContact,
+        AssociateManagedNotificationAdditionalChannel, AssociateOrganizationalUnit, CreateEventRule,
+        CreateNotificationConfiguration, DeleteEventRule, DeleteNotificationConfiguration,
+        DeregisterNotificationHub, DisableNotificationsAccessForOrganization, DisassociateChannel,
+        DisassociateManagedNotificationAccountContact,
+        DisassociateManagedNotificationAdditionalChannel, DisassociateOrganizationalUnit,
+        EnableNotificationsAccessForOrganization, RegisterNotificationHub, TagResource,
+        UntagResource, UpdateEventRule, UpdateManagedNotificationChannelAssociation,
+        UpdateNotificationConfiguration,
+    ],
+    context("arn") => [
+        GetEventRule, GetManagedNotificationChildEvent, GetManagedNotificationConfiguration,
+        GetManagedNotificationEvent, GetNotificationConfiguration, GetNotificationEvent,
+        ListTagsForResource,
+    ],
+    summary => [GetNotificationsAccessForOrganization],
+    context("notificationConfigurationArn") => [
+        ListChannels, ListMemberAccounts, ListOrganizationalUnits,
+    ],
+    context("aggregateManagedNotificationEventArn") => [ListManagedNotificationChildEvents],
+    defer("Managed notification events are event history, not durable notification configuration.") => [
+        ListManagedNotificationEvents,
+    ],
+    defer("Notification events are event history, not durable notification configuration.") => [
+        ListNotificationEvents,
+    ],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListNotificationConfigurations",
-        "notificationConfigurations",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
-        &["arn", "name", "status", "subtype"],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListManagedNotificationConfigurations",
-        "managedNotificationConfigurations",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
-        &["arn", "name"],
-        None,
-    ),
-    Resource::account_inventory(
-        "ListNotificationHubs",
-        "notificationHubs",
-        Id::Key(&["notificationHubRegion"]),
-        Some(("nextToken", "nextToken")),
-        &["notificationHubRegion"],
-        None,
-    ),
+    inventory!(Region "ListNotificationConfigurations", "notificationConfigurations", Id::Arn("arn"), LowerNext,
+        &["arn", "name", "status", "subtype"]),
+    inventory!(Region "ListManagedNotificationConfigurations", "managedNotificationConfigurations", Id::Arn("arn"), LowerNext,
+        &["arn", "name"]),
+    inventory!(Account "ListNotificationHubs", "notificationHubs", Id::Key(&["notificationHubRegion"]), LowerNext,
+        &["notificationHubRegion"]),
     Resource {
         bindings: &[(
             "notificationConfigurationArn",
             "ListNotificationConfigurations",
             "arn",
         )],
-        ..Resource::regional_inventory(
-            "ListEventRules",
-            "eventRules",
-            Id::Arn("arn"),
-            Some(("nextToken", "nextToken")),
-            &["arn", "notificationConfigurationArn", "source", "eventType"],
-            None,
-        )
+        ..inventory!(Region "ListEventRules", "eventRules", Id::Arn("arn"), LowerNext,
+            &["arn", "notificationConfigurationArn", "source", "eventType"])
     },
     Resource {
         bindings: &[(
@@ -109,17 +57,11 @@ const RESOURCES: &[Resource] = &[
             "ListManagedNotificationConfigurations",
             "arn",
         )],
-        ..Resource::regional_inventory(
-            "ListManagedNotificationChannelAssociations",
-            "channelAssociations",
-            Id::Correlated(
+        ..inventory!(Region "ListManagedNotificationChannelAssociations", "channelAssociations", Id::Correlated(
                 &["managedNotificationConfigurationArn"],
                 &["channelIdentifier"],
-            ),
-            Some(("nextToken", "nextToken")),
-            &["channelIdentifier", "channelType"],
-            None,
-        )
+            ), LowerNext,
+            &["channelIdentifier", "channelType"])
     },
 ];
 

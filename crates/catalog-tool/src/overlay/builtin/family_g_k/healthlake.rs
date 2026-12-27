@@ -14,42 +14,38 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "DescribeFHIRDatastore",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("DatastoreProperties", policy::arn("DatastoreArn")?, None)?,
-                    "DatastoreId",
-                    "ListFHIRDatastores",
-                    "DatastoreId",
-                )?,
+            policy::bound_listing(
+                "DatastoreProperties",
+                policy::arn("DatastoreArn")?,
+                None,
+                "DatastoreId",
+                "ListFHIRDatastores",
+                "DatastoreId",
                 &["DatastoreArn"],
             )?,
         ),
         ("ListDataTransformationProfiles", profiles()?),
         (
             "ListDataTransformationProfileVersions",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "Items",
-                        Identity::CorrelatedKey(vec![
-                            IdentityField::Context {
-                                operation: OperationName::new("ListDataTransformationProfiles")?,
-                                source: ContextSource::Request,
-                                path: MemberPath::new("SourceFormat")?,
-                            },
-                            IdentityField::Request(MemberPath::new("ProfileId")?),
-                            IdentityField::SelectedInteger {
-                                path: MemberPath::new("Version")?,
-                                minimum: 0,
-                                maximum: 99,
-                            },
-                        ]),
-                        policy::NEXT,
-                    )?,
-                    "ProfileId",
-                    "ListDataTransformationProfiles",
-                    "ProfileId",
-                )?,
+            policy::bound_listing(
+                "Items",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Context {
+                        operation: OperationName::new("ListDataTransformationProfiles")?,
+                        source: ContextSource::Request,
+                        path: MemberPath::new("SourceFormat")?,
+                    },
+                    IdentityField::Request(MemberPath::new("ProfileId")?),
+                    IdentityField::SelectedInteger {
+                        path: MemberPath::new("Version")?,
+                        minimum: 0,
+                        maximum: 99,
+                    },
+                ]),
+                policy::NEXT,
+                "ProfileId",
+                "ListDataTransformationProfiles",
+                "ProfileId",
                 &["SourceFormat", "ProfileId", "Version"],
             )?,
         ),
@@ -67,15 +63,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 fn profiles() -> Result<crate::overlay::OperationOverlay, NameError> {
-    let mut value = policy::query(
-        policy::enumerate(
-            "Items",
-            Identity::Key(vec![
-                MemberPath::new("SourceFormat")?,
-                MemberPath::new("ProfileId")?,
-            ]),
-            policy::NEXT,
-        )?,
+    let mut value = policy::listing(
+        "Items",
+        Identity::Key(vec![
+            MemberPath::new("SourceFormat")?,
+            MemberPath::new("ProfileId")?,
+        ]),
+        policy::NEXT,
         &["SourceFormat", "ProfileId", "Version"],
     )?;
     value.branches = ["CCDA", "CSV"]

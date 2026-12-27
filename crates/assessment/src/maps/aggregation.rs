@@ -323,10 +323,7 @@ fn scope_end(nodes: &[&ResourceKey], start: usize) -> usize {
 }
 
 fn reserve<T>(capacity: usize) -> Result<Vec<T>, AggregateError> {
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(capacity)
-        .map_err(|_| AggregateError::Allocation)?;
+    let values = crate::try_vec_exact(capacity, AggregateError::Allocation)?;
     Ok(values)
 }
 

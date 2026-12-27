@@ -190,10 +190,7 @@ impl<'a> GrantIndex<'a> {
         if let (false, [entry]) = (whole_snapshot, entries) {
             return self.verify_single_entry(entry, evidence, budget);
         }
-        let mut claims = Vec::new();
-        claims
-            .try_reserve_exact(entries.len())
-            .map_err(|_| CodecError::Bound)?;
+        let mut claims = crate::try_vec_exact(entries.len(), CodecError::Bound)?;
         for entry in entries {
             let key = ReferenceGrantKey::for_reference(
                 entry.from(),
@@ -265,9 +262,7 @@ impl<'a> GrantIndex<'a> {
 
     pub(super) fn decode(decoder: &mut Decoder<'a>) -> Result<Self, CodecError> {
         let count = read_count(decoder, MAX_SECTION_ENTRIES)?;
-        let mut rows = Vec::new();
-        rows.try_reserve_exact(count)
-            .map_err(|_| CodecError::Bound)?;
+        let mut rows = crate::try_vec_exact(count, CodecError::Bound)?;
         let mut totals = GrantTotals::default();
         for _ in 0..count {
             let row = GrantSet::decode(decoder, &mut totals)?;
@@ -349,10 +344,7 @@ impl<'a> GrantSet<'a> {
         let kinds = decoder.u64().map_err(|_| CodecError::Malformed)?;
         let count = read_count(decoder, MAX_GRANTS_PER_REFERENCE)?;
         totals.admit(kinds, count)?;
-        let mut expected = Vec::new();
-        expected
-            .try_reserve_exact(count)
-            .map_err(|_| CodecError::Bound)?;
+        let mut expected = crate::try_vec_exact(count, CodecError::Bound)?;
         for _ in 0..count {
             let id = read_id(decoder)?;
             if expected.last().is_some_and(|last| *last >= id) {

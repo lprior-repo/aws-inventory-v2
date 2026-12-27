@@ -291,10 +291,8 @@ pub fn preview_import_suggestions<'a>(
     if current.format != target.format {
         return Err(ImportSuggestionError::MismatchedNativeFormats);
     }
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(graph.nodes().len())
-        .map_err(|_| ImportSuggestionError::AllocationFailed)?;
+    let mut output =
+        crate::try_vec_exact(graph.nodes().len(), ImportSuggestionError::AllocationFailed)?;
     for (index, key) in graph.nodes().iter().enumerate() {
         let current_node = current
             .nodes
@@ -457,10 +455,8 @@ fn assess_cloudformation(
     previews: &[DeclaredConfigPreview],
     artifact_id: Option<&str>,
 ) -> Result<NativeAssessment, ImportSuggestionError> {
-    let mut nodes = Vec::new();
-    nodes
-        .try_reserve_exact(graph.nodes().len())
-        .map_err(|_| ImportSuggestionError::AllocationFailed)?;
+    let mut nodes =
+        crate::try_vec_exact(graph.nodes().len(), ImportSuggestionError::AllocationFailed)?;
     for key in graph.nodes() {
         let mut ownership = OwnershipScan::default();
         let mut target = TargetScan::new();
@@ -631,10 +627,8 @@ fn assess_pulumi<'a>(
         }
         PulumiImportOutcome::Unobserved | PulumiImportOutcome::Failed(_) => None,
     };
-    let mut nodes = Vec::new();
-    nodes
-        .try_reserve_exact(graph.nodes().len())
-        .map_err(|_| ImportSuggestionError::AllocationFailed)?;
+    let mut nodes =
+        crate::try_vec_exact(graph.nodes().len(), ImportSuggestionError::AllocationFailed)?;
     for key in graph.nodes() {
         let mut ownership = OwnershipScan::default();
         let mut target = TargetScan::new();
@@ -807,10 +801,8 @@ fn assess_terraform<'a>(
     };
     let index = CfnInventoryIndex::build(graph, scopes)
         .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
-    let mut nodes = Vec::new();
-    nodes
-        .try_reserve_exact(graph.nodes().len())
-        .map_err(|_| ImportSuggestionError::AllocationFailed)?;
+    let mut nodes =
+        crate::try_vec_exact(graph.nodes().len(), ImportSuggestionError::AllocationFailed)?;
     for key in graph.nodes() {
         let mut ownership = OwnershipScan::default();
         let mut target = TargetScan::new();

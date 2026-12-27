@@ -5,25 +5,21 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
         (
             "ListFilters",
-            policy::query(
-                policy::tags(
-                    policy::enumerate("filters", policy::arn("arn")?, policy::NEXT_LOWER)?,
-                    "tags",
-                )?,
+            policy::tagged_listing_for(
+                "filters",
+                policy::arn("arn")?,
+                policy::NEXT_LOWER,
+                "tags",
                 &["arn"],
             )?,
         ),
         (
             "ListCisScanConfigurations",
-            policy::query(
-                policy::tags(
-                    policy::enumerate(
-                        "scanConfigurations",
-                        policy::arn("scanConfigurationArn")?,
-                        policy::NEXT_LOWER,
-                    )?,
-                    "tags",
-                )?,
+            policy::tagged_listing_for(
+                "scanConfigurations",
+                policy::arn("scanConfigurationArn")?,
+                policy::NEXT_LOWER,
+                "tags",
                 &["scanConfigurationArn"],
             )?,
         ),
@@ -41,11 +37,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "ListConnectors",
-            policy::query(
-                policy::tags(
-                    policy::enumerate("items", policy::arn("connectorArn")?, policy::NEXT_LOWER)?,
-                    "tags",
-                )?,
+            policy::tagged_listing_for(
+                "items",
+                policy::arn("connectorArn")?,
+                policy::NEXT_LOWER,
+                "tags",
                 &[
                     "connectorArn",
                     "awsConfigConnectorArn",

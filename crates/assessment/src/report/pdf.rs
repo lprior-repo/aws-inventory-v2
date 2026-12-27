@@ -367,7 +367,6 @@ fn selected_finding_ids(
     presentation: &ReportPresentation,
     identities: &[ActionIdentity],
 ) -> Result<Vec<u32>, PdfError> {
-    let mut selected = Vec::new();
     let count = presentation
         .sections()
         .iter()
@@ -376,9 +375,7 @@ fn selected_finding_ids(
                 .checked_add(section.findings().len())
                 .ok_or(PdfError::TooManyPages)
         })?;
-    selected
-        .try_reserve_exact(count)
-        .map_err(|_| PdfError::Allocation)?;
+    let mut selected = crate::try_vec_exact(count, PdfError::Allocation)?;
     for section in presentation.sections() {
         for row in section.findings() {
             let finding = section
@@ -395,10 +392,7 @@ fn selected_finding_ids(
 }
 
 fn action_identities(view: &AssessmentView<'_>) -> Result<Vec<ActionIdentity>, PdfError> {
-    let mut identities = Vec::new();
-    identities
-        .try_reserve_exact(view.findings().count())
-        .map_err(|_| PdfError::Allocation)?;
+    let mut identities = crate::try_vec_exact(view.findings().count(), PdfError::Allocation)?;
     for (index, finding) in view.findings().enumerate() {
         let local_id = u32::try_from(index).map_err(|_| PdfError::MalformedField {
             field: "report_local_id",
@@ -829,10 +823,8 @@ fn collect_findings<'a>(
     limit: usize,
     identities: &[ActionIdentity],
 ) -> Result<Vec<FindingLine<'a>>, PdfError> {
-    let mut findings: Vec<FindingLine<'a>> = Vec::new();
-    findings
-        .try_reserve_exact(limit.min(selected.len()))
-        .map_err(|_| PdfError::Allocation)?;
+    let mut findings: Vec<FindingLine<'a>> =
+        crate::try_vec_exact(limit.min(selected.len()), PdfError::Allocation)?;
     for section in presentation.sections() {
         for row in section.findings() {
             let value = section

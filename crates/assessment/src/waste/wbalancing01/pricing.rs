@@ -57,24 +57,12 @@ impl<'index, 'spec> ScopedPrice<'index, 'spec> {
         self.original.period()
     }
 
-    pub const fn index(&self) -> &'index PriceIndex {
-        self.index
-    }
-
-    pub const fn rate(&self) -> &'index IndexedRate {
-        self.rate
-    }
-
-    pub const fn spec(&self) -> ComponentRateSpec<'spec> {
-        self.spec
-    }
-
-    pub const fn billed_quantity(&self) -> DecimalScaled {
-        self.billed_quantity
-    }
-
-    pub const fn currency(&self) -> Currency {
-        self.currency
+    read_fields! {
+        const_value index: &'index PriceIndex;
+        const_value rate: &'index IndexedRate;
+        const_value spec: ComponentRateSpec<'spec>;
+        const_value billed_quantity: DecimalScaled;
+        const_value currency: Currency;
     }
 }
 

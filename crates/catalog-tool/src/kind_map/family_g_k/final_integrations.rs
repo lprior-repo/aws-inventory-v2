@@ -3,14 +3,10 @@ use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::api_only_rows;
 use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping};
 
-pub(super) const CFN: &[CfnMapping<'static>] = &[
-    CfnMapping::canonical("AWS::IoTWireless::NetworkAnalyzerConfiguration"),
-    CfnMapping::canonical("AWS::IoTWireless::WirelessDeviceImportTask"),
-    CfnMapping::canonical("AWS::IoTWireless::TaskDefinition"),
-    CfnMapping::canonical("AWS::IVS::StreamKey"),
-    CfnMapping::canonical("AWS::IVS::PublicKey"),
-    CfnMapping::canonical("AWS::IVS::IngestConfiguration"),
-    CfnMapping::canonical("AWS::HealthLake::DataTransformationProfile"),
+pub(super) const CFN: &[CfnMapping<'static>] = crate::kind_map::source::canonical_rows![
+    IoTWireless => [NetworkAnalyzerConfiguration, WirelessDeviceImportTask, TaskDefinition],
+    IVS => [StreamKey, PublicKey, IngestConfiguration],
+    HealthLake => [DataTransformationProfile],
 ];
 
 pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
@@ -26,29 +22,27 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
     "iot-managed-integrations" => {
-        "ListAccountAssociations" => "AWS::ApiOnly::IoTManagedIntegrationsAccountAssociation",
-        "ListDestinations" => "AWS::ApiOnly::IoTManagedIntegrationsDestination",
-        "ListEventLogConfigurations" => "AWS::ApiOnly::IoTManagedIntegrationsEventLogConfiguration",
-        "ListNotificationConfigurations" => "AWS::ApiOnly::IoTManagedIntegrationsNotificationConfiguration",
-        "ListOtaTaskConfigurations" => "AWS::ApiOnly::IoTManagedIntegrationsOtaTaskConfiguration",
-        "ListOtaTasks" => "AWS::ApiOnly::IoTManagedIntegrationsOtaTask",
+        ApiOnly::IoTManagedIntegrationsAccountAssociation => [ListAccountAssociations],
+        ApiOnly::IoTManagedIntegrationsDestination => [ListDestinations],
+        ApiOnly::IoTManagedIntegrationsEventLogConfiguration => [ListEventLogConfigurations],
+        ApiOnly::IoTManagedIntegrationsNotificationConfiguration => [ListNotificationConfigurations],
+        ApiOnly::IoTManagedIntegrationsOtaTaskConfiguration => [ListOtaTaskConfigurations],
+        ApiOnly::IoTManagedIntegrationsOtaTask => [ListOtaTasks],
     },
     "iot-wireless" => {
-        "ListNetworkAnalyzerConfigurations" => "AWS::IoTWireless::NetworkAnalyzerConfiguration",
-        "ListWirelessDeviceImportTasks" => "AWS::IoTWireless::WirelessDeviceImportTask",
-        "ListWirelessGatewayTaskDefinitions" => "AWS::IoTWireless::TaskDefinition",
+        IoTWireless::NetworkAnalyzerConfiguration => [ListNetworkAnalyzerConfigurations],
+        IoTWireless::WirelessDeviceImportTask => [ListWirelessDeviceImportTasks],
+        IoTWireless::TaskDefinition => [ListWirelessGatewayTaskDefinitions],
     },
-    "ivs" => {
-        "ListStreamKeys" => "AWS::IVS::StreamKey",
-    },
+    "ivs" => { IVS::StreamKey => [ListStreamKeys] },
     "ivs-realtime" => {
-        "ListPublicKeys" => "AWS::IVS::PublicKey",
-        "ListIngestConfigurations" => "AWS::IVS::IngestConfiguration",
-        "ListCompositions" => "AWS::ApiOnly::IVSComposition",
+        IVS::PublicKey => [ListPublicKeys],
+        IVS::IngestConfiguration => [ListIngestConfigurations],
+        ApiOnly::IVSComposition => [ListCompositions],
     },
     "healthlake" => {
-        "ListDataTransformationProfiles" => "AWS::HealthLake::DataTransformationProfile",
-        "ListDataTransformationProfileVersions" => "AWS::ApiOnly::HealthLakeDataTransformationProfileVersion",
+        HealthLake::DataTransformationProfile => [ListDataTransformationProfiles],
+        ApiOnly::HealthLakeDataTransformationProfileVersion => [ListDataTransformationProfileVersions],
     },
 ];
 

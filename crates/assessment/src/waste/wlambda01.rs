@@ -145,16 +145,10 @@ pub struct LambdaAssessment {
 
 #[cfg(not(inventory_verus))]
 impl LambdaAssessment {
-    pub fn items(&self) -> &[LambdaResult] {
-        &self.items
-    }
-
-    pub fn priced_total_monthly_savings(&self) -> i128 {
-        self.priced_total_monthly_savings
-    }
-
-    pub fn publication(&self) -> &[LambdaResult] {
-        &self.publication
+    read_fields! {
+        borrow items: &[LambdaResult];
+        value priced_total_monthly_savings: i128;
+        borrow publication: &[LambdaResult];
     }
 }
 

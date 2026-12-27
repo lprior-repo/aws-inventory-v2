@@ -127,10 +127,7 @@ pub fn rank_quota_pressure<'a>(
         }
     }
 
-    let mut ranked = Vec::new();
-    ranked
-        .try_reserve_exact(inputs.len())
-        .map_err(|_| QuotaRankingError::Allocation)?;
+    let mut ranked = crate::try_vec_exact(inputs.len(), QuotaRankingError::Allocation)?;
 
     for input in inputs {
         let utilization = assess_quota_utilization(input.quota, input.coverage);

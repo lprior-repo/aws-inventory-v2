@@ -5,27 +5,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
         (
             "ListVaults",
-            policy::query(
-                policy::fixed(
-                    policy::enumerate(
-                        "VaultList",
-                        policy::arn("VaultARN")?,
-                        Some(("marker", "Marker")),
-                    )?,
-                    "accountId",
-                    "-",
-                )?,
+            policy::fixed_listing(
+                "VaultList",
+                policy::arn("VaultARN")?,
+                Some(("marker", "Marker")),
+                "accountId",
+                "-",
                 &["VaultARN"],
             )?,
         ),
         (
             "ListProvisionedCapacity",
-            policy::query(
-                policy::fixed(
-                    policy::enumerate("ProvisionedCapacityList", policy::key("CapacityId")?, None)?,
-                    "accountId",
-                    "-",
-                )?,
+            policy::fixed_listing(
+                "ProvisionedCapacityList",
+                policy::key("CapacityId")?,
+                None,
+                "accountId",
+                "-",
                 &["CapacityId", "StartDate", "ExpirationDate"],
             )?,
         ),

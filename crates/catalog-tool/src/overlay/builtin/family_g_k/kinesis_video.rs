@@ -13,12 +13,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         (
             "DescribeMappedResourceConfiguration",
             policy::bind(
-                policy::query(
-                    policy::enumerate(
-                        "MappedResourceConfigurationList",
-                        mapped_identity()?,
-                        policy::NEXT,
-                    )?,
+                policy::listing(
+                    "MappedResourceConfigurationList",
+                    mapped_identity()?,
+                    policy::NEXT,
                     &["ARN", "Type"],
                 )?,
                 "StreamARN",

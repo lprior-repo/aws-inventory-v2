@@ -96,25 +96,25 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "ListGlossaryTerms",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("Items", policy::key("Id")?, policy::NEXT)?,
-                    "GlossaryIdentifier",
-                    "ListGlossaries",
-                    "Id",
-                )?,
+            policy::bound_listing(
+                "Items",
+                policy::key("Id")?,
+                policy::NEXT,
+                "GlossaryIdentifier",
+                "ListGlossaries",
+                "Id",
                 &["Id", "Name", "CreatedAt", "UpdatedAt"],
             )?,
         ),
         (
             "ListSchemaVersions",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("Schemas", policy::key("SchemaVersionId")?, policy::NEXT)?,
-                    "SchemaId.SchemaArn",
-                    "ListSchemas",
-                    "SchemaArn",
-                )?,
+            policy::bound_listing(
+                "Schemas",
+                policy::key("SchemaVersionId")?,
+                policy::NEXT,
+                "SchemaId.SchemaArn",
+                "ListSchemas",
+                "SchemaArn",
                 &[
                     "SchemaArn",
                     "SchemaVersionId",

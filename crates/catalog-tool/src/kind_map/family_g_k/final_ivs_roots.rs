@@ -11,7 +11,7 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[ApiOnlyMapping {
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
     "ivs" => {
-        "ListAdConfigurations" => "AWS::IVS::AdConfiguration",
-        "ListFailoverSlateConfigurations" => "AWS::ApiOnly::IVSFailoverSlateConfiguration",
+        IVS::AdConfiguration => [ListAdConfigurations],
+        ApiOnly::IVSFailoverSlateConfiguration => [ListFailoverSlateConfigurations],
     },
 ];

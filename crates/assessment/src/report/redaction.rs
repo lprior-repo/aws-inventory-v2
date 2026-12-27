@@ -429,10 +429,7 @@ fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, Re
     first_seen
         .try_reserve(bindings.len())
         .map_err(|_| RedactionError::ReportTooLarge)?;
-    let mut unique = Vec::new();
-    unique
-        .try_reserve(bindings.len())
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    let mut unique = crate::try_vec(bindings.len(), RedactionError::ReportTooLarge)?;
     unique.resize(bindings.len(), true);
     for (ordinal, binding) in bindings.iter().enumerate() {
         let identity = (
@@ -468,10 +465,7 @@ fn collect_finding_bindings<'data>(
                 .filter(|next| *next <= MAX_REPORT_FINDING_ROWS)
         })
         .ok_or(RedactionError::FindingBindingLimit)?;
-    let mut output = Vec::new();
-    output
-        .try_reserve(count)
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    let mut output = crate::try_vec(count, RedactionError::ReportTooLarge)?;
     for section in sections {
         output.extend(section.findings().iter().copied());
     }
@@ -524,10 +518,7 @@ fn collect_owner_bindings(
     {
         return Err(RedactionError::OwnerBindingUnmatched);
     }
-    let mut ordered = Vec::new();
-    ordered
-        .try_reserve(bindings.len())
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    let mut ordered = crate::try_vec(bindings.len(), RedactionError::ReportTooLarge)?;
     ordered.extend(bindings.iter().map(|(resource, owner)| OwnerInput {
         resource,
         owner: *owner,
@@ -601,10 +592,7 @@ fn collect_owner_bindings(
             if group.len() > MAX_OWNER_BINDINGS_PER_RESOURCE {
                 return Err(RedactionError::OwnerBindingLimit);
             }
-            let mut safe_group = Vec::new();
-            safe_group
-                .try_reserve(group.len())
-                .map_err(|_| RedactionError::ReportTooLarge)?;
+            let mut safe_group = crate::try_vec(group.len(), RedactionError::ReportTooLarge)?;
             for input in group {
                 let Some(owner) = input.owner else {
                     safe_group.push(OwnerBinding {
@@ -1176,10 +1164,7 @@ fn value_sensitive_categories(
     root: &Value,
     matcher: &IdentifierMatcher,
 ) -> Result<u8, RedactionError> {
-    let mut pending = Vec::new();
-    pending
-        .try_reserve(1)
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    let mut pending = crate::try_vec(1, RedactionError::ReportTooLarge)?;
     pending.push((root, None));
     let mut categories = 0;
     while let Some((value, field)) = pending.pop() {
@@ -1246,10 +1231,7 @@ fn known_string_field(field: &str) -> bool {
 }
 
 fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), RedactionError> {
-    let mut pending = Vec::new();
-    pending
-        .try_reserve(1)
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    let mut pending = crate::try_vec(1, RedactionError::ReportTooLarge)?;
     pending.push((root, None));
     while let Some((value, field)) = pending.pop() {
         match value {
@@ -1388,10 +1370,7 @@ fn redact_byte_array(
     if spans.is_empty() {
         return Ok(());
     }
-    let mut redacted = Vec::new();
-    redacted
-        .try_reserve(items.len())
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    let mut redacted = crate::try_vec(items.len(), RedactionError::ReportTooLarge)?;
     let mut cursor = 0;
     for found in spans {
         let unchanged = found

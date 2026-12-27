@@ -60,6 +60,33 @@ pub fn append_field(output: &mut String, value: &str) -> Result<(), FieldError> 
     Ok(())
 }
 
+pub(crate) fn encoded_record_len(fields: &[&str]) -> Result<usize, FieldError> {
+    let fields_length = fields.iter().try_fold(0usize, |total, field| {
+        total
+            .checked_add(encoded_field_len(field)?)
+            .ok_or(FieldError::OutputTooLarge)
+    })?;
+    let separators = fields
+        .len()
+        .checked_sub(1)
+        .ok_or(FieldError::OutputTooLarge)?;
+    fields_length
+        .checked_add(separators)
+        .and_then(|length| length.checked_add(2))
+        .ok_or(FieldError::OutputTooLarge)
+}
+
+pub(crate) fn append_record(output: &mut String, fields: &[&str]) -> Result<(), FieldError> {
+    for (index, field) in fields.iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        append_field(output, field)?;
+    }
+    output.push_str("\r\n");
+    Ok(())
+}
+
 fn needs_quotes(value: &str) -> bool {
     value
         .bytes()

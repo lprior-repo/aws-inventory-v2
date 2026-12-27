@@ -243,10 +243,8 @@ impl SweepSnapshot {
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, SweepCodecError> {
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(encoded_size_upper_bound(self)?)
-            .map_err(|_| SweepCodecError::Allocation)?;
+        let mut bytes =
+            crate::try_vec_exact(encoded_size_upper_bound(self)?, SweepCodecError::Allocation)?;
         let mut encoder = Encoder::new(&mut bytes);
         self.encode(&mut encoder)?;
         if bytes.len() > MAX_SWEEP_CODEC_BYTES {
@@ -404,10 +402,7 @@ fn decode_list<T>(
         .and_then(|count| usize::try_from(count).ok())
         .filter(|count| *count <= max)
         .ok_or(SweepCodecError::Bounds)?;
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(count)
-        .map_err(|_| SweepCodecError::Allocation)?;
+    let mut values = crate::try_vec_exact(count, SweepCodecError::Allocation)?;
     (0..count).try_for_each(|_| decode(decoder).map(|value| values.push(value)))?;
     Ok(values)
 }

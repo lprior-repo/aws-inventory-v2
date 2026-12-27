@@ -246,9 +246,7 @@ impl<'a> OwnershipPublication<'a> {
 }
 
 fn reserve<T>(capacity: usize) -> Result<Vec<T>, OwnershipError> {
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(capacity)
-        .map_err(|_| OwnershipError::Allocation)?;
+    let rows = crate::try_vec_exact(capacity, OwnershipError::Allocation)?;
     Ok(rows)
 }
 

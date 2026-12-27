@@ -426,10 +426,8 @@ fn collect_window<'a>(
 ) -> Result<WindowData<'a>, SeriesUnavailable> {
     let mut source_total = Money::new(0, scope.currency());
     let mut complete_months = 0usize;
-    let mut periods = Vec::new();
-    periods
-        .try_reserve_exact(usize::from(months))
-        .map_err(|_| SeriesUnavailable::AllocationFailure)?;
+    let mut periods =
+        crate::try_vec_exact(usize::from(months), SeriesUnavailable::AllocationFailure)?;
     let mut cursor = first_point(points, window.start())?;
     let mut destination = None;
     for offset in 0..months {

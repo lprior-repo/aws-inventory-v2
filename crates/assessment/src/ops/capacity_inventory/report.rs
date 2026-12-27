@@ -107,9 +107,7 @@ pub fn render_capacity_inventory_report(
     if inventory.totals().len() > MAX_CAPACITY_REPORT_ROWS {
         return Err(CapacityReportError::InputLimitExceeded);
     }
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(inventory.totals().len())
-        .map_err(|_| CapacityReportError::Allocation)?;
+    let mut rows = crate::try_vec_exact(inventory.totals().len(), CapacityReportError::Allocation)?;
     for total in inventory.totals() {
         let scope = scope_state(inventory, total.account(), total.region(), total.unit());
         rows.push(CapacityReportRow {

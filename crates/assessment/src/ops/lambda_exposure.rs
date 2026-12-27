@@ -369,9 +369,10 @@ where
     }
     let runtime_field = FieldId::new(LAMBDA_RUNTIME_FIELD)?;
     let evidence = verified_runtime_uses(inventory, index, runtime_field)?;
-    let mut uses = Vec::new();
-    uses.try_reserve_exact(evidence.runtimes.len())
-        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    let mut uses = crate::try_vec_exact(
+        evidence.runtimes.len(),
+        LambdaReplayAssessmentError::Allocation,
+    )?;
     for runtime in &evidence.runtimes {
         uses.push(LambdaRuntimeUse {
             function: runtime.function,
@@ -495,10 +496,10 @@ fn own_verified_assessment<'assessment, 'reference>(
     incomplete_references: Vec<ReferenceResult<'reference>>,
     missing_runtime_references: Vec<ReferenceResult<'reference>>,
 ) -> Result<VerifiedLambdaReferenceAssessment<'reference>, LambdaReplayAssessmentError> {
-    let mut exposures = Vec::new();
-    exposures
-        .try_reserve_exact(report.exposures.len())
-        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    let mut exposures = crate::try_vec_exact(
+        report.exposures.len(),
+        LambdaReplayAssessmentError::Allocation,
+    )?;
     for exposure in report.exposures {
         let function_name = clone_bounded_text(exposure.function_name)?;
         let milestone_source_id = clone_bounded_text(exposure.milestone_source_id)?;
@@ -511,10 +512,10 @@ fn own_verified_assessment<'assessment, 'reference>(
             milestone_source_id,
         });
     }
-    let mut unknowns = Vec::new();
-    unknowns
-        .try_reserve_exact(report.unknowns.len())
-        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    let mut unknowns = crate::try_vec_exact(
+        report.unknowns.len(),
+        LambdaReplayAssessmentError::Allocation,
+    )?;
     for unknown in report.unknowns {
         unknowns.push(VerifiedLambdaUnknownLifecycle {
             function: unknown.function.clone(),

@@ -1,21 +1,13 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("GetSipMediaApplication", project!(
-            super::regional_arn("SipMediaApplication", "SipMediaApplicationArn", None)?, ["SipMediaApplicationArn"],
-            expand: from_binding( "SipMediaApplicationId", "ListSipMediaApplications", "SipMediaApplicationId", )?)),
+    ("GetSipMediaApplication", arn_expanded("SipMediaApplication", "SipMediaApplicationArn", None, &["SipMediaApplicationArn"], ("SipMediaApplicationId", "ListSipMediaApplications", "SipMediaApplicationId"))?),
 }}
 
 plans! { part_1 {
-    ("GetSipRule", project!(
-            read("SipRule", keys(&["SipRuleId"])?, Scope::Region, Paginator::None)?, ["SipRuleId"],
-            expand: from_binding("SipRuleId", "ListSipRules", "SipRuleId")?)),
-    ("GetVoiceConnector", project!(
-            super::regional_arn("VoiceConnector", "VoiceConnectorArn", None)?, ["VoiceConnectorArn"],
-            expand: from_binding( "VoiceConnectorId", "ListVoiceConnectors", "VoiceConnectorId", )?)),
-    ("GetVoiceConnectorGroup", project!(
-            super::regional_arn("VoiceConnectorGroup", "VoiceConnectorGroupArn", None)?, ["VoiceConnectorGroupArn"],
-            expand: from_binding( "VoiceConnectorGroupId", "ListVoiceConnectorGroups", "VoiceConnectorGroupId", )?)),
+    ("GetSipRule", key_query_cursor("SipRule", &["SipRuleId"], Paginator::None, &["SipRuleId"], None, Some(("SipRuleId", "ListSipRules", "SipRuleId")))?),
+    ("GetVoiceConnector", arn_expanded("VoiceConnector", "VoiceConnectorArn", None, &["VoiceConnectorArn"], ("VoiceConnectorId", "ListVoiceConnectors", "VoiceConnectorId"))?),
+    ("GetVoiceConnectorGroup", arn_expanded("VoiceConnectorGroup", "VoiceConnectorGroupArn", None, &["VoiceConnectorGroupArn"], ("VoiceConnectorGroupId", "ListVoiceConnectorGroups", "VoiceConnectorGroupId"))?),
     ("ListPhoneNumbers", OperationOverlay {
             page_size: Some(99),
             queryable: vec![path("PhoneNumberArn")?],
@@ -23,7 +15,7 @@ plans! { part_1 {
             ..super::regional_arn(
                 "PhoneNumbers",
                 "PhoneNumberArn",
-                Some(("NextToken", "NextToken")),
+                NEXT_TOKEN_UPPER,
             )?
         }),
 }}
@@ -37,7 +29,7 @@ plans! { part_2 {
             ..super::regional_arn(
                 "VoiceConnectorGroups",
                 "VoiceConnectorGroupArn",
-                Some(("NextToken", "NextToken")),
+                NEXT_TOKEN_UPPER,
             )?
         }),
     arn_listing("ListVoiceConnectors", "VoiceConnectors", "VoiceConnectorArn", "NextToken")?,

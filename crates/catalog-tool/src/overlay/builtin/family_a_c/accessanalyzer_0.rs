@@ -2,9 +2,7 @@ use super::support::*;
 use crate::overlay::{ContextSource, IdentityField};
 
 plans! { part_0 {
-    ("GetAnalyzer", project!(
-            super::regional_arn("analyzer", "arn", None)?, ["arn"],
-            expand: from_binding("analyzerName", "ListAnalyzers", "name")?, tags: Some(path("tags")?))),
+    ("GetAnalyzer", arn_expanded_tagged("analyzer", "arn", None, &["arn"], ("analyzerName", "ListAnalyzers", "name"), "tags")?),
     ("GetArchiveRule", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: [
@@ -37,8 +35,7 @@ plans! { part_0 {
                 Paginator::None,
             )?
         }),
-    ("ListAnalyzers", project!(
-            super::regional_arn("analyzers", "arn", Some(("nextToken", "nextToken")))?, ["arn", "name"], tags: Some(path("tags")?))),
+    ("ListAnalyzers", arn_tagged("analyzers", "arn", NEXT_TOKEN, &["arn", "name"], "tags")?),
     ("ListArchiveRules", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("analyzerName", "ListAnalyzers", "name")?,
@@ -50,7 +47,7 @@ plans! { part_0 {
                     IdentityField::Selected(path("ruleName")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
 }}

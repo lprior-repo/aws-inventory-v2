@@ -6,9 +6,7 @@ pub(super) const CFN: &[CfnMapping<'static>] =
     &[CfnMapping::canonical("AWS::IAM::InstanceProfile")];
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
     "iam" => {
-        "ListInstanceProfiles" => "AWS::IAM::InstanceProfile",
-        "GetInstanceProfile" => "AWS::IAM::InstanceProfile",
-        "ListInstanceProfilesForRole" => "AWS::IAM::InstanceProfile",
+        IAM::InstanceProfile => [ListInstanceProfiles, GetInstanceProfile, ListInstanceProfilesForRole],
     },
 ];
 pub(super) const RELATIONS: &[RelationMapping<'static>] = relation_rows![request_account => "AWS::IAM::InstanceProfile" => "RoleName" => "AWS::IAM::Role" => "RoleName" => "HAS_ROLE",];

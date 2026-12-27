@@ -1,19 +1,19 @@
-use super::support::{corr, inventory_rows, karn, reviewed_with_model_deferrals, tok};
+use super::support::{arn, corr, inventory_rows, next, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "fis",
         inventory_rows! {
-            "ListExperimentTemplates" => listed("experimentTemplates", karn("arn"), tok("nextToken"),
+            "ListExperimentTemplates" => listed("experimentTemplates", arn(), next(),
                 &["arn", "id"]).tags("tags"),
-            "ListExperiments" => listed("experiments", karn("arn"), tok("nextToken"),
+            "ListExperiments" => listed("experiments", arn(), next(),
                 &["arn", "id", "experimentTemplateId"]).tags("tags"),
             "ListTargetAccountConfigurations" => bound("targetAccountConfigurations",
-                corr(&["experimentTemplateId"], &["accountId"]), tok("nextToken"),
+                corr(&["experimentTemplateId"], &["accountId"]), next(),
                 &[("experimentTemplateId", "ListExperimentTemplates", "id")], &["accountId", "roleArn"]),
             "ListExperimentTargetAccountConfigurations" => bound("targetAccountConfigurations",
-                corr(&["experimentId"], &["accountId"]), tok("nextToken"),
+                corr(&["experimentId"], &["accountId"]), next(),
                 &[("experimentId", "ListExperiments", "id")], &["accountId", "roleArn"]),
         }?,
         &[super::s_fis_decisions_0::ENTRIES],

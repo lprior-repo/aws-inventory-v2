@@ -4,9 +4,8 @@ use crate::overlay::{NameError, ServiceOverlay};
 const GREENGRASS_V1_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: AWS IoT Greengrass Version 1 reached full shutdown on October 7, 2026; definition, group, deployment and version listings are retired.";
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    policy::finish(
+    policy::finish_empty(
         "greengrass",
-        Vec::new(),
         DEFERRED,
         GREENGRASS_V1_RETIRED,
         &[(policy::DenyReason::Mutating, MUTATING)],

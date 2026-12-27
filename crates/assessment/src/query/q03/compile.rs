@@ -543,10 +543,7 @@ fn compile_cte_bindings(
     if with.recursive || with.cte_tables.len() > MAX_CTES {
         return Err(QueryReject::UnsupportedAstNode);
     }
-    let mut bindings = Vec::new();
-    bindings
-        .try_reserve(with.cte_tables.len())
-        .map_err(|_| QueryReject::Allocation)?;
+    let mut bindings = crate::try_vec(with.cte_tables.len(), QueryReject::Allocation)?;
     for cte in &with.cte_tables {
         if bindings.len() >= MAX_CTES {
             return Err(QueryReject::UnsupportedAstNode);

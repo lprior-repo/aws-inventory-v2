@@ -1,14 +1,6 @@
-use super::super::construction::Decisions;
-use crate::classes::DenyReason;
-
-pub(super) const DECISIONS: Decisions = Decisions {
-    deferred: &[],
-    denied: &[(
-        DenyReason::Mutating,
-        &[
-            "ExecuteSamplingOperation",
-            "ExecuteTrainingOperation",
-            "SampleTrainingSession",
-        ],
-    )],
-};
+service_decisions! {
+    defer {}
+    deny {
+        Mutating => [ExecuteSamplingOperation, ExecuteTrainingOperation, SampleTrainingSession],
+    }
+}

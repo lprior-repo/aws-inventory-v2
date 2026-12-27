@@ -5,40 +5,21 @@ use crate::{
     overlay::{NameError, ServiceOverlay},
 };
 
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            ActivateEmailContact,
-            CreateEmailContact,
-            DeleteEmailContact,
-            SendActivationCode,
-            TagResource,
-            UntagResource
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(ops![ListTagsForResource], "arn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        ActivateEmailContact, CreateEmailContact, DeleteEmailContact, SendActivationCode,
+        TagResource, UntagResource,
+    ],
+    context("arn") => [ListTagsForResource],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::account_inventory(
-        "ListEmailContacts",
-        "emailContacts",
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
-        &["arn", "name", "status"],
-        None,
-    ),
+    inventory!(Account "ListEmailContacts", "emailContacts", Id::Arn("arn"), LowerNext,
+        &["arn", "name", "status"]),
     Resource {
         bindings: &[("arn", "ListEmailContacts", "arn")],
-        ..Resource::account_inventory(
-            "GetEmailContact",
-            "emailContact",
-            Id::Arn("arn"),
-            None,
-            &["arn", "name", "status"],
-            None,
-        )
+        ..inventory!(Account "GetEmailContact", "emailContact", Id::Arn("arn"), None,
+            &["arn", "name", "status"])
     },
 ];
 

@@ -309,10 +309,10 @@ pub fn allocate_accounts<'source, 'data>(
     }) {
         return Err(AccountAllocationError::InvalidGroupingIdentity);
     }
-    let mut entries = Vec::new();
-    entries
-        .try_reserve_exact(contributions.len())
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    let mut entries = crate::try_vec_exact(
+        contributions.len(),
+        AccountAllocationError::AllocationFailure,
+    )?;
     for contribution in contributions {
         entries.push(entry_for(&AccountCharge::from_contribution(*contribution)));
     }
@@ -426,10 +426,8 @@ fn push_category<'data, 'source>(
     output
         .try_reserve(1)
         .map_err(|_| AccountAllocationError::AllocationFailure)?;
-    let mut source_ids = Vec::new();
-    source_ids
-        .try_reserve_exact(entries.len())
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    let mut source_ids =
+        crate::try_vec_exact(entries.len(), AccountAllocationError::AllocationFailure)?;
     for entry in entries {
         source_ids.push(entry.source_id);
     }

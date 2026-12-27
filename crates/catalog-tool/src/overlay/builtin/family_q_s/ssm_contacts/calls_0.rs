@@ -1,62 +1,36 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, correlated, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListContacts",
-        "Contacts",
-        "ContactArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListRotations",
-        "Rotations",
-        "RotationArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListEngagements",
-        "Engagements",
-        "EngagementArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListContacts", "Contacts", "ContactArn"),
+    arn("ListRotations", "Rotations", "RotationArn"),
+    arn("ListEngagements", "Engagements", "EngagementArn"),
+    arn(
         "ListContactChannels",
         "ContactChannels",
         "ContactChannelArn",
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent("ContactId", "ListContacts", "ContactArn")]),
-    Inventory::arn(
-        "ListPagesByContact",
-        "Pages",
-        "PageArn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Parent("ContactId", "ListContacts", "ContactArn")]),
-    Inventory::arn(
-        "ListPagesByEngagement",
-        "Pages",
-        "PageArn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Parent(
+    arn("ListPagesByContact", "Pages", "PageArn").input(&[Input::Parent(
+        "ContactId",
+        "ListContacts",
+        "ContactArn",
+    )]),
+    arn("ListPagesByEngagement", "Pages", "PageArn").input(&[Input::Parent(
         "EngagementId",
         "ListEngagements",
         "EngagementArn",
     )]),
-    Inventory::correlated(
+    correlated(
         "ListPageResolutions",
         "PageResolutions",
         "PageId",
         &["ContactArn", "Type"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent("PageId", "ListPagesByEngagement", "PageArn")]),
-    Inventory::key(
+    key(
         "ListRotationOverrides",
         "RotationOverrides",
         &["RotationOverrideId"],
-        Inventory::NEXT_REGION,
     )
     .input(&[
         Input::Parent("RotationId", "ListRotations", "RotationArn"),

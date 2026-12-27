@@ -3,52 +3,36 @@ use crate::kind_map::operation_rows::operation_rows;
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     operations: operation_rows![
-        "medical-imaging" => {
-            "GetDatastore" => "AWS::HealthImaging::Datastore",
-        },
+        "medical-imaging" => { HealthImaging::Datastore => [GetDatastore] },
+        "license-manager" => { LicenseManager::LicenseConfiguration => [GetLicenseConfiguration] },
+        "lakeformation" => { LakeFormation::Resource => [DescribeResource] },
         "license-manager" => {
-            "GetLicenseConfiguration" => "AWS::LicenseManager::LicenseConfiguration",
-        },
-        "lakeformation" => {
-            "DescribeResource" => "AWS::LakeFormation::Resource",
-        },
-        "license-manager" => {
-            "GetLicense" => "AWS::LicenseManager::License",
-            "GetLicenseAssetGroup" => "AWS::LicenseManager::LicenseAssetGroup",
-            "GetLicenseManagerReportGenerator" => "AWS::LicenseManager::ReportGenerator",
+            LicenseManager::License => [GetLicense],
+            LicenseManager::LicenseAssetGroup => [GetLicenseAssetGroup],
+            LicenseManager::ReportGenerator => [GetLicenseManagerReportGenerator],
         },
         "lightsail" => {
-            "GetDisk" => "AWS::Lightsail::Disk",
-            "GetDiskSnapshot" => "AWS::Lightsail::DiskSnapshot",
-            "GetDomain" => "AWS::Lightsail::Domain",
-            "GetInstance" => "AWS::Lightsail::Instance",
-            "GetInstanceSnapshot" => "AWS::Lightsail::InstanceSnapshot",
-            "GetLoadBalancer" => "AWS::Lightsail::LoadBalancer",
-            "GetRelationalDatabaseSnapshot" => "AWS::Lightsail::DatabaseSnapshot",
-            "GetStaticIp" => "AWS::Lightsail::StaticIp",
+            Lightsail::Disk => [GetDisk],
+            Lightsail::DiskSnapshot => [GetDiskSnapshot],
+            Lightsail::Domain => [GetDomain],
+            Lightsail::Instance => [GetInstance],
+            Lightsail::InstanceSnapshot => [GetInstanceSnapshot],
+            Lightsail::LoadBalancer => [GetLoadBalancer],
+            Lightsail::DatabaseSnapshot => [GetRelationalDatabaseSnapshot],
+            Lightsail::StaticIp => [GetStaticIp],
         },
-        "mediaconvert" => {
-            "GetQueue" => "AWS::MediaConvert::Queue",
-        },
-        "mediastore" => {
-            "DescribeContainer" => "AWS::MediaStore::Container",
-        },
-        "notificationscontacts" => {
-            "GetEmailContact" => "AWS::NotificationsContacts::EmailContact",
-        },
+        "mediaconvert" => { MediaConvert::Queue => [GetQueue] },
+        "mediastore" => { MediaStore::Container => [DescribeContainer] },
+        "notificationscontacts" => { NotificationsContacts::EmailContact => [GetEmailContact] },
         "outposts" => {
-            "GetOutpost" => "AWS::Outposts::Outpost",
-            "GetSite" => "AWS::Outposts::Site",
+            Outposts::Outpost => [GetOutpost],
+            Outposts::Site => [GetSite],
         },
-        "payment-cryptography" => {
-            "GetAlias" => "AWS::PaymentCryptography::Alias",
-        },
-        "pinpoint-email" => {
-            "GetConfigurationSet" => "AWS::PinpointEmail::ConfigurationSet",
-        },
+        "payment-cryptography" => { PaymentCryptography::Alias => [GetAlias] },
+        "pinpoint-email" => { PinpointEmail::ConfigurationSet => [GetConfigurationSet] },
         "pinpoint" => {
-            "GetApp" => "AWS::Pinpoint::App",
-            "GetRecommenderConfiguration" => "AWS::ApiOnly::PinpointRecommenderConfiguration",
+            Pinpoint::App => [GetApp],
+            ApiOnly::PinpointRecommenderConfiguration => [GetRecommenderConfiguration],
         },
     ],
     ..super::super::EMPTY

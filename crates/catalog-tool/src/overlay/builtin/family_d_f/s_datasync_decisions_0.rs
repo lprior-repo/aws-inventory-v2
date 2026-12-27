@@ -1,142 +1,38 @@
-pub(super) const ENTRIES: &[(&str, &str)] = &[
-    (
-        "CancelTaskExecution",
-        "Requires TaskExecutionArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Stops an DataSync task execution that's in progress.",
-    ),
-    (
-        "CreateAgent",
-        "Requires ActivationKey; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Activates an DataSync agent that you deploy in your storage environment.",
-    ),
-    (
-        "CreateLocationAzureBlob",
-        "Requires ContainerUrl, AuthenticationType; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for a Microsoft Azure Blob Storage container.",
-    ),
-    (
-        "CreateLocationEfs",
-        "Requires EfsFilesystemArn, Ec2Config; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for an Amazon EFS file system.",
-    ),
-    (
-        "CreateLocationFsxLustre",
-        "Requires FsxFilesystemArn, SecurityGroupArns; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for an Amazon FSx for Lustre file system.",
-    ),
-    (
-        "CreateLocationFsxOntap",
-        "Requires Protocol, SecurityGroupArns, StorageVirtualMachineArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for an Amazon FSx for NetApp ONTAP file system.",
-    ),
-    (
-        "CreateLocationFsxOpenZfs",
-        "Requires FsxFilesystemArn, Protocol, SecurityGroupArns; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for an Amazon FSx for OpenZFS file system.",
-    ),
-    (
-        "CreateLocationFsxWindows",
-        "Requires FsxFilesystemArn, SecurityGroupArns, User; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for an Amazon FSx for Windows File Server file system.",
-    ),
-    (
-        "CreateLocationHdfs",
-        "Requires NameNodes, AuthenticationType, AgentArns; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for a Hadoop Distributed File System (HDFS).",
-    ),
-    (
-        "CreateLocationNfs",
-        "Requires Subdirectory, ServerHostname, OnPremConfig; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for a Network File System (NFS) file server.",
-    ),
-    (
-        "CreateLocationObjectStorage",
-        "Requires ServerHostname, BucketName; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for an object storage system.",
-    ),
-    (
-        "CreateLocationS3",
-        "Requires S3BucketArn, S3Config; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for an Amazon S3 bucket.",
-    ),
-    (
-        "CreateLocationSmb",
-        "Requires Subdirectory, ServerHostname, AgentArns; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Creates a transfer location for a Server Message Block (SMB) file server.",
-    ),
-    (
-        "CreateTask",
-        "Requires SourceLocationArn, DestinationLocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Configures a task , which defines where and how DataSync transfers your data.",
-    ),
-    (
-        "DeleteAgent",
-        "Requires AgentArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Removes an DataSync agent resource from your Amazon Web Services account.",
-    ),
-    (
-        "DeleteLocation",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Deletes a transfer location resource from DataSync.",
-    ),
-    (
-        "DeleteTask",
-        "Requires TaskArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Deletes a transfer task resource from DataSync.",
-    ),
-    (
-        "DescribeAgent",
-        "Requires AgentArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns information about an DataSync agent, such as its name, service endpoint type, and status.",
-    ),
-    (
-        "DescribeLocationAzureBlob",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for Microsoft Azure Blob Storage is configured.",
-    ),
-    (
-        "DescribeLocationEfs",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for an Amazon EFS file system is configured.",
-    ),
-    (
-        "DescribeLocationFsxLustre",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for an Amazon FSx for Lustre file system is configured.",
-    ),
-    (
-        "DescribeLocationFsxOntap",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for an Amazon FSx for NetApp ONTAP file system is configured.",
-    ),
-    (
-        "DescribeLocationFsxOpenZfs",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for an Amazon FSx for OpenZFS file system is configured.",
-    ),
-    (
-        "DescribeLocationFsxWindows",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for an Amazon FSx for Windows File Server file system is configured.",
-    ),
-    (
-        "DescribeLocationHdfs",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for a Hadoop Distributed File System (HDFS) is configured.",
-    ),
-    (
-        "DescribeLocationNfs",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for a Network File System (NFS) file server is configured.",
-    ),
-    (
-        "DescribeLocationObjectStorage",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for an object storage system is configured.",
-    ),
-    (
-        "DescribeLocationS3",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for an S3 bucket is configured.",
-    ),
-    (
-        "DescribeLocationSmb",
-        "Requires LocationArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides details about how an DataSync transfer location for a Server Message Block (SMB) file server is configured.",
-    ),
-    (
-        "DescribeTask",
-        "Requires TaskArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides information about a task , which defines where and how DataSync transfers your data.",
-    ),
-    (
-        "DescribeTaskExecution",
-        "Requires TaskExecutionArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Provides information about an execution of your DataSync task.",
-    ),
-    (
-        "ListTagsForResource",
-        "Requires ResourceArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Returns all the tags associated with an Amazon Web Services resource.",
-    ),
-    (
-        "StartTaskExecution",
-        "Requires TaskArn; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Starts an DataSync transfer task.",
-    ),
-    (
-        "TagResource",
-        "Requires ResourceArn, Tags; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Applies a tag to an Amazon Web Services resource.",
-    ),
-    (
-        "UntagResource",
-        "Requires ResourceArn, Keys; no reviewed complete parent binding and selected-item resource identity is authorized for this operation. Pinned operation: Removes tags from an Amazon Web Services resource.",
-    ),
-];
+use super::support::{Review, decisions};
+decisions! {
+    "CancelTaskExecution" => Review::requires("TaskExecutionArn", "Stops an DataSync task execution that's in progress."),
+    "CreateAgent" => Review::requires("ActivationKey", "Activates an DataSync agent that you deploy in your storage environment."),
+    "CreateLocationAzureBlob" => Review::requires("ContainerUrl, AuthenticationType", "Creates a transfer location for a Microsoft Azure Blob Storage container."),
+    "CreateLocationEfs" => Review::requires("EfsFilesystemArn, Ec2Config", "Creates a transfer location for an Amazon EFS file system."),
+    "CreateLocationFsxLustre" => Review::requires("FsxFilesystemArn, SecurityGroupArns", "Creates a transfer location for an Amazon FSx for Lustre file system."),
+    "CreateLocationFsxOntap" => Review::requires("Protocol, SecurityGroupArns, StorageVirtualMachineArn", "Creates a transfer location for an Amazon FSx for NetApp ONTAP file system."),
+    "CreateLocationFsxOpenZfs" => Review::requires("FsxFilesystemArn, Protocol, SecurityGroupArns", "Creates a transfer location for an Amazon FSx for OpenZFS file system."),
+    "CreateLocationFsxWindows" => Review::requires("FsxFilesystemArn, SecurityGroupArns, User", "Creates a transfer location for an Amazon FSx for Windows File Server file system."),
+    "CreateLocationHdfs" => Review::requires("NameNodes, AuthenticationType, AgentArns", "Creates a transfer location for a Hadoop Distributed File System (HDFS)."),
+    "CreateLocationNfs" => Review::requires("Subdirectory, ServerHostname, OnPremConfig", "Creates a transfer location for a Network File System (NFS) file server."),
+    "CreateLocationObjectStorage" => Review::requires("ServerHostname, BucketName", "Creates a transfer location for an object storage system."),
+    "CreateLocationS3" => Review::requires("S3BucketArn, S3Config", "Creates a transfer location for an Amazon S3 bucket."),
+    "CreateLocationSmb" => Review::requires("Subdirectory, ServerHostname, AgentArns", "Creates a transfer location for a Server Message Block (SMB) file server."),
+    "CreateTask" => Review::requires("SourceLocationArn, DestinationLocationArn", "Configures a task , which defines where and how DataSync transfers your data."),
+    "DeleteAgent" => Review::requires("AgentArn", "Removes an DataSync agent resource from your Amazon Web Services account."),
+    "DeleteLocation" => Review::requires("LocationArn", "Deletes a transfer location resource from DataSync."),
+    "DeleteTask" => Review::requires("TaskArn", "Deletes a transfer task resource from DataSync."),
+    "DescribeAgent" => Review::requires("AgentArn", "Returns information about an DataSync agent, such as its name, service endpoint type, and status."),
+    "DescribeLocationAzureBlob" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for Microsoft Azure Blob Storage is configured."),
+    "DescribeLocationEfs" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for an Amazon EFS file system is configured."),
+    "DescribeLocationFsxLustre" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for an Amazon FSx for Lustre file system is configured."),
+    "DescribeLocationFsxOntap" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for an Amazon FSx for NetApp ONTAP file system is configured."),
+    "DescribeLocationFsxOpenZfs" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for an Amazon FSx for OpenZFS file system is configured."),
+    "DescribeLocationFsxWindows" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for an Amazon FSx for Windows File Server file system is configured."),
+    "DescribeLocationHdfs" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for a Hadoop Distributed File System (HDFS) is configured."),
+    "DescribeLocationNfs" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for a Network File System (NFS) file server is configured."),
+    "DescribeLocationObjectStorage" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for an object storage system is configured."),
+    "DescribeLocationS3" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for an S3 bucket is configured."),
+    "DescribeLocationSmb" => Review::requires("LocationArn", "Provides details about how an DataSync transfer location for a Server Message Block (SMB) file server is configured."),
+    "DescribeTask" => Review::requires("TaskArn", "Provides information about a task , which defines where and how DataSync transfers your data."),
+    "DescribeTaskExecution" => Review::requires("TaskExecutionArn", "Provides information about an execution of your DataSync task."),
+    "ListTagsForResource" => Review::requires("ResourceArn", "Returns all the tags associated with an Amazon Web Services resource."),
+    "StartTaskExecution" => Review::requires("TaskArn", "Starts an DataSync transfer task."),
+    "TagResource" => Review::requires("ResourceArn, Tags", "Applies a tag to an Amazon Web Services resource."),
+    "UntagResource" => Review::requires("ResourceArn, Keys", "Removes tags from an Amazon Web Services resource."),
+}

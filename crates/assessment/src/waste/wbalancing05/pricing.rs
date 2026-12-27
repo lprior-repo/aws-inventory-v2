@@ -232,10 +232,7 @@ pub fn assess_priced_report<S: Copy + Ord>(
     if observations.len() > super::core::MAX_OBSERVATIONS {
         return Err(BatchError::TooManyObservations);
     }
-    let mut prices = Vec::new();
-    prices
-        .try_reserve_exact(observations.len())
-        .map_err(|_| BatchError::AllocationFailed)?;
+    let mut prices = crate::try_vec_exact(observations.len(), BatchError::AllocationFailed)?;
     for observation in observations {
         if observation.id == CheckId::UnreferencedSharedListener {
             continue;

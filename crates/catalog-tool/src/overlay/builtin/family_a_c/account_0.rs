@@ -5,7 +5,7 @@ plans! { part_0 {
     ("GetGovCloudAccountInformation", project!(
             read("$", keys(&["GovCloudAccountId"])?, Scope::Account, Paginator::None)?, ["GovCloudAccountId"])),
     ("ListRegions", project!(
-            read("Regions", keys(&["RegionName"])?, Scope::Account, token("NextToken", "NextToken")?)?, ["RegionName"])),
+            read("Regions", keys(&["RegionName"])?, Scope::Account, same_token("NextToken")?)?, ["RegionName"])),
 }}
 
 reviewed_deferrals! {

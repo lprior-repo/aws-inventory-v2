@@ -1,9 +1,7 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("GetInvestigationGroup", project!(
-            super::regional_arn("$", "arn", None)?, ["arn"],
-            expand: from_binding("identifier", "ListInvestigationGroups", "arn")?)),
+    ("GetInvestigationGroup", arn_expanded("$", "arn", None, &["arn"], ("identifier", "ListInvestigationGroups", "arn"))?),
     arn_listing("ListInvestigationGroups", "investigationGroups", "arn", "nextToken")?,
 }}
 

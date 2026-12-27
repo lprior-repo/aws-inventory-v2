@@ -1,10 +1,10 @@
-use super::{Policy, reviewed, verifiedpermissions_plans_1};
+use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "verifiedpermissions",
-        verifiedpermissions_plans_1::plans()?,
+        super::rows::compiled(super::verifiedpermissions_plans_1::ROWS)?,
         &[
             (
                 "CreateIdentitySource CreatePolicy CreatePolicyStore CreatePolicyStoreAlias CreatePolicyTemplate DeleteIdentitySource DeletePolicy DeletePolicyStore DeletePolicyStoreAlias DeletePolicyTemplate PutSchema TagResource UntagResource UpdateIdentitySource UpdatePolicy UpdatePolicyStore UpdatePolicyTemplate",

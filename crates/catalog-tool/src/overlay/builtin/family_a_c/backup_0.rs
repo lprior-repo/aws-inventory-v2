@@ -1,18 +1,12 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeBackupVault", project!(
-            super::regional_arn("$", "BackupVaultArn", None)?, ["BackupVaultArn"],
-            expand: from_binding("BackupVaultName", "ListBackupVaults", "BackupVaultName")?)),
+    ("DescribeBackupVault", arn_expanded("$", "BackupVaultArn", None, &["BackupVaultArn"], ("BackupVaultName", "ListBackupVaults", "BackupVaultName"))?),
 }}
 
 plans! { part_1 {
-    ("DescribeFramework", project!(
-            super::regional_arn("$", "FrameworkArn", None)?, ["FrameworkArn"],
-            expand: from_binding("FrameworkName", "ListFrameworks", "FrameworkName")?)),
-    ("DescribeReportPlan", project!(
-            super::regional_arn("ReportPlan", "ReportPlanArn", None)?, ["ReportPlanArn"],
-            expand: from_binding("ReportPlanName", "ListReportPlans", "ReportPlanName")?)),
+    ("DescribeFramework", arn_expanded("$", "FrameworkArn", None, &["FrameworkArn"], ("FrameworkName", "ListFrameworks", "FrameworkName"))?),
+    ("DescribeReportPlan", arn_expanded("ReportPlan", "ReportPlanArn", None, &["ReportPlanArn"], ("ReportPlanName", "ListReportPlans", "ReportPlanName"))?),
 }}
 
 plans! { part_2 {
@@ -20,7 +14,7 @@ plans! { part_2 {
     key_listing("ListBackupJobs", "BackupJobs", "BackupJobId", "NextToken")?,
     arn_listing("ListBackupPlans", "BackupPlansList", "BackupPlanArn", "NextToken")?,
     ("ListBackupSelections", project!(
-            read("BackupSelectionsList", Identity::Key(vec![path("BackupPlanId")?, path("SelectionId")?]), Scope::Region, token("NextToken", "NextToken")?)?, ["BackupPlanId", "SelectionId"],
+            read("BackupSelectionsList", Identity::Key(vec![path("BackupPlanId")?, path("SelectionId")?]), Scope::Region, same_token("NextToken")?)?, ["BackupPlanId", "SelectionId"],
             expand: from_binding("BackupPlanId", "ListBackupPlans", "BackupPlanId")?)),
     arn_listing("ListBackupVaults", "BackupVaultList", "BackupVaultArn", "NextToken")?,
     key_listing("ListCopyJobs", "CopyJobs", "CopyJobId", "NextToken")?,
@@ -31,9 +25,7 @@ plans! { part_2 {
 plans! { part_3 {
     arn_listing("ListLegalHolds", "LegalHolds", "LegalHoldArn", "NextToken")?,
     arn_listing("ListProtectedResources", "Results", "ResourceArn", "NextToken")?,
-    ("ListRecoveryPointsByBackupVault", project!(
-            super::regional_arn("RecoveryPoints", "RecoveryPointArn", Some(("NextToken", "NextToken")))?, ["RecoveryPointArn"],
-            expand: from_binding("BackupVaultName", "ListBackupVaults", "BackupVaultName")?)),
+    ("ListRecoveryPointsByBackupVault", arn_expanded("RecoveryPoints", "RecoveryPointArn", NEXT_TOKEN_UPPER, &["RecoveryPointArn"], ("BackupVaultName", "ListBackupVaults", "BackupVaultName"))?),
     key_listing("ListReportJobs", "ReportJobs", "ReportJobId", "NextToken")?,
     arn_listing("ListReportPlans", "ReportPlans", "ReportPlanArn", "NextToken")?,
     key_listing("ListRestoreJobs", "RestoreJobs", "RestoreJobId", "NextToken")?,
@@ -59,7 +51,7 @@ plans! { part_4 {
                     path("RestoreTestingSelectionName")?,
                 ]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     key_listing("ListScanJobs", "ScanJobs", "ScanJobId", "NextToken")?,

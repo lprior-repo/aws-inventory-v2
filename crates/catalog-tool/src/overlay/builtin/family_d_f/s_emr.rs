@@ -1,4 +1,4 @@
-use super::support::{corr, inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok2};
+use super::support::{corr, inventory_rows, karn, kkey, marker, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,26 +6,26 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "emr",
         inventory_rows! {
-            "ListClusters" => listed("Clusters", karn("ClusterArn"), tok2("Marker", "Marker"),
+            "ListClusters" => listed("Clusters", karn("ClusterArn"), marker(),
                 &["ClusterArn", "Id", "Name"]),
             "ListSecurityConfigurations" => listed("SecurityConfigurations", kkey(&["Name"]),
-                tok2("Marker", "Marker"), &["Name"]),
-            "ListStudios" => listed("Studios", kkey(&["StudioId"]), tok2("Marker", "Marker"),
+                marker(), &["Name"]),
+            "ListStudios" => listed("Studios", kkey(&["StudioId"]), marker(),
                 &["StudioId", "Name", "VpcId"]),
             "ListNotebookExecutions" => listed("NotebookExecutions", kkey(&["NotebookExecutionId"]),
-                tok2("Marker", "Marker"),
+                marker(),
                 &["NotebookExecutionId", "EditorId", "NotebookExecutionName", "Status"]).timestamp("From"),
             "ListStudioSessionMappings" => bound("SessionMappings",
-                kkey(&["StudioId", "IdentityType", "IdentityId"]), tok2("Marker", "Marker"),
+                kkey(&["StudioId", "IdentityType", "IdentityId"]), marker(),
                 &[("StudioId", "ListStudios", "StudioId")],
                 &["StudioId", "IdentityType", "IdentityId", "SessionPolicyArn"]),
             "ListInstanceFleets" => bound("InstanceFleets", corr(&["ClusterId"], &["Id"]),
-                tok2("Marker", "Marker"), &[("ClusterId", "ListClusters", "Id")],
+                marker(), &[("ClusterId", "ListClusters", "Id")],
                 &["Id", "Name", "Status", "InstanceFleetType", "TargetOnDemandCapacity", "TargetSpotCapacity", "ProvisionedOnDemandCapacity", "ProvisionedSpotCapacity"]),
             "ListInstanceGroups" => bound("InstanceGroups", corr(&["ClusterId"], &["Id"]),
-                tok2("Marker", "Marker"), &[("ClusterId", "ListClusters", "Id")],
+                marker(), &[("ClusterId", "ListClusters", "Id")],
                 &["Id", "Name", "InstanceGroupType", "Market", "InstanceType", "RequestedInstanceCount", "RunningInstanceCount", "Status"]),
-            "ListSteps" => bound("Steps", corr(&["ClusterId"], &["Id"]), tok2("Marker", "Marker"),
+            "ListSteps" => bound("Steps", corr(&["ClusterId"], &["Id"]), marker(),
                 &[("ClusterId", "ListClusters", "Id")], &["Id", "Name", "Status", "ActionOnFailure"]),
         }?,
         &[

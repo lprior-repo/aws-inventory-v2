@@ -199,10 +199,7 @@ fn decode_frames(
     {
         return Err(DirectoryError::Malformed);
     }
-    let mut frames = Vec::new();
-    frames
-        .try_reserve_exact(count)
-        .map_err(|_| DirectoryError::Allocation)?;
+    let mut frames = crate::try_vec_exact(count, DirectoryError::Allocation)?;
     let mut seen = 0_u8;
     for _ in 0..count {
         frames.push(decode_frame(decoder, &mut seen)?);
@@ -367,10 +364,7 @@ impl SectionDirectory {
     }
 
     pub fn encode(&self) -> Result<Vec<u8>, DirectoryError> {
-        let mut output = Vec::new();
-        output
-            .try_reserve_exact(self.encoded_length())
-            .map_err(|_| DirectoryError::Allocation)?;
+        let mut output = crate::try_vec_exact(self.encoded_length(), DirectoryError::Allocation)?;
         let mut encoder = minicbor::Encoder::new(&mut output);
         encoder.array(4).map_err(encode_error)?;
         encoder.u8(DIRECTORY_VERSION).map_err(encode_error)?;

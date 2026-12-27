@@ -240,10 +240,7 @@ pub fn query<'a>(
     }
     let as_of =
         u64::try_from(snapshot.finished_at_ms()).map_err(|_| QueryError::MalformedSnapshot)?;
-    let mut resources = Vec::new();
-    resources
-        .try_reserve_exact(limit.min(count))
-        .map_err(|_| QueryError::Allocation)?;
+    let mut resources = crate::try_vec_exact(limit.min(count), QueryError::Allocation)?;
     let mut tags = Vec::new();
     let mut provenance = Vec::new();
     let mut has_more = false;
@@ -567,10 +564,7 @@ fn read_histories<'a>(
     {
         return Err(QueryError::MalformedSnapshot.into());
     }
-    let mut histories = Vec::new();
-    histories
-        .try_reserve_exact(count)
-        .map_err(|_| QueryError::Allocation)?;
+    let mut histories = crate::try_vec_exact(count, QueryError::Allocation)?;
     for _ in 0..count {
         if cancel.is_cancelled() {
             return Err(RelationError::Cancelled);
@@ -628,10 +622,7 @@ fn read_tag_histories<'a>(
     {
         return Err(QueryError::MalformedSnapshot.into());
     }
-    let mut histories = Vec::new();
-    histories
-        .try_reserve_exact(count)
-        .map_err(|_| QueryError::Allocation)?;
+    let mut histories = crate::try_vec_exact(count, QueryError::Allocation)?;
     for _ in 0..count {
         if cancel.is_cancelled() {
             return Err(RelationError::Cancelled);

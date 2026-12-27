@@ -134,47 +134,41 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 fn monitor_child(items: &str, input: &str, parent: &str) -> Result<OperationOverlay, NameError> {
-    policy::query(
-        policy::bind(
-            policy::enumerate(
-                items,
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(MemberPath::new(input)?),
-                    IdentityField::Selected(MemberPath::new("id")?),
-                ]),
-                policy::NEXT_LOWER,
-            )?,
-            input,
-            parent,
-            "id",
-        )?,
+    policy::bound_listing(
+        items,
+        Identity::CorrelatedKey(vec![
+            IdentityField::Request(MemberPath::new(input)?),
+            IdentityField::Selected(MemberPath::new("id")?),
+        ]),
+        policy::NEXT_LOWER,
+        input,
+        parent,
+        "id",
         &["id", "name"],
     )
 }
 
 fn workspace_child(items: &str, arn: &str) -> Result<OperationOverlay, NameError> {
-    policy::query(
-        policy::bind(
-            policy::enumerate(items, policy::arn(arn)?, policy::NEXT_LOWER)?,
-            "workspaceName",
-            "ListWorkspaces",
-            "name",
-        )?,
+    policy::bound_listing(
+        items,
+        policy::arn(arn)?,
+        policy::NEXT_LOWER,
+        "workspaceName",
+        "ListWorkspaces",
+        "name",
         &[arn],
     )
 }
 
 fn access_policies() -> Result<OperationOverlay, NameError> {
-    let mut value = policy::query(
-        policy::enumerate(
-            "accessPolicySummaries",
-            Identity::CorrelatedKey(vec![
-                IdentityField::Request(MemberPath::new("resourceType")?),
-                IdentityField::Request(MemberPath::new("resourceId")?),
-                IdentityField::Selected(MemberPath::new("id")?),
-            ]),
-            policy::NEXT_LOWER,
-        )?,
+    let mut value = policy::listing(
+        "accessPolicySummaries",
+        Identity::CorrelatedKey(vec![
+            IdentityField::Request(MemberPath::new("resourceType")?),
+            IdentityField::Request(MemberPath::new("resourceId")?),
+            IdentityField::Selected(MemberPath::new("id")?),
+        ]),
+        policy::NEXT_LOWER,
         &[
             "id",
             "permission",
@@ -255,8 +249,10 @@ fn access_policy_branch(
 }
 
 fn datasets() -> Result<OperationOverlay, NameError> {
-    let mut value = policy::query(
-        policy::enumerate("datasetSummaries", policy::arn("arn")?, policy::NEXT_LOWER)?,
+    let mut value = policy::listing(
+        "datasetSummaries",
+        policy::arn("arn")?,
+        policy::NEXT_LOWER,
         &["arn", "id", "sourceType"],
     )?;
     value.class = Some(OverlayClass::Expand);

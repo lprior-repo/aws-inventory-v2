@@ -995,10 +995,7 @@ fn selected_safe_json(
     selected: &[PresentationSection],
     rejected: bool,
 ) -> Result<Value, ComposeError> {
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(selected.len())
-        .map_err(|_| ComposeError::Allocation)?;
+    let mut output = crate::try_vec_exact(selected.len(), ComposeError::Allocation)?;
     output.extend(selected.iter().map(|section| section.safe_value().clone()));
     let source = safe.as_object().ok_or(ComposeError::ProjectionMismatch)?;
     let mut object = serde_json::Map::new();
@@ -1291,10 +1288,7 @@ fn filter_json_array<T, U>(
         return Err(ComposeError::ProjectionMismatch);
     }
     let positions = row_positions(source, selected, same)?;
-    let mut projected = Vec::new();
-    projected
-        .try_reserve_exact(positions.len())
-        .map_err(|_| ComposeError::Allocation)?;
+    let mut projected = crate::try_vec_exact(positions.len(), ComposeError::Allocation)?;
     let mut positions = positions.into_iter().peekable();
     for (index, row) in original.into_iter().enumerate() {
         if positions.peek().copied() == Some(index) {
@@ -1719,10 +1713,7 @@ fn bounded_vec<T>(
     if count > MAX_REPORT_LOCAL_ROWS {
         return Err(ComposeError::ReferenceLimit);
     }
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(count)
-        .map_err(|_| ComposeError::Allocation)?;
+    let mut values = crate::try_vec_exact(count, ComposeError::Allocation)?;
     fill(&mut values)?;
     Ok(values)
 }

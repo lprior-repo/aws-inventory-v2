@@ -200,8 +200,9 @@ fn idle_rows_match(
 fn reserve_idle_rows<'frame>(
     classified: &[FrameSeriesEvidence<'_>],
 ) -> Result<Vec<PublishedIdleRow<'frame>>, MeterError> {
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(classified.iter().filter(|row| is_idle(row)).count())
-        .map_err(|_| MeterError::Allocation)?;
+    let rows = crate::try_vec_exact(
+        classified.iter().filter(|row| is_idle(row)).count(),
+        MeterError::Allocation,
+    )?;
     Ok(rows)
 }

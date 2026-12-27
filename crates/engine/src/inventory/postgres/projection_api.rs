@@ -10,55 +10,40 @@ use crate::inventory::{
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 
+macro_rules! forward_projection {
+    ($($name:ident($($arg:ident : $ty:ty),*) -> $output:ty => $target:path $(, $extra:expr)?;)*) => {
+        $(
+            async fn $name(&self, $($arg: $ty),*) -> Result<$output, StoreError> {
+                $target(self $(, $arg)* $(, $extra)?).await
+            }
+        )*
+    };
+}
+
 impl ProjectionStore for PgStore {
     type Snapshot = PgProjectionSnapshot;
     type Delivery = PgDelivery;
 
-    async fn acquire_projection_delivery(&self) -> Result<Self::Delivery, StoreError> {
-        projection_delivery::acquire(self).await
+    forward_projection! {
+        acquire_projection_delivery() -> Self::Delivery => projection_delivery::acquire;
+        read_projection_identity() -> Option<ProjectionIdentity> => projection_state::identity;
+        write_projection_identity(identity: &ProjectionIdentity) -> () => projection_state::write_identity;
+        mark_projection_rebuild_required() -> () => projection_state::mark_rebuild;
+        request_graph_rebuild() -> () => outbox::request_rebuild;
+        drain_projection(limit: u16) -> Vec<PendingProjection> => outbox::drain;
+        isolated_resources(keys: &[&inventory_core::inventory::ResourceKey]) -> Vec<crate::inventory::ProjectionResource> => projection_read::isolated;
+        ack_projection(ack: ProjectionAck) -> u64 => outbox::ack, None;
+        ack_projection_batch(acks: &[ProjectionAck]) -> u64 => outbox::ack_batch;
+        begin_projection_snapshot() -> Self::Snapshot => projection_read::begin;
+        projection_state() -> ProjectionState => projection_state::state;
     }
-    async fn read_projection_identity(&self) -> Result<Option<ProjectionIdentity>, StoreError> {
-        projection_state::identity(self).await
-    }
-    async fn write_projection_identity(
-        &self,
-        identity: &ProjectionIdentity,
-    ) -> Result<(), StoreError> {
-        projection_state::write_identity(self, identity).await
-    }
-    async fn mark_projection_rebuild_required(&self) -> Result<(), StoreError> {
-        projection_state::mark_rebuild(self).await
-    }
-    async fn request_graph_rebuild(&self) -> Result<(), StoreError> {
-        outbox::request_rebuild(self).await
-    }
-    async fn drain_projection(&self, limit: u16) -> Result<Vec<PendingProjection>, StoreError> {
-        outbox::drain(self, limit).await
-    }
-    async fn isolated_resources(
-        &self,
-        keys: &[&inventory_core::inventory::ResourceKey],
-    ) -> Result<Vec<crate::inventory::ProjectionResource>, StoreError> {
-        projection_read::isolated(self, keys).await
-    }
-    async fn ack_projection(&self, ack: ProjectionAck) -> Result<u64, StoreError> {
-        outbox::ack(self, ack, None).await
-    }
-    async fn ack_projection_batch(&self, acks: &[ProjectionAck]) -> Result<u64, StoreError> {
-        outbox::ack_batch(self, acks).await
-    }
+
     async fn ack_projection_rebuild(
         &self,
         revision: i64,
         identity: &ProjectionIdentity,
     ) -> Result<u64, StoreError> {
         outbox::ack(self, ProjectionAck::full_rebuild(revision)?, Some(identity)).await
-    }
-    async fn begin_projection_snapshot(&self) -> Result<Self::Snapshot, StoreError> {
-        projection_read::begin(self).await
-    }
-    async fn projection_state(&self) -> Result<ProjectionState, StoreError> {
-        projection_state::state(self).await
     }
 }
 

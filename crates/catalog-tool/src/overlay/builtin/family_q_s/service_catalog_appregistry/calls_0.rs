@@ -1,16 +1,6 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListApplications",
-        "applications",
-        "arn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListAttributeGroups",
-        "attributeGroups",
-        "arn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
+    arn("ListApplications", "applications", "arn").lower(),
+    arn("ListAttributeGroups", "attributeGroups", "arn").lower(),
 ];

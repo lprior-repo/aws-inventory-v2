@@ -402,14 +402,8 @@ impl EvidenceReport {
             return Err(EvidenceReportError::TooManyEvidenceLinks);
         }
 
-        let mut findings = Vec::new();
-        findings
-            .try_reserve_exact(finding_count)
-            .map_err(|_| EvidenceReportError::Allocation)?;
-        let mut anchors = Vec::new();
-        anchors
-            .try_reserve_exact(link_count)
-            .map_err(|_| EvidenceReportError::Allocation)?;
+        let mut findings = crate::try_vec_exact(finding_count, EvidenceReportError::Allocation)?;
+        let mut anchors = crate::try_vec_exact(link_count, EvidenceReportError::Allocation)?;
         for finding in view.findings() {
             append_finding(finding, render_scope, &mut findings, &mut anchors)?;
         }
@@ -435,14 +429,9 @@ impl EvidenceReport {
         if !within_limit(link_count, MAX_REPORT_EVIDENCE_LINKS) {
             return Err(EvidenceReportError::TooManyEvidenceLinks);
         }
-        let mut projected_findings = Vec::new();
-        projected_findings
-            .try_reserve_exact(findings.len())
-            .map_err(|_| EvidenceReportError::Allocation)?;
-        let mut anchors = Vec::new();
-        anchors
-            .try_reserve_exact(link_count)
-            .map_err(|_| EvidenceReportError::Allocation)?;
+        let mut projected_findings =
+            crate::try_vec_exact(findings.len(), EvidenceReportError::Allocation)?;
+        let mut anchors = crate::try_vec_exact(link_count, EvidenceReportError::Allocation)?;
 
         for (finding_id, reference) in findings.iter().copied() {
             let mut links = Vec::new();

@@ -1,4 +1,4 @@
-use super::support::{corr, inventory_rows, karn, reviewed_with_model_deferrals, tok};
+use super::support::{arn, corr, inventory_rows, next, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,22 +6,22 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "frauddetector",
         inventory_rows! {
-            "GetDetectors" => listed("detectors", karn("arn"), tok("nextToken"),
+            "GetDetectors" => listed("detectors", arn(), next(),
                 &["arn", "detectorId", "eventTypeName"]),
-            "GetEntityTypes" => listed("entityTypes", karn("arn"), tok("nextToken"), &["arn", "name"]),
-            "GetEventTypes" => listed("eventTypes", karn("arn"), tok("nextToken"), &["arn", "name"]),
-            "GetLabels" => listed("labels", karn("arn"), tok("nextToken"), &["arn", "name"]),
-            "GetModels" => listed("models", karn("arn"), tok("nextToken"),
+            "GetEntityTypes" => listed("entityTypes", arn(), next(), &["arn", "name"]),
+            "GetEventTypes" => listed("eventTypes", arn(), next(), &["arn", "name"]),
+            "GetLabels" => listed("labels", arn(), next(), &["arn", "name"]),
+            "GetModels" => listed("models", arn(), next(),
                 &["arn", "modelId", "modelType", "eventTypeName"]),
-            "GetOutcomes" => listed("outcomes", karn("arn"), tok("nextToken"), &["arn", "name"]),
-            "GetListsMetadata" => listed("lists", karn("arn"), tok("nextToken"),
+            "GetOutcomes" => listed("outcomes", arn(), next(), &["arn", "name"]),
+            "GetListsMetadata" => listed("lists", arn(), next(),
                 &["arn", "name", "variableType"]),
-            "GetBatchImportJobs" => listed("batchImports", karn("arn"), tok("nextToken"),
+            "GetBatchImportJobs" => listed("batchImports", arn(), next(),
                 &["arn", "jobId", "status", "iamRoleArn"]),
-            "GetBatchPredictionJobs" => listed("batchPredictions", karn("arn"), tok("nextToken"),
+            "GetBatchPredictionJobs" => listed("batchPredictions", arn(), next(),
                 &["arn", "jobId", "status", "iamRoleArn"]),
             "DescribeDetector" => bound("detectorVersionSummaries",
-                corr(&["detectorId"], &["detectorVersionId"]), tok("nextToken"),
+                corr(&["detectorId"], &["detectorVersionId"]), next(),
                 &[("detectorId", "GetDetectors", "detectorId")], &["detectorVersionId", "status"]),
         }?,
         &[

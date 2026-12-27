@@ -199,10 +199,7 @@ impl ActionPlanReport {
 }
 
 fn summarize_window(window: &ActionWindow<'_>) -> Result<ActionWindowReport, ActionPlanError> {
-    let mut entries = Vec::new();
-    entries
-        .try_reserve_exact(window.actions.len())
-        .map_err(|_| ActionPlanError::Allocation)?;
+    let mut entries = crate::try_vec_exact(window.actions.len(), ActionPlanError::Allocation)?;
     for action in &window.actions {
         let (Some(urgency), Some(day)) = (action.urgency, action.day) else {
             return Err(ActionPlanError::InvalidPrioritization);
@@ -227,10 +224,7 @@ fn summarize_window(window: &ActionWindow<'_>) -> Result<ActionWindowReport, Act
 fn summarize_unprioritized(
     actions: &[PlannedAction<'_>],
 ) -> Result<Vec<UnprioritizedActionReport>, ActionPlanError> {
-    let mut summaries = Vec::new();
-    summaries
-        .try_reserve_exact(actions.len())
-        .map_err(|_| ActionPlanError::Allocation)?;
+    let mut summaries = crate::try_vec_exact(actions.len(), ActionPlanError::Allocation)?;
     summaries.extend(actions.iter().map(|action| UnprioritizedActionReport {
         finding_id: action.finding_id,
         urgency: action.urgency,
@@ -262,10 +256,7 @@ impl<'a> ActionPlan<'a> {
                 .try_reserve_exact(finding_count)
                 .map_err(|_| ActionPlanError::Allocation)?;
         }
-        let mut unprioritized = Vec::new();
-        unprioritized
-            .try_reserve_exact(finding_count)
-            .map_err(|_| ActionPlanError::Allocation)?;
+        let unprioritized = crate::try_vec_exact(finding_count, ActionPlanError::Allocation)?;
         let mut plan = Self {
             windows,
             unprioritized,
@@ -329,10 +320,8 @@ fn validate_schedules<'schedule, 'resource, 'view>(
     if schedules.len() > MAX_ACTION_PLAN_ITEMS {
         return Err(ActionPlanError::TooManySchedules);
     }
-    let mut ordered: Vec<&'schedule ActionScheduleInput<'resource>> = Vec::new();
-    ordered
-        .try_reserve_exact(schedules.len())
-        .map_err(|_| ActionPlanError::Allocation)?;
+    let mut ordered: Vec<&ActionScheduleInput<'_>> =
+        crate::try_vec_exact(schedules.len(), ActionPlanError::Allocation)?;
     ordered.extend(schedules.iter());
     ordered.sort_unstable_by(|left, right| {
         left.finding_id
@@ -366,9 +355,7 @@ fn validate_schedules<'schedule, 'resource, 'view>(
 fn validated_finding_keys<'view>(
     view: &AssessmentView<'view>,
 ) -> Result<Vec<(StableId, &'view ResourceKey)>, ActionPlanError> {
-    let mut keys = Vec::new();
-    keys.try_reserve_exact(view.findings().count())
-        .map_err(|_| ActionPlanError::Allocation)?;
+    let mut keys = crate::try_vec_exact(view.findings().count(), ActionPlanError::Allocation)?;
     keys.extend(
         view.findings()
             .map(|finding| (finding.stable_id(), finding.resource())),

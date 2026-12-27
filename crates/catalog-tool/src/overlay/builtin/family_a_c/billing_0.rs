@@ -2,7 +2,7 @@ use super::support::*;
 
 plans! { part_0 {
     ("ListBillingViews", project!(
-            read("billingViews", arn("arn")?, Scope::Account, token("nextToken", "nextToken")?)?, ["arn"])),
+            read("billingViews", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),
 }}
 
 model_deferrals! { pub(super),

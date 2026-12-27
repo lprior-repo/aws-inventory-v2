@@ -1,16 +1,16 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
+    arn(
         "ListSnapshotCopyConfigurations",
         "snapshotCopyConfigurations",
         "snapshotCopyConfigurationArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
+    )
+    .lower(),
+    key(
         "ListTableRestoreStatus",
         "tableRestoreStatuses",
         &["tableRestoreRequestId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
+    )
+    .lower(),
 ];

@@ -42,10 +42,8 @@ impl<'r, 'text> RuleRegistry<'r, 'text> {
         if definitions.len() > MAX_RULES {
             return Err(RegistryError::TooManyRules { maximum: MAX_RULES });
         }
-        let mut rules: Vec<&'r RuleDefinition<'text>> = Vec::new();
-        rules
-            .try_reserve_exact(definitions.len())
-            .map_err(|_| RegistryError::Allocation)?;
+        let mut rules: Vec<&'r RuleDefinition<'text>> =
+            crate::try_vec_exact(definitions.len(), RegistryError::Allocation)?;
         rules.extend(definitions.iter());
         rules.sort_unstable_by(|left, right| left.id.cmp(right.id));
         if rules
@@ -80,10 +78,7 @@ impl<'r, 'text> RuleRegistry<'r, 'text> {
         if has_duplicate {
             return Err(SelectionError::DuplicateSelectionId);
         }
-        let mut selected = Vec::new();
-        selected
-            .try_reserve_exact(ids.len())
-            .map_err(|_| SelectionError::Allocation)?;
+        let mut selected = crate::try_vec_exact(ids.len(), SelectionError::Allocation)?;
         for id in ids {
             let index = self
                 .rules
@@ -331,10 +326,7 @@ fn evaluate_rules<'p, 'text, 'data>(
     if work > MAX_EVALUATIONS {
         return Err(RegistryError::EvaluationLimit);
     }
-    let mut results = Vec::new();
-    results
-        .try_reserve_exact(rules.len())
-        .map_err(|_| RegistryError::Allocation)?;
+    let mut results = crate::try_vec_exact(rules.len(), RegistryError::Allocation)?;
     for definition in rules {
         results.push(evaluate_rule(definition, facts)?);
     }

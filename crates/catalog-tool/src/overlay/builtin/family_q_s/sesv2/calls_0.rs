@@ -1,67 +1,33 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn, key, template};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::template(
+    template(
         "ListConfigurationSets",
         "ConfigurationSets",
         "arn:{partition}:ses:{region}:{account}:configuration-set/{$}",
         &["$"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
-        "ListContactLists",
-        "ContactLists",
-        &["ContactListName"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
-        "ListDedicatedIpPools",
-        "DedicatedIpPools",
-        &["$"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::template(
+    key("ListContactLists", "ContactLists", &["ContactListName"]),
+    key("ListDedicatedIpPools", "DedicatedIpPools", &["$"]),
+    template(
         "ListEmailIdentities",
         "EmailIdentities",
         "arn:{partition}:ses:{region}:{account}:identity/{IdentityName}",
         &["IdentityName"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::template(
+    template(
         "ListEmailTemplates",
         "TemplatesMetadata",
         "arn:{partition}:ses:{region}:{account}:template/{TemplateName}",
         &["TemplateName"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
+    key(
         "ListMultiRegionEndpoints",
         "MultiRegionEndpoints",
         &["EndpointId"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
-        "ListTenants",
-        "Tenants",
-        "TenantArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
-        "GetDedicatedIps",
-        "DedicatedIps",
-        &["Ip"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
-        "ListExportJobs",
-        "ExportJobs",
-        &["JobId"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
-        "ListImportJobs",
-        "ImportJobs",
-        &["JobId"],
-        Inventory::NEXT_REGION,
-    ),
+    arn("ListTenants", "Tenants", "TenantArn"),
+    key("GetDedicatedIps", "DedicatedIps", &["Ip"]),
+    key("ListExportJobs", "ExportJobs", &["JobId"]),
+    key("ListImportJobs", "ImportJobs", &["JobId"]),
 ];

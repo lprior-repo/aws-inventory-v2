@@ -2,8 +2,7 @@ use super::support::*;
 use crate::overlay::IdentityField;
 
 plans! { part_0 {
-    ("DescribeAutoScalingGroups", project!(
-            super::regional_arn("AutoScalingGroups", "AutoScalingGroupARN", Some(("NextToken", "NextToken")))?, ["AutoScalingGroupARN"], tags: Some(path("Tags")?))),
+    ("DescribeAutoScalingGroups", arn_tagged("AutoScalingGroups", "AutoScalingGroupARN", NEXT_TOKEN_UPPER, &["AutoScalingGroupARN"], "Tags")?),
     ("DescribeAutoScalingInstances", deferred("This operation returns AutoScalingInstances keyed by InstanceId and maps to AWS::EC2::Instance, duplicating EC2 instance inventory instead of representing an Auto Scaling resource.")),
     ("DescribeLaunchConfigurations", denied(DenyReason::Content)),
     ("DescribeNotificationConfigurations", OperationOverlay {
@@ -19,7 +18,7 @@ plans! { part_0 {
                     IdentityField::Selected(path("NotificationType")?),
                 ]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
 }}

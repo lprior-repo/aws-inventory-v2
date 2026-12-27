@@ -1,4 +1,4 @@
-use super::support::{inventory_rows, karn, reviewed_with_model_deferrals, tok};
+use super::support::{arn, inventory_rows, next, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,12 +6,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "emr-serverless",
         inventory_rows! {
-            "ListApplications" => listed("applications", karn("arn"), tok("nextToken"),
+            "ListApplications" => listed("applications", arn(), next(),
                 &["arn", "id", "name", "type", "state", "stateDetails"]),
-            "ListJobRuns" => bound("jobRuns", karn("arn"), tok("nextToken"),
+            "ListJobRuns" => bound("jobRuns", arn(), next(),
                 &[("applicationId", "ListApplications", "id")],
                 &["arn", "applicationId", "id", "name", "executionRole", "state", "type"]),
-            "ListSessions" => bound("sessions", karn("arn"), tok("nextToken"),
+            "ListSessions" => bound("sessions", arn(), next(),
                 &[("applicationId", "ListApplications", "id")],
                 &["arn", "applicationId", "sessionId", "name", "executionRoleArn", "state"]),
         }?,

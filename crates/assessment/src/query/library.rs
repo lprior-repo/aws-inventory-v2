@@ -1,3 +1,20 @@
+macro_rules! inventory_pack {
+    (registered $subject:ident) => {
+        inventory_pack!($subject);
+        pub const SUBJECT: super::Subject = super::Subject::$subject;
+        pub use new as register;
+    };
+    ($subject:ident) => {
+        pub const QUESTIONS: [super::Question; 5] = super::Question::ALL;
+
+        pub fn new(
+            schema: &super::SnapshotSchema,
+        ) -> Result<super::InventoryPack<'_>, super::LibraryBuildError> {
+            super::InventoryPack::new(super::Subject::$subject, schema)
+        }
+    };
+}
+
 pub mod ailib01;
 pub mod ailib02;
 pub mod ailib03;

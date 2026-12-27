@@ -748,10 +748,7 @@ fn truncated<'a>(
 }
 
 fn reserve_vec<T>(capacity: usize) -> Result<Vec<T>, PathError> {
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(capacity)
-        .map_err(|_| PathError::Allocation)?;
+    let output = crate::try_vec_exact(capacity, PathError::Allocation)?;
     Ok(output)
 }
 

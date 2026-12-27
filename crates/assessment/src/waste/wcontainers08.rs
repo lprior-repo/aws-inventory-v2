@@ -229,20 +229,11 @@ pub struct Assessment {
 }
 
 impl Assessment {
-    pub fn items(&self) -> &[AssessmentItem] {
-        &self.items
-    }
-
-    pub fn findings(&self) -> &FindingLog {
-        &self.findings
-    }
-
-    pub fn account(&self) -> &AccountId {
-        &self.account
-    }
-
-    pub fn region(&self) -> &Region {
-        &self.region
+    read_fields! {
+        borrow items: &[AssessmentItem];
+        borrow findings: &FindingLog;
+        borrow account: &AccountId;
+        borrow region: &Region;
     }
 }
 
@@ -258,10 +249,8 @@ pub fn assess(observations: &[StackObservation]) -> Result<Assessment, Assessmen
         .ok_or(AssessmentError::TooManyObservations)?;
     let account = first.resource.account.clone();
     let region = first.resource.region.clone();
-    let mut items: Vec<AssessmentItem> = Vec::new();
-    items
-        .try_reserve_exact(observations.len())
-        .map_err(|_| AssessmentError::Allocation)?;
+    let mut items: Vec<AssessmentItem> =
+        crate::try_vec_exact(observations.len(), AssessmentError::Allocation)?;
     let mut findings = FindingLog::new();
     for observation in observations {
         if observation.resource.account != account || observation.resource.region != region {

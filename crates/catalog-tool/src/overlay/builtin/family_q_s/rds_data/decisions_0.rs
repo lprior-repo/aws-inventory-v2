@@ -1,13 +1,7 @@
-use super::super::construction::Decisions;
-use crate::classes::DenyReason;
-
-pub(super) const DECISIONS: Decisions = Decisions {
-    deferred: &[],
-    denied: &[
-        (
-            DenyReason::Paid,
-            &["BatchExecuteStatement", "ExecuteSql", "ExecuteStatement"],
-        ),
-        (DenyReason::Mutating, &["BeginTransaction"]),
-    ],
-};
+service_decisions! {
+    defer {}
+    deny {
+        Paid => [BatchExecuteStatement, ExecuteSql, ExecuteStatement],
+        Mutating => [BeginTransaction],
+    }
+}

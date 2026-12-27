@@ -1,4 +1,4 @@
-use super::support::{corr, inventory_rows, karn, reviewed_with_model_deferrals, tok};
+use super::support::{arn, corr, inventory_rows, next, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,16 +6,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "elementalinference",
         inventory_rows! {
-            "ListDictionaries" => listed("dictionaries", karn("arn"), tok("nextToken"),
+            "ListDictionaries" => listed("dictionaries", arn(), next(),
                 &["arn", "id", "name", "status"]),
-            "ListFeeds" => listed("feeds", karn("arn"), tok("nextToken"), &["arn", "id", "name", "status"]),
-            "ListFunctions" => listed("functions", karn("arn"), tok("nextToken"),
+            "ListFeeds" => listed("feeds", arn(), next(), &["arn", "id", "name", "status"]),
+            "ListFunctions" => listed("functions", arn(), next(),
                 &["arn", "id", "name", "status"]),
-            "ListQuestionSets" => listed("questionSets", karn("arn"), tok("nextToken"),
+            "ListQuestionSets" => listed("questionSets", arn(), next(),
                 &["arn", "id", "name", "latestVersion"]),
-            "ListQuestionSetVersions" => bound("versions", corr(&["id"], &["version"]), tok("nextToken"),
+            "ListQuestionSetVersions" => bound("versions", corr(&["id"], &["version"]), next(),
                 &[("id", "ListQuestionSets", "id")], &["version", "description", "sha256", "lastModifiedAt"]),
-            "ListScheduleActions" => bound("scheduleActions", corr(&["id"], &["actionName"]), tok("nextToken"),
+            "ListScheduleActions" => bound("scheduleActions", corr(&["id"], &["actionName"]), next(),
                 &[("id", "ListFeeds", "id")], &["actionName", "status"]),
         }?,
         &[super::s_elementalinference_decisions_0::ENTRIES],

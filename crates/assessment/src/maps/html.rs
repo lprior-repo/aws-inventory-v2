@@ -74,6 +74,12 @@ pub enum RenderError {
     PathPanel(#[source] HtmlPathRenderError),
 }
 
+impl From<std::fmt::Error> for RenderError {
+    fn from(_: std::fmt::Error) -> Self {
+        Self::SizeOverflow
+    }
+}
+
 pub fn render_html(scene: &ExportScene<'_>, limits: RenderLimits) -> Result<String, RenderError> {
     render_html_with_document(scene, limits, None)
 }

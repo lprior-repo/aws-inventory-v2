@@ -160,10 +160,7 @@ fn collect_tiers<'a>(
         .as_ref()
         .map(|positions| rate_metadata(first.offer(), first.rate(), positions))
         .transpose()?;
-    let mut tiers = Vec::new();
-    tiers
-        .try_reserve_exact(rates.len())
-        .map_err(|_| TieredPriceError::AllocationFailed)?;
+    let mut tiers = crate::try_vec_exact(rates.len(), TieredPriceError::AllocationFailed)?;
     for resolved in rates.iter().copied() {
         tiers.push(collect_tier(
             resolved,
@@ -293,10 +290,7 @@ fn calculate_tiers<'a>(
     let mut charged_quantity = 0_i128;
     let mut total_units = 0_i128;
     let mut remainder = 0_i128;
-    let mut charges = Vec::new();
-    charges
-        .try_reserve_exact(tiers.len())
-        .map_err(|_| TieredPriceError::AllocationFailed)?;
+    let mut charges = crate::try_vec_exact(tiers.len(), TieredPriceError::AllocationFailed)?;
     for tier in tiers {
         let charge_units = decision::tier_quantity(total_quantity, tier.begin, tier.end)
             .ok_or(TieredPriceError::InvalidTierRange)?;

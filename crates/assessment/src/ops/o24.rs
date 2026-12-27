@@ -515,10 +515,10 @@ pub fn assess_extended_support<'a>(
             });
         }
     };
-    let mut charges = Vec::new();
-    charges
-        .try_reserve_exact(request.segments.len())
-        .map_err(|_| AssessmentInputError::AllocationOrOverflow)?;
+    let mut charges = crate::try_vec_exact(
+        request.segments.len(),
+        AssessmentInputError::AllocationOrOverflow,
+    )?;
     let mut total: Option<Money> = None;
     for segment in request.segments {
         let Some(charge) = price_segment(request, *segment, lifecycle_ids)? else {

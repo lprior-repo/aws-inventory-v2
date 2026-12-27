@@ -7,24 +7,17 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         "DescribeVpcBlockPublicAccessOptions" => plan!(
             Enumerate Region "$", keys(&["VpcBlockPublicAccessOptions.AwsAccountId", "VpcBlockPublicAccessOptions.AwsRegion"])?, Paginator::None),
         "DescribeVpcClassicLink" => plan!(Enumerate Region "Vpcs", keys(&["VpcId"])?, Paginator::None),
-        "DescribeVpcClassicLinkDnsSupport" => plan!(
-            Enumerate Region "Vpcs", keys(&["VpcId"])?, cursor("NextToken", "NextToken")?),
-        "DescribeVpcEncryptionControls" => plan!(
-            Enumerate Region "VpcEncryptionControls", keys(&["VpcEncryptionControlId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeVpcEndpointAssociations" => plan!(
-            Enumerate Region "VpcEndpointAssociations", keys(&["Id"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeVpcEndpointConnectionNotifications" => plan!(
-            Enumerate Region "ConnectionNotificationSet", keys(&["ConnectionNotificationId"])?, cursor("NextToken", "NextToken")?),
-        "DescribeVpcEndpointConnections" => plan!(
-            Enumerate Region "VpcEndpointConnections", keys(&["VpcEndpointConnectionId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeVpcEndpointServiceConfigurations" => plan!(
-            Enumerate Region "ServiceConfigurations", keys(&["ServiceId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeVpcClassicLinkDnsSupport" => super::regional_list("Vpcs", "VpcId")?,
+        "DescribeVpcEncryptionControls" => super::tagged_list("VpcEncryptionControls", "VpcEncryptionControlId")?,
+        "DescribeVpcEndpointAssociations" => super::tagged_list("VpcEndpointAssociations", "Id")?,
+        "DescribeVpcEndpointConnectionNotifications" => super::regional_list("ConnectionNotificationSet", "ConnectionNotificationId")?,
+        "DescribeVpcEndpointConnections" => super::tagged_list("VpcEndpointConnections", "VpcEndpointConnectionId")?,
+        "DescribeVpcEndpointServiceConfigurations" => super::tagged_list("ServiceConfigurations", "ServiceId")?,
         "DescribeVpcEndpointServicePermissions" => plan!(
             Expand Region "AllowedPrincipals", keys(&["ServiceId", "ServicePermissionId"])?, cursor("NextToken", "NextToken")?,
             tags: Some(path("Tags")?),
             bind: from_binding("ServiceId", "DescribeVpcEndpointServiceConfigurations", "ServiceId")?),
-        "DescribeVpnConcentrators" => plan!(
-            Enumerate Region "VpnConcentrators", keys(&["VpnConcentratorId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeVpnConcentrators" => super::tagged_list("VpnConcentrators", "VpnConcentratorId")?,
         "DescribeVpnConnections" => plan!(
             Enumerate Region "VpnConnections", keys(&["VpnConnectionId"])?, Paginator::None,
             tags: Some(path("Tags")?),

@@ -1,4 +1,4 @@
-use super::support::{inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, karn, kkey, marker, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,35 +6,35 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "database-migration-service",
         inventory_rows! {
-            "DescribeDataProviders" => listed("DataProviders", karn("DataProviderArn"), tok2("Marker", "Marker"),
+            "DescribeDataProviders" => listed("DataProviders", karn("DataProviderArn"), marker(),
                 &["DataProviderArn", "DataProviderName", "Engine"]),
             "DescribeEventSubscriptions" => listed("EventSubscriptionsList", kkey(&["CustSubscriptionId"]),
-                tok2("Marker", "Marker"), &["CustSubscriptionId", "CustomerAwsId", "Status", "SourceType"]),
+                marker(), &["CustSubscriptionId", "CustomerAwsId", "Status", "SourceType"]),
             "DescribeInstanceProfiles" => listed("InstanceProfiles", karn("InstanceProfileArn"),
-                tok2("Marker", "Marker"), &["InstanceProfileArn", "NetworkType", "InstanceProfileName"]),
+                marker(), &["InstanceProfileArn", "NetworkType", "InstanceProfileName"]),
             "DescribeMigrationProjects" => listed("MigrationProjects", karn("MigrationProjectArn"),
-                tok2("Marker", "Marker"),
+                marker(),
                 &["MigrationProjectArn", "InstanceProfileArn", "MigrationProjectName", "InstanceProfileName"]),
             "DescribeReplicationSubnetGroups" => listed("ReplicationSubnetGroups",
-                kkey(&["ReplicationSubnetGroupIdentifier"]), tok2("Marker", "Marker"),
+                kkey(&["ReplicationSubnetGroupIdentifier"]), marker(),
                 &["ReplicationSubnetGroupIdentifier", "VpcId", "SubnetGroupStatus"]),
             "DescribeReplications" => listed("Replications", karn("ReplicationConfigArn"),
-                tok2("Marker", "Marker"),
+                marker(),
                 &["ReplicationConfigArn", "ReplicationConfigIdentifier", "ReplicationType", "Status"]),
             "DescribeConnections" => listed("Connections", kkey(&["ReplicationInstanceArn", "EndpointArn"]),
-                tok2("Marker", "Marker"), &["ReplicationInstanceArn", "EndpointArn", "Status"]),
+                marker(), &["ReplicationInstanceArn", "EndpointArn", "Status"]),
             "DescribeReplicationTaskAssessmentRuns" => listed("ReplicationTaskAssessmentRuns",
-                karn("ReplicationTaskAssessmentRunArn"), tok2("Marker", "Marker"),
+                karn("ReplicationTaskAssessmentRunArn"), marker(),
                 &["ReplicationTaskAssessmentRunArn", "ReplicationTaskArn", "Status"]),
             "DescribeReplicationTaskIndividualAssessments" => listed("ReplicationTaskIndividualAssessments",
-                karn("ReplicationTaskIndividualAssessmentArn"), tok2("Marker", "Marker"),
+                karn("ReplicationTaskIndividualAssessmentArn"), marker(),
                 &["ReplicationTaskIndividualAssessmentArn", "ReplicationTaskAssessmentRunArn", "Status"]),
             "DescribeDataMigrations" => listed("DataMigrations", karn("DataMigrationArn"),
-                tok2("Marker", "Marker"),
+                marker(),
                 &["DataMigrationArn", "DataMigrationName", "DataMigrationStatus", "MigrationProjectArn"])
                 .no_settings(),
             "DescribePendingMaintenanceActions" => listed("PendingMaintenanceActions",
-                kkey(&["ResourceIdentifier"]), tok2("Marker", "Marker"), &["ResourceIdentifier"]),
+                kkey(&["ResourceIdentifier"]), marker(), &["ResourceIdentifier"]),
         }?,
         &[
             super::s_database_migration_service_decisions_0::ENTRIES,

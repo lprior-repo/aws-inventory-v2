@@ -199,24 +199,24 @@ fn snapshot_totals<'data, 'source>(
     totals: &AccountCategoryTotals<'data, 'source>,
 ) -> Result<AccountAllocationSnapshot, AccountAllocationError> {
     let mut budget = SnapshotBudget { used: 0 };
-    let mut categories = Vec::new();
-    categories
-        .try_reserve_exact(totals.categories.len())
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    let mut categories = crate::try_vec_exact(
+        totals.categories.len(),
+        AccountAllocationError::AllocationFailure,
+    )?;
     for total in &totals.categories {
         categories.push(snapshot_category(total, &mut budget)?);
     }
-    let mut accounts = Vec::new();
-    accounts
-        .try_reserve_exact(totals.accounts.len())
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    let mut accounts = crate::try_vec_exact(
+        totals.accounts.len(),
+        AccountAllocationError::AllocationFailure,
+    )?;
     for total in &totals.accounts {
         accounts.push(snapshot_account(total, &mut budget)?);
     }
-    let mut scopes = Vec::new();
-    scopes
-        .try_reserve_exact(totals.scopes.len())
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    let mut scopes = crate::try_vec_exact(
+        totals.scopes.len(),
+        AccountAllocationError::AllocationFailure,
+    )?;
     for total in &totals.scopes {
         scopes.push(snapshot_scope(total, &mut budget)?);
     }
@@ -232,10 +232,10 @@ fn snapshot_category<'data, 'source>(
     total: &AccountCategoryTotal<'data, 'source>,
     budget: &mut SnapshotBudget,
 ) -> Result<AccountCategorySnapshot, AccountAllocationError> {
-    let mut source_ids = Vec::new();
-    source_ids
-        .try_reserve_exact(total.source_ids.len())
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    let mut source_ids = crate::try_vec_exact(
+        total.source_ids.len(),
+        AccountAllocationError::AllocationFailure,
+    )?;
     for source in &total.source_ids {
         source_ids.push(match source {
             AccountSourceIdentity::CurRow {

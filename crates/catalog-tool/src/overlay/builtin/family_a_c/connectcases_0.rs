@@ -1,19 +1,13 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("GetDomain", project!(
-            super::regional_arn("$", "domainArn", None)?, ["domainArn"],
-            expand: from_binding("domainId", "ListDomains", "domainId")?, tags: Some(path("tags")?))),
+    ("GetDomain", arn_expanded_tagged("$", "domainArn", None, &["domainArn"], ("domainId", "ListDomains", "domainId"), "tags")?),
     arn_listing("ListDomains", "domains", "domainArn", "nextToken")?,
 }}
 
 plans! { part_1 {
-    ("ListLayouts", project!(
-            super::regional_arn("layouts", "layoutArn", Some(("nextToken", "nextToken")))?, ["layoutArn"],
-            expand: from_binding("domainId", "ListDomains", "domainId")?)),
-    ("ListTemplates", project!(
-            super::regional_arn("templates", "templateArn", Some(("nextToken", "nextToken")))?, ["templateArn"],
-            expand: from_binding("domainId", "ListDomains", "domainId")?)),
+    ("ListLayouts", arn_expanded("layouts", "layoutArn", NEXT_TOKEN, &["layoutArn"], ("domainId", "ListDomains", "domainId"))?),
+    ("ListTemplates", arn_expanded("templates", "templateArn", NEXT_TOKEN, &["templateArn"], ("domainId", "ListDomains", "domainId"))?),
 }}
 
 model_deferrals! { pub(super),

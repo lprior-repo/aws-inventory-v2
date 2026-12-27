@@ -1,20 +1,15 @@
 use super::policy;
 use crate::overlay::{
-    MemberPath, MissingSelected, NameError, OperationOverlay, RowPredicate, RowValueType,
-    ServiceOverlay,
+    MemberPath, MissingSelected, NameError, RowPredicate, RowValueType, ServiceOverlay,
 };
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut stream_keys = policy::query(
-        policy::tags(
-            policy::bind(
-                policy::enumerate("streamKeys", policy::arn("arn")?, policy::NEXT_LOWER)?,
-                "channelArn",
-                "ListChannels",
-                "arn",
-            )?,
-            "tags",
-        )?,
+    let mut stream_keys = policy::tagged_bound_listing(
+        "streamKeys",
+        policy::arn("arn")?,
+        policy::NEXT_LOWER,
+        ("channelArn", "ListChannels", "arn"),
+        "tags",
         &["arn", "channelArn"],
     )?;
     stream_keys
@@ -27,23 +22,27 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             missing: MissingSelected::AllowAbsent,
         });
     let approved = vec![
-        ("ListChannels", tagged_listing("channels", &["arn"])?),
+        (
+            "ListChannels",
+            policy::tagged_listing("channels", policy::NEXT_LOWER, &["arn"])?,
+        ),
         (
             "ListRecordingConfigurations",
-            tagged_listing("recordingConfigurations", &["arn"])?,
+            policy::tagged_listing("recordingConfigurations", policy::NEXT_LOWER, &["arn"])?,
         ),
         (
             "ListPlaybackKeyPairs",
-            tagged_listing("keyPairs", &["arn"])?,
+            policy::tagged_listing("keyPairs", policy::NEXT_LOWER, &["arn"])?,
         ),
         (
             "ListPlaybackRestrictionPolicies",
-            tagged_listing("playbackRestrictionPolicies", &["arn"])?,
+            policy::tagged_listing("playbackRestrictionPolicies", policy::NEXT_LOWER, &["arn"])?,
         ),
         (
             "ListAdConfigurations",
-            tagged_listing(
+            policy::tagged_listing(
                 "adConfigurations",
+                policy::NEXT_LOWER,
                 &[
                     "arn",
                     "name",
@@ -54,8 +53,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ),
         (
             "ListFailoverSlateConfigurations",
-            tagged_listing(
+            policy::tagged_listing(
                 "failoverSlateConfigurations",
+                policy::NEXT_LOWER,
                 &[
                     "arn",
                     "name",
@@ -96,11 +96,3 @@ const MUTATING: &[&str] = ops![
 const SECRET: &[&str] = ops![
     BatchGetChannel BatchGetStreamKey GetChannel GetStreamKey GetStreamSession
 ];
-
-pub(super) fn tagged_listing(
-    items: &str,
-    queryable: &[&str],
-) -> Result<OperationOverlay, NameError> {
-    let plan = policy::enumerate(items, policy::arn("arn")?, policy::NEXT_LOWER)?;
-    policy::query(policy::tags(plan, "tags")?, queryable)
-}

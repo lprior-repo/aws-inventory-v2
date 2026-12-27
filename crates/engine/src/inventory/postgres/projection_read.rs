@@ -4,12 +4,13 @@ pub(super) use resources::isolated;
 mod tags;
 
 use super::PgStore;
+use super::commit::keys;
 use crate::inventory::{
     ProjectionEdgeCursor, ProjectionEdgePage, ProjectionResource, ProjectionSnapshotRead,
     ProjectionTagCursor, ProjectionTagPage, StoreError,
 };
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
+use inventory_core::inventory::ResourceKey;
+use sqlx::{Postgres, Transaction, postgres::PgRow};
 
 pub struct PgProjectionSnapshot {
     tx: Transaction<'static, Postgres>,
@@ -93,11 +94,6 @@ fn page<T, C>(
     Ok((items, next))
 }
 
-fn key(row: &PgRow, [account, region, kind, id]: [&str; 4]) -> Result<ResourceKey, StoreError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(&row.try_get::<String, _>(account)?)?,
-        region: Region::parse(&row.try_get::<String, _>(region)?)?,
-        kind: Kind::parse(&row.try_get::<String, _>(kind)?)?,
-        id: ResourceId::parse(&row.try_get::<String, _>(id)?)?,
-    })
+fn key(row: &PgRow, columns: [&str; 4]) -> Result<ResourceKey, StoreError> {
+    keys::decode_named(row, columns)
 }

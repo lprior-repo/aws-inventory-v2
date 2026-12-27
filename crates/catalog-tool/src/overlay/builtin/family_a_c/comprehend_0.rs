@@ -14,7 +14,7 @@ plans! { part_1 {
             ..super::regional_arn(
                 "DatasetPropertiesList",
                 "DatasetArn",
-                Some(("NextToken", "NextToken")),
+                NEXT_TOKEN_UPPER,
             )?
         }),
     arn_listing("ListDocumentClassificationJobs", "DocumentClassificationJobPropertiesList", "JobArn", "NextToken")?,

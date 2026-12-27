@@ -808,10 +808,8 @@ fn provenance_reference(
 fn action_identities(
     view: &AssessmentView<'_>,
 ) -> Result<Vec<ActionIdentity>, StandaloneHtmlError> {
-    let mut identities = Vec::new();
-    identities
-        .try_reserve_exact(view.findings().count())
-        .map_err(|_| StandaloneHtmlError::Allocation)?;
+    let mut identities =
+        crate::try_vec_exact(view.findings().count(), StandaloneHtmlError::Allocation)?;
     for (index, finding) in view.findings().enumerate() {
         let local_id = u32::try_from(index).map_err(|_| StandaloneHtmlError::MalformedField {
             field: "report_local_id",
@@ -829,7 +827,6 @@ fn selected_finding_ids(
     presentation: &ReportPresentation,
     identities: &[ActionIdentity],
 ) -> Result<Vec<u32>, StandaloneHtmlError> {
-    let mut selected = Vec::new();
     let count = presentation
         .sections()
         .iter()
@@ -838,9 +835,7 @@ fn selected_finding_ids(
                 .checked_add(section.findings().len())
                 .ok_or(StandaloneHtmlError::Allocation)
         })?;
-    selected
-        .try_reserve_exact(count)
-        .map_err(|_| StandaloneHtmlError::Allocation)?;
+    let mut selected = crate::try_vec_exact(count, StandaloneHtmlError::Allocation)?;
     for section in presentation.sections() {
         for row in section.findings() {
             let finding = section

@@ -124,10 +124,7 @@ fn field(fields: MapRef<'_>, number: u32) -> Result<FieldId, RuntimeCatalogError
 }
 
 fn string(service: Service<'_>, target: crate::catalog::Target) -> Result<(), RuntimeCatalogError> {
-    match tags::target_kind(service, target)? {
-        "string" | "enum" => Ok(()),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    super::validation::text(service, target)
 }
 
 pub(super) fn validate_tag(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalogError> {

@@ -4,11 +4,11 @@ use crate::overlay::{
 };
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut clusters = policy::query(
-        policy::tags(
-            policy::enumerate("ClusterInfoList", policy::arn("ClusterArn")?, policy::NEXT)?,
-            "Tags",
-        )?,
+    let mut clusters = policy::tagged_listing_for(
+        "ClusterInfoList",
+        policy::arn("ClusterArn")?,
+        policy::NEXT,
+        "Tags",
         &["ClusterArn", "ClusterType"],
     )?;
     clusters.classification = Some(KindClassification {
@@ -41,33 +41,25 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "ListClientVpcConnections",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "ClientVpcConnections",
-                        policy::arn("VpcConnectionArn")?,
-                        policy::NEXT,
-                    )?,
-                    "ClusterArn",
-                    "ListClustersV2",
-                    "ClusterArn",
-                )?,
+            policy::bound_listing(
+                "ClientVpcConnections",
+                policy::arn("VpcConnectionArn")?,
+                policy::NEXT,
+                "ClusterArn",
+                "ListClustersV2",
+                "ClusterArn",
                 &["VpcConnectionArn", "Owner", "State"],
             )?,
         ),
         (
             "ListClusterOperationsV2",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "ClusterOperationInfoList",
-                        policy::arn("OperationArn")?,
-                        policy::NEXT,
-                    )?,
-                    "ClusterArn",
-                    "ListClustersV2",
-                    "ClusterArn",
-                )?,
+            policy::bound_listing(
+                "ClusterOperationInfoList",
+                policy::arn("OperationArn")?,
+                policy::NEXT,
+                "ClusterArn",
+                "ListClustersV2",
+                "ClusterArn",
                 &[
                     "OperationArn",
                     "ClusterArn",
@@ -78,44 +70,40 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ),
         (
             "ListTopics",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("Topics", policy::arn("TopicArn")?, policy::NEXT)?,
-                    "ClusterArn",
-                    "ListClustersV2",
-                    "ClusterArn",
-                )?,
+            policy::bound_listing(
+                "Topics",
+                policy::arn("TopicArn")?,
+                policy::NEXT,
+                "ClusterArn",
+                "ListClustersV2",
+                "ClusterArn",
                 &["TopicArn", "TopicName"],
             )?,
         ),
         (
             "ListChannels",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("Channels", policy::arn("ChannelArn")?, policy::NEXT)?,
-                    "ClusterArn",
-                    "ListClustersV2",
-                    "ClusterArn",
-                )?,
+            policy::bound_listing(
+                "Channels",
+                policy::arn("ChannelArn")?,
+                policy::NEXT,
+                "ClusterArn",
+                "ListClustersV2",
+                "ClusterArn",
                 &["ChannelArn", "ChannelName"],
             )?,
         ),
         (
             "ListConfigurationRevisions",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "Revisions",
-                        Identity::CorrelatedKey(vec![
-                            IdentityField::Request(MemberPath::new("Arn")?),
-                            IdentityField::Selected(MemberPath::new("Revision")?),
-                        ]),
-                        policy::NEXT,
-                    )?,
-                    "Arn",
-                    "ListConfigurations",
-                    "Arn",
-                )?,
+            policy::bound_listing(
+                "Revisions",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(MemberPath::new("Arn")?),
+                    IdentityField::Selected(MemberPath::new("Revision")?),
+                ]),
+                policy::NEXT,
+                "Arn",
+                "ListConfigurations",
+                "Arn",
                 &["Revision"],
             )?,
         ),

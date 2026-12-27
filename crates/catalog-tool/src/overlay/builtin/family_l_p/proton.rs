@@ -6,124 +6,50 @@ use crate::{
     overlay::{NameError, ServiceOverlay},
 };
 
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            AcceptEnvironmentAccountConnection,
-            CancelComponentDeployment,
-            CancelEnvironmentDeployment,
-            CancelServiceInstanceDeployment,
-            CancelServicePipelineDeployment,
-            CreateComponent,
-            CreateEnvironment,
-            CreateEnvironmentAccountConnection,
-            CreateEnvironmentTemplate,
-            CreateEnvironmentTemplateVersion,
-            CreateRepository,
-            CreateService,
-            CreateServiceInstance,
-            CreateServiceSyncConfig,
-            CreateServiceTemplate,
-            CreateServiceTemplateVersion,
-            CreateTemplateSyncConfig,
-            DeleteComponent,
-            DeleteDeployment,
-            DeleteEnvironment,
-            DeleteEnvironmentAccountConnection,
-            DeleteEnvironmentTemplate,
-            DeleteEnvironmentTemplateVersion,
-            DeleteRepository,
-            DeleteService,
-            DeleteServiceSyncConfig,
-            DeleteServiceTemplate,
-            DeleteServiceTemplateVersion,
-            DeleteTemplateSyncConfig,
-            NotifyResourceDeploymentStatusChange,
-            RejectEnvironmentAccountConnection,
-            TagResource,
-            UntagResource,
-            UpdateAccountSettings,
-            UpdateComponent,
-            UpdateEnvironment,
-            UpdateEnvironmentAccountConnection,
-            UpdateEnvironmentTemplate,
-            UpdateEnvironmentTemplateVersion,
-            UpdateService,
-            UpdateServiceInstance,
-            UpdateServicePipeline,
-            UpdateServiceSyncBlocker,
-            UpdateServiceSyncConfig,
-            UpdateServiceTemplate,
-            UpdateServiceTemplateVersion,
-            UpdateTemplateSyncConfig
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::summary(ops![
-        GetAccountSettings,
-        GetResourcesSummary,
-        ListDeployments
-    ]),
-    Group::context(
-        ops![
-            GetComponent,
-            GetEnvironment,
-            GetEnvironmentTemplate,
-            GetService,
-            GetServiceTemplate
-        ],
-        "name",
-    ),
-    Group::context(ops![GetDeployment, GetEnvironmentAccountConnection], "id"),
-    Group::context(
-        ops![GetEnvironmentTemplateVersion, GetServiceTemplateVersion],
-        "templateName, majorVersion, minorVersion",
-    ),
-    Group::context(ops![GetRepository], "provider, name"),
-    Group::context(
-        ops![GetRepositorySyncStatus],
-        "repositoryName, repositoryProvider, branch, syncType",
-    ),
-    Group::context(ops![GetServiceInstance], "name, serviceName"),
-    Group::context(
-        ops![
-            GetServiceInstanceSyncStatus,
-            ListServiceInstanceProvisionedResources
-        ],
-        "serviceName, serviceInstanceName",
-    ),
-    Group::context(
-        ops![
-            GetServiceSyncBlockerSummary,
-            GetServiceSyncConfig,
-            ListServicePipelineOutputs,
-            ListServicePipelineProvisionedResources
-        ],
-        "serviceName",
-    ),
-    Group::context(ops![GetTemplateSyncConfig], "templateName, templateType"),
-    Group::context(
-        ops![GetTemplateSyncStatus],
-        "templateName, templateType, templateVersion",
-    ),
-    Group::context(
-        ops![ListComponentOutputs, ListComponentProvisionedResources],
-        "componentName",
-    ),
-    Group::context(
-        ops![ListEnvironmentOutputs, ListEnvironmentProvisionedResources],
-        "environmentName",
-    ),
-    Group::context(
-        ops![ListRepositorySyncDefinitions],
-        "repositoryName, repositoryProvider, syncType",
-    ),
-    Group::context(
-        ops![ListServiceInstanceOutputs],
-        "serviceInstanceName, serviceName",
-    ),
-    Group::context(ops![ListTagsForResource], "resourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        AcceptEnvironmentAccountConnection, CancelComponentDeployment, CancelEnvironmentDeployment,
+        CancelServiceInstanceDeployment, CancelServicePipelineDeployment, CreateComponent,
+        CreateEnvironment, CreateEnvironmentAccountConnection, CreateEnvironmentTemplate,
+        CreateEnvironmentTemplateVersion, CreateRepository, CreateService, CreateServiceInstance,
+        CreateServiceSyncConfig, CreateServiceTemplate, CreateServiceTemplateVersion,
+        CreateTemplateSyncConfig, DeleteComponent, DeleteDeployment, DeleteEnvironment,
+        DeleteEnvironmentAccountConnection, DeleteEnvironmentTemplate,
+        DeleteEnvironmentTemplateVersion, DeleteRepository, DeleteService, DeleteServiceSyncConfig,
+        DeleteServiceTemplate, DeleteServiceTemplateVersion, DeleteTemplateSyncConfig,
+        NotifyResourceDeploymentStatusChange, RejectEnvironmentAccountConnection, TagResource,
+        UntagResource, UpdateAccountSettings, UpdateComponent, UpdateEnvironment,
+        UpdateEnvironmentAccountConnection, UpdateEnvironmentTemplate,
+        UpdateEnvironmentTemplateVersion, UpdateService, UpdateServiceInstance,
+        UpdateServicePipeline, UpdateServiceSyncBlocker, UpdateServiceSyncConfig,
+        UpdateServiceTemplate, UpdateServiceTemplateVersion, UpdateTemplateSyncConfig,
+    ],
+    summary => [GetAccountSettings, GetResourcesSummary, ListDeployments],
+    context("name") => [
+        GetComponent, GetEnvironment, GetEnvironmentTemplate, GetService, GetServiceTemplate,
+    ],
+    context("id") => [GetDeployment, GetEnvironmentAccountConnection],
+    context("templateName, majorVersion, minorVersion") => [
+        GetEnvironmentTemplateVersion, GetServiceTemplateVersion,
+    ],
+    context("provider, name") => [GetRepository],
+    context("repositoryName, repositoryProvider, branch, syncType") => [GetRepositorySyncStatus],
+    context("name, serviceName") => [GetServiceInstance],
+    context("serviceName, serviceInstanceName") => [
+        GetServiceInstanceSyncStatus, ListServiceInstanceProvisionedResources,
+    ],
+    context("serviceName") => [
+        GetServiceSyncBlockerSummary, GetServiceSyncConfig, ListServicePipelineOutputs,
+        ListServicePipelineProvisionedResources,
+    ],
+    context("templateName, templateType") => [GetTemplateSyncConfig],
+    context("templateName, templateType, templateVersion") => [GetTemplateSyncStatus],
+    context("componentName") => [ListComponentOutputs, ListComponentProvisionedResources],
+    context("environmentName") => [ListEnvironmentOutputs, ListEnvironmentProvisionedResources],
+    context("repositoryName, repositoryProvider, syncType") => [ListRepositorySyncDefinitions],
+    context("serviceInstanceName, serviceName") => [ListServiceInstanceOutputs],
+    context("resourceArn") => [ListTagsForResource],
+};
 
 const RESOURCES: &[Resource] = &[
     proton_list(
@@ -217,14 +143,7 @@ const fn proton_list(
     items: &'static str,
     query: &'static [&'static str],
 ) -> Resource {
-    Resource::regional_inventory(
-        operation,
-        items,
-        Id::Arn("arn"),
-        Some(("nextToken", "nextToken")),
-        query,
-        None,
-    )
+    inventory!(Region operation, items, Id::Arn("arn"), LowerNext, query)
 }
 
 const TEMPLATE_VERSION_FIELDS: &[&str] = &[

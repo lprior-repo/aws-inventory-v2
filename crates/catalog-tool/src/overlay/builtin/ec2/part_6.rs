@@ -6,16 +6,12 @@ use crate::overlay::{
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(operations! {
-        "DescribeNetworkingFlexCostAllocationPolicyAssociations" => plan!(
-            Enumerate Region "FcaPolicyAssociations", keys(&["FcaPolicyAssociationId"])?, cursor("NextToken", "NextToken")?),
-        "DescribeOutpostLags" => plan!(
-            Enumerate Region "OutpostLags", keys(&["OutpostLagId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeNetworkingFlexCostAllocationPolicyAssociations" => super::regional_list("FcaPolicyAssociations", "FcaPolicyAssociationId")?,
+        "DescribeOutpostLags" => super::tagged_list("OutpostLags", "OutpostLagId")?,
         "DescribePlacementGroups" => plan!(
             Enumerate Region "PlacementGroups", keys(&["GroupId"])?, Paginator::None, tags: Some(path("Tags")?)),
-        "DescribePrincipalIdFormat" => plan!(
-            Enumerate Region "Principals", keys(&["Arn"])?, cursor("NextToken", "NextToken")?),
-        "DescribePublicIpv4Pools" => plan!(
-            Enumerate Region "PublicIpv4Pools", keys(&["PoolId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribePrincipalIdFormat" => super::regional_list("Principals", "Arn")?,
+        "DescribePublicIpv4Pools" => super::tagged_list("PublicIpv4Pools", "PoolId")?,
         "DescribeReplaceRootVolumeTasks" => plan!(
             Enumerate Region "ReplaceRootVolumeTasks", keys(&["ReplaceRootVolumeTaskId"])?, cursor("NextToken", "NextToken")?,
             tags: Some(path("Tags")?),
@@ -35,21 +31,13 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
             Enumerate Region "ReservedInstances", keys(&["ReservedInstancesId"])?, Paginator::None, tags: Some(path("Tags")?)),
         "DescribeReservedInstancesListings" => plan!(
             Enumerate Region "ReservedInstancesListings", keys(&["ReservedInstancesListingId"])?, Paginator::None, tags: Some(path("Tags")?)),
-        "DescribeReservedInstancesModifications" => plan!(
-            Enumerate Region "ReservedInstancesModifications", keys(&["ReservedInstancesModificationId"])?, cursor("NextToken", "NextToken")?),
-        "DescribeRouteServerEndpoints" => plan!(
-            Enumerate Region "RouteServerEndpoints", keys(&["RouteServerEndpointId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeRouteServerPeers" => plan!(
-            Enumerate Region "RouteServerPeers", keys(&["RouteServerPeerId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeRouteServers" => plan!(
-            Enumerate Region "RouteServers", keys(&["RouteServerId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeScheduledInstances" => plan!(
-            Enumerate Region "ScheduledInstanceSet", keys(&["ScheduledInstanceId"])?, cursor("NextToken", "NextToken")?),
-        "DescribeSecondaryInterfaces" => plan!(
-            Enumerate Region "SecondaryInterfaces", keys(&["SecondaryInterfaceId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeSecondaryNetworks" => plan!(
-            Enumerate Region "SecondaryNetworks", keys(&["SecondaryNetworkId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeSecondarySubnets" => plan!(
-            Enumerate Region "SecondarySubnets", keys(&["SecondarySubnetId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeReservedInstancesModifications" => super::regional_list("ReservedInstancesModifications", "ReservedInstancesModificationId")?,
+        "DescribeRouteServerEndpoints" => super::tagged_list("RouteServerEndpoints", "RouteServerEndpointId")?,
+        "DescribeRouteServerPeers" => super::tagged_list("RouteServerPeers", "RouteServerPeerId")?,
+        "DescribeRouteServers" => super::tagged_list("RouteServers", "RouteServerId")?,
+        "DescribeScheduledInstances" => super::regional_list("ScheduledInstanceSet", "ScheduledInstanceId")?,
+        "DescribeSecondaryInterfaces" => super::tagged_list("SecondaryInterfaces", "SecondaryInterfaceId")?,
+        "DescribeSecondaryNetworks" => super::tagged_list("SecondaryNetworks", "SecondaryNetworkId")?,
+        "DescribeSecondarySubnets" => super::tagged_list("SecondarySubnets", "SecondarySubnetId")?,
     })
 }

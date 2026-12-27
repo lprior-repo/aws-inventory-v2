@@ -149,10 +149,10 @@ pub(crate) fn encode_document_with_page_size<L: PdfLine>(
         .ok_or(PdfError::TooManyBytes)?;
     let mut output = PdfBuffer::new(limit);
     output.push(PDF_HEADER)?;
-    let mut offsets = Vec::new();
-    offsets
-        .try_reserve_exact(object_count.checked_add(1).ok_or(PdfError::TooManyBytes)?)
-        .map_err(|_| PdfError::Allocation)?;
+    let mut offsets = crate::try_vec_exact(
+        object_count.checked_add(1).ok_or(PdfError::TooManyBytes)?,
+        PdfError::Allocation,
+    )?;
     offsets.push(0u64);
     write_object(
         &mut output,

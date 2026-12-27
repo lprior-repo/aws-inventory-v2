@@ -1,8 +1,3 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, key};
 
-pub(super) const CALLS: &[Inventory] = &[Inventory::key(
-    "ListAppMonitors",
-    "AppMonitorSummaries",
-    &["Id"],
-    Inventory::NEXT_REGION,
-)];
+pub(super) const CALLS: &[Inventory] = &[key("ListAppMonitors", "AppMonitorSummaries", &["Id"])];

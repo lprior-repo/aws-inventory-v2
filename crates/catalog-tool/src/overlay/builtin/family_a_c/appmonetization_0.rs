@@ -2,7 +2,7 @@ use super::support::*;
 use crate::overlay::IdentityField;
 
 plans! { part_0 {
-    ("ListApps", project!(super::regional_arn("apps", "arn", Some(("nextToken", "nextToken")))?, ["arn", "appId", "name"])),
+    ("ListApps", arn_query("apps", "arn", NEXT_TOKEN, &["arn", "appId", "name"])?),
     ("ListOneTimePrices", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("appId", "ListApps", "appId")?,
@@ -16,7 +16,7 @@ plans! { part_0 {
                     IdentityField::Selected(path("oneTimePriceId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListPlans", OperationOverlay {
@@ -32,7 +32,7 @@ plans! { part_0 {
                     IdentityField::Selected(path("planId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
 }}

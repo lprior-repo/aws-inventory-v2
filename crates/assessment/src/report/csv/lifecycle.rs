@@ -6,7 +6,7 @@ use thiserror::Error;
 use crate::evidence::view::{AssessmentView, ResourceCoverageEvidence};
 use crate::report::redaction::{SafeResourceRow, ShareSafeReport};
 
-use super::field::{FieldError, append_field, encoded_field_len};
+use super::field::{self, FieldError, append_field};
 
 #[path = "lifecycle/decision.rs"]
 mod decision;
@@ -387,23 +387,19 @@ fn output_capacity(rows: &[LifecycleRow<'_, '_>]) -> Result<usize, LifecycleCsvE
 }
 
 fn record_length(row: &LifecycleRow<'_, '_>) -> Result<usize, LifecycleCsvError> {
-    let fields = [
+    let text_length = field::encoded_record_len(&[
         row.resource_id,
         decision::state_text(row.state.map(LifecycleState::as_str)),
         row.coverage.as_str(),
-    ];
-    let field_length = fields.iter().try_fold(0usize, |total, value| {
-        total
-            .checked_add(encoded_field_len(value)?)
-            .ok_or(LifecycleCsvError::OutputTooLarge)
-    })?;
+    ])
+    .map_err(LifecycleCsvError::Field)?;
     let timestamp_length = match row.observed_at {
         Some(timestamp) => epoch_millis_length(timestamp)?,
         None => 0,
     };
-    field_length
+    text_length
         .checked_add(timestamp_length)
-        .and_then(|length| length.checked_add(5))
+        .and_then(|length| length.checked_add(1))
         .ok_or(LifecycleCsvError::OutputTooLarge)
 }
 

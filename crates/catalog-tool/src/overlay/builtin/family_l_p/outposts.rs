@@ -2,139 +2,50 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CancelCapacityTask,
-            CancelOrder,
-            CreateOrder,
-            CreateOutpost,
-            CreatePrivateConnectivityConfig,
-            CreateQuote,
-            CreateRenewal,
-            CreateSite,
-            DeleteOutpost,
-            DeleteQuote,
-            DeleteSite,
-            StartCapacityTask,
-            StartConnection,
-            StartOutpostDecommission,
-            TagResource,
-            UntagResource,
-            UpdateOutpost,
-            UpdateQuote,
-            UpdateSite,
-            UpdateSiteAddress,
-            UpdateSiteRackPhysicalProperties
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(ops![GetCapacityTask], "CapacityTaskId, OutpostIdentifier"),
-    Group::context(ops![GetCatalogItem], "CatalogItemId"),
-    Group::context(ops![GetConnection], "ConnectionId"),
-    Group::context(ops![GetOrder], "OrderId"),
-    Group::context(
-        ops![GetOutpostInstanceTypes, GetPrivateConnectivityConfig],
-        "OutpostId",
-    ),
-    Group::context(
-        ops![
-            GetOutpostBillingInformation,
-            GetOutpostSupportedInstanceTypes,
-            GetRenewalPricing,
-            ListAssetInstances,
-            ListAssets
-        ],
-        "OutpostIdentifier",
-    ),
-    Group::context(ops![GetQuote], "QuoteIdentifier"),
-    Group::context(ops![GetSiteAddress], "SiteId, AddressType"),
-    Group::context(
-        ops![ListBlockingInstancesForCapacityTask],
-        "OutpostIdentifier, CapacityTaskId",
-    ),
-    Group::summary(ops![
-        ListCapacityTasks,
-        ListCatalogItems,
-        ListOrderableInstanceTypes,
-        ListOrders,
-        ListQuotes
-    ]),
-    Group::context(ops![ListTagsForResource], "ResourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CancelCapacityTask, CancelOrder, CreateOrder, CreateOutpost,
+        CreatePrivateConnectivityConfig, CreateQuote, CreateRenewal, CreateSite, DeleteOutpost,
+        DeleteQuote, DeleteSite, StartCapacityTask, StartConnection, StartOutpostDecommission,
+        TagResource, UntagResource, UpdateOutpost, UpdateQuote, UpdateSite, UpdateSiteAddress,
+        UpdateSiteRackPhysicalProperties,
+    ],
+    context("CapacityTaskId, OutpostIdentifier") => [GetCapacityTask],
+    context("CatalogItemId") => [GetCatalogItem],
+    context("ConnectionId") => [GetConnection],
+    context("OrderId") => [GetOrder],
+    context("OutpostId") => [GetOutpostInstanceTypes, GetPrivateConnectivityConfig],
+    context("OutpostIdentifier") => [
+        GetOutpostBillingInformation, GetOutpostSupportedInstanceTypes, GetRenewalPricing,
+        ListAssetInstances, ListAssets,
+    ],
+    context("QuoteIdentifier") => [GetQuote],
+    context("SiteId, AddressType") => [GetSiteAddress],
+    context("OutpostIdentifier, CapacityTaskId") => [ListBlockingInstancesForCapacityTask],
+    summary => [ListCapacityTasks, ListCatalogItems, ListOrderableInstanceTypes, ListOrders, ListQuotes],
+    context("ResourceArn") => [ListTagsForResource],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListOutposts",
-        "Outposts",
-        Id::Arn("OutpostArn"),
-        Some(("NextToken", "NextToken")),
+    inventory!(Region "ListOutposts", "Outposts", Id::Arn("OutpostArn"), Next,
         &[
-            "OutpostArn",
-            "OutpostId",
-            "OwnerId",
-            "SiteId",
-            "Name",
-            "LifeCycleStatus",
-            "AvailabilityZoneId",
-            "SiteArn",
-            "SupportedHardwareType",
-            "RackScalingType",
-        ],
-        Some("Tags"),
-    ),
-    Resource::regional_inventory(
-        "ListSites",
-        "Sites",
-        Id::Arn("SiteArn"),
-        Some(("NextToken", "NextToken")),
-        &[
-            "SiteArn",
-            "SiteId",
-            "AccountId",
-            "Name",
-            "OperatingAddressStateOrRegion",
-        ],
-        Some("Tags"),
-    ),
+            "OutpostArn", "OutpostId", "OwnerId", "SiteId", "Name", "LifeCycleStatus",
+            "AvailabilityZoneId", "SiteArn", "SupportedHardwareType", "RackScalingType",
+        ], tags: "Tags"),
+    inventory!(Region "ListSites", "Sites", Id::Arn("SiteArn"), Next,
+        &["SiteArn", "SiteId", "AccountId", "Name", "OperatingAddressStateOrRegion"], tags: "Tags"),
     Resource {
         bindings: &[("OutpostId", "ListOutposts", "OutpostId")],
-        ..Resource::regional_inventory(
-            "GetOutpost",
-            "Outpost",
-            Id::Arn("OutpostArn"),
-            None,
+        ..inventory!(Region "GetOutpost", "Outpost", Id::Arn("OutpostArn"), None,
             &[
-                "OutpostArn",
-                "OutpostId",
-                "OwnerId",
-                "SiteId",
-                "Name",
-                "LifeCycleStatus",
-                "AvailabilityZoneId",
-                "SiteArn",
-                "SupportedHardwareType",
-                "RackScalingType",
-            ],
-            Some("Tags"),
-        )
+                "OutpostArn", "OutpostId", "OwnerId", "SiteId", "Name", "LifeCycleStatus",
+                "AvailabilityZoneId", "SiteArn", "SupportedHardwareType", "RackScalingType",
+            ], tags: "Tags")
     },
     Resource {
         bindings: &[("SiteId", "ListSites", "SiteId")],
-        ..Resource::regional_inventory(
-            "GetSite",
-            "Site",
-            Id::Arn("SiteArn"),
-            None,
-            &[
-                "SiteArn",
-                "SiteId",
-                "AccountId",
-                "Name",
-                "OperatingAddressStateOrRegion",
-            ],
-            Some("Tags"),
-        )
+        ..inventory!(Region "GetSite", "Site", Id::Arn("SiteArn"), None,
+            &["SiteArn", "SiteId", "AccountId", "Name", "OperatingAddressStateOrRegion"], tags: "Tags")
     },
 ];
 

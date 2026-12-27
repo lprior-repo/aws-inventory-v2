@@ -139,10 +139,7 @@ pub fn compare_relationship_history<U: AsRef<[UnresolvedReference]>>(
         .len()
         .checked_sub(1)
         .ok_or(RelationshipHistoryError::ResourceLimit)?;
-    let mut comparisons = Vec::new();
-    comparisons
-        .try_reserve_exact(capacity)
-        .map_err(|_| RelationshipHistoryError::ResourceLimit)?;
+    let mut comparisons = crate::try_vec_exact(capacity, RelationshipHistoryError::ResourceLimit)?;
     let mut output_units = 0usize;
     let adjacent_snapshots = snapshots.iter().zip(snapshots.iter().skip(1));
     let adjacent_evidence = unresolved.iter().zip(unresolved.iter().skip(1));
@@ -353,10 +350,7 @@ fn unresolved_evidence(
     if unresolved_evidence_units(references).is_none() {
         return Err(IdentityMismatch::Limit);
     }
-    let mut evidence = Vec::new();
-    evidence
-        .try_reserve_exact(references.len())
-        .map_err(|_| IdentityMismatch::Limit)?;
+    let mut evidence = crate::try_vec_exact(references.len(), IdentityMismatch::Limit)?;
     for reference in references {
         evidence.push(unresolved_reference_evidence(reference)?);
     }
@@ -367,24 +361,15 @@ fn unresolved_reference_evidence(
     reference: &UnresolvedReference,
 ) -> Result<UnresolvedEndpointEvidence, IdentityMismatch> {
     let target = &reference.target;
-    let mut candidate_kinds = Vec::new();
-    candidate_kinds
-        .try_reserve_exact(target.candidate_kinds().len())
-        .map_err(|_| IdentityMismatch::Limit)?;
+    let mut candidate_kinds =
+        crate::try_vec_exact(target.candidate_kinds().len(), IdentityMismatch::Limit)?;
     candidate_kinds.extend_from_slice(target.candidate_kinds());
-    let mut path = Vec::new();
-    path.try_reserve_exact(target.path().len())
-        .map_err(|_| IdentityMismatch::Limit)?;
+    let mut path = crate::try_vec_exact(target.path().len(), IdentityMismatch::Limit)?;
     path.extend_from_slice(target.path());
-    let mut components = Vec::new();
-    components
-        .try_reserve_exact(target.components().len())
-        .map_err(|_| IdentityMismatch::Limit)?;
+    let mut components = crate::try_vec_exact(target.components().len(), IdentityMismatch::Limit)?;
     for component in target.components() {
-        let mut component_path = Vec::new();
-        component_path
-            .try_reserve_exact(component.path.len())
-            .map_err(|_| IdentityMismatch::Limit)?;
+        let mut component_path =
+            crate::try_vec_exact(component.path.len(), IdentityMismatch::Limit)?;
         component_path.extend_from_slice(&component.path);
         components.push(UnresolvedComponentEvidence {
             mode: component.mode,
@@ -456,10 +441,7 @@ fn index_unresolved<'a>(
     references: &'a [UnresolvedReference],
 ) -> Result<UnresolvedIndex<'a>, IdentityMismatch> {
     let key_count = unresolved_key_count(references)?;
-    let mut index = Vec::new();
-    index
-        .try_reserve_exact(key_count)
-        .map_err(|_| IdentityMismatch::Limit)?;
+    let mut index = crate::try_vec_exact(key_count, IdentityMismatch::Limit)?;
     for (reference_index, reference) in references.iter().enumerate() {
         let canonical_id = reference_canonical_id(reference)?;
         for kind in reference.target.candidate_kinds() {
@@ -574,10 +556,7 @@ fn matching_unresolved(
     let [wildcard_key, canonical_key] = unresolved_keys(edge);
     let wildcard = unresolved_key_range(index, &wildcard_key);
     let canonical = unresolved_key_range(index, &canonical_key);
-    let mut evidence = Vec::new();
-    evidence
-        .try_reserve_exact(count)
-        .map_err(|_| IdentityMismatch::Limit)?;
+    let mut evidence = crate::try_vec_exact(count, IdentityMismatch::Limit)?;
     append_unresolved_matches(index, wildcard, &mut evidence)?;
     append_unresolved_matches(index, canonical, &mut evidence)?;
     evidence.sort_unstable_by_key(|candidate| candidate.reference_index);
@@ -622,10 +601,7 @@ fn source_scope_evidence(
         .iter()
         .filter(|scope| source_scope_emits(scope, source, catalog))
         .count();
-    let mut evidence = Vec::new();
-    evidence
-        .try_reserve_exact(applicable_count)
-        .map_err(|_| IdentityMismatch::Limit)?;
+    let mut evidence = crate::try_vec_exact(applicable_count, IdentityMismatch::Limit)?;
     for scope in &snapshot.selected_scopes {
         if source_scope_emits(scope, source, catalog) {
             let Some(outcome) = snapshot.scopes.get(scope) else {

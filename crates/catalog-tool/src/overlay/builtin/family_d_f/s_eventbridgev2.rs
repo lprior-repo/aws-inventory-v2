@@ -1,18 +1,18 @@
-use super::support::{corr, inventory_rows, karn, page, reviewed_with_model_deferrals, tok2};
+use super::support::{corr, inventory_rows, karn, next_token, page, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "eventbridgev2",
         inventory_rows! {
-            "ListEventBuses" => listed("EventBuses", karn("EventBusArn"), tok2("NextToken", "NextToken"),
+            "ListEventBuses" => listed("EventBuses", karn("EventBusArn"), next_token(),
                 &["EventBusArn", "Name", "State", "StateReason", "EventBusAccountId"]),
-            "ListEventSources" => listed("EventSources", karn("EventSourceArn"), tok2("NextToken", "NextToken"),
+            "ListEventSources" => listed("EventSources", karn("EventSourceArn"), next_token(),
                 &["EventSourceArn", "EventBusArn", "Name", "Type", "State", "EventSourceAccountId"]),
-            "ListSubscribers" => listed("Subscribers", karn("SubscriberArn"), tok2("NextToken", "NextToken"),
+            "ListSubscribers" => listed("Subscribers", karn("SubscriberArn"), next_token(),
                 &["SubscriberArn", "EventBusArn", "Name", "Type", "State", "SubscriberAccountId"]),
             "ListResourcePolicies" => bound("PolicySummaries", corr(&["ResourceArn"], &["PolicyName"]),
-                tok2("NextToken", "NextToken"), &[("ResourceArn", "ListEventBuses", "EventBusArn")],
+                next_token(), &[("ResourceArn", "ListEventBuses", "EventBusArn")],
                 &["PolicyName", "RevisionId"]),
             "DescribeEventBus" => bound("$", karn("EventBusArn"), page(),
                 &[("EventBusArn", "ListEventBuses", "EventBusArn")],

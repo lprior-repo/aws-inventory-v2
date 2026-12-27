@@ -15,7 +15,7 @@ fn list_async_jobs() -> Result<OperationOverlay, NameError> {
             "ComprehendMedicalAsyncJobPropertiesList",
             Identity::Key(vec![path("JobId")?]),
             Scope::Region,
-            token("NextToken", "NextToken")?,
+            same_token("NextToken")?,
         )?
     })
 }

@@ -267,10 +267,10 @@ pub fn allocate_bill_regions<'rows, 'data>(
     if reconciliation.line_count() != reconciliation.contributions().len() {
         return Err(RegionAllocationError::InconsistentLedger);
     }
-    let mut entries = Vec::new();
-    entries
-        .try_reserve_exact(reconciliation.contributions().len())
-        .map_err(|_| RegionAllocationError::AllocationFailure)?;
+    let mut entries = crate::try_vec_exact(
+        reconciliation.contributions().len(),
+        RegionAllocationError::AllocationFailure,
+    )?;
     for contribution in reconciliation.contributions() {
         let key = contribution.key();
         let region = key.region();
@@ -307,10 +307,8 @@ pub fn allocate_region_charges<'a>(
     if !decision::line_count_admitted(charges.len(), MAX_REGION_ALLOCATION_LINES) {
         return Err(RegionAllocationError::TooManyLines);
     }
-    let mut entries = Vec::new();
-    entries
-        .try_reserve_exact(charges.len())
-        .map_err(|_| RegionAllocationError::AllocationFailure)?;
+    let mut entries =
+        crate::try_vec_exact(charges.len(), RegionAllocationError::AllocationFailure)?;
     for charge in charges {
         let amount = charge.amount.scaled_units();
         entries.push(Entry {
@@ -378,10 +376,10 @@ fn identity_for_class<'a>(
 fn source_scopes<'rows, 'data>(
     reconciliation: &BillReconciliation<'rows, 'data>,
 ) -> Result<Vec<SourceScope<'data>>, RegionAllocationError> {
-    let mut scopes = Vec::new();
-    scopes
-        .try_reserve_exact(reconciliation.totals().len())
-        .map_err(|_| RegionAllocationError::AllocationFailure)?;
+    let mut scopes = crate::try_vec_exact(
+        reconciliation.totals().len(),
+        RegionAllocationError::AllocationFailure,
+    )?;
     let mut line_count = 0usize;
     for (index, total) in reconciliation.totals().iter().enumerate() {
         let Some((ledger_total, contributions)) = reconciliation.total_contributions(index) else {
@@ -407,10 +405,8 @@ fn source_scopes<'rows, 'data>(
     scopes.sort_unstable_by(|left, right| {
         compare_scope_keys((left.period, left.currency), (right.period, right.currency))
     });
-    let mut merged: Vec<SourceScope<'data>> = Vec::new();
-    merged
-        .try_reserve_exact(scopes.len())
-        .map_err(|_| RegionAllocationError::AllocationFailure)?;
+    let mut merged: Vec<SourceScope<'data>> =
+        crate::try_vec_exact(scopes.len(), RegionAllocationError::AllocationFailure)?;
     for scope in scopes {
         if let Some(previous) = merged.last_mut()
             && same_scope(
@@ -492,10 +488,8 @@ fn aggregate_entries<'a>(
         });
     }
     entries.sort_unstable_by(compare_entries);
-    let mut buckets = Vec::new();
-    buckets
-        .try_reserve_exact(entries.len())
-        .map_err(|_| RegionAllocationError::AllocationFailure)?;
+    let mut buckets =
+        crate::try_vec_exact(entries.len(), RegionAllocationError::AllocationFailure)?;
     let mut start = 0usize;
     while start < entries.len() {
         let end = bucket_end(&entries, start).ok_or(RegionAllocationError::InconsistentLedger)?;
@@ -549,10 +543,7 @@ fn push_bucket<'a>(entries: &[Entry<'a>]) -> Result<RegionBucket<'a>, RegionAllo
 fn aggregate_scopes<'a>(
     buckets: &[RegionBucket<'a>],
 ) -> Result<Vec<RegionScopeTotal<'a>>, RegionAllocationError> {
-    let mut scopes = Vec::new();
-    scopes
-        .try_reserve_exact(buckets.len())
-        .map_err(|_| RegionAllocationError::AllocationFailure)?;
+    let mut scopes = crate::try_vec_exact(buckets.len(), RegionAllocationError::AllocationFailure)?;
     let mut start = 0usize;
     while start < buckets.len() {
         let end = scope_end(buckets, start).ok_or(RegionAllocationError::InconsistentLedger)?;

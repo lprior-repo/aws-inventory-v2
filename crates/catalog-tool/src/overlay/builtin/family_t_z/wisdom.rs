@@ -1,10 +1,10 @@
-use super::{Policy, reviewed, wisdom_plans_1};
+use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "wisdom",
-        wisdom_plans_1::plans()?,
+        super::rows::compiled(super::wisdom_plans_1::ROWS)?,
         &[
             (
                 "CreateAssistant CreateAssistantAssociation CreateContent CreateKnowledgeBase CreateQuickResponse CreateSession DeleteAssistant DeleteAssistantAssociation DeleteContent DeleteImportJob DeleteKnowledgeBase DeleteQuickResponse NotifyRecommendationsReceived RemoveKnowledgeBaseTemplateUri StartContentUpload StartImportJob TagResource UntagResource UpdateContent UpdateKnowledgeBaseTemplateUri UpdateQuickResponse",

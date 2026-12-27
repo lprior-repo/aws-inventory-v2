@@ -10,7 +10,7 @@ plans! { part_0 {
                 "Stacks",
                 Identity::Key(vec![path("StackId")?]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
 }}

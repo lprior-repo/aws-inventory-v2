@@ -6,10 +6,7 @@ pub(super) fn source_rows<'rows, 'data>(
     file_id: &'rows str,
     lines: &[Cur2Line<'data>],
 ) -> Result<Vec<usize>, BillError<'rows>> {
-    let mut row_numbers = Vec::new();
-    row_numbers
-        .try_reserve_exact(lines.len())
-        .map_err(|_| BillError::AllocationFailure)?;
+    let mut row_numbers = crate::try_vec_exact(lines.len(), BillError::AllocationFailure)?;
     row_numbers.extend(lines.iter().map(|line| line.row_number()));
     row_numbers.sort_unstable();
     for pair in row_numbers.windows(2) {
@@ -29,10 +26,7 @@ pub(super) fn fingerprints<'rows, 'data>(
     file_id: &'rows str,
     lines: &[Cur2Line<'data>],
 ) -> Result<([u8; 32], Vec<usize>), BillError<'rows>> {
-    let mut identified_rows = Vec::new();
-    identified_rows
-        .try_reserve_exact(lines.len())
-        .map_err(|_| BillError::AllocationFailure)?;
+    let mut identified_rows = crate::try_vec_exact(lines.len(), BillError::AllocationFailure)?;
     for line in lines {
         identified_rows.push((line.row_number(), row_digest(line)?));
     }

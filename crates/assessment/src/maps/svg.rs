@@ -104,6 +104,12 @@ pub enum RenderError {
     Layout(#[from] LayoutError),
 }
 
+impl From<std::fmt::Error> for RenderError {
+    fn from(_: std::fmt::Error) -> Self {
+        Self::SizeOverflow
+    }
+}
+
 pub fn render_svg(graph: &CanonicalGraph<'_>, limits: RenderLimits) -> Result<String, RenderError> {
     let limits = limits.bounded();
     let (scene, dimensions) = prepare_svg(graph, limits)?;
@@ -408,22 +414,21 @@ fn render_document(
         usize,
     ),
 ) -> Result<(), RenderError> {
-    output
-        .write_str(SVG_START)
-        .map_err(|_| RenderError::SizeOverflow)?;
-    write!(output, "{width}\" height=\"{height}\" data-snapshot-coverage=\"{}\" viewBox=\"0 0 {width} {height}", snapshot_coverage_label(coverage)).map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str(SVG_STYLE)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(SVG_START)?;
+    write!(
+        output,
+        "{width}\" height=\"{height}\" data-snapshot-coverage=\"{}\" viewBox=\"0 0 {width} {height}",
+        snapshot_coverage_label(coverage)
+    )?;
+    output.write_str(SVG_STYLE)?;
     edges::render_edges(output, scene, node_height, row_step)?;
     write!(
         output,
         "<text class=\"meta\" x=\"24\" y=\"18\">Snapshot coverage: {}</text>",
         snapshot_coverage_label(coverage)
-    )
-    .map_err(|_| RenderError::SizeOverflow)?;
+    )?;
     if scene.nodes().next().is_none() && scene.routes().next().is_none() {
-        output.write_str("<text id=\"empty-map\" class=\"meta\" x=\"24\" y=\"48\">Snapshot map with 0 resources and 0 relationships</text>").map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str("<text id=\"empty-map\" class=\"meta\" x=\"24\" y=\"48\">Snapshot map with 0 resources and 0 relationships</text>")?;
     }
     for (node_index, node) in scene.nodes().enumerate() {
         nodes::render_node(
@@ -436,9 +441,7 @@ fn render_document(
             row_step,
         )?;
     }
-    output
-        .write_str(TOPOLOGY_END)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(TOPOLOGY_END)?;
     edges::render_relationship_evidence(output, scene, graph_bottom)?;
     if !findings.is_empty() {
         findings::render_evidence_header(output, finding_start)?;
@@ -457,9 +460,7 @@ fn render_document(
             .checked_add(rendered_height)
             .ok_or(RenderError::SizeOverflow)?;
     }
-    output
-        .write_str(DOCUMENT_END)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(DOCUMENT_END)?;
     Ok(())
 }
 
@@ -469,17 +470,11 @@ fn render_reference(
 ) -> Result<(), RenderError> {
     let reference = edge.target();
     escaped(output, reference.account())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, reference.region())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, reference.kind())?;
-    output
-        .write_str("; ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("; ")?;
     render_term(
         output,
         reference.mode(),
@@ -487,9 +482,7 @@ fn render_reference(
         reference.value(),
     )?;
     for component in reference.components() {
-        output
-            .write_str("; ")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str("; ")?;
         render_term(
             output,
             component.mode(),
@@ -497,14 +490,10 @@ fn render_reference(
             component.value(),
         )?;
     }
-    output
-        .write_str("; candidates: ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("; candidates: ")?;
     for (index, kind) in reference.candidate_kinds().iter().enumerate() {
         if index != 0 {
-            output
-                .write_str(", ")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str(", ")?;
         }
         escaped(output, kind)?;
     }
@@ -517,28 +506,18 @@ fn render_term(
     path: &[u32],
     value: &str,
 ) -> Result<(), RenderError> {
-    output
-        .write_str(mode_label(mode))
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(mode_label(mode))?;
     if !path.is_empty() {
-        output
-            .write_char('[')
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_char('[')?;
         for (index, field) in path.iter().enumerate() {
             if index != 0 {
-                output
-                    .write_char('.')
-                    .map_err(|_| RenderError::SizeOverflow)?;
+                output.write_char('.')?;
             }
-            write!(output, "{field}").map_err(|_| RenderError::SizeOverflow)?;
+            write!(output, "{field}")?;
         }
-        output
-            .write_char(']')
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_char(']')?;
     }
-    output
-        .write_str(" = ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" = ")?;
     escaped(output, value)
 }
 
@@ -564,9 +543,7 @@ fn escaped_endpoint(output: &mut impl FmtWrite, endpoint: Endpoint<'_>) -> Resul
 fn escaped_parts(output: &mut impl FmtWrite, parts: [&str; 4]) -> Result<(), RenderError> {
     for (index, value) in parts.into_iter().enumerate() {
         if index != 0 {
-            output
-                .write_str(" / ")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str(" / ")?;
         }
         escaped(output, value)?;
     }
@@ -587,13 +564,9 @@ fn escaped(output: &mut (impl FmtWrite + ?Sized), value: &str) -> Result<(), Ren
             _ => None,
         };
         if let Some(replacement) = replacement {
-            output
-                .write_str(replacement)
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str(replacement)?;
         } else {
-            output
-                .write_char(character)
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_char(character)?;
         }
     }
     Ok(())

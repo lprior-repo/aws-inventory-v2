@@ -1,45 +1,36 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
-        "ListAgentSpaces",
-        "agentSpaceSummaries",
-        &["agentSpaceId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
+    key("ListAgentSpaces", "agentSpaceSummaries", &["agentSpaceId"]).lower(),
+    key(
         "ListApplications",
         "applicationSummaries",
         &["applicationId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
+    )
+    .lower(),
+    key(
         "ListIntegrations",
         "integrationSummaries",
         &["integrationId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
-        "ListPrivateConnections",
-        "privateConnections",
-        &["name"],
-        Inventory::LOWER_NEXT_REGION,
     )
-    .tags("tags"),
-    Inventory::key(
+    .lower(),
+    key("ListPrivateConnections", "privateConnections", &["name"])
+        .lower()
+        .tags("tags"),
+    key(
         "ListSecurityRequirementPacks",
         "securityRequirementPackSummaries",
         &["packId"],
-        Inventory::LOWER_NEXT_REGION,
     )
+    .lower()
     .input(&[Input::Structure(
         "filter",
         &[("managementType", "CUSTOMER_MANAGED")],
     )]),
-    Inventory::key(
+    key(
         "ListTargetDomains",
         "targetDomainSummaries",
         &["targetDomainId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
+    )
+    .lower(),
 ];

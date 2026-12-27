@@ -1,20 +1,20 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT, Row};
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::list_arn(
         "ListProfiles",
         "Profiles",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &["Arn", "ProfileId", "As2Id", "ProfileType"],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListServers",
         "Servers",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "Arn",
             "Domain",
@@ -25,13 +25,13 @@ const ROWS: &[Row] = &[
             "State",
             "UserCount",
         ],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListUsers",
         "Users",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "Arn",
             "HomeDirectory",
@@ -41,13 +41,13 @@ const ROWS: &[Row] = &[
             "UserName",
         ],
     )
-    .bind(&[BindingSpec::From("ServerId", "ListServers", "ServerId")])
-    .page(100),
-    Row::arn(
+    .same("ServerId", "ListServers"),
+    Row::list_arn(
         "ListWebApps",
         "WebApps",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "Arn",
             "WebAppId",
@@ -55,18 +55,13 @@ const ROWS: &[Row] = &[
             "WebAppEndpoint",
             "EndpointType",
         ],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListWorkflows",
         "Workflows",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &["WorkflowId", "Description", "Arn"],
-    )
-    .page(100),
+    ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

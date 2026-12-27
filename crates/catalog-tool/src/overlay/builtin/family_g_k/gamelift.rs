@@ -42,8 +42,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 )]
                 .into_iter()
                 .collect(),
-                ..policy::query(
-                    policy::enumerate("Locations", policy::arn("LocationArn")?, policy::NEXT)?,
+                ..policy::listing(
+                    "Locations",
+                    policy::arn("LocationArn")?,
+                    policy::NEXT,
                     &["LocationArn", "LocationName"],
                 )?
             },
@@ -64,25 +66,25 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "DescribeAlias",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("Alias", policy::arn("AliasArn")?, None)?,
-                    "AliasId",
-                    "ListAliases",
-                    "AliasId",
-                )?,
+            policy::bound_listing(
+                "Alias",
+                policy::arn("AliasArn")?,
+                None,
+                "AliasId",
+                "ListAliases",
+                "AliasId",
                 &["AliasArn"],
             )?,
         ),
         (
             "DescribeBuild",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("Build", policy::arn("BuildArn")?, None)?,
-                    "BuildId",
-                    "ListBuilds",
-                    "BuildId",
-                )?,
+            policy::bound_listing(
+                "Build",
+                policy::arn("BuildArn")?,
+                None,
+                "BuildId",
+                "ListBuilds",
+                "BuildId",
                 &["BuildArn"],
             )?,
         ),
@@ -94,17 +96,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "DescribeGameServerInstances",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "GameServerInstances",
-                        policy::key("InstanceId")?,
-                        policy::NEXT,
-                    )?,
-                    "GameServerGroupName",
-                    "ListGameServerGroups",
-                    "GameServerGroupName",
-                )?,
+            policy::bound_listing(
+                "GameServerInstances",
+                policy::key("InstanceId")?,
+                policy::NEXT,
+                "GameServerGroupName",
+                "ListGameServerGroups",
+                "GameServerGroupName",
                 &[
                     "GameServerGroupName",
                     "GameServerGroupArn",
@@ -115,13 +113,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ),
         (
             "DescribeInstances",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("Instances", policy::key("InstanceId")?, policy::NEXT)?,
-                    "FleetId",
-                    "DescribeFleetAttributes",
-                    "FleetId",
-                )?,
+            policy::bound_listing(
+                "Instances",
+                policy::key("InstanceId")?,
+                policy::NEXT,
+                "FleetId",
+                "DescribeFleetAttributes",
+                "FleetId",
                 &[
                     "FleetId",
                     "FleetArn",
@@ -136,13 +134,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ),
         (
             "DescribeScalingPolicies",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("ScalingPolicies", scaling_policy_identity()?, policy::NEXT)?,
-                    "FleetId",
-                    "DescribeFleetAttributes",
-                    "FleetId",
-                )?,
+            policy::bound_listing(
+                "ScalingPolicies",
+                scaling_policy_identity()?,
+                policy::NEXT,
+                "FleetId",
+                "DescribeFleetAttributes",
+                "FleetId",
                 &[
                     "FleetId",
                     "FleetArn",
@@ -162,13 +160,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ),
         (
             "ListCompute",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("ComputeList", policy::arn("ComputeArn")?, policy::NEXT)?,
-                    "FleetId",
-                    "DescribeFleetAttributes",
-                    "FleetId",
-                )?,
+            policy::bound_listing(
+                "ComputeList",
+                policy::arn("ComputeArn")?,
+                policy::NEXT,
+                "FleetId",
+                "DescribeFleetAttributes",
+                "FleetId",
                 &[
                     "ComputeArn",
                     "FleetArn",
@@ -185,13 +183,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ),
         (
             "ListGameServers",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("GameServers", game_server_identity()?, policy::NEXT)?,
-                    "GameServerGroupName",
-                    "ListGameServerGroups",
-                    "GameServerGroupName",
-                )?,
+            policy::bound_listing(
+                "GameServers",
+                game_server_identity()?,
+                policy::NEXT,
+                "GameServerGroupName",
+                "ListGameServerGroups",
+                "GameServerGroupName",
                 &[
                     "GameServerGroupName",
                     "GameServerGroupArn",

@@ -16,10 +16,8 @@ pub struct ImportCommand {
 
 impl ImportCommand {
     fn new(program: &'static str, arguments: &[&str]) -> Result<Self, ImportSuggestionError> {
-        let mut owned = Vec::new();
-        owned
-            .try_reserve_exact(arguments.len())
-            .map_err(|_| ImportSuggestionError::AllocationFailed)?;
+        let mut owned =
+            crate::try_vec_exact(arguments.len(), ImportSuggestionError::AllocationFailed)?;
         for argument in arguments {
             owned.push(copy_string(argument)?);
         }

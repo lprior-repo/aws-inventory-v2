@@ -1,5 +1,5 @@
 use super::metadata::IndexedFields;
-use super::{CallablePlan, PlanParts, RuntimeCatalogError, metadata, tags};
+use super::{CallablePlan, PlanParts, RuntimeCatalogError, metadata, tags, validation};
 use crate::{
     catalog::{
         Service, Target,
@@ -63,10 +63,7 @@ fn predicate(value: ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogErro
             let ValueRef::Bool(value) = metadata::field(fields, 3)? else {
                 return Err(RuntimeCatalogError::Capability);
             };
-            let operand = operand(metadata::field(fields, 2)?)?;
-            if operand.value_type != RowValueType::Boolean {
-                return Err(RuntimeCatalogError::Capability);
-            }
+            let operand = operand_typed(fields, RowValueType::Boolean)?;
             Ok(RowPredicatePlan::BooleanEquals { operand, value })
         }
         2 => {
@@ -88,14 +85,8 @@ fn predicate(value: ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogErro
         }
         3 => {
             metadata::only_fields(fields, &[1, 2, 3])?;
-            let operand = operand(metadata::field(fields, 2)?)?;
-            if operand.value_type != RowValueType::String {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            let values = metadata::bounded(metadata::list(fields, 3)?, string_predicate_value, 8)?;
-            if values.is_empty() {
-                return Err(RuntimeCatalogError::Capability);
-            }
+            let operand = operand_typed(fields, RowValueType::String)?;
+            let values = string_values(fields)?;
             Ok(RowPredicatePlan::StringNotIn {
                 operand,
                 values: values.into_boxed_slice(),
@@ -103,14 +94,8 @@ fn predicate(value: ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogErro
         }
         4 => {
             metadata::only_fields(fields, &[1, 2, 3])?;
-            let operand = operand(metadata::field(fields, 2)?)?;
-            if operand.value_type != RowValueType::String {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            let values = metadata::bounded(metadata::list(fields, 3)?, string_predicate_value, 8)?;
-            if values.is_empty() {
-                return Err(RuntimeCatalogError::Capability);
-            }
+            let operand = operand_typed(fields, RowValueType::String)?;
+            let values = string_values(fields)?;
             Ok(RowPredicatePlan::StringIn {
                 operand,
                 values: values.into_boxed_slice(),
@@ -118,6 +103,25 @@ fn predicate(value: ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogErro
         }
         _ => Err(RuntimeCatalogError::Capability),
     }
+}
+
+fn operand_typed(
+    fields: crate::record::MapRef<'_>,
+    value_type: RowValueType,
+) -> Result<RowOperandPlan, RuntimeCatalogError> {
+    let operand = operand(metadata::field(fields, 2)?)?;
+    if operand.value_type != value_type {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    Ok(operand)
+}
+
+fn string_values(fields: crate::record::MapRef<'_>) -> Result<Vec<Box<str>>, RuntimeCatalogError> {
+    let values = metadata::bounded(metadata::list(fields, 3)?, string_predicate_value, 8)?;
+    if values.is_empty() {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    Ok(values)
 }
 
 fn string_predicate_value(value: ValueRef<'_>) -> Result<Box<str>, RuntimeCatalogError> {
@@ -137,12 +141,7 @@ fn operand(value: ValueRef<'_>) -> Result<RowOperandPlan, RuntimeCatalogError> {
     let fields = super::map(value)?;
     metadata::only_fields(fields, &[1, 2, 3])?;
     Ok(RowOperandPlan {
-        source: match metadata::integer(fields, 1)? {
-            5 => ContextSource::SelectedItem,
-            6 => ContextSource::Response,
-            7 => ContextSource::Request,
-            _ => return Err(RuntimeCatalogError::Capability),
-        },
+        source: super::selection::source(metadata::integer(fields, 1)?)?,
         path: metadata::selected_path(metadata::list(fields, 2)?)?,
         value_type: value_type(metadata::integer(fields, 3)?)?,
     })
@@ -186,11 +185,7 @@ fn validate_predicate(
 ) -> Result<(), RuntimeCatalogError> {
     match predicate {
         RowPredicatePlan::Absent(operand) | RowPredicatePlan::BooleanEquals { operand, .. } => {
-            let target = match operand.source {
-                ContextSource::SelectedItem => selected,
-                ContextSource::Request => operation.input()?,
-                ContextSource::Response => operation.output()?,
-            };
+            let target = operand_target(operation, selected, operand.source)?;
             validate_type(service, target, &operand.path, operand.value_type)
         }
         RowPredicatePlan::StringNotIn { operand, .. }
@@ -198,11 +193,7 @@ fn validate_predicate(
             if operand.value_type != RowValueType::String {
                 return Err(RuntimeCatalogError::Capability);
             }
-            let target = match operand.source {
-                ContextSource::SelectedItem => selected,
-                ContextSource::Request => operation.input()?,
-                ContextSource::Response => operation.output()?,
-            };
+            let target = operand_target(operation, selected, operand.source)?;
             validate_type(service, target, &operand.path, RowValueType::String)
         }
         RowPredicatePlan::SelectedRequestEquals {
@@ -217,6 +208,18 @@ fn validate_predicate(
     }
 }
 
+fn operand_target(
+    operation: crate::catalog::Operation<'_>,
+    selected: Target,
+    source: ContextSource,
+) -> Result<Target, RuntimeCatalogError> {
+    match source {
+        ContextSource::SelectedItem => Ok(selected),
+        ContextSource::Request => operation.input().map_err(Into::into),
+        ContextSource::Response => operation.output().map_err(Into::into),
+    }
+}
+
 fn validate_type(
     service: Service<'_>,
     target: Target,
@@ -224,11 +227,15 @@ fn validate_type(
     value_type: RowValueType,
 ) -> Result<(), RuntimeCatalogError> {
     let kind = tags::target_kind(service, tags::resolve(service, target, path)?)?;
-    match (value_type, kind) {
-        (RowValueType::String, "string" | "enum")
-        | (RowValueType::Boolean, "boolean")
-        | (RowValueType::Structure, "structure" | "union") => Ok(()),
-        _ => Err(RuntimeCatalogError::Capability),
+    if (value_type == RowValueType::String && validation::text_kind(kind))
+        || matches!(
+            (value_type, kind),
+            (RowValueType::Boolean, "boolean") | (RowValueType::Structure, "structure" | "union")
+        )
+    {
+        Ok(())
+    } else {
+        Err(RuntimeCatalogError::Capability)
     }
 }
 

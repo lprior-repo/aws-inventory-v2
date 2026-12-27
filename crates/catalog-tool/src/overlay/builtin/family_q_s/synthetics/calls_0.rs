@@ -1,5 +1,4 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn};
 use crate::overlay::Scope;
 
-pub(super) const CALLS: &[Inventory] =
-    &[Inventory::arn("ListGroups", "Groups", "Arn", Inventory::NEXT_REGION).scope(Scope::Account)];
+pub(super) const CALLS: &[Inventory] = &[arn("ListGroups", "Groups", "Arn").scope(Scope::Account)];

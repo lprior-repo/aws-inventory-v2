@@ -13,11 +13,11 @@ plans! { part_1 {
                 "DirectoryConfigs",
                 Identity::Key(vec![path("DirectoryName")?]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     ("DescribeEntitlements", project!(
-            read("Entitlements", Identity::Key(vec![path("StackName")?, path("Name")?]), Scope::Region, token("NextToken", "NextToken")?)?, ["StackName", "Name"],
+            read("Entitlements", Identity::Key(vec![path("StackName")?, path("Name")?]), Scope::Region, same_token("NextToken")?)?, ["StackName", "Name"],
             expand: from_binding("StackName", "DescribeStacks", "Name")?)),
     arn_listing("DescribeFleets", "Fleets", "Arn", "NextToken")?,
     arn_listing("DescribeImageBuilders", "ImageBuilders", "Arn", "NextToken")?,
@@ -29,7 +29,7 @@ plans! { part_2 {
                 .into_iter()
                 .collect(),
             queryable: vec![path("Arn")?],
-            ..super::regional_arn("Images", "Arn", Some(("NextToken", "NextToken")))?
+            ..super::regional_arn("Images", "Arn", NEXT_TOKEN_UPPER)?
         }),
     arn_listing("DescribeStacks", "Stacks", "Arn", "NextToken")?,
     key_listing("DescribeUsageReportSubscriptions", "UsageReportSubscriptions", "S3BucketName", "NextToken")?,

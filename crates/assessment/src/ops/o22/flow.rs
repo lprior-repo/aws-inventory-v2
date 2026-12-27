@@ -168,10 +168,7 @@ fn build_queries(
             operation,
             event_arn: None,
         };
-        let mut rule_needs = Vec::new();
-        rule_needs
-            .try_reserve_exact(1)
-            .map_err(|_| OrganizationHealthError::Allocation)?;
+        let mut rule_needs = crate::try_vec_exact(1, OrganizationHealthError::Allocation)?;
         rule_needs.push(RuleNeed::new(String::from(operation.rule_id())));
         needs.push(ReadNeed::new(query.clone(), rule_needs));
         queries.push(query);
@@ -184,15 +181,9 @@ fn enrichment_request(
     consent: ReadConsent,
     budget: ReadBudget,
 ) -> Result<EnrichmentRequest<OrganizationHealthQuery>, OrganizationHealthError> {
-    let mut batches = Vec::new();
-    batches
-        .try_reserve_exact(needs.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut batches = crate::try_vec_exact(needs.len(), OrganizationHealthError::Allocation)?;
     for need in needs {
-        let mut batch_needs = Vec::new();
-        batch_needs
-            .try_reserve_exact(1)
-            .map_err(|_| OrganizationHealthError::Allocation)?;
+        let mut batch_needs = crate::try_vec_exact(1, OrganizationHealthError::Allocation)?;
         batch_needs.push(need);
         batches.push(ReadBatch::new(
             batch_needs,
@@ -221,10 +212,7 @@ fn query_statuses(
     report: &e03::EnrichmentReport<OrganizationHealthQuery, OrganizationHealthValue>,
     queries: &[OrganizationHealthQuery],
 ) -> Result<Vec<QueryCompletion>, OrganizationHealthError> {
-    let mut statuses = Vec::new();
-    statuses
-        .try_reserve_exact(queries.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut statuses = crate::try_vec_exact(queries.len(), OrganizationHealthError::Allocation)?;
     for query in queries {
         statuses.push(query_status(report, query));
     }
@@ -375,25 +363,13 @@ async fn collect_events<R: PageReader<OrganizationHealthQuery, Value = Organizat
         return Err(OrganizationHealthError::InvalidResponse);
     }
     let mut statuses = query_statuses(&report, queries)?;
-    let mut events = Vec::new();
-    events
-        .try_reserve_exact(queries.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut events = crate::try_vec_exact(queries.len(), OrganizationHealthError::Allocation)?;
     events.resize_with(queries.len(), Vec::new);
-    let mut batch_seen = Vec::new();
-    batch_seen
-        .try_reserve_exact(queries.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut batch_seen = crate::try_vec_exact(queries.len(), OrganizationHealthError::Allocation)?;
     batch_seen.resize(queries.len(), false);
-    let mut page_counts = Vec::new();
-    page_counts
-        .try_reserve_exact(queries.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut page_counts = crate::try_vec_exact(queries.len(), OrganizationHealthError::Allocation)?;
     page_counts.resize(queries.len(), 0usize);
-    let mut pages = Vec::new();
-    pages
-        .try_reserve_exact(report.calls_made)
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut pages = crate::try_vec_exact(report.calls_made, OrganizationHealthError::Allocation)?;
     let mut retained_events = 0usize;
     for batch in report.batches {
         collect_event_batch(
@@ -484,10 +460,8 @@ fn entity_queries(
     {
         return Err(OrganizationHealthError::InvalidResponse);
     }
-    let mut changes_by_scope = Vec::new();
-    changes_by_scope
-        .try_reserve_exact(scopes.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut changes_by_scope =
+        crate::try_vec_exact(scopes.len(), OrganizationHealthError::Allocation)?;
     changes_by_scope.resize_with(scopes.len(), Vec::new);
     let mut queries = Vec::new();
     let mut needs = Vec::new();
@@ -510,10 +484,7 @@ fn entity_queries(
         bounded_total(queries.len(), latest.len(), e03::MAX_NEEDS)
             .filter(|count| *count <= e03::MAX_CALLS)
             .ok_or(OrganizationHealthError::QueryLimit)?;
-        let mut changes = Vec::new();
-        changes
-            .try_reserve_exact(latest.len())
-            .map_err(|_| OrganizationHealthError::Allocation)?;
+        let mut changes = crate::try_vec_exact(latest.len(), OrganizationHealthError::Allocation)?;
         for change in latest {
             let query = OrganizationHealthQuery {
                 scope_index: event_query.scope_index,
@@ -522,10 +493,7 @@ fn entity_queries(
                 operation: OrganizationHealthOperation::AffectedEntities,
                 event_arn: Some(String::from(change.event_arn())),
             };
-            let mut rule_needs = Vec::new();
-            rule_needs
-                .try_reserve_exact(1)
-                .map_err(|_| OrganizationHealthError::Allocation)?;
+            let mut rule_needs = crate::try_vec_exact(1, OrganizationHealthError::Allocation)?;
             rule_needs.push(RuleNeed::new(String::from(ENTITIES_RULE_ID)));
             queries
                 .try_reserve(1)
@@ -555,17 +523,12 @@ fn entity_queries(
 fn supersede_changes(
     changes: Vec<ScheduledChange>,
 ) -> Result<Vec<ScheduledChange>, OrganizationHealthError> {
-    let mut order = Vec::new();
-    order
-        .try_reserve_exact(changes.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut order = crate::try_vec_exact(changes.len(), OrganizationHealthError::Allocation)?;
     for (index, change) in changes.iter().enumerate() {
         order.push((index, change.event_arn()));
     }
     order.sort_unstable_by(|left, right| left.1.cmp(right.1).then_with(|| left.0.cmp(&right.0)));
-    let mut kept = Vec::new();
-    kept.try_reserve_exact(changes.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut kept = crate::try_vec_exact(changes.len(), OrganizationHealthError::Allocation)?;
     let mut position = 0usize;
     while position < order.len() {
         let first = order
@@ -732,24 +695,13 @@ async fn collect_entities<
         return Err(OrganizationHealthError::InvalidResponse);
     }
     let mut statuses = query_statuses(&report, queries)?;
-    let mut entities = Vec::new();
-    entities
-        .try_reserve_exact(queries.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut entities = crate::try_vec_exact(queries.len(), OrganizationHealthError::Allocation)?;
     entities.resize_with(queries.len(), Vec::new);
-    let mut seen = Vec::new();
-    seen.try_reserve_exact(queries.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut seen = crate::try_vec_exact(queries.len(), OrganizationHealthError::Allocation)?;
     seen.resize(queries.len(), false);
-    let mut counts = Vec::new();
-    counts
-        .try_reserve_exact(queries.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut counts = crate::try_vec_exact(queries.len(), OrganizationHealthError::Allocation)?;
     counts.resize(queries.len(), 0usize);
-    let mut pages = Vec::new();
-    pages
-        .try_reserve_exact(report.calls_made)
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut pages = crate::try_vec_exact(report.calls_made, OrganizationHealthError::Allocation)?;
     for batch in report.batches {
         collect_entity_batch(
             batch,
@@ -864,10 +816,7 @@ fn publish(
     {
         return Err(OrganizationHealthError::InvalidResponse);
     }
-    let mut events = Vec::new();
-    events
-        .try_reserve_exact(total)
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut events = crate::try_vec_exact(total, OrganizationHealthError::Allocation)?;
     let mut position = 0usize;
     let mut entity_values = entity_values.into_iter();
     for (scope_index, scope) in scopes.iter_mut().enumerate() {

@@ -4,28 +4,17 @@ use crate::overlay::{FixedValue, NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(operations! {
-        "DescribeTransitGatewayConnectPeers" => plan!(
-            Enumerate Region "TransitGatewayConnectPeers", keys(&["TransitGatewayConnectPeerId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTransitGatewayConnects" => plan!(
-            Enumerate Region "TransitGatewayConnects", keys(&["TransitGatewayAttachmentId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTransitGatewayMeteringPolicies" => plan!(
-            Enumerate Region "TransitGatewayMeteringPolicies", keys(&["TransitGatewayMeteringPolicyId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTransitGatewayMulticastDomains" => plan!(
-            Enumerate Region "TransitGatewayMulticastDomains", keys(&["TransitGatewayMulticastDomainId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTransitGatewayPeeringAttachments" => plan!(
-            Enumerate Region "TransitGatewayPeeringAttachments", keys(&["TransitGatewayAttachmentId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTransitGatewayPolicyTables" => plan!(
-            Enumerate Region "TransitGatewayPolicyTables", keys(&["TransitGatewayPolicyTableId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTransitGatewayRouteTableAnnouncements" => plan!(
-            Enumerate Region "TransitGatewayRouteTableAnnouncements", keys(&["TransitGatewayRouteTableAnnouncementId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTransitGatewayRouteTables" => plan!(
-            Enumerate Region "TransitGatewayRouteTables", keys(&["TransitGatewayRouteTableId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTransitGatewayVpcAttachments" => plan!(
-            Enumerate Region "TransitGatewayVpcAttachments", keys(&["TransitGatewayAttachmentId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTransitGateways" => plan!(
-            Enumerate Region "TransitGateways", keys(&["TransitGatewayId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeTrunkInterfaceAssociations" => plan!(
-            Enumerate Region "InterfaceAssociations", keys(&["AssociationId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeTransitGatewayConnectPeers" => super::tagged_list("TransitGatewayConnectPeers", "TransitGatewayConnectPeerId")?,
+        "DescribeTransitGatewayConnects" => super::tagged_list("TransitGatewayConnects", "TransitGatewayAttachmentId")?,
+        "DescribeTransitGatewayMeteringPolicies" => super::tagged_list("TransitGatewayMeteringPolicies", "TransitGatewayMeteringPolicyId")?,
+        "DescribeTransitGatewayMulticastDomains" => super::tagged_list("TransitGatewayMulticastDomains", "TransitGatewayMulticastDomainId")?,
+        "DescribeTransitGatewayPeeringAttachments" => super::tagged_list("TransitGatewayPeeringAttachments", "TransitGatewayAttachmentId")?,
+        "DescribeTransitGatewayPolicyTables" => super::tagged_list("TransitGatewayPolicyTables", "TransitGatewayPolicyTableId")?,
+        "DescribeTransitGatewayRouteTableAnnouncements" => super::tagged_list("TransitGatewayRouteTableAnnouncements", "TransitGatewayRouteTableAnnouncementId")?,
+        "DescribeTransitGatewayRouteTables" => super::tagged_list("TransitGatewayRouteTables", "TransitGatewayRouteTableId")?,
+        "DescribeTransitGatewayVpcAttachments" => super::tagged_list("TransitGatewayVpcAttachments", "TransitGatewayAttachmentId")?,
+        "DescribeTransitGateways" => super::tagged_list("TransitGateways", "TransitGatewayId")?,
+        "DescribeTrunkInterfaceAssociations" => super::tagged_list("InterfaceAssociations", "AssociationId")?,
         "DescribeVerifiedAccessEndpoints" => plan!(
             Enumerate Region "VerifiedAccessEndpoints", keys(&["VerifiedAccessEndpointId"])?, cursor("NextToken", "NextToken")?,
             tags: Some(path("Tags")?),
@@ -34,10 +23,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
             Enumerate Region "VerifiedAccessGroups", keys(&["VerifiedAccessGroupId"])?, cursor("NextToken", "NextToken")?,
             tags: Some(path("Tags")?),
             page_size: Some(200)),
-        "DescribeVerifiedAccessInstanceLoggingConfigurations" => plan!(
-            Enumerate Region "LoggingConfigurations", keys(&["VerifiedAccessInstanceId"])?, cursor("NextToken", "NextToken")?),
-        "DescribeVerifiedAccessInstances" => plan!(
-            Enumerate Region "VerifiedAccessInstances", keys(&["VerifiedAccessInstanceId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeVerifiedAccessInstanceLoggingConfigurations" => super::regional_list("LoggingConfigurations", "VerifiedAccessInstanceId")?,
+        "DescribeVerifiedAccessInstances" => super::tagged_list("VerifiedAccessInstances", "VerifiedAccessInstanceId")?,
         "DescribeVolumeStatus" => plan!(
             Enumerate Region "VolumeStatuses", keys(&["VolumeId"])?, cursor("NextToken", "NextToken")?,
             fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect()),

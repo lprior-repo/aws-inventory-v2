@@ -2,62 +2,23 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            DeregisterSubscriptionProvider,
-            RegisterSubscriptionProvider,
-            TagResource,
-            UntagResource,
-            UpdateServiceSettings
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(
-        ops![GetRegisteredSubscriptionProvider],
-        "SubscriptionProviderArn",
-    ),
-    Group::summary(ops![GetServiceSettings]),
-    Group::context(ops![ListTagsForResource], "resourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        DeregisterSubscriptionProvider, RegisterSubscriptionProvider, TagResource, UntagResource,
+        UpdateServiceSettings,
+    ],
+    context("SubscriptionProviderArn") => [GetRegisteredSubscriptionProvider],
+    summary => [GetServiceSettings],
+    context("resourceArn") => [ListTagsForResource],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListLinuxSubscriptionInstances",
-        "Instances",
-        Id::Key(&["AccountID", "Region", "InstanceID"]),
-        Some(("NextToken", "NextToken")),
-        &[
-            "AccountID",
-            "Region",
-            "InstanceID",
-            "AmiId",
-            "InstanceType",
-            "Status",
-            "SubscriptionName",
-        ],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListLinuxSubscriptions",
-        "Subscriptions",
-        Id::Key(&["Name", "Type"]),
-        Some(("NextToken", "NextToken")),
-        &["Name", "Type"],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListRegisteredSubscriptionProviders",
-        "RegisteredSubscriptionProviders",
-        Id::Arn("SubscriptionProviderArn"),
-        Some(("NextToken", "NextToken")),
-        &[
-            "SubscriptionProviderArn",
-            "SecretArn",
-            "SubscriptionProviderStatus",
-        ],
-        None,
-    ),
+    inventory!(Region "ListLinuxSubscriptionInstances", "Instances", Id::Key(&["AccountID", "Region", "InstanceID"]), Next,
+        &["AccountID", "Region", "InstanceID", "AmiId", "InstanceType", "Status", "SubscriptionName"]),
+    inventory!(Region "ListLinuxSubscriptions", "Subscriptions", Id::Key(&["Name", "Type"]), Next,
+        &["Name", "Type"]),
+    inventory!(Region "ListRegisteredSubscriptionProviders", "RegisteredSubscriptionProviders", Id::Arn("SubscriptionProviderArn"), Next,
+        &["SubscriptionProviderArn", "SecretArn", "SubscriptionProviderStatus"]),
 ];
 
 define_overlay!("license-manager-linux-subscriptions", GROUPS, RESOURCES);

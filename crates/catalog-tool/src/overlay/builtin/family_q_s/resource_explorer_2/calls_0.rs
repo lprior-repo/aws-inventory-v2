@@ -1,12 +1,11 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn("ListViews", "Views", "$", Inventory::NEXT_REGION),
-    Inventory::arn("GetIndex", "$", "Arn", Inventory::NONE_REGION).tags("Tags"),
-    Inventory::key(
+    arn("ListViews", "Views", "$"),
+    arn("GetIndex", "$", "Arn").none().tags("Tags"),
+    key(
         "ListStreamingAccessForServices",
         "StreamingAccessForServices",
         &["ServicePrincipal"],
-        Inventory::NEXT_REGION,
     ),
 ];

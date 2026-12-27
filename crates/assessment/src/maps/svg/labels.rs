@@ -66,12 +66,8 @@ pub(super) fn hex_digit(value: u8) -> Result<char, RenderError> {
 
 pub(super) fn escaped_bytes(output: &mut impl FmtWrite, value: &[u8]) -> Result<(), RenderError> {
     for byte in value {
-        output
-            .write_char(hex_digit(byte >> 4)?)
-            .map_err(|_| RenderError::SizeOverflow)?;
-        output
-            .write_char(hex_digit(byte & 0x0f)?)
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_char(hex_digit(byte >> 4)?)?;
+        output.write_char(hex_digit(byte & 0x0f)?)?;
     }
     Ok(())
 }

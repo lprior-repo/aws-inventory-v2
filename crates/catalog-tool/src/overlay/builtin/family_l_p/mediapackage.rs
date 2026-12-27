@@ -5,40 +5,24 @@ use crate::{
     overlay::{NameError, ServiceOverlay},
 };
 
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            ConfigureLogs,
-            CreateChannel,
-            CreateHarvestJob,
-            CreateOriginEndpoint,
-            DeleteChannel,
-            DeleteOriginEndpoint,
-            RotateChannelCredentials,
-            RotateIngestEndpointCredentials,
-            TagResource,
-            UntagResource,
-            UpdateChannel,
-            UpdateOriginEndpoint
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::deny(ops![DescribeChannel, ListChannels], DenyReason::Secret),
-    Group::context(ops![DescribeHarvestJob, DescribeOriginEndpoint], "Id"),
-    Group::summary(ops![ListHarvestJobs]),
-    Group::context(ops![ListTagsForResource], "ResourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        ConfigureLogs, CreateChannel, CreateHarvestJob, CreateOriginEndpoint, DeleteChannel,
+        DeleteOriginEndpoint, RotateChannelCredentials, RotateIngestEndpointCredentials,
+        TagResource, UntagResource, UpdateChannel, UpdateOriginEndpoint,
+    ],
+    deny(DenyReason::Secret) => [DescribeChannel, ListChannels],
+    context("Id") => [DescribeHarvestJob, DescribeOriginEndpoint],
+    summary => [ListHarvestJobs],
+    context("ResourceArn") => [ListTagsForResource],
+};
 
 const LIST_ORIGIN_ENDPOINTS: &str = "ListOriginEndpoints";
 
-const RESOURCES: &[Resource] = &[Resource::regional_inventory(
-    LIST_ORIGIN_ENDPOINTS,
-    "OriginEndpoints",
-    Id::Arn("Arn"),
-    Some(("NextToken", "NextToken")),
-    &["Arn", "ChannelId", "Id", "ManifestName"],
-    Some("Tags"),
-)];
+const RESOURCES: &[Resource] = &[
+    inventory!(Region LIST_ORIGIN_ENDPOINTS, "OriginEndpoints", Id::Arn("Arn"), Next,
+    &["Arn", "ChannelId", "Id", "ManifestName"], tags: "Tags"),
+];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut overlay = compile("mediapackage", GROUPS, RESOURCES)?;

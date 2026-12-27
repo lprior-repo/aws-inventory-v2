@@ -1,16 +1,10 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
-        "ListClusters",
-        "ClusterListEntries",
-        &["ClusterId"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
+    key("ListClusters", "ClusterListEntries", &["ClusterId"]),
+    key(
         "ListLongTermPricing",
         "LongTermPricingEntries",
         &["LongTermPricingId"],
-        Inventory::NEXT_REGION,
     ),
 ];

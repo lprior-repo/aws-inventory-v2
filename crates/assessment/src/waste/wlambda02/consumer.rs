@@ -87,14 +87,10 @@ pub enum LambdaReportError {
 }
 
 impl LambdaAssessment {
-    pub fn results(&self) -> &[LambdaResult] {
-        &self.results
-    }
-    pub fn recommendations(&self) -> &[LambdaRecommendation] {
-        &self.recommendations
-    }
-    pub fn publication(&self) -> &[LambdaRecommendation] {
-        &self.publication
+    read_fields! {
+        borrow results: &[LambdaResult];
+        borrow recommendations: &[LambdaRecommendation];
+        borrow publication: &[LambdaRecommendation];
     }
 
     fn classification(&self, subject: [u8; 32], check: CheckId) -> Option<Classification> {

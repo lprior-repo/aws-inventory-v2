@@ -1,59 +1,25 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListGateways",
-        "Gateways",
-        "GatewayARN",
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::arn(
-        "ListFileShares",
-        "FileShareInfoList",
-        "FileShareARN",
-        Inventory::MARKER_NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListGateways", "Gateways", "GatewayARN").marker(),
+    arn("ListFileShares", "FileShareInfoList", "FileShareARN").marker_next(),
+    arn(
         "ListFileSystemAssociations",
         "FileSystemAssociationSummaryList",
         "FileSystemAssociationARN",
-        Inventory::MARKER_NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListTapePools",
-        "PoolInfos",
-        "PoolARN",
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::arn(
-        "ListTapes",
-        "TapeInfos",
-        "TapeARN",
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::arn(
-        "ListVolumes",
-        "VolumeInfos",
-        "VolumeARN",
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::arn(
-        "DescribeTapeArchives",
-        "TapeArchives",
-        "TapeARN",
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::arn(
+    )
+    .marker_next(),
+    arn("ListTapePools", "PoolInfos", "PoolARN").marker(),
+    arn("ListTapes", "TapeInfos", "TapeARN").marker(),
+    arn("ListVolumes", "VolumeInfos", "VolumeARN").marker(),
+    arn("DescribeTapeArchives", "TapeArchives", "TapeARN").marker(),
+    arn(
         "ListAutomaticTapeCreationPolicies",
         "AutomaticTapeCreationPolicyInfos",
         "GatewayARN",
-        Inventory::NONE_REGION,
-    ),
-    Inventory::arn(
-        "ListCacheReports",
-        "CacheReportList",
-        "CacheReportARN",
-        Inventory::MARKER_REGION,
     )
-    .tags("Tags"),
+    .none(),
+    arn("ListCacheReports", "CacheReportList", "CacheReportARN")
+        .marker()
+        .tags("Tags"),
 ];

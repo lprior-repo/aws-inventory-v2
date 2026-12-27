@@ -1,12 +1,8 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeApiDestination", project!(
-            super::regional_arn("$", "ApiDestinationArn", None)?, ["ApiDestinationArn"],
-            expand: from_binding("Name", "ListApiDestinations", "Name")?)),
-    ("DescribeArchive", project!(
-            read("$", keys(&["ArchiveName"])?, Scope::Region, Paginator::None)?, ["ArchiveName", "ArchiveArn"],
-            expand: from_binding("ArchiveName", "ListArchives", "ArchiveName")?)),
+    ("DescribeApiDestination", arn_expanded("$", "ApiDestinationArn", None, &["ApiDestinationArn"], ("Name", "ListApiDestinations", "Name"))?),
+    ("DescribeArchive", key_query_cursor("$", &["ArchiveName"], Paginator::None, &["ArchiveName", "ArchiveArn"], None, Some(("ArchiveName", "ListArchives", "ArchiveName")))?),
     ("DescribeConnection", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("Name", "ListConnections", "Name")?,
@@ -27,22 +23,17 @@ plans! { part_0 {
             ],
             ..super::regional_arn("$", "ConnectionArn", None)?
         }),
-    ("DescribeEventBus", project!(
-            super::regional_arn("$", "Arn", None)?, ["Arn"],
-            expand: from_binding("Name", "ListEventBuses", "Name")?)),
+    ("DescribeEventBus", arn_expanded("$", "Arn", None, &["Arn"], ("Name", "ListEventBuses", "Name"))?),
 }}
 
 plans! { part_1 {
     arn_listing("ListApiDestinations", "ApiDestinations", "ApiDestinationArn", "NextToken")?,
-    ("ListArchives", project!(
-            read("Archives", keys(&["ArchiveName"])?, Scope::Region, token("NextToken", "NextToken")?)?, ["ArchiveName", "EventSourceArn"])),
+    ("ListArchives", key_query_cursor("Archives", &["ArchiveName"], same_token("NextToken")?, &["ArchiveName", "EventSourceArn"], None, None)?),
     arn_listing("ListConnections", "Connections", "ConnectionArn", "NextToken")?,
     arn_listing("ListEventBuses", "EventBuses", "Arn", "NextToken")?,
     arn_listing("ListEventSources", "EventSources", "Arn", "NextToken")?,
     key_listing("ListReplays", "Replays", "ReplayName", "NextToken")?,
-    ("ListRules", project!(
-            super::regional_arn("Rules", "Arn", Some(("NextToken", "NextToken")))?, ["Arn"],
-            expand: from_binding("EventBusName", "ListEventBuses", "Name")?)),
+    ("ListRules", arn_expanded("Rules", "Arn", NEXT_TOKEN_UPPER, &["Arn"], ("EventBusName", "ListEventBuses", "Name"))?),
 }}
 
 model_deferrals! { pub(super),

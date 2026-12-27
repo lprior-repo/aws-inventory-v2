@@ -1,26 +1,13 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListClusters",
-        "Clusters",
-        "ClusterArn",
-        Inventory::NEXT_REGION,
-    )
-    .scope(Scope::Account),
-    Inventory::arn(
-        "ListControlPanels",
-        "ControlPanels",
-        "ControlPanelArn",
-        Inventory::NEXT_REGION,
-    )
-    .scope(Scope::Account),
-    Inventory::arn(
+    arn("ListClusters", "Clusters", "ClusterArn").scope(Scope::Account),
+    arn("ListControlPanels", "ControlPanels", "ControlPanelArn").scope(Scope::Account),
+    arn(
         "ListRoutingControls",
         "RoutingControls",
         "RoutingControlArn",
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent(
         "ControlPanelArn",

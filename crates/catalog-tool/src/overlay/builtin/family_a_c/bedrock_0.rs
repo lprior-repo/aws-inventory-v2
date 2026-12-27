@@ -1,15 +1,9 @@
 use super::support::*;
 
 plans! { part_1 {
-    ("GetCustomModel", project!(
-            super::regional_arn("$", "modelArn", None)?, ["modelArn"],
-            expand: from_binding("modelIdentifier", "ListCustomModels", "modelArn")?)),
-    ("GetImportedModel", project!(
-            super::regional_arn("$", "modelArn", None)?, ["modelArn"],
-            expand: from_binding("modelIdentifier", "ListImportedModels", "modelArn")?)),
-    ("GetProvisionedModelThroughput", project!(
-            super::regional_arn("$", "provisionedModelArn", None)?, ["provisionedModelArn"],
-            expand: from_binding( "provisionedModelId", "ListProvisionedModelThroughputs", "provisionedModelArn", )?)),
+    ("GetCustomModel", arn_expanded("$", "modelArn", None, &["modelArn"], ("modelIdentifier", "ListCustomModels", "modelArn"))?),
+    ("GetImportedModel", arn_expanded("$", "modelArn", None, &["modelArn"], ("modelIdentifier", "ListImportedModels", "modelArn"))?),
+    ("GetProvisionedModelThroughput", arn_expanded("$", "provisionedModelArn", None, &["provisionedModelArn"], ("provisionedModelId", "ListProvisionedModelThroughputs", "provisionedModelArn"))?),
 }}
 
 plans! { part_2 {
@@ -24,7 +18,7 @@ plans! { part_2 {
             ..super::regional_arn(
                 "modelSummaries",
                 "modelArn",
-                Some(("nextToken", "nextToken")),
+                NEXT_TOKEN,
             )?
         }),
     arn_listing("ListEvaluationJobs", "jobSummaries", "jobArn", "nextToken")?,
@@ -41,7 +35,7 @@ plans! { part_2 {
             ..super::regional_arn(
                 "inferenceProfileSummaries",
                 "inferenceProfileArn",
-                Some(("nextToken", "nextToken")),
+                NEXT_TOKEN,
             )?
         }),
 }}
@@ -59,7 +53,7 @@ plans! { part_3 {
             ..super::regional_arn(
                 "promptRouterSummaries",
                 "promptRouterArn",
-                Some(("nextToken", "nextToken")),
+                NEXT_TOKEN,
             )?
         }),
     arn_listing("ListProvisionedModelThroughputs", "provisionedModelSummaries", "provisionedModelArn", "nextToken")?,
@@ -96,13 +90,9 @@ model_deferrals! { pub(super),
 }
 plans! { part_5 {
     arn_listing("ListProjects", "projectSummaries", "arn", "nextToken")?,
-    ("GetProject", project!(
-            super::regional_arn("$", "arn", None)?, ["arn"],
-            expand: from_binding("projectIdentifier", "ListProjects", "arn")?)),
+    ("GetProject", arn_expanded("$", "arn", None, &["arn"], ("projectIdentifier", "ListProjects", "arn"))?),
     key_listing("ListTrustedAccessPrograms", "programSummaries", "programId", "nextToken")?,
-    ("GetTrustedAccessProgram", project!(
-            read("$", keys(&["programId"])?, Scope::Region, Paginator::None)?, ["programId"],
-            expand: from_binding( "programIdentifier", "ListTrustedAccessPrograms", "programId", )?)),
+    ("GetTrustedAccessProgram", key_query_cursor("$", &["programId"], Paginator::None, &["programId"], None, Some(("programIdentifier", "ListTrustedAccessPrograms", "programId")))?),
     ("GetAccountDataRetentionStorage", denied(DenyReason::Content)),
     ("GetOrganizationDataRetentionStorage", denied(DenyReason::Content)),
     ("GetProjectDataRetentionStorage", denied(DenyReason::Content)),

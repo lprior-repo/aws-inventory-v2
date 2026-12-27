@@ -8,67 +8,32 @@ use crate::{
     overlay::{NameError, ServiceOverlay},
 };
 
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CopyImageSet,
-            CreateDatastore,
-            DeleteDatastore,
-            DeleteImageSet,
-            StartDICOMImportJob,
-            TagResource,
-            UntagResource,
-            UpdateImageSetMetadata
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(ops![GetDICOMImportJob], "datastoreId, jobId"),
-    Group::context(ops![ListDICOMImportJobs, SearchImageSets], "datastoreId"),
-    Group::deny(
-        ops![GetImageFrame, GetImageSet, GetImageSetMetadata],
-        DenyReason::Content,
-    ),
-    Group::context(ops![ListImageSetVersions], "datastoreId, imageSetId"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CopyImageSet, CreateDatastore, DeleteDatastore, DeleteImageSet, StartDICOMImportJob,
+        TagResource, UntagResource, UpdateImageSetMetadata,
+    ],
+    context("datastoreId, jobId") => [GetDICOMImportJob],
+    context("datastoreId") => [ListDICOMImportJobs, SearchImageSets],
+    deny(DenyReason::Content) => [GetImageFrame, GetImageSet, GetImageSetMetadata],
+    context("datastoreId, imageSetId") => [ListImageSetVersions],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListDatastores",
-        "datastoreSummaries",
-        Id::PreferArn(
+    inventory!(Region "ListDatastores", "datastoreSummaries", Id::PreferArn(
             "datastoreArn",
             "arn:{partition}:medical-imaging:{region}:{account}:datastore/{datastoreId}",
             "HealthImaging datastore ARNs use the required datastoreId under the trusted partition, region and account; the same datastoreArn identifies list and metadata detail responses.",
-        ),
-        Some(("nextToken", "nextToken")),
-        &[
-            "datastoreId",
-            "datastoreName",
-            "datastoreStatus",
-            "datastoreArn",
-        ],
-        None,
-    ),
+        ), LowerNext,
+        &["datastoreId", "datastoreName", "datastoreStatus", "datastoreArn"]),
     Resource {
         bindings: &[("datastoreId", "ListDatastores", "datastoreId")],
-        ..Resource::regional_inventory(
-            "GetDatastore",
-            "datastoreProperties",
-            Id::PreferArn(
+        ..inventory!(Region "GetDatastore", "datastoreProperties", Id::PreferArn(
                 "datastoreArn",
                 "arn:{partition}:medical-imaging:{region}:{account}:datastore/{datastoreId}",
                 "GetDatastore returns the same datastore resource as ListDatastores; when its optional datastoreArn is absent, required datastoreId and trusted context construct its canonical ARN.",
-            ),
-            None,
-            &[
-                "datastoreId",
-                "datastoreName",
-                "datastoreStatus",
-                "datastoreArn",
-                "kmsKeyArn",
-            ],
-            None,
-        )
+            ), None,
+            &["datastoreId", "datastoreName", "datastoreStatus", "datastoreArn", "kmsKeyArn"])
     },
 ];
 

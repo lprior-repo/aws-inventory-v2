@@ -183,10 +183,7 @@ impl ChildPublication<'_> {
     }
 
     pub fn native_children(&self) -> Result<Vec<ScopeKey>, SnapshotError> {
-        let mut scopes = Vec::new();
-        scopes
-            .try_reserve_exact(self.children.len())
-            .map_err(|_| SnapshotError::Allocation)?;
+        let mut scopes = crate::try_vec_exact(self.children.len(), SnapshotError::Allocation)?;
         for child in &self.children {
             scopes.push(SnapshotSession::own_child_key(child)?);
         }
@@ -333,10 +330,7 @@ impl SnapshotCheckpoint {
         if expected.len() > MAX_EXPECTED_CHILDREN {
             return Err(SnapshotError::TooManyChildren);
         }
-        let mut sorted = Vec::new();
-        sorted
-            .try_reserve_exact(expected.len())
-            .map_err(|_| SnapshotError::Allocation)?;
+        let mut sorted = crate::try_vec_exact(expected.len(), SnapshotError::Allocation)?;
         sorted.extend(expected.iter());
         sorted.sort_unstable();
         sorted.dedup();
@@ -349,10 +343,7 @@ impl SnapshotCheckpoint {
 }
 
 fn clone_children(children: &[ChildState]) -> Result<Vec<ChildState>, SnapshotError> {
-    let mut cloned = Vec::new();
-    cloned
-        .try_reserve_exact(children.len())
-        .map_err(|_| SnapshotError::Allocation)?;
+    let mut cloned = crate::try_vec_exact(children.len(), SnapshotError::Allocation)?;
     for child in children {
         cloned.push(ChildState {
             key: SnapshotSession::own_child_key(&child.key)?,
@@ -363,10 +354,7 @@ fn clone_children(children: &[ChildState]) -> Result<Vec<ChildState>, SnapshotEr
 }
 
 fn clone_slice<T: Copy>(values: &[T]) -> Result<Vec<T>, SnapshotError> {
-    let mut cloned = Vec::new();
-    cloned
-        .try_reserve_exact(values.len())
-        .map_err(|_| SnapshotError::Allocation)?;
+    let mut cloned = crate::try_vec_exact(values.len(), SnapshotError::Allocation)?;
     cloned.extend_from_slice(values);
     Ok(cloned)
 }
@@ -391,10 +379,8 @@ impl SnapshotSession {
         if expected_children.len() > MAX_EXPECTED_CHILDREN {
             return Err(SnapshotError::TooManyChildren);
         }
-        let mut children = Vec::new();
-        children
-            .try_reserve_exact(expected_children.len())
-            .map_err(|_| SnapshotError::Allocation)?;
+        let mut children =
+            crate::try_vec_exact(expected_children.len(), SnapshotError::Allocation)?;
         for key in expected_children {
             children.push(ChildState {
                 key: Self::own_child_key(key)?,
@@ -403,10 +389,8 @@ impl SnapshotSession {
         }
         children.sort_unstable_by(|left, right| left.key.cmp(&right.key));
         children.dedup_by(|right, left| right.key == left.key);
-        let mut seen_continuation_digests = Vec::new();
-        seen_continuation_digests
-            .try_reserve_exact(MAX_ACCEPTED_PAGES)
-            .map_err(|_| SnapshotError::Allocation)?;
+        let seen_continuation_digests =
+            crate::try_vec_exact(MAX_ACCEPTED_PAGES, SnapshotError::Allocation)?;
         Ok(Self {
             source,
             children,
@@ -524,10 +508,7 @@ impl SnapshotSession {
         ) {
             return Ok(None);
         }
-        let mut ready = Vec::new();
-        ready
-            .try_reserve_exact(self.children.len())
-            .map_err(|_| SnapshotError::Allocation)?;
+        let mut ready = crate::try_vec_exact(self.children.len(), SnapshotError::Allocation)?;
         ready.extend(self.children.iter().map(|child| &child.key));
         self.publication_offered = true;
         Ok(Some(ChildPublication {

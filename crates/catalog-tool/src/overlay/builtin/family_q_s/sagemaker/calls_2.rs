@@ -1,41 +1,31 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListAutoMLJobs",
-        "AutoMLJobSummaries",
-        "AutoMLJobArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListAutoMLJobs", "AutoMLJobSummaries", "AutoMLJobArn"),
+    arn(
         "ListClusterSchedulerConfigs",
         "ClusterSchedulerConfigSummaries",
         "ClusterSchedulerConfigArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListCompilationJobs",
         "CompilationJobSummaries",
         "CompilationJobArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListComputeQuotas",
         "ComputeQuotaSummaries",
         "ComputeQuotaArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListDataQualityJobDefinitions",
         "JobDefinitionSummaries",
         "MonitoringJobDefinitionArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListFlowDefinitions",
         "FlowDefinitionSummaries",
         "FlowDefinitionArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn("ListHubs", "HubSummaries", "HubArn", Inventory::NEXT_REGION),
+    arn("ListHubs", "HubSummaries", "HubArn"),
 ];

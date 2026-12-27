@@ -1,4 +1,4 @@
-use super::support::{inventory_rows, karn, reviewed_with_model_deferrals, tok};
+use super::support::{arn, inventory_rows, next, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,9 +6,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "emr-containers",
         inventory_rows! {
-            "ListVirtualClusters" => listed("virtualClusters", karn("arn"), tok("nextToken"),
+            "ListVirtualClusters" => listed("virtualClusters", arn(), next(),
                 &["arn", "id", "name", "state", "securityConfigurationId"]).tags("tags"),
-            "ListSecurityConfigurations" => listed("securityConfigurations", karn("arn"), tok("nextToken"),
+            "ListSecurityConfigurations" => listed("securityConfigurations", arn(), next(),
                 &["arn", "id", "name"]).tags("tags"),
         }?,
         &[],

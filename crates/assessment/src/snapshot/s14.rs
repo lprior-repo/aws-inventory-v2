@@ -226,10 +226,7 @@ impl PageAdmission {
         let permit = self
             .try_reserve(expected.0)
             .map_err(StageError::Admission)?;
-        let mut buffer = Vec::new();
-        buffer
-            .try_reserve_exact(expected.0)
-            .map_err(|_| StageError::Allocation)?;
+        let mut buffer = crate::try_vec_exact(expected.0, StageError::Allocation)?;
         buffer.resize(expected.0, 0);
         let mut bytes = buffer.into_boxed_slice();
         let mut initialized = 0;
@@ -265,10 +262,7 @@ impl PageAdmission {
         let permit = self
             .try_reserve(expected.0)
             .map_err(StageError::Admission)?;
-        let mut buffer = Vec::new();
-        buffer
-            .try_reserve_exact(expected.0)
-            .map_err(|_| StageError::Allocation)?;
+        let mut buffer = crate::try_vec_exact(expected.0, StageError::Allocation)?;
         buffer.resize(expected.0, 0);
         let mut bytes = buffer.into_boxed_slice();
         let mut initialized = 0;

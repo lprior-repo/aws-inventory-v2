@@ -426,10 +426,8 @@ pub fn plan_cur2_read(
     if !bounds_admitted(*bounds) {
         return Err(ReadPlanError::SizeLimit);
     }
-    let mut shards = Vec::new();
-    shards
-        .try_reserve_exact(manifest.expected_shards)
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    let mut shards =
+        crate::try_vec_exact(manifest.expected_shards, ReadPlanError::AllocationFailure)?;
     let mut total = 0_u64;
     for shard in manifest
         .shards
@@ -541,10 +539,7 @@ fn read_bounded_file(
         return Err(ReadPlanError::ManifestTooLarge);
     }
     let capacity = usize::try_from(expected_len).map_err(|_| ReadPlanError::ManifestTooLarge)?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(capacity)
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    let mut bytes = crate::try_vec_exact(capacity, ReadPlanError::AllocationFailure)?;
     (&mut file)
         .take(maximum_u64.saturating_add(1))
         .read_to_end(&mut bytes)
@@ -573,18 +568,10 @@ pub fn read_cur2_manifest_with<T, E>(
     let plan = plan_cur2_read(manifest, period, bounds)?;
     let root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
     let mut rows = Vec::<OwnedCur2Row>::new();
-    let mut loaded = Vec::new();
-    loaded
-        .try_reserve_exact(plan.shards.len())
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
-    let mut verified_checksums = Vec::new();
-    verified_checksums
-        .try_reserve_exact(plan.shards.len())
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
-    let mut ranges = Vec::new();
-    ranges
-        .try_reserve_exact(plan.shards.len())
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    let mut loaded = crate::try_vec_exact(plan.shards.len(), ReadPlanError::AllocationFailure)?;
+    let mut verified_checksums =
+        crate::try_vec_exact(plan.shards.len(), ReadPlanError::AllocationFailure)?;
+    let mut ranges = crate::try_vec_exact(plan.shards.len(), ReadPlanError::AllocationFailure)?;
     let mut observed_bytes = 0_u64;
     let mut observed_row_groups = 0_usize;
     for shard in &plan.shards {
@@ -652,10 +639,7 @@ fn ingest_verified_shards<'source, 'rows>(
     {
         return Err(ReadPlanError::InvalidRecord);
     }
-    let mut files = Vec::new();
-    files
-        .try_reserve_exact(loaded_count)
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    let mut files = crate::try_vec_exact(loaded_count, ReadPlanError::AllocationFailure)?;
     let paired = plan
         .shards
         .iter()
@@ -994,15 +978,12 @@ fn build_exports<'rows>(
     rows: &'rows [OwnedCur2Row],
     ranges: &[(usize, usize)],
 ) -> Result<Vec<Vec<Cur2ExportRow<'rows>>>, ReadPlanError> {
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(ranges.len())
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    let mut output = crate::try_vec_exact(ranges.len(), ReadPlanError::AllocationFailure)?;
     for (start, end) in ranges {
-        let mut shard = Vec::new();
-        shard
-            .try_reserve_exact(end.checked_sub(*start).ok_or(ReadPlanError::Arithmetic)?)
-            .map_err(|_| ReadPlanError::AllocationFailure)?;
+        let mut shard = crate::try_vec_exact(
+            end.checked_sub(*start).ok_or(ReadPlanError::Arithmetic)?,
+            ReadPlanError::AllocationFailure,
+        )?;
         for index in *start..*end {
             let row = rows.get(index).ok_or(ReadPlanError::InvalidRecord)?;
             shard.push(export_row(row));
@@ -1034,17 +1015,14 @@ fn export_row(row: &OwnedCur2Row) -> Cur2ExportRow<'_> {
 }
 
 fn own_ledger(source: &BillReconciliation<'_, '_>) -> Result<Cur2Ledger, ReadPlanError> {
-    let mut source_checksums = Vec::new();
-    source_checksums
-        .try_reserve_exact(source.source_evidence().len())
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    let mut source_checksums = crate::try_vec_exact(
+        source.source_evidence().len(),
+        ReadPlanError::AllocationFailure,
+    )?;
     for evidence in source.source_evidence() {
         source_checksums.push(evidence.content_checksum());
     }
-    let mut totals = Vec::new();
-    totals
-        .try_reserve_exact(source.totals().len())
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    let mut totals = crate::try_vec_exact(source.totals().len(), ReadPlanError::AllocationFailure)?;
     for total in source.totals() {
         totals.push(own_total(total)?);
     }

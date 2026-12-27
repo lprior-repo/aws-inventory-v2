@@ -363,10 +363,7 @@ fn ownership_index<'a>(
     if assignments.len() > MAX_OWNERSHIP_ASSIGNMENTS {
         return Err(SharedCostError::TooManyAssignments);
     }
-    let mut index = Vec::new();
-    index
-        .try_reserve_exact(assignments.len())
-        .map_err(|_| SharedCostError::AllocationFailure)?;
+    let mut index = crate::try_vec_exact(assignments.len(), SharedCostError::AllocationFailure)?;
     index.extend(assignments.iter().copied().map(AssignmentIndexEntry::new));
     index.sort_unstable_by(AssignmentIndexEntry::compare_scope);
     index.dedup_by(|later, earlier| {

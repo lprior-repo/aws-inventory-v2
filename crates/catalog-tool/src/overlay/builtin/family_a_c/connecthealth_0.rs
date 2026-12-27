@@ -2,13 +2,9 @@ use super::support::*;
 
 plans! { part_0 {
     ("GetMedicalCodingJob", denied(DenyReason::Content)),
-    ("ListDatasets", project!(
-            super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("domainId", "ListDomains", "domainId")?)),
+    ("ListDatasets", arn_expanded("items", "arn", NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
     arn_listing("ListDomains", "domains", "arn", "nextToken")?,
-    ("ListSubscriptions", project!(
-            super::regional_arn("subscriptions", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("domainId", "ListDomains", "domainId")?)),
+    ("ListSubscriptions", arn_expanded("subscriptions", "arn", NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
 }}
 
 reviewed_deferrals! {

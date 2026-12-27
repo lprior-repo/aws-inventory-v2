@@ -1,61 +1,28 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn, key};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "DescribeActionTargets",
-        "ActionTargets",
-        "ActionTargetArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("DescribeActionTargets", "ActionTargets", "ActionTargetArn"),
+    arn(
         "GetEnabledStandards",
         "StandardsSubscriptions",
         "StandardsSubscriptionArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListFindingAggregators",
         "FindingAggregators",
         "FindingAggregatorArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
-        "ListMembers",
-        "Members",
-        &["AccountId"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    key("ListMembers", "Members", &["AccountId"]),
+    arn(
         "ListConfigurationPolicies",
         "ConfigurationPolicySummaries",
         "Arn",
-        Inventory::NEXT_REGION,
     )
     .scope(Scope::HomeRegion),
-    Inventory::arn(
-        "ListAutomationRules",
-        "AutomationRulesMetadata",
-        "RuleArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListEnabledProductsForImport",
-        "ProductSubscriptions",
-        "$",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn("DescribeHub", "$", "HubArn", Inventory::NONE_REGION),
-    Inventory::arn(
-        "GetInsights",
-        "Insights",
-        "InsightArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListAggregatorsV2",
-        "AggregatorsV2",
-        "AggregatorV2Arn",
-        Inventory::NEXT_REGION,
-    ),
+    arn("ListAutomationRules", "AutomationRulesMetadata", "RuleArn"),
+    arn("ListEnabledProductsForImport", "ProductSubscriptions", "$"),
+    arn("DescribeHub", "$", "HubArn").none(),
+    arn("GetInsights", "Insights", "InsightArn"),
+    arn("ListAggregatorsV2", "AggregatorsV2", "AggregatorV2Arn"),
 ];

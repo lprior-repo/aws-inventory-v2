@@ -807,10 +807,7 @@ pub fn bind_named_query(
 ) -> Result<BoundReadPlan, BindError> {
     let expected = &query.definition.parameters;
     validate_supplied_bindings(expected, supplied)?;
-    let mut scalars = Vec::new();
-    scalars
-        .try_reserve_exact(expected.len())
-        .map_err(|_| BindError::Allocation)?;
+    let mut scalars = crate::try_vec_exact(expected.len(), BindError::Allocation)?;
     for parameter in expected {
         let mut matching = supplied
             .iter()

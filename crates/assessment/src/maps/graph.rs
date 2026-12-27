@@ -220,9 +220,7 @@ fn check_limits(nodes: usize, edges: usize, evidence: usize) -> Result<(), Graph
 }
 
 fn reserve_refs<'a, T>(capacity: usize) -> Result<Vec<&'a T>, GraphError> {
-    let mut refs = Vec::new();
-    refs.try_reserve_exact(capacity)
-        .map_err(|_| GraphError::Allocation)?;
+    let refs = crate::try_vec_exact(capacity, GraphError::Allocation)?;
     Ok(refs)
 }
 

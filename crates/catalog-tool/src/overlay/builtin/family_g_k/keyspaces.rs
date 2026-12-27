@@ -32,13 +32,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         keyspaces,
         (
             "ListTables",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("tables", policy::arn("resourceArn")?, policy::NEXT_LOWER)?,
-                    "keyspaceName",
-                    "ListKeyspaces",
-                    "keyspaceName",
-                )?,
+            policy::bound_listing(
+                "tables",
+                policy::arn("resourceArn")?,
+                policy::NEXT_LOWER,
+                "keyspaceName",
+                "ListKeyspaces",
+                "keyspaceName",
                 &["resourceArn", "keyspaceName"],
             )?,
         ),
@@ -61,20 +61,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ),
         (
             "ListTypes",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "types",
-                        Identity::CorrelatedKey(vec![
-                            IdentityField::Request(MemberPath::new("keyspaceName")?),
-                            IdentityField::Selected(MemberPath::selected("$")?),
-                        ]),
-                        policy::NEXT_LOWER,
-                    )?,
-                    "keyspaceName",
-                    "ListKeyspaces",
-                    "keyspaceName",
-                )?,
+            policy::bound_listing(
+                "types",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(MemberPath::new("keyspaceName")?),
+                    IdentityField::Selected(MemberPath::selected("$")?),
+                ]),
+                policy::NEXT_LOWER,
+                "keyspaceName",
+                "ListKeyspaces",
+                "keyspaceName",
                 &["$"],
             )?,
         ),

@@ -2,22 +2,14 @@ use super::support::*;
 
 plans! { part_0 {
     ("DescribeScraper", denied(DenyReason::Content)),
-    ("DescribeWorkspace", project!(
-            super::regional_arn("workspace", "arn", None)?, ["arn"],
-            expand: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?, tags: Some(path("tags")?))),
-    ("ListAnomalyDetectors", project!(
-            super::regional_arn("anomalyDetectors", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?, tags: Some(path("tags")?))),
+    ("DescribeWorkspace", arn_expanded_tagged("workspace", "arn", None, &["arn"], ("workspaceId", "ListWorkspaces", "workspaceId"), "tags")?),
+    ("ListAnomalyDetectors", arn_expanded_tagged("anomalyDetectors", "arn", NEXT_TOKEN, &["arn"], ("workspaceId", "ListWorkspaces", "workspaceId"), "tags")?),
 }}
 
 plans! { part_1 {
-    ("ListRuleGroupsNamespaces", project!(
-            super::regional_arn("ruleGroupsNamespaces", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?, tags: Some(path("tags")?))),
-    ("ListScrapers", project!(
-            super::regional_arn("scrapers", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
-    ("ListWorkspaces", project!(
-            super::regional_arn("workspaces", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
+    ("ListRuleGroupsNamespaces", arn_expanded_tagged("ruleGroupsNamespaces", "arn", NEXT_TOKEN, &["arn"], ("workspaceId", "ListWorkspaces", "workspaceId"), "tags")?),
+    ("ListScrapers", arn_tagged("scrapers", "arn", NEXT_TOKEN, &["arn"], "tags")?),
+    ("ListWorkspaces", arn_tagged("workspaces", "arn", NEXT_TOKEN, &["arn"], "tags")?),
 }}
 
 model_deferrals! { pub(super),

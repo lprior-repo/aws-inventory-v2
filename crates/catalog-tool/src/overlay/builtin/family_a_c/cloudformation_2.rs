@@ -35,11 +35,11 @@ plans! { part_2 {
                 "StackSummaries",
                 Identity::Arn(path("StackId")?),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     ("ListTypeVersions", project!(
-            read("TypeVersionSummaries", arn("Arn")?, Scope::Region, token("NextToken", "NextToken")?)?, ["Arn"],
+            read("TypeVersionSummaries", arn("Arn")?, Scope::Region, same_token("NextToken")?)?, ["Arn"],
             expand: from_binding("Arn", "ListTypes", "TypeArn")?)),
     ("ListTypes", OperationOverlay {
             fixed: [(
@@ -53,7 +53,7 @@ plans! { part_2 {
                 "TypeSummaries",
                 Identity::Arn(path("TypeArn")?),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
 }}

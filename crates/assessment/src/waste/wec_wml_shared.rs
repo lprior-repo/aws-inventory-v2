@@ -133,13 +133,10 @@ pub(crate) fn project_savings_batch<P: ProjectionPolicy>(
     if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(SavingsProjectionError::TooManyRows);
     }
-    let mut seen: Vec<(P::Check, [u8; 32])> = Vec::new();
-    seen.try_reserve_exact(rows.len())
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut priced = Vec::new();
-    priced
-        .try_reserve_exact(rows.len())
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
+    let mut seen: Vec<(P::Check, [u8; 32])> =
+        crate::try_vec_exact(rows.len(), SavingsProjectionError::AmountNotRepresentable)?;
+    let mut priced =
+        crate::try_vec_exact(rows.len(), SavingsProjectionError::AmountNotRepresentable)?;
     for &(check, finding, evidence, rate, threshold) in rows {
         let ordinal = current_finding_ordinal(view, finding)
             .ok_or(SavingsProjectionError::NotCurrentFinding)?;

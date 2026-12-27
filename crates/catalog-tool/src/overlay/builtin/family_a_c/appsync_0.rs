@@ -1,33 +1,21 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("GetApi", project!(
-            super::regional_arn("api", "apiArn", None)?, ["apiArn"],
-            expand: from_binding("apiId", "ListApis", "apiId")?, tags: Some(path("tags")?))),
+    ("GetApi", arn_expanded_tagged("api", "apiArn", None, &["apiArn"], ("apiId", "ListApis", "apiId"), "tags")?),
 }}
 
 plans! { part_1 {
-    ("GetDomainName", project!(
-            read("domainNameConfig", keys(&["domainName"])?, Scope::Region, Paginator::None)?, ["domainName"],
-            expand: from_binding("domainName", "ListDomainNames", "domainName")?, tags: Some(path("tags")?))),
+    ("GetDomainName", key_query_cursor("domainNameConfig", &["domainName"], Paginator::None, &["domainName"], Some("tags"), Some(("domainName", "ListDomainNames", "domainName")))?),
     ("GetFunction", denied(DenyReason::Content)),
-    ("GetGraphqlApi", project!(
-            super::regional_arn("graphqlApi", "arn", None)?, ["arn"],
-            expand: from_binding("apiId", "ListGraphqlApis", "apiId")?, tags: Some(path("tags")?))),
+    ("GetGraphqlApi", arn_expanded_tagged("graphqlApi", "arn", None, &["arn"], ("apiId", "ListGraphqlApis", "apiId"), "tags")?),
     ("ListApiKeys", denied(DenyReason::Secret)),
-    ("ListApis", project!(
-            super::regional_arn("apis", "apiArn", Some(("nextToken", "nextToken")))?, ["apiArn"], tags: Some(path("tags")?))),
-    ("ListChannelNamespaces", project!(
-            super::regional_arn("channelNamespaces", "channelNamespaceArn", Some(("nextToken", "nextToken")))?, ["channelNamespaceArn"],
-            expand: from_binding("apiId", "ListApis", "apiId")?, tags: Some(path("tags")?))),
-    ("ListDataSources", project!(
-            super::regional_arn("dataSources", "dataSourceArn", Some(("nextToken", "nextToken")))?, [],
-            expand: from_binding("apiId", "ListGraphqlApis", "apiId")?)),
+    ("ListApis", arn_tagged("apis", "apiArn", NEXT_TOKEN, &["apiArn"], "tags")?),
+    ("ListChannelNamespaces", arn_expanded_tagged("channelNamespaces", "channelNamespaceArn", NEXT_TOKEN, &["channelNamespaceArn"], ("apiId", "ListApis", "apiId"), "tags")?),
+    ("ListDataSources", arn_expanded("dataSources", "dataSourceArn", NEXT_TOKEN, &[], ("apiId", "ListGraphqlApis", "apiId"))?),
 }}
 
 plans! { part_2 {
-    ("ListDomainNames", project!(
-            read("domainNameConfigs", keys(&["domainName"])?, Scope::Region, token("nextToken", "nextToken")?)?, ["domainName"], tags: Some(path("tags")?))),
+    ("ListDomainNames", key_query_cursor("domainNameConfigs", &["domainName"], same_token("nextToken")?, &["domainName"], Some("tags"), None)?),
     ("ListFunctions", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("apiId", "ListGraphqlApis", "apiId")?,
@@ -36,7 +24,7 @@ plans! { part_2 {
                 path("functions.requestMappingTemplate")?,
                 path("functions.responseMappingTemplate")?,
             ],
-            ..super::regional_arn("functions", "functionArn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("functions", "functionArn", NEXT_TOKEN)?
         }),
     ("ListGraphqlApis", OperationOverlay {
             tags: Some(path("tags")?),
@@ -47,7 +35,7 @@ plans! { part_2 {
             )]
             .into_iter()
             .collect(),
-            ..super::regional_arn("graphqlApis", "arn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("graphqlApis", "arn", NEXT_TOKEN)?
         }),
     ("ListResolvers", OperationOverlay {
             class: Some(OverlayClass::Expand),
@@ -74,7 +62,7 @@ plans! { part_2 {
                 path("resolvers.requestMappingTemplate")?,
                 path("resolvers.responseMappingTemplate")?,
             ],
-            ..super::regional_arn("resolvers", "resolverArn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("resolvers", "resolverArn", NEXT_TOKEN)?
         }),
     ("ListTypes", OperationOverlay {
             class: Some(OverlayClass::Expand),
@@ -82,7 +70,7 @@ plans! { part_2 {
             fixed: [(path("format")?, FixedValue::String("SDL".to_owned()))]
                 .into_iter()
                 .collect(),
-            ..super::regional_arn("types", "arn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("types", "arn", NEXT_TOKEN)?
         }),
 }}
 

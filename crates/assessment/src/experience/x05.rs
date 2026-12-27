@@ -212,9 +212,7 @@ impl Row {
             kind: Kind::parse(&self.kind).map_err(|_| PortableError::InvalidRow("kind"))?,
             id: ResourceId::parse(&self.id).map_err(|_| PortableError::InvalidRow("id"))?,
         };
-        let mut tags = Vec::new();
-        tags.try_reserve_exact(self.tags.len())
-            .map_err(|_| PortableError::AllocationFailed)?;
+        let mut tags = crate::try_vec_exact(self.tags.len(), PortableError::AllocationFailed)?;
         tags.extend(self.tags.iter().map(|(key, value)| ResourceTag {
             key: key.clone(),
             value: value.clone(),

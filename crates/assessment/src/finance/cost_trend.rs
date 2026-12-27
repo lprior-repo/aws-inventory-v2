@@ -341,10 +341,7 @@ fn collect_coverage<'a>(
     if source.periods.len() > MAX_TREND_POINTS {
         return Err(TrendError::TooManyPoints);
     }
-    let mut evidence = Vec::new();
-    evidence
-        .try_reserve_exact(source.periods.len())
-        .map_err(|_| TrendError::AllocationFailure)?;
+    let mut evidence = crate::try_vec_exact(source.periods.len(), TrendError::AllocationFailure)?;
     evidence.extend_from_slice(source.periods);
     if evidence
         .iter()
@@ -394,10 +391,7 @@ fn trend_scopes<'a>(
         .len()
         .checked_add(coverage.len())
         .ok_or(TrendError::TooManyPoints)?;
-    let mut scopes = Vec::new();
-    scopes
-        .try_reserve_exact(capacity)
-        .map_err(|_| TrendError::AllocationFailure)?;
+    let mut scopes = crate::try_vec_exact(capacity, TrendError::AllocationFailure)?;
     scopes.extend(amounts.iter().map(|amount| amount.scope));
     scopes.extend(coverage.iter().map(|item| item.scope));
     scopes.sort_unstable();
@@ -411,10 +405,7 @@ fn build_coverage<'a>(
     scopes: &[TrendScope<'a>],
     output_count: usize,
 ) -> Result<Vec<TrendPeriodCoverage<'a>>, TrendError> {
-    let mut result = Vec::new();
-    result
-        .try_reserve_exact(output_count)
-        .map_err(|_| TrendError::AllocationFailure)?;
+    let mut result = crate::try_vec_exact(output_count, TrendError::AllocationFailure)?;
     for scope in scopes {
         for period in requested {
             let status = match coverage_status(source, *scope, *period) {
@@ -440,10 +431,7 @@ fn collect_amounts<'a>(
     if ledger.totals().len() > crate::finance::bill::MAX_BILL_LINES {
         return Err(TrendError::TooManyLedgerTotals);
     }
-    let mut result = Vec::new();
-    result
-        .try_reserve_exact(ledger.totals().len())
-        .map_err(|_| TrendError::AllocationFailure)?;
+    let mut result = crate::try_vec_exact(ledger.totals().len(), TrendError::AllocationFailure)?;
     for total in ledger.totals() {
         let key = total.key();
         let period = key.period();
@@ -474,10 +462,7 @@ fn build_series<'a>(
     scopes: &[TrendScope<'a>],
     point_count: usize,
 ) -> Result<Vec<TrendSeries<'a>>, TrendError> {
-    let mut series = Vec::new();
-    series
-        .try_reserve_exact(scopes.len())
-        .map_err(|_| TrendError::AllocationFailure)?;
+    let mut series = crate::try_vec_exact(scopes.len(), TrendError::AllocationFailure)?;
     let mut amount_start = 0usize;
     for (scope_index, scope) in scopes.iter().copied().enumerate() {
         let amount_end = scope_end(amounts, amount_start, scope)?;
@@ -520,10 +505,7 @@ fn build_points<'a>(
     scope: TrendScope<'a>,
     scope_index: usize,
 ) -> Result<Vec<TrendPoint<'a>>, TrendError> {
-    let mut points = Vec::new();
-    points
-        .try_reserve_exact(periods.len())
-        .map_err(|_| TrendError::AllocationFailure)?;
+    let mut points = crate::try_vec_exact(periods.len(), TrendError::AllocationFailure)?;
     let mut cursor = start;
     let mut previous = None;
     let mut previous_period = None;

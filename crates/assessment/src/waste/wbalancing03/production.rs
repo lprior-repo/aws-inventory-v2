@@ -512,10 +512,8 @@ pub fn consume_batch_and_publish(
         return Err(BatchPublicationError::ContextCountMismatch);
     }
     let assessments = consume_batch(requests, prices)?;
-    let mut publications = Vec::new();
-    publications
-        .try_reserve_exact(assessments.len())
-        .map_err(|_| BatchPublicationError::AllocationFailed)?;
+    let mut publications =
+        crate::try_vec_exact(assessments.len(), BatchPublicationError::AllocationFailed)?;
     let mut input_order = (0..requests.len()).collect::<Vec<_>>();
     input_order.sort_by_key(|&index| {
         let request = requests[index];

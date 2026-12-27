@@ -3,6 +3,17 @@ mod construction;
 mod coverage_plans;
 mod model_diagnostics;
 pub(super) use model_diagnostics::groups as model_deferrals;
+macro_rules! service_decisions {
+    (defer { $($op:ident => $reason:literal,)* }
+     deny { $($class:ident => [$($name:ident),+ $(,)?],)* }) => {
+        pub(super) const DECISIONS: super::super::construction::Decisions =
+            super::super::construction::Decisions {
+                deferred: &[$((stringify!($op), $reason)),*],
+                denied: &[$(($crate::classes::DenyReason::$class, &[$(stringify!($name)),+])),*],
+            };
+    };
+}
+
 macro_rules! reviewed_service {
     ($name:ident, $key:literal, [$($calls:ident),*], [$($decisions:ident),*]) => {
         reviewed_service!($name, $key, [$($calls),*], [$($decisions),*], []);

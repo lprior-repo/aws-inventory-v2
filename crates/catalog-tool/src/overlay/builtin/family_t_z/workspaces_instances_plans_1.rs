@@ -1,29 +1,19 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT, Row};
 
-const ROWS: &[Row] = &[
-    Row::key(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_key(
         "GetWorkspaceInstance",
         "$",
         &["WorkspaceInstanceId"],
-        None,
         &["ProvisionState", "WorkspaceInstanceId"],
     )
-    .bind(&[BindingSpec::From(
-        "WorkspaceInstanceId",
-        "ListWorkspaceInstances",
-        "WorkspaceInstanceId",
-    )]),
-    Row::key(
+    .same("WorkspaceInstanceId", "ListWorkspaceInstances"),
+    Row::list_key(
         "ListWorkspaceInstances",
         "WorkspaceInstances",
         &["WorkspaceInstanceId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        25,
         &["ProvisionState", "WorkspaceInstanceId"],
-    )
-    .page(25),
+    ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

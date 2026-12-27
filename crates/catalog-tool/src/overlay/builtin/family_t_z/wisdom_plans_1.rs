@@ -1,12 +1,10 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT_LOWER, Row};
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_arn(
         "GetAssistant",
         "assistant",
         "assistantArn",
-        None,
         &[
             "assistantId",
             "assistantArn",
@@ -17,16 +15,11 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("tags")
-    .bind(&[BindingSpec::From(
-        "assistantId",
-        "ListAssistants",
-        "assistantId",
-    )]),
-    Row::arn(
+    .same("assistantId", "ListAssistants"),
+    Row::get_arn(
         "GetAssistantAssociation",
         "assistantAssociation",
         "assistantAssociationArn",
-        None,
         &[
             "assistantAssociationId",
             "assistantAssociationArn",
@@ -37,19 +30,14 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("tags")
-    .bind(&[
-        BindingSpec::From(
-            "assistantAssociationId",
-            "ListAssistantAssociations",
-            "assistantAssociationId",
-        ),
-        BindingSpec::From("assistantId", "ListAssistantAssociations", "assistantId"),
-    ]),
-    Row::arn(
+    .same2(
+        ("assistantAssociationId", "ListAssistantAssociations"),
+        ("assistantId", "ListAssistantAssociations"),
+    ),
+    Row::get_arn(
         "GetKnowledgeBase",
         "knowledgeBase",
         "knowledgeBaseArn",
-        None,
         &[
             "knowledgeBaseId",
             "knowledgeBaseArn",
@@ -60,16 +48,13 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("tags")
-    .bind(&[BindingSpec::From(
-        "knowledgeBaseId",
-        "ListKnowledgeBases",
-        "knowledgeBaseId",
-    )]),
-    Row::arn(
+    .same("knowledgeBaseId", "ListKnowledgeBases"),
+    Row::list_arn(
         "ListAssistantAssociations",
         "assistantAssociationSummaries",
         "assistantAssociationArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "assistantAssociationId",
             "assistantAssociationArn",
@@ -80,17 +65,13 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("tags")
-    .bind(&[BindingSpec::From(
-        "assistantId",
-        "ListAssistants",
-        "assistantId",
-    )])
-    .page(100),
-    Row::arn(
+    .same("assistantId", "ListAssistants"),
+    Row::list_arn(
         "ListAssistants",
         "assistantSummaries",
         "assistantArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "assistantId",
             "assistantArn",
@@ -100,13 +81,13 @@ const ROWS: &[Row] = &[
             "description",
         ],
     )
-    .tags("tags")
-    .page(100),
-    Row::arn(
+    .tags("tags"),
+    Row::list_arn(
         "ListKnowledgeBases",
         "knowledgeBaseSummaries",
         "knowledgeBaseArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "knowledgeBaseId",
             "knowledgeBaseArn",
@@ -116,10 +97,5 @@ const ROWS: &[Row] = &[
             "description",
         ],
     )
-    .tags("tags")
-    .page(100),
+    .tags("tags"),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

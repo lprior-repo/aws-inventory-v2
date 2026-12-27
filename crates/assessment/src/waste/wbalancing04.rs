@@ -217,10 +217,7 @@ pub fn assess_pack(observations: &[Observation]) -> Result<Pack, PackError> {
             }
         }
     }
-    let mut assessments = Vec::new();
-    assessments
-        .try_reserve_exact(observations.len())
-        .map_err(|_| PackError::AllocationFailed)?;
+    let mut assessments = crate::try_vec_exact(observations.len(), PackError::AllocationFailed)?;
     for ((check, _), group) in &conflicted {
         if group.identity_conflict {
             assessments.push(Assessment::unknown(

@@ -30,12 +30,9 @@ plans! { part_1 {
                 token("position", "position")?,
             )?
         }),
-    ("GetClientCertificates", project!(
-            read("items", keys(&["clientCertificateId"])?, Scope::Region, token("position", "position")?)?, ["clientCertificateId"], tags: Some(path("tags")?))),
+    ("GetClientCertificates", key_query_cursor("items", &["clientCertificateId"], token("position", "position")?, &["clientCertificateId"], Some("tags"), None)?),
     ("GetBasePathMappings", deferred("GetDomainNames includes PRIVATE endpoint domains, but GetBasePathMappings is supported only for public custom domains and this binding cannot filter by endpoint type.")),
-    ("GetDomainName", project!(
-            super::regional_arn("$", "domainNameArn", None)?, ["domainNameArn"],
-            expand: from_binding("domainName", "GetDomainNames", "domainName")?, tags: Some(path("tags")?))),
+    ("GetDomainName", arn_expanded_tagged("$", "domainNameArn", None, &["domainNameArn"], ("domainName", "GetDomainNames", "domainName"), "tags")?),
 }}
 
 plans! { part_2 {
@@ -69,11 +66,8 @@ plans! { part_2 {
                 token("position", "position")?,
             )?
         }),
-    ("GetRestApi", project!(
-            read("$", keys(&["id"])?, Scope::Region, Paginator::None)?, ["id"],
-            expand: from_binding("restApiId", "GetRestApis", "id")?, tags: Some(path("tags")?))),
-    ("GetRestApis", project!(
-            read("items", keys(&["id"])?, Scope::Region, token("position", "position")?)?, ["id"], tags: Some(path("tags")?))),
+    ("GetRestApi", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), Some(("restApiId", "GetRestApis", "id")))?),
+    ("GetRestApis", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), None)?),
     ("GetModels", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("restApiId", "GetRestApis", "id")?,
@@ -93,16 +87,10 @@ plans! { part_2 {
 }}
 
 plans! { part_3 {
-    ("GetUsagePlan", project!(
-            read("$", keys(&["id"])?, Scope::Region, Paginator::None)?, ["id"],
-            expand: from_binding("usagePlanId", "GetUsagePlans", "id")?, tags: Some(path("tags")?))),
-    ("GetUsagePlans", project!(
-            read("items", keys(&["id"])?, Scope::Region, token("position", "position")?)?, ["id"], tags: Some(path("tags")?))),
-    ("GetVpcLink", project!(
-            read("$", keys(&["id"])?, Scope::Region, Paginator::None)?, ["id"],
-            expand: from_binding("vpcLinkId", "GetVpcLinks", "id")?, tags: Some(path("tags")?))),
-    ("GetVpcLinks", project!(
-            read("items", keys(&["id"])?, Scope::Region, token("position", "position")?)?, ["id"], tags: Some(path("tags")?))),
+    ("GetUsagePlan", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), Some(("usagePlanId", "GetUsagePlans", "id")))?),
+    ("GetUsagePlans", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), None)?),
+    ("GetVpcLink", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), Some(("vpcLinkId", "GetVpcLinks", "id")))?),
+    ("GetVpcLinks", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), None)?),
 }}
 
 plans! { part_4 {

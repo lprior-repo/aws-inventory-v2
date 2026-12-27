@@ -4,8 +4,7 @@ plans! { part_0 {
     ("GetPipeline", denied(DenyReason::Secret)),
     ("GetPipelineExecution", denied(DenyReason::Secret)),
     key_listing("ListPipelines", "pipelines", "name", "nextToken")?,
-    ("ListWebhooks", project!(
-            super::regional_arn("webhooks", "arn", Some(("NextToken", "NextToken")))?, ["arn"], tags: Some(path("tags")?))),
+    ("ListWebhooks", arn_tagged("webhooks", "arn", NEXT_TOKEN_UPPER, &["arn"], "tags")?),
 }}
 
 plans! { part_1 {

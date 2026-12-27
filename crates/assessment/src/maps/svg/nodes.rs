@@ -21,19 +21,17 @@ pub(super) fn render_node(
         .checked_mul(row_step)
         .and_then(|value| value.checked_add(24))
         .ok_or(RenderError::SizeOverflow)?;
-    write!(output, "<g id=\"resource-{}-{node_index}\" class=\"node change-unknown\" data-change=\"unknown\" data-account=\"", node_identity_id(key)?).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<g id=\"resource-{}-{node_index}\" class=\"node change-unknown\" data-change=\"unknown\" data-account=\"",
+        node_identity_id(key)?
+    )?;
     escaped(output, key.account.as_str())?;
-    output
-        .write_str("\" data-region=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-region=\"")?;
     escaped(output, key.region.as_str())?;
-    output
-        .write_str("\" data-kind=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-kind=\"")?;
     escaped(output, key.kind.as_str())?;
-    output
-        .write_str("\" data-resource-id=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-resource-id=\"")?;
     escaped(output, key.id.as_str())?;
     let text_x = x.checked_add(16).ok_or(RenderError::SizeOverflow)?;
     let text_y = y.checked_add(24).ok_or(RenderError::SizeOverflow)?;
@@ -41,9 +39,15 @@ pub(super) fn render_node(
         .checked_add(node_height)
         .and_then(|value| value.checked_sub(12))
         .ok_or(RenderError::SizeOverflow)?;
-    write!(output, "\"><rect x=\"{x}\" y=\"{y}\" width=\"{NODE_WIDTH}\" height=\"{node_height}\" rx=\"8\"/><text class=\"identity\" x=\"{text_x}\" y=\"{text_y}\">").map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "\"><rect x=\"{x}\" y=\"{y}\" width=\"{NODE_WIDTH}\" height=\"{node_height}\" rx=\"8\"/><text class=\"identity\" x=\"{text_x}\" y=\"{text_y}\">"
+    )?;
     render_wrapped_identity(output, key, text_x, text_y)?;
-    write!(output, "</text><text class=\"coordinate\" x=\"{text_x}\" y=\"{coordinate_y}\">layout column {column}, row {row}</text></g>").map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "</text><text class=\"coordinate\" x=\"{text_x}\" y=\"{coordinate_y}\">layout column {column}, row {row}</text></g>"
+    )?;
     Ok(())
 }
 
@@ -158,9 +162,7 @@ impl TextWrap<'_> {
             WrapStep::Continue => {}
             WrapStep::Open => self.open_line()?,
             WrapStep::Wrap => {
-                self.output
-                    .write_str("</tspan>")
-                    .map_err(|_| RenderError::SizeOverflow)?;
+                self.output.write_str("</tspan>")?;
                 self.open_line()?;
             }
         }
@@ -179,8 +181,7 @@ impl TextWrap<'_> {
                     .ok_or(RenderError::SizeOverflow)?,
             )
             .ok_or(RenderError::SizeOverflow)?;
-        write!(self.output, "<tspan x=\"{}\" y=\"{y}\">", self.x)
-            .map_err(|_| RenderError::SizeOverflow)
+        write!(self.output, "<tspan x=\"{}\" y=\"{y}\">", self.x).map_err(RenderError::from)
     }
 
     pub(super) fn push_bytes(&mut self, value: &[u8]) -> Result<(), RenderError> {
@@ -224,9 +225,7 @@ impl TextWrap<'_> {
 
     pub(super) fn finish(&mut self) -> Result<(), RenderError> {
         if self.state.open {
-            self.output
-                .write_str("</tspan>")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            self.output.write_str("</tspan>")?;
         }
         Ok(())
     }

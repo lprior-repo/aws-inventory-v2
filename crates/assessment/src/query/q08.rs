@@ -151,10 +151,8 @@ impl LocalQueryCatalog {
 
     pub fn list(&self) -> Result<Vec<q07::ValidatedNamedQuery<'_>>, CatalogLookupError> {
         let catalog = self.query_catalog();
-        let mut queries = Vec::new();
-        queries
-            .try_reserve_exact(self.definitions.len())
-            .map_err(|_| CatalogLookupError::Allocation)?;
+        let mut queries =
+            crate::try_vec_exact(self.definitions.len(), CatalogLookupError::Allocation)?;
         for definition in &self.definitions {
             queries.push(q07::validate_named_query(definition, &catalog)?);
         }

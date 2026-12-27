@@ -70,14 +70,10 @@ pub fn current_savings_inputs<'data>(
     if observations.len() > crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS {
         return Err(CurrentProjectionError::TooManyObservations);
     }
-    let mut identities = Vec::new();
-    identities
-        .try_reserve_exact(observations.len())
-        .map_err(|_| CurrentProjectionError::AllocationFailed)?;
-    let mut recommendations = Vec::new();
-    recommendations
-        .try_reserve_exact(observations.len())
-        .map_err(|_| CurrentProjectionError::AllocationFailed)?;
+    let mut identities =
+        crate::try_vec_exact(observations.len(), CurrentProjectionError::AllocationFailed)?;
+    let mut recommendations =
+        crate::try_vec_exact(observations.len(), CurrentProjectionError::AllocationFailed)?;
     for candidate in observations {
         project_candidate(view, candidate, &mut identities, &mut recommendations)?;
     }
@@ -535,10 +531,7 @@ pub fn ingest_findings(findings: &[&Finding]) -> Result<Vec<Finding>, FactError>
         log.record(finding)?;
     }
     let count = log.len();
-    let mut accepted = Vec::new();
-    accepted
-        .try_reserve_exact(count)
-        .map_err(|_| FactError::AllocationFailed)?;
+    let mut accepted = crate::try_vec_exact(count, FactError::AllocationFailed)?;
     for index in 0..count {
         let entry = log.entries().get(index).ok_or(FactError::OutputTooSmall {
             needed: count,

@@ -1,4 +1,4 @@
-use super::support::{inventory_rows, karn, reviewed_with_model_deferrals, tok};
+use super::support::{arn, inventory_rows, next, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,11 +6,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "device-farm",
         inventory_rows! {
-            "ListDeviceInstances" => listed("deviceInstances", karn("arn"), tok("nextToken"),
+            "ListDeviceInstances" => listed("deviceInstances", arn(), next(),
                 &["arn", "status", "udid"]),
-            "ListInstanceProfiles" => listed("instanceProfiles", karn("arn"), tok("nextToken"), &["arn", "name"]),
-            "ListTestGridProjects" => listed("testGridProjects", karn("arn"), tok("nextToken"), &["arn", "name"]),
-            "ListVPCEConfigurations" => listed("vpceConfigurations", karn("arn"), tok("nextToken"),
+            "ListInstanceProfiles" => listed("instanceProfiles", arn(), next(), &["arn", "name"]),
+            "ListTestGridProjects" => listed("testGridProjects", arn(), next(), &["arn", "name"]),
+            "ListVPCEConfigurations" => listed("vpceConfigurations", arn(), next(),
                 &["arn", "vpceConfigurationName", "vpceServiceName", "serviceDnsName"]),
         }?,
         &[

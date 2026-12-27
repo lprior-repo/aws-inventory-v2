@@ -1,30 +1,22 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, correlated, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
-        "DescribePatchGroups",
-        "Mappings",
-        &["PatchGroup"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
+    key("DescribePatchGroups", "Mappings", &["PatchGroup"]),
+    key(
         "ListComplianceSummaries",
         "ComplianceSummaryItems",
         &["ComplianceType"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
+    key(
         "ListResourceComplianceSummaries",
         "ResourceComplianceSummaryItems",
         &["ComplianceType", "ResourceType", "ResourceId"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::correlated(
+    correlated(
         "ListAssociationVersions",
         "AssociationVersions",
         "AssociationId",
         &["AssociationVersion"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent(
         "AssociationId",

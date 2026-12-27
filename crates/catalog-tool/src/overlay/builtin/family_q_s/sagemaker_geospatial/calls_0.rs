@@ -1,18 +1,16 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
+    arn(
         "ListEarthObservationJobs",
         "EarthObservationJobSummaries",
         "Arn",
-        Inventory::NEXT_REGION,
     )
     .tags("Tags"),
-    Inventory::arn(
+    arn(
         "ListVectorEnrichmentJobs",
         "VectorEnrichmentJobSummaries",
         "Arn",
-        Inventory::NEXT_REGION,
     )
     .tags("Tags"),
 ];

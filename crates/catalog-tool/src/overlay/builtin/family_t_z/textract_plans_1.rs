@@ -1,21 +1,18 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT, Row};
 
-const ROWS: &[Row] = &[
-    Row::key(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_key(
         "GetAdapter",
         "$",
         &["AdapterId"],
-        None,
         &["AdapterId", "AdapterName", "Description", "AutoUpdate"],
     )
     .tags("Tags")
-    .bind(&[BindingSpec::From("AdapterId", "ListAdapters", "AdapterId")]),
-    Row::key(
+    .same("AdapterId", "ListAdapters"),
+    Row::get_key(
         "GetAdapterVersion",
         "$",
         &["AdapterId", "AdapterVersion"],
-        None,
         &[
             "AdapterId",
             "AdapterVersion",
@@ -25,35 +22,31 @@ const ROWS: &[Row] = &[
         ],
     )
     .tags("Tags")
-    .bind(&[
-        BindingSpec::From("AdapterId", "ListAdapterVersions", "AdapterId"),
-        BindingSpec::From("AdapterVersion", "ListAdapterVersions", "AdapterVersion"),
-    ]),
-    Row::key(
+    .same2(
+        ("AdapterId", "ListAdapterVersions"),
+        ("AdapterVersion", "ListAdapterVersions"),
+    ),
+    Row::list_key(
         "ListAdapterVersions",
         "AdapterVersions",
         &["AdapterId", "AdapterVersion"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &["AdapterId", "AdapterVersion", "Status", "StatusMessage"],
-    )
-    .page(100),
-    Row::key(
+    ),
+    Row::list_key(
         "ListAdapters",
         "Adapters",
         &["AdapterId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &["AdapterId", "AdapterName"],
-    )
-    .page(100),
+    ),
     Row::arn(
         "ListProjects",
         "Projects",
         "ProjectArn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["ProjectArn", "ProjectName"],
     ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

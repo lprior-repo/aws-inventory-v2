@@ -194,10 +194,10 @@ pub fn price_networking_fixed<'index>(
     }
     validate_resources(resources)?;
     validate_component_specs(&query.components)?;
-    let mut charges = Vec::new();
-    charges
-        .try_reserve_exact(NetworkingComponent::ALL.len())
-        .map_err(|_| NetworkingPriceError::AllocationFailed)?;
+    let mut charges = crate::try_vec_exact(
+        NetworkingComponent::ALL.len(),
+        NetworkingPriceError::AllocationFailed,
+    )?;
     let mut fixed_total = Money::new(0, query.currency);
     for component in NetworkingComponent::ALL {
         let spec = component_spec(&query.components, component)?;

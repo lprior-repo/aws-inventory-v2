@@ -1,78 +1,23 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListAnalyses",
-        "AnalysisSummaryList",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AwsAccountId")]),
-    Inventory::arn(
-        "ListDashboards",
-        "DashboardSummaryList",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AwsAccountId")]),
-    Inventory::arn(
-        "ListDataSets",
-        "DataSetSummaries",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AwsAccountId")])
-    .query(&["DataSetId"]),
-    Inventory::arn(
-        "ListDataSources",
-        "DataSources",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AwsAccountId")]),
-    Inventory::arn(
-        "ListFolders",
-        "FolderSummaryList",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AwsAccountId")]),
-    Inventory::arn(
-        "ListThemes",
-        "ThemeSummaryList",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[
+    arn("ListAnalyses", "AnalysisSummaryList", "Arn").input(&[Input::Account("AwsAccountId")]),
+    arn("ListDashboards", "DashboardSummaryList", "Arn").input(&[Input::Account("AwsAccountId")]),
+    arn("ListDataSets", "DataSetSummaries", "Arn")
+        .input(&[Input::Account("AwsAccountId")])
+        .query(&["DataSetId"]),
+    arn("ListDataSources", "DataSources", "Arn").input(&[Input::Account("AwsAccountId")]),
+    arn("ListFolders", "FolderSummaryList", "Arn").input(&[Input::Account("AwsAccountId")]),
+    arn("ListThemes", "ThemeSummaryList", "Arn").input(&[
         Input::Account("AwsAccountId"),
         Input::String("Type", "CUSTOM"),
     ]),
-    Inventory::arn(
-        "ListNamespaces",
-        "Namespaces",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AwsAccountId")])
-    .query(&["Name"]),
-    Inventory::arn(
-        "ListVPCConnections",
-        "VPCConnectionSummaries",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AwsAccountId")]),
-    Inventory::arn(
-        "ListCustomPermissions",
-        "CustomPermissionsList",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Account("AwsAccountId")]),
-    Inventory::arn(
-        "ListApprovalPolicies",
-        "Policies",
-        "PolicyArn",
-        Inventory::NEXT_REGION,
-    ),
+    arn("ListNamespaces", "Namespaces", "Arn")
+        .input(&[Input::Account("AwsAccountId")])
+        .query(&["Name"]),
+    arn("ListVPCConnections", "VPCConnectionSummaries", "Arn")
+        .input(&[Input::Account("AwsAccountId")]),
+    arn("ListCustomPermissions", "CustomPermissionsList", "Arn")
+        .input(&[Input::Account("AwsAccountId")]),
+    arn("ListApprovalPolicies", "Policies", "PolicyArn"),
 ];

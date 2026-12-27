@@ -101,10 +101,7 @@ pub(super) fn build_evidence(
     if loaded.len() != ranges.len() || loaded.len() != files.len() {
         return Err(ReadPlanError::InvalidRecord);
     }
-    let mut shards = Vec::new();
-    shards
-        .try_reserve_exact(loaded.len())
-        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    let mut shards = crate::try_vec_exact(loaded.len(), ReadPlanError::AllocationFailure)?;
     let mut row_evidence = Vec::new();
     let total_rows = files
         .iter()

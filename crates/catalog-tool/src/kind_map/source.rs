@@ -33,6 +33,18 @@ pub struct ApiOnlyMapping<'a> {
     pub reason: &'a str,
 }
 
+macro_rules! canonical_rows {
+    ($($namespace:ident => [$($resource:ident),+],)+) => {
+        &[$($(
+            $crate::kind_map::CfnMapping::canonical(concat!(
+                "AWS::", stringify!($namespace), "::", stringify!($resource)
+            )),
+        )+)+]
+    };
+}
+
+pub(super) use canonical_rows;
+
 macro_rules! api_only_rows {
     ($($kind:literal => $reason:literal,)+) => {
         &[$($crate::kind_map::ApiOnlyMapping {

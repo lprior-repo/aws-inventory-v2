@@ -1,10 +1,10 @@
-use super::{Policy, reviewed, translate_plans_1};
+use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "translate",
-        translate_plans_1::plans()?,
+        super::rows::compiled(super::translate_plans_1::ROWS)?,
         &[
             (
                 "CreateParallelData DeleteParallelData DeleteTerminology ImportTerminology StartTextTranslationJob StopTextTranslationJob TagResource UntagResource UpdateParallelData",

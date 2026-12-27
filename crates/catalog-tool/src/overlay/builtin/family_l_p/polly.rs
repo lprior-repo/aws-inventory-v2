@@ -2,41 +2,25 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            DeleteLexicon,
-            CreateVoice,
-            DeleteVoice,
-            PutLexicon,
-            StartSpeechSynthesisStream,
-            TagResource,
-            UntagResource
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::deny(ops![DescribeVoices], DenyReason::ReferenceData),
-    Group::deny(ops![GetLexicon], DenyReason::Content),
-    Group::context(ops![GetSpeechSynthesisTask], "TaskId"),
-    Group::summary(ops![ListSpeechSynthesisTasks]),
-    Group::context(ops![ListTagsForResource], "ResourceArn"),
-    Group::deny(
-        ops![StartSpeechSynthesisTask, SynthesizeSpeech],
-        DenyReason::Paid,
-    ),
-    Group::defer(
-        ops![GetVoice],
-        "Voice response contains secret-bearing member data and is not approved for inventory persistence.",
-    ),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        DeleteLexicon, CreateVoice, DeleteVoice, PutLexicon, StartSpeechSynthesisStream,
+        TagResource, UntagResource,
+    ],
+    deny(DenyReason::ReferenceData) => [DescribeVoices],
+    deny(DenyReason::Content) => [GetLexicon],
+    context("TaskId") => [GetSpeechSynthesisTask],
+    summary => [ListSpeechSynthesisTasks],
+    context("ResourceArn") => [ListTagsForResource],
+    deny(DenyReason::Paid) => [StartSpeechSynthesisTask, SynthesizeSpeech],
+    defer("Voice response contains secret-bearing member data and is not approved for inventory persistence.") => [
+        GetVoice,
+    ],
+};
 
-const RESOURCES: &[Resource] = &[Resource::regional_inventory(
-    "ListLexicons",
-    "Lexicons",
-    Id::Arn("Attributes.LexiconArn"),
-    Some(("NextToken", "NextToken")),
-    &["Attributes.LexiconArn", "Name", "Name"],
-    None,
-)];
+const RESOURCES: &[Resource] = &[
+    inventory!(Region "ListLexicons", "Lexicons", Id::Arn("Attributes.LexiconArn"), Next,
+    &["Attributes.LexiconArn", "Name", "Name"]),
+];
 
 define_overlay!("polly", GROUPS, RESOURCES);

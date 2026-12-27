@@ -1,43 +1,29 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, key, template};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::template(
+    template(
         "ListConfigurationSets",
         "ConfigurationSets",
         "arn:{partition}:ses:{region}:{account}:configuration-set/{Name}",
         &["Name"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::template(
+    template(
         "ListIdentities",
         "Identities",
         "arn:{partition}:ses:{region}:{account}:identity/{$}",
         &["$"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
-        "ListReceiptRuleSets",
-        "RuleSets",
-        &["Name"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::template(
+    key("ListReceiptRuleSets", "RuleSets", &["Name"]),
+    template(
         "ListTemplates",
         "TemplatesMetadata",
         "arn:{partition}:ses:{region}:{account}:template/{Name}",
         &["Name"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
-        "ListReceiptFilters",
-        "Filters",
-        &["Name"],
-        Inventory::NONE_REGION,
-    ),
-    Inventory::key(
+    key("ListReceiptFilters", "Filters", &["Name"]).none(),
+    key(
         "ListCustomVerificationEmailTemplates",
         "CustomVerificationEmailTemplates",
         &["TemplateName"],
-        Inventory::NEXT_REGION,
     ),
 ];

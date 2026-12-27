@@ -8,18 +8,12 @@ plans! { part_0 {
             queryable: vec![path("TrailARN")?],
             ..super::regional_arn("trailList", "TrailARN", None)?
         }),
-    ("GetChannel", project!(
-            super::regional_arn("$", "ChannelArn", None)?, ["ChannelArn"],
-            expand: from_binding("Channel", "ListChannels", "ChannelArn")?)),
-    ("GetEventDataStore", project!(
-            super::regional_arn("$", "EventDataStoreArn", None)?, ["EventDataStoreArn"],
-            expand: from_binding("EventDataStore", "ListEventDataStores", "EventDataStoreArn")?)),
+    ("GetChannel", arn_expanded("$", "ChannelArn", None, &["ChannelArn"], ("Channel", "ListChannels", "ChannelArn"))?),
+    ("GetEventDataStore", arn_expanded("$", "EventDataStoreArn", None, &["EventDataStoreArn"], ("EventDataStore", "ListEventDataStores", "EventDataStoreArn"))?),
 }}
 
 plans! { part_1 {
-    ("GetTrail", project!(
-            super::regional_arn("Trail", "TrailARN", None)?, ["TrailARN"],
-            expand: from_binding("Name", "DescribeTrails", "TrailARN")?)),
+    ("GetTrail", arn_expanded("Trail", "TrailARN", None, &["TrailARN"], ("Name", "DescribeTrails", "TrailARN"))?),
     arn_listing("ListChannels", "Channels", "ChannelArn", "NextToken")?,
     ("ListDashboards", OperationOverlay {
             queryable: vec![path("DashboardArn")?],
@@ -29,7 +23,7 @@ plans! { part_1 {
             ..super::regional_arn(
                 "Dashboards",
                 "DashboardArn",
-                Some(("NextToken", "NextToken")),
+                NEXT_TOKEN_UPPER,
             )?
         }),
     arn_listing("ListEventDataStores", "EventDataStores", "EventDataStoreArn", "NextToken")?,

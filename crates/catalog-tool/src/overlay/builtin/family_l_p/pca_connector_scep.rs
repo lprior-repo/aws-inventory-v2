@@ -2,43 +2,24 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CreateChallenge,
-            CreateConnector,
-            DeleteChallenge,
-            DeleteConnector,
-            TagResource,
-            UntagResource
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(ops![GetChallengeMetadata], "ChallengeArn"),
-    Group::deny(ops![GetChallengePassword], DenyReason::Secret),
-    Group::context(ops![GetConnector], "ConnectorArn"),
-    Group::context(ops![ListTagsForResource], "ResourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CreateChallenge, CreateConnector, DeleteChallenge, DeleteConnector, TagResource,
+        UntagResource,
+    ],
+    context("ChallengeArn") => [GetChallengeMetadata],
+    deny(DenyReason::Secret) => [GetChallengePassword],
+    context("ConnectorArn") => [GetConnector],
+    context("ResourceArn") => [ListTagsForResource],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListConnectors",
-        "Connectors",
-        Id::Arn("Arn"),
-        Some(("NextToken", "NextToken")),
-        &["Arn", "CertificateAuthorityArn", "Type", "Status"],
-        None,
-    ),
+    inventory!(Region "ListConnectors", "Connectors", Id::Arn("Arn"), Next,
+        &["Arn", "CertificateAuthorityArn", "Type", "Status"]),
     Resource {
         bindings: &[("ConnectorArn", "ListConnectors", "Arn")],
-        ..Resource::regional_inventory(
-            "ListChallengeMetadata",
-            "Challenges",
-            Id::Arn("Arn"),
-            Some(("NextToken", "NextToken")),
-            &["Arn", "ConnectorArn"],
-            None,
-        )
+        ..inventory!(Region "ListChallengeMetadata", "Challenges", Id::Arn("Arn"), Next,
+            &["Arn", "ConnectorArn"])
     },
 ];
 

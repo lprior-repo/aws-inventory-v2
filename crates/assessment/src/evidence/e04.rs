@@ -289,10 +289,8 @@ pub fn compile_intake<'a>(
     let (sorted_resources, sorted_exclusions, sorted_scopes) =
         validate_inputs(policy, resources, exclusions, suppressions, scopes)?;
     let scope_findings = collect_scope_findings(&sorted_scopes)?;
-    let mut exclusion_findings = Vec::new();
-    exclusion_findings
-        .try_reserve_exact(sorted_exclusions.len())
-        .map_err(|_| IntakeError::Allocation)?;
+    let mut exclusion_findings =
+        crate::try_vec_exact(sorted_exclusions.len(), IntakeError::Allocation)?;
     for exclusion in &sorted_exclusions {
         let Some(resource_index) = sorted_resources
             .binary_search_by(|resource| resource.key.cmp(exclusion.key))
@@ -315,10 +313,7 @@ pub fn compile_intake<'a>(
             reason: exclusion.reason,
         });
     }
-    let mut findings = Vec::new();
-    findings
-        .try_reserve_exact(resources.len())
-        .map_err(|_| IntakeError::Allocation)?;
+    let mut findings = crate::try_vec_exact(resources.len(), IntakeError::Allocation)?;
     for resource in sorted_resources {
         if sorted_exclusions
             .binary_search_by(|excluded| excluded.key.cmp(resource.key))
@@ -526,10 +521,7 @@ fn scope_status(result: ScopeResult) -> ScopeStatus {
 fn collect_scope_findings<'a>(
     evidence: &[&ScopeEvidence<'a>],
 ) -> Result<Vec<ScopeFinding<'a>>, IntakeError> {
-    let mut findings = Vec::new();
-    findings
-        .try_reserve_exact(evidence.len())
-        .map_err(|_| IntakeError::Allocation)?;
+    let mut findings = crate::try_vec_exact(evidence.len(), IntakeError::Allocation)?;
     for group in evidence.chunk_by(|left, right| left.scope == right.scope) {
         let Some((entry, rest)) = group.split_first() else {
             continue;
@@ -630,10 +622,7 @@ fn count_reasons<'a>(
         .and_then(|count| count.checked_add(scopes.len()))
         .ok_or(IntakeError::InputLimit)?
         .min(MAX_REASON_COUNTS);
-    let mut counts = Vec::new();
-    counts
-        .try_reserve_exact(capacity)
-        .map_err(|_| IntakeError::Allocation)?;
+    let mut counts = crate::try_vec_exact(capacity, IntakeError::Allocation)?;
     for finding in findings {
         let (category, reason) = match finding.reason {
             FindingReason::None => continue,
@@ -749,10 +738,8 @@ fn validate_inputs<'s, 'a>(
     if suppressions.len() > MAX_SUPPRESSION_ALLOWANCES {
         return Err(IntakeError::SuppressionLimit);
     }
-    let mut sorted_resources: Vec<&'s ResourceInput<'a>> = Vec::new();
-    sorted_resources
-        .try_reserve_exact(resources.len())
-        .map_err(|_| IntakeError::Allocation)?;
+    let mut sorted_resources: Vec<&'s ResourceInput<'a>> =
+        crate::try_vec_exact(resources.len(), IntakeError::Allocation)?;
     sorted_resources.extend(resources.iter());
     sorted_resources.sort_unstable_by(|left, right| left.key.cmp(right.key));
     if sorted_resources
@@ -774,10 +761,8 @@ fn validate_inputs<'s, 'a>(
             return Err(IntakeError::InvalidTagEvidence);
         }
     }
-    let mut sorted_exclusions: Vec<&'s ExcludedResource<'a>> = Vec::new();
-    sorted_exclusions
-        .try_reserve_exact(exclusions.len())
-        .map_err(|_| IntakeError::Allocation)?;
+    let mut sorted_exclusions: Vec<&'s ExcludedResource<'a>> =
+        crate::try_vec_exact(exclusions.len(), IntakeError::Allocation)?;
     sorted_exclusions.extend(exclusions.iter());
     sorted_exclusions.sort_unstable_by(|left, right| left.key.cmp(right.key));
     if sorted_exclusions
@@ -825,10 +810,8 @@ fn validate_inputs<'s, 'a>(
             return Err(IntakeError::DuplicateSuppression);
         }
     }
-    let mut sorted_scopes: Vec<&ScopeEvidence<'_>> = Vec::new();
-    sorted_scopes
-        .try_reserve_exact(scopes.len())
-        .map_err(|_| IntakeError::Allocation)?;
+    let mut sorted_scopes: Vec<&ScopeEvidence<'_>> =
+        crate::try_vec_exact(scopes.len(), IntakeError::Allocation)?;
     sorted_scopes.extend(scopes.iter());
     sorted_scopes.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
     Ok((sorted_resources, sorted_exclusions, sorted_scopes))

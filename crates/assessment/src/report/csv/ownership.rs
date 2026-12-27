@@ -6,7 +6,7 @@ use crate::evidence::view::{
 };
 use crate::report::delivery::bounds::{BoundedReport, BoundsError, OutputLimits, PreparedReport};
 
-use super::field::{FieldError, MAX_CSV_FIELD_BYTES, append_field, encoded_field_len};
+use super::field::{self, FieldError, MAX_CSV_FIELD_BYTES, encoded_field_len};
 
 mod decision;
 #[cfg(inventory_verus)]
@@ -215,27 +215,16 @@ impl CapacityAccumulator {
         owner: OwnerCell<'_>,
         coverage: Coverage,
     ) -> Result<(), OwnershipCsvError> {
-        for (index, field) in [
+        let record_length = field::encoded_record_len(&[
             resource_id,
             owner.value.unwrap_or(""),
             resolution_text(owner),
             coverage.as_str(),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let field_length = encoded_field_len(field)?;
-            self.bytes = self
-                .bytes
-                .checked_add(field_length)
-                .and_then(|length| length.checked_add(usize::from(index < 3)))
-                .ok_or(OwnershipCsvError::OutputTooLarge)?;
-            self.exceeds_output_limit |= self.bytes > self.maximum_bytes;
-            self.exceeds_delivery_limit |= exceeds_delivery_limit(self.bytes, self.delivery_limit);
-        }
+        ])
+        .map_err(OwnershipCsvError::Field)?;
         self.bytes = self
             .bytes
-            .checked_add(2)
+            .checked_add(record_length)
             .ok_or(OwnershipCsvError::OutputTooLarge)?;
         self.exceeds_output_limit |= self.bytes > self.maximum_bytes;
         self.exceeds_delivery_limit |= exceeds_delivery_limit(self.bytes, self.delivery_limit);
@@ -630,53 +619,22 @@ fn output_capacity(
     delivery_limit: u128,
 ) -> Result<OutputCapacity, OwnershipCsvError> {
     let mut capacity = CapacityAccumulator::new(policy.maximum_bytes, delivery_limit);
-    let mut assignment_index = 0usize;
-    for resource in resources {
-        while assignments
-            .get(assignment_index)
-            .is_some_and(|assignment| assignment.resource < resource.resource)
-        {
-            assignment_index = assignment_index
-                .checked_add(1)
-                .ok_or(OwnershipCsvError::OutputTooLarge)?;
-        }
-        let start = assignment_index;
-        while assignments
-            .get(assignment_index)
-            .is_some_and(|assignment| assignment.resource == resource.resource)
-        {
-            let assignment = assignments
-                .get(assignment_index)
-                .ok_or(OwnershipCsvError::TooManyAssignments)?;
-            capacity.add_row(
-                resource.output_id.unwrap_or(""),
-                private_owner(resource, assignment, policy.expose_owners),
-                resource.coverage,
-            )?;
-            assignment_index = assignment_index
-                .checked_add(1)
-                .ok_or(OwnershipCsvError::OutputTooLarge)?;
-        }
-        if start == assignment_index {
-            capacity.add_row(
-                resource.output_id.unwrap_or(""),
-                empty_owner_cell(resource.coverage),
-                resource.coverage,
-            )?;
-        }
-    }
+    for_each_owner_row(
+        resources,
+        assignments,
+        policy.expose_owners,
+        |resource, owner| {
+            capacity.add_row(resource.output_id.unwrap_or(""), owner, resource.coverage)
+        },
+    )?;
     Ok(capacity.finish())
 }
 
-fn exceeds_delivery_limit(bytes: usize, limit: u128) -> bool {
-    u128::try_from(bytes).map_or(true, |bytes| bytes > limit)
-}
-
-fn write_rows(
-    output: &mut String,
-    resources: &[ResourceRow<'_>],
-    assignments: &[OwnershipAssignment<'_>],
+fn for_each_owner_row<'a>(
+    resources: &[ResourceRow<'a>],
+    assignments: &'a [OwnershipAssignment<'a>],
     expose_owners: bool,
+    mut visit: impl FnMut(&ResourceRow<'a>, OwnerCell<'a>) -> Result<(), OwnershipCsvError>,
 ) -> Result<(), OwnershipCsvError> {
     let mut assignment_index = 0usize;
     for resource in resources {
@@ -696,20 +654,31 @@ fn write_rows(
             let assignment = assignments
                 .get(assignment_index)
                 .ok_or(OwnershipCsvError::TooManyAssignments)?;
-            write_row(
-                output,
-                resource,
-                private_owner(resource, assignment, expose_owners),
-            )?;
+            visit(resource, private_owner(resource, assignment, expose_owners))?;
             assignment_index = assignment_index
                 .checked_add(1)
                 .ok_or(OwnershipCsvError::OutputTooLarge)?;
         }
         if start == assignment_index {
-            write_row(output, resource, empty_owner_cell(resource.coverage))?;
+            visit(resource, empty_owner_cell(resource.coverage))?;
         }
     }
     Ok(())
+}
+
+fn exceeds_delivery_limit(bytes: usize, limit: u128) -> bool {
+    u128::try_from(bytes).map_or(true, |bytes| bytes > limit)
+}
+
+fn write_rows(
+    output: &mut String,
+    resources: &[ResourceRow<'_>],
+    assignments: &[OwnershipAssignment<'_>],
+    expose_owners: bool,
+) -> Result<(), OwnershipCsvError> {
+    for_each_owner_row(resources, assignments, expose_owners, |resource, owner| {
+        write_row(output, resource, owner)
+    })
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -741,15 +710,16 @@ fn write_serialized_row(
     owner: OwnerCell<'_>,
     coverage: Coverage,
 ) -> Result<(), OwnershipCsvError> {
-    append_field(output, resource_id)?;
-    output.push(',');
-    append_field(output, owner.value.unwrap_or(""))?;
-    output.push(',');
-    output.push_str(resolution_text(owner));
-    output.push(',');
-    output.push_str(coverage.as_str());
-    output.push_str("\r\n");
-    Ok(())
+    field::append_record(
+        output,
+        &[
+            resource_id,
+            owner.value.unwrap_or(""),
+            resolution_text(owner),
+            coverage.as_str(),
+        ],
+    )
+    .map_err(OwnershipCsvError::Field)
 }
 
 fn empty_owner_cell(coverage: Coverage) -> OwnerCell<'static> {

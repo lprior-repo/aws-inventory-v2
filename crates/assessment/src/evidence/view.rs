@@ -673,10 +673,7 @@ impl<'a> ViewBuilder<'a> {
         {
             return Err(ViewError::InvalidSourceLink);
         }
-        let mut scopes = Vec::new();
-        scopes
-            .try_reserve_exact(scope_outcomes.len())
-            .map_err(|_| ViewError::Allocation)?;
+        let mut scopes = crate::try_vec_exact(scope_outcomes.len(), ViewError::Allocation)?;
         scopes.extend(scope_outcomes.iter().copied());
         scopes.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
         if scopes.array_windows::<2>().any(|[a, b]| a.scope == b.scope) {
@@ -687,10 +684,7 @@ impl<'a> ViewBuilder<'a> {
         let partial_scopes = outcome_counts.partial;
         let unavailable_scopes = outcome_counts.unavailable;
         let unknown_scopes = outcome_counts.unknown;
-        let mut coverage = Vec::new();
-        coverage
-            .try_reserve_exact(resource_coverage.len())
-            .map_err(|_| ViewError::Allocation)?;
+        let mut coverage = crate::try_vec_exact(resource_coverage.len(), ViewError::Allocation)?;
         coverage.extend(resource_coverage.iter().copied());
         coverage.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
         if coverage
@@ -794,10 +788,8 @@ impl<'a> ViewBuilder<'a> {
         if scope_explanations.len() != outcome_counts.incomplete {
             return Err(ViewError::ScopeExplanationCountMismatch);
         }
-        let mut explanations = Vec::new();
-        explanations
-            .try_reserve_exact(scope_explanations.len())
-            .map_err(|_| ViewError::Allocation)?;
+        let mut explanations =
+            crate::try_vec_exact(scope_explanations.len(), ViewError::Allocation)?;
         explanations.extend(scope_explanations.iter().copied());
         explanations.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
         let mut incomplete_scopes = scopes
@@ -817,10 +809,7 @@ impl<'a> ViewBuilder<'a> {
         if incomplete_scopes.next().is_some() {
             return Err(ViewError::ScopeExplanationCountMismatch);
         }
-        let mut links = Vec::new();
-        links
-            .try_reserve_exact(source_links.len())
-            .map_err(|_| ViewError::Allocation)?;
+        let mut links = crate::try_vec_exact(source_links.len(), ViewError::Allocation)?;
         links.extend(
             source_links
                 .iter()
@@ -838,17 +827,11 @@ impl<'a> ViewBuilder<'a> {
         links.dedup_by(|left, right| {
             left.key == right.key && left.evidence_source == right.evidence_source
         });
-        let mut bindings = Vec::new();
-        bindings
-            .try_reserve_exact(finding_resources.len())
-            .map_err(|_| ViewError::Allocation)?;
+        let mut bindings = crate::try_vec_exact(finding_resources.len(), ViewError::Allocation)?;
         bindings.extend(finding_resources.iter().copied());
         bindings.sort_unstable_by_key(|binding| binding.finding.stable_id());
 
-        let mut ranked = Vec::new();
-        ranked
-            .try_reserve_exact(findings.len())
-            .map_err(|_| ViewError::Allocation)?;
+        let mut ranked = crate::try_vec_exact(findings.len(), ViewError::Allocation)?;
         for finding in findings.iter().copied() {
             let resource = finding_resource_binding(
                 &bindings,

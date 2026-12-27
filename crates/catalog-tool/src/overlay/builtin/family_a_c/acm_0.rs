@@ -17,16 +17,12 @@ plans! { part_0 {
     ("GetAcmeExternalAccountBindingCredentials", denied(DenyReason::Secret)),
     ("GetInventoryConfiguration", deferred("No reviewed inventory identity or safe configuration read binding is available.")),
     ("GetInventoryInsights", deferred("No reviewed inventory root or endpoint contract is available.")),
-    ("ListAcmeDomainValidations", project!(
-            super::regional_arn("AcmeDomainValidations", "AcmeDomainValidationArn", Some(("NextToken", "NextToken")))?, ["AcmeDomainValidationArn"],
-            expand: from_binding("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn")?)),
+    ("ListAcmeDomainValidations", arn_expanded("AcmeDomainValidations", "AcmeDomainValidationArn", NEXT_TOKEN_UPPER, &["AcmeDomainValidationArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
     arn_listing("ListAcmeEndpoints", "AcmeEndpoints", "AcmeEndpointArn", "NextToken")?,
 }}
 
 plans! { part_1 {
-    ("ListAcmeExternalAccountBindings", project!(
-            super::regional_arn("ExternalAccountBindings", "AcmeExternalAccountBindingArn", Some(("NextToken", "NextToken")))?, ["AcmeExternalAccountBindingArn"],
-            expand: from_binding("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn")?)),
+    ("ListAcmeExternalAccountBindings", arn_expanded("ExternalAccountBindings", "AcmeExternalAccountBindingArn", NEXT_TOKEN_UPPER, &["AcmeExternalAccountBindingArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
     ("ListInventoryFindings", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable finding identity is available.")),
     ("ListInventoryRelatedResources", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable related-resource identity is available.")),
     ("ListInventoryUsages", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable usage identity is available.")),
@@ -87,7 +83,7 @@ plans! { part_1 {
             ..super::regional_arn(
                 "CertificateSummaryList",
                 "CertificateArn",
-                Some(("NextToken", "NextToken")),
+                NEXT_TOKEN_UPPER,
             )?
         }),
     ("ListTagsForCertificate", TagEndpoint {

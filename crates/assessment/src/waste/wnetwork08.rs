@@ -207,16 +207,10 @@ pub struct NetworkWasteReportItem<'a> {
 }
 
 impl<'a> NetworkWasteReportItem<'a> {
-    pub const fn subject(&self) -> u64 {
-        self.subject
-    }
-
-    pub const fn resource(&self) -> Option<&'a ResourceKey> {
-        self.resource
-    }
-
-    pub const fn assessment(&self) -> Assessment {
-        self.assessment
+    read_fields! {
+        const_value subject: u64;
+        const_value resource: Option<&'a ResourceKey>;
+        const_value assessment: Assessment;
     }
 }
 

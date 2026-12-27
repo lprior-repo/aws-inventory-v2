@@ -3,88 +3,35 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::classes::DenyReason;
 use crate::overlay::{ExecutionBranch, FixedValue, NameError, Scope, ServiceOverlay};
 
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            AcceptAgreementCancellationRequest,
-            AcceptAgreementPaymentRequest,
-            AcceptAgreementRequest,
-            BatchCreateBillingAdjustmentRequest,
-            CancelAgreement,
-            CancelAgreementCancellationRequest,
-            CancelAgreementPaymentRequest,
-            CreateAgreementRequest,
-            RejectAgreementCancellationRequest,
-            RejectAgreementPaymentRequest,
-            SendAgreementCancellationRequest,
-            SendAgreementPaymentRequest,
-            UpdatePurchaseOrders,
-            AcceptAgreementApproval,
-            CancelAgreementRequest,
-            RejectAgreementApproval,
-            StartAgreementApprovals
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(
-        ops![
-            DescribeAgreement,
-            GetAgreementEntitlements,
-            GetAgreementTerms
-        ],
-        "agreementId",
-    ),
-    Group::context(
-        ops![GetAgreementCancellationRequest],
-        "agreementCancellationRequestId, agreementId",
-    ),
-    Group::context(
-        ops![GetAgreementPaymentRequest],
-        "paymentRequestId, agreementId",
-    ),
-    Group::context(
-        ops![GetBillingAdjustmentRequest],
-        "agreementId, billingAdjustmentRequestId",
-    ),
-    Group::context(
-        ops![
-            ListAgreementCancellationRequests,
-            ListAgreementPaymentRequests
-        ],
-        "partyType",
-    ),
-    Group::summary(ops![ListAgreementCharges, ListBillingAdjustmentRequests]),
-    Group::context(ops![ListAgreementInvoiceLineItems], "agreementId, groupBy"),
-    Group::defer(
-        ops![
-            GetAgreementApproval,
-            GetAgreementContacts,
-            GetAgreementRequest,
-            GetAgreementRequestApprovalPlans,
-            GetAgreementRequestTerms
-        ],
-        "Requires agreement/request identifiers not produced by the reviewed SearchAgreements inventory binding; contact and request data remain unapproved.",
-    ),
-    Group::defer(
-        ops![ListAgreementApprovals, ListAgreementRequests],
-        "Requires partyType and agreement-request context not supplied by a reviewed inventory root; no complete resource identity contract is approved.",
-    ),
-];
-
-const RESOURCES: &[Resource] = &[Resource::account_inventory(
-    "SearchAgreements",
-    "agreementViewSummaries",
-    Id::Key(&["agreementId"]),
-    Some(("nextToken", "nextToken")),
-    &[
-        "agreementId",
-        "agreementType",
-        "status",
-        "initialAgreementId",
-        "endTimeBehaviorType",
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        AcceptAgreementCancellationRequest, AcceptAgreementPaymentRequest, AcceptAgreementRequest,
+        BatchCreateBillingAdjustmentRequest, CancelAgreement, CancelAgreementCancellationRequest,
+        CancelAgreementPaymentRequest, CreateAgreementRequest, RejectAgreementCancellationRequest,
+        RejectAgreementPaymentRequest, SendAgreementCancellationRequest,
+        SendAgreementPaymentRequest, UpdatePurchaseOrders, AcceptAgreementApproval,
+        CancelAgreementRequest, RejectAgreementApproval, StartAgreementApprovals,
     ],
-    None,
-)];
+    context("agreementId") => [DescribeAgreement, GetAgreementEntitlements, GetAgreementTerms],
+    context("agreementCancellationRequestId, agreementId") => [GetAgreementCancellationRequest],
+    context("paymentRequestId, agreementId") => [GetAgreementPaymentRequest],
+    context("agreementId, billingAdjustmentRequestId") => [GetBillingAdjustmentRequest],
+    context("partyType") => [ListAgreementCancellationRequests, ListAgreementPaymentRequests],
+    summary => [ListAgreementCharges, ListBillingAdjustmentRequests],
+    context("agreementId, groupBy") => [ListAgreementInvoiceLineItems],
+    defer("Requires agreement/request identifiers not produced by the reviewed SearchAgreements inventory binding; contact and request data remain unapproved.") => [
+        GetAgreementApproval, GetAgreementContacts, GetAgreementRequest,
+        GetAgreementRequestApprovalPlans, GetAgreementRequestTerms,
+    ],
+    defer("Requires partyType and agreement-request context not supplied by a reviewed inventory root; no complete resource identity contract is approved.") => [
+        ListAgreementApprovals, ListAgreementRequests,
+    ],
+};
+
+const RESOURCES: &[Resource] = &[
+    inventory!(Account "SearchAgreements", "agreementViewSummaries", Id::Key(&["agreementId"]), LowerNext,
+    &["agreementId", "agreementType", "status", "initialAgreementId", "endTimeBehaviorType"]),
+];
 
 fn filter(key: &str, value: &str) -> Result<FixedValue, NameError> {
     FixedValue::structure([

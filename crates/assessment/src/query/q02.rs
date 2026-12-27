@@ -286,9 +286,7 @@ pub fn query<'a>(
     }
     validate_mapping_version(request.mapping_version)?;
     mapping::validate_kind_contract(catalog, request.kind)?;
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(request.limit)
-        .map_err(|_| ProjectionError::Allocation)?;
+    let mut rows = crate::try_vec_exact(request.limit, ProjectionError::Allocation)?;
     let fingerprint = snapshot_fingerprint(snapshot);
     if request.after.is_some_and(|cursor| {
         cursor.scope != request.scope
@@ -417,10 +415,7 @@ fn scan_unknown_kind_evidence<'a>(
     ),
     ProjectionError,
 > {
-    let mut evidence = Vec::new();
-    evidence
-        .try_reserve_exact(MAX_UNKNOWN_FIELDS)
-        .map_err(|_| ProjectionError::Allocation)?;
+    let mut evidence = crate::try_vec_exact(MAX_UNKNOWN_FIELDS, ProjectionError::Allocation)?;
     let mut after = None;
     let mut page_count = 0usize;
     let mut coverage = q01::ScopeCoverageState::Uncovered;
@@ -443,10 +438,8 @@ fn scan_unknown_kind_evidence<'a>(
             let provenance = relation
                 .provenance_for(resource)
                 .ok_or(ProjectionError::MalformedRecord)?;
-            let mut owned_provenance = Vec::new();
-            owned_provenance
-                .try_reserve_exact(provenance.len())
-                .map_err(|_| ProjectionError::Allocation)?;
+            let mut owned_provenance =
+                crate::try_vec_exact(provenance.len(), ProjectionError::Allocation)?;
             owned_provenance.extend_from_slice(provenance);
             evidence.push(UnknownKindEvidence {
                 identity: resource.identity,
@@ -533,10 +526,7 @@ fn service_provenance<'a>(
         .len()
         .checked_add(unknown.len())
         .ok_or(ProjectionError::Allocation)?;
-    let mut provenance = Vec::new();
-    provenance
-        .try_reserve_exact(capacity)
-        .map_err(|_| ProjectionError::Allocation)?;
+    let mut provenance = crate::try_vec_exact(capacity, ProjectionError::Allocation)?;
     provenance.extend(source.iter().copied().map(ServiceProvenance::Source));
     provenance.extend(
         unknown
@@ -646,14 +636,9 @@ fn project_record<'a>(
     if !decision::source_fields_within_limit(field_count, MAX_SOURCE_FIELDS) {
         return Err(ProjectionError::SourceFieldLimit);
     }
-    let mut fields = Vec::new();
-    fields
-        .try_reserve_exact(mapping.len())
-        .map_err(|_| ProjectionError::Allocation)?;
-    let mut unknown_source_fields = Vec::new();
-    unknown_source_fields
-        .try_reserve_exact(MAX_UNKNOWN_FIELDS)
-        .map_err(|_| ProjectionError::Allocation)?;
+    let mut fields = crate::try_vec_exact(mapping.len(), ProjectionError::Allocation)?;
+    let mut unknown_source_fields =
+        crate::try_vec_exact(MAX_UNKNOWN_FIELDS, ProjectionError::Allocation)?;
     for mapped in mapping {
         let mut value = project_path(root, mapped)?;
         if mapped.view_name == "id" {
@@ -775,13 +760,8 @@ fn unknown_fields(
     mapping: &[MappingField],
     catalog: Catalog<'_>,
 ) -> Result<Vec<UnknownSourceField>, ProjectionError> {
-    let mut unknown = Vec::new();
-    unknown
-        .try_reserve_exact(MAX_UNKNOWN_FIELDS)
-        .map_err(|_| ProjectionError::Allocation)?;
-    let mut path = Vec::new();
-    path.try_reserve_exact(32)
-        .map_err(|_| ProjectionError::Allocation)?;
+    let mut unknown = crate::try_vec_exact(MAX_UNKNOWN_FIELDS, ProjectionError::Allocation)?;
+    let mut path = crate::try_vec_exact(32, ProjectionError::Allocation)?;
     let mut visited = 0usize;
     collect_unknown_fields(
         root,
@@ -812,10 +792,7 @@ fn source_path_segment(
 }
 
 fn copy_source_path(path: &[SourcePathSegment]) -> Result<Vec<SourcePathSegment>, ProjectionError> {
-    let mut owned = Vec::new();
-    owned
-        .try_reserve_exact(path.len())
-        .map_err(|_| ProjectionError::Allocation)?;
+    let mut owned = crate::try_vec_exact(path.len(), ProjectionError::Allocation)?;
     for segment in path {
         let segment = match segment {
             SourcePathSegment::Field(id) => SourcePathSegment::Field(*id),

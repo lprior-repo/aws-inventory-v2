@@ -51,7 +51,7 @@ plans! { part_0 {
                 path("apps.environmentVariables")?,
                 path("apps.autoBranchCreationConfig.environmentVariables")?,
             ],
-            ..super::regional_arn("apps", "appArn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("apps", "appArn", NEXT_TOKEN)?
         }),
     ("ListBranches", OperationOverlay {
             class: Some(OverlayClass::Expand),
@@ -63,11 +63,9 @@ plans! { part_0 {
                 path("branches.environmentVariables")?,
             ],
             queryable: vec![path("branchArn")?, path("branchName")?],
-            ..super::regional_arn("branches", "branchArn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("branches", "branchArn", NEXT_TOKEN)?
         }),
-    ("ListDomainAssociations", project!(
-            super::regional_arn("domainAssociations", "domainAssociationArn", Some(("nextToken", "nextToken")))?, ["domainAssociationArn", "domainName"],
-            expand: from_binding("appId", "ListApps", "appId")?)),
+    ("ListDomainAssociations", arn_expanded("domainAssociations", "domainAssociationArn", NEXT_TOKEN, &["domainAssociationArn", "domainName"], ("appId", "ListApps", "appId"))?),
     ("ListWebhooks", denied(DenyReason::Secret)),
 }}
 

@@ -1,8 +1,5 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn};
 
-pub(super) const CALLS: &[Inventory] =
-    &[
-        Inventory::arn("ListSecrets", "SecretList", "ARN", Inventory::NEXT_REGION)
-            .input(&[Input::Boolean("IncludePlannedDeletion", true)])
-            .tags("Tags"),
-    ];
+pub(super) const CALLS: &[Inventory] = &[arn("ListSecrets", "SecretList", "ARN")
+    .input(&[Input::Boolean("IncludePlannedDeletion", true)])
+    .tags("Tags")];

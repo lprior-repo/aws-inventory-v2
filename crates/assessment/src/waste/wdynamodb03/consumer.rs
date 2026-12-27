@@ -90,16 +90,10 @@ pub struct DynamoDbAssessment {
 
 #[cfg(not(inventory_verus))]
 impl DynamoDbAssessment {
-    pub fn items(&self) -> &[DynamoDbResult] {
-        &self.items
-    }
-
-    pub fn priced_total_monthly_savings(&self) -> i128 {
-        self.priced_total_monthly_savings
-    }
-
-    pub fn publication(&self) -> &[DynamoDbResult] {
-        &self.publication
+    read_fields! {
+        borrow items: &[DynamoDbResult];
+        value priced_total_monthly_savings: i128;
+        borrow publication: &[DynamoDbResult];
     }
 }
 

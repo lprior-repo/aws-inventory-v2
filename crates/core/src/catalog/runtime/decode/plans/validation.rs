@@ -81,11 +81,22 @@ fn identity(parts: &PlanParts<'_>, item: Target) -> Result<(), RuntimeCatalogErr
 }
 
 pub(super) fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
-    if matches!(tags::target_kind(service, target)?, "string" | "enum") {
+    if text_kind(tags::target_kind(service, target)?) {
         Ok(())
     } else {
         Err(RuntimeCatalogError::Capability)
     }
+}
+
+pub(super) fn text_kind(kind: &str) -> bool {
+    matches!(kind, "string" | "enum")
+}
+
+pub(super) fn scalar_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean"
+    )
 }
 fn transformed(
     service: Service<'_>,
@@ -124,10 +135,7 @@ fn transformed(
 }
 
 pub(super) fn scalar(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogError> {
-    if matches!(
-        tags::target_kind(service, target)?,
-        "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean"
-    ) {
+    if scalar_kind(tags::target_kind(service, target)?) {
         Ok(())
     } else {
         Err(RuntimeCatalogError::Capability)
@@ -271,7 +279,7 @@ fn token_kind(
 ) -> Result<(), RuntimeCatalogError> {
     let kind = tags::target_kind(service, target)?;
     let valid = match value_type {
-        TokenType::String => matches!(kind, "string" | "enum"),
+        TokenType::String => text_kind(kind),
         TokenType::Integer => matches!(kind, "byte" | "short" | "integer" | "long"),
         TokenType::Boolean => kind == "boolean",
     };
@@ -393,12 +401,7 @@ pub(super) fn source_compatible(
     let target = tags::resolve(child.service(), child.operation().input()?, destination)?;
     let source_kind = tags::target_kind(source.service(), source_target)?;
     let target_kind = tags::target_kind(child.service(), target)?;
-    if source_kind == target_kind
-        || matches!(
-            (source_kind, target_kind),
-            ("string", "enum") | ("enum", "string")
-        )
-    {
+    if source_kind == target_kind || (text_kind(source_kind) && text_kind(target_kind)) {
         Ok(())
     } else {
         Err(RuntimeCatalogError::Capability)

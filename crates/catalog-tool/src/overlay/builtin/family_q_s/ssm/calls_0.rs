@@ -1,66 +1,39 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
+    key(
         "DescribeInstanceInformation",
         "InstanceInformationList",
         &["InstanceId"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
+    key(
         "DescribeMaintenanceWindows",
         "WindowIdentities",
         &["WindowId"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
-        "DescribeParameters",
-        "Parameters",
-        &["Name"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
+    key("DescribeParameters", "Parameters", &["Name"]),
+    key(
         "DescribePatchBaselines",
         "BaselineIdentities",
         &["BaselineId"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Filter("Filters", "Key", "OWNER", &["Self"])]),
-    Inventory::key(
-        "ListAssociations",
-        "Associations",
-        &["AssociationId"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListOpsMetadata",
-        "OpsMetadataList",
-        "OpsMetadataArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
+    key("ListAssociations", "Associations", &["AssociationId"]),
+    arn("ListOpsMetadata", "OpsMetadataList", "OpsMetadataArn"),
+    key(
         "ListResourceDataSync",
         "ResourceDataSyncItems",
         &["SyncName", "SyncType"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
-        "DescribeActivations",
-        "ActivationList",
-        &["ActivationId"],
-        Inventory::NEXT_REGION,
-    )
-    .tags("Tags"),
-    Inventory::key(
+    key("DescribeActivations", "ActivationList", &["ActivationId"]).tags("Tags"),
+    key(
         "ListCloudConnectors",
         "CloudConnectors",
         &["CloudConnectorId"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
+    key(
         "DescribeInventoryDeletions",
         "InventoryDeletions",
         &["DeletionId"],
-        Inventory::NEXT_REGION,
     ),
 ];

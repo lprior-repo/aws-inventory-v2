@@ -1,12 +1,10 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT, Row};
 
-const ROWS: &[Row] = &[
-    Row::key(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_key(
         "DescribeLanguageModel",
         "LanguageModel",
         &["ModelName"],
-        None,
         &[
             "ModelName",
             "LanguageCode",
@@ -16,51 +14,43 @@ const ROWS: &[Row] = &[
             "FailureReason",
         ],
     )
-    .bind(&[BindingSpec::From(
-        "ModelName",
-        "ListLanguageModels",
-        "ModelName",
-    )]),
-    Row::key(
+    .same("ModelName", "ListLanguageModels"),
+    Row::get_key(
         "GetCallAnalyticsCategory",
         "CategoryProperties",
         &["CategoryName"],
-        None,
         &["CategoryName", "InputType"],
     )
     .tags("Tags")
-    .bind(&[BindingSpec::From(
-        "CategoryName",
-        "ListCallAnalyticsCategories",
-        "CategoryName",
-    )]),
-    Row::key(
+    .same("CategoryName", "ListCallAnalyticsCategories"),
+    Row::list_key(
         "ListCallAnalyticsCategories",
         "Categories",
         &["CategoryName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &["CategoryName", "InputType"],
     )
-    .tags("Tags")
-    .page(100),
-    Row::key(
+    .tags("Tags"),
+    Row::list_key(
         "ListCallAnalyticsJobs",
         "CallAnalyticsJobSummaries",
         &["CallAnalyticsJobName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "CallAnalyticsJobName",
             "LanguageCode",
             "CallAnalyticsJobStatus",
             "FailureReason",
         ],
-    )
-    .page(100),
-    Row::key(
+    ),
+    Row::list_key(
         "ListLanguageModels",
         "Models",
         &["ModelName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "ModelName",
             "LanguageCode",
@@ -69,26 +59,26 @@ const ROWS: &[Row] = &[
             "UpgradeAvailability",
             "FailureReason",
         ],
-    )
-    .page(100),
-    Row::key(
+    ),
+    Row::list_key(
         "ListMedicalScribeJobs",
         "MedicalScribeJobSummaries",
         &["MedicalScribeJobName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "MedicalScribeJobName",
             "LanguageCode",
             "MedicalScribeJobStatus",
             "FailureReason",
         ],
-    )
-    .page(100),
-    Row::key(
+    ),
+    Row::list_key(
         "ListMedicalTranscriptionJobs",
         "MedicalTranscriptionJobSummaries",
         &["MedicalTranscriptionJobName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "MedicalTranscriptionJobName",
             "LanguageCode",
@@ -99,21 +89,21 @@ const ROWS: &[Row] = &[
             "ContentIdentificationType",
             "Type",
         ],
-    )
-    .page(100),
-    Row::key(
+    ),
+    Row::list_key(
         "ListMedicalVocabularies",
         "Vocabularies",
         &["VocabularyName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &["VocabularyName", "LanguageCode", "VocabularyState"],
-    )
-    .page(100),
-    Row::key(
+    ),
+    Row::list_key(
         "ListTranscriptionJobs",
         "TranscriptionJobSummaries",
         &["TranscriptionJobName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "TranscriptionJobName",
             "LanguageCode",
@@ -123,26 +113,21 @@ const ROWS: &[Row] = &[
             "IdentifyLanguage",
             "IdentifyMultipleLanguages",
         ],
-    )
-    .page(100),
-    Row::key(
+    ),
+    Row::list_key(
         "ListVocabularies",
         "Vocabularies",
         &["VocabularyName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &["VocabularyName", "LanguageCode", "VocabularyState"],
-    )
-    .page(100),
-    Row::key(
+    ),
+    Row::list_key(
         "ListVocabularyFilters",
         "VocabularyFilters",
         &["VocabularyFilterName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &["VocabularyFilterName", "LanguageCode"],
-    )
-    .page(100),
+    ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

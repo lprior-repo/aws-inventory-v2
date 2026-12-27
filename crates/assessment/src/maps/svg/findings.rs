@@ -21,22 +21,18 @@ pub(super) fn render_finding(
         "<g id=\"finding-{}-{finding_index}\" class=\"finding\" data-period=\"{}\" data-rule=\"",
         finding_identity_id(finding)?,
         finding.period()
-    )
-    .map_err(|_| RenderError::SizeOverflow)?;
+    )?;
     escaped_bytes(output, finding.rule_id())?;
-    output
-        .write_str("\" data-version=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-version=\"")?;
     escaped_bytes(output, finding.rule_version())?;
-    output
-        .write_str("\" data-subject=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-subject=\"")?;
     escaped_bytes(output, finding.subject_key())?;
-    output
-        .write_str("\" data-stable-id=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-stable-id=\"")?;
     write_hex(output, finding.stable_id().as_bytes())?;
-    write!(output, "\"><rect x=\"{FINDING_X}\" y=\"{block_y}\" width=\"{card_width}\" height=\"{block_height}\" rx=\"4\"/><text class=\"field\" x=\"{FINDING_TEXT_X}\" y=\"{text_y}\">").map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "\"><rect x=\"{FINDING_X}\" y=\"{block_y}\" width=\"{card_width}\" height=\"{block_height}\" rx=\"4\"/><text class=\"field\" x=\"{FINDING_TEXT_X}\" y=\"{text_y}\">"
+    )?;
     let mut text = TextWrap {
         output,
         x: FINDING_TEXT_X,
@@ -56,13 +52,9 @@ pub(super) fn render_finding(
     text.push(" · stable-id ")?;
     text.push_hex(finding.stable_id().as_bytes())?;
     text.finish()?;
-    output
-        .write_str("</text>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</text>")?;
     render_finding_provenance(output, finding, finding_index)?;
-    output
-        .write_str("</g>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</g>")?;
     Ok(block_height)
 }
 
@@ -89,12 +81,9 @@ fn render_provenance(
         "<g id=\"finding-{}-{finding_index}-provenance-{}-{index}\" data-source=\"",
         finding_identity_id(finding)?,
         provenance_identity_id(finding, index, provenance)?
-    )
-    .map_err(|_| RenderError::SizeOverflow)?;
+    )?;
     escaped_bytes(output, provenance.source())?;
-    output
-        .write_str("\" data-evidence-reference=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-evidence-reference=\"")?;
     write_hex(output, provenance.evidence_reference().as_bytes())?;
     let observation = provenance.observation();
     let eligibility_label = match provenance.context().eligibility() {
@@ -103,11 +92,19 @@ fn render_provenance(
         Eligibility::Unknown => "unknown",
     };
     let context = provenance.context();
-    write!(output, "\" data-observed-at-ms=\"{}\" data-coverage=\"{}\" data-reason=\"{}\" data-next-action=\"{}\" data-eligibility=\"{}\" data-scope=\"", observation.observed_at_ms(), coverage_label(observation.coverage_class()), reason_label(observation.reason_code()), next_action_label(observation.next_action()), eligibility_label).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "\" data-observed-at-ms=\"{}\" data-coverage=\"{}\" data-reason=\"{}\" data-next-action=\"{}\" data-eligibility=\"{}\" data-scope=\"",
+        observation.observed_at_ms(),
+        coverage_label(observation.coverage_class()),
+        reason_label(observation.reason_code()),
+        next_action_label(observation.next_action()),
+        eligibility_label
+    )?;
     if let ResourceScope::Known(scope) = context.scope() {
         escaped_bytes(output, scope.as_bytes())?;
     }
-    write!(output, "\" data-confidence-permille=\"{}\" data-amount-basis=\"{}\" data-amount-micros=\"{}\" data-estimate-absent=\"{}\" data-estimate-known-zero=\"{}\"/>", observation.confidence_permille(), observation.amount_basis_code(), amount_micros(observation.amount_basis()), observation.estimate_is_absent(), observation.estimate_is_known_zero()).map_err(|_| RenderError::SizeOverflow)
+    write!(output, "\" data-confidence-permille=\"{}\" data-amount-basis=\"{}\" data-amount-micros=\"{}\" data-estimate-absent=\"{}\" data-estimate-known-zero=\"{}\"/>", observation.confidence_permille(), observation.amount_basis_code(), amount_micros(observation.amount_basis()), observation.estimate_is_absent(), observation.estimate_is_known_zero()).map_err(RenderError::from)
 }
 
 fn amount_micros(basis: AmountBasis) -> u64 {
@@ -138,5 +135,5 @@ pub(super) fn render_evidence_header(
         output,
         "<text class=\"section-title\" x=\"24\" y=\"{y}\">Snapshot evidence</text>"
     )
-    .map_err(|_| RenderError::SizeOverflow)
+    .map_err(RenderError::from)
 }

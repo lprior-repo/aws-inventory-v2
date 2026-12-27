@@ -23,7 +23,7 @@ plans! { part_0 {
             ..super::regional_arn(
                 "CertificateAuthorities",
                 "Arn",
-                Some(("NextToken", "NextToken")),
+                NEXT_TOKEN_UPPER,
             )?
         }),
     ("ListPermissions", OperationOverlay {
@@ -40,7 +40,7 @@ plans! { part_0 {
                     IdentityField::Selected(path("Principal")?),
                 ]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
 }}

@@ -2,124 +2,42 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CreateDataset,
-            CreateInferenceScheduler,
-            CreateLabel,
-            CreateLabelGroup,
-            CreateModel,
-            CreateRetrainingScheduler,
-            DeleteDataset,
-            DeleteInferenceScheduler,
-            DeleteLabel,
-            DeleteLabelGroup,
-            DeleteModel,
-            DeleteResourcePolicy,
-            DeleteRetrainingScheduler,
-            ImportDataset,
-            ImportModelVersion,
-            PutResourcePolicy,
-            StartDataIngestionJob,
-            StartInferenceScheduler,
-            StartRetrainingScheduler,
-            StopInferenceScheduler,
-            StopRetrainingScheduler,
-            TagResource,
-            UntagResource,
-            UpdateActiveModelVersion,
-            UpdateInferenceScheduler,
-            UpdateLabelGroup,
-            UpdateModel,
-            UpdateRetrainingScheduler
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(ops![DescribeDataIngestionJob], "JobId"),
-    Group::context(ops![DescribeDataset, ListSensorStatistics], "DatasetName"),
-    Group::context(
-        ops![DescribeInferenceScheduler, ListInferenceExecutions],
-        "InferenceSchedulerName",
-    ),
-    Group::deny(ops![DescribeLabel, ListLabels], DenyReason::Content),
-    Group::context(ops![DescribeLabelGroup], "LabelGroupName"),
-    Group::context(
-        ops![
-            DescribeModel,
-            DescribeRetrainingScheduler,
-            ListModelVersions
-        ],
-        "ModelName",
-    ),
-    Group::context(ops![DescribeModelVersion], "ModelName, ModelVersion"),
-    Group::context(
-        ops![DescribeResourcePolicy, ListTagsForResource],
-        "ResourceArn",
-    ),
-    Group::summary(ops![ListDataIngestionJobs]),
-    Group::context(
-        ops![ListInferenceEvents],
-        "InferenceSchedulerName, IntervalStartTime, IntervalEndTime",
-    ),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CreateDataset, CreateInferenceScheduler, CreateLabel, CreateLabelGroup, CreateModel,
+        CreateRetrainingScheduler, DeleteDataset, DeleteInferenceScheduler, DeleteLabel,
+        DeleteLabelGroup, DeleteModel, DeleteResourcePolicy, DeleteRetrainingScheduler,
+        ImportDataset, ImportModelVersion, PutResourcePolicy, StartDataIngestionJob,
+        StartInferenceScheduler, StartRetrainingScheduler, StopInferenceScheduler,
+        StopRetrainingScheduler, TagResource, UntagResource, UpdateActiveModelVersion,
+        UpdateInferenceScheduler, UpdateLabelGroup, UpdateModel, UpdateRetrainingScheduler,
+    ],
+    context("JobId") => [DescribeDataIngestionJob],
+    context("DatasetName") => [DescribeDataset, ListSensorStatistics],
+    context("InferenceSchedulerName") => [DescribeInferenceScheduler, ListInferenceExecutions],
+    deny(DenyReason::Content) => [DescribeLabel, ListLabels],
+    context("LabelGroupName") => [DescribeLabelGroup],
+    context("ModelName") => [DescribeModel, DescribeRetrainingScheduler, ListModelVersions],
+    context("ModelName, ModelVersion") => [DescribeModelVersion],
+    context("ResourceArn") => [DescribeResourcePolicy, ListTagsForResource],
+    summary => [ListDataIngestionJobs],
+    context("InferenceSchedulerName, IntervalStartTime, IntervalEndTime") => [ListInferenceEvents],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListDatasets",
-        "DatasetSummaries",
-        Id::Arn("DatasetArn"),
-        Some(("NextToken", "NextToken")),
-        &["DatasetArn", "DatasetName", "Status"],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListInferenceSchedulers",
-        "InferenceSchedulerSummaries",
-        Id::Arn("InferenceSchedulerArn"),
-        Some(("NextToken", "NextToken")),
-        &[
-            "InferenceSchedulerArn",
-            "ModelName",
-            "ModelArn",
-            "InferenceSchedulerName",
-            "Status",
-        ],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListModels",
-        "ModelSummaries",
-        Id::Arn("ModelArn"),
-        Some(("NextToken", "NextToken")),
-        &[
-            "ModelArn",
-            "ModelName",
-            "DatasetName",
-            "DatasetArn",
-            "Status",
-            "ActiveModelVersionArn",
-            "LatestScheduledRetrainingStatus",
-            "RetrainingSchedulerStatus",
-        ],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListLabelGroups",
-        "LabelGroupSummaries",
-        Id::Arn("LabelGroupArn"),
-        Some(("NextToken", "NextToken")),
-        &["LabelGroupArn", "LabelGroupName"],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListRetrainingSchedulers",
-        "RetrainingSchedulerSummaries",
-        Id::Arn("ModelArn"),
-        Some(("NextToken", "NextToken")),
-        &["ModelArn", "ModelName", "Status"],
-        None,
-    ),
+    inventory!(Region "ListDatasets", "DatasetSummaries", Id::Arn("DatasetArn"), Next,
+        &["DatasetArn", "DatasetName", "Status"]),
+    inventory!(Region "ListInferenceSchedulers", "InferenceSchedulerSummaries", Id::Arn("InferenceSchedulerArn"), Next,
+        &["InferenceSchedulerArn", "ModelName", "ModelArn", "InferenceSchedulerName", "Status"]),
+    inventory!(Region "ListModels", "ModelSummaries", Id::Arn("ModelArn"), Next,
+    &[
+        "ModelArn", "ModelName", "DatasetName", "DatasetArn", "Status", "ActiveModelVersionArn",
+        "LatestScheduledRetrainingStatus", "RetrainingSchedulerStatus",
+    ]),
+    inventory!(Region "ListLabelGroups", "LabelGroupSummaries", Id::Arn("LabelGroupArn"), Next,
+        &["LabelGroupArn", "LabelGroupName"]),
+    inventory!(Region "ListRetrainingSchedulers", "RetrainingSchedulerSummaries", Id::Arn("ModelArn"), Next,
+        &["ModelArn", "ModelName", "Status"]),
 ];
 
 define_overlay!("lookoutequipment", GROUPS, RESOURCES);

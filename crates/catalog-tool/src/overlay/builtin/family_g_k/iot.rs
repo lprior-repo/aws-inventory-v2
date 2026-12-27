@@ -15,17 +15,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "ListAttachedPolicies",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "policies",
-                        qualified("target", "policyArn")?,
-                        policy::MARKER,
-                    )?,
-                    "target",
-                    "ListThingGroups",
-                    "groupArn",
-                )?,
+            policy::bound_listing(
+                "policies",
+                qualified("target", "policyArn")?,
+                policy::MARKER,
+                "target",
+                "ListThingGroups",
+                "groupArn",
                 &["policyArn", "policyName"],
             )?,
         ),
@@ -316,17 +312,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "ListCertificatesByCA",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "certificates",
-                        policy::arn("certificateArn")?,
-                        policy::MARKER,
-                    )?,
-                    "caCertificateId",
-                    "ListCACertificates",
-                    "certificateId",
-                )?,
+            policy::bound_listing(
+                "certificates",
+                policy::arn("certificateArn")?,
+                policy::MARKER,
+                "caCertificateId",
+                "ListCACertificates",
+                "certificateId",
                 &[
                     "certificateArn",
                     "certificateId",
@@ -440,42 +432,32 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ("ListPackageVersions", package_versions()?),
         (
             "ListPolicyVersions",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "policyVersions",
-                        qualified("policyName", "versionId")?,
-                        None,
-                    )?,
-                    "policyName",
-                    "ListPolicies",
-                    "policyName",
-                )?,
+            policy::bound_listing(
+                "policyVersions",
+                qualified("policyName", "versionId")?,
+                None,
+                "policyName",
+                "ListPolicies",
+                "policyName",
                 &["versionId"],
             )?,
         ),
         (
             "ListProvisioningTemplateVersions",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "versions",
-                        Identity::CorrelatedKey(vec![
-                            IdentityField::Request(crate::overlay::MemberPath::selected(
-                                "templateName",
-                            )?),
-                            IdentityField::SelectedInteger {
-                                path: crate::overlay::MemberPath::selected("versionId")?,
-                                minimum: i64::from(i32::MIN),
-                                maximum: i64::from(i32::MAX),
-                            },
-                        ]),
-                        policy::NEXT_LOWER,
-                    )?,
-                    "templateName",
-                    "ListProvisioningTemplates",
-                    "templateName",
-                )?,
+            policy::bound_listing(
+                "versions",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(crate::overlay::MemberPath::selected("templateName")?),
+                    IdentityField::SelectedInteger {
+                        path: crate::overlay::MemberPath::selected("versionId")?,
+                        minimum: i64::from(i32::MIN),
+                        maximum: i64::from(i32::MAX),
+                    },
+                ]),
+                policy::NEXT_LOWER,
+                "templateName",
+                "ListProvisioningTemplates",
+                "templateName",
                 &["versionId"],
             )?,
         ),
@@ -507,17 +489,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 fn package_versions() -> Result<OperationOverlay, NameError> {
-    let mut value = policy::query(
-        policy::bind(
-            policy::enumerate(
-                "packageVersionSummaries",
-                qualified("packageName", "versionName")?,
-                policy::NEXT_LOWER,
-            )?,
-            "packageName",
-            "ListPackages",
-            "packageName",
-        )?,
+    let mut value = policy::bound_listing(
+        "packageVersionSummaries",
+        qualified("packageName", "versionName")?,
+        policy::NEXT_LOWER,
+        "packageName",
+        "ListPackages",
+        "packageName",
         &["packageName", "versionName"],
     )?;
     value

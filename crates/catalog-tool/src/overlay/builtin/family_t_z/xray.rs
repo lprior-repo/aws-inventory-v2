@@ -1,10 +1,10 @@
-use super::{Policy, reviewed, xray_plans_1};
+use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "xray",
-        xray_plans_1::plans()?,
+        super::rows::compiled(super::xray_plans_1::ROWS)?,
         &[
             (
                 "BatchGetTraces GetInsight GetInsightEvents GetInsightImpactGraph GetInsightSummaries GetRetrievedTracesGraph GetServiceGraph GetTimeSeriesServiceStatistics GetTraceGraph GetTraceSummaries ListRetrievedTraces",

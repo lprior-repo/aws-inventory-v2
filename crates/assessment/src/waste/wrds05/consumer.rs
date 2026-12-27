@@ -202,44 +202,20 @@ impl RateAuthority {
             && effective_interval_matches
     }
 
-    pub const fn source_sha256(self) -> [u8; 32] {
-        self.source_sha256
-    }
-    pub const fn source_date(self) -> PriceDate {
-        self.source_date
-    }
-    pub const fn rate_date(self) -> PriceDate {
-        self.rate_date
-    }
-    pub const fn quoted_at(self) -> PriceDate {
-        self.quoted_at
-    }
-    pub const fn region_sha256(self) -> [u8; 32] {
-        self.region_sha256
-    }
-    pub const fn sku_sha256(self) -> [u8; 32] {
-        self.sku_sha256
-    }
-    pub const fn dimension_sha256(self) -> [u8; 32] {
-        self.dimension_sha256
-    }
-    pub const fn offer_term_sha256(self) -> [u8; 32] {
-        self.offer_term_sha256
-    }
-    pub const fn rate_identity_sha256(self) -> [u8; 32] {
-        self.rate_identity_sha256
-    }
-    pub const fn effective_start(self) -> PriceDate {
-        self.effective_start
-    }
-    pub const fn effective_end(self) -> Option<PriceDate> {
-        self.effective_end
-    }
-    pub const fn currency(self) -> Currency {
-        self.currency
-    }
-    pub const fn unit(self) -> Unit {
-        self.unit
+    read_fields! {
+        const_take source_sha256: [u8; 32];
+        const_take source_date: PriceDate;
+        const_take rate_date: PriceDate;
+        const_take quoted_at: PriceDate;
+        const_take region_sha256: [u8; 32];
+        const_take sku_sha256: [u8; 32];
+        const_take dimension_sha256: [u8; 32];
+        const_take offer_term_sha256: [u8; 32];
+        const_take rate_identity_sha256: [u8; 32];
+        const_take effective_start: PriceDate;
+        const_take effective_end: Option<PriceDate>;
+        const_take currency: Currency;
+        const_take unit: Unit;
     }
 }
 

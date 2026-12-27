@@ -1,19 +1,7 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListApplications",
-        "Applications",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .tags("Tags"),
-    Inventory::arn(
-        "ListComponents",
-        "Components",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .tags("Tags"),
-    Inventory::arn("ListDatabases", "Databases", "Arn", Inventory::NEXT_REGION).tags("Tags"),
+    arn("ListApplications", "Applications", "Arn").tags("Tags"),
+    arn("ListComponents", "Components", "Arn").tags("Tags"),
+    arn("ListDatabases", "Databases", "Arn").tags("Tags"),
 ];

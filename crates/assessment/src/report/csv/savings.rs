@@ -12,7 +12,6 @@ pub const MAX_SAVINGS_CSV_OUTPUT_BYTES: usize = 1_048_576;
 const MAX_FINDING_SCAN: usize =
     crate::evidence::view::MAX_FINDINGS * crate::evidence::view::MAX_SECTIONS * 2;
 pub const SAVINGS_CSV_HEADER: &str = "account,amount,currency,period,coverage\r\n";
-const CSV_LINE_ENDING: &str = "\r\n";
 
 #[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -298,11 +297,16 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
     }
 
     pub fn to_csv_record(&self) -> Result<String, SavingsProjectionError> {
+        let fields = self.fields();
         let mut record = String::new();
         record
-            .try_reserve_exact(encoded_row_len(self)?)
+            .try_reserve_exact(
+                crate::report::csv::field::encoded_record_len(&fields)
+                    .map_err(SavingsProjectionError::Field)?,
+            )
             .map_err(|_| SavingsProjectionError::Allocation)?;
-        write_row(&mut record, self.fields())?;
+        crate::report::csv::field::append_record(&mut record, &fields)
+            .map_err(SavingsProjectionError::Field)?;
         Ok(record)
     }
 
@@ -529,7 +533,9 @@ where
         .map_err(|_| SavingsProjectionError::Allocation)?;
     csv.push_str(SAVINGS_CSV_HEADER);
     for row in projected {
-        let row_len = encoded_row_len(&row)?;
+        let fields = row.fields();
+        let row_len = crate::report::csv::field::encoded_record_len(&fields)
+            .map_err(SavingsProjectionError::Field)?;
         let next_len = csv
             .len()
             .checked_add(row_len)
@@ -540,38 +546,8 @@ where
             .ok_or(SavingsProjectionError::OutputTooLarge)?;
         csv.try_reserve(additional)
             .map_err(|_| SavingsProjectionError::Allocation)?;
-        write_row(&mut csv, row.fields())?;
+        crate::report::csv::field::append_record(&mut csv, &fields)
+            .map_err(SavingsProjectionError::Field)?;
     }
     Ok(csv)
-}
-
-fn encoded_row_len(row: &SavingsRow<'_, '_>) -> Result<usize, SavingsProjectionError> {
-    row.fields().iter().try_fold(6usize, |length, field| {
-        length
-            .checked_add(
-                crate::report::csv::field::encoded_field_len(field)
-                    .map_err(SavingsProjectionError::Field)?,
-            )
-            .ok_or(SavingsProjectionError::OutputTooLarge)
-    })
-}
-
-fn write_row(output: &mut String, fields: [&str; 5]) -> Result<(), SavingsProjectionError> {
-    let [account, amount, currency, period, coverage] = fields;
-    crate::report::csv::field::append_field(output, account)
-        .map_err(SavingsProjectionError::Field)?;
-    output.push(',');
-    crate::report::csv::field::append_field(output, amount)
-        .map_err(SavingsProjectionError::Field)?;
-    output.push(',');
-    crate::report::csv::field::append_field(output, currency)
-        .map_err(SavingsProjectionError::Field)?;
-    output.push(',');
-    crate::report::csv::field::append_field(output, period)
-        .map_err(SavingsProjectionError::Field)?;
-    output.push(',');
-    crate::report::csv::field::append_field(output, coverage)
-        .map_err(SavingsProjectionError::Field)?;
-    output.push_str(CSV_LINE_ENDING);
-    Ok(())
 }

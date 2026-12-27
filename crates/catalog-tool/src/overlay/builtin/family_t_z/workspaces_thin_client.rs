@@ -1,10 +1,10 @@
-use super::{Policy, reviewed, workspaces_thin_client_plans_1};
+use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "workspaces-thin-client",
-        workspaces_thin_client_plans_1::plans()?,
+        super::rows::compiled(super::workspaces_thin_client_plans_1::ROWS)?,
         &[
             (
                 "CreateEnvironment DeleteDevice DeleteEnvironment DeregisterDevice TagResource UntagResource UpdateDevice UpdateEnvironment UpdateSoftwareSet",

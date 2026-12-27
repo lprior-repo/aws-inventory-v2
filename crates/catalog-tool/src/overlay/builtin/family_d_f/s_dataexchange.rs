@@ -1,4 +1,4 @@
-use super::support::{inventory_rows, karn, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, karn, next_token, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,17 +6,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "dataexchange",
         inventory_rows! {
-            "ListDataGrants" => listed("DataGrantSummaries", karn("Arn"), tok2("NextToken", "NextToken"),
+            "ListDataGrants" => listed("DataGrantSummaries", karn("Arn"), next_token(),
                 &["Arn", "Name", "AcceptanceState", "DataSetId", "SourceDataSetId", "Id"]),
-            "ListDataSets" => listed("DataSets", karn("Arn"), tok2("NextToken", "NextToken"),
+            "ListDataSets" => listed("DataSets", karn("Arn"), next_token(),
                 &["Arn", "AssetType", "Id", "Name", "SourceId"]).string("Origin", "OWNED"),
-            "ListReceivedDataGrants" => listed("DataGrantSummaries", karn("Arn"), tok2("NextToken", "NextToken"),
+            "ListReceivedDataGrants" => listed("DataGrantSummaries", karn("Arn"), next_token(),
                 &["Arn", "Name", "AcceptanceState", "DataSetId", "Id"]),
-            "ListEventActions" => listed("EventActions", karn("Arn"), tok2("NextToken", "NextToken"),
+            "ListEventActions" => listed("EventActions", karn("Arn"), next_token(),
                 &["Arn", "Id"]),
-            "ListDataSetRevisions" => bound("Revisions", karn("Arn"), tok2("NextToken", "NextToken"),
+            "ListDataSetRevisions" => bound("Revisions", karn("Arn"), next_token(),
                 &[("DataSetId", "ListDataSets", "Id")], &["Arn", "DataSetId", "Id"]),
-            "ListRevisionAssets" => bound("Assets", karn("Arn"), tok2("NextToken", "NextToken"),
+            "ListRevisionAssets" => bound("Assets", karn("Arn"), next_token(),
                 &[("DataSetId", "ListDataSets", "Id"), ("RevisionId", "ListDataSetRevisions", "Id")], &[])
                 .exclude(&["Assets.AssetDetails.ApiGatewayApiAsset.ApiKey", "Assets.AssetDetails.ApiGatewayApiAsset.ApiSpecificationDownloadUrl"]),
         }?,

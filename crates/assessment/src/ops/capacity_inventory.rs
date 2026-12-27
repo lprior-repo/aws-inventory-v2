@@ -450,10 +450,8 @@ fn derive_capacity_inventory_bound<'observation>(
     measurement_issues
         .try_reserve(outcome_count)
         .map_err(|_| CapacityInventoryError::Allocation)?;
-    let mut relationship_issues = Vec::new();
-    relationship_issues
-        .try_reserve(outcome_count)
-        .map_err(|_| CapacityInventoryError::Allocation)?;
+    let mut relationship_issues =
+        crate::try_vec(outcome_count, CapacityInventoryError::Allocation)?;
     let mut measures = Vec::new();
     reserve(
         &mut measures,

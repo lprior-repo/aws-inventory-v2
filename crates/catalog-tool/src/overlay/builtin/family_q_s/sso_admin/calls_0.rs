@@ -1,77 +1,59 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, correlated, correlated_request};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListInstances",
-        "Instances",
+    arn("ListInstances", "Instances", "InstanceArn"),
+    arn("ListPermissionSets", "PermissionSets", "$").input(&[Input::Parent(
         "InstanceArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListPermissionSets",
-        "PermissionSets",
-        "$",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Parent("InstanceArn", "ListInstances", "InstanceArn")]),
-    Inventory::arn(
-        "ListApplications",
-        "Applications",
-        "ApplicationArn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[
+        "ListInstances",
+        "InstanceArn",
+    )]),
+    arn("ListApplications", "Applications", "ApplicationArn").input(&[
         Input::Account("Filter.ApplicationAccount"),
         Input::Parent("InstanceArn", "ListInstances", "InstanceArn"),
     ]),
-    Inventory::arn(
+    arn(
         "ListTrustedTokenIssuers",
         "TrustedTokenIssuers",
         "TrustedTokenIssuerArn",
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent("InstanceArn", "ListInstances", "InstanceArn")]),
-    Inventory::correlated_request(
+    correlated_request(
         "ListAccountsForProvisionedPermissionSet",
         "AccountIds",
         &["InstanceArn", "PermissionSetArn"],
         &["$"],
-        Inventory::NEXT_REGION,
     )
     .input(&[
         Input::Parent("InstanceArn", "ListInstances", "InstanceArn"),
         Input::Parent("PermissionSetArn", "ListPermissionSets", "$"),
     ]),
-    Inventory::correlated(
+    correlated(
         "ListApplicationAssignments",
         "ApplicationAssignments",
         "ApplicationArn",
         &["PrincipalId", "PrincipalType"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent(
         "ApplicationArn",
         "ListApplications",
         "ApplicationArn",
     )]),
-    Inventory::correlated(
+    correlated(
         "ListApplicationAccessScopes",
         "Scopes",
         "ApplicationArn",
         &["Scope"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent(
         "ApplicationArn",
         "ListApplications",
         "ApplicationArn",
     )]),
-    Inventory::correlated_request(
+    correlated_request(
         "ListAccountAssignments",
         "AccountAssignments",
         &["InstanceArn", "PermissionSetArn", "AccountId"],
         &["PrincipalId", "PrincipalType"],
-        Inventory::NEXT_REGION,
     )
     .input(&[
         Input::Context(
@@ -86,12 +68,11 @@ pub(super) const CALLS: &[Inventory] = &[
         ),
         Input::Parent("AccountId", "ListAccountsForProvisionedPermissionSet", "$"),
     ]),
-    Inventory::correlated(
+    correlated(
         "ListApplicationAuthenticationMethods",
         "AuthenticationMethods",
         "ApplicationArn",
         &["AuthenticationMethodType"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent(
         "ApplicationArn",

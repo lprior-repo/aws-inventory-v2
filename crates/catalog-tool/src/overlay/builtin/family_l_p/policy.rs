@@ -93,40 +93,7 @@ pub(super) struct Resource {
 }
 
 impl Resource {
-    pub(super) const fn regional_inventory(
-        operation: &'static str,
-        items: &'static str,
-        id: Id,
-        tokens: Option<(&'static str, &'static str)>,
-        query: &'static [&'static str],
-        tags: Option<&'static str>,
-    ) -> Self {
-        Self::scoped_inventory(operation, items, id, Scope::Region, tokens, query, tags)
-    }
-
-    pub(super) const fn account_inventory(
-        operation: &'static str,
-        items: &'static str,
-        id: Id,
-        tokens: Option<(&'static str, &'static str)>,
-        query: &'static [&'static str],
-        tags: Option<&'static str>,
-    ) -> Self {
-        Self::scoped_inventory(operation, items, id, Scope::Account, tokens, query, tags)
-    }
-
-    pub(super) const fn home_region_inventory(
-        operation: &'static str,
-        items: &'static str,
-        id: Id,
-        tokens: Option<(&'static str, &'static str)>,
-        query: &'static [&'static str],
-        tags: Option<&'static str>,
-    ) -> Self {
-        Self::scoped_inventory(operation, items, id, Scope::HomeRegion, tokens, query, tags)
-    }
-
-    const fn scoped_inventory(
+    pub(super) const fn scoped_inventory(
         operation: &'static str,
         items: &'static str,
         id: Id,

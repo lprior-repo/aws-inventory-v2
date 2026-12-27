@@ -1,4 +1,4 @@
-use super::support::{corr, karn, kkey, op, reviewed_with_model_deferrals, tok2};
+use super::support::{corr, karn, kkey, marker, op, reviewed_with_model_deferrals};
 use crate::overlay::{
     ContextSource, FixedValue, MemberPath, NameError, RowOperand, RowPredicate, RowValueType,
     ServiceOverlay,
@@ -9,7 +9,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "DescribeDBClusters",
         "DBClusters",
         karn("DBClusterArn"),
-        tok2("Marker", "Marker"),
+        marker(),
     )
     .query(&[
         "DBClusterArn",
@@ -34,7 +34,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "DescribeDBInstances",
         "DBInstances",
         kkey(&["DbiResourceId"]),
-        tok2("Marker", "Marker"),
+        marker(),
     )
     .exclude(&["DBInstances.PendingModifiedValues.MasterUserPassword"])
     .query(&[
@@ -70,7 +70,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribeDBClusterParameterGroups",
                 "DBClusterParameterGroups",
                 karn("DBClusterParameterGroupArn"),
-                tok2("Marker", "Marker"),
+                marker(),
             )
             .query(&["DBClusterParameterGroupArn", "DBClusterParameterGroupName"])
             .entry()?,
@@ -78,7 +78,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribeDBClusterSnapshots",
                 "DBClusterSnapshots",
                 karn("DBClusterSnapshotArn"),
-                tok2("Marker", "Marker"),
+                marker(),
             )
             .query(&[
                 "DBClusterSnapshotArn",
@@ -96,7 +96,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribeDBSubnetGroups",
                 "DBSubnetGroups",
                 karn("DBSubnetGroupArn"),
-                tok2("Marker", "Marker"),
+                marker(),
             )
             .query(&[
                 "DBSubnetGroupArn",
@@ -109,7 +109,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribeEventSubscriptions",
                 "EventSubscriptionsList",
                 karn("EventSubscriptionArn"),
-                tok2("Marker", "Marker"),
+                marker(),
             )
             .query(&[
                 "EventSubscriptionArn",
@@ -123,7 +123,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribeGlobalClusters",
                 "GlobalClusters",
                 karn("GlobalClusterArn"),
-                tok2("Marker", "Marker"),
+                marker(),
             )
             .tags("TagList")
             .account()
@@ -138,7 +138,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribePendingMaintenanceActions",
                 "PendingMaintenanceActions",
                 kkey(&["ResourceIdentifier"]),
-                tok2("Marker", "Marker"),
+                marker(),
             )
             .query(&["ResourceIdentifier"])
             .entry()?,
@@ -146,7 +146,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribeDBClusterParameters",
                 "Parameters",
                 corr(&["DBClusterParameterGroupName"], &["ParameterName"]),
-                tok2("Marker", "Marker"),
+                marker(),
             )
             .bind(&[(
                 "DBClusterParameterGroupName",

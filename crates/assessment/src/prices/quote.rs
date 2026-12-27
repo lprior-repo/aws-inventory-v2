@@ -226,10 +226,8 @@ fn price_selected_tiers<'index>(
     let mut schedule = collect_item_tiers(selected, query, quantity.unit())?;
     validate_parallel_currencies(&mut schedule)?;
     let skipped_foreign_unit = schedule.skipped_foreign_unit;
-    let mut resolved_tiers = Vec::new();
-    resolved_tiers
-        .try_reserve_exact(schedule.requested.len())
-        .map_err(|_| TieredPriceError::AllocationFailed)?;
+    let mut resolved_tiers =
+        crate::try_vec_exact(schedule.requested.len(), TieredPriceError::AllocationFailed)?;
     resolved_tiers.extend(schedule.requested.into_iter().map(|tier| tier.resolved));
     price_tiered_usage(&resolved_tiers, quantity)
         .map_err(|error| match error {

@@ -1,16 +1,16 @@
-use super::support::{inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok};
+use super::support::{inventory_rows, karn, kkey, next, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "docdb-elastic",
         inventory_rows! {
-            "ListClusters" => listed("clusters", karn("clusterArn"), tok("nextToken"),
+            "ListClusters" => listed("clusters", karn("clusterArn"), next(),
                 &["clusterArn", "clusterName", "status"]),
-            "ListClusterSnapshots" => bound("snapshots", karn("snapshotArn"), tok("nextToken"),
+            "ListClusterSnapshots" => bound("snapshots", karn("snapshotArn"), next(),
                 &[("clusterArn", "ListClusters", "clusterArn")], &["snapshotArn", "snapshotName", "status"]),
             "ListPendingMaintenanceActions" => listed("resourcePendingMaintenanceActions",
-                kkey(&["resourceArn"]), tok("nextToken"), &["resourceArn"]),
+                kkey(&["resourceArn"]), next(), &["resourceArn"]),
         }?,
         &[],
         &[],

@@ -119,10 +119,7 @@ fn scope_evidence<'a>(
         .services()
         .iter()
         .any(|service| service.as_str() == HEALTH_SERVICE);
-    let mut evidence = Vec::new();
-    evidence
-        .try_reserve_exact(keys.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut evidence = crate::try_vec_exact(keys.len(), OrganizationHealthError::Allocation)?;
     append_scope_evidence(snapshot, keys, has_service, &mut evidence)?;
     Ok(evidence)
 }
@@ -170,10 +167,7 @@ fn collect_scopes(
     regions: &[Region],
     count: usize,
 ) -> Result<Vec<OrganizationHealthScope>, OrganizationHealthError> {
-    let mut scopes = Vec::new();
-    scopes
-        .try_reserve_exact(count)
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    let mut scopes = crate::try_vec_exact(count, OrganizationHealthError::Allocation)?;
     let mut index = 0usize;
     for account in accounts {
         for region in regions {

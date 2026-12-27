@@ -15,7 +15,7 @@ plans! { part_1 {
                     IdentityField::Selected(path("Name")?),
                 ]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     ("ListNamedQueries", list_work_group_items("$", "NamedQueryIds")?),
@@ -43,7 +43,7 @@ fn list_work_group_items(key: &str, items: &str) -> Result<OperationOverlay, Nam
                 IdentityField::Selected(path(key)?),
             ]),
             Scope::Region,
-            token("NextToken", "NextToken")?,
+            same_token("NextToken")?,
         )?
     })
 }

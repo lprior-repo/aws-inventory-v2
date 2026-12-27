@@ -21,7 +21,7 @@ plans! { part_1 {
                     IdentityField::Selected(path("LogicalResourceId")?),
                 ]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     key_listing("ListStackSets", "Summaries", "StackSetId", "NextToken")?,

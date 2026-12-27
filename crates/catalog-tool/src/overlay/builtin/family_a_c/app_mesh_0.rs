@@ -2,7 +2,6 @@ use super::support::*;
 use std::collections::BTreeMap;
 
 const MESH: &[&str] = &["meshName", "meshOwner"];
-const NEXT: Option<(&str, &str)> = Some(("nextToken", "nextToken"));
 
 fn expand_arn(
     parent: &str,
@@ -36,13 +35,13 @@ fn list_children(
     members: &[&str],
     items: &str,
 ) -> Result<OperationOverlay, NameError> {
-    expand_arn(parent, members, items, "arn", NEXT)
+    expand_arn(parent, members, items, "arn", NEXT_TOKEN)
 }
 
 fn list_arn(items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         queryable: vec![path("arn")?],
-        ..super::regional_arn(items, "arn", NEXT)?
+        ..super::regional_arn(items, "arn", NEXT_TOKEN)?
     })
 }
 

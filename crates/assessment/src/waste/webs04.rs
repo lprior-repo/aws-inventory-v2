@@ -311,10 +311,8 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Assessment, Webs04I
         first.resource.account.as_str(),
         first.resource.region.as_str(),
     );
-    let mut groups: Vec<(&EbsVolumeInput, bool, bool, bool)> = Vec::new();
-    groups
-        .try_reserve_exact(volumes.len())
-        .map_err(|_| Webs04InputError::Allocation)?;
+    let mut groups: Vec<(&EbsVolumeInput, bool, bool, bool)> =
+        crate::try_vec_exact(volumes.len(), Webs04InputError::Allocation)?;
     type Identity<'a> = (&'a str, &'a str, &'a str, u64);
     let mut positions: HashMap<Identity<'_>, usize> = HashMap::new();
     positions
@@ -364,14 +362,9 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Assessment, Webs04I
         .len()
         .checked_mul(4)
         .ok_or(Webs04InputError::Allocation)?;
-    let mut findings = Vec::new();
-    findings
-        .try_reserve_exact(finding_capacity)
-        .map_err(|_| Webs04InputError::Allocation)?;
-    let mut missing_producers = Vec::new();
-    missing_producers
-        .try_reserve_exact(missing_producer_capacity)
-        .map_err(|_| Webs04InputError::Allocation)?;
+    let mut findings = crate::try_vec_exact(finding_capacity, Webs04InputError::Allocation)?;
+    let mut missing_producers =
+        crate::try_vec_exact(missing_producer_capacity, Webs04InputError::Allocation)?;
     let mut finding_log = FindingLog::new();
     for (input, conflict, applicable_iops, applicable_unmounted) in groups.iter().copied() {
         for (check, applicable) in [

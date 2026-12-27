@@ -7,9 +7,7 @@ plans! { part_0 {
 }}
 
 plans! { part_1 {
-    ("GetKnowledgeBase", project!(
-            read("knowledgeBase", keys(&["knowledgeBaseId"])?, Scope::Region, Paginator::None)?, ["knowledgeBaseId"],
-            expand: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?)),
+    ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], None, Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")))?),
     ("GetPrompt", denied(DenyReason::Content)),
     ("ListAgentActionGroups", OperationOverlay {
             class: Some(OverlayClass::Expand),
@@ -25,7 +23,7 @@ plans! { part_1 {
                     IdentityField::Selected(path("actionGroupId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListAgentAliases", OperationOverlay {
@@ -39,7 +37,7 @@ plans! { part_1 {
                     IdentityField::Selected(path("agentAliasId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListAgentCollaborators", OperationOverlay {
@@ -59,7 +57,7 @@ plans! { part_1 {
                     IdentityField::Selected(path("collaboratorId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListAgentKnowledgeBases", OperationOverlay {
@@ -76,16 +74,14 @@ plans! { part_1 {
                     IdentityField::Selected(path("knowledgeBaseId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     key_listing("ListAgents", "agentSummaries", "agentId", "nextToken")?,
     ("ListDataSources", project!(
-            read("dataSourceSummaries", Identity::Key(vec![path("knowledgeBaseId")?, path("dataSourceId")?]), Scope::Region, token("nextToken", "nextToken")?)?, ["knowledgeBaseId", "dataSourceId"],
+            read("dataSourceSummaries", Identity::Key(vec![path("knowledgeBaseId")?, path("dataSourceId")?]), Scope::Region, same_token("nextToken")?)?, ["knowledgeBaseId", "dataSourceId"],
             expand: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?)),
-    ("ListFlowAliases", project!(
-            super::regional_arn("flowAliasSummaries", "arn", Some(("nextToken", "nextToken")))?, ["id"],
-            expand: from_binding("flowIdentifier", "ListFlows", "arn")?)),
+    ("ListFlowAliases", arn_expanded("flowAliasSummaries", "arn", NEXT_TOKEN, &["id"], ("flowIdentifier", "ListFlows", "arn"))?),
     arn_listing("ListFlows", "flowSummaries", "arn", "nextToken")?,
     key_listing("ListKnowledgeBases", "knowledgeBaseSummaries", "knowledgeBaseId", "nextToken")?,
 }}
@@ -104,7 +100,7 @@ plans! { part_2 {
                     IdentityField::Selected(path("vpcConfigurationId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
 }}

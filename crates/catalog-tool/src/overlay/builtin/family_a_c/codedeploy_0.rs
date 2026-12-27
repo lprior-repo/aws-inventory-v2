@@ -2,12 +2,8 @@ use super::support::*;
 use crate::overlay::IdentityField;
 
 plans! { part_0 {
-    ("GetApplication", project!(
-            read("application", keys(&["applicationName"])?, Scope::Region, Paginator::None)?, ["applicationName"],
-            expand: from_binding("applicationName", "ListApplications", "$")?)),
-    ("GetDeploymentConfig", project!(
-            read("deploymentConfigInfo", keys(&["deploymentConfigName"])?, Scope::Region, Paginator::None)?, ["deploymentConfigName"],
-            expand: from_binding("deploymentConfigName", "ListDeploymentConfigs", "$")?)),
+    ("GetApplication", key_query_cursor("application", &["applicationName"], Paginator::None, &["applicationName"], None, Some(("applicationName", "ListApplications", "$")))?),
+    ("GetDeploymentConfig", key_query_cursor("deploymentConfigInfo", &["deploymentConfigName"], Paginator::None, &["deploymentConfigName"], None, Some(("deploymentConfigName", "ListDeploymentConfigs", "$")))?),
 }}
 
 plans! { part_1 {
@@ -24,7 +20,7 @@ plans! { part_1 {
                     IdentityField::Selected(path("$")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListDeployments", list_string_items("deployments")?),
@@ -38,7 +34,7 @@ fn list_string_items(items: &str) -> Result<OperationOverlay, NameError> {
             items,
             Identity::Key(vec![path("$")?]),
             Scope::Region,
-            token("nextToken", "nextToken")?,
+            same_token("nextToken")?,
         )?
     })
 }

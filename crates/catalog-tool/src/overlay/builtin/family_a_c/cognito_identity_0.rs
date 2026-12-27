@@ -1,9 +1,7 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeIdentityPool", project!(
-            read("$", keys(&["IdentityPoolId"])?, Scope::Region, Paginator::None)?, ["IdentityPoolId"],
-            expand: from_binding("IdentityPoolId", "ListIdentityPools", "IdentityPoolId")?, tags: Some(path("IdentityPoolTags")?))),
+    ("DescribeIdentityPool", key_query_cursor("$", &["IdentityPoolId"], Paginator::None, &["IdentityPoolId"], Some("IdentityPoolTags"), Some(("IdentityPoolId", "ListIdentityPools", "IdentityPoolId")))?),
     ("GetId", denied(DenyReason::Mutating)),
     ("ListIdentityPools", OperationOverlay {
             fixed: [(path("MaxResults")?, FixedValue::Integer(60))]
@@ -14,7 +12,7 @@ plans! { part_0 {
                 "IdentityPools",
                 Identity::Key(vec![path("IdentityPoolId")?]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
 }}

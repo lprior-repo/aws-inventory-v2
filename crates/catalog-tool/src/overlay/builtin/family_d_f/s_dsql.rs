@@ -1,4 +1,4 @@
-use super::support::{bound, entries, karn, listed, reviewed, tok};
+use super::support::{arn, bound, entries, listed, next, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -8,15 +8,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             listed(
                 "ListClusters",
                 "clusters",
-                karn("arn"),
-                tok("nextToken"),
+                arn(),
+                next(),
                 &["arn", "identifier"],
             ),
             bound(
                 "ListStreams",
                 "streams",
-                karn("arn"),
-                tok("nextToken"),
+                arn(),
+                next(),
                 &[("clusterIdentifier", "ListClusters", "identifier")],
                 &["arn", "clusterIdentifier", "streamIdentifier"],
             ),

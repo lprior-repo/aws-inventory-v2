@@ -734,10 +734,10 @@ fn normalize_configuration_with_type(
     }
 
     let mut remaining_nodes = MAX_NORMALIZED_NODES;
-    let mut normalized = Vec::new();
-    normalized
-        .try_reserve_exact(properties.len())
-        .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
+    let mut normalized = crate::try_vec_exact(
+        properties.len(),
+        DeclaredConfigError::ConfigurationLimitExceeded,
+    )?;
     for ((property, raw), &segment_count) in properties.into_iter().zip(&segment_counts) {
         let path = materialize_property_path(Cow::Owned(property), segment_count)?;
         let value = normalize_value(raw.kind, 0, &mut remaining_nodes);
@@ -947,9 +947,10 @@ fn materialize_property_path(
     property: Cow<'_, str>,
     segment_count: u8,
 ) -> Result<Box<[String]>, DeclaredConfigError> {
-    let mut path = Vec::new();
-    path.try_reserve_exact(usize::from(segment_count))
-        .map_err(|_| DeclaredConfigError::PropertyPathTooLong)?;
+    let mut path = crate::try_vec_exact(
+        usize::from(segment_count),
+        DeclaredConfigError::PropertyPathTooLong,
+    )?;
     match property {
         Cow::Owned(value)
             if segment_count == 1 && value.capacity() == value.len() && value.trim() == value =>

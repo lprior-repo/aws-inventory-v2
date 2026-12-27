@@ -1,11 +1,11 @@
-use super::support::{inventory_rows, kkey, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, kkey, next_token, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "devops-guru",
         inventory_rows! {
-            "ListNotificationChannels" => listed("Channels", kkey(&["Id"]), tok2("NextToken", "NextToken"),
+            "ListNotificationChannels" => listed("Channels", kkey(&["Id"]), next_token(),
                 &["Id"]),
         }?,
         &[super::s_devops_guru_decisions_0::ENTRIES],

@@ -20,6 +20,85 @@ pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
     lowering::token(path, input, output)
 }
 
+pub(super) fn same_token(name: &str) -> Result<Paginator, NameError> {
+    token(name, name)
+}
+
+pub(super) const NEXT_TOKEN: Option<(&str, &str)> = Some(("nextToken", "nextToken"));
+pub(super) const NEXT_TOKEN_UPPER: Option<(&str, &str)> = Some(("NextToken", "NextToken"));
+
+pub(super) type Member = &'static str;
+pub(super) type BindingSpec = (Member, Member, Member);
+
+pub(super) fn arn_query(
+    items: &str,
+    member: &str,
+    tokens: Option<(&str, &str)>,
+    query: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    let mut plan = super::regional_arn(items, member, tokens)?;
+    plan.queryable = lowering::members(path, query)?;
+    Ok(plan)
+}
+
+pub(super) fn arn_expanded(
+    items: &str,
+    member: &str,
+    tokens: Option<(&str, &str)>,
+    query: &[&str],
+    (input, operation, bound): BindingSpec,
+) -> Result<OperationOverlay, NameError> {
+    let mut plan = arn_query(items, member, tokens, query)?;
+    plan.class = Some(OverlayClass::Expand);
+    plan.bind = lowering::from_binding(input, operation, bound)?;
+    Ok(plan)
+}
+
+pub(super) fn arn_tagged(
+    items: &str,
+    member: &str,
+    tokens: Option<(&str, &str)>,
+    query: &[&str],
+    tag_member: &str,
+) -> Result<OperationOverlay, NameError> {
+    let mut plan = arn_query(items, member, tokens, query)?;
+    plan.tags = Some(path(tag_member)?);
+    Ok(plan)
+}
+
+pub(super) fn arn_expanded_tagged(
+    items: &str,
+    member: &str,
+    tokens: Option<(&str, &str)>,
+    query: &[&str],
+    binding: BindingSpec,
+    tag_member: &str,
+) -> Result<OperationOverlay, NameError> {
+    let mut plan = arn_expanded(items, member, tokens, query, binding)?;
+    plan.tags = Some(path(tag_member)?);
+    Ok(plan)
+}
+
+pub(super) fn key_query_cursor(
+    items: &str,
+    keys: &[&str],
+    paginator: Paginator,
+    query: &[&str],
+    tag_member: Option<&str>,
+    binding: Option<BindingSpec>,
+) -> Result<OperationOverlay, NameError> {
+    let mut plan = read(items, lowering::keys(keys)?, Scope::Region, paginator)?;
+    plan.queryable = lowering::members(path, query)?;
+    if let Some(binding) = binding {
+        plan.class = Some(OverlayClass::Expand);
+        plan.bind = lowering::from_binding(binding.0, binding.1, binding.2)?;
+    }
+    if let Some(tag) = tag_member {
+        plan.tags = Some(path(tag)?);
+    }
+    Ok(plan)
+}
+
 pub(super) fn arn_listing(
     operation: &'static str,
     items: &str,

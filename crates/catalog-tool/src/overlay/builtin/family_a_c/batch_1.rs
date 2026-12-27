@@ -2,7 +2,7 @@ use super::support::*;
 use crate::overlay::MemberPath;
 plans! { part_1 {
     ("ListConsumableResources", project!(
-            read("consumableResources", arn("consumableResourceArn")?, Scope::Region, token("nextToken", "nextToken")?)?, ["consumableResourceArn"])),
+            read("consumableResources", arn("consumableResourceArn")?, Scope::Region, same_token("nextToken")?)?, ["consumableResourceArn"])),
     ("ListJobs", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?,
@@ -11,14 +11,14 @@ plans! { part_1 {
                 "jobSummaryList",
                 Identity::Key(vec![path("jobId")?]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListQuotaShares", project!(
-            read("quotaShares", arn("quotaShareArn")?, Scope::Region, token("nextToken", "nextToken")?)?, [],
+            read("quotaShares", arn("quotaShareArn")?, Scope::Region, same_token("nextToken")?)?, [],
             expand: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?)),
     ("ListSchedulingPolicies", project!(
-            read("schedulingPolicies", arn("arn")?, Scope::Region, token("nextToken", "nextToken")?)?, ["arn"])),
+            read("schedulingPolicies", arn("arn")?, Scope::Region, same_token("nextToken")?)?, ["arn"])),
     ("ListServiceJobs", service_jobs()?),
 }}
 
@@ -40,7 +40,7 @@ fn service_jobs() -> Result<OperationOverlay, NameError> {
             "jobSummaryList",
             Identity::Arn(path("jobArn")?),
             Scope::Region,
-            token("nextToken", "nextToken")?,
+            same_token("nextToken")?,
         )?
     })
 }

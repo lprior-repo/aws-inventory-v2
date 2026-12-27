@@ -18,7 +18,7 @@ fn list_pricing_items() -> Result<OperationOverlay, NameError> {
             "items",
             Identity::Key(vec![path("id")?]),
             Scope::Account,
-            token("nextToken", "nextToken")?,
+            same_token("nextToken")?,
         )?
     })
 }

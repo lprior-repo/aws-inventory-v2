@@ -1,48 +1,21 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListPipelines",
-        "PipelineSummaries",
-        "PipelineArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListExperiments",
-        "ExperimentSummaries",
-        "ExperimentArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListTrials",
-        "TrialSummaries",
-        "TrialArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn("ListImages", "Images", "ImageArn", Inventory::NEXT_REGION),
-    Inventory::arn(
-        "ListClusters",
-        "ClusterSummaries",
-        "ClusterArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListPipelines", "PipelineSummaries", "PipelineArn"),
+    arn("ListExperiments", "ExperimentSummaries", "ExperimentArn"),
+    arn("ListTrials", "TrialSummaries", "TrialArn"),
+    arn("ListImages", "Images", "ImageArn"),
+    arn("ListClusters", "ClusterSummaries", "ClusterArn"),
+    arn(
         "ListMlflowTrackingServers",
         "TrackingServerSummaries",
         "TrackingServerArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn("ListMlflowApps", "Summaries", "Arn", Inventory::NEXT_REGION),
-    Inventory::arn(
+    arn("ListMlflowApps", "Summaries", "Arn"),
+    arn(
         "ListInferenceComponents",
         "InferenceComponents",
         "InferenceComponentArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
-        "ListAlgorithms",
-        "AlgorithmSummaryList",
-        "AlgorithmArn",
-        Inventory::NEXT_REGION,
-    ),
+    arn("ListAlgorithms", "AlgorithmSummaryList", "AlgorithmArn"),
 ];

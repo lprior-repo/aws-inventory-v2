@@ -2,10 +2,8 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![];
-    policy::finish(
+    policy::finish_empty(
         "iot-data-plane",
-        approved,
         DEFERRED,
         "Shadow/retained-message payloads are content and retained-message enumeration documents messaging charges. Connection/subscription/shadow-name APIs need explicit device endpoint and identity review; none is approved.",
         &[

@@ -6,26 +6,15 @@ use crate::kind_map::{
     RelationTargetsMapping,
 };
 
-pub(super) const CFN: &[CfnMapping<'static>] = &[
-    CfnMapping::canonical("AWS::GuardDuty::Filter"),
-    CfnMapping::canonical("AWS::GuardDuty::PublishingDestination"),
-    CfnMapping::canonical("AWS::IdentityStore::Group"),
-    CfnMapping::canonical("AWS::Greengrass::ConnectorDefinitionVersion"),
-    CfnMapping::canonical("AWS::Greengrass::CoreDefinitionVersion"),
-    CfnMapping::canonical("AWS::Greengrass::DeviceDefinitionVersion"),
-    CfnMapping::canonical("AWS::Greengrass::FunctionDefinitionVersion"),
-    CfnMapping::canonical("AWS::Greengrass::LoggerDefinitionVersion"),
-    CfnMapping::canonical("AWS::Greengrass::ResourceDefinitionVersion"),
-    CfnMapping::canonical("AWS::Greengrass::SubscriptionDefinitionVersion"),
-    CfnMapping::canonical("AWS::Greengrass::GroupVersion"),
-    CfnMapping::canonical("AWS::Cassandra::Type"),
-    CfnMapping::canonical("AWS::MSK::Topic"),
-    CfnMapping::canonical("AWS::MSK::Channel"),
-    CfnMapping::canonical("AWS::Kendra::DataSource"),
-    CfnMapping::canonical("AWS::Kendra::Faq"),
-    CfnMapping::canonical("AWS::Kendra::QuerySuggestionsBlockList"),
-    CfnMapping::canonical("AWS::Kendra::Thesaurus"),
-    CfnMapping::canonical("AWS::Kendra::FeaturedResultsSet"),
+pub(super) const CFN: &[CfnMapping<'static>] = crate::kind_map::source::canonical_rows![
+    GuardDuty => [Filter, PublishingDestination],
+    IdentityStore => [Group],
+    Greengrass => [ConnectorDefinitionVersion, CoreDefinitionVersion, DeviceDefinitionVersion,
+        FunctionDefinitionVersion, LoggerDefinitionVersion, ResourceDefinitionVersion,
+        SubscriptionDefinitionVersion, GroupVersion],
+    Cassandra => [Type],
+    MSK => [Topic, Channel],
+    Kendra => [DataSource, Faq, QuerySuggestionsBlockList, Thesaurus, FeaturedResultsSet],
 ];
 
 pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
@@ -36,38 +25,34 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
     "guardduty" => {
-        "ListFilters" => "AWS::GuardDuty::Filter",
-        "ListPublishingDestinations" => "AWS::GuardDuty::PublishingDestination",
+        GuardDuty::Filter => [ListFilters],
+        GuardDuty::PublishingDestination => [ListPublishingDestinations],
     },
-    "identitystore" => {
-        "ListGroups" => "AWS::IdentityStore::Group",
-    },
+    "identitystore" => { IdentityStore::Group => [ListGroups] },
     "greengrass" => {
-        "ListConnectorDefinitionVersions" => "AWS::Greengrass::ConnectorDefinitionVersion",
-        "ListCoreDefinitionVersions" => "AWS::Greengrass::CoreDefinitionVersion",
-        "ListDeviceDefinitionVersions" => "AWS::Greengrass::DeviceDefinitionVersion",
-        "ListFunctionDefinitionVersions" => "AWS::Greengrass::FunctionDefinitionVersion",
-        "ListLoggerDefinitionVersions" => "AWS::Greengrass::LoggerDefinitionVersion",
-        "ListResourceDefinitionVersions" => "AWS::Greengrass::ResourceDefinitionVersion",
-        "ListSubscriptionDefinitionVersions" => "AWS::Greengrass::SubscriptionDefinitionVersion",
-        "ListGroupVersions" => "AWS::Greengrass::GroupVersion",
+        Greengrass::ConnectorDefinitionVersion => [ListConnectorDefinitionVersions],
+        Greengrass::CoreDefinitionVersion => [ListCoreDefinitionVersions],
+        Greengrass::DeviceDefinitionVersion => [ListDeviceDefinitionVersions],
+        Greengrass::FunctionDefinitionVersion => [ListFunctionDefinitionVersions],
+        Greengrass::LoggerDefinitionVersion => [ListLoggerDefinitionVersions],
+        Greengrass::ResourceDefinitionVersion => [ListResourceDefinitionVersions],
+        Greengrass::SubscriptionDefinitionVersion => [ListSubscriptionDefinitionVersions],
+        Greengrass::GroupVersion => [ListGroupVersions],
     },
-    "keyspaces" => {
-        "ListTypes" => "AWS::Cassandra::Type",
-    },
+    "keyspaces" => { Cassandra::Type => [ListTypes] },
     "kafka" => {
-        "ListTopics" => "AWS::MSK::Topic",
-        "ListChannels" => "AWS::MSK::Channel",
-        "ListConfigurationRevisions" => "AWS::ApiOnly::MSKConfigurationRevision",
+        MSK::Topic => [ListTopics],
+        MSK::Channel => [ListChannels],
+        ApiOnly::MSKConfigurationRevision => [ListConfigurationRevisions],
     },
     "kendra" => {
-        "ListDataSources" => "AWS::Kendra::DataSource",
-        "ListFaqs" => "AWS::Kendra::Faq",
-        "ListExperiences" => "AWS::ApiOnly::KendraExperience",
-        "ListQuerySuggestionsBlockLists" => "AWS::Kendra::QuerySuggestionsBlockList",
-        "ListThesauri" => "AWS::Kendra::Thesaurus",
-        "ListFeaturedResultsSets" => "AWS::Kendra::FeaturedResultsSet",
-        "ListAccessControlConfigurations" => "AWS::ApiOnly::KendraAccessControlConfiguration",
+        Kendra::DataSource => [ListDataSources],
+        Kendra::Faq => [ListFaqs],
+        ApiOnly::KendraExperience => [ListExperiences],
+        Kendra::QuerySuggestionsBlockList => [ListQuerySuggestionsBlockLists],
+        Kendra::Thesaurus => [ListThesauri],
+        Kendra::FeaturedResultsSet => [ListFeaturedResultsSets],
+        ApiOnly::KendraAccessControlConfiguration => [ListAccessControlConfigurations],
     },
 ];
 

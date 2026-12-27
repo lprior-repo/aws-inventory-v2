@@ -1,16 +1,11 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
+    key(
         "DescribeClusterDbRevisions",
         "ClusterDbRevisions",
         &["ClusterIdentifier"],
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::key(
-        "ListRecommendations",
-        "Recommendations",
-        &["Id"],
-        Inventory::MARKER_REGION,
-    ),
+    )
+    .marker(),
+    key("ListRecommendations", "Recommendations", &["Id"]).marker(),
 ];

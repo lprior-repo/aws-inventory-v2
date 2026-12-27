@@ -17,7 +17,7 @@ plans! { part_4 {
                     IdentityField::Selected(path("rateLimitId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListGatewayRules", deferred("The gateway rule collection includes system-managed entries and has no request filter to exclude them from customer-owned rule inventory.")),
@@ -33,7 +33,7 @@ plans! { part_4 {
                     IdentityField::Selected(path("targetId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListHarnessEndpoints", OperationOverlay {
@@ -45,7 +45,7 @@ plans! { part_4 {
                 "endpoints",
                 Identity::Arn(path("arn")?),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListHarnessVersions", deferred("Lists immutable harness version history rather than current harness endpoint inventory.")),
@@ -68,7 +68,7 @@ plans! { part_4 {
                     IdentityField::Selected(path("paymentConnectorId")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     ("ListPaymentCredentialProviders", list_arn_items("credentialProviderArn", "credentialProviders")?),
@@ -80,7 +80,7 @@ plans! { part_4 {
     ("ListPolicyGenerationSummaries", deferred("Lists policy-generation run summaries with execution status and findings, not persistent policy resources.")),
     ("ListPolicyGenerations", deferred("Lists policy-generation request and execution records rather than persistent policy resources.")),
     ("ListPolicySummaries", project!(
-            read("policies", arn("policyArn")?, Scope::Region, token("nextToken", "nextToken")?)?, ["policyArn"],
+            read("policies", arn("policyArn")?, Scope::Region, same_token("nextToken")?)?, ["policyArn"],
             expand: from_binding( "policyEngineId", "ListPolicyEngineSummaries", "policyEngineId", )?)),
     ("ListRegistries", deferred("Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: the bedrock-agentcore namespace for AWS Agent Registry shut down on October 30, 2026; enumerate registries with agent-registry-control ListRegistries.")),
 }}
@@ -92,7 +92,7 @@ fn list_arn_items(arn: &str, items: &str) -> Result<OperationOverlay, NameError>
             items,
             Identity::Arn(path(arn)?),
             Scope::Region,
-            token("nextToken", "nextToken")?,
+            same_token("nextToken")?,
         )?
     })
 }
@@ -104,7 +104,7 @@ fn list_arn_and_id_items(arn: &str, id: &str, items: &str) -> Result<OperationOv
             items,
             Identity::Arn(path(arn)?),
             Scope::Region,
-            token("nextToken", "nextToken")?,
+            same_token("nextToken")?,
         )?
     })
 }

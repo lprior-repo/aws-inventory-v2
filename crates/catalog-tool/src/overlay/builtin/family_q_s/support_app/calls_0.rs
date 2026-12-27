@@ -1,16 +1,16 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
+    key(
         "ListSlackChannelConfigurations",
         "slackChannelConfigurations",
         &["teamId", "channelId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
+    )
+    .lower(),
+    key(
         "ListSlackWorkspaceConfigurations",
         "slackWorkspaceConfigurations",
         &["teamId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
+    )
+    .lower(),
 ];

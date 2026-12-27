@@ -2,7 +2,7 @@ use super::support::*;
 
 plans! { part_0 {
     ("ListExports", project!(
-            read("Exports", arn("ExportArn")?, Scope::Account, token("NextToken", "NextToken")?)?, ["ExportArn"])),
+            read("Exports", arn("ExportArn")?, Scope::Account, same_token("NextToken")?)?, ["ExportArn"])),
     ("ListTables", deferred("Lists AWS-managed data-export table schemas, not account-owned export resources.")),
 }}
 

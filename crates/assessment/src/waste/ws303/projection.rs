@@ -36,20 +36,11 @@ pub struct Assessment {
 }
 
 impl Assessment {
-    pub const fn classification(self) -> Classification {
-        self.classification
-    }
-
-    pub const fn amount_basis(self) -> AmountBasis {
-        self.amount_basis
-    }
-
-    pub const fn check(self) -> CheckId {
-        self.check
-    }
-
-    pub const fn period(self) -> u64 {
-        self.period
+    read_fields! {
+        const_take classification: Classification;
+        const_take amount_basis: AmountBasis;
+        const_take check: CheckId;
+        const_take period: u64;
     }
 
     pub fn subject_key(&self) -> &[u8] {

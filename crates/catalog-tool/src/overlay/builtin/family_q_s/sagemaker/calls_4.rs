@@ -1,90 +1,64 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, correlated};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
+    arn(
         "ListOptimizationJobs",
         "OptimizationJobSummaries",
         "OptimizationJobArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
-        "ListPartnerApps",
-        "Summaries",
-        "Arn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListPartnerApps", "Summaries", "Arn"),
+    arn(
         "ListProcessingJobs",
         "ProcessingJobSummaries",
         "ProcessingJobArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
-        "ListProjects",
-        "ProjectSummaryList",
-        "ProjectArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListProjects", "ProjectSummaryList", "ProjectArn"),
+    arn(
         "ListResourceCatalogs",
         "ResourceCatalogs",
         "ResourceCatalogArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListStudioLifecycleConfigs",
         "StudioLifecycleConfigs",
         "StudioLifecycleConfigArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
-        "ListTrainingJobs",
-        "TrainingJobSummaries",
-        "TrainingJobArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListTrainingJobs", "TrainingJobSummaries", "TrainingJobArn"),
+    arn(
         "ListTrainingPlans",
         "TrainingPlanSummaries",
         "TrainingPlanArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListTrainingSessions",
         "TrainingSessionSummaries",
         "TrainingSessionArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListTransformJobs",
         "TransformJobSummaries",
         "TransformJobArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListCapacityReservations",
         "CapacityReservationSummaries",
         "SMCapacityReservationArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListGlobalInferenceGateways",
         "GlobalInferenceGatewaySummaries",
         "Arn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListInferenceRouters",
         "InferenceRouters",
         "InferenceRouterArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::correlated(
+    correlated(
         "ListInferenceGateways",
         "InferenceGatewaySummaries",
         "Identifier",
         &["ClusterArn", "Namespace", "Name"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent(
         "Identifier",

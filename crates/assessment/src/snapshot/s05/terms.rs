@@ -186,10 +186,7 @@ pub(super) fn decode_reference<'a>(decoder: &mut Decoder<'a>) -> Result<Referenc
     let kind = read_text(decoder, 256, CodecError::Target)?;
     let primary = ReferenceTerm::decode(decoder)?;
     let count = array_len(decoder, MAX_CANDIDATES)?;
-    let mut kinds = Vec::new();
-    kinds
-        .try_reserve_exact(count)
-        .map_err(|_| CodecError::Bound)?;
+    let mut kinds = crate::try_vec_exact(count, CodecError::Bound)?;
     for _ in 0..count {
         kinds.push(read_text(decoder, 256, CodecError::Target)?);
     }

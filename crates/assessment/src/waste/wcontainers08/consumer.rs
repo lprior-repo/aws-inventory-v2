@@ -59,10 +59,7 @@ fn scope_matches(scope: ResourceScope, account: &[u8], region: &[u8]) -> bool {
 }
 
 pub fn consume(assessment: &Assessment) -> Result<ConsumerReport, ConsumerError> {
-    let mut items = Vec::new();
-    items
-        .try_reserve_exact(assessment.items().len())
-        .map_err(|_| ConsumerError::Allocation)?;
+    let mut items = crate::try_vec_exact(assessment.items().len(), ConsumerError::Allocation)?;
     for item in assessment.items() {
         let finding = match item.finding_id {
             Some(id) => Some(

@@ -21,7 +21,7 @@ plans! { part_0 {
                     IdentityField::Selected(path("publisher")?),
                 ]),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
 }}

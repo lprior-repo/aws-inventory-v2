@@ -4,13 +4,13 @@ use crate::overlay::{
 };
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut groups = policy::query(
-        policy::bind(
-            policy::enumerate("Groups", policy::arn("GroupArn")?, policy::NEXT)?,
-            "IdentityStoreId",
-            "ListIdentityStores",
-            "IdentityStoreId",
-        )?,
+    let mut groups = policy::bound_listing(
+        "Groups",
+        policy::arn("GroupArn")?,
+        policy::NEXT,
+        "IdentityStoreId",
+        "ListIdentityStores",
+        "IdentityStoreId",
         &["GroupArn", "GroupId", "IdentityStoreId"],
     )?;
     groups
@@ -31,13 +31,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "DescribeIdentityStore",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("$", policy::arn("IdentityStoreArn")?, None)?,
-                    "IdentityStoreId",
-                    "ListIdentityStores",
-                    "IdentityStoreId",
-                )?,
+            policy::bound_listing(
+                "$",
+                policy::arn("IdentityStoreArn")?,
+                None,
+                "IdentityStoreId",
+                "ListIdentityStores",
+                "IdentityStoreId",
                 &["IdentityStoreArn"],
             )?,
         ),

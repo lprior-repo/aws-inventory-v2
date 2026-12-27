@@ -2,17 +2,12 @@ use super::support::*;
 use crate::overlay::IdentityField;
 
 plans! { part_0 {
-    ("ListProductPages", project!(
-            super::regional_arn("Items", "ProductPageArn", Some(("NextToken", "NextToken")))?, ["ProductPageId"],
-            expand: from_binding("PortalProductId", "ListPortalProducts", "PortalProductId")?)),
+    ("ListProductPages", arn_expanded("Items", "ProductPageArn", NEXT_TOKEN_UPPER, &["ProductPageId"], ("PortalProductId", "ListPortalProducts", "PortalProductId"))?),
 }}
 
 plans! { part_1 {
-    ("GetApi", project!(
-            read("$", keys(&["ApiId"])?, Scope::Region, Paginator::None)?, ["ApiId"],
-            expand: from_binding("ApiId", "GetApis", "ApiId")?, tags: Some(path("Tags")?))),
-    ("GetApis", project!(
-            read("Items", keys(&["ApiId"])?, Scope::Region, token("NextToken", "NextToken")?)?, ["ApiId"], tags: Some(path("Tags")?))),
+    ("GetApi", key_query_cursor("$", &["ApiId"], Paginator::None, &["ApiId"], Some("Tags"), Some(("ApiId", "GetApis", "ApiId")))?),
+    ("GetApis", key_query_cursor("Items", &["ApiId"], same_token("NextToken")?, &["ApiId"], Some("Tags"), None)?),
     ("GetAuthorizers", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("ApiId", "GetApis", "ApiId")?,
@@ -23,14 +18,11 @@ plans! { part_1 {
                     IdentityField::Selected(path("AuthorizerId")?),
                 ]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
-    ("GetDomainName", project!(
-            super::regional_arn("$", "DomainNameArn", None)?, ["DomainNameArn"],
-            expand: from_binding("DomainName", "GetDomainNames", "DomainName")?, tags: Some(path("Tags")?))),
-    ("GetDomainNames", project!(
-            super::regional_arn("Items", "DomainNameArn", Some(("NextToken", "NextToken")))?, ["DomainName", "DomainNameArn"], tags: Some(path("Tags")?))),
+    ("GetDomainName", arn_expanded_tagged("$", "DomainNameArn", None, &["DomainNameArn"], ("DomainName", "GetDomainNames", "DomainName"), "Tags")?),
+    ("GetDomainNames", arn_tagged("Items", "DomainNameArn", NEXT_TOKEN_UPPER, &["DomainName", "DomainNameArn"], "Tags")?),
 }}
 
 plans! { part_2 {
@@ -44,18 +36,13 @@ plans! { part_2 {
                     IdentityField::Selected(path("RouteId")?),
                 ]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
-    ("GetVpcLink", project!(
-            read("$", keys(&["VpcLinkId"])?, Scope::Region, Paginator::None)?, ["VpcLinkId"],
-            expand: from_binding("VpcLinkId", "GetVpcLinks", "VpcLinkId")?, tags: Some(path("Tags")?))),
-    ("GetVpcLinks", project!(
-            read("Items", keys(&["VpcLinkId"])?, Scope::Region, token("NextToken", "NextToken")?)?, ["VpcLinkId"], tags: Some(path("Tags")?))),
-    ("ListPortalProducts", project!(
-            super::regional_arn("Items", "PortalProductArn", Some(("NextToken", "NextToken")))?, ["PortalProductArn", "PortalProductId"], tags: Some(path("Tags")?))),
-    ("ListPortals", project!(
-            super::regional_arn("Items", "PortalArn", Some(("NextToken", "NextToken")))?, ["PortalArn", "PortalId"], tags: Some(path("Tags")?))),
+    ("GetVpcLink", key_query_cursor("$", &["VpcLinkId"], Paginator::None, &["VpcLinkId"], Some("Tags"), Some(("VpcLinkId", "GetVpcLinks", "VpcLinkId")))?),
+    ("GetVpcLinks", key_query_cursor("Items", &["VpcLinkId"], same_token("NextToken")?, &["VpcLinkId"], Some("Tags"), None)?),
+    ("ListPortalProducts", arn_tagged("Items", "PortalProductArn", NEXT_TOKEN_UPPER, &["PortalProductArn", "PortalProductId"], "Tags")?),
+    ("ListPortals", arn_tagged("Items", "PortalArn", NEXT_TOKEN_UPPER, &["PortalArn", "PortalId"], "Tags")?),
 }}
 
 plans! { part_3 {
@@ -67,15 +54,13 @@ plans! { part_3 {
             ..super::regional_arn(
                 "Items",
                 "ProductRestEndpointPageArn",
-                Some(("NextToken", "NextToken")),
+                NEXT_TOKEN_UPPER,
             )?
         }),
 }}
 
 plans! { part_4 {
-    ("ListRoutingRules", project!(
-            super::regional_arn("RoutingRules", "RoutingRuleArn", Some(("NextToken", "NextToken")))?, ["RoutingRuleArn", "RoutingRuleId"],
-            expand: from_binding("DomainName", "GetDomainNames", "DomainName")?)),
+    ("ListRoutingRules", arn_expanded("RoutingRules", "RoutingRuleArn", NEXT_TOKEN_UPPER, &["RoutingRuleArn", "RoutingRuleId"], ("DomainName", "GetDomainNames", "DomainName"))?),
 }}
 model_deferrals! { pub(super),
     CreateApi, CreateApiMapping, CreateAuthorizer, CreateDeployment, CreateDomainName,

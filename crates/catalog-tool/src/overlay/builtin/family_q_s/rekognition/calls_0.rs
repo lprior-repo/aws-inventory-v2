@@ -1,32 +1,11 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
-        "ListCollections",
-        "CollectionIds",
-        &["$"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
-        "DescribeProjects",
-        "ProjectDescriptions",
-        "ProjectArn",
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Strings(
+    key("ListCollections", "CollectionIds", &["$"]),
+    arn("DescribeProjects", "ProjectDescriptions", "ProjectArn").input(&[Input::Strings(
         "Features",
         &["CUSTOM_LABELS", "CONTENT_MODERATION"],
     )]),
-    Inventory::key(
-        "ListStreamProcessors",
-        "StreamProcessors",
-        &["Name"],
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::key(
-        "ListMediaAnalysisJobs",
-        "MediaAnalysisJobs",
-        &["JobId"],
-        Inventory::NEXT_REGION,
-    ),
+    key("ListStreamProcessors", "StreamProcessors", &["Name"]),
+    key("ListMediaAnalysisJobs", "MediaAnalysisJobs", &["JobId"]),
 ];

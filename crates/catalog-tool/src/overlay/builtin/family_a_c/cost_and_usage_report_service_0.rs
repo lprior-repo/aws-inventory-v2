@@ -2,7 +2,7 @@ use super::support::*;
 
 plans! { part_0 {
     ("DescribeReportDefinitions", project!(
-            read("ReportDefinitions", keys(&["ReportName"])?, Scope::Account, token("NextToken", "NextToken")?)?, ["ReportName"])),
+            read("ReportDefinitions", keys(&["ReportName"])?, Scope::Account, same_token("NextToken")?)?, ["ReportName"])),
 }}
 
 reviewed_deferrals! {

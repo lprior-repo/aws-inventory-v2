@@ -194,10 +194,10 @@ pub(super) fn normalize_configuration(
         .keys()
         .any(|key| key.chars().any(char::is_whitespace))
     {
-        let mut paths = Vec::new();
-        paths
-            .try_reserve_exact(properties.len())
-            .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
+        let mut paths = crate::try_vec_exact(
+            properties.len(),
+            DeclaredConfigError::ConfigurationLimitExceeded,
+        )?;
         paths.extend(properties.keys().map(String::as_str));
         let compare =
             |a: &&str, b: &&str| a.split('.').map(str::trim).cmp(b.split('.').map(str::trim));

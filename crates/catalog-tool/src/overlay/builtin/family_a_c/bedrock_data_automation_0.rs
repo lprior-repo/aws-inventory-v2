@@ -12,7 +12,7 @@ plans! { part_0 {
             ..super::regional_arn(
                 "blueprints",
                 "blueprintArn",
-                Some(("nextToken", "nextToken")),
+                NEXT_TOKEN,
             )?
         }),
     arn_listing("ListDataAutomationLibraries", "libraries", "libraryArn", "nextToken")?,
@@ -24,7 +24,7 @@ plans! { part_0 {
             .into_iter()
             .collect(),
             queryable: vec![path("projectArn")?],
-            ..super::regional_arn("projects", "projectArn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("projects", "projectArn", NEXT_TOKEN)?
         }),
 }}
 

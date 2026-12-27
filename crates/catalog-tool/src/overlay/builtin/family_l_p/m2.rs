@@ -2,113 +2,40 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CancelBatchJobExecution,
-            CreateApplication,
-            CreateDataSetExportTask,
-            CreateDataSetImportTask,
-            CreateDeployment,
-            CreateEnvironment,
-            DeleteApplication,
-            DeleteApplicationFromEnvironment,
-            DeleteEnvironment,
-            StartApplication,
-            StartBatchJob,
-            StopApplication,
-            TagResource,
-            UntagResource,
-            UpdateApplication,
-            UpdateEnvironment
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::deny(
-        ops![GetApplication, GetApplicationVersion, GetDataSetDetails],
-        DenyReason::Content,
-    ),
-    Group::context(
-        ops![GetBatchJobExecution, ListBatchJobRestartPoints],
-        "applicationId, executionId",
-    ),
-    Group::context(
-        ops![GetDataSetExportTask, GetDataSetImportTask],
-        "applicationId, taskId",
-    ),
-    Group::context(ops![GetDeployment], "deploymentId, applicationId"),
-    Group::summary(ops![GetSignedBluinsightsUrl, ListEngineVersions]),
-    Group::context(
-        ops![
-            ListApplicationVersions,
-            ListBatchJobDefinitions,
-            ListBatchJobExecutions,
-            ListDataSetExportHistory,
-            ListDataSetImportHistory,
-            ListDataSets,
-            ListDeployments
-        ],
-        "applicationId",
-    ),
-    Group::context(ops![ListTagsForResource], "resourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CancelBatchJobExecution, CreateApplication, CreateDataSetExportTask,
+        CreateDataSetImportTask, CreateDeployment, CreateEnvironment, DeleteApplication,
+        DeleteApplicationFromEnvironment, DeleteEnvironment, StartApplication, StartBatchJob,
+        StopApplication, TagResource, UntagResource, UpdateApplication, UpdateEnvironment,
+    ],
+    deny(DenyReason::Content) => [GetApplication, GetApplicationVersion, GetDataSetDetails],
+    context("applicationId, executionId") => [GetBatchJobExecution, ListBatchJobRestartPoints],
+    context("applicationId, taskId") => [GetDataSetExportTask, GetDataSetImportTask],
+    context("deploymentId, applicationId") => [GetDeployment],
+    summary => [GetSignedBluinsightsUrl, ListEngineVersions],
+    context("applicationId") => [
+        ListApplicationVersions, ListBatchJobDefinitions, ListBatchJobExecutions,
+        ListDataSetExportHistory, ListDataSetImportHistory, ListDataSets, ListDeployments,
+    ],
+    context("resourceArn") => [ListTagsForResource],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListApplications",
-        "applications",
-        Id::Arn("applicationArn"),
-        Some(("nextToken", "nextToken")),
-        &[
-            "applicationArn",
-            "name",
-            "applicationId",
-            "status",
-            "engineType",
-            "environmentId",
-            "versionStatus",
-            "deploymentStatus",
-            "roleArn",
-        ],
-        None,
-    ),
-    Resource::regional_inventory(
-        "ListEnvironments",
-        "environments",
-        Id::Arn("environmentArn"),
-        Some(("nextToken", "nextToken")),
-        &[
-            "environmentArn",
-            "name",
-            "environmentId",
-            "instanceType",
-            "status",
-            "engineType",
-            "networkType",
-        ],
-        None,
-    ),
+    inventory!(Region "ListApplications", "applications", Id::Arn("applicationArn"), LowerNext,
+    &[
+        "applicationArn", "name", "applicationId", "status", "engineType", "environmentId",
+        "versionStatus", "deploymentStatus", "roleArn",
+    ]),
+    inventory!(Region "ListEnvironments", "environments", Id::Arn("environmentArn"), LowerNext,
+        &["environmentArn", "name", "environmentId", "instanceType", "status", "engineType", "networkType"]),
     Resource {
         bindings: &[("environmentId", "ListEnvironments", "environmentId")],
-        ..Resource::regional_inventory(
-            "GetEnvironment",
-            "$",
-            Id::Arn("environmentArn"),
-            None,
+        ..inventory!(Region "GetEnvironment", "$", Id::Arn("environmentArn"), None,
             &[
-                "environmentArn",
-                "name",
-                "environmentId",
-                "instanceType",
-                "status",
-                "engineType",
-                "vpcId",
-                "loadBalancerArn",
-                "kmsKeyId",
-                "networkType",
-            ],
-            Some("tags"),
-        )
+                "environmentArn", "name", "environmentId", "instanceType", "status", "engineType",
+                "vpcId", "loadBalancerArn", "kmsKeyId", "networkType",
+            ], tags: "tags")
     },
 ];
 

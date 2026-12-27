@@ -2,107 +2,44 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CreateApplication,
-            CreateEnvironment,
-            CreateRoute,
-            CreateService,
-            DeleteApplication,
-            DeleteEnvironment,
-            DeleteResourcePolicy,
-            DeleteRoute,
-            DeleteService,
-            PutResourcePolicy,
-            TagResource,
-            UntagResource,
-            UpdateRoute
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(
-        ops![GetApplication, ListRoutes],
-        "EnvironmentIdentifier, ApplicationIdentifier",
-    ),
-    Group::context(
-        ops![GetEnvironment, ListEnvironmentVpcs],
-        "EnvironmentIdentifier",
-    ),
-    Group::context(ops![GetResourcePolicy], "Identifier"),
-    Group::context(
-        ops![GetRoute],
-        "EnvironmentIdentifier, ApplicationIdentifier, RouteIdentifier",
-    ),
-    Group::context(
-        ops![GetService],
-        "EnvironmentIdentifier, ApplicationIdentifier, ServiceIdentifier",
-    ),
-    Group::context(ops![ListTagsForResource], "ResourceArn"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CreateApplication, CreateEnvironment, CreateRoute, CreateService, DeleteApplication,
+        DeleteEnvironment, DeleteResourcePolicy, DeleteRoute, DeleteService, PutResourcePolicy,
+        TagResource, UntagResource, UpdateRoute,
+    ],
+    context("EnvironmentIdentifier, ApplicationIdentifier") => [GetApplication, ListRoutes],
+    context("EnvironmentIdentifier") => [GetEnvironment, ListEnvironmentVpcs],
+    context("Identifier") => [GetResourcePolicy],
+    context("EnvironmentIdentifier, ApplicationIdentifier, RouteIdentifier") => [GetRoute],
+    context("EnvironmentIdentifier, ApplicationIdentifier, ServiceIdentifier") => [GetService],
+    context("ResourceArn") => [ListTagsForResource],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::regional_inventory(
-        "ListEnvironments",
-        "EnvironmentSummaryList",
-        Id::Arn("Arn"),
-        Some(("NextToken", "NextToken")),
+    inventory!(Region "ListEnvironments", "EnvironmentSummaryList", Id::Arn("Arn"), Next,
         &[
-            "Arn",
-            "Name",
-            "EnvironmentId",
-            "NetworkFabricType",
-            "OwnerAccountId",
-            "TransitGatewayId",
-            "State",
-        ],
-        Some("Tags"),
-    ),
+            "Arn", "Name", "EnvironmentId", "NetworkFabricType", "OwnerAccountId",
+            "TransitGatewayId", "State",
+        ], tags: "Tags"),
     Resource {
         bindings: &[("EnvironmentIdentifier", "ListEnvironments", "EnvironmentId")],
-        ..Resource::regional_inventory(
-            "ListApplications",
-            "ApplicationSummaryList",
-            Id::Arn("Arn"),
-            Some(("NextToken", "NextToken")),
+        ..inventory!(Region "ListApplications", "ApplicationSummaryList", Id::Arn("Arn"), Next,
             &[
-                "Arn",
-                "Name",
-                "OwnerAccountId",
-                "CreatedByAccountId",
-                "ApplicationId",
-                "EnvironmentId",
-                "VpcId",
-                "ProxyType",
-                "State",
-            ],
-            Some("Tags"),
-        )
+                "Arn", "Name", "OwnerAccountId", "CreatedByAccountId", "ApplicationId",
+                "EnvironmentId", "VpcId", "ProxyType", "State",
+            ], tags: "Tags")
     },
     Resource {
         bindings: &[
             ("EnvironmentIdentifier", "ListApplications", "EnvironmentId"),
             ("ApplicationIdentifier", "ListApplications", "ApplicationId"),
         ],
-        ..Resource::regional_inventory(
-            "ListServices",
-            "ServiceSummaryList",
-            Id::Arn("Arn"),
-            Some(("NextToken", "NextToken")),
+        ..inventory!(Region "ListServices", "ServiceSummaryList", Id::Arn("Arn"), Next,
             &[
-                "Arn",
-                "ServiceId",
-                "Name",
-                "OwnerAccountId",
-                "CreatedByAccountId",
-                "EnvironmentId",
-                "ApplicationId",
-                "VpcId",
-                "EndpointType",
-                "State",
-            ],
-            Some("Tags"),
-        )
+                "Arn", "ServiceId", "Name", "OwnerAccountId", "CreatedByAccountId", "EnvironmentId",
+                "ApplicationId", "VpcId", "EndpointType", "State",
+            ], tags: "Tags")
     },
 ];
 

@@ -18,7 +18,7 @@ fn list_account_items(items: &str) -> Result<OperationOverlay, NameError> {
             items,
             Identity::Arn(path("Arn")?),
             Scope::Account,
-            token("NextToken", "NextToken")?,
+            same_token("NextToken")?,
         )?
     })
 }

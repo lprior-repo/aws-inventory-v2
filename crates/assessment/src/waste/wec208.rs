@@ -212,10 +212,7 @@ pub fn publish_batch<'a>(
             });
         }
     }
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(requests.len())
-        .map_err(|_| FactError::AllocationFailed)?;
+    let mut output = crate::try_vec_exact(requests.len(), FactError::AllocationFailed)?;
     for request in requests {
         output.push(publish(
             request.id,

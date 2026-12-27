@@ -1,36 +1,36 @@
-use super::support::{inventory_rows, karn, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, karn, marker, next_token, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "elasticache",
         inventory_rows! {
-            "DescribeCacheClusters" => listed("CacheClusters", karn("ARN"), tok2("Marker", "Marker"),
+            "DescribeCacheClusters" => listed("CacheClusters", karn("ARN"), marker(),
                 &["ARN", "CacheClusterId", "CacheNodeType", "CacheClusterStatus", "CacheSubnetGroupName", "ReplicationGroupId", "NetworkType"]),
             "DescribeCacheParameterGroups" => listed("CacheParameterGroups", karn("ARN"),
-                tok2("Marker", "Marker"), &["ARN", "CacheParameterGroupName"]),
-            "DescribeCacheSecurityGroups" => listed("CacheSecurityGroups", karn("ARN"), tok2("Marker", "Marker"),
+                marker(), &["ARN", "CacheParameterGroupName"]),
+            "DescribeCacheSecurityGroups" => listed("CacheSecurityGroups", karn("ARN"), marker(),
                 &["ARN", "OwnerId", "CacheSecurityGroupName"]),
-            "DescribeCacheSubnetGroups" => listed("CacheSubnetGroups", karn("ARN"), tok2("Marker", "Marker"),
+            "DescribeCacheSubnetGroups" => listed("CacheSubnetGroups", karn("ARN"), marker(),
                 &["ARN", "CacheSubnetGroupName", "VpcId"]),
             "DescribeGlobalReplicationGroups" => listed("GlobalReplicationGroups", karn("ARN"),
-                tok2("Marker", "Marker"), &["ARN", "GlobalReplicationGroupId", "Status", "CacheNodeType"])
+                marker(), &["ARN", "GlobalReplicationGroupId", "Status", "CacheNodeType"])
                 .account(),
-            "DescribeReplicationGroups" => listed("ReplicationGroups", karn("ARN"), tok2("Marker", "Marker"),
+            "DescribeReplicationGroups" => listed("ReplicationGroups", karn("ARN"), marker(),
                 &["ARN", "ReplicationGroupId", "Status", "SnapshottingClusterId", "CacheNodeType", "KmsKeyId", "StorageEncryptionType", "NetworkType"]),
-            "DescribeServerlessCaches" => listed("ServerlessCaches", karn("ARN"), tok2("NextToken", "NextToken"),
+            "DescribeServerlessCaches" => listed("ServerlessCaches", karn("ARN"), next_token(),
                 &["ARN", "ServerlessCacheName", "Status", "KmsKeyId", "StorageEncryptionType", "UserGroupId", "NetworkType", "ConnectionType"]),
             "DescribeServerlessCacheSnapshots" => listed("ServerlessCacheSnapshots", karn("ARN"),
-                tok2("NextToken", "NextToken"),
+                next_token(),
                 &["ARN", "ServerlessCacheSnapshotName", "KmsKeyId", "SnapshotType", "Status"]),
-            "DescribeSnapshots" => listed("Snapshots", karn("ARN"), tok2("Marker", "Marker"),
+            "DescribeSnapshots" => listed("Snapshots", karn("ARN"), marker(),
                 &["ARN", "SnapshotName", "ReplicationGroupId", "CacheClusterId", "SnapshotStatus", "CacheNodeType", "CacheParameterGroupName", "CacheSubnetGroupName", "VpcId", "KmsKeyId"]),
-            "DescribeUserGroups" => listed("UserGroups", karn("ARN"), tok2("Marker", "Marker"),
+            "DescribeUserGroups" => listed("UserGroups", karn("ARN"), marker(),
                 &["ARN", "UserGroupId", "Status"]),
-            "DescribeUsers" => listed("Users", karn("ARN"), tok2("Marker", "Marker"),
+            "DescribeUsers" => listed("Users", karn("ARN"), marker(),
                 &["ARN", "UserId", "UserName", "Status"]),
             "DescribeReservedCacheNodes" => listed("ReservedCacheNodes", karn("ReservationARN"),
-                tok2("Marker", "Marker"), &["ReservationARN", "ReservedCacheNodeId", "State", "CacheNodeType"]),
+                marker(), &["ReservationARN", "ReservedCacheNodeId", "State", "CacheNodeType"]),
         }?,
         &[
             super::s_elasticache_decisions_0::ENTRIES,

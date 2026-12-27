@@ -2,10 +2,8 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![];
-    policy::finish(
+    policy::finish_empty(
         "kinesis-analytics",
-        approved,
         DEFERRED,
         "Legacy ListApplications requires a last-item-derived ExclusiveStartApplicationName cursor with HasMoreApplications; no verified scalar-token continuation is available here. Application detail contains code. No callable policy is approved.",
         &[

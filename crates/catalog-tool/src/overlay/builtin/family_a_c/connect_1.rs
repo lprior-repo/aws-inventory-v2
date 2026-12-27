@@ -10,7 +10,7 @@ plans! { part_0 {
 
 plans! { part_1 {
     ("ListInstances", project!(
-            read("InstanceSummaryList", arn("Arn")?, Scope::Region, token("NextToken", "NextToken")?)?, ["Arn"])),
+            read("InstanceSummaryList", arn("Arn")?, Scope::Region, same_token("NextToken")?)?, ["Arn"])),
     ("ListPhoneNumbersV2", OperationOverlay {
             queryable: vec![path("PhoneNumberArn")?],
             exclude_response_members: vec![path("ListPhoneNumbersSummaryList.PhoneNumber")?],
@@ -18,7 +18,7 @@ plans! { part_1 {
                 "ListPhoneNumbersSummaryList",
                 Identity::Arn(path("PhoneNumberArn")?),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     ("ListPrompts", list_instance_items("PromptSummaryList")?),
@@ -31,7 +31,7 @@ plans! { part_2 {
     ("ListRoutingProfiles", list_instance_items("RoutingProfileSummaryList")?),
     ("ListSecurityProfiles", list_instance_items("SecurityProfileSummaryList")?),
     ("ListTrafficDistributionGroups", project!(
-            read("TrafficDistributionGroupSummaryList", arn("Arn")?, Scope::Region, token("NextToken", "NextToken")?)?, ["Arn"])),
+            read("TrafficDistributionGroupSummaryList", arn("Arn")?, Scope::Region, same_token("NextToken")?)?, ["Arn"])),
     ("ListUserHierarchyGroups", list_instance_items("UserHierarchyGroupSummaryList")?),
     ("ListUsers", list_instance_items("UserSummaryList")?),
     ("ListViews", OperationOverlay {
@@ -48,7 +48,7 @@ plans! { part_2 {
                 "ViewsSummaryList",
                 Identity::Arn(path("Arn")?),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
 }}
@@ -70,7 +70,7 @@ fn list_instance_items(items: &str) -> Result<OperationOverlay, NameError> {
             items,
             Identity::Arn(path("Arn")?),
             Scope::Region,
-            token("NextToken", "NextToken")?,
+            same_token("NextToken")?,
         )?
     })
 }

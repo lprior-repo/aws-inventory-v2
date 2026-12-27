@@ -94,9 +94,7 @@ impl<'a> TagHistory<'a> {
         if !decision::failed_observation_valid(self.observed_at_ms, observed_at_ms) {
             return Err(TagCodecError::InvalidTimestamps);
         }
-        let mut tags = Vec::new();
-        tags.try_reserve_exact(self.tags.len())
-            .map_err(|_| TagCodecError::Allocation)?;
+        let mut tags = crate::try_vec_exact(self.tags.len(), TagCodecError::Allocation)?;
         tags.extend_from_slice(&self.tags);
         Self::new(
             self.resource.clone(),
@@ -118,9 +116,7 @@ impl<'a> TagHistory<'a> {
     }
 
     pub fn observation(&self) -> Result<TagObservation, TagCodecError> {
-        let mut tags = Vec::new();
-        tags.try_reserve_exact(self.tags.len())
-            .map_err(|_| TagCodecError::Allocation)?;
+        let mut tags = crate::try_vec_exact(self.tags.len(), TagCodecError::Allocation)?;
         for pair in &self.tags {
             tags.push(Tag::new(pair.key, pair.value).map_err(|_| TagCodecError::InvalidTag)?);
         }
@@ -144,10 +140,7 @@ impl<'a> TagHistory<'a> {
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, TagCodecError> {
         let bound = check_encoded_bound(self)?;
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(bound)
-            .map_err(|_| TagCodecError::Allocation)?;
+        let mut bytes = crate::try_vec_exact(bound, TagCodecError::Allocation)?;
         let mut encoder = Encoder::new(&mut bytes);
         self.encode_fields(&mut encoder)
             .map_err(|_| TagCodecError::Encode)?;
@@ -327,9 +320,7 @@ fn decode_tags<'a>(decoder: &mut Decoder<'a>) -> Result<Vec<TagPair<'a>>, TagCod
         return Err(TagCodecError::TooManyTags);
     }
     let count = usize::try_from(raw_count).map_err(|_| TagCodecError::TooManyTags)?;
-    let mut tags = Vec::new();
-    tags.try_reserve_exact(count)
-        .map_err(|_| TagCodecError::Allocation)?;
+    let mut tags = crate::try_vec_exact(count, TagCodecError::Allocation)?;
     for _ in 0..count {
         tags.push(decode_tag(decoder)?);
     }

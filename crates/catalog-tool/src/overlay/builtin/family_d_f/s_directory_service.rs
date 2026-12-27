@@ -1,4 +1,4 @@
-use super::support::{inventory_rows, kkey, page, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, kkey, next_token, page, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -6,16 +6,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "directory-service",
         inventory_rows! {
             "DescribeDirectories" => listed("DirectoryDescriptions", kkey(&["DirectoryId"]),
-                tok2("NextToken", "NextToken"), &["DirectoryId", "Name", "Type", "Stage", "ShortName"])
+                next_token(), &["DirectoryId", "Name", "Type", "Stage", "ShortName"])
                 .exclude(&["DirectoryDescriptions.ShareNotes", "DirectoryDescriptions.RadiusSettings.SharedSecret", "DirectoryDescriptions.OwnerDirectoryDescription.RadiusSettings.SharedSecret"]),
-            "DescribeSnapshots" => listed("Snapshots", kkey(&["SnapshotId"]), tok2("NextToken", "NextToken"),
+            "DescribeSnapshots" => listed("Snapshots", kkey(&["SnapshotId"]), next_token(),
                 &["SnapshotId", "DirectoryId", "Type", "Name", "Status"]),
-            "DescribeTrusts" => listed("Trusts", kkey(&["TrustId"]), tok2("NextToken", "NextToken"),
+            "DescribeTrusts" => listed("Trusts", kkey(&["TrustId"]), next_token(),
                 &["TrustId", "DirectoryId", "RemoteDomainName", "TrustType", "TrustState", "StateLastUpdatedDateTime", "TrustStateReason"]),
-            "ListADAssessments" => listed("Assessments", kkey(&["AssessmentId"]), tok2("NextToken", "NextToken"),
+            "ListADAssessments" => listed("Assessments", kkey(&["AssessmentId"]), next_token(),
                 &["AssessmentId", "DirectoryId", "DnsName", "Status", "ReportType"]),
             "ListLogSubscriptions" => listed("LogSubscriptions", kkey(&["DirectoryId", "LogGroupName"]),
-                tok2("NextToken", "NextToken"), &["DirectoryId", "LogGroupName"]),
+                next_token(), &["DirectoryId", "LogGroupName"]),
             "DescribeEventTopics" => listed("EventTopics", kkey(&["DirectoryId", "TopicName"]), page(),
                 &["DirectoryId", "TopicName", "TopicArn", "Status"]),
         }?,

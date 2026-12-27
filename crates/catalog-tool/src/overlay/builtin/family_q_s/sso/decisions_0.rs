@@ -1,10 +1,7 @@
-use super::super::construction::Decisions;
-use crate::classes::DenyReason;
-
-pub(super) const DECISIONS: Decisions = Decisions {
-    deferred: &[],
-    denied: &[
-        (DenyReason::Secret, &["GetRoleCredentials"]),
-        (DenyReason::Mutating, &["Logout"]),
-    ],
-};
+service_decisions! {
+    defer {}
+    deny {
+        Secret => [GetRoleCredentials],
+        Mutating => [Logout],
+    }
+}

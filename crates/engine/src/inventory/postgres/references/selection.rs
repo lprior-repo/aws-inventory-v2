@@ -1,6 +1,6 @@
 use crate::inventory::StoreError;
 use crate::inventory::commit::{edge_source, reference_scope};
-use crate::inventory::postgres::commit::keys::Keys;
+use crate::inventory::postgres::commit::keys::{self, Keys};
 use crate::inventory::reference_candidates::{decode, decode_target};
 use crate::inventory::work::transitions::Cursor;
 use inventory_core::inventory::{
@@ -141,12 +141,7 @@ fn target(
 }
 
 fn source(row: &PgRow) -> Result<ResourceKey, StoreError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(row.try_get("from_account")?)?,
-        region: Region::parse(row.try_get("from_region")?)?,
-        kind: Kind::parse(row.try_get("from_kind")?)?,
-        id: ResourceId::parse(row.try_get("from_id")?)?,
-    })
+    keys::decode_named(row, ["from_account", "from_region", "from_kind", "from_id"])
 }
 
 fn target_scope(bytes: &[u8]) -> Result<(AccountId, Region), StoreError> {

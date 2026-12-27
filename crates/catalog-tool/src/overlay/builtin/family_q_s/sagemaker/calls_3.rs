@@ -1,73 +1,54 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, correlated, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListHumanTaskUis",
-        "HumanTaskUiSummaries",
-        "HumanTaskUiArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListHumanTaskUis", "HumanTaskUiSummaries", "HumanTaskUiArn"),
+    arn(
         "ListHyperParameterTuningJobs",
         "HyperParameterTuningJobSummaries",
         "HyperParameterTuningJobArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
+    key(
         "ListInferenceExperiments",
         "InferenceExperiments",
         &["Name"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListLabelingJobs",
         "LabelingJobSummaryList",
         "LabelingJobArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListModelBiasJobDefinitions",
         "JobDefinitionSummaries",
         "MonitoringJobDefinitionArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
-        "ListModelCards",
-        "ModelCardSummaries",
-        "ModelCardArn",
-        Inventory::NEXT_REGION,
-    ),
-    Inventory::arn(
+    arn("ListModelCards", "ModelCardSummaries", "ModelCardArn"),
+    arn(
         "ListModelExplainabilityJobDefinitions",
         "JobDefinitionSummaries",
         "MonitoringJobDefinitionArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListModelPackages",
         "ModelPackageSummaryList",
         "ModelPackageArn",
-        Inventory::NEXT_REGION,
     )
     .query(&["ModelPackageGroupName"]),
-    Inventory::arn(
+    arn(
         "ListModelQualityJobDefinitions",
         "JobDefinitionSummaries",
         "MonitoringJobDefinitionArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListMonitoringSchedules",
         "MonitoringScheduleSummaries",
         "MonitoringScheduleArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::correlated(
+    correlated(
         "ListModelCardVersions",
         "ModelCardVersionSummaryList",
         "ModelCardName",
         &["ModelCardVersion"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent(
         "ModelCardName",

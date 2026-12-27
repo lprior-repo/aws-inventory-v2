@@ -209,14 +209,8 @@ impl HistoryIndex {
                 .filter(|bytes| *bytes <= MAX_HISTORY_INPUT_BYTES)
                 .ok_or(HistoryError::HistoryInputBytesExceeded)
         })?;
-        let mut snapshots = Vec::new();
-        snapshots
-            .try_reserve_exact(inputs.len())
-            .map_err(|_| HistoryError::Allocation)?;
-        let mut files = Vec::new();
-        files
-            .try_reserve_exact(inputs.len())
-            .map_err(|_| HistoryError::Allocation)?;
+        let mut snapshots = crate::try_vec_exact(inputs.len(), HistoryError::Allocation)?;
+        let mut files = crate::try_vec_exact(inputs.len(), HistoryError::Allocation)?;
         let mut consumed_bytes = 0_u64;
         for input in inputs {
             let remaining_bytes = total_bytes
@@ -385,9 +379,7 @@ fn validate_input_count(inputs: &[HistoryFileInput<'_>]) -> Result<(), HistoryEr
 }
 
 fn validate_unique_ids(inputs: &[HistoryFileInput<'_>]) -> Result<(), HistoryError> {
-    let mut ids = Vec::new();
-    ids.try_reserve_exact(inputs.len())
-        .map_err(|_| HistoryError::Allocation)?;
+    let mut ids = crate::try_vec_exact(inputs.len(), HistoryError::Allocation)?;
     ids.extend(inputs.iter().map(|input| input.id));
     ids.sort_unstable();
     if let Some(pair) = ids.windows(2).find(|pair| {
@@ -528,10 +520,7 @@ fn verify_indexed_file_digest(snapshot: &IndexedFile) -> Result<(), HistoryError
 }
 
 fn reject_duplicate_digests(snapshots: &[IndexedFile]) -> Result<(), HistoryError> {
-    let mut digests = Vec::new();
-    digests
-        .try_reserve_exact(snapshots.len())
-        .map_err(|_| HistoryError::Allocation)?;
+    let mut digests = crate::try_vec_exact(snapshots.len(), HistoryError::Allocation)?;
     digests.extend(snapshots.iter().map(|snapshot| snapshot.sha256));
     digests.sort_unstable();
     if digests.windows(2).any(|pair| pair.first() == pair.get(1)) {

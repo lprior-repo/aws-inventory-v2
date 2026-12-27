@@ -1,28 +1,24 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
+    key(
         "ListReputationEntities",
         "ReputationEntities",
         &["ReputationEntityReference", "ReputationEntityType"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
+    key(
         "ListCustomVerificationEmailTemplates",
         "CustomVerificationEmailTemplates",
         &["TemplateName"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
+    key(
         "ListDeliverabilityTestReports",
         "DeliverabilityTestReports",
         &["ReportId"],
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
+    key(
         "ListRecommendations",
         "Recommendations",
         &["ResourceArn", "Type"],
-        Inventory::NEXT_REGION,
     ),
 ];

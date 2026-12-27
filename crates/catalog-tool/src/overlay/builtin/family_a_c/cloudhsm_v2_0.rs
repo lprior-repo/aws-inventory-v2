@@ -1,15 +1,14 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeBackups", project!(
-            read("Backups", keys(&["BackupId"])?, Scope::Region, token("NextToken", "NextToken")?)?, ["BackupId"], tags: Some(path("TagList")?))),
+    ("DescribeBackups", key_query_cursor("Backups", &["BackupId"], same_token("NextToken")?, &["BackupId"], Some("TagList"), None)?),
     ("DescribeClusters", OperationOverlay {
             exclude_response_members: vec![path("Clusters.PreCoPassword")?],
             ..read(
                 "Clusters",
                 Identity::Key(vec![path("ClusterId")?]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
 }}

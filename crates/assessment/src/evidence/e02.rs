@@ -735,10 +735,7 @@ fn union_requirements<'a>(
         required_operations.extend(rule.operations.iter());
     }
     sort_dedup_fields(&mut field_candidates);
-    let mut fields = Vec::new();
-    fields
-        .try_reserve_exact(field_candidates.len())
-        .map_err(|_| PlanError::Allocation)?;
+    let mut fields = crate::try_vec_exact(field_candidates.len(), PlanError::Allocation)?;
     fields.extend(field_candidates.iter().map(|field| (*field).clone()));
     operations.sort_unstable();
     operations.dedup();
@@ -765,9 +762,7 @@ impl<'a> Membership<'a> {
         fields: &'a [FieldRequirement],
         operations: &'a [&'a ScopeKey],
     ) -> Result<Self, PlanError> {
-        let mut keys = Vec::new();
-        keys.try_reserve_exact(resources.len())
-            .map_err(|_| PlanError::Allocation)?;
+        let mut keys = crate::try_vec_exact(resources.len(), PlanError::Allocation)?;
         keys.extend(resources.iter().map(|item| item.key));
         keys.sort_unstable();
         keys.dedup();
@@ -806,10 +801,7 @@ fn validate_evidence_inputs(
         if rule.details.is_empty() {
             continue;
         }
-        let mut rule_fields = Vec::new();
-        rule_fields
-            .try_reserve_exact(rule.fields.len())
-            .map_err(|_| PlanError::Allocation)?;
+        let mut rule_fields = crate::try_vec_exact(rule.fields.len(), PlanError::Allocation)?;
         rule_fields.extend(rule.fields.iter());
         rule_fields.sort_unstable();
         rule_fields.dedup();
@@ -955,10 +947,8 @@ fn assess_scopes<'a>(
     operations: &[&'a ScopeKey],
     evidence: &'a [ScopeEvidence<'a>],
 ) -> Result<Vec<ScopeAssessment<'a>>, PlanError> {
-    let mut ordered: Vec<&ScopeEvidence<'_>> = Vec::new();
-    ordered
-        .try_reserve_exact(evidence.len())
-        .map_err(|_| PlanError::Allocation)?;
+    let mut ordered: Vec<&ScopeEvidence<'_>> =
+        crate::try_vec_exact(evidence.len(), PlanError::Allocation)?;
     ordered.extend(evidence.iter());
     ordered.sort_unstable_by(|left, right| {
         left.scope
@@ -966,10 +956,7 @@ fn assess_scopes<'a>(
             .then_with(|| scope_outcome_rank(left.outcome).cmp(&scope_outcome_rank(right.outcome)))
     });
 
-    let mut result = Vec::new();
-    result
-        .try_reserve_exact(operations.len())
-        .map_err(|_| PlanError::Allocation)?;
+    let mut result = crate::try_vec_exact(operations.len(), PlanError::Allocation)?;
     let mut cursor = 0usize;
     for operation in operations {
         let operation = *operation;
@@ -1058,10 +1045,7 @@ fn assess_bulk_fields<'a>(
     bulk: &'a [BulkField<'a>],
     scopes: &[ScopeAssessment<'a>],
 ) -> Result<Vec<BulkFieldAssessment<'a>>, PlanError> {
-    let mut ordered: Vec<&BulkField<'_>> = Vec::new();
-    ordered
-        .try_reserve_exact(bulk.len())
-        .map_err(|_| PlanError::Allocation)?;
+    let mut ordered: Vec<&BulkField<'_>> = crate::try_vec_exact(bulk.len(), PlanError::Allocation)?;
     ordered.extend(bulk.iter());
     ordered.sort_unstable_by(|left, right| {
         left.resource
@@ -1071,10 +1055,7 @@ fn assess_bulk_fields<'a>(
             .then_with(|| bulk_status_rank(left.status).cmp(&bulk_status_rank(right.status)))
     });
 
-    let mut result = Vec::new();
-    result
-        .try_reserve_exact(bulk.len())
-        .map_err(|_| PlanError::Allocation)?;
+    let mut result = crate::try_vec_exact(bulk.len(), PlanError::Allocation)?;
     for group in ordered.chunk_by(|left, right| {
         left.resource == right.resource
             && left.field == right.field
@@ -1156,10 +1137,7 @@ fn bulk_status_state(status: BulkFieldStatus) -> BulkEvidenceState {
 fn eligible_resources<'a>(
     resources: &[SelectedResource<'a>],
 ) -> Result<Vec<&'a ResourceKey>, PlanError> {
-    let mut eligible = Vec::new();
-    eligible
-        .try_reserve_exact(resources.len())
-        .map_err(|_| PlanError::Allocation)?;
+    let mut eligible = crate::try_vec_exact(resources.len(), PlanError::Allocation)?;
     eligible.extend(
         resources
             .iter()
@@ -1194,10 +1172,7 @@ fn assess_field_coverage<'a>(
     bulk: &[BulkFieldAssessment<'a>],
     capacity: usize,
 ) -> Result<Vec<FieldCoverageAssessment<'a>>, PlanError> {
-    let mut coverage = Vec::new();
-    coverage
-        .try_reserve_exact(capacity)
-        .map_err(|_| PlanError::Allocation)?;
+    let mut coverage = crate::try_vec_exact(capacity, PlanError::Allocation)?;
     let mut bulk_cursor = 0usize;
     for resource in eligible {
         let start = fields.partition_point(|item| item.kind < resource.kind);
@@ -1270,10 +1245,7 @@ fn detail_requests<'a>(
             limit: MAX_DETAIL_NEEDS,
         });
     }
-    let mut needs: Vec<&DetailNeed<'_>> = Vec::new();
-    needs
-        .try_reserve_exact(capacity)
-        .map_err(|_| PlanError::Allocation)?;
+    let mut needs: Vec<&DetailNeed<'_>> = crate::try_vec_exact(capacity, PlanError::Allocation)?;
     needs.extend(rules.iter().flat_map(|rule| rule.details.iter()));
     needs.sort_unstable_by(|a, b| {
         a.resource
@@ -1282,10 +1254,7 @@ fn detail_requests<'a>(
             .then_with(|| a.operation.cmp(b.operation))
             .then_with(|| a.rule_id.cmp(b.rule_id))
     });
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(needs.len())
-        .map_err(|_| PlanError::Allocation)?;
+    let mut output = crate::try_vec_exact(needs.len(), PlanError::Allocation)?;
     let mut blocked = false;
     for group in needs.chunk_by(|left, right| same_detail_key(left, right)) {
         let Some(first) = group.first() else {

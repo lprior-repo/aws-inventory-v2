@@ -315,9 +315,7 @@ fn render_graph(
     layout: Option<&Layout<'_>>,
     plan: PngPlan,
 ) -> Result<Vec<u8>, PngError> {
-    let mut raw = Vec::new();
-    raw.try_reserve_exact(plan.raw_bytes)
-        .map_err(|_| PngError::Allocation)?;
+    let mut raw = crate::try_vec_exact(plan.raw_bytes, PngError::Allocation)?;
     raw.resize(plan.raw_bytes, 0);
     initialize_background(&mut raw, plan.dimensions)?;
     if graph.coverage() == super::graph::SnapshotCoverage::Partial {
@@ -712,10 +710,7 @@ fn encode_png(raw: &[u8], plan: PngPlan) -> Result<Vec<u8>, PngError> {
     if raw.len() != plan.raw_bytes {
         return Err(PngError::SizeOverflow);
     }
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(plan.encoded_bytes)
-        .map_err(|_| PngError::Allocation)?;
+    let mut output = crate::try_vec_exact(plan.encoded_bytes, PngError::Allocation)?;
     output.extend_from_slice(PNG_SIGNATURE);
     let width = u32::try_from(plan.dimensions.width).map_err(|_| PngError::SizeOverflow)?;
     let height = u32::try_from(plan.dimensions.height).map_err(|_| PngError::SizeOverflow)?;

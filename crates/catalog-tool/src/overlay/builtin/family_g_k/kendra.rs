@@ -42,20 +42,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 fn child(items: &str, id: &str) -> Result<OperationOverlay, NameError> {
-    policy::query(
-        policy::bind(
-            policy::enumerate(
-                items,
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(MemberPath::new("IndexId")?),
-                    IdentityField::Selected(MemberPath::selected(id)?),
-                ]),
-                policy::NEXT,
-            )?,
-            "IndexId",
-            "ListIndices",
-            "Id",
-        )?,
+    policy::bound_listing(
+        items,
+        Identity::CorrelatedKey(vec![
+            IdentityField::Request(MemberPath::new("IndexId")?),
+            IdentityField::Selected(MemberPath::selected(id)?),
+        ]),
+        policy::NEXT,
+        "IndexId",
+        "ListIndices",
+        "Id",
         &[id],
     )
 }

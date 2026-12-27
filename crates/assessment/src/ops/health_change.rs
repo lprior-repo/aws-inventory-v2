@@ -261,10 +261,7 @@ fn compact_targets(mut targets: Vec<ResourceKey>) -> Result<Vec<ResourceKey>, He
     if targets.capacity() == targets.len() {
         return Ok(targets);
     }
-    let mut compact = Vec::new();
-    compact
-        .try_reserve_exact(targets.len())
-        .map_err(|_| HealthEvidenceError::Allocation)?;
+    let mut compact = crate::try_vec_exact(targets.len(), HealthEvidenceError::Allocation)?;
     compact.append(&mut targets);
     Ok(compact)
 }

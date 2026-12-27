@@ -388,10 +388,8 @@ fn encode_prepared<'a, 'data: 'a>(
     safe_report: &ShareSafeReport<'data>,
     prepared: &'a [(CheckId, u64, super::Interval, String)],
 ) -> Result<String, NetworkReportError> {
-    let mut recommendations = Vec::new();
-    recommendations
-        .try_reserve_exact(prepared.len())
-        .map_err(|_| NetworkReportError::AmountNotRepresentable)?;
+    let mut recommendations =
+        crate::try_vec_exact(prepared.len(), NetworkReportError::AmountNotRepresentable)?;
     for (check, subject, interval, amount) in prepared {
         let input = inputs
             .iter()
@@ -445,10 +443,8 @@ fn assess_report_batch_from_decisions<'view, 'data: 'view>(
     safe_report: &ShareSafeReport<'data>,
     decisions: Vec<Decision>,
 ) -> Result<NetworkSavingsReport, NetworkReportError> {
-    let mut prepared: Vec<(CheckId, u64, super::Interval, String)> = Vec::new();
-    prepared
-        .try_reserve_exact(decisions.len())
-        .map_err(|_| NetworkReportError::AmountNotRepresentable)?;
+    let mut prepared: Vec<(CheckId, u64, super::Interval, String)> =
+        crate::try_vec_exact(decisions.len(), NetworkReportError::AmountNotRepresentable)?;
     for decision in &decisions {
         let Decision::Priced {
             evidence,
@@ -503,10 +499,8 @@ fn assess_batch_inner(
     if inputs.len() > MAX_BATCH_INPUTS {
         return Err(NetworkConsumerError::TooManyInputs);
     }
-    let mut keyed: Vec<(u64, CheckId, Decision)> = Vec::new();
-    keyed
-        .try_reserve_exact(inputs.len())
-        .map_err(|_| NetworkConsumerError::Allocation)?;
+    let mut keyed: Vec<(u64, CheckId, Decision)> =
+        crate::try_vec_exact(inputs.len(), NetworkConsumerError::Allocation)?;
     for input in inputs {
         let decision = assess(*input)?;
         let key = (input.subject_id, input.check);

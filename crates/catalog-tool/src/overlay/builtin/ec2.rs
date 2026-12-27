@@ -1,5 +1,5 @@
 use super::{lowering, path};
-use crate::overlay::{NameError, Paginator};
+use crate::overlay::{NameError, OperationOverlay, OverlayClass, Paginator, Scope};
 
 super::lowering::reviewed_service! {
     "ec2", "2026-11-15", "Automated Sol (openai-codex/gpt-6.1-sol) model review; no human approval; not protocol/emulator verified";
@@ -111,4 +111,21 @@ super::lowering::reviewed_service! {
 
 fn required_next_token() -> Result<Paginator, NameError> {
     lowering::token(path, "NextToken", "NextToken")
+}
+
+fn regional_list(items: &str, key: &str) -> Result<OperationOverlay, NameError> {
+    lowering::operation(
+        OverlayClass::Enumerate,
+        Scope::Region,
+        items,
+        lowering::keys(&[key])?,
+        required_next_token()?,
+    )
+}
+
+fn tagged_list(items: &str, key: &str) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        tags: Some(path("Tags")?),
+        ..regional_list(items, key)?
+    })
 }

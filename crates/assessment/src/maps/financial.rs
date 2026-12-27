@@ -87,20 +87,14 @@ struct GraphBinding<'data> {
 
 impl<'data> GraphBinding<'data> {
     fn new<'rows>(graph: &CanonicalGraph<'data>) -> Result<Self, FinancialProjectionError<'rows>> {
-        let mut nodes = Vec::new();
-        nodes
-            .try_reserve_exact(graph.nodes().len())
-            .map_err(|_| FinancialProjectionError::Allocation)?;
+        let mut nodes =
+            crate::try_vec_exact(graph.nodes().len(), FinancialProjectionError::Allocation)?;
         nodes.extend(graph.nodes().iter().copied());
-        let mut edges = Vec::new();
-        edges
-            .try_reserve_exact(graph.edges().len())
-            .map_err(|_| FinancialProjectionError::Allocation)?;
+        let mut edges =
+            crate::try_vec_exact(graph.edges().len(), FinancialProjectionError::Allocation)?;
         edges.extend(graph.edges().iter().copied());
-        let mut evidence = Vec::new();
-        evidence
-            .try_reserve_exact(graph.evidence().len())
-            .map_err(|_| FinancialProjectionError::Allocation)?;
+        let mut evidence =
+            crate::try_vec_exact(graph.evidence().len(), FinancialProjectionError::Allocation)?;
         evidence.extend(graph.evidence().iter().copied());
         Ok(Self {
             nodes,
@@ -235,10 +229,7 @@ impl<'data> FinancialView<'data> {
             )?;
         }
 
-        let mut nodes = Vec::new();
-        nodes
-            .try_reserve(buckets.len())
-            .map_err(|_| FinancialProjectionError::Allocation)?;
+        let mut nodes = crate::try_vec(buckets.len(), FinancialProjectionError::Allocation)?;
         for (target, bucket) in buckets {
             let ownership = match target {
                 FinancialTarget::Resource(resource) => {

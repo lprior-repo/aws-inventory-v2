@@ -24,16 +24,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "GetMissionProfile",
-            policy::query(
-                policy::tags(
-                    policy::bind(
-                        policy::enumerate("$", policy::arn("missionProfileArn")?, None)?,
-                        "missionProfileId",
-                        "ListMissionProfiles",
-                        "missionProfileId",
-                    )?,
-                    "tags",
-                )?,
+            policy::tagged_bound_listing(
+                "$",
+                policy::arn("missionProfileArn")?,
+                None,
+                (
+                    "missionProfileId",
+                    "ListMissionProfiles",
+                    "missionProfileId",
+                ),
+                "tags",
                 &["missionProfileArn"],
             )?,
         ),

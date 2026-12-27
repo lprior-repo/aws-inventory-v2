@@ -1,10 +1,10 @@
-use super::{Policy, reviewed, textract_plans_1};
+use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "textract",
-        textract_plans_1::plans()?,
+        super::rows::compiled(super::textract_plans_1::ROWS)?,
         &[
             (
                 "AnalyzeDocument AnalyzeExpense AnalyzeID DetectDocumentText GetDocumentAnalysis GetDocumentTextDetection GetExpenseAnalysis GetLendingAnalysis GetDocumentInsights GetLendingAnalysisSummary",

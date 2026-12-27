@@ -35,7 +35,7 @@ plans! { part_2 {
                 "ResourceServers",
                 Identity::Key(vec![path("UserPoolId")?, path("Identifier")?]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     ("ListTerms", list_pool_correlated_items("TermsId", "Terms")?),
@@ -50,7 +50,7 @@ plans! { part_2 {
                 "UserPools",
                 Identity::Key(vec![path("Id")?]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     ("GetDerivedToken", denied(DenyReason::Secret)),
@@ -65,7 +65,7 @@ plans! { part_2 {
                     IdentityField::Selected(path("CIMDPolicyId")?),
                 ]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     ("ListClientMetadataURLs", OperationOverlay {
@@ -97,7 +97,7 @@ plans! { part_2 {
                     IdentityField::Selected(path("URL")?),
                 ]),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
     ("ListPointInTimeRecoveries", list_pool_correlated_items("RestoreId", "Restorations")?),
@@ -120,7 +120,7 @@ fn list_pool_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, Nam
             items,
             Identity::Key(vec![path("UserPoolId")?, path(key)?]),
             Scope::Region,
-            token("NextToken", "NextToken")?,
+            same_token("NextToken")?,
         )?
     })
 }
@@ -145,7 +145,7 @@ fn list_pool_correlated_items(key: &str, items: &str) -> Result<OperationOverlay
                 IdentityField::Selected(path(key)?),
             ]),
             Scope::Region,
-            token("NextToken", "NextToken")?,
+            same_token("NextToken")?,
         )?
     })
 }

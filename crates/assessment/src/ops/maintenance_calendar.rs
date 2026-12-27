@@ -410,9 +410,7 @@ fn requested_reservation_count(_: CalendarDestination, count: usize) -> usize {
 }
 
 fn reserve_rows<Row>(count: usize) -> Result<Vec<Row>, CalendarBuildError> {
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(count)
-        .map_err(|_| CalendarBuildError::Allocation)?;
+    let rows = crate::try_vec_exact(count, CalendarBuildError::Allocation)?;
     Ok(rows)
 }
 

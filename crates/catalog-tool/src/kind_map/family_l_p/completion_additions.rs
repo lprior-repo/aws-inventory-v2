@@ -1,29 +1,21 @@
+use crate::kind_map::MappingSource;
 use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::api_only_rows;
-use crate::kind_map::{CfnMapping, MappingSource};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
-    cfn: &[
-        CfnMapping::canonical("AWS::PCAConnectorAD::Template"),
-        CfnMapping::canonical("AWS::PCAConnectorAD::TemplateGroupAccessControlEntry"),
-        CfnMapping::canonical("AWS::PCAConnectorAD::ServicePrincipalName"),
-        CfnMapping::canonical("AWS::Notifications::EventRule"),
-        CfnMapping::canonical("AWS::OpenSearchServerless::AccessPolicy"),
-        CfnMapping::canonical("AWS::OpenSearchServerless::LifecyclePolicy"),
-        CfnMapping::canonical("AWS::OpenSearchServerless::SecurityPolicy"),
-        CfnMapping::canonical("AWS::OpenSearchServerless::SecurityConfig"),
-        CfnMapping::canonical("AWS::MediaConnect::SourceEndpoint"),
-        CfnMapping::canonical("AWS::MediaConnect::DestinationEndpoint"),
-        CfnMapping::canonical("AWS::NetworkMonitor::Probe"),
-        CfnMapping::canonical("AWS::NeptuneGraph::PrivateGraphEndpoint"),
-        CfnMapping::canonical("AWS::Lex::BotAlias"),
-        CfnMapping::canonical("AWS::Lex::BotVersion"),
-        CfnMapping::canonical("AWS::Macie::Member"),
-        CfnMapping::canonical("AWS::Proton::EnvironmentAccountConnection"),
-        CfnMapping::canonical("AWS::Omics::WorkflowVersion"),
-        CfnMapping::canonical("AWS::MediaLive::ChannelPlacementGroup"),
-        CfnMapping::canonical("AWS::MediaLive::Node"),
+    cfn: crate::kind_map::source::canonical_rows![
+        PCAConnectorAD => [Template, TemplateGroupAccessControlEntry, ServicePrincipalName],
+        Notifications => [EventRule],
+        OpenSearchServerless => [AccessPolicy, LifecyclePolicy, SecurityPolicy, SecurityConfig],
+        MediaConnect => [SourceEndpoint, DestinationEndpoint],
+        NetworkMonitor => [Probe],
+        NeptuneGraph => [PrivateGraphEndpoint],
+        Lex => [BotAlias, BotVersion],
+        Macie => [Member],
+        Proton => [EnvironmentAccountConnection],
+        Omics => [WorkflowVersion],
+        MediaLive => [ChannelPlacementGroup, Node],
     ],
     api_only: api_only_rows![
         "AWS::ApiOnly::NetworkFirewallPolicyV2" => "Next Generation Network Firewall policy identified by ARN; no exact pinned CloudFormation type exists",
@@ -36,56 +28,48 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         "AWS::ApiOnly::OmicsReference" => "Account-owned genome reference resource identified by native ARN within its reference store; list returns resource integrity metadata, not sequence bytes, and no exact pinned CloudFormation type exists",
     ],
     operations: operation_rows![
-        "network-firewall" => {
-            "ListFirewallPoliciesV2" => "AWS::ApiOnly::NetworkFirewallPolicyV2",
-        },
+        "network-firewall" => { ApiOnly::NetworkFirewallPolicyV2 => [ListFirewallPoliciesV2] },
         "pca-connector-ad" => {
-            "ListTemplates" => "AWS::PCAConnectorAD::Template",
-            "ListTemplateGroupAccessControlEntries" => "AWS::PCAConnectorAD::TemplateGroupAccessControlEntry",
-            "ListServicePrincipalNames" => "AWS::PCAConnectorAD::ServicePrincipalName",
+            PCAConnectorAD::Template => [ListTemplates],
+            PCAConnectorAD::TemplateGroupAccessControlEntry => [ListTemplateGroupAccessControlEntries],
+            PCAConnectorAD::ServicePrincipalName => [ListServicePrincipalNames],
         },
-        "notifications" => {
-            "ListEventRules" => "AWS::Notifications::EventRule",
-        },
+        "notifications" => { Notifications::EventRule => [ListEventRules] },
         "opensearchserverless" => {
-            "ListAccessPolicies" => "AWS::OpenSearchServerless::AccessPolicy",
-            "ListLifecyclePolicies" => "AWS::OpenSearchServerless::LifecyclePolicy",
-            "ListSecurityPolicies" => "AWS::OpenSearchServerless::SecurityPolicy",
-            "ListSecurityConfigs" => "AWS::OpenSearchServerless::SecurityConfig",
+            OpenSearchServerless::AccessPolicy => [ListAccessPolicies],
+            OpenSearchServerless::LifecyclePolicy => [ListLifecyclePolicies],
+            OpenSearchServerless::SecurityPolicy => [ListSecurityPolicies],
+            OpenSearchServerless::SecurityConfig => [ListSecurityConfigs],
         },
         "mediaconnect" => {
-            "ListGatewayInstances" => "AWS::ApiOnly::MediaConnectGatewayInstance",
-            "ListSourceEndpoints" => "AWS::MediaConnect::SourceEndpoint",
-            "ListDestinationEndpoints" => "AWS::MediaConnect::DestinationEndpoint",
+            ApiOnly::MediaConnectGatewayInstance => [ListGatewayInstances],
+            MediaConnect::SourceEndpoint => [ListSourceEndpoints],
+            MediaConnect::DestinationEndpoint => [ListDestinationEndpoints],
         },
-        "networkmonitor" => {
-            "GetMonitor" => "AWS::NetworkMonitor::Probe",
-        },
-        "neptune-graph" => {
-            "ListPrivateGraphEndpoints" => "AWS::NeptuneGraph::PrivateGraphEndpoint",
-        },
+        "networkmonitor" => { NetworkMonitor::Probe => [GetMonitor] },
+        "neptune-graph" => { NeptuneGraph::PrivateGraphEndpoint => [ListPrivateGraphEndpoints] },
         "lex-models-v2" => {
-            "ListBotAliases" => "AWS::Lex::BotAlias",
-            "ListBotVersions" => "AWS::Lex::BotVersion",
+            Lex::BotAlias => [ListBotAliases],
+            Lex::BotVersion => [ListBotVersions],
         },
         "macie2" => {
-            "ListMembers" => "AWS::Macie::Member",
-            "ListClassificationScopes" => "AWS::ApiOnly::MacieClassificationScope",
-            "ListSensitivityInspectionTemplates" => "AWS::ApiOnly::MacieSensitivityInspectionTemplate",
+            Macie::Member => [ListMembers],
+            ApiOnly::MacieClassificationScope => [ListClassificationScopes],
+            ApiOnly::MacieSensitivityInspectionTemplate => [ListSensitivityInspectionTemplates],
         },
         "proton" => {
-            "ListEnvironmentAccountConnections" => "AWS::Proton::EnvironmentAccountConnection",
-            "ListEnvironmentTemplateVersions" => "AWS::ApiOnly::ProtonEnvironmentTemplateVersion",
-            "ListServiceTemplateVersions" => "AWS::ApiOnly::ProtonServiceTemplateVersion",
+            Proton::EnvironmentAccountConnection => [ListEnvironmentAccountConnections],
+            ApiOnly::ProtonEnvironmentTemplateVersion => [ListEnvironmentTemplateVersions],
+            ApiOnly::ProtonServiceTemplateVersion => [ListServiceTemplateVersions],
         },
         "omics" => {
-            "ListAnnotationStoreVersions" => "AWS::ApiOnly::OmicsAnnotationStoreVersion",
-            "ListWorkflowVersions" => "AWS::Omics::WorkflowVersion",
-            "ListReferences" => "AWS::ApiOnly::OmicsReference",
+            ApiOnly::OmicsAnnotationStoreVersion => [ListAnnotationStoreVersions],
+            Omics::WorkflowVersion => [ListWorkflowVersions],
+            ApiOnly::OmicsReference => [ListReferences],
         },
         "medialive" => {
-            "ListChannelPlacementGroups" => "AWS::MediaLive::ChannelPlacementGroup",
-            "ListNodes" => "AWS::MediaLive::Node",
+            MediaLive::ChannelPlacementGroup => [ListChannelPlacementGroups],
+            MediaLive::Node => [ListNodes],
         },
     ],
     relations: relation_rows![

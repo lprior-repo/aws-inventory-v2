@@ -143,10 +143,7 @@ impl<'a> ComputeGraph<'a> {
             .iter()
             .filter(|edge| retain_compute_edge(edge))
             .count();
-        let mut resources = Vec::new();
-        resources
-            .try_reserve_exact(resource_count)
-            .map_err(|_| ComputeError::Allocation)?;
+        let mut resources = crate::try_vec_exact(resource_count, ComputeError::Allocation)?;
         resources.extend(
             graph
                 .nodes()
@@ -154,10 +151,7 @@ impl<'a> ComputeGraph<'a> {
                 .copied()
                 .filter(|resource| decision::is_compute_resource_kind(resource.kind.as_str())),
         );
-        let mut edges = Vec::new();
-        edges
-            .try_reserve_exact(edge_count)
-            .map_err(|_| ComputeError::Allocation)?;
+        let mut edges = crate::try_vec_exact(edge_count, ComputeError::Allocation)?;
         edges.extend(
             graph
                 .edges()
@@ -165,19 +159,13 @@ impl<'a> ComputeGraph<'a> {
                 .copied()
                 .filter(|edge| retain_compute_edge(edge)),
         );
-        let mut relations_configured = Vec::new();
-        relations_configured
-            .try_reserve_exact(edge_count)
-            .map_err(|_| ComputeError::Allocation)?;
+        let mut relations_configured = crate::try_vec_exact(edge_count, ComputeError::Allocation)?;
         relations_configured.extend(
             edges
                 .iter()
                 .map(|edge| relation_is_configured(edge, &configured_links)),
         );
-        let mut evidence = Vec::new();
-        evidence
-            .try_reserve_exact(graph.evidence().len())
-            .map_err(|_| ComputeError::Allocation)?;
+        let mut evidence = crate::try_vec_exact(graph.evidence().len(), ComputeError::Allocation)?;
         evidence.extend(graph.evidence().iter().copied());
         Ok(Self {
             coverage: graph.coverage(),
@@ -211,24 +199,15 @@ impl<'a> ComputeGraph<'a> {
     }
 
     pub fn presentation(&self) -> Result<ComputePresentation<'a>, ComputeError> {
-        let mut links = Vec::new();
-        links
-            .try_reserve_exact(self.edges.len())
-            .map_err(|_| ComputeError::Allocation)?;
+        let mut links = crate::try_vec_exact(self.edges.len(), ComputeError::Allocation)?;
         for (edge, configured) in self.edges.iter().zip(&self.relations_configured) {
             if let Some(link) = present_link(edge, *configured) {
                 links.push(link);
             }
         }
-        let mut resources = Vec::new();
-        resources
-            .try_reserve_exact(self.resources.len())
-            .map_err(|_| ComputeError::Allocation)?;
+        let mut resources = crate::try_vec_exact(self.resources.len(), ComputeError::Allocation)?;
         resources.extend(self.resources.iter().copied());
-        let mut evidence = Vec::new();
-        evidence
-            .try_reserve_exact(self.evidence.len())
-            .map_err(|_| ComputeError::Allocation)?;
+        let mut evidence = crate::try_vec_exact(self.evidence.len(), ComputeError::Allocation)?;
         evidence.extend(self.evidence.iter().copied());
         let observed = links
             .iter()
@@ -267,10 +246,7 @@ fn configured_compute_links(
             }
         })
         .ok_or(ComputeError::Allocation)?;
-    let mut links = Vec::new();
-    links
-        .try_reserve_exact(capacity)
-        .map_err(|_| ComputeError::Allocation)?;
+    let mut links = crate::try_vec_exact(capacity, ComputeError::Allocation)?;
     for plan in plans {
         if !decision::is_compute_resource_kind(plan.source_kind.as_str())
             || !decision::is_compute_relation(plan.relation.as_str())

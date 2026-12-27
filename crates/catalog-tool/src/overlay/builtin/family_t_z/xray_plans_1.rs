@@ -1,45 +1,39 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT, Row};
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_arn(
         "GetGroup",
         "Group",
         "GroupARN",
-        None,
         &["GroupName", "GroupARN", "FilterExpression"],
     )
-    .bind(&[BindingSpec::From("GroupARN", "GetGroups", "GroupARN")]),
+    .same("GroupARN", "GetGroups"),
     Row::arn(
         "GetGroups",
         "Groups",
         "GroupARN",
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["GroupName", "GroupARN", "FilterExpression"],
     ),
     Row::key(
         "GetIndexingRules",
         "IndexingRules",
         &["Name"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["Name"],
     ),
     Row::arn(
         "GetSamplingRules",
         "SamplingRuleRecords",
         "SamplingRule.RuleARN",
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["SamplingRule.RuleARN", "SamplingRule.RuleName"],
     ),
     Row::key(
         "ListResourcePolicies",
         "ResourcePolicies",
         &["PolicyName"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["PolicyName", "PolicyDocument", "PolicyRevisionId"],
     ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

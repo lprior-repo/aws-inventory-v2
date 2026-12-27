@@ -1,12 +1,10 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT_LOWER, Row};
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_arn(
         "GetDevice",
         "device",
         "arn",
-        None,
         &[
             "id",
             "serialNumber",
@@ -27,21 +25,21 @@ const ROWS: &[Row] = &[
             "lastUserId",
         ],
     )
-    .bind(&[BindingSpec::From("id", "ListDevices", "id")]),
-    Row::arn(
+    .same("id", "ListDevices"),
+    Row::get_arn(
         "GetEnvironment",
         "environment",
         "arn",
-        None,
         &["id", "name", "desktopArn", "desktopType", "arn"],
     )
-    .bind(&[BindingSpec::From("id", "ListEnvironments", "id")])
+    .same("id", "ListEnvironments")
     .exclude(&["environment.activationCode"]),
-    Row::arn(
+    Row::list_arn(
         "ListDevices",
         "devices",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        50,
         &[
             "id",
             "serialNumber",
@@ -56,19 +54,14 @@ const ROWS: &[Row] = &[
             "arn",
             "lastUserId",
         ],
-    )
-    .page(50),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListEnvironments",
         "environments",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        50,
         &["id", "name", "desktopArn", "desktopType", "arn"],
     )
-    .page(50)
     .exclude(&["environments.activationCode"]),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

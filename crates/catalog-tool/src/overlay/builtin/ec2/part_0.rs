@@ -7,10 +7,8 @@ use crate::overlay::{
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(operations! {
-        "DescribeVpcs" => plan!(
-            Enumerate Region "Vpcs", keys(&["VpcId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeSubnets" => plan!(
-            Enumerate Region "Subnets", keys(&["SubnetId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeVpcs" => super::tagged_list("Vpcs", "VpcId")?,
+        "DescribeSubnets" => super::tagged_list("Subnets", "SubnetId")?,
         "DescribeRegions" => plan!(Enumerate Account "Regions", keys(&["RegionName"])?, Paginator::None,
             fixed: [(path("AllRegions")?, FixedValue::Boolean(false))].into_iter().collect()),
         "DescribeInstances" => OperationOverlay {
@@ -27,28 +25,21 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         paginator: Some(cursor("NextToken", "NextToken")?),
         ..empty()
     },
-        "DescribeInternetGateways" => plan!(
-            Enumerate Region "InternetGateways", keys(&["InternetGatewayId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeNatGateways" => plan!(
-            Enumerate Region "NatGateways", keys(&["NatGatewayId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeNetworkAcls" => plan!(
-            Enumerate Region "NetworkAcls", keys(&["NetworkAclId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeInternetGateways" => super::tagged_list("InternetGateways", "InternetGatewayId")?,
+        "DescribeNatGateways" => super::tagged_list("NatGateways", "NatGatewayId")?,
+        "DescribeNetworkAcls" => super::tagged_list("NetworkAcls", "NetworkAclId")?,
         "DescribeNetworkInterfaces" => plan!(
             Enumerate Region "NetworkInterfaces", keys(&["NetworkInterfaceId"])?, cursor("NextToken", "NextToken")?,
             tags: Some(path("TagSet")?),
             fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect()),
-        "DescribeRouteTables" => plan!(
-            Enumerate Region "RouteTables", keys(&["RouteTableId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeSecurityGroups" => plan!(
-            Enumerate Region "SecurityGroups", keys(&["GroupId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeRouteTables" => super::tagged_list("RouteTables", "RouteTableId")?,
+        "DescribeSecurityGroups" => super::tagged_list("SecurityGroups", "GroupId")?,
         "DescribeVolumes" => plan!(
             Enumerate Region "Volumes", keys(&["VolumeId"])?, cursor("NextToken", "NextToken")?,
             tags: Some(path("Tags")?),
             fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect()),
-        "DescribeVpcEndpoints" => plan!(
-            Enumerate Region "VpcEndpoints", keys(&["VpcEndpointId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
-        "DescribeVpcPeeringConnections" => plan!(
-            Enumerate Region "VpcPeeringConnections", keys(&["VpcPeeringConnectionId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeVpcEndpoints" => super::tagged_list("VpcEndpoints", "VpcEndpointId")?,
+        "DescribeVpcPeeringConnections" => super::tagged_list("VpcPeeringConnections", "VpcPeeringConnectionId")?,
         "DescribeAccountAttributes" => plan!(
             Enumerate Region "AccountAttributes", keys(&["AttributeName"])?, Paginator::None),
         "DescribeAddressTransfers" => plan!(
@@ -56,7 +47,6 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
             page_size: Some(10)),
         "DescribeAddresses" => plan!(
             Enumerate Region "Addresses", keys(&["PublicIp"])?, Paginator::None, tags: Some(path("Tags")?)),
-        "DescribeAddressesAttribute" => plan!(
-            Enumerate Region "Addresses", keys(&["AllocationId"])?, cursor("NextToken", "NextToken")?),
+        "DescribeAddressesAttribute" => super::regional_list("Addresses", "AllocationId")?,
     })
 }

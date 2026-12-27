@@ -1,19 +1,13 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("GetApplication", project!(
-            read("$", keys(&["Id"])?, Scope::Region, Paginator::None)?, ["Id"],
-            expand: from_binding("ApplicationId", "ListApplications", "Id")?)),
-    ("GetDeploymentStrategy", project!(
-            read("$", keys(&["Id"])?, Scope::Region, Paginator::None)?, ["Id"],
-            expand: from_binding("DeploymentStrategyId", "ListDeploymentStrategies", "Id")?)),
+    ("GetApplication", key_query_cursor("$", &["Id"], Paginator::None, &["Id"], None, Some(("ApplicationId", "ListApplications", "Id")))?),
+    ("GetDeploymentStrategy", key_query_cursor("$", &["Id"], Paginator::None, &["Id"], None, Some(("DeploymentStrategyId", "ListDeploymentStrategies", "Id")))?),
 }}
 
 plans! { part_1 {
     ("GetExtension", deferred("ListExtensions includes AWS-authored reference extensions without an account-owner request filter; its child describe cannot run safely until an owned-only selector exists.")),
-    ("GetExtensionAssociation", project!(
-            read("$", keys(&["Id"])?, Scope::Region, Paginator::None)?, ["Id", "Arn"],
-            expand: from_binding("ExtensionAssociationId", "ListExtensionAssociations", "Id")?)),
+    ("GetExtensionAssociation", key_query_cursor("$", &["Id"], Paginator::None, &["Id", "Arn"], None, Some(("ExtensionAssociationId", "ListExtensionAssociations", "Id")))?),
     ("ListApplications", list_items_by_id()?),
     ("ListConfigurationProfiles", list_application_items()?),
     ("ListDeploymentStrategies", list_items_by_id()?),
@@ -33,7 +27,7 @@ fn list_items_by_id() -> Result<OperationOverlay, NameError> {
             "Items",
             Identity::Key(vec![path("Id")?]),
             Scope::Region,
-            token("NextToken", "NextToken")?,
+            same_token("NextToken")?,
         )?
     })
 }
@@ -55,7 +49,7 @@ fn list_application_items() -> Result<OperationOverlay, NameError> {
             "Items",
             Identity::Key(vec![path("ApplicationId")?, path("Id")?]),
             Scope::Region,
-            token("NextToken", "NextToken")?,
+            same_token("NextToken")?,
         )?
     })
 }

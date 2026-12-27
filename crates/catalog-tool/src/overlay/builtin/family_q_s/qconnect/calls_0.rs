@@ -1,27 +1,23 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListAssistants",
-        "assistantSummaries",
-        "assistantArn",
-        Inventory::LOWER_NEXT_REGION,
-    )
-    .tags("tags")
-    .query(&["assistantId"]),
-    Inventory::arn(
+    arn("ListAssistants", "assistantSummaries", "assistantArn")
+        .lower()
+        .tags("tags")
+        .query(&["assistantId"]),
+    arn(
         "ListKnowledgeBases",
         "knowledgeBaseSummaries",
         "knowledgeBaseArn",
-        Inventory::LOWER_NEXT_REGION,
     )
+    .lower()
     .tags("tags"),
-    Inventory::arn(
+    arn(
         "ListAssistantAssociations",
         "assistantAssociationSummaries",
         "assistantAssociationArn",
-        Inventory::LOWER_NEXT_REGION,
     )
+    .lower()
     .input(&[Input::Parent(
         "assistantId",
         "ListAssistants",

@@ -75,6 +75,106 @@ pub(super) fn regional_query(
     ))
 }
 
+pub(super) fn listing(
+    items: &str,
+    identity: Identity,
+    token: Option<(&str, &str)>,
+    members: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    query(enumerate(items, identity, token)?, members)
+}
+
+pub(super) fn bound_listing(
+    items: &str,
+    identity: Identity,
+    token: Option<(&str, &str)>,
+    input: &str,
+    parent: &str,
+    member: &str,
+    members: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    query(
+        bind(enumerate(items, identity, token)?, input, parent, member)?,
+        members,
+    )
+}
+
+pub(super) fn tagged_listing(
+    items: &str,
+    token: Option<(&str, &str)>,
+    members: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    query(
+        tags(enumerate(items, arn("arn")?, token)?, "tags")?,
+        members,
+    )
+}
+
+pub(super) fn tagged_listing_for(
+    items: &str,
+    identity: Identity,
+    token: Option<(&str, &str)>,
+    tag_member: &str,
+    members: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    query(
+        tags(enumerate(items, identity, token)?, tag_member)?,
+        members,
+    )
+}
+pub(super) fn tagged_bound_listing(
+    items: &str,
+    identity: Identity,
+    token: Option<(&str, &str)>,
+    (input, parent, member): (&str, &str, &str),
+    tag_member: &str,
+    members: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    query(
+        tags(
+            bind(enumerate(items, identity, token)?, input, parent, member)?,
+            tag_member,
+        )?,
+        members,
+    )
+}
+
+pub(super) fn fixed_listing(
+    items: &str,
+    identity: Identity,
+    token: Option<(&str, &str)>,
+    input: &str,
+    fixed_value: &str,
+    members: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    query(
+        fixed(enumerate(items, identity, token)?, input, fixed_value)?,
+        members,
+    )
+}
+
+pub(super) fn scoped_listing(
+    items: &str,
+    identity: Identity,
+    token: Option<(&str, &str)>,
+    target_scope: Scope,
+    members: &[&str],
+) -> Result<OperationOverlay, NameError> {
+    query(
+        scope(enumerate(items, identity, token)?, target_scope),
+        members,
+    )
+}
+
+pub(super) fn finish_empty(
+    service_name: &str,
+    deferred: &[&'static str],
+    reason: &str,
+    denied: &[Denial],
+) -> Result<ServiceOverlay, NameError> {
+    finish(service_name, Vec::new(), deferred, reason, denied)
+}
+
 pub(super) fn regional_arn_query(
     operation: &'static str,
     items: &str,

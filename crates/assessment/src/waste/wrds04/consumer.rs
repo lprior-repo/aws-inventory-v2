@@ -72,24 +72,12 @@ pub struct RdsNoEconomicClaim {
 }
 
 impl RdsNoEconomicClaim {
-    pub const fn check(&self) -> CheckId {
-        self.check
-    }
-
-    pub const fn finding_id(&self) -> crate::evidence::fact::StableId {
-        self.finding_id
-    }
-
-    pub const fn evidence_reference(&self) -> crate::evidence::fact::EvidenceReference {
-        self.evidence_reference
-    }
-
-    pub const fn period(&self) -> u64 {
-        self.period
-    }
-
-    pub const fn reason(&self) -> NoEconomicClaimReason {
-        self.reason
+    read_fields! {
+        const_value check: CheckId;
+        const_value finding_id: crate::evidence::fact::StableId;
+        const_value evidence_reference: crate::evidence::fact::EvidenceReference;
+        const_value period: u64;
+        const_value reason: NoEconomicClaimReason;
     }
 }
 
@@ -103,24 +91,12 @@ pub struct PricedRdsFinding {
 }
 
 impl PricedRdsFinding {
-    pub const fn check(&self) -> CheckId {
-        self.check
-    }
-
-    pub const fn finding_id(&self) -> crate::evidence::fact::StableId {
-        self.finding_id
-    }
-
-    pub const fn evidence_reference(&self) -> crate::evidence::fact::EvidenceReference {
-        self.evidence_reference
-    }
-
-    pub const fn period(&self) -> u64 {
-        self.period
-    }
-
-    pub const fn resource_digest(&self) -> &[u8; 32] {
-        &self.resource_digest
+    read_fields! {
+        const_value check: CheckId;
+        const_value finding_id: crate::evidence::fact::StableId;
+        const_value evidence_reference: crate::evidence::fact::EvidenceReference;
+        const_value period: u64;
+        const_borrow resource_digest: &[u8; 32];
     }
 }
 
@@ -134,46 +110,22 @@ pub struct UnpricedRdsFinding {
 }
 
 impl UnpricedRdsFinding {
-    pub const fn check(&self) -> CheckId {
-        self.check
-    }
-
-    pub const fn finding_id(&self) -> crate::evidence::fact::StableId {
-        self.finding_id
-    }
-
-    pub const fn evidence_reference(&self) -> crate::evidence::fact::EvidenceReference {
-        self.evidence_reference
-    }
-
-    pub const fn period(&self) -> u64 {
-        self.period
-    }
-
-    pub const fn reason(&self) -> NotAssessedReason {
-        self.reason
+    read_fields! {
+        const_value check: CheckId;
+        const_value finding_id: crate::evidence::fact::StableId;
+        const_value evidence_reference: crate::evidence::fact::EvidenceReference;
+        const_value period: u64;
+        const_value reason: NotAssessedReason;
     }
 }
 
 impl RdsReportOutput {
-    pub fn presentation(&self) -> &ReportPresentation {
-        &self.presentation
-    }
-
-    pub fn savings_csv(&self) -> &str {
-        &self.savings_csv
-    }
-
-    pub fn priced_findings(&self) -> &[PricedRdsFinding] {
-        &self.priced_findings
-    }
-
-    pub fn unpriced_findings(&self) -> &[UnpricedRdsFinding] {
-        &self.unpriced_findings
-    }
-
-    pub fn no_economic_claims(&self) -> &[RdsNoEconomicClaim] {
-        &self.no_economic_claims
+    read_fields! {
+        borrow presentation: &ReportPresentation;
+        borrow savings_csv: &str;
+        borrow priced_findings: &[PricedRdsFinding];
+        borrow unpriced_findings: &[UnpricedRdsFinding];
+        borrow no_economic_claims: &[RdsNoEconomicClaim];
     }
 }
 
@@ -724,25 +676,16 @@ pub fn compose_report_with_rds_savings<'data>(
             return Err(SavingsProjectionError::NotCurrentFinding);
         }
     }
-    let mut priced_findings = Vec::new();
-    priced_findings
-        .try_reserve_exact(candidates.len())
-        .map_err(|_| SavingsProjectionError::Allocation)?;
-    let mut unpriced_findings = Vec::new();
-    unpriced_findings
-        .try_reserve_exact(candidates.len())
-        .map_err(|_| SavingsProjectionError::Allocation)?;
-    let mut priced_candidates = Vec::new();
-    priced_candidates
-        .try_reserve_exact(candidates.len())
-        .map_err(|_| SavingsProjectionError::Allocation)?;
-    let mut no_economic_claims = Vec::new();
-    no_economic_claims
-        .try_reserve_exact(candidates.len())
-        .map_err(|_| SavingsProjectionError::Allocation)?;
-    let mut seen: Vec<(CheckId, [u8; 32], usize)> = Vec::new();
-    seen.try_reserve_exact(candidates.len())
-        .map_err(|_| SavingsProjectionError::Allocation)?;
+    let mut priced_findings =
+        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
+    let mut unpriced_findings =
+        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
+    let mut priced_candidates =
+        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
+    let mut no_economic_claims =
+        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
+    let mut seen: Vec<(CheckId, [u8; 32], usize)> =
+        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
     for (ordinal, candidate) in candidates.iter().enumerate() {
         let identity = (
             candidate.check,
@@ -863,9 +806,7 @@ pub fn project_report_savings(
     if candidates.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(SavingsProjectionError::TooManyRows);
     }
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(candidates.len())
-        .map_err(|_| SavingsProjectionError::Allocation)?;
+    let mut rows = crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
     rows.extend(candidates.iter().map(|candidate| DeployedSavingsRow {
         check: candidate.check,
         finding: candidate.finding,
@@ -884,13 +825,10 @@ pub fn project_deployed_savings_batch(
     if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(SavingsProjectionError::TooManyRows);
     }
-    let mut seen: Vec<(CheckId, [u8; 32], usize)> = Vec::new();
-    seen.try_reserve_exact(rows.len())
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut priced = Vec::new();
-    priced
-        .try_reserve_exact(rows.len())
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
+    let mut seen: Vec<(CheckId, [u8; 32], usize)> =
+        crate::try_vec_exact(rows.len(), SavingsProjectionError::AmountNotRepresentable)?;
+    let mut priced =
+        crate::try_vec_exact(rows.len(), SavingsProjectionError::AmountNotRepresentable)?;
     for (ordinal, row) in rows.iter().enumerate() {
         let identity = (row.check, *row.finding.resource().digest().as_bytes());
         if let Some((_, _, previous)) = seen

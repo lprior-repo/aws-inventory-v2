@@ -388,16 +388,10 @@ pub struct DynamoDbAssessment {
 }
 
 impl DynamoDbAssessment {
-    pub fn items(&self) -> &[DynamoDbResult] {
-        &self.items
-    }
-
-    pub fn priced_total_monthly_savings(&self) -> i128 {
-        self.priced_total_monthly_savings
-    }
-
-    pub fn publication(&self) -> &[DynamoDbResult] {
-        &self.publication
+    read_fields! {
+        borrow items: &[DynamoDbResult];
+        value priced_total_monthly_savings: i128;
+        borrow publication: &[DynamoDbResult];
     }
 }
 
@@ -416,54 +410,44 @@ fn classify_batch_with_resolver<'view>(
     policy: DynamoDbPolicy,
     mut resolve_rates: impl FnMut(&DynamoDbInput, Option<FindingView<'view>>) -> DynamoDbRates,
 ) -> Vec<DynamoDbResult> {
-    let mut results: Vec<DynamoDbResult> = Vec::new();
-    let mut binding_validity: Vec<bool> = Vec::new();
-    for input in inputs {
-        let mut result = DynamoDbResult {
-            binding: input.binding.clone(),
-            check: input.check,
-            evidence: input.evidence,
-            classification: Classification::NotAssessed(NotAssessedReason::MissingRate),
-        };
-        let finding = finding_for_result(view, &result);
-        let rates = resolve_rates(input, finding);
-        result.classification = super::classify(input.check, input.evidence, policy, rates);
-        let quote_bound = match (finding, rates.authority) {
-            (Some(finding), Some(authority)) => authority.matches(input, &finding),
-            _ => false,
-        };
-        if matches!(
-            result.classification,
-            Classification::Priced { .. } | Classification::BelowThreshold { .. }
-        ) && !quote_bound
-        {
-            result.classification = Classification::NotAssessed(NotAssessedReason::MissingRate);
-        }
-        let binding_valid = finding.is_some();
-        if !binding_valid {
-            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-        }
-        if let Some((existing, existing_valid)) = results
-            .iter_mut()
-            .zip(binding_validity.iter_mut())
-            .find(|(existing, _)| {
-                existing.check == input.check
-                    && existing.binding.resource == input.binding.resource
-                    && existing.binding.source == input.binding.source
-                    && existing.binding.index_identity == input.binding.index_identity
-                    && existing.binding.stable_id == input.binding.stable_id
-            })
-        {
-            if binding_valid && !*existing_valid {
-                *existing = result;
-                *existing_valid = true;
+    live_consumer::collect_first_valid(
+        inputs,
+        |input| {
+            let mut result = DynamoDbResult {
+                binding: input.binding.clone(),
+                check: input.check,
+                evidence: input.evidence,
+                classification: Classification::NotAssessed(NotAssessedReason::MissingRate),
+            };
+            let finding = finding_for_result(view, &result);
+            let rates = resolve_rates(input, finding);
+            result.classification = super::classify(input.check, input.evidence, policy, rates);
+            let quote_bound = match (finding, rates.authority) {
+                (Some(finding), Some(authority)) => authority.matches(input, &finding),
+                _ => false,
+            };
+            if matches!(
+                result.classification,
+                Classification::Priced { .. } | Classification::BelowThreshold { .. }
+            ) && !quote_bound
+            {
+                result.classification = Classification::NotAssessed(NotAssessedReason::MissingRate);
             }
-            continue;
-        }
-        results.push(result);
-        binding_validity.push(binding_valid);
-    }
-    results
+            let binding_valid = finding.is_some();
+            if !binding_valid {
+                result.classification =
+                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+            }
+            (result, binding_valid)
+        },
+        |existing, input| {
+            existing.check == input.check
+                && existing.binding.resource == input.binding.resource
+                && existing.binding.source == input.binding.source
+                && existing.binding.index_identity == input.binding.index_identity
+                && existing.binding.stable_id == input.binding.stable_id
+        },
+    )
 }
 
 pub fn assess_dynamodb_with_quotes(

@@ -1,9 +1,10 @@
 use super::policy::Group;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[Group::defer(
-    ops![GetBuyerDashboard],
-    "Buyer dashboard is an embedded commerce-report URL, not resource inventory.",
-)];
+const GROUPS: &[Group] = decision_groups! {
+    defer("Buyer dashboard is an embedded commerce-report URL, not resource inventory.") => [
+        GetBuyerDashboard,
+    ],
+};
 
 define_overlay!("marketplace-reporting", GROUPS, &[]);

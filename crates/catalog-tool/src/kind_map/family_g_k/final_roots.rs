@@ -3,20 +3,13 @@ use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::api_only_rows;
 use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping};
 
-pub(super) const CFN: &[CfnMapping<'static>] = &[
-    CfnMapping::canonical("AWS::GameLift::Script"),
-    CfnMapping::canonical("AWS::GameLift::Location"),
-    CfnMapping::canonical("AWS::ImageBuilder::Component"),
-    CfnMapping::canonical("AWS::ImageBuilder::Workflow"),
-    CfnMapping::canonical("AWS::Glue::Blueprint"),
-    CfnMapping::canonical("AWS::Glue::DevEndpoint"),
-    CfnMapping::canonical("AWS::Glue::MLTransform"),
-    CfnMapping::canonical("AWS::Glue::Trigger"),
-    CfnMapping::canonical("AWS::Glue::DataQualityRuleset"),
-    CfnMapping::canonical("AWS::Glue::UsageProfile"),
-    CfnMapping::canonical("AWS::Glue::SecurityConfiguration"),
-    CfnMapping::canonical("AWS::InspectorV2::Connector"),
-    CfnMapping::canonical("AWS::Invoicing::ProcurementPortalPreference"),
+pub(super) const CFN: &[CfnMapping<'static>] = crate::kind_map::source::canonical_rows![
+    GameLift => [Script, Location],
+    ImageBuilder => [Component, Workflow],
+    Glue => [Blueprint, DevEndpoint, MLTransform, Trigger, DataQualityRuleset, UsageProfile,
+        SecurityConfiguration],
+    InspectorV2 => [Connector],
+    Invoicing => [ProcurementPortalPreference],
 ];
 
 pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
@@ -34,44 +27,42 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
     "gamelift" => {
-        "ListScripts" => "AWS::GameLift::Script",
-        "ListLocations" => "AWS::GameLift::Location",
+        GameLift::Script => [ListScripts],
+        GameLift::Location => [ListLocations],
     },
     "imagebuilder" => {
-        "ListComponentBuildVersions" => "AWS::ImageBuilder::Component",
-        "ListWorkflowBuildVersions" => "AWS::ImageBuilder::Workflow",
-        "ListComponents" => "AWS::ApiOnly::ImageBuilderComponentSemanticVersion",
-        "ListImages" => "AWS::ApiOnly::ImageBuilderImageSemanticVersion",
-        "ListWorkflows" => "AWS::ApiOnly::ImageBuilderWorkflowSemanticVersion",
+        ImageBuilder::Component => [ListComponentBuildVersions],
+        ImageBuilder::Workflow => [ListWorkflowBuildVersions],
+        ApiOnly::ImageBuilderComponentSemanticVersion => [ListComponents],
+        ApiOnly::ImageBuilderImageSemanticVersion => [ListImages],
+        ApiOnly::ImageBuilderWorkflowSemanticVersion => [ListWorkflows],
     },
     "glue" => {
-        "ListBlueprints" => "AWS::Glue::Blueprint",
-        "ListDevEndpoints" => "AWS::Glue::DevEndpoint",
-        "ListMLTransforms" => "AWS::Glue::MLTransform",
-        "ListTriggers" => "AWS::Glue::Trigger",
-        "ListDataQualityRulesets" => "AWS::Glue::DataQualityRuleset",
-        "ListUsageProfiles" => "AWS::Glue::UsageProfile",
-        "GetSecurityConfigurations" => "AWS::Glue::SecurityConfiguration",
+        Glue::Blueprint => [ListBlueprints],
+        Glue::DevEndpoint => [ListDevEndpoints],
+        Glue::MLTransform => [ListMLTransforms],
+        Glue::Trigger => [ListTriggers],
+        Glue::DataQualityRuleset => [ListDataQualityRulesets],
+        Glue::UsageProfile => [ListUsageProfiles],
+        Glue::SecurityConfiguration => [GetSecurityConfigurations],
     },
-    "glacier" => {
-        "ListProvisionedCapacity" => "AWS::ApiOnly::GlacierProvisionedCapacity",
-    },
+    "glacier" => { ApiOnly::GlacierProvisionedCapacity => [ListProvisionedCapacity] },
     "inspector2" => {
-        "ListConnectors" => "AWS::InspectorV2::Connector",
-        "ListConnectorScanConfigurations" => "AWS::ApiOnly::Inspector2ConnectorScanConfiguration",
+        InspectorV2::Connector => [ListConnectors],
+        ApiOnly::Inspector2ConnectorScanConfiguration => [ListConnectorScanConfigurations],
     },
     "invoicing" => {
-        "ListProcurementPortalPreferences" => "AWS::Invoicing::ProcurementPortalPreference",
+        Invoicing::ProcurementPortalPreference => [ListProcurementPortalPreferences],
     },
     "global-accelerator" => {
-        "ListCustomRoutingPortMappings" => "AWS::ApiOnly::GlobalAcceleratorCustomRoutingPortMapping",
+        ApiOnly::GlobalAcceleratorCustomRoutingPortMapping => [ListCustomRoutingPortMappings],
     },
     "glue" => {
-        "GetTriggers" => "AWS::Glue::Trigger",
-        "ListDataQualityEvaluationConfigs" => "AWS::ApiOnly::GlueDataQualityEvaluationConfig",
-        "ListGlossaries" => "AWS::ApiOnly::GlueGlossary",
-        "ListGlossaryTerms" => "AWS::ApiOnly::GlueGlossaryTerm",
-        "ListSchemaVersions" => "AWS::ApiOnly::GlueSchemaVersion",
+        Glue::Trigger => [GetTriggers],
+        ApiOnly::GlueDataQualityEvaluationConfig => [ListDataQualityEvaluationConfigs],
+        ApiOnly::GlueGlossary => [ListGlossaries],
+        ApiOnly::GlueGlossaryTerm => [ListGlossaryTerms],
+        ApiOnly::GlueSchemaVersion => [ListSchemaVersions],
     },
 ];
 

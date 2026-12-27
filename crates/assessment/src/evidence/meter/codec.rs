@@ -190,10 +190,7 @@ pub fn encode_meter(frame: &MeterFrame) -> Result<Vec<u8>, MeterError> {
     }
     let clock = validate_clock(frame.watermark_ms, frame.lag_bound_ms)?;
     let reserve = encoded_capacity(frame, &clock)?;
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(reserve)
-        .map_err(|_| MeterError::Allocation)?;
+    let output = crate::try_vec_exact(reserve, MeterError::Allocation)?;
     let mut encoder = minicbor::Encoder::new(FrameBytes(output, reserve));
     encoder.array(5).map_err(|_| MeterError::Encode)?;
     encoder.u8(CBOR_VERSION).map_err(|_| MeterError::Encode)?;
@@ -492,10 +489,7 @@ fn reserve_decoded<T>(count: usize, retain: bool) -> Result<Option<Vec<T>>, Mete
     if !retain {
         return Ok(None);
     }
-    let mut items = Vec::new();
-    items
-        .try_reserve_exact(count)
-        .map_err(|_| MeterError::Allocation)?;
+    let items = crate::try_vec_exact(count, MeterError::Allocation)?;
     Ok(Some(items))
 }
 

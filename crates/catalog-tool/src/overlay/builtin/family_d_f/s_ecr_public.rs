@@ -1,4 +1,4 @@
-use super::support::{corr, inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok};
+use super::support::{corr, inventory_rows, karn, kkey, next, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -6,15 +6,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "ecr-public",
         inventory_rows! {
-            "DescribeRegistries" => listed("registries", karn("registryArn"), tok("nextToken"),
+            "DescribeRegistries" => listed("registries", karn("registryArn"), next(),
                 &["registryArn", "registryId"]).account(),
-            "DescribeRepositories" => listed("repositories", karn("repositoryArn"), tok("nextToken"),
+            "DescribeRepositories" => listed("repositories", karn("repositoryArn"), next(),
                 &["repositoryArn", "registryId", "repositoryName"]).account(),
             "DescribeImages" => bound("imageDetails", kkey(&["registryId", "repositoryName", "imageDigest"]),
-                tok("nextToken"), &[("repositoryName", "DescribeRepositories", "repositoryName")],
+                next(), &[("repositoryName", "DescribeRepositories", "repositoryName")],
                 &["registryId", "repositoryName", "imageDigest"]).account(),
             "DescribeImageTags" => bound("imageTagDetails", corr(&["repositoryName"], &["imageTag"]),
-                tok("nextToken"), &[("repositoryName", "DescribeRepositories", "repositoryName")],
+                next(), &[("repositoryName", "DescribeRepositories", "repositoryName")],
                 &["imageTag", "createdAt", "imageDetail.imageDigest"]).account(),
         }?,
         &[super::s_ecr_public_decisions_0::ENTRIES],

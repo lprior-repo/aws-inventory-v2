@@ -1,64 +1,29 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListNamespaces",
-        "namespaces",
-        "namespaceArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListWorkgroups",
-        "workgroups",
-        "workgroupArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListSnapshots",
-        "snapshots",
-        "snapshotArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListEndpointAccess",
-        "endpoints",
-        "endpointArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
+    arn("ListNamespaces", "namespaces", "namespaceArn").lower(),
+    arn("ListWorkgroups", "workgroups", "workgroupArn").lower(),
+    arn("ListSnapshots", "snapshots", "snapshotArn").lower(),
+    arn("ListEndpointAccess", "endpoints", "endpointArn").lower(),
+    key(
         "ListScheduledActions",
         "scheduledActions",
         &["namespaceName", "scheduledActionName"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListUsageLimits",
-        "usageLimits",
-        "usageLimitArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::arn(
-        "ListReservations",
-        "reservationsList",
-        "reservationArn",
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
+    )
+    .lower(),
+    arn("ListUsageLimits", "usageLimits", "usageLimitArn").lower(),
+    arn("ListReservations", "reservationsList", "reservationArn").lower(),
+    key(
         "ListCustomDomainAssociations",
         "associations",
         &["customDomainName", "workgroupName"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
+    )
+    .lower(),
+    key(
         "ListManagedWorkgroups",
         "managedWorkgroups",
         &["managedWorkgroupId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
-        "ListRecoveryPoints",
-        "recoveryPoints",
-        &["recoveryPointId"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
+    )
+    .lower(),
+    key("ListRecoveryPoints", "recoveryPoints", &["recoveryPointId"]).lower(),
 ];

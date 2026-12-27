@@ -386,10 +386,8 @@ fn collect_contributions<'line, 'data>(
     if input_count > MAX_CUR_BATCH_ROWS {
         return Err(ComputeSpendError::TooManyLines);
     }
-    let mut contributions = Vec::new();
-    contributions
-        .try_reserve_exact(input_count)
-        .map_err(|_| ComputeSpendError::AllocationFailure)?;
+    let mut contributions =
+        crate::try_vec_exact(input_count, ComputeSpendError::AllocationFailure)?;
     for input in inputs {
         let service_code = decision::compute_service_code(input.line.service());
         if !decision::known_compute_service_code(service_code) {
@@ -437,10 +435,8 @@ fn service_from_code(code: u8) -> ComputeService {
 fn aggregate_contributions<'line, 'data>(
     contributions: &[Contribution<'line, 'data>],
 ) -> Result<Vec<ComputeSpendTotal<'line, 'data>>, ComputeSpendError> {
-    let mut totals = Vec::new();
-    totals
-        .try_reserve_exact(contributions.len())
-        .map_err(|_| ComputeSpendError::AllocationFailure)?;
+    let mut totals =
+        crate::try_vec_exact(contributions.len(), ComputeSpendError::AllocationFailure)?;
     let mut start = 0usize;
     while start < contributions.len() {
         let mut end = start
@@ -477,10 +473,7 @@ fn make_total<'line, 'data>(
     let count = end
         .checked_sub(start)
         .ok_or(ComputeSpendError::AllocationFailure)?;
-    let mut sources = Vec::new();
-    sources
-        .try_reserve_exact(count)
-        .map_err(|_| ComputeSpendError::AllocationFailure)?;
+    let mut sources = crate::try_vec_exact(count, ComputeSpendError::AllocationFailure)?;
     let mut spend = Money::new(0, first.key.currency);
     for contribution in contributions
         .get(start..end)

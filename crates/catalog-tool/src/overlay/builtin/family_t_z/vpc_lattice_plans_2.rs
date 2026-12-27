@@ -1,30 +1,30 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT_LOWER, Row};
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::list_arn(
         "ListDomainVerifications",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["id", "arn", "domainName", "status"],
     )
-    .page(100)
     .tags("tags"),
-    Row::arn(
+    Row::list_arn(
         "ListListeners",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["arn", "id", "name", "protocol", "port"],
     )
-    .page(100)
-    .bind(&[BindingSpec::From("serviceIdentifier", "ListServices", "id")]),
-    Row::arn(
+    .from("serviceIdentifier", "ListServices", "id"),
+    Row::list_arn(
         "ListResourceConfigurations",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "id",
             "name",
@@ -38,13 +38,13 @@ const ROWS: &[Row] = &[
             "domainVerificationId",
             "groupDomain",
         ],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListResourceEndpointAssociations",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "id",
             "arn",
@@ -56,17 +56,17 @@ const ROWS: &[Row] = &[
             "createdBy",
         ],
     )
-    .page(100)
-    .bind(&[BindingSpec::From(
+    .from(
         "resourceConfigurationIdentifier",
         "ListResourceConfigurations",
         "id",
-    )]),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListResourceGateways",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "name",
             "id",
@@ -77,13 +77,13 @@ const ROWS: &[Row] = &[
             "ipv4AddressesPerEni",
             "resourceConfigDnsResolution",
         ],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListServiceNetworkResourceAssociations",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "id",
             "arn",
@@ -99,13 +99,13 @@ const ROWS: &[Row] = &[
             "failureCode",
             "privateDnsEnabled",
         ],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListServiceNetworks",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "id",
             "name",
@@ -114,13 +114,13 @@ const ROWS: &[Row] = &[
             "numberOfAssociatedServices",
             "numberOfAssociatedResourceConfigurations",
         ],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListServiceNetworkServiceAssociations",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "id",
             "status",
@@ -135,17 +135,13 @@ const ROWS: &[Row] = &[
             "customDomainName",
         ],
     )
-    .page(100)
-    .bind(&[BindingSpec::From(
-        "serviceNetworkIdentifier",
-        "ListServiceNetworks",
-        "id",
-    )]),
-    Row::arn(
+    .from("serviceNetworkIdentifier", "ListServiceNetworks", "id"),
+    Row::list_arn(
         "ListServiceNetworkVpcAssociations",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "id",
             "arn",
@@ -158,17 +154,13 @@ const ROWS: &[Row] = &[
             "vpcId",
         ],
     )
-    .page(100)
-    .bind(&[BindingSpec::From(
-        "serviceNetworkIdentifier",
-        "ListServiceNetworks",
-        "id",
-    )]),
-    Row::key(
+    .from("serviceNetworkIdentifier", "ListServiceNetworks", "id"),
+    Row::list_key(
         "ListServiceNetworkVpcEndpointAssociations",
         "items",
         &["serviceNetworkArn", "id"],
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "vpcEndpointId",
             "vpcId",
@@ -178,25 +170,21 @@ const ROWS: &[Row] = &[
             "serviceNetworkArn",
         ],
     )
-    .page(100)
-    .bind(&[BindingSpec::From(
-        "serviceNetworkIdentifier",
-        "ListServiceNetworks",
-        "id",
-    )]),
-    Row::arn(
+    .from("serviceNetworkIdentifier", "ListServiceNetworks", "id"),
+    Row::list_arn(
         "ListServices",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["id", "name", "arn", "customDomainName", "status"],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListTargetGroups",
         "items",
         "arn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "id",
             "arn",
@@ -209,10 +197,5 @@ const ROWS: &[Row] = &[
             "status",
             "lambdaEventStructureVersion",
         ],
-    )
-    .page(100),
+    ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

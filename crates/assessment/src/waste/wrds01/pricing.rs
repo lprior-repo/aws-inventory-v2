@@ -293,41 +293,18 @@ impl RdsRates {
 }
 
 impl RdsPriceAuthority {
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-    pub fn region(&self) -> &str {
-        &self.region
-    }
-    pub fn sku(&self) -> &str {
-        &self.sku
-    }
-    pub fn dimensions(&self) -> &[(String, String)] {
-        &self.dimensions
-    }
-    pub const fn currency(&self) -> [u8; 3] {
-        self.currency
-    }
-    pub const fn unit(&self) -> crate::prices::p01::Unit {
-        self.unit
-    }
-    pub const fn rate_date(&self) -> crate::prices::p01::PriceDate {
-        self.rate_date
-    }
-    pub const fn index_date(&self) -> crate::prices::p01::PriceDate {
-        self.index_date
-    }
-    pub const fn assessment_date(&self) -> crate::prices::p01::PriceDate {
-        self.assessment_date
-    }
-    pub const fn index_sha256(&self) -> &[u8; 32] {
-        &self.index_sha256
-    }
-    pub const fn monthly_usd_micros(&self) -> i128 {
-        self.monthly_usd_micros
-    }
-
-    pub const fn alternative_monthly_usd_micros(&self) -> Option<i128> {
-        self.alternative_monthly_usd_micros
+    read_fields! {
+        borrow resource: &ResourceKey;
+        borrow region: &str;
+        borrow sku: &str;
+        borrow dimensions: &[(String, String)];
+        const_value currency: [u8; 3];
+        const_value unit: crate::prices::p01::Unit;
+        const_value rate_date: crate::prices::p01::PriceDate;
+        const_value index_date: crate::prices::p01::PriceDate;
+        const_value assessment_date: crate::prices::p01::PriceDate;
+        const_borrow index_sha256: &[u8; 32];
+        const_value monthly_usd_micros: i128;
+        const_value alternative_monthly_usd_micros: Option<i128>;
     }
 }

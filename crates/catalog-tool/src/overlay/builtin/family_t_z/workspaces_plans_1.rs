@@ -1,12 +1,12 @@
-use super::rows::{BindingSpec, FixedSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT, Row};
 
-const ROWS: &[Row] = &[
-    Row::key(
+pub(super) const ROWS: &[Row] = &[
+    Row::list_key(
         "DescribeApplications",
         "Applications",
         &["ApplicationId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        25,
         &[
             "ApplicationId",
             "Description",
@@ -16,27 +16,26 @@ const ROWS: &[Row] = &[
             "State",
         ],
     )
-    .bind(&[BindingSpec::Account("Owner")])
-    .page(25),
+    .account("Owner"),
     Row::key(
         "DescribeConnectionAliases",
         "ConnectionAliases",
         &["AliasId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["ConnectionString", "AliasId", "State", "OwnerAccountId"],
     ),
     Row::key(
         "DescribeIpGroups",
         "Result",
         &["groupId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["groupId", "groupName", "groupDesc"],
     ),
     Row::key(
         "DescribeWorkspaceBundles",
         "Bundles",
         &["BundleId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &[
             "BundleId",
             "Name",
@@ -51,7 +50,7 @@ const ROWS: &[Row] = &[
         "DescribeWorkspaceDirectories",
         "Directories",
         &["DirectoryId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &[
             "DirectoryId",
             "Alias",
@@ -75,7 +74,7 @@ const ROWS: &[Row] = &[
         "DescribeWorkspaceImages",
         "Images",
         &["ImageId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &[
             "ImageId",
             "Name",
@@ -87,12 +86,13 @@ const ROWS: &[Row] = &[
             "OwnerAccountId",
         ],
     )
-    .fixed(&[FixedSpec::String("ImageType", "OWNED")]),
-    Row::key(
+    .fixed_string("ImageType", "OWNED"),
+    Row::list_key(
         "DescribeWorkspaces",
         "Workspaces",
         &["WorkspaceId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        25,
         &[
             "WorkspaceId",
             "DirectoryId",
@@ -110,13 +110,12 @@ const ROWS: &[Row] = &[
             "RootVolumeEncryptionEnabled",
             "WorkspaceName",
         ],
-    )
-    .page(25),
+    ),
     Row::arn(
         "DescribeWorkspacesPools",
         "WorkspacesPools",
         "PoolArn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &[
             "PoolId",
             "PoolArn",
@@ -128,11 +127,10 @@ const ROWS: &[Row] = &[
             "RunningMode",
         ],
     ),
-    Row::key(
+    Row::get_key(
         "GetAccountLink",
         "AccountLink",
         &["AccountLinkId"],
-        None,
         &[
             "AccountLinkId",
             "AccountLinkStatus",
@@ -140,36 +138,32 @@ const ROWS: &[Row] = &[
             "TargetAccountId",
         ],
     )
-    .bind(&[BindingSpec::From(
-        "LinkId",
-        "ListAccountLinks",
-        "AccountLinkId",
-    )]),
-    Row::key(
+    .from("LinkId", "ListAccountLinks", "AccountLinkId"),
+    Row::list_key(
         "ListAccountLinks",
         "AccountLinks",
         &["AccountLinkId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        25,
         &[
             "AccountLinkId",
             "AccountLinkStatus",
             "SourceAccountId",
             "TargetAccountId",
         ],
-    )
-    .page(25),
+    ),
     Row::key(
         "ListAccountModels",
         "Models",
         &["ModelId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["ModelId", "Name", "Status"],
     ),
     Row::key(
         "ListAgenticConnectors",
         "AgenticConnectorSummaries",
         &["Id"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &[
             "Id",
             "Name",
@@ -183,18 +177,14 @@ const ROWS: &[Row] = &[
         "ListAgenticContexts",
         "AgenticContextSummaries",
         &["Id"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["Id", "Name", "Description", "ContextType"],
     ),
     Row::key(
         "ListAgenticPersonaConfigurations",
         "AgenticPersonaConfigurationSummaries",
         &["Id"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
         &["Id", "Name", "Description"],
     ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

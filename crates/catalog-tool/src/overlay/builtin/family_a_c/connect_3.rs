@@ -22,7 +22,7 @@ plans! { part_1 {
                 "AgentStatusSummaryList",
                 Identity::Arn(path("Arn")?),
                 Scope::Region,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
 }}

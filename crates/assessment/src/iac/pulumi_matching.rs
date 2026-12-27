@@ -138,10 +138,7 @@ fn collect_pulumi_matches<'declaration, 'inventory, 'scope, 'provider>(
     inventory_rows: impl Iterator<Item = &'inventory ResourceKey>,
     inventory_count: usize,
 ) -> Result<Vec<PulumiResourceMatch<'declaration, 'inventory>>, PulumiMatchError> {
-    let mut results = Vec::new();
-    results
-        .try_reserve_exact(export.resources().len())
-        .map_err(|_| PulumiMatchError::Allocation)?;
+    let mut results = crate::try_vec_exact(export.resources().len(), PulumiMatchError::Allocation)?;
     try_visit_pulumi_matches_from_rows(
         export,
         graph,

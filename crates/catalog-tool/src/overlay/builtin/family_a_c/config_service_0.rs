@@ -8,12 +8,11 @@ plans! { part_0 {
 }}
 
 plans! { part_1 {
-    ("DescribeConfigurationRecorderStatus", project!(super::regional_arn("ConfigurationRecordersStatus", "arn", None)?, ["arn"])),
-    ("DescribeConfigurationRecorders", project!(super::regional_arn("ConfigurationRecorders", "arn", None)?, ["arn"])),
+    ("DescribeConfigurationRecorderStatus", arn_query("ConfigurationRecordersStatus", "arn", None, &["arn"])?),
+    ("DescribeConfigurationRecorders", arn_query("ConfigurationRecorders", "arn", None, &["arn"])?),
     arn_listing("DescribeConformancePackStatus", "ConformancePackStatusDetails", "ConformancePackArn", "NextToken")?,
     arn_listing("DescribeConformancePacks", "ConformancePackDetails", "ConformancePackArn", "NextToken")?,
-    ("DescribeDeliveryChannels", project!(
-            read("DeliveryChannels", keys(&["name"])?, Scope::Region, Paginator::None)?, ["name"])),
+    ("DescribeDeliveryChannels", key_query_cursor("DeliveryChannels", &["name"], Paginator::None, &["name"], None, None)?),
     arn_listing("DescribeOrganizationConfigRules", "OrganizationConfigRules", "OrganizationConfigRuleArn", "NextToken")?,
     arn_listing("DescribeOrganizationConformancePacks", "OrganizationConformancePacks", "OrganizationConformancePackArn", "NextToken")?,
     key_listing("DescribeRetentionConfigurations", "RetentionConfigurations", "Name", "NextToken")?,

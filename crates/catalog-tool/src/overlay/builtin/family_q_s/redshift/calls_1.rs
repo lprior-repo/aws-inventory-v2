@@ -1,71 +1,63 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "DescribeIntegrations",
-        "Integrations",
-        "IntegrationArn",
-        Inventory::MARKER_REGION,
-    )
-    .tags("Tags"),
-    Inventory::key(
+    arn("DescribeIntegrations", "Integrations", "IntegrationArn")
+        .marker()
+        .tags("Tags"),
+    key(
         "DescribeScheduledActions",
         "ScheduledActions",
         &["ScheduledActionName"],
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::key(
+    )
+    .marker(),
+    key(
         "DescribeSnapshotCopyGrants",
         "SnapshotCopyGrants",
         &["SnapshotCopyGrantName"],
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
-    Inventory::key(
+    key(
         "DescribeSnapshotSchedules",
         "SnapshotSchedules",
         &["ScheduleIdentifier"],
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
-    Inventory::key(
-        "DescribeUsageLimits",
-        "UsageLimits",
-        &["UsageLimitId"],
-        Inventory::MARKER_REGION,
-    )
-    .tags("Tags"),
-    Inventory::arn(
+    key("DescribeUsageLimits", "UsageLimits", &["UsageLimitId"])
+        .marker()
+        .tags("Tags"),
+    arn(
         "DescribeInboundIntegrations",
         "InboundIntegrations",
         "IntegrationArn",
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::arn(
+    )
+    .marker(),
+    arn(
         "DescribeQev2IdcApplications",
         "Qev2IdcApplications",
         "Qev2IdcApplicationArn",
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .tags("Tags"),
-    Inventory::arn(
+    arn(
         "DescribeDataSharesForProducer",
         "DataShares",
         "DataShareArn",
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::key(
+    )
+    .marker(),
+    key(
         "DescribeEndpointAuthorization",
         "EndpointAuthorizationList",
         &["Grantor", "Grantee", "ClusterIdentifier"],
-        Inventory::MARKER_REGION,
-    ),
-    Inventory::key(
+    )
+    .marker(),
+    key(
         "DescribeReservedNodeExchangeStatus",
         "ReservedNodeExchangeStatusDetails",
         &["ReservedNodeExchangeRequestId"],
-        Inventory::MARKER_REGION,
     )
+    .marker()
     .input(&[Input::Parent(
         "ReservedNodeId",
         "DescribeReservedNodes",

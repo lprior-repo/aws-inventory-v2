@@ -1,10 +1,10 @@
-use super::{Policy, reviewed, wellarchitected_plans_1};
+use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "wellarchitected",
-        wellarchitected_plans_1::plans()?,
+        super::rows::compiled(super::wellarchitected_plans_1::ROWS)?,
         &[
             (
                 "AssociateLenses AssociateProfiles CreateAgentBasicProfile CreateAgentContext CreateAgentGoal CreateAgentOrganizationalProfile CreateAgentOrganizationalReport CreateAgentProfile CreateLensShare CreateLensVersion CreateMilestone CreateProfile CreateProfileShare CreateReviewTemplate CreateTemplateShare CreateWorkload CreateWorkloadShare DeleteAgentContext DeleteAgentGoal DeleteAgentOrganizationalReport DeleteAgentProfile DeleteAgentProfilePolicy DeleteAgentRecommendationPolicy DeleteLens DeleteLensShare DeleteProfile DeleteProfileShare DeleteReviewTemplate DeleteTemplateShare DeleteWorkload DeleteWorkloadShare DisassociateLenses DisassociateProfiles ExportLens ImportLens PutAgentPreferences PutAgentProfilePolicy PutAgentRecommendationFeedback PutAgentRecommendationPolicy SendAgentOrganizationalReportDataToS3 StartAgentRecommendationGeneration TagResource UntagResource UpdateAgentContext UpdateAgentGoal UpdateAgentOrganizationalProfile UpdateAgentProfile UpdateAgentRecommendationStatus UpdateAnswer UpdateGlobalSettings UpdateIntegration UpdateLensReview UpdateProfile UpdateReviewTemplate UpdateReviewTemplateAnswer UpdateReviewTemplateLensReview UpdateShareInvitation UpdateWorkload UpdateWorkloadShare",

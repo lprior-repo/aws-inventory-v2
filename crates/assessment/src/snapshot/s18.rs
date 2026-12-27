@@ -260,10 +260,7 @@ fn inventory_resource_keys(
     if count > MAX_RESOURCE_COUNT {
         return Err(SnapshotError::Bound);
     }
-    let mut resources = Vec::new();
-    resources
-        .try_reserve_exact(entries.len())
-        .map_err(|_| SnapshotError::Allocation)?;
+    let mut resources = crate::try_vec_exact(entries.len(), SnapshotError::Allocation)?;
     for entry in entries {
         resources.push(
             entry
@@ -285,10 +282,10 @@ fn validate_native_authority(
     authority: &AuthoritySnapshot<'_>,
     resources: &[ResourceKey],
 ) -> Result<(), SnapshotError> {
-    let mut sources = Vec::new();
-    sources
-        .try_reserve_exact(authority.retirement_members.len())
-        .map_err(|_| SnapshotError::Allocation)?;
+    let mut sources = crate::try_vec_exact(
+        authority.retirement_members.len(),
+        SnapshotError::Allocation,
+    )?;
     for (ordinal, member) in authority.retirement_members.iter().enumerate() {
         let scope = authority
             .scopes
@@ -645,10 +642,8 @@ impl<'a> CompleteInventory<'a> {
                 {
                     return Ok(MissTransition::Ignored);
                 }
-                let mut selected_prefixes = Vec::new();
-                selected_prefixes
-                    .try_reserve_exact(outcome.selected_prefixes.len())
-                    .map_err(|_| MissError::Allocation)?;
+                let mut selected_prefixes =
+                    crate::try_vec_exact(outcome.selected_prefixes.len(), MissError::Allocation)?;
                 for prefix in &outcome.selected_prefixes {
                     let mut owned_prefix = String::new();
                     owned_prefix
@@ -812,10 +807,7 @@ impl<'a> ReferenceIndex<'a> {
         if references.len() > MAX_REFERENCES {
             return Err(SnapshotError::Bound);
         }
-        let mut results = Vec::new();
-        results
-            .try_reserve_exact(references.len())
-            .map_err(|_| SnapshotError::Allocation)?;
+        let mut results = crate::try_vec_exact(references.len(), SnapshotError::Allocation)?;
         results.extend(references.iter().copied().map(|reference| ReferenceResult {
             reference,
             resolution: Resolution::Pending,
@@ -879,10 +871,7 @@ impl<'a> ReferenceIndex<'a> {
         if pending == 0 {
             return Ok(());
         }
-        let mut counts = Vec::new();
-        counts
-            .try_reserve_exact(pending)
-            .map_err(|_| SnapshotError::Allocation)?;
+        let mut counts = crate::try_vec_exact(pending, SnapshotError::Allocation)?;
         for result in &self.results {
             if resolution_is_pending(&result.resolution) {
                 counts.push((endpoint_identity(result.reference), 0_usize, None));

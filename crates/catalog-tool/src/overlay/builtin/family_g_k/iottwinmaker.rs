@@ -11,49 +11,49 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "GetWorkspace",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("$", policy::arn("arn")?, None)?,
-                    "workspaceId",
-                    "ListWorkspaces",
-                    "workspaceId",
-                )?,
+            policy::bound_listing(
+                "$",
+                policy::arn("arn")?,
+                None,
+                "workspaceId",
+                "ListWorkspaces",
+                "workspaceId",
                 &["arn"],
             )?,
         ),
         (
             "ListEntities",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("entitySummaries", policy::arn("arn")?, policy::NEXT_LOWER)?,
-                    "workspaceId",
-                    "ListWorkspaces",
-                    "workspaceId",
-                )?,
+            policy::bound_listing(
+                "entitySummaries",
+                policy::arn("arn")?,
+                policy::NEXT_LOWER,
+                "workspaceId",
+                "ListWorkspaces",
+                "workspaceId",
                 &["arn", "entityId", "parentEntityId"],
             )?,
         ),
         (
             "ListScenes",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("sceneSummaries", policy::arn("arn")?, policy::NEXT_LOWER)?,
-                    "workspaceId",
-                    "ListWorkspaces",
-                    "workspaceId",
-                )?,
+            policy::bound_listing(
+                "sceneSummaries",
+                policy::arn("arn")?,
+                policy::NEXT_LOWER,
+                "workspaceId",
+                "ListWorkspaces",
+                "workspaceId",
                 &["arn", "sceneId", "contentLocation"],
             )?,
         ),
         (
             "ListSyncJobs",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("syncJobSummaries", policy::arn("arn")?, policy::NEXT_LOWER)?,
-                    "workspaceId",
-                    "ListWorkspaces",
-                    "workspaceId",
-                )?,
+            policy::bound_listing(
+                "syncJobSummaries",
+                policy::arn("arn")?,
+                policy::NEXT_LOWER,
+                "workspaceId",
+                "ListWorkspaces",
+                "workspaceId",
                 &["arn", "workspaceId", "syncSource"],
             )?,
         ),

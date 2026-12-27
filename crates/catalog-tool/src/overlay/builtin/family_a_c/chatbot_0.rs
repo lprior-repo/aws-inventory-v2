@@ -7,7 +7,7 @@ plans! { part_0 {
     ("DescribeSlackWorkspaces", deferred("Slack workspace authorizations are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
     ("ListAssociations", deferred("Model requires ChatConfiguration. No reviewed complete parent binding and selected-item resource identity is authorized for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resources associated with a channel configuration, for example, a custom action.")),
     ("ListCustomActions", project!(
-            read("CustomActions", arn("$")?, Scope::Account, token("NextToken", "NextToken")?)?, ["$"])),
+            read("CustomActions", arn("$")?, Scope::Account, same_token("NextToken")?)?, ["$"])),
 }}
 
 plans! { part_1 {
@@ -24,7 +24,7 @@ fn list_channel_configurations(items: &str) -> Result<OperationOverlay, NameErro
             items,
             Identity::Arn(path("ChatConfigurationArn")?),
             Scope::Account,
-            token("NextToken", "NextToken")?,
+            same_token("NextToken")?,
         )?
     })
 }

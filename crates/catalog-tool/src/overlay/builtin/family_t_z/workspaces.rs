@@ -1,10 +1,10 @@
-use super::{Policy, reviewed, workspaces_plans_1};
+use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "workspaces",
-        workspaces_plans_1::plans()?,
+        super::rows::compiled(super::workspaces_plans_1::ROWS)?,
         &[
             (
                 "AcceptAccountLinkInvitation AssociateAccountModels AssociateAgentEnforcedPolicy AssociateConnectionAlias AssociateIpGroups AssociateWorkspaceAgenticConnectors AssociateWorkspaceAgenticContexts AssociateWorkspaceApplication AssociateWorkspaceEnforcedPolicy AssociateWorkspaceModels AuthorizeIpRules CreateAccountLinkInvitation CreateAgentEnforcedPolicy CreateAgenticContext CreateAgenticPersonaConfiguration CreateConnectClientAddIn CreateConnectionAlias CreateIpGroup CreateStandbyWorkspaces CreateTags CreateUpdatedWorkspaceImage CreateWorkspaceBundle CreateWorkspaceEnforcedPolicy CreateWorkspaceImage CreateWorkspaces CreateWorkspacesPool DeleteAccountLinkInvitation DeleteAgentEnforcedPolicy DeleteAgenticContext DeleteAgenticPersonaConfiguration DeleteClientBranding DeleteConnectClientAddIn DeleteConnectionAlias DeleteIpGroup DeleteTags DeleteWorkspaceBundle DeleteWorkspaceEnforcedPolicy DeleteWorkspaceImage DeployWorkspaceApplications DeregisterWorkspaceDirectory DisassociateAccountModels DisassociateConnectionAlias DisassociateIpGroups DisassociateWorkspaceAgenticConnectors DisassociateWorkspaceAgenticContexts DisassociateWorkspaceApplication DisassociateWorkspaceModels ImportClientBranding ImportCustomWorkspaceImage ImportWorkspaceImage MigrateWorkspace ModifyAccount ModifyCertificateBasedAuthProperties ModifyClientProperties ModifyEndpointEncryptionMode ModifySamlProperties ModifySelfservicePermissions ModifyStreamingProperties ModifyWorkspaceAccessProperties ModifyWorkspaceCreationProperties ModifyWorkspaceProperties ModifyWorkspaceState RebootWorkspaces RebuildWorkspaces RegisterWorkspaceDirectory RejectAccountLinkInvitation RestoreWorkspace RevokeIpRules StartAgenticAccountSetup StartWorkspaces StartWorkspacesPool StopWorkspaces StopWorkspacesPool TerminateWorkspaces TerminateWorkspacesPool TerminateWorkspacesPoolSession UpdateAgenticConnectorActivationStatus UpdateConnectClientAddIn UpdateConnectionAliasPermission UpdateRulesOfIpGroup UpdateWorkspaceBundle UpdateWorkspaceImagePermission UpdateWorkspacesPool",

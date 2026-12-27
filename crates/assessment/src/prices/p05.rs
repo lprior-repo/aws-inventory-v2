@@ -609,10 +609,7 @@ fn price_dimension<'a>(
         }
     }
     rates.sort_unstable_by_key(|(begin, _)| *begin);
-    let mut resolved = Vec::new();
-    resolved
-        .try_reserve_exact(rates.len())
-        .map_err(|_| StoragePricingError::AllocationFailed)?;
+    let mut resolved = crate::try_vec_exact(rates.len(), StoragePricingError::AllocationFailed)?;
     resolved.extend(rates.into_iter().map(|(_, rate)| rate));
     price_tiered_usage(&resolved, quantity).map_err(StoragePricingError::Pricing)
 }

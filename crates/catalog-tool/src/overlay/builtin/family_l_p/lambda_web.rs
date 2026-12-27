@@ -2,45 +2,22 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CreateWebFunction,
-            CreateWebFunctionEndpoint,
-            CreateWebFunctionRevision,
-            DeleteResourcePolicy,
-            DeleteWebFunction,
-            DeleteWebFunctionEndpoint,
-            DeleteWebFunctionRevision,
-            PutResourcePolicy,
-            TagResource,
-            UntagResource,
-            UpdateWebFunctionEndpoint
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::defer(
-        ops![
-            GetResourcePolicy,
-            GetWebAccountSettings,
-            GetWebFunction,
-            GetWebFunctionEndpoint,
-            GetWebFunctionRevision,
-            ListTags,
-            ListWebFunctionEndpoints,
-            ListWebFunctionRevisions
-        ],
-        "Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads.",
-    ),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CreateWebFunction, CreateWebFunctionEndpoint, CreateWebFunctionRevision,
+        DeleteResourcePolicy, DeleteWebFunction, DeleteWebFunctionEndpoint,
+        DeleteWebFunctionRevision, PutResourcePolicy, TagResource, UntagResource,
+        UpdateWebFunctionEndpoint,
+    ],
+    defer("Revision/endpoint detail requires function context; function summaries do not authorize code or revision content reads.") => [
+        GetResourcePolicy, GetWebAccountSettings, GetWebFunction, GetWebFunctionEndpoint,
+        GetWebFunctionRevision, ListTags, ListWebFunctionEndpoints, ListWebFunctionRevisions,
+    ],
+};
 
-const RESOURCES: &[Resource] = &[Resource::regional_inventory(
-    "ListWebFunctions",
-    "functions",
-    Id::Arn("functionArn"),
-    Some(("nextToken", "nextToken")),
-    &["functionArn", "functionName", "state"],
-    None,
-)];
+const RESOURCES: &[Resource] = &[
+    inventory!(Region "ListWebFunctions", "functions", Id::Arn("functionArn"), LowerNext,
+    &["functionArn", "functionName", "state"]),
+];
 
 define_overlay!("lambda-web", GROUPS, RESOURCES);

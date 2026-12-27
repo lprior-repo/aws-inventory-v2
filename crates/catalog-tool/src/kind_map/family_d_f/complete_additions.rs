@@ -1,19 +1,15 @@
+use crate::kind_map::MappingSource;
 use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::api_only_rows;
-use crate::kind_map::{CfnMapping, MappingSource};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
-    cfn: &[
-        CfnMapping::canonical("AWS::Deadline::Limit"),
-        CfnMapping::canonical("AWS::Deadline::Budget"),
-        CfnMapping::canonical("AWS::Deadline::StorageProfile"),
-        CfnMapping::canonical("AWS::Deadline::QueueEnvironment"),
-        CfnMapping::canonical("AWS::Deadline::QueueFleetAssociation"),
-        CfnMapping::canonical("AWS::Deadline::QueueLimitAssociation"),
-        CfnMapping::canonical("AWS::DataZone::ProjectProfile"),
-        CfnMapping::canonical("AWS::FIS::TargetAccountConfiguration"),
-        CfnMapping::canonical("AWS::FMS::NotificationChannel"),
+    cfn: crate::kind_map::source::canonical_rows![
+        Deadline => [Limit, Budget, StorageProfile, QueueEnvironment, QueueFleetAssociation,
+            QueueLimitAssociation],
+        DataZone => [ProjectProfile],
+        FIS => [TargetAccountConfiguration],
+        FMS => [NotificationChannel],
     ],
     api_only: api_only_rows![
         "AWS::ApiOnly::DeadlineVolume" => "Fleet persistent-volume metadata identifies an owned volume, not its block contents; no pinned CFN type.",
@@ -28,41 +24,33 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     ],
     operations: operation_rows![
         "deadline" => {
-            "ListLimits" => "AWS::Deadline::Limit",
-            "ListBudgets" => "AWS::Deadline::Budget",
-            "ListStorageProfiles" => "AWS::Deadline::StorageProfile",
-            "ListQueueEnvironments" => "AWS::Deadline::QueueEnvironment",
-            "ListQueueFleetAssociations" => "AWS::Deadline::QueueFleetAssociation",
-            "ListQueueLimitAssociations" => "AWS::Deadline::QueueLimitAssociation",
-            "ListVolumes" => "AWS::ApiOnly::DeadlineVolume",
+            Deadline::Limit => [ListLimits],
+            Deadline::Budget => [ListBudgets],
+            Deadline::StorageProfile => [ListStorageProfiles],
+            Deadline::QueueEnvironment => [ListQueueEnvironments],
+            Deadline::QueueFleetAssociation => [ListQueueFleetAssociations],
+            Deadline::QueueLimitAssociation => [ListQueueLimitAssociations],
+            ApiOnly::DeadlineVolume => [ListVolumes],
         },
         "evs" => {
-            "ListEnvironmentHosts" => "AWS::ApiOnly::EVSHost",
-            "ListEnvironmentConnectors" => "AWS::ApiOnly::EVSConnector",
+            ApiOnly::EVSHost => [ListEnvironmentHosts],
+            ApiOnly::EVSConnector => [ListEnvironmentConnectors],
         },
-        "datazone" => {
-            "ListProjectProfiles" => "AWS::DataZone::ProjectProfile",
-        },
+        "datazone" => { DataZone::ProjectProfile => [ListProjectProfiles] },
         "entityresolution" => {
-            "ListIdMappingJobs" => "AWS::ApiOnly::EntityResolutionIdMappingJob",
-            "ListMatchingJobs" => "AWS::ApiOnly::EntityResolutionMatchingJob",
+            ApiOnly::EntityResolutionIdMappingJob => [ListIdMappingJobs],
+            ApiOnly::EntityResolutionMatchingJob => [ListMatchingJobs],
         },
+        "fis" => { FIS::TargetAccountConfiguration => [ListTargetAccountConfigurations] },
+        "evs" => { ApiOnly::EVSVlan => [ListEnvironmentVlans] },
         "fis" => {
-            "ListTargetAccountConfigurations" => "AWS::FIS::TargetAccountConfiguration",
-        },
-        "evs" => {
-            "ListEnvironmentVlans" => "AWS::ApiOnly::EVSVlan",
-        },
-        "fis" => {
-            "ListExperimentTargetAccountConfigurations" => "AWS::ApiOnly::FISExperimentTargetAccountConfiguration",
+            ApiOnly::FISExperimentTargetAccountConfiguration => [ListExperimentTargetAccountConfigurations],
         },
         "fms" => {
-            "GetNotificationChannel" => "AWS::FMS::NotificationChannel",
-            "ListResourceSetResources" => "AWS::ApiOnly::FMSResourceSetMembership",
+            FMS::NotificationChannel => [GetNotificationChannel],
+            ApiOnly::FMSResourceSetMembership => [ListResourceSetResources],
         },
-        "frauddetector" => {
-            "DescribeDetector" => "AWS::ApiOnly::FraudDetectorDetectorVersion",
-        },
+        "frauddetector" => { ApiOnly::FraudDetectorDetectorVersion => [DescribeDetector] },
     ],
     relations: relation_rows![
         request_account_region => "AWS::Deadline::Fleet" => "farmId" => "AWS::Deadline::Farm" => "farmId" => "IN_FARM",

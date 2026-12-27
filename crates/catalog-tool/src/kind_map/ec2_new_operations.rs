@@ -3,17 +3,16 @@ use crate::kind_map::operation_rows::operation_rows;
 
 pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
     "ec2" => {
-        "DescribeSecondaryNetworkAclAssociations" => "AWS::ApiOnly::Ec2SecondaryNetworkAclAssociation",
-        "DescribeSecondaryNetworkAclEntries" => "AWS::ApiOnly::Ec2SecondaryNetworkAclEntry",
-        "DescribeSecondaryNetworkAcls" => "AWS::ApiOnly::Ec2SecondaryNetworkAcl",
-        "DescribeTransitGatewayNetworkFunctionAttachments" => "AWS::ApiOnly::Ec2TransitGatewayNetworkFunctionAttachment",
-        "DescribeVirtualEdgeNetworkGatewayAllowedAdvertisements" => "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayAllowedAdvertisement",
-        "DescribeVirtualEdgeNetworkGatewayRouteTableAssociations" => "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation",
-        "DescribeVirtualEdgeNetworkGatewayRouteTableFib" => "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRoute",
-        "DescribeVirtualEdgeNetworkGatewayRouteTableRib" => "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRoute",
-        "DescribeVirtualEdgeNetworkGatewayRouteTables" => "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable",
-        "DescribeVirtualEdgeNetworkGatewayRoutes" => "AWS::ApiOnly::Ec2VirtualEdgeNetworkGatewayStaticRoute",
-        "DescribeVirtualEdgeNetworkGateways" => "AWS::ApiOnly::Ec2VirtualEdgeNetworkGateway",
-        "DescribeVirtualEdgeNetworkRouteServerPeers" => "AWS::ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer",
+        ApiOnly::Ec2SecondaryNetworkAclAssociation => [DescribeSecondaryNetworkAclAssociations],
+        ApiOnly::Ec2SecondaryNetworkAclEntry => [DescribeSecondaryNetworkAclEntries],
+        ApiOnly::Ec2SecondaryNetworkAcl => [DescribeSecondaryNetworkAcls],
+        ApiOnly::Ec2TransitGatewayNetworkFunctionAttachment => [DescribeTransitGatewayNetworkFunctionAttachments],
+        ApiOnly::Ec2VirtualEdgeNetworkGatewayAllowedAdvertisement => [DescribeVirtualEdgeNetworkGatewayAllowedAdvertisements],
+        ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTableAssociation => [DescribeVirtualEdgeNetworkGatewayRouteTableAssociations],
+        ApiOnly::Ec2VirtualEdgeNetworkGatewayRoute => [DescribeVirtualEdgeNetworkGatewayRouteTableFib, DescribeVirtualEdgeNetworkGatewayRouteTableRib],
+        ApiOnly::Ec2VirtualEdgeNetworkGatewayRouteTable => [DescribeVirtualEdgeNetworkGatewayRouteTables],
+        ApiOnly::Ec2VirtualEdgeNetworkGatewayStaticRoute => [DescribeVirtualEdgeNetworkGatewayRoutes],
+        ApiOnly::Ec2VirtualEdgeNetworkGateway => [DescribeVirtualEdgeNetworkGateways],
+        ApiOnly::Ec2VirtualEdgeNetworkRouteServerPeer => [DescribeVirtualEdgeNetworkRouteServerPeers],
     },
 ];

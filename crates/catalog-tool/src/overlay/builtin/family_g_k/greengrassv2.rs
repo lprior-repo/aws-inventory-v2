@@ -5,28 +5,24 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
         (
             "ListComponents",
-            policy::query(
-                policy::fixed(
-                    policy::enumerate("components", policy::arn("arn")?, policy::NEXT_LOWER)?,
-                    "scope",
-                    "PRIVATE",
-                )?,
+            policy::fixed_listing(
+                "components",
+                policy::arn("arn")?,
+                policy::NEXT_LOWER,
+                "scope",
+                "PRIVATE",
                 &["arn"],
             )?,
         ),
         (
             "ListComponentVersions",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "componentVersions",
-                        policy::arn("arn")?,
-                        policy::NEXT_LOWER,
-                    )?,
-                    "arn",
-                    "ListComponents",
-                    "arn",
-                )?,
+            policy::bound_listing(
+                "componentVersions",
+                policy::arn("arn")?,
+                policy::NEXT_LOWER,
+                "arn",
+                "ListComponents",
+                "arn",
                 &["arn"],
             )?,
         ),
@@ -39,50 +35,38 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "ListDeployments",
-            policy::query(
-                policy::fixed(
-                    policy::enumerate(
-                        "deployments",
-                        policy::key("deploymentId")?,
-                        policy::NEXT_LOWER,
-                    )?,
-                    "historyFilter",
-                    "ALL",
-                )?,
+            policy::fixed_listing(
+                "deployments",
+                policy::key("deploymentId")?,
+                policy::NEXT_LOWER,
+                "historyFilter",
+                "ALL",
                 &["deploymentId"],
             )?,
         ),
         (
             "ListClientDevicesAssociatedWithCoreDevice",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "associatedClientDevices",
-                        Identity::CorrelatedKey(vec![
-                            IdentityField::Request(MemberPath::new("coreDeviceThingName")?),
-                            IdentityField::Selected(MemberPath::selected("thingName")?),
-                        ]),
-                        policy::NEXT_LOWER,
-                    )?,
-                    "coreDeviceThingName",
-                    "ListCoreDevices",
-                    "coreDeviceThingName",
-                )?,
+            policy::bound_listing(
+                "associatedClientDevices",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(MemberPath::new("coreDeviceThingName")?),
+                    IdentityField::Selected(MemberPath::selected("thingName")?),
+                ]),
+                policy::NEXT_LOWER,
+                "coreDeviceThingName",
+                "ListCoreDevices",
+                "coreDeviceThingName",
                 &["thingName", "associationTimestamp"],
             )?,
         ),
         (
             "DescribeComponent",
-            policy::query(
-                policy::tags(
-                    policy::bind(
-                        policy::enumerate("$", policy::arn("arn")?, None)?,
-                        "arn",
-                        "ListComponentVersions",
-                        "arn",
-                    )?,
-                    "tags",
-                )?,
+            policy::tagged_bound_listing(
+                "$",
+                policy::arn("arn")?,
+                None,
+                ("arn", "ListComponentVersions", "arn"),
+                "tags",
                 &["arn"],
             )?,
         ),

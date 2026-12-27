@@ -3,6 +3,17 @@ use super::super::super::model_defer::DiagnosticFormat;
 type Names = &'static [&'static str];
 type Service = &'static str;
 
+macro_rules! modeled_operations {
+    ($($service:literal => {
+        selectors: [$($selector:ident),* $(,)?],
+        tags: [$($tag:ident),* $(,)?],
+    },)+) => {
+        pub(super) const ENTRIES: &[(super::Service, super::Names, super::Names)] = &[
+            $(($service, &[$(stringify!($selector)),*], &[$(stringify!($tag)),*])),+
+        ];
+    };
+}
+
 mod part1;
 mod part2;
 

@@ -430,10 +430,7 @@ fn has_duplicate<T: Eq>(values: &[T]) -> bool {
 }
 
 fn has_duplicate_directs(values: &[DirectOwnerQuery<'_>]) -> Result<bool, InheritanceError> {
-    let mut resources = Vec::new();
-    resources
-        .try_reserve(values.len())
-        .map_err(|_| InheritanceError::Allocation)?;
+    let mut resources = crate::try_vec(values.len(), InheritanceError::Allocation)?;
     resources.extend(values.iter().map(|input| input.resource));
     resources.sort_unstable();
     Ok(resources
@@ -459,9 +456,7 @@ fn walk(query: &InheritanceQuery<'_>) -> Result<WalkResult, InheritanceError> {
     queue
         .try_reserve(1)
         .map_err(|_| InheritanceError::Allocation)?;
-    let mut path = Vec::new();
-    path.try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    let mut path = crate::try_vec(1, InheritanceError::Allocation)?;
     path.push(query.resource.clone());
     queue.push_back(WalkState {
         resource: query.resource.clone(),
@@ -470,22 +465,18 @@ fn walk(query: &InheritanceQuery<'_>) -> Result<WalkResult, InheritanceError> {
     });
     let mut result = WalkResult::default();
     add_graph_unknown(query, &mut result)?;
-    let mut direct_index: Vec<&DirectOwnerQuery<'_>> = Vec::new();
-    direct_index
-        .try_reserve(query.direct_owner_queries.len())
-        .map_err(|_| InheritanceError::Allocation)?;
+    let mut direct_index: Vec<&DirectOwnerQuery<'_>> = crate::try_vec(
+        query.direct_owner_queries.len(),
+        InheritanceError::Allocation,
+    )?;
     direct_index.extend(query.direct_owner_queries.iter());
     direct_index.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
-    let mut edge_index: Vec<&InheritanceEdge> = Vec::new();
-    edge_index
-        .try_reserve(query.edges.len())
-        .map_err(|_| InheritanceError::Allocation)?;
+    let mut edge_index: Vec<&InheritanceEdge> =
+        crate::try_vec(query.edges.len(), InheritanceError::Allocation)?;
     edge_index.extend(query.edges.iter());
     edge_index.sort_unstable_by(|left, right| traversal::edge_order(left, right));
-    let mut directory_index: Vec<&ServiceOwnerDirectoryFact> = Vec::new();
-    directory_index
-        .try_reserve(query.directory_facts.len())
-        .map_err(|_| InheritanceError::Allocation)?;
+    let mut directory_index: Vec<&ServiceOwnerDirectoryFact> =
+        crate::try_vec(query.directory_facts.len(), InheritanceError::Allocation)?;
     directory_index.extend(query.directory_facts.iter());
     directory_index.sort_unstable_by(|left, right| {
         left.service

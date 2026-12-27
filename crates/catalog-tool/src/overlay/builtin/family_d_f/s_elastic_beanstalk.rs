@@ -1,4 +1,4 @@
-use super::support::{inventory_rows, karn, page, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, karn, next_token, page, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
@@ -8,9 +8,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "DescribeApplications" => listed("Applications", karn("ApplicationArn"), page(),
                 &["ApplicationArn", "ApplicationName"]),
             "DescribeApplicationVersions" => listed("ApplicationVersions", karn("ApplicationVersionArn"),
-                tok2("NextToken", "NextToken"), &["ApplicationVersionArn", "ApplicationName", "Status"]),
+                next_token(), &["ApplicationVersionArn", "ApplicationName", "Status"]),
             "DescribeEnvironments" => listed("Environments", karn("EnvironmentArn"),
-                tok2("NextToken", "NextToken"),
+                next_token(),
                 &["EnvironmentArn", "OperationsRole", "EnvironmentName", "EnvironmentId", "ApplicationName", "SolutionStackName", "TemplateName", "CNAME", "Status", "HealthStatus"]),
         }?,
         &[

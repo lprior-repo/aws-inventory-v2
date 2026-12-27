@@ -50,10 +50,7 @@ impl<'source> ProvenanceIndex<'source> {
         if provenance.len() > MAX_SOURCE_PROVENANCE_ENTRIES {
             return Err(ConfigComparisonError::SourceProvenanceLimitExceeded);
         }
-        let mut paths = Vec::new();
-        paths
-            .try_reserve_exact(provenance.len())
-            .map_err(|_| ConfigComparisonError::Allocation)?;
+        let mut paths = crate::try_vec_exact(provenance.len(), ConfigComparisonError::Allocation)?;
         for source in provenance {
             let key = source.key();
             if key.repository == repository && key.revision == revision {
@@ -64,10 +61,7 @@ impl<'source> ProvenanceIndex<'source> {
             }
         }
         paths.sort_unstable_by(provenance_path_order);
-        let mut ambiguous = Vec::new();
-        ambiguous
-            .try_reserve_exact(paths.len())
-            .map_err(|_| ConfigComparisonError::Allocation)?;
+        let mut ambiguous = crate::try_vec_exact(paths.len(), ConfigComparisonError::Allocation)?;
         for (index, current) in paths.iter().enumerate() {
             if paths
                 .get(index.saturating_add(1))
@@ -124,25 +118,18 @@ impl<'preview, 'artifact> AssociationMatcher<'preview, 'artifact> {
         previews: &'preview [DeclaredConfigPreview],
     ) -> Result<Self, ConfigComparisonError> {
         let stack_paths = cdk_stack_paths(input, previews)?;
-        let mut entries = Vec::new();
-        entries
-            .try_reserve_exact(previews.len())
-            .map_err(|_| ConfigComparisonError::Allocation)?;
+        let mut entries = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
         for (index, preview) in previews.iter().enumerate() {
             if let Some(key) = preview_key(input, preview, stack_paths.as_deref()) {
                 entries.push(LookupEntry { key, index });
             }
         }
         entries.sort_unstable_by(|left, right| key_order(&left.key, &right.key));
-        let mut associations = Vec::new();
-        associations
-            .try_reserve_exact(previews.len())
-            .map_err(|_| ConfigComparisonError::Allocation)?;
+        let mut associations =
+            crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
         associations.resize_with(previews.len(), || None);
-        let mut ambiguous = Vec::new();
-        ambiguous
-            .try_reserve_exact(previews.len())
-            .map_err(|_| ConfigComparisonError::Allocation)?;
+        let mut ambiguous =
+            crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
         ambiguous.resize(previews.len(), false);
         Ok(Self {
             entries,
@@ -575,10 +562,7 @@ fn cdk_stack_paths<'preview, 'path>(
     if report.coverage() != crate::iac::cdk_declarations::AssemblyCoverage::Complete {
         return Err(ConfigComparisonError::SourceAssociationInvalid);
     }
-    let mut stack_ids = Vec::new();
-    stack_ids
-        .try_reserve_exact(previews.len())
-        .map_err(|_| ConfigComparisonError::Allocation)?;
+    let mut stack_ids = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
     for preview in previews {
         if let Some((stack_id, _)) = preview.declaration_id().rsplit_once('/') {
             stack_ids.push(stack_id);
@@ -586,10 +570,8 @@ fn cdk_stack_paths<'preview, 'path>(
     }
     stack_ids.sort_unstable();
     stack_ids.dedup();
-    let mut paths: Vec<CdkStackPath<'preview, 'path>> = Vec::new();
-    paths
-        .try_reserve_exact(stack_ids.len())
-        .map_err(|_| ConfigComparisonError::Allocation)?;
+    let mut paths: Vec<CdkStackPath<'preview, 'path>> =
+        crate::try_vec_exact(stack_ids.len(), ConfigComparisonError::Allocation)?;
     for declaration in report.declarations() {
         let Ok(stack_index) =
             stack_ids.binary_search_by(|stack_id| (*stack_id).cmp(declaration.artifact_id))

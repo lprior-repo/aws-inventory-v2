@@ -1,26 +1,13 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn, key};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
+    arn(
         "ListProtectionGroups",
         "ProtectionGroups",
         "ProtectionGroupArn",
-        Inventory::NEXT_REGION,
     )
     .scope(Scope::Account),
-    Inventory::arn(
-        "ListProtections",
-        "Protections",
-        "ProtectionArn",
-        Inventory::NEXT_REGION,
-    )
-    .scope(Scope::Account),
-    Inventory::key(
-        "ListAttacks",
-        "AttackSummaries",
-        &["AttackId"],
-        Inventory::NEXT_REGION,
-    )
-    .scope(Scope::Account),
+    arn("ListProtections", "Protections", "ProtectionArn").scope(Scope::Account),
+    key("ListAttacks", "AttackSummaries", &["AttackId"]).scope(Scope::Account),
 ];

@@ -7,9 +7,7 @@ plans! { part_0 {
 }}
 
 plans! { part_1 {
-    ("GetRepository", project!(
-            read("repositoryMetadata", keys(&["repositoryId"])?, Scope::Region, Paginator::None)?, ["repositoryId"],
-            expand: from_binding("repositoryName", "ListRepositories", "repositoryName")?)),
+    ("GetRepository", key_query_cursor("repositoryMetadata", &["repositoryId"], Paginator::None, &["repositoryId"], None, Some(("repositoryName", "ListRepositories", "repositoryName")))?),
     key_listing("ListApprovalRuleTemplates", "approvalRuleTemplateNames", "$", "nextToken")?,
     ("ListBranches", OperationOverlay {
             class: Some(OverlayClass::Expand),

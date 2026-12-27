@@ -128,10 +128,7 @@ fn assess_validated_retirements<'notice, 'data>(
     graph: &CanonicalGraph<'data>,
     scopes: &[ScopeEvidence<'_, 'data>],
 ) -> Result<MaintenanceRetirementAssessment<'notice, 'data>, MaintenanceRetirementError> {
-    let mut findings = Vec::new();
-    findings
-        .try_reserve_exact(notices.len())
-        .map_err(|_| MaintenanceRetirementError::Allocation)?;
+    let mut findings = crate::try_vec_exact(notices.len(), MaintenanceRetirementError::Allocation)?;
     let mut counts = MaintenanceRetirementCounts::default();
     for notice in notices {
         let impact = resolve_retirement_impact(notice, mappings, graph, scopes)?;

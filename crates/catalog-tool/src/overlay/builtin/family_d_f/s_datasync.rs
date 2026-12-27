@@ -1,18 +1,18 @@
-use super::support::{inventory_rows, karn, reviewed, tok2};
+use super::support::{inventory_rows, karn, next_token, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "datasync",
         inventory_rows! {
-            "ListAgents" => listed("Agents", karn("AgentArn"), tok2("NextToken", "NextToken"),
+            "ListAgents" => listed("Agents", karn("AgentArn"), next_token(),
                 &["AgentArn", "Name", "Status"]),
-            "ListLocations" => listed("Locations", karn("LocationArn"), tok2("NextToken", "NextToken"),
+            "ListLocations" => listed("Locations", karn("LocationArn"), next_token(),
                 &["LocationArn"]),
-            "ListTasks" => listed("Tasks", karn("TaskArn"), tok2("NextToken", "NextToken"),
+            "ListTasks" => listed("Tasks", karn("TaskArn"), next_token(),
                 &["TaskArn", "Status", "Name"]),
             "ListTaskExecutions" => bound("TaskExecutions", karn("TaskExecutionArn"),
-                tok2("NextToken", "NextToken"), &[("TaskArn", "ListTasks", "TaskArn")],
+                next_token(), &[("TaskArn", "ListTasks", "TaskArn")],
                 &["TaskExecutionArn", "Status"]),
         }?,
         &[

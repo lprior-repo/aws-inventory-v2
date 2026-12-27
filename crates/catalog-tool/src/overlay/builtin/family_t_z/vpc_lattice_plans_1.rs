@@ -1,25 +1,22 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::Row;
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_arn(
         "GetDomainVerification",
         "$",
         "arn",
-        None,
         &["id", "arn", "domainName", "status"],
     )
     .tags("tags")
-    .bind(&[BindingSpec::From(
+    .from(
         "domainVerificationIdentifier",
         "ListDomainVerifications",
         "id",
-    )]),
-    Row::arn(
+    ),
+    Row::get_arn(
         "GetResourceConfiguration",
         "$",
         "arn",
-        None,
         &[
             "id",
             "name",
@@ -39,16 +36,15 @@ const ROWS: &[Row] = &[
             "groupDomain",
         ],
     )
-    .bind(&[BindingSpec::From(
+    .from(
         "resourceConfigurationIdentifier",
         "ListResourceConfigurations",
         "id",
-    )]),
-    Row::arn(
+    ),
+    Row::get_arn(
         "GetResourceGateway",
         "$",
         "arn",
-        None,
         &[
             "name",
             "id",
@@ -62,16 +58,11 @@ const ROWS: &[Row] = &[
             "resourceConfigDnsResolution",
         ],
     )
-    .bind(&[BindingSpec::From(
-        "resourceGatewayIdentifier",
-        "ListResourceGateways",
-        "id",
-    )]),
-    Row::arn(
+    .from("resourceGatewayIdentifier", "ListResourceGateways", "id"),
+    Row::get_arn(
         "GetService",
         "$",
         "arn",
-        None,
         &[
             "id",
             "name",
@@ -85,12 +76,11 @@ const ROWS: &[Row] = &[
             "failureMessage",
         ],
     )
-    .bind(&[BindingSpec::From("serviceIdentifier", "ListServices", "id")]),
-    Row::arn(
+    .from("serviceIdentifier", "ListServices", "id"),
+    Row::get_arn(
         "GetServiceNetwork",
         "$",
         "arn",
-        None,
         &[
             "id",
             "name",
@@ -100,16 +90,11 @@ const ROWS: &[Row] = &[
             "numberOfAssociatedServices",
         ],
     )
-    .bind(&[BindingSpec::From(
-        "serviceNetworkIdentifier",
-        "ListServiceNetworks",
-        "id",
-    )]),
-    Row::arn(
+    .from("serviceNetworkIdentifier", "ListServiceNetworks", "id"),
+    Row::get_arn(
         "GetServiceNetworkResourceAssociation",
         "$",
         "arn",
-        None,
         &[
             "id",
             "arn",
@@ -128,16 +113,15 @@ const ROWS: &[Row] = &[
             "domainVerificationStatus",
         ],
     )
-    .bind(&[BindingSpec::From(
+    .from(
         "serviceNetworkResourceAssociationIdentifier",
         "ListServiceNetworkResourceAssociations",
         "id",
-    )]),
-    Row::arn(
+    ),
+    Row::get_arn(
         "GetServiceNetworkServiceAssociation",
         "$",
         "arn",
-        None,
         &[
             "id",
             "status",
@@ -154,16 +138,15 @@ const ROWS: &[Row] = &[
             "failureCode",
         ],
     )
-    .bind(&[BindingSpec::From(
+    .from(
         "serviceNetworkServiceAssociationIdentifier",
         "ListServiceNetworkServiceAssociations",
         "id",
-    )]),
-    Row::arn(
+    ),
+    Row::get_arn(
         "GetServiceNetworkVpcAssociation",
         "$",
         "arn",
-        None,
         &[
             "id",
             "status",
@@ -178,16 +161,15 @@ const ROWS: &[Row] = &[
             "failureCode",
         ],
     )
-    .bind(&[BindingSpec::From(
+    .from(
         "serviceNetworkVpcAssociationIdentifier",
         "ListServiceNetworkVpcAssociations",
         "id",
-    )]),
-    Row::arn(
+    ),
+    Row::get_arn(
         "GetTargetGroup",
         "$",
         "arn",
-        None,
         &[
             "id",
             "arn",
@@ -198,13 +180,5 @@ const ROWS: &[Row] = &[
             "failureCode",
         ],
     )
-    .bind(&[BindingSpec::From(
-        "targetGroupIdentifier",
-        "ListTargetGroups",
-        "id",
-    )]),
+    .from("targetGroupIdentifier", "ListTargetGroups", "id"),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

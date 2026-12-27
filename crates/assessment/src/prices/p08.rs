@@ -212,10 +212,7 @@ fn price_reservations<'rates, 'reservations, 'input, 'sku>(
     empty_price: TieredPrice<'rates>,
 ) -> Result<ProvisionedCapacityPrice<'rates, 'input>, CapacityPriceError> {
     let ordered = reservation_order(query.reservations)?;
-    let mut charges = Vec::new();
-    charges
-        .try_reserve_exact(ordered.len())
-        .map_err(|_| CapacityPriceError::AllocationFailed)?;
+    let mut charges = crate::try_vec_exact(ordered.len(), CapacityPriceError::AllocationFailed)?;
     let mut total = empty_price.total();
     let pricing = ChargePricing { rates, query, unit };
     let mut position = 0usize;
@@ -243,10 +240,8 @@ fn price_reservations<'rates, 'reservations, 'input, 'sku>(
 fn reservation_order<'reservations, 'input>(
     reservations: &'reservations [ReservedHours<'input>],
 ) -> Result<Vec<&'reservations ReservedHours<'input>>, CapacityPriceError> {
-    let mut ordered: Vec<&'reservations ReservedHours<'input>> = Vec::new();
-    ordered
-        .try_reserve_exact(reservations.len())
-        .map_err(|_| CapacityPriceError::AllocationFailed)?;
+    let mut ordered: Vec<&'reservations ReservedHours<'input>> =
+        crate::try_vec_exact(reservations.len(), CapacityPriceError::AllocationFailed)?;
     ordered.extend(reservations.iter());
     ordered.sort_unstable_by(|left, right| {
         left.resource_id

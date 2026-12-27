@@ -1,8 +1,4 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, arn};
 
-pub(super) const CALLS: &[Inventory] = &[Inventory::arn(
-    "ListSubscribers",
-    "subscribers",
-    "subscriberArn",
-    Inventory::LOWER_NEXT_REGION,
-)];
+pub(super) const CALLS: &[Inventory] =
+    &[arn("ListSubscribers", "subscribers", "subscriberArn").lower()];

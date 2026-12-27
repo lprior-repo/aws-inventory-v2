@@ -23,29 +23,25 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "DescribeCustomPlugin",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("$", policy::arn("customPluginArn")?, None)?,
-                    "customPluginArn",
-                    "ListCustomPlugins",
-                    "customPluginArn",
-                )?,
+            policy::bound_listing(
+                "$",
+                policy::arn("customPluginArn")?,
+                None,
+                "customPluginArn",
+                "ListCustomPlugins",
+                "customPluginArn",
                 &["customPluginArn"],
             )?,
         ),
         (
             "ListConnectorOperations",
-            policy::query(
-                policy::bind(
-                    policy::enumerate(
-                        "connectorOperations",
-                        policy::arn("connectorOperationArn")?,
-                        policy::NEXT_LOWER,
-                    )?,
-                    "connectorArn",
-                    "ListConnectors",
-                    "connectorArn",
-                )?,
+            policy::bound_listing(
+                "connectorOperations",
+                policy::arn("connectorOperationArn")?,
+                policy::NEXT_LOWER,
+                "connectorArn",
+                "ListConnectors",
+                "connectorArn",
                 &["connectorOperationArn"],
             )?,
         ),

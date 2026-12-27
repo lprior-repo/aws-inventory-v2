@@ -16,11 +16,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         "GetVpcResourcesBlockingEncryptionEnforcement" => plan!(
             Expand Region "NonCompliantResources", keys(&["Id"])?, cursor("NextToken", "NextToken")?,
             bind: from_binding("VpcId", "DescribeVpcs", "VpcId")?),
-        "ListImagesInRecycleBin" => plan!(
-            Enumerate Region "Images", keys(&["ImageId"])?, cursor("NextToken", "NextToken")?),
-        "ListSnapshotsInRecycleBin" => plan!(
-            Enumerate Region "Snapshots", keys(&["SnapshotId"])?, cursor("NextToken", "NextToken")?),
-        "ListVolumesInRecycleBin" => plan!(
-            Enumerate Region "Volumes", keys(&["VolumeId"])?, cursor("NextToken", "NextToken")?),
+        "ListImagesInRecycleBin" => super::regional_list("Images", "ImageId")?,
+        "ListSnapshotsInRecycleBin" => super::regional_list("Snapshots", "SnapshotId")?,
+        "ListVolumesInRecycleBin" => super::regional_list("Volumes", "VolumeId")?,
     })
 }

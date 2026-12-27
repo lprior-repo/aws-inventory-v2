@@ -2,12 +2,8 @@ use super::support::*;
 use crate::overlay::ContextSource;
 
 plans! { part_0 {
-    ("GetAppBundle", project!(
-            super::regional_arn("appBundle", "arn", None)?, ["arn"],
-            expand: from_binding("appBundleIdentifier", "ListAppBundles", "arn")?)),
-    ("ListAppAuthorizations", project!(
-            super::regional_arn("appAuthorizationSummaryList", "appAuthorizationArn", Some(("nextToken", "nextToken")))?, ["appAuthorizationArn"],
-            expand: from_binding("appBundleIdentifier", "ListAppBundles", "arn")?)),
+    ("GetAppBundle", arn_expanded("appBundle", "arn", None, &["arn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
+    ("ListAppAuthorizations", arn_expanded("appAuthorizationSummaryList", "appAuthorizationArn", NEXT_TOKEN, &["appAuthorizationArn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
     arn_listing("ListAppBundles", "appBundleSummaryList", "arn", "nextToken")?,
     ("ListIngestionDestinations", OperationOverlay {
             class: Some(OverlayClass::Expand),
@@ -34,12 +30,10 @@ plans! { part_0 {
             ..super::regional_arn(
                 "ingestionDestinations",
                 "arn",
-                Some(("nextToken", "nextToken")),
+                NEXT_TOKEN,
             )?
         }),
-    ("ListIngestions", project!(
-            super::regional_arn("ingestions", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
-            expand: from_binding("appBundleIdentifier", "ListAppBundles", "arn")?)),
+    ("ListIngestions", arn_expanded("ingestions", "arn", NEXT_TOKEN, &["arn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
 }}
 
 model_deferrals! { pub(super),

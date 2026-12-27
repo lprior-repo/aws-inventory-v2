@@ -95,40 +95,16 @@ pub struct AssessmentOutcome<'a> {
 }
 
 impl<'a> AssessmentOutcome<'a> {
-    pub const fn check_id(&self) -> CheckId {
-        self.check_id
-    }
-
-    pub const fn resource(&self) -> &'a ResourceKey {
-        self.resource
-    }
-
-    pub const fn subject_key(&self) -> &'a str {
-        self.subject_key
-    }
-
-    pub const fn evidence_reference(&self) -> EvidenceReference {
-        self.evidence_reference
-    }
-
-    pub const fn evidence_period(&self) -> u64 {
-        self.evidence_period
-    }
-
-    pub const fn currency(&self) -> Option<Currency> {
-        self.currency
-    }
-
-    pub const fn classification(&self) -> Classification {
-        self.classification
-    }
-
-    pub const fn lookback_hours(&self) -> Option<i128> {
-        self.lookback_hours
-    }
-
-    pub const fn remediation(&self) -> Option<Remediation> {
-        self.remediation
+    read_fields! {
+        const_value check_id: CheckId;
+        const_value resource: &'a ResourceKey;
+        const_value subject_key: &'a str;
+        const_value evidence_reference: EvidenceReference;
+        const_value evidence_period: u64;
+        const_value currency: Option<Currency>;
+        const_value classification: Classification;
+        const_value lookback_hours: Option<i128>;
+        const_value remediation: Option<Remediation>;
     }
 
     pub fn credit_evidence(&self) -> Option<&CreditEvidenceStatus> {
@@ -956,10 +932,7 @@ fn encode_assessment_outcomes<'a>(
             scope = Some(key);
         }
     }
-    let mut projections = Vec::new();
-    projections
-        .try_reserve_exact(outcomes.len())
-        .map_err(|_| AssessmentReportError::Allocation)?;
+    let mut projections = crate::try_vec_exact(outcomes.len(), AssessmentReportError::Allocation)?;
     for outcome in outcomes
         .iter()
         .filter(|outcome| outcome.classification != Classification::NotEligible)
@@ -979,10 +952,8 @@ fn encode_assessment_outcomes<'a>(
             .map_err(AssessmentReportError::Projection)?;
         projections.push(projection);
     }
-    let mut recommendations = Vec::new();
-    recommendations
-        .try_reserve_exact(projections.len())
-        .map_err(|_| AssessmentReportError::Allocation)?;
+    let mut recommendations =
+        crate::try_vec_exact(projections.len(), AssessmentReportError::Allocation)?;
     for projection in &projections {
         recommendations
             .push(recommendation_input(projection).map_err(AssessmentReportError::Projection)?);

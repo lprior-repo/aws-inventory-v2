@@ -1,37 +1,37 @@
-use super::support::{inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok};
+use super::support::{arn, inventory_rows, karn, kkey, next, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "drs",
         inventory_rows! {
-            "DescribeJobs" => listed("items", karn("arn"), tok("nextToken"), &["arn", "jobID", "type", "status"])
+            "DescribeJobs" => listed("items", arn(), next(), &["arn", "jobID", "type", "status"])
                 .tags("tags"),
-            "DescribeLaunchConfigurationTemplates" => listed("items", karn("arn"), tok("nextToken"),
+            "DescribeLaunchConfigurationTemplates" => listed("items", arn(), next(),
                 &["arn", "launchConfigurationTemplateID", "targetInstanceTypeRightSizingMethod"]).tags("tags"),
-            "DescribeRecoveryInstances" => listed("items", karn("arn"), tok("nextToken"),
+            "DescribeRecoveryInstances" => listed("items", arn(), next(),
                 &["arn", "ec2InstanceID", "ec2InstanceState", "jobID", "recoveryInstanceID", "sourceServerID"])
                 .tags("tags"),
-            "DescribeReplicationConfigurationTemplates" => listed("items", karn("arn"), tok("nextToken"),
+            "DescribeReplicationConfigurationTemplates" => listed("items", arn(), next(),
                 &["arn", "ebsEncryptionKeyArn", "replicationConfigurationTemplateID", "stagingAreaSubnetId", "replicationServerInstanceType", "defaultLargeStagingDiskType"])
                 .tags("tags"),
-            "DescribeSourceNetworks" => listed("items", karn("arn"), tok("nextToken"),
+            "DescribeSourceNetworks" => listed("items", arn(), next(),
                 &["arn", "sourceNetworkID", "sourceVpcID", "replicationStatus", "replicationStatusDetails", "cfnStackName", "sourceAccountID", "launchedVpcID"])
                 .tags("tags"),
-            "DescribeSourceServers" => listed("items", karn("arn"), tok("nextToken"),
+            "DescribeSourceServers" => listed("items", arn(), next(),
                 &["arn", "sourceServerID", "recoveryInstanceId", "sourceNetworkID"]).tags("tags"),
-            "DescribeRecoverySnapshots" => bound("items", kkey(&["snapshotID"]), tok("nextToken"),
+            "DescribeRecoverySnapshots" => bound("items", kkey(&["snapshotID"]), next(),
                 &[("sourceServerID", "DescribeSourceServers", "sourceServerID")],
                 &["snapshotID", "sourceServerID", "timestamp", "expectedTimestamp"]),
-            "ListRecoveryPlans" => listed("recoveryPlans", karn("recoveryPlanArn"), tok("nextToken"),
+            "ListRecoveryPlans" => listed("recoveryPlans", karn("recoveryPlanArn"), next(),
                 &["recoveryPlanArn", "name", "status"]),
             "ListRecoveryPlanExecutions" => listed("recoveryPlanExecutions", karn("recoveryPlanExecutionArn"),
-                tok("nextToken"), &["recoveryPlanExecutionArn", "status"]),
-            "ListRecoveryPlanSteps" => bound("recoveryPlanSteps", karn("recoveryPlanStepArn"), tok("nextToken"),
+                next(), &["recoveryPlanExecutionArn", "status"]),
+            "ListRecoveryPlanSteps" => bound("recoveryPlanSteps", karn("recoveryPlanStepArn"), next(),
                 &[("recoveryPlanArn", "ListRecoveryPlans", "recoveryPlanArn")],
                 &["recoveryPlanStepArn", "stepName"]),
             "ListRecoveryPlanExecutionSteps" => bound("recoveryPlanExecutionSteps",
-                karn("recoveryPlanExecutionStepArn"), tok("nextToken"),
+                karn("recoveryPlanExecutionStepArn"), next(),
                 &[("recoveryPlanExecutionArn", "ListRecoveryPlanExecutions", "recoveryPlanExecutionArn")],
                 &["recoveryPlanExecutionStepArn", "stepName", "status"]),
         }?,

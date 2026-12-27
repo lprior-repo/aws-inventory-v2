@@ -5,27 +5,18 @@ plans! { part_0 {
 }}
 
 plans! { part_1 {
-    ("GetBrowser", project!(
-            super::regional_arn("$", "browserArn", None)?, ["browserArn"],
-            expand: from_binding("browserId", "ListBrowsers", "browserId")?)),
-    ("GetCodeInterpreter", project!(
-            super::regional_arn("$", "codeInterpreterArn", None)?, ["codeInterpreterArn"],
-            expand: from_binding( "codeInterpreterId", "ListCodeInterpreters", "codeInterpreterId", )?)),
-    ("GetAgentInsightStore", project!(
-            super::regional_arn("$", "agentInsightStoreArn", None)?, ["agentInsightStoreArn"],
-            expand: from_binding( "agentInsightStoreId", "ListAgentInsightStores", "agentInsightStoreId", )?)),
+    ("GetBrowser", arn_expanded("$", "browserArn", None, &["browserArn"], ("browserId", "ListBrowsers", "browserId"))?),
+    ("GetCodeInterpreter", arn_expanded("$", "codeInterpreterArn", None, &["codeInterpreterArn"], ("codeInterpreterId", "ListCodeInterpreters", "codeInterpreterId"))?),
+    ("GetAgentInsightStore", arn_expanded("$", "agentInsightStoreArn", None, &["agentInsightStoreArn"], ("agentInsightStoreId", "ListAgentInsightStores", "agentInsightStoreId"))?),
     arn_listing("ListAgentInsightStores", "agentInsightStores", "agentInsightStoreArn", "nextToken")?,
 }}
 
 plans! { part_2 {
     ("GetMemory", denied(DenyReason::Content)),
-    ("ListAgentRuntimeEndpoints", project!(
-            super::regional_arn("runtimeEndpoints", "agentRuntimeEndpointArn", Some(("nextToken", "nextToken")))?, ["agentRuntimeEndpointArn"],
-            expand: from_binding("agentRuntimeId", "ListAgentRuntimes", "agentRuntimeId")?)),
+    ("ListAgentRuntimeEndpoints", arn_expanded("runtimeEndpoints", "agentRuntimeEndpointArn", NEXT_TOKEN, &["agentRuntimeEndpointArn"], ("agentRuntimeId", "ListAgentRuntimes", "agentRuntimeId"))?),
     ("ListAgentRuntimeVersions", deferred("Lists immutable runtime version history rather than current runtime endpoint inventory.")),
     ("ListAgentRuntimeVersionsByCapacityProvider", deferred("Lists agent runtime version history for a capacity provider, not current runtime resource inventory.")),
-    ("ListAgentRuntimes", project!(
-            super::regional_arn("agentRuntimes", "agentRuntimeArn", Some(("nextToken", "nextToken")))?, ["agentRuntimeArn", "agentRuntimeId"])),
+    ("ListAgentRuntimes", arn_query("agentRuntimes", "agentRuntimeArn", NEXT_TOKEN, &["agentRuntimeArn", "agentRuntimeId"])?),
     arn_listing("ListApiKeyCredentialProviders", "credentialProviders", "credentialProviderArn", "nextToken")?,
     arn_listing("ListBrowserProfiles", "profileSummaries", "profileArn", "nextToken")?,
 }}
@@ -39,7 +30,7 @@ plans! { part_3 {
             ..super::regional_arn(
                 "browserSummaries",
                 "browserArn",
-                Some(("nextToken", "nextToken")),
+                NEXT_TOKEN,
             )?
         }),
     arn_listing("ListCapacityProviders", "capacityProviders", "capacityProviderArn", "nextToken")?,
@@ -51,7 +42,7 @@ plans! { part_3 {
             ..super::regional_arn(
                 "codeInterpreterSummaries",
                 "codeInterpreterArn",
-                Some(("nextToken", "nextToken")),
+                NEXT_TOKEN,
             )?
         }),
     ("ListConfigurationBundleVersions", deferred("Lists immutable configuration bundle versions rather than current bundle resource inventory.")),

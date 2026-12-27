@@ -15,14 +15,14 @@ pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
     "database-migration-service" => {
-        "DescribeDataProviders" => "AWS::DMS::DataProvider",
-        "DescribeDataMigrations" => "AWS::ApiOnly::DMSDataMigration",
-        "DescribeReplications" => "AWS::ApiOnly::DMSReplication",
-        "DescribeConnections" => "AWS::ApiOnly::DMSConnection",
-        "DescribeReplicationTaskAssessmentRuns" => "AWS::ApiOnly::DMSAssessmentRun",
-        "DescribeReplicationTaskIndividualAssessments" => "AWS::ApiOnly::DMSIndividualAssessment",
-        "DescribeFleetAdvisorCollectors" => "AWS::ApiOnly::DMSCollector",
-        "DescribeFleetAdvisorDatabases" => "AWS::ApiOnly::DMSScannedDatabase",
-        "DescribePendingMaintenanceActions" => "AWS::ApiOnly::DMSPendingMaintenanceAction",
+        DMS::DataProvider => [DescribeDataProviders],
+        ApiOnly::DMSDataMigration => [DescribeDataMigrations],
+        ApiOnly::DMSReplication => [DescribeReplications],
+        ApiOnly::DMSConnection => [DescribeConnections],
+        ApiOnly::DMSAssessmentRun => [DescribeReplicationTaskAssessmentRuns],
+        ApiOnly::DMSIndividualAssessment => [DescribeReplicationTaskIndividualAssessments],
+        ApiOnly::DMSCollector => [DescribeFleetAdvisorCollectors],
+        ApiOnly::DMSScannedDatabase => [DescribeFleetAdvisorDatabases],
+        ApiOnly::DMSPendingMaintenanceAction => [DescribePendingMaintenanceActions],
     },
 ];

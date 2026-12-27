@@ -19,13 +19,13 @@ plans! { part_1 {
                     "arn:{partition}:codebuild:{region}:{account}:project/{$}".to_owned(),
                 ),
                 Scope::Region,
-                token("nextToken", "nextToken")?,
+                same_token("nextToken")?,
             )?
         }),
     arn_listing("ListReportGroups", "reportGroups", "$", "nextToken")?,
     arn_listing("ListReports", "reports", "$", "nextToken")?,
     key_listing("ListSandboxes", "ids", "$", "nextToken")?,
-    ("ListSourceCredentials", project!(super::regional_arn("sourceCredentialsInfos", "arn", None)?, ["arn"])),
+    ("ListSourceCredentials", arn_query("sourceCredentialsInfos", "arn", None, &["arn"])?),
 }}
 
 plans! { part_2 {

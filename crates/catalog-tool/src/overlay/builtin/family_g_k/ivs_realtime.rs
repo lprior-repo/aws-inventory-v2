@@ -1,21 +1,23 @@
-use super::ivs::tagged_listing;
 use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        ("ListStages", tagged_listing("stages", &["arn"])?),
+        (
+            "ListStages",
+            policy::tagged_listing("stages", policy::NEXT_LOWER, &["arn"])?,
+        ),
         (
             "ListEncoderConfigurations",
-            tagged_listing("encoderConfigurations", &["arn"])?,
+            policy::tagged_listing("encoderConfigurations", policy::NEXT_LOWER, &["arn"])?,
         ),
         (
             "ListStorageConfigurations",
-            tagged_listing("storageConfigurations", &["arn"])?,
+            policy::tagged_listing("storageConfigurations", policy::NEXT_LOWER, &["arn"])?,
         ),
         (
             "ListPublicKeys",
-            tagged_listing("publicKeys", &["arn", "name"])?,
+            policy::tagged_listing("publicKeys", policy::NEXT_LOWER, &["arn", "name"])?,
         ),
         policy::regional_query(
             "ListIngestConfigurations",
@@ -26,7 +28,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "ListCompositions",
-            tagged_listing("compositions", &["arn", "stageArn"])?,
+            policy::tagged_listing("compositions", policy::NEXT_LOWER, &["arn", "stageArn"])?,
         ),
     ];
     policy::finish(

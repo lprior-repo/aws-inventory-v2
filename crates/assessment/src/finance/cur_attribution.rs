@@ -223,10 +223,10 @@ fn attribute_with_index<'bill, 'line, 'data, 'scope>(
     freshness: Option<InventoryFreshness>,
     service_kinds: &CatalogServiceKindIndex<'_>,
 ) -> Result<AttributionReport<'bill, 'line, 'data>, AttributionError> {
-    let mut contributions = Vec::new();
-    contributions
-        .try_reserve_exact(bill.contributions().len())
-        .map_err(|_| AttributionError::AllocationFailure)?;
+    let mut contributions = crate::try_vec_exact(
+        bill.contributions().len(),
+        AttributionError::AllocationFailure,
+    )?;
     let mut matched_count = 0usize;
     for contribution in bill.contributions() {
         let attribution = attribute_one(

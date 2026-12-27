@@ -354,16 +354,10 @@ pub struct RdsAssessment {
 }
 
 impl RdsAssessment {
-    pub fn items(&self) -> &[RdsResult] {
-        &self.items
-    }
-
-    pub fn publication(&self) -> &[RdsResult] {
-        &self.publication
-    }
-
-    pub fn priced_total_monthly_savings(&self) -> i128 {
-        self.priced_total_monthly_savings
+    read_fields! {
+        borrow items: &[RdsResult];
+        borrow publication: &[RdsResult];
+        value priced_total_monthly_savings: i128;
     }
 }
 
@@ -584,45 +578,4 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
         .map(format_priced_amount)
 }
 
-pub fn savings_input<'view, 'data>(
-    view: &AssessmentView<'data>,
-    assessment: &RdsAssessment,
-    recommendation: &SavingsRecommendation<'data>,
-    amount: Option<&'view str>,
-    currency: &'view str,
-    billing_period: BillingPeriod,
-) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
-where
-    'data: 'view,
-{
-    if matches!(
-        recommendation.outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } if monthly_savings_micros <= 0
-    ) {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let Some(validated) = live_consumer::validated_savings(
-        live_consumer::verified_result(
-            view,
-            recommendation.finding,
-            assessment.items(),
-            |result| {
-                (result.check == recommendation.check
-                    && result_evidence_matches(result, &recommendation.finding))
-                .then_some(result.binding.source.as_bytes())
-            },
-            finding_for_result,
-        )?,
-        |result| outcome_from_classification(result.classification),
-        &recommendation.outcome,
-        |outcome: &SavingsOutcome| outcome.amount_text(),
-        amount,
-        |_| Ok(()),
-    )?
-    else {
-        return Ok(None);
-    };
-    live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
-}
+live_consumer::impl_savings_input!(RdsAssessment);

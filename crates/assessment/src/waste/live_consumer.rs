@@ -3,6 +3,32 @@ use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 use inventory_core::inventory::ResourceKey;
 
+pub(super) fn collect_first_valid<I, R>(
+    inputs: &[I],
+    mut classify: impl FnMut(&I) -> (R, bool),
+    same_binding: impl Fn(&R, &I) -> bool,
+) -> Vec<R> {
+    let mut results = Vec::new();
+    let mut validity: Vec<bool> = Vec::new();
+    for input in inputs {
+        let (result, valid) = classify(input);
+        if let Some((existing, was_valid)) = results
+            .iter_mut()
+            .zip(&mut validity)
+            .find(|(existing, _)| same_binding(existing, input))
+        {
+            if valid && !*was_valid {
+                *existing = result;
+                *was_valid = true;
+            }
+        } else {
+            results.push(result);
+            validity.push(valid);
+        }
+    }
+    results
+}
+
 pub(crate) fn hash_option_i128(hasher: &mut blake3::Hasher, value: Option<i128>) {
     match value {
         Some(value) => {
@@ -167,6 +193,55 @@ pub(crate) fn priced_micros<Reason>(outcome: &SavingsOutcome<Reason>) -> Option<
         | SavingsOutcome::BelowThreshold => None,
     }
 }
+
+macro_rules! impl_savings_input {
+    ($assessment:ty) => {
+        pub fn savings_input<'view, 'data>(
+            view: &AssessmentView<'data>,
+            assessment: &$assessment,
+            recommendation: &SavingsRecommendation<'data>,
+            amount: Option<&'view str>,
+            currency: &'view str,
+            billing_period: BillingPeriod,
+        ) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
+        where
+            'data: 'view,
+        {
+            if matches!(
+                recommendation.outcome,
+                SavingsOutcome::Priced {
+                    monthly_savings_micros,
+                } if monthly_savings_micros <= 0
+            ) {
+                return Err(SavingsInputError::InvalidAmount);
+            }
+            let Some(validated) = live_consumer::validated_savings(
+                live_consumer::verified_result(
+                    view,
+                    recommendation.finding,
+                    assessment.items(),
+                    |result| {
+                        (result.check == recommendation.check
+                            && result_evidence_matches(result, &recommendation.finding))
+                        .then_some(result.binding.source.as_bytes())
+                    },
+                    finding_for_result,
+                )?,
+                |result| outcome_from_classification(result.classification),
+                &recommendation.outcome,
+                |outcome: &SavingsOutcome| outcome.amount_text(),
+                amount,
+                |_| Ok(()),
+            )?
+            else {
+                return Ok(None);
+            };
+            live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
+        }
+    };
+}
+
+pub(crate) use impl_savings_input;
 
 macro_rules! impl_savings_recommendation_accessors {
     ($name:ident) => {

@@ -1,20 +1,18 @@
 use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
-use crate::kind_map::{AdditionalEmissionMapping, CfnMapping, MappingSource};
+use crate::kind_map::{AdditionalEmissionMapping, MappingSource};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
-    cfn: &[
-        CfnMapping::canonical("AWS::Lambda::Alias"),
-        CfnMapping::canonical("AWS::Lambda::Url"),
+    cfn: crate::kind_map::source::canonical_rows![
+        Lambda => [Alias, Url],
     ],
     operations: operation_rows![
         "lambda" => {
-            "ListFunctions" => "AWS::Lambda::Function",
-            "GetFunctionConfiguration" => "AWS::Lambda::Function",
-            "ListAliases" => "AWS::Lambda::Alias",
-            "ListFunctionUrlConfigs" => "AWS::Lambda::Url",
-            "ListFunctionEventInvokeConfigs" => "AWS::ApiOnly::LambdaFunctionEventInvokeConfig",
-            "ListProvisionedConcurrencyConfigs" => "AWS::ApiOnly::LambdaProvisionedConcurrencyConfig",
+            Lambda::Function => [ListFunctions, GetFunctionConfiguration],
+            Lambda::Alias => [ListAliases],
+            Lambda::Url => [ListFunctionUrlConfigs],
+            ApiOnly::LambdaFunctionEventInvokeConfig => [ListFunctionEventInvokeConfigs],
+            ApiOnly::LambdaProvisionedConcurrencyConfig => [ListProvisionedConcurrencyConfigs],
         },
     ],
     additional_emissions: &[AdditionalEmissionMapping {

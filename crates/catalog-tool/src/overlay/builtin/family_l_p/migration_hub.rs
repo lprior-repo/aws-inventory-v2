@@ -2,55 +2,24 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            AssociateCreatedArtifact,
-            AssociateDiscoveredResource,
-            AssociateSourceResource,
-            CreateProgressUpdateStream,
-            DeleteProgressUpdateStream,
-            DisassociateCreatedArtifact,
-            DisassociateDiscoveredResource,
-            DisassociateSourceResource,
-            ImportMigrationTask,
-            NotifyApplicationState,
-            NotifyMigrationTaskState,
-            PutResourceAttributes
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::defer(
-        ops![
-            DescribeApplicationState,
-            DescribeMigrationTask,
-            ListCreatedArtifacts,
-            ListDiscoveredResources,
-            ListMigrationTaskUpdates,
-            ListMigrationTasks,
-            ListSourceResources
-        ],
-        "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only.",
-    ),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        AssociateCreatedArtifact, AssociateDiscoveredResource, AssociateSourceResource,
+        CreateProgressUpdateStream, DeleteProgressUpdateStream, DisassociateCreatedArtifact,
+        DisassociateDiscoveredResource, DisassociateSourceResource, ImportMigrationTask,
+        NotifyApplicationState, NotifyMigrationTaskState, PutResourceAttributes,
+    ],
+    defer("Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only.") => [
+        DescribeApplicationState, DescribeMigrationTask, ListCreatedArtifacts,
+        ListDiscoveredResources, ListMigrationTaskUpdates, ListMigrationTasks, ListSourceResources,
+    ],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::home_region_inventory(
-        "ListProgressUpdateStreams",
-        "ProgressUpdateStreamSummaryList",
-        Id::Key(&["ProgressUpdateStreamName"]),
-        Some(("NextToken", "NextToken")),
-        &["ProgressUpdateStreamName"],
-        None,
-    ),
-    Resource::home_region_inventory(
-        "ListApplicationStates",
-        "ApplicationStateList",
-        Id::Key(&["ApplicationId"]),
-        Some(("NextToken", "NextToken")),
-        &["ApplicationId", "ApplicationStatus"],
-        None,
-    ),
+    inventory!(HomeRegion "ListProgressUpdateStreams", "ProgressUpdateStreamSummaryList", Id::Key(&["ProgressUpdateStreamName"]), Next,
+        &["ProgressUpdateStreamName"]),
+    inventory!(HomeRegion "ListApplicationStates", "ApplicationStateList", Id::Key(&["ApplicationId"]), Next,
+        &["ApplicationId", "ApplicationStatus"]),
 ];
 
 define_overlay!("migration-hub", GROUPS, RESOURCES);

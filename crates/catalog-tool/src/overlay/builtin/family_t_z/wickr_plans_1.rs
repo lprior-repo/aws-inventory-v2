@@ -1,12 +1,10 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT_LOWER, Row};
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_arn(
         "GetNetwork",
         "$",
         "networkArn",
-        None,
         &[
             "networkId",
             "networkName",
@@ -19,12 +17,13 @@ const ROWS: &[Row] = &[
             "encryptionKeyArn",
         ],
     )
-    .bind(&[BindingSpec::From("networkId", "ListNetworks", "networkId")]),
-    Row::arn(
+    .same("networkId", "ListNetworks"),
+    Row::list_arn(
         "ListNetworks",
         "networks",
         "networkArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "networkId",
             "networkName",
@@ -36,10 +35,5 @@ const ROWS: &[Row] = &[
             "migrationState",
             "encryptionKeyArn",
         ],
-    )
-    .page(100),
+    ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

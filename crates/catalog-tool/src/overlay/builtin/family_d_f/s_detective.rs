@@ -1,18 +1,18 @@
-use super::support::{inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, karn, kkey, next_token, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "detective",
         inventory_rows! {
-            "ListGraphs" => listed("GraphList", karn("Arn"), tok2("NextToken", "NextToken"), &["Arn"]),
+            "ListGraphs" => listed("GraphList", karn("Arn"), next_token(), &["Arn"]),
             "ListInvitations" => listed("Invitations", kkey(&["GraphArn", "AccountId"]),
-                tok2("NextToken", "NextToken"), &["GraphArn", "AccountId", "Status"])
+                next_token(), &["GraphArn", "AccountId", "Status"])
                 .exclude(&["Invitations.EmailAddress"]),
             "ListOrganizationAdminAccounts" => listed("Administrators", kkey(&["AccountId"]),
-                tok2("NextToken", "NextToken"), &["AccountId", "GraphArn"]),
+                next_token(), &["AccountId", "GraphArn"]),
             "ListMembers" => bound("MemberDetails", kkey(&["GraphArn", "AccountId"]),
-                tok2("NextToken", "NextToken"), &[("GraphArn", "ListGraphs", "Arn")],
+                next_token(), &[("GraphArn", "ListGraphs", "Arn")],
                 &["GraphArn", "AccountId", "Status", "AdministratorId"]).exclude(&["MemberDetails.EmailAddress"]),
         }?,
         &[super::s_detective_decisions_0::ENTRIES],

@@ -20,35 +20,23 @@ pub(super) fn render_document(
     selection: Option<&HtmlPathSelection<'_>>,
     panel_bytes: &mut usize,
 ) -> Result<(), RenderError> {
-    output
-        .write_str(DOCUMENT_START)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(DOCUMENT_START)?;
     if scene.layout().positions().is_empty() && scene.layout().routes().is_empty() {
-        output
-            .write_str(EMPTY_GRAPH)
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str(EMPTY_GRAPH)?;
     }
-    output
-        .write_str(NODES_START)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(NODES_START)?;
     for node in scene.nodes() {
         render_node(output, node.identity(), node.x(), node.y())?;
     }
-    output
-        .write_str(EDGES_START)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(EDGES_START)?;
     for route in scene.routes() {
         render_route(output, route)?;
     }
-    output
-        .write_str(DOCUMENT_END)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(DOCUMENT_END)?;
     if let Some(selection) = selection {
         render_panel_counted(output, selection, panel_bytes)?;
     }
-    output
-        .write_str(DOCUMENT_TAIL)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(DOCUMENT_TAIL)?;
     Ok(())
 }
 
@@ -82,37 +70,21 @@ fn render_node(
     x: usize,
     y: usize,
 ) -> Result<(), RenderError> {
-    output
-        .write_str("<li id=\"resource-")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("<li id=\"resource-")?;
     render_anchor_id(output, key)?;
-    output
-        .write_str("\" class=\"node\" data-account=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" class=\"node\" data-account=\"")?;
     escaped(output, key.account.as_str())?;
-    output
-        .write_str("\" data-region=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-region=\"")?;
     escaped(output, key.region.as_str())?;
-    output
-        .write_str("\" data-kind=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-kind=\"")?;
     escaped(output, key.kind.as_str())?;
-    output
-        .write_str("\" data-resource-id=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-resource-id=\"")?;
     escaped(output, key.id.as_str())?;
-    output
-        .write_str("\"><code>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\"><code>")?;
     escaped_identity(output, key)?;
-    output
-        .write_str("</code><span class=\"position\">column ")
-        .map_err(|_| RenderError::SizeOverflow)?;
-    write!(output, "{x}, row {y}").map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str("</span></li>\n")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</code><span class=\"position\">column ")?;
+    write!(output, "{x}, row {y}")?;
+    output.write_str("</span></li>\n")?;
     Ok(())
 }
 
@@ -127,15 +99,9 @@ fn render_route(
         return Err(RenderError::InvalidScene);
     }
     let target = route_target(&route);
-    output
-        .write_str("<li class=\"edge status-")
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str(status_class(route.resolution()))
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str("\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("<li class=\"edge status-")?;
+    output.write_str(status_class(route.resolution()))?;
+    output.write_str("\"")?;
     render_route_attributes(output, edge, source, target)?;
     render_route_content(output, &route, source, destination)?;
     Ok(())
@@ -148,37 +114,21 @@ fn render_route_content(
     destination: Option<&crate::maps::layout::Position<'_>>,
 ) -> Result<(), RenderError> {
     let edge = route.edge();
-    output
-        .write_str("<code class=\"direction\">")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("<code class=\"direction\">")?;
     render_endpoint_link(output, source)?;
-    output
-        .write_str(" \u{2192} ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" \u{2192} ")?;
     render_route_target(output, route, destination)?;
-    output
-        .write_str("</code>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</code>")?;
     escaped_reference_target(output, edge)?;
-    output
-        .write_str("<span class=\"relation\">")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("<span class=\"relation\">")?;
     escaped(output, edge.relation())?;
-    output
-        .write_str("</span><span class=\"provenance\">")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</span><span class=\"provenance\">")?;
     escaped(output, edge.provenance().as_str())?;
-    output
-        .write_str("</span><span class=\"evidence\">")
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str(status_label(route.resolution()))
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</span><span class=\"evidence\">")?;
+    output.write_str(status_label(route.resolution()))?;
     render_evidence_keys(output, edge)?;
     render_ambiguous_candidates(output, edge)?;
-    output
-        .write_str("</li>\n")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</li>\n")?;
     Ok(())
 }
 
@@ -195,29 +145,23 @@ fn render_route_target(
     }
     output
         .write_str("reference target")
-        .map_err(|_| RenderError::SizeOverflow)
+        .map_err(RenderError::from)
 }
 
 fn render_evidence_keys(
     output: &mut impl FmtWrite,
     edge: &ReferenceOutcome<'_>,
 ) -> Result<(), RenderError> {
-    output
-        .write_str("</span><span class=\"evidence-keys\">Evidence: ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</span><span class=\"evidence-keys\">Evidence: ")?;
     let mut first = true;
     for key in edge.evidence_keys() {
         if !first {
-            output
-                .write_str(", ")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str(", ")?;
         }
         escaped(output, key)?;
         first = false;
     }
-    output
-        .write_str("</span>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</span>")?;
     Ok(())
 }
 
@@ -228,20 +172,12 @@ fn render_route_attributes(
     target: (&str, &str, &str, &str, &'static str),
 ) -> Result<(), RenderError> {
     let reference = edge.target();
-    output
-        .write_str(" data-direction=\"from-to\" data-evidence=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str(status_class(edge.resolution()))
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" data-direction=\"from-to\" data-evidence=\"")?;
+    output.write_str(status_class(edge.resolution()))?;
     render_reference_attributes(output, reference)?;
-    output
-        .write_str("\" data-provenance=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-provenance=\"")?;
     escaped(output, edge.provenance().as_str())?;
-    output
-        .write_str("\" data-relation=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-relation=\"")?;
     escaped(output, edge.relation())?;
     render_source_target_attributes(output, source, target)?;
     Ok(())
@@ -253,28 +189,16 @@ fn render_source_target_attributes(
     target: (&str, &str, &str, &str, &'static str),
 ) -> Result<(), RenderError> {
     let (account, region, kind, id, target_type) = target;
-    output
-        .write_str("\" data-source-account=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-source-account=\"")?;
     escaped(output, source.account.as_str())?;
-    output
-        .write_str("\" data-source-region=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-source-region=\"")?;
     escaped(output, source.region.as_str())?;
-    output
-        .write_str("\" data-source-kind=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-source-kind=\"")?;
     escaped(output, source.kind.as_str())?;
-    output
-        .write_str("\" data-source-id=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-source-id=\"")?;
     escaped(output, source.id.as_str())?;
-    output
-        .write_str("\" data-target-type=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str(target_type)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-type=\"")?;
+    output.write_str(target_type)?;
     render_target_attributes(output, (account, region, kind, id))
 }
 
@@ -283,25 +207,15 @@ fn render_target_attributes(
     target: (&str, &str, &str, &str),
 ) -> Result<(), RenderError> {
     let (account, region, kind, id) = target;
-    output
-        .write_str("\" data-target-account=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-account=\"")?;
     escaped(output, account)?;
-    output
-        .write_str("\" data-target-region=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-region=\"")?;
     escaped(output, region)?;
-    output
-        .write_str("\" data-target-kind=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-kind=\"")?;
     escaped(output, kind)?;
-    output
-        .write_str("\" data-target-id=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-target-id=\"")?;
     escaped(output, id)?;
-    output
-        .write_str("\">")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\">")?;
     Ok(())
 }
 
@@ -310,37 +224,25 @@ fn render_reference_attributes(
     reference: &crate::snapshot::s05::Reference<'_>,
 ) -> Result<(), RenderError> {
     render_reference_scope_attributes(output, reference)?;
-    output
-        .write_str("\" data-reference-value=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-reference-value=\"")?;
     escaped(output, reference.value())?;
     write!(
         output,
         "\" data-reference-components=\"{}",
         reference.components().len()
-    )
-    .map_err(|_| RenderError::SizeOverflow)?;
+    )?;
     for (index, component) in reference.components().iter().enumerate() {
-        write!(output, "\" data-reference-component-{index}-mode=\"")
-            .map_err(|_| RenderError::SizeOverflow)?;
-        output
-            .write_str(reference_mode_label(component.mode()))
-            .map_err(|_| RenderError::SizeOverflow)?;
-        write!(output, "\" data-reference-component-{index}-path=\"")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        write!(output, "\" data-reference-component-{index}-mode=\"")?;
+        output.write_str(reference_mode_label(component.mode()))?;
+        write!(output, "\" data-reference-component-{index}-path=\"")?;
         render_reference_path(output, component.path())?;
-        write!(output, "\" data-reference-component-{index}-value=\"")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        write!(output, "\" data-reference-component-{index}-value=\"")?;
         escaped(output, component.value())?;
     }
-    output
-        .write_str("\" data-reference-candidate-kinds=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-reference-candidate-kinds=\"")?;
     for (index, candidate_kind) in reference.candidate_kinds().iter().enumerate() {
         if index > 0 {
-            output
-                .write_str(",")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str(",")?;
         }
         escaped(output, candidate_kind)?;
     }
@@ -351,27 +253,15 @@ fn render_reference_scope_attributes(
     output: &mut impl FmtWrite,
     reference: &crate::snapshot::s05::Reference<'_>,
 ) -> Result<(), RenderError> {
-    output
-        .write_str("\" data-reference-account=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-reference-account=\"")?;
     escaped(output, reference.account())?;
-    output
-        .write_str("\" data-reference-region=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-reference-region=\"")?;
     escaped(output, reference.region())?;
-    output
-        .write_str("\" data-reference-kind=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-reference-kind=\"")?;
     escaped(output, reference.kind())?;
-    output
-        .write_str("\" data-reference-mode=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str(reference_mode_label(reference.mode()))
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str("\" data-reference-path=\"")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\" data-reference-mode=\"")?;
+    output.write_str(reference_mode_label(reference.mode()))?;
+    output.write_str("\" data-reference-path=\"")?;
     render_reference_path(output, reference.path())
 }
 
@@ -392,41 +282,27 @@ fn render_ambiguous_candidates(
             return Err(RenderError::InvalidScene);
         }
     };
-    output
-        .write_str("<span class=\"candidates\">")
-        .map_err(|_| RenderError::SizeOverflow)?;
-    output
-        .write_str(prefix)
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("<span class=\"candidates\">")?;
+    output.write_str(prefix)?;
     let mut first = true;
     for candidate in candidates.iter() {
         if !first {
-            output
-                .write_str("; ")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str("; ")?;
         }
         escaped_endpoint(output, *candidate)?;
         first = false;
     }
-    output
-        .write_str("</span>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</span>")?;
     Ok(())
 }
 
 fn escaped_endpoint(output: &mut impl FmtWrite, endpoint: Endpoint<'_>) -> Result<(), RenderError> {
     escaped(output, endpoint.account())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, endpoint.region())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, endpoint.kind())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, endpoint.id())
 }
 
@@ -471,26 +347,16 @@ fn escaped_reference_target(
     edge: &ReferenceOutcome<'_>,
 ) -> Result<(), RenderError> {
     let target = edge.target();
-    output
-        .write_str("<span class=\"reference\">reference scope: ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("<span class=\"reference\">reference scope: ")?;
     escaped(output, target.account())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, target.region())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, target.kind())?;
-    output
-        .write_str("; ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("; ")?;
     render_reference_term(output, target.mode(), target.path(), target.value())?;
     for component in target.components() {
-        output
-            .write_str("; ")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str("; ")?;
         render_reference_term(
             output,
             component.mode(),
@@ -498,22 +364,16 @@ fn escaped_reference_target(
             component.value(),
         )?;
     }
-    output
-        .write_str("; candidate kinds: ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("; candidate kinds: ")?;
     let mut first = true;
     for kind in target.candidate_kinds() {
         if !first {
-            output
-                .write_str(", ")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str(", ")?;
         }
         escaped(output, kind)?;
         first = false;
     }
-    output
-        .write_str("</span>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</span>")?;
     Ok(())
 }
 
@@ -523,21 +383,13 @@ fn render_reference_term(
     path: &[u32],
     value: &str,
 ) -> Result<(), RenderError> {
-    output
-        .write_str(reference_mode_label(mode))
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(reference_mode_label(mode))?;
     if !path.is_empty() {
-        output
-            .write_str("[")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str("[")?;
         render_reference_path(output, path)?;
-        output
-            .write_str("]")
-            .map_err(|_| RenderError::SizeOverflow)?;
+        output.write_str("]")?;
     }
-    output
-        .write_str(" = ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" = ")?;
     escaped(output, value)
 }
 
@@ -562,27 +414,19 @@ pub(super) const fn reference_mode_label(
 fn render_reference_path(output: &mut impl FmtWrite, path: &[u32]) -> Result<(), RenderError> {
     for (index, field) in path.iter().enumerate() {
         if index > 0 {
-            output
-                .write_str(".")
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str(".")?;
         }
-        write!(output, "{field}").map_err(|_| RenderError::SizeOverflow)?;
+        write!(output, "{field}")?;
     }
     Ok(())
 }
 
 fn render_endpoint_link(output: &mut impl FmtWrite, key: &ResourceKey) -> Result<(), RenderError> {
-    output
-        .write_str("<a href=\"#resource-")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("<a href=\"#resource-")?;
     render_anchor_id(output, key)?;
-    output
-        .write_str("\">")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("\">")?;
     escaped_identity(output, key)?;
-    output
-        .write_str("</a>")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str("</a>")?;
     Ok(())
 }
 
@@ -597,12 +441,10 @@ fn render_anchor_id(output: &mut impl FmtWrite, key: &ResourceKey) -> Result<(),
     .enumerate()
     {
         if index > 0 {
-            output
-                .write_char('-')
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_char('-')?;
         }
         for byte in part.as_bytes() {
-            write!(output, "{byte:02x}").map_err(|_| RenderError::SizeOverflow)?;
+            write!(output, "{byte:02x}")?;
         }
     }
     Ok(())
@@ -610,17 +452,11 @@ fn render_anchor_id(output: &mut impl FmtWrite, key: &ResourceKey) -> Result<(),
 
 fn escaped_identity(output: &mut impl FmtWrite, key: &ResourceKey) -> Result<(), RenderError> {
     escaped(output, key.account.as_str())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, key.region.as_str())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, key.kind.as_str())?;
-    output
-        .write_str(" / ")
-        .map_err(|_| RenderError::SizeOverflow)?;
+    output.write_str(" / ")?;
     escaped(output, key.id.as_str())
 }
 
@@ -635,13 +471,9 @@ fn escaped(output: &mut impl FmtWrite, value: &str) -> Result<(), RenderError> {
             _ => None,
         };
         if let Some(replacement) = replacement {
-            output
-                .write_str(replacement)
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_str(replacement)?;
         } else {
-            output
-                .write_char(character)
-                .map_err(|_| RenderError::SizeOverflow)?;
+            output.write_char(character)?;
         }
     }
     Ok(())

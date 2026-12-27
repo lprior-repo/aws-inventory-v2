@@ -1,12 +1,12 @@
-use super::rows::{FixedSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT, Row};
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::list_arn(
         "ListProfiles",
         "ProfileSummaries",
         "ProfileArn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        50,
         &[
             "ProfileArn",
             "ProfileVersion",
@@ -15,13 +15,13 @@ const ROWS: &[Row] = &[
             "Owner",
         ],
     )
-    .fixed(&[FixedSpec::String("ProfileOwnerType", "SELF")])
-    .page(50),
-    Row::arn(
+    .fixed_string("ProfileOwnerType", "SELF"),
+    Row::list_arn(
         "ListReviewTemplates",
         "ReviewTemplates",
         "TemplateArn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        50,
         &[
             "Description",
             "Owner",
@@ -29,13 +29,13 @@ const ROWS: &[Row] = &[
             "TemplateName",
             "UpdateStatus",
         ],
-    )
-    .page(50),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListWorkloads",
         "WorkloadSummaries",
         "WorkloadArn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        50,
         &[
             "WorkloadId",
             "WorkloadArn",
@@ -43,10 +43,5 @@ const ROWS: &[Row] = &[
             "Owner",
             "ImprovementStatus",
         ],
-    )
-    .page(50),
+    ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

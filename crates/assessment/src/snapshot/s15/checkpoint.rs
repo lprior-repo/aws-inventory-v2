@@ -41,10 +41,7 @@ impl SnapshotCheckpoint {
         if bound > MAX_SNAPSHOT_CHECKPOINT_BYTES {
             return Err(SnapshotCheckpointCodecError::Bytes);
         }
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(bound)
-            .map_err(|_| SnapshotCheckpointCodecError::Allocation)?;
+        let bytes = crate::try_vec_exact(bound, SnapshotCheckpointCodecError::Allocation)?;
         let mut encoder = Encoder::new(bytes);
         encode_fields(self, &mut encoder)?;
         let bytes = encoder.into_writer();
@@ -314,10 +311,7 @@ fn decode_children(
     decoder: &mut Decoder<'_>,
 ) -> Result<Vec<super::ChildState>, SnapshotCheckpointCodecError> {
     let count = read_count(decoder, MAX_EXPECTED_CHILDREN)?;
-    let mut children = Vec::new();
-    children
-        .try_reserve_exact(count)
-        .map_err(|_| SnapshotCheckpointCodecError::Allocation)?;
+    let mut children = crate::try_vec_exact(count, SnapshotCheckpointCodecError::Allocation)?;
     for _ in 0..count {
         read_array(decoder, CHILD_FIELDS)?;
         let key = decode_scope(decoder)?;
@@ -430,10 +424,7 @@ fn decode_cursor(decoder: &mut Decoder<'_>) -> Result<Vec<u8>, SnapshotCheckpoin
     if cursor.len() > MAX_CONTINUATION_BYTES {
         return Err(invalid());
     }
-    let mut owned = Vec::new();
-    owned
-        .try_reserve_exact(cursor.len())
-        .map_err(|_| SnapshotCheckpointCodecError::Allocation)?;
+    let mut owned = crate::try_vec_exact(cursor.len(), SnapshotCheckpointCodecError::Allocation)?;
     owned.extend_from_slice(cursor);
     Ok(owned)
 }
@@ -460,10 +451,7 @@ fn decode_history(
     decoder: &mut Decoder<'_>,
 ) -> Result<Vec<[u8; 32]>, SnapshotCheckpointCodecError> {
     let count = read_count(decoder, MAX_ACCEPTED_PAGES)?;
-    let mut history = Vec::new();
-    history
-        .try_reserve_exact(count)
-        .map_err(|_| SnapshotCheckpointCodecError::Allocation)?;
+    let mut history = crate::try_vec_exact(count, SnapshotCheckpointCodecError::Allocation)?;
     for _ in 0..count {
         history.push(decode_digest(decoder)?);
     }

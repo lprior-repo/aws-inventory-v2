@@ -6,16 +6,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         policy::regional_arn_query("ListMonitors", "Monitors", "MonitorArn", policy::NEXT)?,
         (
             "GetMonitor",
-            policy::query(
-                policy::tags(
-                    policy::bind(
-                        policy::enumerate("$", policy::arn("MonitorArn")?, None)?,
-                        "MonitorName",
-                        "ListMonitors",
-                        "MonitorName",
-                    )?,
-                    "Tags",
-                )?,
+            policy::tagged_bound_listing(
+                "$",
+                policy::arn("MonitorArn")?,
+                None,
+                ("MonitorName", "ListMonitors", "MonitorName"),
+                "Tags",
                 &["MonitorArn"],
             )?,
         ),

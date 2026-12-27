@@ -5,29 +5,21 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
         (
             "ListInvoiceUnits",
-            policy::query(
-                policy::scope(
-                    policy::enumerate(
-                        "InvoiceUnits",
-                        policy::arn("InvoiceUnitArn")?,
-                        policy::NEXT,
-                    )?,
-                    crate::overlay::Scope::Account,
-                ),
+            policy::scoped_listing(
+                "InvoiceUnits",
+                policy::arn("InvoiceUnitArn")?,
+                policy::NEXT,
+                crate::overlay::Scope::Account,
                 &["InvoiceUnitArn"],
             )?,
         ),
         (
             "ListProcurementPortalPreferences",
-            policy::query(
-                policy::scope(
-                    policy::enumerate(
-                        "ProcurementPortalPreferences",
-                        policy::arn("ProcurementPortalPreferenceArn")?,
-                        policy::NEXT,
-                    )?,
-                    crate::overlay::Scope::Account,
-                ),
+            policy::scoped_listing(
+                "ProcurementPortalPreferences",
+                policy::arn("ProcurementPortalPreferenceArn")?,
+                policy::NEXT,
+                crate::overlay::Scope::Account,
                 &["ProcurementPortalPreferenceArn", "AwsAccountId", "Selector"],
             )?,
         ),

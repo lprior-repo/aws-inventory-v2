@@ -7,14 +7,14 @@ plans! { part_0 {
                 .into_iter()
                 .collect(),
             queryable: vec![path("arn")?],
-            ..super::regional_arn("enabledBaselines", "arn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("enabledBaselines", "arn", NEXT_TOKEN)?
         }),
     ("ListEnabledControls", OperationOverlay {
             fixed: [(path("includeChildren")?, FixedValue::Boolean(true))]
                 .into_iter()
                 .collect(),
             queryable: vec![path("arn")?],
-            ..super::regional_arn("enabledControls", "arn", Some(("nextToken", "nextToken")))?
+            ..super::regional_arn("enabledControls", "arn", NEXT_TOKEN)?
         }),
     key_listing("ListLandingZoneOperations", "landingZoneOperations", "operationIdentifier", "nextToken")?,
     arn_listing("ListLandingZones", "landingZones", "arn", "nextToken")?,

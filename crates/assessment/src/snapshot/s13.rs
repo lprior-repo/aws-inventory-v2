@@ -262,10 +262,7 @@ impl<'a> QualifiedScopeQueue<'a> {
         let history_len = queue.history_len();
         let logical_bytes = queue.logical_bytes();
         let digest = queue.checkpoint_digest();
-        let mut scopes = Vec::new();
-        scopes
-            .try_reserve_exact(queue.scopes.len())
-            .map_err(|_| SweepError::HistoryAllocation)?;
+        let mut scopes = crate::try_vec_exact(queue.scopes.len(), SweepError::HistoryAllocation)?;
         scopes.extend(queue.into_scopes());
         Ok(QualifiedQueueCheckpoint {
             sweep,
@@ -794,10 +791,7 @@ pub(super) fn publication_scope_bytes(scope: &ScopeKey) -> Result<Vec<u8>, Sweep
         .and_then(|length| length.checked_add(context_len))
         .filter(|&length| length <= MAX_SCOPE_BYTES)
         .ok_or(SweepError::IdentityBytes)?;
-    let mut identity = Vec::new();
-    identity
-        .try_reserve_exact(capacity)
-        .map_err(|_| SweepError::HistoryAllocation)?;
+    let mut identity = crate::try_vec_exact(capacity, SweepError::HistoryAllocation)?;
     identity.extend_from_slice(prefix);
     identity.extend_from_slice(&native_len.to_be_bytes());
     identity.extend_from_slice(&native);
@@ -1243,9 +1237,7 @@ impl ScopeState {
 }
 
 fn copy_bytes(bytes: &[u8]) -> Result<Vec<u8>, SweepError> {
-    let mut copy = Vec::new();
-    copy.try_reserve_exact(bytes.len())
-        .map_err(|_| SweepError::HistoryAllocation)?;
+    let mut copy = crate::try_vec_exact(bytes.len(), SweepError::HistoryAllocation)?;
     copy.extend_from_slice(bytes);
     Ok(copy)
 }
@@ -1258,10 +1250,7 @@ pub(super) fn try_compact_capacity<T>(values: Vec<T>) -> Result<Vec<T>, SweepErr
     {
         return Ok(values);
     }
-    let mut compacted = Vec::new();
-    compacted
-        .try_reserve_exact(values.len())
-        .map_err(|_| SweepError::HistoryAllocation)?;
+    let mut compacted = crate::try_vec_exact(values.len(), SweepError::HistoryAllocation)?;
     compacted.extend(values);
     Ok(compacted)
 }

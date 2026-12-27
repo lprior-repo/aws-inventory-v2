@@ -158,10 +158,7 @@ pub fn classify_health_coverage<'a>(
     }
     let start = identity.started_at();
     let end = identity.finished_at();
-    let mut result = Vec::new();
-    result
-        .try_reserve_exact(scope_count)
-        .map_err(|_| HealthCoverageError::Allocation)?;
+    let mut result = crate::try_vec_exact(scope_count, HealthCoverageError::Allocation)?;
 
     for account in identity.accounts() {
         for region in identity.regions() {

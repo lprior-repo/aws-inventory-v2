@@ -1,22 +1,24 @@
-use super::support::{corr, inventory_rows, karn, kkey, page, reviewed_with_model_deferrals, tok2};
+use super::support::{
+    corr, inventory_rows, karn, kkey, next_token, page, reviewed_with_model_deferrals,
+};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "fms",
         inventory_rows! {
-            "ListPolicies" => listed("PolicyList", karn("PolicyArn"), tok2("NextToken", "NextToken"),
+            "ListPolicies" => listed("PolicyList", karn("PolicyArn"), next_token(),
                 &["PolicyArn", "PolicyId", "PolicyName", "ResourceType", "SecurityServiceType", "PolicyStatus"]),
-            "ListResourceSets" => listed("ResourceSets", kkey(&["Id"]), tok2("NextToken", "NextToken"),
+            "ListResourceSets" => listed("ResourceSets", kkey(&["Id"]), next_token(),
                 &["Id", "Name", "ResourceSetStatus"]),
-            "ListAppsLists" => listed("AppsLists", karn("ListArn"), tok2("NextToken", "NextToken"),
+            "ListAppsLists" => listed("AppsLists", karn("ListArn"), next_token(),
                 &["ListArn", "ListId", "ListName"]).integer("MaxResults", 100),
-            "ListProtocolsLists" => listed("ProtocolsLists", karn("ListArn"), tok2("NextToken", "NextToken"),
+            "ListProtocolsLists" => listed("ProtocolsLists", karn("ListArn"), next_token(),
                 &["ListArn", "ListId", "ListName"]).integer("MaxResults", 100),
             "GetNotificationChannel" => listed("$", kkey(&["SnsTopicArn"]), page(),
                 &["SnsTopicArn", "SnsRoleName"]),
             "ListResourceSetResources" => bound("Items", corr(&["Identifier"], &["URI"]),
-                tok2("NextToken", "NextToken"), &[("Identifier", "ListResourceSets", "Id")],
+                next_token(), &[("Identifier", "ListResourceSets", "Id")],
                 &["URI", "AccountId"]),
         }?,
         &[super::s_fms_decisions_0::ENTRIES],

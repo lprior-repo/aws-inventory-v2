@@ -88,10 +88,8 @@ impl<Q> ReadNeed<Q> {
         if targeted.source_rules.len() > MAX_NEEDS {
             return Err(NeedError::TooManyRules);
         }
-        let mut rule_needs = Vec::new();
-        rule_needs
-            .try_reserve_exact(targeted.source_rules.len())
-            .map_err(|_| NeedError::Allocation)?;
+        let mut rule_needs =
+            crate::try_vec_exact(targeted.source_rules.len(), NeedError::Allocation)?;
         for rule_id in &targeted.source_rules {
             if rule_id.is_empty() || rule_id.len() > 256 {
                 return Err(NeedError::InvalidRuleId);
@@ -333,15 +331,9 @@ fn request_is_valid<Q>(request: &EnrichmentRequest<Q>) -> bool {
 }
 
 fn query_reports<Q: Clone>(needs: &[ReadNeed<Q>]) -> Result<Vec<QueryReport<Q>>, StopReason> {
-    let mut queries = Vec::new();
-    queries
-        .try_reserve_exact(needs.len())
-        .map_err(|_| StopReason::Allocation)?;
+    let mut queries = crate::try_vec_exact(needs.len(), StopReason::Allocation)?;
     for need in needs {
-        let mut rule_needs = Vec::new();
-        rule_needs
-            .try_reserve_exact(need.rule_needs.len())
-            .map_err(|_| StopReason::Allocation)?;
+        let mut rule_needs = crate::try_vec_exact(need.rule_needs.len(), StopReason::Allocation)?;
         rule_needs.extend(need.rule_needs.iter().cloned());
         queries.push(QueryReport {
             query: need.query.clone(),

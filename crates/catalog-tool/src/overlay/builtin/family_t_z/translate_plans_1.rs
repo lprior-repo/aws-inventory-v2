@@ -1,12 +1,10 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT, Row};
 
-const ROWS: &[Row] = &[
-    Row::key(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_key(
         "DescribeTextTranslationJob",
         "TextTranslationJobProperties",
         &["JobId"],
-        None,
         &[
             "JobId",
             "JobName",
@@ -16,16 +14,13 @@ const ROWS: &[Row] = &[
             "DataAccessRoleArn",
         ],
     )
-    .bind(&[BindingSpec::From(
-        "JobId",
-        "ListTextTranslationJobs",
-        "JobId",
-    )]),
-    Row::arn(
+    .same("JobId", "ListTextTranslationJobs"),
+    Row::list_arn(
         "ListParallelData",
         "ParallelDataPropertiesList",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "Name",
             "Arn",
@@ -39,13 +34,13 @@ const ROWS: &[Row] = &[
             "SkippedRecordCount",
             "LatestUpdateAttemptStatus",
         ],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListTerminologies",
         "TerminologyPropertiesList",
         "Arn",
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "Name",
             "Description",
@@ -58,13 +53,13 @@ const ROWS: &[Row] = &[
             "SkippedTermCount",
             "Format",
         ],
-    )
-    .page(100),
-    Row::key(
+    ),
+    Row::list_key(
         "ListTextTranslationJobs",
         "TextTranslationJobPropertiesList",
         &["JobId"],
-        Some(("NextToken", "NextToken")),
+        NEXT,
+        100,
         &[
             "JobId",
             "JobName",
@@ -73,10 +68,5 @@ const ROWS: &[Row] = &[
             "Message",
             "DataAccessRoleArn",
         ],
-    )
-    .page(100),
+    ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

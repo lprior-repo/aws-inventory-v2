@@ -1,4 +1,4 @@
-use super::support::{corr, karn, kkey, op, reviewed_with_model_deferrals, tok};
+use super::support::{corr, karn, kkey, next, op, reviewed_with_model_deferrals};
 use crate::classes::DenyReason;
 use crate::overlay::{ExecutionBranch, FixedValue, MemberPath, NameError, Scope, ServiceOverlay};
 
@@ -10,7 +10,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribeRepositories",
                 "repositories",
                 karn("repositoryArn"),
-                tok("nextToken"),
+                next(),
             )
             .query(&["repositoryArn", "registryId", "repositoryName"])
             .entry()?,
@@ -18,7 +18,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribePullThroughCacheRules",
                 "pullThroughCacheRules",
                 kkey(&["registryId", "ecrRepositoryPrefix"]),
-                tok("nextToken"),
+                next(),
             )
             .query(&[
                 "registryId",
@@ -31,7 +31,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "DescribeRepositoryCreationTemplates",
                 "repositoryCreationTemplates",
                 kkey(&["prefix"]),
-                tok("nextToken"),
+                next(),
             )
             .query(&["prefix", "customRoleArn"])
             .entry()?,
@@ -39,7 +39,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 "ListReplicationBackfills",
                 "backfills",
                 kkey(&["replicationBackfillId"]),
-                tok("nextToken"),
+                next(),
             )
             .query(&["replicationBackfillId", "status"])
             .entry()?,
@@ -50,7 +50,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     &["replicationBackfillId"],
                     &["repositoryName", "imageId.imageDigest", "imageId.imageTag"],
                 ),
-                tok("nextToken"),
+                next(),
             )
             .bind(&[(
                 "replicationBackfillId",
@@ -85,7 +85,7 @@ fn images() -> Result<super::support::Entry, NameError> {
         "DescribeImages",
         "imageDetails",
         kkey(&["registryId", "repositoryName", "imageDigest"]),
-        tok("nextToken"),
+        next(),
     )
     .bind(&[("repositoryName", "DescribeRepositories", "repositoryName")])
     .query(&["registryId", "repositoryName", "imageDigest", "imageStatus"])

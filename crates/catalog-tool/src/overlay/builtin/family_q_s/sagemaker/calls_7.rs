@@ -1,78 +1,63 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, correlated, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
+    arn(
         "ListCodeRepositories",
         "CodeRepositorySummaryList",
         "CodeRepositoryArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::arn(
+    arn(
         "ListInferenceRecommendationsJobs",
         "InferenceRecommendationsJobs",
         "JobArn",
-        Inventory::NEXT_REGION,
     ),
-    Inventory::key(
-        "ListApps",
-        "Apps",
-        &["DomainId", "AppType", "AppName"],
-        Inventory::NEXT_REGION,
-    )
-    .query(&["DomainId", "UserProfileName", "SpaceName"]),
-    Inventory::correlated(
+    key("ListApps", "Apps", &["DomainId", "AppType", "AppName"]).query(&[
+        "DomainId",
+        "UserProfileName",
+        "SpaceName",
+    ]),
+    correlated(
         "ListAliases",
         "SageMakerImageVersionAliases",
         "ImageName",
         &["$"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent("ImageName", "ListImages", "ImageName")]),
-    Inventory::correlated(
+    correlated(
         "ListCandidatesForAutoMLJob",
         "Candidates",
         "AutoMLJobName",
         &["CandidateName"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent(
         "AutoMLJobName",
         "ListAutoMLJobs",
         "AutoMLJobName",
     )]),
-    Inventory::key(
-        "ListClusterEvents",
-        "Events",
-        &["ClusterName", "EventId"],
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Parent("ClusterName", "ListClusters", "ClusterName")])
-    .query(&["ClusterName"]),
-    Inventory::key(
-        "ListClusterExtensions",
-        "Extensions",
-        &["ExtensionArn"],
-        Inventory::NEXT_REGION,
-    )
-    .input(&[Input::Parent("ClusterArn", "ListClusters", "ClusterArn")]),
-    Inventory::correlated(
+    key("ListClusterEvents", "Events", &["ClusterName", "EventId"])
+        .input(&[Input::Parent("ClusterName", "ListClusters", "ClusterName")])
+        .query(&["ClusterName"]),
+    key("ListClusterExtensions", "Extensions", &["ExtensionArn"]).input(&[Input::Parent(
+        "ClusterArn",
+        "ListClusters",
+        "ClusterArn",
+    )]),
+    correlated(
         "DescribeTrainingPlanExtensionHistory",
         "TrainingPlanExtensions",
         "TrainingPlanArn",
         &["TrainingPlanExtensionOfferingId"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent(
         "TrainingPlanArn",
         "ListTrainingPlans",
         "TrainingPlanArn",
     )]),
-    Inventory::correlated(
+    correlated(
         "ListClusterNodes",
         "ClusterNodeSummaries",
         "ClusterName",
         &["InstanceId"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent("ClusterName", "ListClusters", "ClusterName")]),
 ];

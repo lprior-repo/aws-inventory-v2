@@ -12,25 +12,25 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         )?,
         (
             "ListStreamConsumers",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("Consumers", policy::arn("ConsumerARN")?, policy::NEXT)?,
-                    "StreamARN",
-                    "ListStreams",
-                    "StreamARN",
-                )?,
+            policy::bound_listing(
+                "Consumers",
+                policy::arn("ConsumerARN")?,
+                policy::NEXT,
+                "StreamARN",
+                "ListStreams",
+                "StreamARN",
                 &["ConsumerARN"],
             )?,
         ),
         (
             "DescribeStreamSummary",
-            policy::query(
-                policy::bind(
-                    policy::enumerate("StreamDescriptionSummary", policy::arn("StreamARN")?, None)?,
-                    "StreamARN",
-                    "ListStreams",
-                    "StreamARN",
-                )?,
+            policy::bound_listing(
+                "StreamDescriptionSummary",
+                policy::arn("StreamARN")?,
+                None,
+                "StreamARN",
+                "ListStreams",
+                "StreamARN",
                 &["StreamARN"],
             )?,
         ),

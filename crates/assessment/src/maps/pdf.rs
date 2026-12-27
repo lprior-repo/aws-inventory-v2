@@ -91,10 +91,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
         return Err(PdfError::SceneLimitExceeded);
     }
 
-    let mut lines: Vec<StyledPdfLine> = Vec::new();
-    lines
-        .try_reserve_exact(line_count)
-        .map_err(|_| PdfError::Allocation)?;
+    let mut lines: Vec<StyledPdfLine> = crate::try_vec_exact(line_count, PdfError::Allocation)?;
     for position in layout.positions() {
         let key = position.node();
         let id = node_identity_id(key)?;

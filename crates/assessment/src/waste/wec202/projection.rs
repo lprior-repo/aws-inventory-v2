@@ -33,16 +33,10 @@ impl<'a> Finding<'a> {
         }
     }
 
-    pub const fn check(&self) -> CheckId {
-        self.check
-    }
-
-    pub const fn classification(&self) -> Classification {
-        self.classification
-    }
-
-    pub fn subject_id(&self) -> &str {
-        &self.subject_id
+    read_fields! {
+        const_value check: CheckId;
+        const_value classification: Classification;
+        borrow subject_id: &str;
     }
 }
 

@@ -1,24 +1,17 @@
-use super::rows::{BindingSpec, Row};
-use crate::overlay::{NameError, OperationOverlay};
+use super::rows::{NEXT_LOWER, Row};
 
-const ROWS: &[Row] = &[
-    Row::arn(
+pub(super) const ROWS: &[Row] = &[
+    Row::get_arn(
         "GetBrowserSettings",
         "browserSettings",
         "browserSettingsArn",
-        None,
         &["browserSettingsArn", "browserPolicy", "customerManagedKey"],
     )
-    .bind(&[BindingSpec::From(
-        "browserSettingsArn",
-        "ListBrowserSettings",
-        "browserSettingsArn",
-    )]),
-    Row::arn(
+    .same("browserSettingsArn", "ListBrowserSettings"),
+    Row::get_arn(
         "GetDataProtectionSettings",
         "dataProtectionSettings",
         "dataProtectionSettingsArn",
-        None,
         &[
             "dataProtectionSettingsArn",
             "displayName",
@@ -26,16 +19,11 @@ const ROWS: &[Row] = &[
             "customerManagedKey",
         ],
     )
-    .bind(&[BindingSpec::From(
-        "dataProtectionSettingsArn",
-        "ListDataProtectionSettings",
-        "dataProtectionSettingsArn",
-    )]),
-    Row::arn(
+    .same("dataProtectionSettingsArn", "ListDataProtectionSettings"),
+    Row::get_arn(
         "GetIpAccessSettings",
         "ipAccessSettings",
         "ipAccessSettingsArn",
-        None,
         &[
             "ipAccessSettingsArn",
             "displayName",
@@ -43,28 +31,18 @@ const ROWS: &[Row] = &[
             "customerManagedKey",
         ],
     )
-    .bind(&[BindingSpec::From(
-        "ipAccessSettingsArn",
-        "ListIpAccessSettings",
-        "ipAccessSettingsArn",
-    )]),
-    Row::arn(
+    .same("ipAccessSettingsArn", "ListIpAccessSettings"),
+    Row::get_arn(
         "GetNetworkSettings",
         "networkSettings",
         "networkSettingsArn",
-        None,
         &["networkSettingsArn", "vpcId"],
     )
-    .bind(&[BindingSpec::From(
-        "networkSettingsArn",
-        "ListNetworkSettings",
-        "networkSettingsArn",
-    )]),
-    Row::arn(
+    .same("networkSettingsArn", "ListNetworkSettings"),
+    Row::get_arn(
         "GetPortal",
         "portal",
         "portalArn",
-        None,
         &[
             "portalArn",
             "rendererType",
@@ -88,56 +66,42 @@ const ROWS: &[Row] = &[
             "portalCustomDomain",
         ],
     )
-    .bind(&[BindingSpec::From("portalArn", "ListPortals", "portalArn")]),
-    Row::arn(
+    .same("portalArn", "ListPortals"),
+    Row::get_arn(
         "GetPortalServiceProviderMetadata",
         "$",
         "portalArn",
-        None,
         &["portalArn", "serviceProviderSamlMetadata"],
     )
-    .bind(&[BindingSpec::From("portalArn", "ListPortals", "portalArn")]),
-    Row::arn(
+    .same("portalArn", "ListPortals"),
+    Row::get_arn(
         "GetSessionLogger",
         "sessionLogger",
         "sessionLoggerArn",
-        None,
         &["sessionLoggerArn", "customerManagedKey", "displayName"],
     )
-    .bind(&[BindingSpec::From(
-        "sessionLoggerArn",
-        "ListSessionLoggers",
-        "sessionLoggerArn",
-    )]),
-    Row::arn(
+    .same("sessionLoggerArn", "ListSessionLoggers"),
+    Row::get_arn(
         "GetTrustStore",
         "trustStore",
         "trustStoreArn",
-        None,
         &["trustStoreArn"],
     )
-    .bind(&[BindingSpec::From(
-        "trustStoreArn",
-        "ListTrustStores",
-        "trustStoreArn",
-    )]),
-    Row::arn(
+    .same("trustStoreArn", "ListTrustStores"),
+    Row::get_arn(
         "GetUserAccessLoggingSettings",
         "userAccessLoggingSettings",
         "userAccessLoggingSettingsArn",
-        None,
         &["userAccessLoggingSettingsArn", "kinesisStreamArn"],
     )
-    .bind(&[BindingSpec::From(
+    .same(
         "userAccessLoggingSettingsArn",
         "ListUserAccessLoggingSettings",
-        "userAccessLoggingSettingsArn",
-    )]),
-    Row::arn(
+    ),
+    Row::get_arn(
         "GetUserSettings",
         "userSettings",
         "userSettingsArn",
-        None,
         &[
             "userSettingsArn",
             "copyAllowed",
@@ -152,61 +116,58 @@ const ROWS: &[Row] = &[
             "webAuthnAllowed",
         ],
     )
-    .bind(&[BindingSpec::From(
-        "userSettingsArn",
-        "ListUserSettings",
-        "userSettingsArn",
-    )]),
-    Row::arn(
+    .same("userSettingsArn", "ListUserSettings"),
+    Row::list_arn(
         "ListBrowserSettings",
         "browserSettings",
         "browserSettingsArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["browserSettingsArn"],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListDataProtectionSettings",
         "dataProtectionSettings",
         "dataProtectionSettingsArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["dataProtectionSettingsArn", "displayName", "description"],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListIdentityProviders",
         "identityProviders",
         "identityProviderArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "identityProviderArn",
             "identityProviderName",
             "identityProviderType",
         ],
     )
-    .bind(&[BindingSpec::From("portalArn", "ListPortals", "portalArn")])
-    .page(100),
-    Row::arn(
+    .same("portalArn", "ListPortals"),
+    Row::list_arn(
         "ListIpAccessSettings",
         "ipAccessSettings",
         "ipAccessSettingsArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["ipAccessSettingsArn", "displayName", "description"],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListNetworkSettings",
         "networkSettings",
         "networkSettingsArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["networkSettingsArn", "vpcId"],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListPortals",
         "portals",
         "portalArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "portalArn",
             "rendererType",
@@ -227,37 +188,37 @@ const ROWS: &[Row] = &[
             "maxConcurrentSessions",
             "portalCustomDomain",
         ],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListSessionLoggers",
         "sessionLoggers",
         "sessionLoggerArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["sessionLoggerArn", "displayName"],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListTrustStores",
         "trustStores",
         "trustStoreArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["trustStoreArn"],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListUserAccessLoggingSettings",
         "userAccessLoggingSettings",
         "userAccessLoggingSettingsArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &["userAccessLoggingSettingsArn", "kinesisStreamArn"],
-    )
-    .page(100),
-    Row::arn(
+    ),
+    Row::list_arn(
         "ListUserSettings",
         "userSettings",
         "userSettingsArn",
-        Some(("nextToken", "nextToken")),
+        NEXT_LOWER,
+        100,
         &[
             "userSettingsArn",
             "copyAllowed",
@@ -270,10 +231,5 @@ const ROWS: &[Row] = &[
             "deepLinkAllowed",
             "webAuthnAllowed",
         ],
-    )
-    .page(100),
+    ),
 ];
-
-pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    super::rows::compiled(ROWS)
-}

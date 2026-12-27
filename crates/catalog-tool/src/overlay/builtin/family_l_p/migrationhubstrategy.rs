@@ -2,86 +2,33 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::context(
-        ops![
-            GetApplicationComponentDetails,
-            GetApplicationComponentStrategies
-        ],
-        "applicationComponentId",
-    ),
-    Group::context(
-        ops![
-            GetAssessment,
-            GetImportFileTask,
-            GetRecommendationReportDetails
-        ],
-        "id",
-    ),
-    Group::defer(
-        ops![
-            GetLatestAssessmentId,
-            GetPortfolioPreferences,
-            GetPortfolioSummary
-        ],
-        "Settings and reference data, not a resource collection. Pinned operations: Gets settings, references, or state.",
-    ),
-    Group::context(ops![GetServerDetails, GetServerStrategies], "serverId"),
-    Group::deny(
-        ops![
-            PutPortfolioPreferences,
-            StartAssessment,
-            StartImportFileTask,
-            StartRecommendationReportGeneration,
-            StopAssessment,
-            UpdateApplicationComponentConfig,
-            UpdateServerConfig
-        ],
-        DenyReason::Mutating,
-    ),
-];
+const GROUPS: &[Group] = decision_groups! {
+    context("applicationComponentId") => [
+        GetApplicationComponentDetails, GetApplicationComponentStrategies,
+    ],
+    context("id") => [GetAssessment, GetImportFileTask, GetRecommendationReportDetails],
+    defer("Settings and reference data, not a resource collection. Pinned operations: Gets settings, references, or state.") => [
+        GetLatestAssessmentId, GetPortfolioPreferences, GetPortfolioSummary,
+    ],
+    context("serverId") => [GetServerDetails, GetServerStrategies],
+    deny(DenyReason::Mutating) => [
+        PutPortfolioPreferences, StartAssessment, StartImportFileTask,
+        StartRecommendationReportGeneration, StopAssessment, UpdateApplicationComponentConfig,
+        UpdateServerConfig,
+    ],
+};
 
 const RESOURCES: &[Resource] = &[
-    Resource::home_region_inventory(
-        "ListCollectors",
-        "Collectors",
-        Id::Key(&["collectorId"]),
-        Some(("nextToken", "nextToken")),
-        &["collectorId", "hostName"],
-        None,
-    ),
-    Resource::home_region_inventory(
-        "ListAnalyzableServers",
-        "analyzableServers",
-        Id::Key(&["hostname"]),
-        Some(("nextToken", "nextToken")),
-        &["hostname", "ipAddress"],
-        None,
-    ),
-    Resource::home_region_inventory(
-        "ListServers",
-        "serverInfos",
-        Id::Key(&["id"]),
-        Some(("nextToken", "nextToken")),
-        &["id", "name"],
-        None,
-    ),
-    Resource::home_region_inventory(
-        "ListApplicationComponents",
-        "applicationComponentInfos",
-        Id::Key(&["id"]),
-        Some(("nextToken", "nextToken")),
-        &["id", "name"],
-        None,
-    ),
-    Resource::home_region_inventory(
-        "ListImportFileTask",
-        "taskInfos",
-        Id::Key(&["id"]),
-        Some(("nextToken", "nextToken")),
-        &["id", "status"],
-        None,
-    ),
+    inventory!(HomeRegion "ListCollectors", "Collectors", Id::Key(&["collectorId"]), LowerNext,
+        &["collectorId", "hostName"]),
+    inventory!(HomeRegion "ListAnalyzableServers", "analyzableServers", Id::Key(&["hostname"]), LowerNext,
+        &["hostname", "ipAddress"]),
+    inventory!(HomeRegion "ListServers", "serverInfos", Id::Key(&["id"]), LowerNext,
+        &["id", "name"]),
+    inventory!(HomeRegion "ListApplicationComponents", "applicationComponentInfos", Id::Key(&["id"]), LowerNext,
+        &["id", "name"]),
+    inventory!(HomeRegion "ListImportFileTask", "taskInfos", Id::Key(&["id"]), LowerNext,
+        &["id", "status"]),
 ];
 
 define_overlay!("migrationhubstrategy", GROUPS, RESOURCES);

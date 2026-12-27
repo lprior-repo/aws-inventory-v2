@@ -1,5 +1,5 @@
 use super::metadata::IndexedFields;
-use super::{RuntimeCatalogError, metadata};
+use super::{RuntimeCatalogError, metadata, validation};
 use crate::{
     catalog::runtime::{ExecutionBranch, RequestRouting},
     record::{FieldId, MapRef, ValueRef},
@@ -253,13 +253,12 @@ pub(super) fn validate_plans(plans: &[super::CallablePlan<'_>]) -> Result<(), Ru
         let item = list.element()?.ok_or(RuntimeCatalogError::Capability)?;
         let address = super::tags::resolve(service, item, address_path)?;
         let cache = super::tags::resolve(service, item, cache_minutes_path)?;
-        if !matches!(
-            super::tags::target_kind(service, address)?,
-            "string" | "enum"
-        ) || !matches!(
-            super::tags::target_kind(service, cache)?,
-            "integer" | "long" | "short"
-        ) {
+        if !validation::text_kind(super::tags::target_kind(service, address)?)
+            || !matches!(
+                super::tags::target_kind(service, cache)?,
+                "integer" | "long" | "short"
+            )
+        {
             return Err(RuntimeCatalogError::Capability);
         }
     }

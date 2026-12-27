@@ -245,9 +245,7 @@ fn publish_opportunities(
     top: usize,
     context: Publishing,
 ) -> Result<Assessment, Error> {
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(opportunity_evidence.amounts().len())
-        .map_err(|_| Error::Allocation)?;
+    let mut rows = crate::try_vec_exact(opportunity_evidence.amounts().len(), Error::Allocation)?;
     let mut currency = None;
     let mut basis = None;
     for amount in opportunity_evidence.amounts() {
@@ -427,10 +425,7 @@ fn count_evaluated_subjects(
 fn rule_skip_explanations(
     rule: &e06::RuleEvaluation<'_, '_>,
 ) -> Result<Box<[RuleSkipExplanation]>, Error> {
-    let mut explanations = Vec::new();
-    explanations
-        .try_reserve_exact(rule.skips().len())
-        .map_err(|_| Error::Allocation)?;
+    let mut explanations = crate::try_vec_exact(rule.skips().len(), Error::Allocation)?;
     for skipped in rule
         .skips()
         .iter()
@@ -572,10 +567,7 @@ fn scope_identity_with_prefix(prefix: &str, scope: &ScopeKey) -> Result<String, 
 }
 
 fn single_source(source: String) -> Result<Box<[String]>, Error> {
-    let mut sources = Vec::new();
-    sources
-        .try_reserve_exact(1)
-        .map_err(|_| Error::Allocation)?;
+    let mut sources = crate::try_vec_exact(1, Error::Allocation)?;
     sources.push(source);
     Ok(sources.into_boxed_slice())
 }
@@ -678,10 +670,7 @@ fn unknown_scope_explanations(
     evidence: &e05::Assessment,
 ) -> Result<Box<[UnknownScopeExplanation]>, Error> {
     let bound = explanation_capacity(intake, evidence)?;
-    let mut explanations = Vec::new();
-    explanations
-        .try_reserve_exact(bound)
-        .map_err(|_| Error::Allocation)?;
+    let mut explanations = crate::try_vec_exact(bound, Error::Allocation)?;
     unobserved_resource_explanations(rule, evidence, &mut explanations)?;
     incomplete_intake_scope_explanations(intake, &mut explanations)?;
     unknown_opportunity_scope_explanations(intake, evidence, &mut explanations)?;

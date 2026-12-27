@@ -324,10 +324,8 @@ pub fn compare_declared_configurations_with_source<'a>(
         catalog,
         &previews,
     )?;
-    let mut source_associations = Vec::new();
-    source_associations
-        .try_reserve_exact(report.comparisons.len())
-        .map_err(|_| ConfigComparisonError::Allocation)?;
+    let mut source_associations =
+        crate::try_vec_exact(report.comparisons.len(), ConfigComparisonError::Allocation)?;
     for comparison in &mut report.comparisons {
         let association = match associations.get(comparison.declaration_index()) {
             Some(association) => Arc::clone(association),
@@ -398,10 +396,7 @@ fn compare_declared_preview_set<'a>(
         .checked_mul(properties.len())
         .filter(|count| *count <= MAX_COMPARISON_RESULTS)
         .ok_or(ConfigComparisonError::PropertyCountLimitExceeded)?;
-    let mut comparisons = Vec::new();
-    comparisons
-        .try_reserve_exact(result_count)
-        .map_err(|_| ConfigComparisonError::Allocation)?;
+    let mut comparisons = crate::try_vec_exact(result_count, ConfigComparisonError::Allocation)?;
     let mut counts = ConfigComparisonCounts {
         evidence: 0,
         unknown: 0,
@@ -448,10 +443,8 @@ fn compare_declared_preview_set<'a>(
             &mut counts,
         )?;
     }
-    let mut source_associations = Vec::new();
-    source_associations
-        .try_reserve_exact(comparisons.len())
-        .map_err(|_| ConfigComparisonError::Allocation)?;
+    let mut source_associations =
+        crate::try_vec_exact(comparisons.len(), ConfigComparisonError::Allocation)?;
     for comparison in &mut comparisons {
         let association = Arc::new(DeclarationSourceAssociation::SourceUnknown {
             reason: DeclarationSourceUnknownReason::ProvenanceUnbound,
@@ -537,10 +530,7 @@ fn duplicate_declaration_identities<'identity, 'endpoint>(
     endpoints: &[Endpoint<'endpoint>],
     capture: Option<&'identity CloudFormationTemplateCapture>,
 ) -> Result<Vec<bool>, ConfigComparisonError> {
-    let mut identities = Vec::new();
-    identities
-        .try_reserve_exact(previews.len())
-        .map_err(|_| ConfigComparisonError::Allocation)?;
+    let mut identities = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
     for (index, (preview, endpoint)) in previews.iter().zip(endpoints).enumerate() {
         let resource_id = match capture {
             Some(capture) => captured_resource_id(Some(capture), preview.declaration_id()),
@@ -557,10 +547,7 @@ fn duplicate_declaration_identities<'identity, 'endpoint>(
                 .then_with(|| left_id.cmp(right_id))
         },
     );
-    let mut duplicates = Vec::new();
-    duplicates
-        .try_reserve_exact(previews.len())
-        .map_err(|_| ConfigComparisonError::Allocation)?;
+    let mut duplicates = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
     duplicates.resize(previews.len(), false);
     let mut start = 0usize;
     while start < identities.len() {

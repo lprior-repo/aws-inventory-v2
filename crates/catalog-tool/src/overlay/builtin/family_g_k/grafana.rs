@@ -2,10 +2,8 @@ use super::policy;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![];
-    policy::finish(
+    policy::finish_empty(
         "grafana",
-        approved,
         DEFERRED,
         "ListPermissions and ListWorkspaceServiceAccounts require WorkspaceId, but ListWorkspaces is denied because workspace responses may contain grafanaToken. ListWorkspaceServiceAccountTokens requires both WorkspaceId and ServiceAccountId, has no callable parent chain, and exposes token metadata. ListVersions is an AWS-managed Grafana software-version catalog, not account-owned inventory.",
         &[

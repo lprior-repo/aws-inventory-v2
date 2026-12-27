@@ -66,16 +66,10 @@ pub struct ContainersSavingsReport {
 }
 
 impl ContainersSavingsReport {
-    pub fn csv(&self) -> &str {
-        &self.csv
-    }
-
-    pub fn unpriced(&self) -> &[UnpricedContainersFinding] {
-        &self.unpriced
-    }
-
-    pub fn unknown_scope(&self) -> &[UnknownScopeContainersFinding] {
-        &self.unknown_scope
+    read_fields! {
+        borrow csv: &str;
+        borrow unpriced: &[UnpricedContainersFinding];
+        borrow unknown_scope: &[UnknownScopeContainersFinding];
     }
 }
 

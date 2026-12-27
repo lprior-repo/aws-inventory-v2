@@ -16,280 +16,201 @@ struct Tags {
     parents: &'static [Parent],
 }
 
+impl Tags {
+    const fn resource(service: &'static str, parents: &'static [Parent]) -> Self {
+        Self {
+            service,
+            operation: "ListTagsForResource",
+            input: "ResourceArn",
+            output: "Tags",
+            fields: None,
+            token: None,
+            parents,
+        }
+    }
+
+    const fn lower_camel(service: &'static str, parents: &'static [Parent]) -> Self {
+        Self {
+            input: "resourceArn",
+            output: "tags",
+            ..Self::resource(service, parents)
+        }
+    }
+}
+
 const TAGS: &[Tags] = &[
     Tags {
-        service: "sagemaker",
         operation: "ListTags",
-        input: "ResourceArn",
-        output: "Tags",
         fields: Some(("Key", "Value")),
         token: Some("NextToken"),
-        parents: parents::SAGEMAKER,
+        ..Tags::resource("sagemaker", parents::SAGEMAKER)
     },
     Tags {
-        service: "s3-control",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
         fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[
-            ("ListStorageLensGroups", "StorageLensGroupArn"),
-            ("ListAccessGrantsInstances", "AccessGrantsInstanceArn"),
-            ("ListAccessGrantsLocations", "AccessGrantsLocationArn"),
-            ("ListAccessGrants", "AccessGrantArn"),
-        ],
+        ..Tags::resource(
+            "s3-control",
+            &[
+                ("ListStorageLensGroups", "StorageLensGroupArn"),
+                ("ListAccessGrantsInstances", "AccessGrantsInstanceArn"),
+                ("ListAccessGrantsLocations", "AccessGrantsLocationArn"),
+                ("ListAccessGrants", "AccessGrantArn"),
+            ],
+        )
     },
     Tags {
-        service: "route-53-domains",
         operation: "ListTagsForDomain",
         input: "DomainName",
         output: "TagList",
         fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[("ListDomains", "DomainName")],
+        ..Tags::resource("route-53-domains", &[("ListDomains", "DomainName")])
     },
     Tags {
-        service: "route53-recovery-readiness",
         operation: "ListTagsForResources",
-        input: "ResourceArn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[
-            ("ListCells", "CellArn"),
-            ("ListReadinessChecks", "ReadinessCheckArn"),
-            ("ListRecoveryGroups", "RecoveryGroupArn"),
-            ("ListResourceSets", "ResourceSetArn"),
-        ],
+        ..Tags::resource(
+            "route53-recovery-readiness",
+            &[
+                ("ListCells", "CellArn"),
+                ("ListReadinessChecks", "ReadinessCheckArn"),
+                ("ListRecoveryGroups", "RecoveryGroupArn"),
+                ("ListResourceSets", "ResourceSetArn"),
+            ],
+        )
     },
-    Tags {
-        service: "qconnect",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+    Tags::lower_camel(
+        "qconnect",
+        &[
             ("ListAssistants", "assistantArn"),
             ("ListKnowledgeBases", "knowledgeBaseArn"),
             ("ListAssistantAssociations", "assistantAssociationArn"),
         ],
-    },
+    ),
     Tags {
-        service: "quicksight",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
         fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[
-            ("ListAnalyses", "Arn"),
-            ("ListDashboards", "Arn"),
-            ("ListDataSets", "Arn"),
-            ("ListDataSources", "Arn"),
-            ("ListFolders", "Arn"),
-            ("ListThemes", "Arn"),
-            ("ListVPCConnections", "Arn"),
-        ],
+        ..Tags::resource(
+            "quicksight",
+            &[
+                ("ListAnalyses", "Arn"),
+                ("ListDashboards", "Arn"),
+                ("ListDataSets", "Arn"),
+                ("ListDataSources", "Arn"),
+                ("ListFolders", "Arn"),
+                ("ListThemes", "Arn"),
+                ("ListVPCConnections", "Arn"),
+            ],
+        )
     },
     Tags {
-        service: "redshift-serverless",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
         fields: Some(("key", "value")),
-        token: None,
-        parents: &[
-            ("ListNamespaces", "namespaceArn"),
-            ("ListWorkgroups", "workgroupArn"),
-            ("ListSnapshots", "snapshotArn"),
-        ],
+        ..Tags::lower_camel(
+            "redshift-serverless",
+            &[
+                ("ListNamespaces", "namespaceArn"),
+                ("ListWorkgroups", "workgroupArn"),
+                ("ListSnapshots", "snapshotArn"),
+            ],
+        )
     },
-    Tags {
-        service: "repostspace",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[("ListSpaces", "arn")],
-    },
-    Tags {
-        service: "resiliencehub",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+    Tags::lower_camel("repostspace", &[("ListSpaces", "arn")]),
+    Tags::lower_camel(
+        "resiliencehub",
+        &[
             ("ListApps", "appArn"),
             ("ListResiliencyPolicies", "policyArn"),
             ("ListAppAssessments", "assessmentArn"),
         ],
-    },
-    Tags {
-        service: "resiliencehubv2",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+    ),
+    Tags::lower_camel(
+        "resiliencehubv2",
+        &[
             ("ListServices", "serviceArn"),
             ("ListPolicies", "policyArn"),
         ],
-    },
+    ),
     Tags {
-        service: "resource-explorer-2",
-        operation: "ListTagsForResource",
         input: "resourceArn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[("ListViews", "$"), ("GetIndex", "Arn")],
+        ..Tags::resource(
+            "resource-explorer-2",
+            &[("ListViews", "$"), ("GetIndex", "Arn")],
+        )
     },
     Tags {
-        service: "resource-groups",
         operation: "GetTags",
         input: "Arn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[("ListGroups", "GroupArn")],
+        ..Tags::resource("resource-groups", &[("ListGroups", "GroupArn")])
     },
     Tags {
-        service: "rolesanywhere",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
         fields: Some(("key", "value")),
-        token: None,
-        parents: &[
-            ("ListCrls", "crlArn"),
-            ("ListProfiles", "profileArn"),
-            ("ListTrustAnchors", "trustAnchorArn"),
-        ],
+        ..Tags::lower_camel(
+            "rolesanywhere",
+            &[
+                ("ListCrls", "crlArn"),
+                ("ListProfiles", "profileArn"),
+                ("ListTrustAnchors", "trustAnchorArn"),
+            ],
+        )
     },
-    Tags {
-        service: "route53-recovery-control-config",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[
+    Tags::resource(
+        "route53-recovery-control-config",
+        &[
             ("ListClusters", "ClusterArn"),
             ("ListControlPanels", "ControlPanelArn"),
             ("ListRoutingControls", "RoutingControlArn"),
         ],
-    },
+    ),
+    Tags::resource("route53profiles", &[("ListProfiles", "Arn")]),
     Tags {
-        service: "route53profiles",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[("ListProfiles", "Arn")],
-    },
-    Tags {
-        service: "route53resolver",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
         fields: Some(("Key", "Value")),
         token: Some("NextToken"),
-        parents: &[
-            ("ListResolverEndpoints", "Arn"),
-            ("ListResolverRules", "Arn"),
-            ("ListResolverQueryLogConfigs", "Arn"),
-            ("ListFirewallDomainLists", "Arn"),
-            ("ListFirewallRuleGroups", "Arn"),
-            ("ListOutpostResolvers", "Arn"),
-        ],
+        ..Tags::resource(
+            "route53resolver",
+            &[
+                ("ListResolverEndpoints", "Arn"),
+                ("ListResolverRules", "Arn"),
+                ("ListResolverQueryLogConfigs", "Arn"),
+                ("ListFirewallDomainLists", "Arn"),
+                ("ListFirewallRuleGroups", "Arn"),
+                ("ListOutpostResolvers", "Arn"),
+            ],
+        )
     },
-    Tags {
-        service: "s3tables",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[("ListTableBuckets", "arn"), ("ListTables", "tableARN")],
-    },
-    Tags {
-        service: "s3vectors",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+    Tags::lower_camel(
+        "s3tables",
+        &[("ListTableBuckets", "arn"), ("ListTables", "tableARN")],
+    ),
+    Tags::lower_camel(
+        "s3vectors",
+        &[
             ("ListVectorBuckets", "vectorBucketArn"),
             ("ListIndexes", "indexArn"),
         ],
-    },
-    Tags {
-        service: "sagemaker-geospatial",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[
+    ),
+    Tags::resource(
+        "sagemaker-geospatial",
+        &[
             ("ListEarthObservationJobs", "Arn"),
             ("ListVectorEnrichmentJobs", "Arn"),
         ],
-    },
+    ),
+    Tags::lower_camel(
+        "savingsplans",
+        &[("DescribeSavingsPlans", "savingsPlanArn")],
+    ),
     Tags {
-        service: "savingsplans",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[("DescribeSavingsPlans", "savingsPlanArn")],
-    },
-    Tags {
-        service: "scheduler",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
         fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[("ListScheduleGroups", "Arn")],
+        ..Tags::resource("scheduler", &[("ListScheduleGroups", "Arn")])
     },
-    Tags {
-        service: "schemas",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[
+    Tags::resource(
+        "schemas",
+        &[
             ("ListDiscoverers", "DiscovererArn"),
             ("ListRegistries", "RegistryArn"),
             ("ListSchemas", "SchemaArn"),
         ],
-    },
-    Tags {
-        service: "security-ir",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[("ListMemberships", "membershipArn")],
-    },
-    Tags {
-        service: "securityhub",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[
+    ),
+    Tags::lower_camel("security-ir", &[("ListMemberships", "membershipArn")]),
+    Tags::resource(
+        "securityhub",
+        &[
             ("DescribeHub", "HubArn"),
             ("DescribeActionTargets", "ActionTargetArn"),
             ("ListFindingAggregators", "FindingAggregatorArn"),
@@ -297,161 +218,102 @@ const TAGS: &[Tags] = &[
             ("ListAutomationRules", "RuleArn"),
             ("GetInsights", "InsightArn"),
         ],
-    },
+    ),
     Tags {
-        service: "securitylake",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
         fields: Some(("key", "value")),
-        token: None,
-        parents: &[("ListSubscribers", "subscriberArn")],
+        ..Tags::lower_camel("securitylake", &[("ListSubscribers", "subscriberArn")])
     },
+    Tags::lower_camel(
+        "service-catalog-appregistry",
+        &[("ListApplications", "arn"), ("ListAttributeGroups", "arn")],
+    ),
     Tags {
-        service: "service-catalog-appregistry",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[("ListApplications", "arn"), ("ListAttributeGroups", "arn")],
-    },
-    Tags {
-        service: "servicediscovery",
-        operation: "ListTagsForResource",
         input: "ResourceARN",
-        output: "Tags",
         fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[("ListServices", "Arn")],
+        ..Tags::resource("servicediscovery", &[("ListServices", "Arn")])
     },
     Tags {
-        service: "sesv2",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
         fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[("ListTenants", "TenantArn")],
+        ..Tags::resource("sesv2", &[("ListTenants", "TenantArn")])
     },
     Tags {
-        service: "shield",
-        operation: "ListTagsForResource",
         input: "ResourceARN",
-        output: "Tags",
         fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[
-            ("ListProtectionGroups", "ProtectionGroupArn"),
-            ("ListProtections", "ProtectionArn"),
-        ],
+        ..Tags::resource(
+            "shield",
+            &[
+                ("ListProtectionGroups", "ProtectionGroupArn"),
+                ("ListProtections", "ProtectionArn"),
+            ],
+        )
     },
-    Tags {
-        service: "signer",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[("ListSigningProfiles", "arn")],
-    },
-    Tags {
-        service: "snow-device-management",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+    Tags::lower_camel("signer", &[("ListSigningProfiles", "arn")]),
+    Tags::lower_camel(
+        "snow-device-management",
+        &[
             ("ListDevices", "managedDeviceArn"),
             ("ListTasks", "taskArn"),
         ],
-    },
+    ),
     Tags {
-        service: "socialmessaging",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
         fields: Some(("key", "value")),
-        token: None,
-        parents: &[("ListLinkedWhatsAppBusinessAccounts", "arn")],
+        ..Tags::lower_camel(
+            "socialmessaging",
+            &[("ListLinkedWhatsAppBusinessAccounts", "arn")],
+        )
     },
     Tags {
-        service: "ssm-contacts",
-        operation: "ListTagsForResource",
         input: "ResourceARN",
-        output: "Tags",
         fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[
-            ("ListContacts", "ContactArn"),
-            ("ListRotations", "RotationArn"),
-        ],
+        ..Tags::resource(
+            "ssm-contacts",
+            &[
+                ("ListContacts", "ContactArn"),
+                ("ListRotations", "RotationArn"),
+            ],
+        )
     },
-    Tags {
-        service: "ssm-incidents",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+    Tags::lower_camel(
+        "ssm-incidents",
+        &[
             ("ListResponsePlans", "arn"),
             ("ListReplicationSets", "$"),
             ("ListIncidentRecords", "arn"),
         ],
-    },
-    Tags {
-        service: "ssm-sap",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+    ),
+    Tags::lower_camel(
+        "ssm-sap",
+        &[
             ("ListApplications", "Arn"),
             ("ListComponents", "Arn"),
             ("ListDatabases", "Arn"),
         ],
-    },
+    ),
     Tags {
-        service: "storage-gateway",
-        operation: "ListTagsForResource",
         input: "ResourceARN",
-        output: "Tags",
         fields: Some(("Key", "Value")),
         token: Some("Marker"),
-        parents: &[
-            ("ListGateways", "GatewayARN"),
-            ("ListFileShares", "FileShareARN"),
-            ("ListFileSystemAssociations", "FileSystemAssociationARN"),
-            ("ListTapePools", "PoolARN"),
-            ("ListTapes", "TapeARN"),
-            ("ListVolumes", "VolumeARN"),
-            ("DescribeTapeArchives", "TapeARN"),
-        ],
+        ..Tags::resource(
+            "storage-gateway",
+            &[
+                ("ListGateways", "GatewayARN"),
+                ("ListFileShares", "FileShareARN"),
+                ("ListFileSystemAssociations", "FileSystemAssociationARN"),
+                ("ListTapePools", "PoolARN"),
+                ("ListTapes", "TapeARN"),
+                ("ListVolumes", "VolumeARN"),
+                ("DescribeTapeArchives", "TapeARN"),
+            ],
+        )
     },
-    Tags {
-        service: "supplychain",
-        operation: "ListTagsForResource",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+    Tags::lower_camel(
+        "supplychain",
+        &[
             ("ListDataLakeNamespaces", "arn"),
             ("ListDataLakeDatasets", "arn"),
         ],
-    },
-    Tags {
-        service: "synthetics",
-        operation: "ListTagsForResource",
-        input: "ResourceArn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[("ListGroups", "Arn")],
-    },
+    ),
+    Tags::resource("synthetics", &[("ListGroups", "Arn")]),
 ];
 
 pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameError> {

@@ -222,10 +222,7 @@ pub fn assess_observation(
         .checked_add(account.len())
         .and_then(|len| len.checked_add(region.len()))
         .ok_or(FactError::AllocationFailed)?;
-    let mut scope = Vec::new();
-    scope
-        .try_reserve_exact(scope_len)
-        .map_err(|_| FactError::AllocationFailed)?;
+    let mut scope = crate::try_vec_exact(scope_len, FactError::AllocationFailed)?;
     scope.extend_from_slice(b"aws/");
     scope.extend_from_slice(account);
     scope.push(b'/');

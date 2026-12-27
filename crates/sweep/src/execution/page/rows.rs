@@ -10,8 +10,7 @@ use inventory_core::{
 
 use crate::{SweepError, record, resource_projection};
 
-const MAX_PAGE_ROWS: usize = 100_000;
-const MAX_PAGE_REFERENCES: usize = 10_000;
+use super::assembly::{MAX_PAGE_REFERENCES, MAX_PAGE_ROWS};
 
 mod emission;
 mod relations;

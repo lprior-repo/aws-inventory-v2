@@ -1,25 +1,13 @@
-use super::super::construction::{Input, Inventory};
+use super::super::construction::{Input, Inventory, arn, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::arn(
-        "ListProfiles",
-        "ProfileSummaries",
-        "Arn",
-        Inventory::NEXT_REGION,
-    )
-    .query(&["Id"]),
-    Inventory::key(
-        "ListProfileAssociations",
-        "ProfileAssociations",
-        &["Id"],
-        Inventory::NEXT_REGION,
-    )
-    .query(&["ProfileId", "ResourceId"]),
-    Inventory::key(
+    arn("ListProfiles", "ProfileSummaries", "Arn").query(&["Id"]),
+    key("ListProfileAssociations", "ProfileAssociations", &["Id"])
+        .query(&["ProfileId", "ResourceId"]),
+    key(
         "ListProfileResourceAssociations",
         "ProfileResourceAssociations",
         &["Id"],
-        Inventory::NEXT_REGION,
     )
     .input(&[Input::Parent("ProfileId", "ListProfiles", "Id")]),
 ];

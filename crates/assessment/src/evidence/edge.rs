@@ -603,10 +603,7 @@ fn index_scopes<'scope, 'data>(
     if total_outcomes > MAX_INDEXED_SCOPE_OUTCOMES {
         return Err(EdgeIndexError::CountLimit);
     }
-    let mut indexed = Vec::new();
-    indexed
-        .try_reserve_exact(scopes.len())
-        .map_err(|_| EdgeIndexError::Allocation)?;
+    let mut indexed = crate::try_vec_exact(scopes.len(), EdgeIndexError::Allocation)?;
     if indexed.capacity() > MAX_SCOPE_OUTCOMES {
         return Err(EdgeIndexError::CountLimit);
     }
@@ -767,10 +764,7 @@ fn index_borrowed_references<'index, 'data>(
     if requested_forward_bytes > MAX_INDEX_STORAGE_BYTES {
         return Err(EdgeIndexError::StorageLimit);
     }
-    let mut forward = Vec::new();
-    forward
-        .try_reserve_exact(references.len())
-        .map_err(|_| EdgeIndexError::Allocation)?;
+    let mut forward = crate::try_vec_exact(references.len(), EdgeIndexError::Allocation)?;
     let forward_bytes = forward_storage_bytes(forward.capacity())?;
     check_capacity(forward.capacity(), 0, 0, 0, forward_bytes)?;
 
@@ -927,10 +921,7 @@ fn build_offsets<'data>(
     if requested_bytes > MAX_INDEX_STORAGE_BYTES {
         return Err(EdgeIndexError::StorageLimit);
     }
-    let mut offsets = Vec::new();
-    offsets
-        .try_reserve_exact(count)
-        .map_err(|_| EdgeIndexError::Allocation)?;
+    let mut offsets = crate::try_vec_exact(count, EdgeIndexError::Allocation)?;
     if offsets.capacity() > max_count {
         return Err(EdgeIndexError::CountLimit);
     }

@@ -565,10 +565,7 @@ pub fn classify_estate_report(
         total: rows.len(),
         ..EstateCounts::default()
     };
-    let mut records = Vec::new();
-    records
-        .try_reserve_exact(rows.len())
-        .map_err(|_| EstateError::AllocationFailed)?;
+    let mut records = crate::try_vec_exact(rows.len(), EstateError::AllocationFailed)?;
     for stored in rows.iter().copied() {
         let record = classifier.classify(stored, catalog)?;
         let bucket = match record.disposition {

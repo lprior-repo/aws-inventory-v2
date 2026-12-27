@@ -1,9 +1,7 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeApplication", project!(
-            read("ApplicationInfo", keys(&["ResourceGroupName"])?, Scope::Region, Paginator::None)?, ["ResourceGroupName"],
-            expand: from_binding("ResourceGroupName", "ListApplications", "ResourceGroupName")?)),
+    ("DescribeApplication", key_query_cursor("ApplicationInfo", &["ResourceGroupName"], Paginator::None, &["ResourceGroupName"], None, Some(("ResourceGroupName", "ListApplications", "ResourceGroupName")))?),
     key_listing("ListApplications", "ApplicationInfoList", "ResourceGroupName", "NextToken")?,
 }}
 

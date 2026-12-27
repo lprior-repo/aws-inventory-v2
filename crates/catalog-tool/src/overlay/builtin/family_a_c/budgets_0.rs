@@ -10,7 +10,7 @@ plans! { part_0 {
                 "Budgets",
                 Identity::Key(vec![path("BudgetName")?]),
                 Scope::Account,
-                token("NextToken", "NextToken")?,
+                same_token("NextToken")?,
             )?
         }),
 }}

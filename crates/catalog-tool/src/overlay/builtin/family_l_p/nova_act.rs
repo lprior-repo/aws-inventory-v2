@@ -2,39 +2,19 @@ use super::policy::{Group, Id, Resource};
 use crate::classes::DenyReason;
 
 use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = &[
-    Group::deny(
-        ops![
-            CreateAct,
-            CreateSession,
-            CreateWorkflowDefinition,
-            CreateWorkflowRun,
-            DeleteWorkflowDefinition,
-            DeleteWorkflowRun,
-            InvokeActStep,
-            UpdateAct,
-            UpdateWorkflowRun
-        ],
-        DenyReason::Mutating,
-    ),
-    Group::context(
-        ops![GetWorkflowDefinition, ListActs, ListWorkflowRuns],
-        "workflowDefinitionName",
-    ),
-    Group::context(
-        ops![GetWorkflowRun, ListSessions],
-        "workflowDefinitionName, workflowRunId",
-    ),
-    Group::context(ops![ListModels], "clientCompatibilityVersion"),
-];
+const GROUPS: &[Group] = decision_groups! {
+    deny(DenyReason::Mutating) => [
+        CreateAct, CreateSession, CreateWorkflowDefinition, CreateWorkflowRun,
+        DeleteWorkflowDefinition, DeleteWorkflowRun, InvokeActStep, UpdateAct, UpdateWorkflowRun,
+    ],
+    context("workflowDefinitionName") => [GetWorkflowDefinition, ListActs, ListWorkflowRuns],
+    context("workflowDefinitionName, workflowRunId") => [GetWorkflowRun, ListSessions],
+    context("clientCompatibilityVersion") => [ListModels],
+};
 
-const RESOURCES: &[Resource] = &[Resource::regional_inventory(
-    "ListWorkflowDefinitions",
-    "workflowDefinitionSummaries",
-    Id::Arn("workflowDefinitionArn"),
-    Some(("nextToken", "nextToken")),
-    &["workflowDefinitionArn", "workflowDefinitionName", "status"],
-    None,
-)];
+const RESOURCES: &[Resource] = &[
+    inventory!(Region "ListWorkflowDefinitions", "workflowDefinitionSummaries", Id::Arn("workflowDefinitionArn"), LowerNext,
+    &["workflowDefinitionArn", "workflowDefinitionName", "status"]),
+];
 
 define_overlay!("nova-act", GROUPS, RESOURCES);

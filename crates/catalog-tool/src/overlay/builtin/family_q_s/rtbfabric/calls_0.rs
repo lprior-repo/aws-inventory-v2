@@ -1,16 +1,6 @@
-use super::super::construction::Inventory;
+use super::super::construction::{Inventory, key};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory::key(
-        "ListRequesterGateways",
-        "gatewayIds",
-        &["$"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
-    Inventory::key(
-        "ListResponderGateways",
-        "gatewayIds",
-        &["$"],
-        Inventory::LOWER_NEXT_REGION,
-    ),
+    key("ListRequesterGateways", "gatewayIds", &["$"]).lower(),
+    key("ListResponderGateways", "gatewayIds", &["$"]).lower(),
 ];

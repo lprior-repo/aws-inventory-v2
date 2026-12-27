@@ -2,7 +2,7 @@ use super::support::*;
 
 plans! { part_0 {
     ("DescribeScalingPlans", project!(
-            read("ScalingPlans", Identity::Key(vec![path("ScalingPlanName")?, path("ScalingPlanVersion")?]), Scope::Region, token("NextToken", "NextToken")?)?, ["ScalingPlanName", "ScalingPlanVersion"])),
+            read("ScalingPlans", Identity::Key(vec![path("ScalingPlanName")?, path("ScalingPlanVersion")?]), Scope::Region, same_token("NextToken")?)?, ["ScalingPlanName", "ScalingPlanVersion"])),
 }}
 
 reviewed_deferrals! {

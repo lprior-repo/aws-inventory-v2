@@ -1,9 +1,7 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeRepositoryAssociation", project!(
-            super::regional_arn("RepositoryAssociation", "AssociationArn", None)?, ["AssociationArn"],
-            expand: from_binding( "AssociationArn", "ListRepositoryAssociations", "AssociationArn", )?)),
+    ("DescribeRepositoryAssociation", arn_expanded("RepositoryAssociation", "AssociationArn", None, &["AssociationArn"], ("AssociationArn", "ListRepositoryAssociations", "AssociationArn"))?),
     arn_listing("ListRepositoryAssociations", "RepositoryAssociationSummaries", "AssociationArn", "NextToken")?,
 }}
 

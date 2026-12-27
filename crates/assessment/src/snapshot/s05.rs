@@ -341,10 +341,7 @@ impl<'a> Reference<'a> {
             return Err(CodecError::Target);
         }
         if terms.len() != terms.capacity() {
-            let mut bounded = Vec::new();
-            bounded
-                .try_reserve_exact(terms.len())
-                .map_err(|_| CodecError::Bound)?;
+            let mut bounded = crate::try_vec_exact(terms.len(), CodecError::Bound)?;
             bounded.append(&mut terms);
             terms = bounded;
         }
@@ -844,10 +841,7 @@ impl<'a> ReferenceOutcome<'a> {
         let mut size = Encoder::new(Size(0));
         self.write(&mut size).map_err(|_| CodecError::Bound)?;
         let encoded_size = size.into_writer().0;
-        let mut output = Vec::new();
-        output
-            .try_reserve_exact(encoded_size)
-            .map_err(|_| CodecError::Bound)?;
+        let mut output = crate::try_vec_exact(encoded_size, CodecError::Bound)?;
         {
             let mut encoder = Encoder::new(&mut output);
             self.write(&mut encoder)?;
@@ -1021,10 +1015,7 @@ fn validate_evidence_keys(
 }
 
 fn copy_bounded<T: Copy>(items: &[T]) -> Result<Box<[T]>, CodecError> {
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(items.len())
-        .map_err(|_| CodecError::Bound)?;
+    let mut output = crate::try_vec_exact(items.len(), CodecError::Bound)?;
     output.extend_from_slice(items);
     Ok(output.into_boxed_slice())
 }
