@@ -1,5 +1,3 @@
-//! Checks visible to the report. An unavailable evidence source is not a negative observation.
-
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::ResourceKey, record::Record};
 use std::num::NonZeroU64;
 
@@ -73,8 +71,6 @@ pub enum Disposition {
     NotAssessed(&'static str),
 }
 
-/// Only admissible after the evaluator has matched an exact billed quantity
-/// and compatible quote. Use the canonical billing dimension, not the rule ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavingsClaim {
     pub dimension: &'static str,

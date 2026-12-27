@@ -15,7 +15,6 @@ plans! { part_3 {
     ("UpdateDomain", deferred_missing_binding(&["DomainName"], "Updates the properties of a domain, including creating or selecting a dead letter queue or an encryption key. After a domain is created, the name can’t be changed. Use this API or CreateDomain to enable identity resolution : set…")),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AddProfileKey, AssociateStreamForSegments, BatchGetCalculatedAttributeForProfile,
     BatchGetProfile, BatchPutProfileObject, CreateCalculatedAttributeDefinition, CreateDomain,

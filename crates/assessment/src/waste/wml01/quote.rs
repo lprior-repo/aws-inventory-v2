@@ -9,7 +9,6 @@ const FIXED_POINT_SCALE: i128 = 10_000_000_000;
 const MINOR_UNITS_PER_MICRO_USD: i128 = 10_000;
 pub(super) const ELIGIBLE_SERVICE_CODE: &str = "AmazonSageMaker";
 
-/// Digest of the region and service code a quote was priced under.
 pub(super) fn pricing_scope_digest(region: &str, service_code: &str) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"aws-inventory/wml01-pricing-scope/v1\0");
@@ -19,7 +18,6 @@ pub(super) fn pricing_scope_digest(region: &str, service_code: &str) -> [u8; 32]
     *hasher.finalize().as_bytes()
 }
 
-/// Digest of an instance type; binds the endpoint's type to a priced rate.
 pub fn instance_type_digest(instance_type: &str) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"aws-inventory/wml01-instance-type/v1\0");

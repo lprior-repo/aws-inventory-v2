@@ -20,7 +20,6 @@ fn list_async_jobs() -> Result<OperationOverlay, NameError> {
     })
 }
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     DescribeEntitiesDetectionV2Job, DescribeICD10CMInferenceJob, DescribePHIDetectionJob,
     DescribeRxNormInferenceJob, DescribeSNOMEDCTInferenceJob, DetectEntities, DetectEntitiesV2,

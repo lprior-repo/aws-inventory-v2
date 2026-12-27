@@ -3,10 +3,6 @@ use super::{
     classify, threshold_classification,
 };
 
-// Every test drives the one real production classifier; the Verus proof
-// harness in specs/verus/proofAiwml04.rs proves the same symbols, so these
-// are regression guards rather than a parallel model.
-
 const THRESHOLD: i128 = 100;
 const RATE: i128 = 10_000;
 
@@ -93,13 +89,8 @@ fn endpoint_evidence(hours: i128, lookback: i128) -> WorkloadEvidence {
     )
 }
 
-// ---------------------------------------------------------------------
-// GPU inference headroom
-// ---------------------------------------------------------------------
 #[test]
 fn gpu_happy_path() {
-    // 30% headroom over a 744-hour lookback = 223 idle hours (truncated).
-    // Invocation count is intentionally distinct from metered idle hours.
     let e = gpu_evidence(500, 744, 30, 0);
     assert_eq!(
         classify(CheckId::GpuInferenceHeadroom, e, resolved(), THRESHOLD),
@@ -111,7 +102,6 @@ fn gpu_happy_path() {
 
 #[test]
 fn gpu_exactly_at_threshold_is_priced() {
-    // headroom 100% * 100 hours = 100 idle hours = exactly the threshold.
     let e = gpu_evidence(1_000, 100, 100, 0);
     assert_eq!(
         classify(CheckId::GpuInferenceHeadroom, e, resolved(), THRESHOLD),
@@ -132,7 +122,6 @@ fn gpu_just_below_threshold_is_below() {
 
 #[test]
 fn gpu_healthy_utilization_is_below_threshold() {
-    // peak 90, min 85 => 5% of 744 hours = 37 idle hours.
     let e = gpu_evidence(50_000, 744, 90, 85);
     assert_eq!(
         classify(CheckId::GpuInferenceHeadroom, e, resolved(), THRESHOLD),
@@ -294,9 +283,6 @@ fn gpu_overflow_is_bounded_not_panicked() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Idle async endpoint
-// ---------------------------------------------------------------------
 #[test]
 fn endpoint_happy_path() {
     assert_eq!(
@@ -323,7 +309,6 @@ fn endpoint_happy_path() {
         ),
         Classification::NotAssessed(NotAssessedReason::MissingInvocations),
     );
-    // Positive observed invocation count makes an idle finding ineligible.
     let active = evidence(
         WorkloadKind::AsyncEndpoint,
         Some(1),
@@ -338,7 +323,6 @@ fn endpoint_happy_path() {
         classify(CheckId::IdleAsyncEndpoint, active, resolved(), THRESHOLD),
         Classification::NotEligible
     );
-    // 20 metered hours below threshold at rate 1, with no invocations.
     let e = endpoint_evidence(20, 744);
     assert_eq!(
         classify(CheckId::IdleAsyncEndpoint, e, resolved(), THRESHOLD),
@@ -611,9 +595,6 @@ fn sub_micro_rate_is_priced_with_one_final_floor() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Shared boundary properties
-// ---------------------------------------------------------------------
 #[test]
 fn missing_deployed_identity_is_not_assessed_for_both_ids() {
     let mut gpu = gpu_evidence(1_000, 744, 90, 0);

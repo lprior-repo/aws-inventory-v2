@@ -88,7 +88,6 @@ super::lowering::reviewed_service! {
     }
 }
 
-// Shared only by operations whose request and response both use Marker.
 fn marker_paginator() -> Result<Paginator, NameError> {
     let marker = path("Marker")?;
     Ok(Paginator::Tokens {

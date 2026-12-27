@@ -6,7 +6,6 @@ plans! { part_0 {
     ("ListAccounts", deferred(CHIME_RETIRED)),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociatePhoneNumberWithUser, AssociateSigninDelegateGroupsWithAccount,
     BatchCreateRoomMembership, BatchUnsuspendUser, BatchUpdateUser, CreateAccount, CreateBot,

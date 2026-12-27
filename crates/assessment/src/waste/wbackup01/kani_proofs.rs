@@ -1,7 +1,3 @@
-//! Kani harnesses for wbackup01: exact threshold either side, duplicate
-//! evidence isolation, protection blocks cleanup guidance, and missing
-//! creation time never becomes a finding.
-
 use super::{
     CheckId, CoreOutcome, EconomicEffect, FindingClass, NoEconomicClaimReason, Observed,
     ProtectionState, Remediation, Wbackup01Evidence, classify, classify_old_manual,
@@ -49,9 +45,6 @@ fn ebs_evidence(
     }
 }
 
-/// The old-manual threshold is exact on both sides for every timestamp pair:
-/// with a known manual, unprotected snapshot, Waste iff age >= 91 and
-/// BelowAgeThreshold iff age < 91; out-of-range ages are invalid observations.
 #[kani::proof]
 #[kani::unwind(8)]
 fn old_manual_threshold_is_exact_either_side() {
@@ -89,8 +82,6 @@ fn old_manual_threshold_is_exact_either_side() {
     }
 }
 
-/// The EBS unreferenced threshold is exact on both sides for every timestamp
-/// pair with a complete scope and no references.
 #[kani::proof]
 #[kani::unwind(8)]
 fn ebs_threshold_is_exact_either_side() {
@@ -129,8 +120,6 @@ fn ebs_threshold_is_exact_either_side() {
     }
 }
 
-/// Boundary exactness on concrete values: age exactly 91 flags, age 90 does
-/// not, for both checks.
 #[kani::proof]
 #[kani::unwind(8)]
 fn boundary_flags_at_and_just_below_threshold() {
@@ -165,9 +154,6 @@ fn boundary_flags_at_and_just_below_threshold() {
     assert!(matches!(ebs_at, CoreOutcome::Waste { age_days: 91 }));
 }
 
-/// Duplicate evidence yields one pack item per (check ID, snapshot ARN):
-/// evaluating the same subject twice publishes it once, and two subjects of
-/// the same check publish twice.
 #[kani::proof]
 #[kani::unwind(8)]
 fn duplicate_evidence_is_one_item_per_subject_and_id() {
@@ -187,8 +173,6 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() {
     assert_eq!(pack2.len(), 2);
 }
 
-/// A protected snapshot is an exclusion finding with no cleanup guidance, and
-/// never a waste finding with remediation attached.
 #[kani::proof]
 #[kani::unwind(8)]
 fn protection_blocks_cleanup_guidance() {
@@ -229,8 +213,6 @@ fn protection_blocks_cleanup_guidance() {
     );
 }
 
-/// Every protected lifecycle state, including retained policy and vault lock,
-/// is excluded regardless of age and cannot produce cleanup guidance.
 #[kani::proof]
 #[kani::unwind(8)]
 fn all_retention_states_block_cleanup_guidance() {
@@ -280,8 +262,6 @@ fn all_retention_states_block_cleanup_guidance() {
     }
 }
 
-/// Conflicting duplicates of the same subject fail closed in either input
-/// order, even when one observation alone would otherwise be a waste finding.
 #[kani::proof]
 #[kani::unwind(8)]
 fn conflicting_duplicates_are_unknown_in_either_order() {
@@ -317,8 +297,6 @@ fn conflicting_duplicates_are_unknown_in_either_order() {
     );
 }
 
-/// Removing the snapshot creation time yields NotAssessed, never a finding
-/// and never a zero-cost claim.
 #[kani::proof]
 #[kani::unwind(8)]
 fn missing_observation_and_dependency_scope_are_not_assessed() {

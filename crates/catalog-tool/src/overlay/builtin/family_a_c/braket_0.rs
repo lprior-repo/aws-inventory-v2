@@ -6,7 +6,6 @@ plans! { part_0 {
             super::regional_arn("spendingLimits", "spendingLimitArn", Some(("nextToken", "nextToken")))?, [])),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CancelJob, CancelQuantumTask, CreateJob, CreateQuantumTask, CreateSpendingLimit,
     DeleteSpendingLimit, GetDevice, GetJob, GetQuantumTask, ListTagsForResource, SearchJobs,

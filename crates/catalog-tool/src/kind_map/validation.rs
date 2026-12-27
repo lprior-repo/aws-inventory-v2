@@ -20,7 +20,6 @@ pub(super) fn require_known_relation_kinds<'a>(
 pub(super) fn row_error(line: usize, reason: &'static str) -> KindMapError {
     KindMapError::InvalidRow { line, reason }
 }
-/// Kinds load as `inventory_core::inventory::Kind`, which is stricter than a CFN type name.
 pub(super) fn valid_kind(value: &str) -> bool {
     inventory_core::inventory::Kind::is_valid(value)
 }
@@ -82,7 +81,6 @@ fn valid_calendar_day(year: u16, month: u8, day: u8) -> bool {
     };
     year > 0 && day > 0 && day <= max_day
 }
-/// Services load as `inventory_core::inventory::ServiceId`.
 pub(super) fn valid_service(value: &str) -> bool {
     inventory_core::inventory::ServiceId::is_valid(value)
 }

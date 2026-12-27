@@ -34,7 +34,6 @@ plans! { part_1 {
         }),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateAssessmentReportEvidenceFolder, BatchAssociateAssessmentReportEvidence,
     BatchCreateDelegationByAssessment, BatchDeleteDelegationByAssessment,

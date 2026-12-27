@@ -17,7 +17,6 @@ pub(super) fn field(shape: &Shape) -> Result<Option<(CatalogKey, Value)>, Compil
                 return Err(invalid());
             }
             let integer = matches!(&shape.kind, ShapeKind::IntEnum { .. });
-            // Smithy 2.0: an enum member's value defaults to its name; intEnum requires one.
             members
                 .iter()
                 .map(

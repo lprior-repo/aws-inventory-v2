@@ -1,5 +1,3 @@
-//! Snapshot-boundary scope outcomes for miss accounting.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MissScopeCompletion {
     Completed,

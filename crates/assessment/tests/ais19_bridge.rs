@@ -560,10 +560,6 @@ fn mismatched_generation_complete_claim_is_rejected_at_authority_encode() -> Tes
     Ok(())
 }
 
-// The first representable boundary is AuthoritySnapshot::encode: an
-// authority-complete claim with generation zero, or a generation differing
-// from its authority generation, is not persistable, so the typed Invalid
-// rejection happens here rather than in s18.
 fn complete_claim_encode_result(
     generation: u64,
     authority_generation: u64,
@@ -632,7 +628,6 @@ fn independent_scopes_observations() -> TestResult<IndependentScopeFacts> {
     )?;
     let inventory = inventory(&catalog, &file, &entries)?;
 
-    // Scope0 (the claimed account) advances on its own claim.
     let ghost = inventory_assessment::snapshot::s05::Endpoint::new(
         ACCOUNT,
         fixture::REGION,
@@ -650,8 +645,6 @@ fn independent_scopes_observations() -> TestResult<IndependentScopeFacts> {
     let own_transition =
         inventory.observe_miss_tracker(&mut tracker, completed_outcome("independent-1", 4))?;
 
-    // The independent account's scope never received the claim: a tracker
-    // scoped to it cannot match any scope carrying "independent-1".
     let other_scope = ScopeKey::new(
         AccountId::parse("210987654321")?,
         Region::parse(fixture::REGION)?,

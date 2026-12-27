@@ -71,13 +71,9 @@ pub enum DeliveryError {
     TargetExists,
 }
 
-/// Whether publication may replace an existing output entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clobber {
-    /// Plain `renameat`: an existing regular file is replaced.
     Replace,
-    /// `renameat2(RENAME_NOREPLACE)`: an existing entry of any type is
-    /// `TargetExists`, also when another process creates it meanwhile.
     Never,
 }
 
@@ -377,9 +373,6 @@ pub fn publish_report(
     publish_approved_bytes(approved, bytes, Clobber::Replace)
 }
 
-/// `publish_report` that never replaces: an existing `requested` entry, or
-/// one created by another process before the rename, is `TargetExists`, and
-/// the staged file is removed.
 pub fn publish_report_new(
     destination: impl AsRef<Path>,
     requested: &str,
@@ -550,8 +543,6 @@ fn publish_staged_file(
     )
 }
 
-/// After the rename: the parent is still the approved one, is fsynced, and
-/// `target` is the staged entry. Any failure is `PublicationIndeterminate`.
 #[cfg(target_os = "linux")]
 fn finish_publication(
     parent_path: &Path,
@@ -586,7 +577,6 @@ fn finish_publication(
     Ok(())
 }
 
-/// The one rename of a publication; with `Never`, `EEXIST` is `TargetExists`.
 #[cfg(target_os = "linux")]
 fn rename_entry(
     parent: &File,
@@ -700,9 +690,6 @@ fn publish_handle_relative(
 ) -> Result<FileIdentity, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
-/// A single new entry name under `destination`: the component rules of
-/// `classify_path` without the extension rule (a bundle directory has none).
-/// A caller checks `--output` with it before building the report.
 pub fn entry_name_valid(name: &str) -> bool {
     !is_absolute_path(name)
         && !name.contains(['/', '\\'])
@@ -710,13 +697,6 @@ pub fn entry_name_valid(name: &str) -> bool {
         && is_platform_safe_component(name)
 }
 
-/// The files of one multi-file `PreparedReport` as a new directory
-/// `destination/dir_name`, file `i` named `names[i]`: a private staging
-/// directory (0700) holding each file (`O_EXCL`, written, fsynced), fsynced
-/// itself, then published with one `RENAME_NOREPLACE` rename and an fsync of
-/// `destination`. The directory appears whole or not at all; an existing
-/// entry is `TargetExists`; a failure before the rename removes the staging
-/// directory. `byte_len` of the result is the bundle's total size.
 pub fn publish_bundle_new(
     destination: impl AsRef<Path>,
     dir_name: &str,
@@ -831,8 +811,6 @@ fn stage_and_rename_bundle(
     Ok(identity)
 }
 
-/// Removes the staging directory and its files after a failure before the
-/// rename; a cleanup failure is reported with the original error.
 #[cfg(target_os = "linux")]
 fn remove_staged_bundle(
     parent: &File,

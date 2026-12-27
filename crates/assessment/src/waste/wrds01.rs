@@ -784,8 +784,6 @@ pub fn classify_batch(
 #[cfg(not(inventory_verus))]
 pub fn assess_rds(view: &AssessmentView<'_>, request: &RdsRequest) -> RdsAssessment {
     let items = classify_batch(view, &request.inputs, request.policy, request.rates.clone());
-    // One instance-month is priced per resource. The largest saving wins and equal savings
-    // resolve to the smallest check id, so the published outcome ignores input order.
     let mut publication: Vec<(i128, RdsResult)> = Vec::new();
     for item in &items {
         let Classification::Priced { monthly_savings } = item.classification else {

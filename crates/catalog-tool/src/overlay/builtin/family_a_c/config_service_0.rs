@@ -26,7 +26,6 @@ plans! { part_2 {
     arn_listing("ListStoredQueries", "StoredQueryMetadata", "QueryArn", "NextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateResourceTypes, BatchGetAggregateResourceConfig, BatchGetResourceConfig,
     DeleteAggregationAuthorization, DeleteConfigRule, DeleteConfigurationAggregator,

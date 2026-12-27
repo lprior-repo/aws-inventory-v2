@@ -388,7 +388,6 @@ fn active_counterexamples_are_not_eligible() {
 fn retention_blocks_guidance_including_adjacent_and_invalid() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1);
-    // age 29 < retention 30 => blocked; adjacent age 30 => eligible.
     assert_eq!(
         classify(
             CheckId::UnattachedVolume,
@@ -418,7 +417,6 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
         ),
         Classification::NotEligible
     );
-    // invalid adjacent values: negative age or negative retention.
     assert_eq!(
         classify(
             CheckId::UnattachedVolume,
@@ -646,8 +644,6 @@ mod consumer {
             .iter()
             .map(|key| (key, b"cur://containers" as &[u8]))
             .collect();
-        // Bare subject IDs are not unique across resource kinds. Bind each
-        // finding to its full resource key instead of using ambiguous fallback.
         let finding_resources: Vec<_> = findings
             .iter()
             .copied()
@@ -756,8 +752,6 @@ mod consumer {
 
     #[test]
     fn rejected_subject_projects_nothing_and_recovery_projects_again() {
-        // Rejected: the rate is unresolved, so nothing is priced and no
-        // recommendation exists to project — never an amount, never a zero.
         let rejected = project_savings(
             CheckId::UnattachedVolume,
             "AWS::EC2::Volume",
@@ -767,8 +761,6 @@ mod consumer {
             true,
         );
         assert!(rejected.is_err());
-        // Recovery: resolving the rate projects the same subject again with
-        // the same stable identity and a proven amount.
         let recovered = project_savings(
             CheckId::UnattachedVolume,
             "AWS::EC2::Volume",

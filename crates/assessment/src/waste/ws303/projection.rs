@@ -1,11 +1,3 @@
-//! WS303-specific binding between classified evidence and public savings input.
-//!
-//! The generic CSV contract deliberately accepts caller-supplied decimal
-//! amounts. This adapter narrows that contract for WS303: the finding's
-//! `AmountBasis` must come from the same classification, known amounts must
-//! equal that basis exactly, and an absent or unpublished basis cannot inject
-//! an amount into the generic projection.
-
 use crate::evidence::fact::{AmountBasis, MAX_SUBJECT_KEY_BYTES};
 use crate::evidence::view::FindingView;
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
@@ -33,7 +25,6 @@ pub enum ProjectionError {
     Input(#[from] SavingsInputError),
 }
 
-/// A classification together with the only amount basis its evidence proves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment {
     check: CheckId,
@@ -86,12 +77,6 @@ fn monthly_growth_signal(evidence: BucketEvidence) -> Option<i128> {
     })
 }
 
-/// Classify real WS303 evidence and bind its amount basis.
-///
-/// A hygiene match without a fully evidenced, authoritative price remains an
-/// unpriced Finding with an uncertain zero basis. Below-threshold, missing,
-/// invalid, protected, and ineligible evidence remains explicitly unassessed
-/// or absent; no such outcome implies zero cost.
 pub fn assess(
     check: CheckId,
     evidence: BucketEvidence,
@@ -146,8 +131,6 @@ pub fn assess(
     })
 }
 
-/// Bind a WS303 finding and decimal-USD recommendation before the unchanged
-/// generic savings CSV contract consumes them.
 pub fn project_recommendation<'a>(
     finding: FindingView<'a>,
     assessment: Assessment,
@@ -161,7 +144,6 @@ pub fn project_recommendation<'a>(
     if finding.resource().kind.as_str() != "AWS::S3::Bucket" {
         return Err(ProjectionError::FindingMismatch);
     }
-    // Validate the original public input even when policy suppresses its amount.
     let input = SavingsRecommendationInput::new(finding, amount, currency, billing_period)?;
     let fact = finding.finding();
     if fact.rule_id() != assessment.check.as_str().as_bytes()
@@ -203,8 +185,6 @@ pub fn project_recommendation<'a>(
     }
 }
 
-/// Parse an already validated generic decimal without floating point and
-/// return its exact USD-micros value. Fractions beyond six places must be zero.
 fn decimal_usd_micros(text: &str) -> Result<u64, ProjectionError> {
     let bytes = text.as_bytes();
     let decimal = bytes.iter().position(|byte| *byte == b'.');

@@ -23,7 +23,6 @@ fn list_pricing_items() -> Result<OperationOverlay, NameError> {
     })
 }
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     BatchCreateBillScenarioCommitmentModification, BatchCreateBillScenarioUsageModification,
     BatchCreateWorkloadEstimateUsage, BatchDeleteBillScenarioCommitmentModification,

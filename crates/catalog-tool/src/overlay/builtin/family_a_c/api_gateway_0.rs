@@ -109,7 +109,6 @@ plans! { part_4 {
     ("UpdateAccount", deferred("No safe resource collection plan is approved for this modeled operation. Its output is cloudwatchRoleArn, throttleSettings, features, apiKeyVersion; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Changes information about the current Account resource.")),
 }}
 
-// Reviewed deferrals, not inferred by operation name or model traits.
 model_deferrals! { pub(in crate::overlay),
     CreateAuthorizer, CreateBasePathMapping, CreateDeployment, CreateDocumentationPart,
     CreateDocumentationVersion, CreateDomainName, CreateDomainNameAccessAssociation, CreateModel,

@@ -96,8 +96,6 @@ fn evidence(
     }
 }
 
-/// Prices `baseline` and `alternative` replicas of `finding` from the catalog;
-/// the savings amount comes from the offer, never from the caller.
 fn quote(
     index: &PriceIndex,
     finding: FindingView<'_>,
@@ -729,7 +727,6 @@ fn batch_encodes_distinct_endpoints_once_in_row_order() -> Result<(), Box<dyn Er
         format!("{over_csv}{idle_body}")
     );
 
-    // The first rejected row decides the error, and nothing is returned for it.
     let mut unbound = over_row;
     unbound.2.evidence_reference = None;
     assert_eq!(

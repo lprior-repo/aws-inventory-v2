@@ -1,10 +1,3 @@
-//! Finance owner allocation: a pure deterministic projection.
-//!
-//! Inputs are rows whose ownership has already been resolved by the ownership
-//! engine. The allocator does not resolve or infer ownership. Unowned amounts
-//! stay visible in an unallocated bucket; incomplete and conflicting evidence
-//! are preserved as such, never converted into a negative or a zero.
-
 #[path = "owner_allocation/decision.rs"]
 pub mod decision;
 
@@ -22,7 +15,6 @@ pub enum Disposition {
     Conflicting,
 }
 
-/// Owner engine result associated with one billed resource.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnerResolution<'a> {
@@ -32,7 +24,6 @@ pub enum OwnerResolution<'a> {
     Conflicting,
 }
 
-/// One resource's billed amount and already-resolved ownership/application.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line<'a> {
@@ -100,7 +91,6 @@ impl<'a> Line<'a> {
     }
 }
 
-/// Project production ownership output to its finance disposition.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(line),))]
 pub fn classify(line: &Line<'_>) -> Disposition {
@@ -118,10 +108,6 @@ pub fn classify(line: &Line<'_>) -> Disposition {
     }
 }
 
-/// Aggregated application/team spend. Application is optional independently of
-/// ownership: a resolved owner/team with no application remains `Assigned` and
-/// keeps its known `team`. Non-assigned rows use the fully unallocated
-/// `(None, None)` bucket; disposition identifies why they are unallocated.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplicationTotal<'a> {
@@ -132,7 +118,6 @@ pub struct ApplicationTotal<'a> {
     pub line_count: usize,
 }
 
-/// Project one production line to the same bucket used by `allocate`.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.disposition == classify_spec(line),
@@ -171,9 +156,6 @@ pub enum AllocationError<'a> {
     Overflow,
 }
 
-/// Deterministically aggregate input lines by application/team and ownership
-/// disposition. Duplicate resource identities reject the entire operation so
-/// conflicting evidence never publishes partial totals.
 pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, AllocationError<'a>> {
     let mut totals: Vec<ApplicationTotal<'a>> = Vec::new();
     let mut positions: HashMap<(Option<&'a str>, Option<&'a str>, u8), usize> = HashMap::new();

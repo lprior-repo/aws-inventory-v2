@@ -10,7 +10,6 @@ plans! { part_0 {
             super::regional_arn("flows", "flowArn", Some(("nextToken", "nextToken")))?, ["flowArn"], tags: Some(path("tags")?))),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CancelFlowExecutions, CreateConnectorProfile, CreateFlow, DeleteConnectorProfile, DeleteFlow,
     DescribeConnector, DescribeConnectorEntity, DescribeFlowExecutionRecords, ListTagsForResource,

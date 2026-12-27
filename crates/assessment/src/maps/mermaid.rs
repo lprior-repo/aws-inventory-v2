@@ -221,8 +221,6 @@ fn financial_topology_counts(scene: &ExportScene<'_>) -> (usize, usize) {
     if view.availability() == FinancialAvailability::Unavailable {
         return (0, 0);
     }
-    // Resource amounts share their existing graph nodes; only the separate
-    // unattributed aggregate adds topology.
     (usize::from(view.unattributed().is_some()), 0)
 }
 

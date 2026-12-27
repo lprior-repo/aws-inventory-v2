@@ -1,20 +1,3 @@
-//! ws305 intake — S3 lifecycle waste adapter from observations to savings.
-//!
-//! Each of the two checks has its own rule identity. Observations enter
-//! through the canonical ledger [`FindingLog::record_observation`] keyed on a
-//! canonical [`ResourceKey`] subject and evidence source; one section per
-//! check is built with [`ViewBuilder`] (add on first publish, replace
-//! afterwards). Savings input is constructed only from the CURRENT published
-//! section finding; the generic CSV matcher also searches history, so it is
-//! never relied on for currentness. Only typed, complete evidence provenance
-//! and source-bound pricing provenance can enter as Fresh and Eligible. Waste
-//! without a savings claim is published with an uncertain zero amount, and
-//! evidence that contradicts a check publishes a complete section without a
-//! finding. Any rejected replacement tombstones the previous section
-//! Unavailable, preventing a stale price from remaining current. Each finding
-//! log is scoped to one account and region, so ledger subjects use the
-//! canonical resource ID.
-
 use inventory_core::inventory::{AccountId, InventoryError, Kind, Region, ResourceId, ResourceKey};
 use sha2::{Digest, Sha256};
 
@@ -36,8 +19,6 @@ use crate::prices::rate::{RateQuery, resolve_rate};
 use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
 use crate::waste::priced_consumer::priced_amount_micros;
 
-/// Domain-specific bucket identity bytes used when binding evidence and price
-/// provenance. Ledger finding identity uses the shared scoped resource key.
 pub fn bucket_subject_key(resource: &ResourceKey) -> Vec<u8> {
     let mut key = Vec::new();
     for part in [
@@ -52,7 +33,6 @@ pub fn bucket_subject_key(resource: &ResourceKey) -> Vec<u8> {
     key
 }
 
-/// Stable rule identities — one per S3 lifecycle waste check.
 pub const TRANSITION_RULE_ID: &[u8] = b"ws305.small_object_transition_overhead";
 pub const REPLICATION_RULE_ID: &[u8] = b"ws305.unused_replication_destination";
 pub const RULE_VERSION: &[u8] = b"1";
@@ -60,8 +40,6 @@ pub const TRANSITION_EVIDENCE_SOURCE: &[u8] = b"s3:GetLifecycleConfiguration+s3:
 pub const REPLICATION_EVIDENCE_SOURCE: &[u8] =
     b"s3:GetBucketReplication+s3:GetBucketMetrics+complete destination dependency inventory";
 
-/// Source identity for an S3 evidence record, restricted to the actual AWS
-/// APIs declared by the selected policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BucketEvidenceSource {
     LifecycleAndInventory,
@@ -97,10 +75,6 @@ impl BucketEvidenceSource {
     }
 }
 
-/// Dated record provided by offline S3 source ingestion. Measurement values,
-/// source window and reported dependency-scope counts are bound together
-/// before a separately resolved pricing receipt can be joined. The caller
-/// supplies the source record ID from the captured artifact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BucketEvidenceRecord<'a> {
     source: BucketEvidenceSource,
@@ -216,8 +190,6 @@ impl<'a> BucketEvidenceRecord<'a> {
     }
 }
 
-/// Validated binding from an offline S3 record to the same resource, check,
-/// time window and separately resolved Price List quote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BucketEvidenceProvenance<'a> {
     source: BucketEvidenceSource,
@@ -230,10 +202,8 @@ pub struct BucketEvidenceProvenance<'a> {
     reference: EvidenceReference,
 }
 
-/// A price quote contains the components required by one check. In
-/// particular, a storage GB-Mo rate is not a transition-overhead quote.
 #[derive(Clone, Copy, Debug)]
-#[allow(clippy::large_enum_variant)] // quotes are short-lived stack values; boxing would allocate per lookup
+#[allow(clippy::large_enum_variant)]
 pub enum BucketPriceQuote<'a> {
     DestinationStorage(RateQuery<'a>),
     Transition(TransitionPriceQuote<'a>),
@@ -245,20 +215,13 @@ impl<'a> From<RateQuery<'a>> for BucketPriceQuote<'a> {
     }
 }
 
-/// Measured usage for the same captured transition observation. `None` means
-/// that the source artifact did not prove the quantity; it is never zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TransitionMeasurement {
-    /// Request and retrieval totals measured over this many days. Monthly
-    /// normalization uses a documented 30-day billing-month convention.
     pub observation_days: Option<u32>,
     pub request_count: Option<u64>,
     pub retrieval_gib: Option<i128>,
 }
 
-/// Independent Price List queries needed to price a transition. Measured
-/// usage comes only from the original [`BucketEvidenceRecord`]; optional
-/// queries make incomplete captured quotes representable at the trust boundary.
 #[derive(Clone, Copy, Debug)]
 pub struct TransitionPriceQuote<'a> {
     pub source_storage: Option<RateQuery<'a>>,
@@ -267,10 +230,6 @@ pub struct TransitionPriceQuote<'a> {
     pub retrieval: Option<RateQuery<'a>>,
 }
 
-/// AWS Price List quote binding all resolved components to the originating
-/// captured record, including its bucket, period, observation, evidence and
-/// measured usage. The monthly amount resolved here is the only one that
-/// publication accepts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RateProvenance<'a> {
     check: CheckId,
@@ -286,8 +245,6 @@ pub struct RateProvenance<'a> {
 }
 
 impl<'a> RateProvenance<'a> {
-    /// Resolve every required component through the indexed pricing API.
-    /// No caller-supplied amount, rate, or digest is accepted.
     pub fn resolve<'q, Q>(
         index: &PriceIndex,
         check: CheckId,
@@ -480,8 +437,6 @@ fn transition_component_names(destination_class: &str) -> Option<TransitionCompo
             retrieval_operation: "DeepArchiveRestoreObject",
             retrieval_usage: "Standard-Retrieval-Bytes",
         }),
-        // Intelligent-Tiering archive access versus deep archive access is not
-        // captured by destination_storage, so no single retrieval SKU is exact.
         _ => None,
     }
 }
@@ -569,8 +524,6 @@ fn resolve_component(
         ComponentKind::Requests => resolved.offer().product_family() == Some("API Request"),
         ComponentKind::Retrieval => resolved.offer().product_family() == Some("Data Transfer"),
     };
-    // Structured AWS units are authoritative. `Requests` pricePerUnit is
-    // already normalized to one request; descriptions never define a batch.
     match (kind, rate.unit()) {
         (ComponentKind::Storage, "GB-Mo")
         | (ComponentKind::Requests, "Requests")
@@ -801,7 +754,6 @@ impl ChargeFraction {
         self.checked_add(Self::new(numerator, other.denominator)?)
     }
 
-    /// Round down once, after all components are combined.
     fn floor_cents(self) -> Result<i128, BucketIntakeError> {
         self.numerator
             .checked_div_euclid(self.denominator)
@@ -809,7 +761,6 @@ impl ChargeFraction {
     }
 }
 
-// `right != 0` guards every `%`, so the remainder cannot panic.
 #[allow(clippy::arithmetic_side_effects)]
 fn gcd(mut left: u128, mut right: u128) -> u128 {
     while right != 0 {
@@ -820,8 +771,6 @@ fn gcd(mut left: u128, mut right: u128) -> u128 {
     left
 }
 
-/// Cents for GiB at a USD rate scaled by 10^10. AWS bills a storage "GB" as
-/// one GiB.
 fn gib_charge(rate_scaled: i128, gib: i128) -> Result<ChargeFraction, BucketIntakeError> {
     ChargeFraction::new(rate_scaled, 100_000_000)?.checked_mul(gib)
 }
@@ -843,7 +792,6 @@ pub struct ClassifiedBucketOutcome {
     pub publication: BucketIntakeOutcome,
 }
 
-/// Errors surfaced by the intake adapter.
 #[derive(Debug, thiserror::Error)]
 pub enum BucketIntakeError {
     #[error("observation rejected by finding log: {0}")]
@@ -870,24 +818,14 @@ pub enum BucketIntakeError {
     View(#[from] ViewError),
 }
 
-/// Outcome of one intake turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BucketIntakeOutcome {
-    /// First observation for this subject/period; section published.
     Published,
-    /// Identical re-observation; the current section stays as published.
     Duplicate,
-    /// Newer observation superseded the prior one; section replaced and the
-    /// previous one retired to history as unavailable.
     Replaced,
-    /// Complete evidence contradicts the check; the current section is
-    /// complete and carries no finding.
     NoFinding,
 }
 
-/// Owned ws305 section records. No view is stored: `view` rebuilds one from the
-/// finding log and these records, so the log is free for the next intake turn
-/// while no builder borrows it.
 #[derive(Debug, Default)]
 pub struct BucketSections {
     sections: Vec<BucketSection>,
@@ -904,11 +842,8 @@ struct BucketSection {
 
 #[derive(Debug)]
 enum BucketSectionState {
-    /// Current finding for this subject, rule and period.
     Published { rule_id: &'static [u8], period: u64 },
-    /// Complete observation that contradicts the check, so it has no finding.
     NoFinding,
-    /// Retired section: unavailable with no finding, so no old claim stays current.
     Unavailable,
 }
 
@@ -917,14 +852,10 @@ impl BucketSections {
         Self::default()
     }
 
-    /// Rebuild the assessment view from the finding log and these records. The
-    /// returned builder borrows both, so drop it before the next intake turn.
     pub fn view<'s>(&'s self, log: &'s FindingLog) -> Result<ViewBuilder<'s>, BucketIntakeError> {
         build_view(log, self.sections.iter())
     }
 
-    /// Validate the full view with the candidate in place, then commit it. A
-    /// rejected candidate leaves every stored section untouched.
     fn store(
         &mut self,
         log: &FindingLog,
@@ -970,9 +901,6 @@ fn build_view<'s>(
     Ok(builder)
 }
 
-/// Add one section to the view. A published section carries only findings for
-/// its own subject, rule and period, so a sibling check's finding for the same
-/// subject is never published.
 fn add_bucket_section<'s>(
     log: &'s FindingLog,
     section: &'s BucketSection,
@@ -1069,10 +997,6 @@ fn add_bucket_section<'s>(
     Ok(())
 }
 
-/// Retire the section as unavailable so an old recommendation can never remain
-/// current after a rejected or unpriced observation. A section that was never
-/// published becomes an explicit unavailable section at the rejected observation's
-/// time, so consumers see the insufficient evidence instead of a missing section.
 fn invalidate_bucket_section(
     log: &FindingLog,
     sections: &mut BucketSections,
@@ -1317,11 +1241,6 @@ fn rule_for(check: CheckId) -> &'static [u8] {
     }
 }
 
-/// Classify one offline-ingested S3 observation and publish its section. Waste
-/// is recorded in the finding log, with a savings amount only when it is
-/// priced; evidence that contradicts the check publishes a complete section
-/// without a finding. Any other observation is rejected and tombstones the
-/// existing section unavailable, so an old recommendation cannot stay current.
 #[allow(clippy::too_many_arguments)]
 pub fn classify_and_record_bucket(
     log: &mut FindingLog,
@@ -1375,8 +1294,6 @@ struct AssessedBucket {
     evidence_reference: EvidenceReference,
 }
 
-/// Classify only after both receipts are proven to describe this bucket, check
-/// and observation.
 fn classify_bound_evidence(
     check: CheckId,
     evidence: BucketEvidence,
@@ -1505,7 +1422,6 @@ fn publish_assessment(
     })
 }
 
-/// Projection error for savings input construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BucketProjectionError {
     #[error("current section is not published; no recommendation is current")]
@@ -1520,9 +1436,6 @@ pub enum BucketProjectionError {
     NotWholeCents,
 }
 
-/// The exact current finding identity a section/projection serves: one rule
-/// (id + version) for one subject (resource key) at one period. Sections and
-/// recommendations bind to this identity, never to an arbitrary first entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BucketFindingIdentity<'a> {
     pub rule_id: &'a [u8],
@@ -1532,8 +1445,6 @@ pub struct BucketFindingIdentity<'a> {
 }
 
 impl BucketFindingIdentity<'_> {
-    /// The ledger's stable digest for exactly this rule/subject/evidence
-    /// triple; the caller's observation supplies the evidence source.
     pub fn stable_digest_of(
         &self,
         evidence_source: &[u8],
@@ -1556,20 +1467,6 @@ impl BucketFindingIdentity<'_> {
     }
 }
 
-/// Savings recommendation built ONLY from the current published section, for
-/// exactly one bound [`BucketFindingIdentity`]. The section is located by id
-/// and then filtered to the finding whose rule id/version, subject key,
-/// period and known-eligible scope all match the identity; any other entry in
-/// that section is never selected, and no arbitrary first finding is ever
-/// published. Returns [`BucketProjectionError::SectionNotCurrent`] when the
-/// section has never been published or is no longer current, and
-/// [`BucketProjectionError::IdentityNotBound`] when the section exists but
-/// carries no finding for exactly this identity. The generic CSV matcher also
-/// searches history, so this projection never falls back to a historical
-/// finding — callers must treat the error as "no current claim".
-/// `amount_buffer` receives the bounded decimal amount text; the caller owns
-/// it so the returned [`SavingsRecommendationInput`] can borrow it without
-/// tying that lifetime to this function. Pass a fresh buffer per call.
 pub fn current_savings_recommendation<'a>(
     builder: &ViewBuilder<'a>,
     identity: &BucketFindingIdentity<'_>,
@@ -1600,9 +1497,6 @@ pub fn current_savings_recommendation<'a>(
     .map_err(|_| BucketProjectionError::NoPricedAmount)
 }
 
-/// Writes a micro-dollar amount as the decimal dollars the savings CSV carries
-/// (`12.50`). Priced amounts are whole cents, so a sub-cent remainder is a
-/// projection error rather than a silent truncation.
 fn write_dollars(text: &mut String, micros: u64) -> Result<(), BucketProjectionError> {
     if !micros.is_multiple_of(10_000) {
         return Err(BucketProjectionError::NotWholeCents);
@@ -1621,9 +1515,6 @@ fn write_dollars(text: &mut String, micros: u64) -> Result<(), BucketProjectionE
     Ok(())
 }
 
-/// Bounded decimal rendering of a non-negative integer into a caller-owned
-/// buffer: at most 20 ASCII digits for `u64`, no sign, no exponent. The buffer
-/// is cleared first, so a stale value can never leak through a reused buffer.
 fn write_unsigned(text: &mut String, value: u64) -> Result<(), BucketProjectionError> {
     const MAX_DIGITS: usize = 20;
     text.clear();
@@ -1660,7 +1551,6 @@ fn write_unsigned(text: &mut String, value: u64) -> Result<(), BucketProjectionE
     Ok(())
 }
 
-/// Convenience for constructing a canonical [`ResourceKey`] from string parts.
 pub fn resource_key(
     account: &str,
     region: &str,
@@ -1725,7 +1615,6 @@ mod tests {
         assert_eq!(buffer, "9.95");
         write_dollars(&mut buffer, 18_446_744_073_709_550_000)?;
         assert_eq!(buffer, "18446744073709.55");
-        // Sub-cent micros are rejected, never truncated into a savings claim.
         assert!(matches!(
             write_dollars(&mut buffer, 5),
             Err(BucketProjectionError::NotWholeCents)

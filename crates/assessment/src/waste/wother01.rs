@@ -266,8 +266,6 @@ pub struct RedshiftInput {
     pub reserved_or_dr: Option<bool>,
 }
 
-/// Digested cache facts. `validation` is `Ok(true)` when every node's every day is zero,
-/// `Ok(false)` when any sample is nonzero, and `Err` when the evidence is not assessable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub struct CacheDecision {
@@ -281,8 +279,6 @@ pub struct CacheDecision {
     pub remediation: Remediation,
 }
 
-/// Digested Redshift facts. `validation` is `Ok(true)` when queries and connections are all zero,
-/// `Ok(false)` when either has a nonzero day, and `Err` when the evidence is not assessable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub struct RedshiftDecision {
@@ -395,7 +391,7 @@ pub open spec fn redshift_model(d: RedshiftDecision) -> Classification {
     }
 }
 
-} // verus!
+}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == idle_model(check, evidence, remediation)))]
@@ -675,8 +671,6 @@ fn cache_coverage_valid(input: &CacheInput) -> Result<(), NotAssessedReason> {
     Ok(())
 }
 
-/// Validates every node's evidence before activity decides, so a malformed node is reported
-/// whichever node order the input uses.
 fn validate_cache(
     input: &CacheInput,
     definition: &PolicyDefinition,

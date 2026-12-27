@@ -68,7 +68,7 @@ pub open spec fn shared_cost_class_spec(evidence: OwnershipState) -> SharedCostC
     }
 }
 
-} // verus!
+}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

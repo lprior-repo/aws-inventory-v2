@@ -65,7 +65,6 @@ plans! { part_3 {
     arn_listing("ListProvisionedModelThroughputs", "provisionedModelSummaries", "provisionedModelArn", "nextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     BatchDeleteAdvancedPromptOptimizationJob, CancelAutomatedReasoningPolicyBuildWorkflow,
     CreateAdvancedPromptOptimizationJob, CreateAutomatedReasoningPolicy,

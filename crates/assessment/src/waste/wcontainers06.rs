@@ -1,31 +1,17 @@
-//! Containers waste checks: underutilized ECS memory (wcontainers06) and
-//! excess desired minimum over the observed running peak. One production core
-//! is compiled and verified both ways: plain Rust under Cargo tests, and
-//! Verus (`inventory_verus`) via `verus_verify`/`verus_spec` postconditions on
-//! the same exec functions — there is no second, unverified implementation.
-//! Each ID matches services with a proven running-task observation interval.
-//! Service protection and the retention lookback block cleanup guidance for
-//! both IDs. Duplicate inputs for the same (account, region, subject, check)
-//! must agree on their evidence, including period: a conflict fails closed to
-//! `NotAssessed`, never picks one side.
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 use crate::evidence::fact::EvidenceReference;
 
-/// Stable check IDs — one per Containers waste signal.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// ECS service whose provisioned task memory exceeds observed usage.
     UnderutilizedEcsMemory,
-    /// ECS service whose desired count exceeds its observed running peak.
     ExcessDesiredMinimum,
 }
 
 impl CheckId {
-    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnderutilizedEcsMemory => "containers.underutilized_ecs_memory",
@@ -33,7 +19,6 @@ impl CheckId {
         }
     }
 
-    /// Finding provenance source required by this check.
     pub const fn finding_source(&self) -> &'static [u8] {
         match self {
             CheckId::UnderutilizedEcsMemory => {
@@ -43,7 +28,6 @@ impl CheckId {
         }
     }
 
-    /// AWS source and billable unit described by the check.
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnderutilizedEcsMemory => (
@@ -56,7 +40,6 @@ impl CheckId {
         }
     }
 
-    /// Eligible resource kind and evidenced signal for the check.
     pub const fn signal(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnderutilizedEcsMemory => (
@@ -70,7 +53,6 @@ impl CheckId {
         }
     }
 
-    /// Cleanup guidance; never emitted when protection or retention blocks it.
     pub const fn remediation(&self) -> &'static str {
         match self {
             CheckId::UnderutilizedEcsMemory => {
@@ -83,7 +65,6 @@ impl CheckId {
     }
 }
 
-/// Resource kinds this slice distinguishes.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -91,63 +72,40 @@ pub enum ResourceKind {
     EcsCluster,
 }
 
-/// Proven per-subject evidence. Absent observations are never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainersEvidence {
     pub assessment_observed_at_ms: i64,
     pub resource_kind: ResourceKind,
-    /// Whether all daily memory samples for the 30-day window are complete.
     pub memory_observed: bool,
-    /// Requested task memory in MiB.
     pub provisioned_memory_mib: i128,
-    /// Complete 30-day p95 task memory in MiB (meaningful only when `memory_observed`).
     pub observed_memory_mib: i128,
-    /// Whether schedule, workload and desired/minimum evidence covers the complete 30-day window.
     pub tasks_observed: bool,
-    /// Whether desired count stayed at or above the configured minimum throughout the window.
     pub minimum_maintained: bool,
-    /// Service desired count at the end of the observation window.
     pub desired_count: i128,
-    /// Configured minimum running task count.
     pub minimum_count: i128,
-    /// Number of periods in the complete schedule with workload present.
     pub workload_active_periods: i128,
-    /// OOM headroom reserved above the observed p95 memory; excluded from savings.
     pub oom_headroom_mib: i128,
-    /// Deployment rolling-update floor task count; excluded from excess.
     pub deployment_floor_tasks: i128,
-    /// Failover capacity floor task count; excluded from excess.
     pub failover_floor_tasks: i128,
-    /// Scaling headroom floor task count; excluded from excess.
     pub scaling_floor_tasks: i128,
-    /// Period of the underlying ECS and CloudWatch observations.
     pub period: u64,
-    /// Beginning of the evidence observation window.
     pub observation_started_at_ms: i64,
-    /// End of the evidence observation window.
     pub observation_ended_at_ms: i64,
-    /// Exact evidence reference for the ECS and CloudWatch observation set.
     pub evidence_reference: EvidenceReference,
-    /// Proven age in days of the underutilized/excess state.
     pub age_days: i128,
-    /// Service deletion protection or retention tag; blocks cleanup guidance.
     pub protected: bool,
 }
 
-/// Policy knobs: monthly cost gates per check and the idle-age lookback.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainersPolicy {
     pub memory_threshold: i128,
     pub desired_threshold: i128,
-    /// Minimum idle age in days before cleanup guidance applies.
     pub retention_days: i128,
 }
 
 impl ContainersPolicy {
-    /// Conservative starting policy: 10/MiB-month memory gate, 20/task-month
-    /// desired-count gate, 30-day idle lookback.
     pub const fn default_policy() -> Self {
         Self {
             memory_threshold: 10,
@@ -157,8 +115,6 @@ impl ContainersPolicy {
     }
 }
 
-/// Resolved per-unit monthly rates. `None` means unresolved — the subject is
-/// not-assessed rather than priced at a guess.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(memory_has_rate: bool, task_has_rate: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,8 +126,6 @@ pub struct ContainersRates {
 }
 
 impl ContainersRates {
-    /// ECS has no supported resolved price adapter in this assessment slice.
-    /// Production callers can assess evidence but cannot inject naked rates.
     pub const fn unresolved() -> Self {
         Self {
             memory_per_mib_month: None,
@@ -182,7 +136,6 @@ impl ContainersRates {
 
 #[cfg(any(test, kani, inventory_verus))]
 impl ContainersRates {
-    /// Resolved rate fixture; test and proof builds only.
     pub const fn resolved(memory_per_mib_month: i128, task_per_task_month: i128) -> Self {
         Self {
             memory_per_mib_month: Some(memory_per_mib_month),
@@ -191,7 +144,6 @@ impl ContainersRates {
     }
 }
 
-/// Why a check could not be assessed; always maps to "no savings claim".
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
@@ -204,7 +156,6 @@ pub enum NotAssessedReason {
     ConflictingEvidence,
 }
 
-/// The outcome for one (check, subject) pair.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
@@ -214,34 +165,28 @@ pub enum Classification {
     NotEligible,
 }
 
-/// One subject/check input whose evidence carries its observation period.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersInput {
     pub subject_id: String,
-    /// AWS account owning this ECS service; carried through to bind findings.
     pub account_id: String,
-    /// AWS region owning this ECS service; carried through to bind findings.
     pub region: String,
     pub check: CheckId,
     pub evidence: ContainersEvidence,
 }
 
-/// One subject/check result carrying its evidence period and outcome.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersResult {
     pub subject_id: String,
     pub account_id: String,
     pub region: String,
-    /// Period of the observations that produced this result.
     pub period: u64,
     pub check: CheckId,
     pub evidence: ContainersEvidence,
     pub classification: Classification,
 }
 
-/// Request consumed by the assessment boundary.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersRequest {
@@ -250,8 +195,6 @@ pub struct ContainersRequest {
     pub policy: ContainersPolicy,
 }
 
-/// Published assessment boundary output. Its private state can only be created
-/// by `assess_containers`; consumers receive read-only views of the result.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersAssessment {
@@ -281,7 +224,6 @@ impl ContainersAssessment {
         }
     }
 
-    /// Every deduplicated input result, including unpublished classifications.
     pub fn items(&self) -> &[ContainersResult] {
         match &self.state {
             ContainersAssessmentState::Total { items, .. }
@@ -289,7 +231,6 @@ impl ContainersAssessment {
         }
     }
 
-    /// Priced results authorized for publication, empty if aggregate overflowed.
     pub fn publication(&self) -> &[ContainersResult] {
         match &self.state {
             ContainersAssessmentState::Total { publication, .. } => publication,
@@ -297,7 +238,6 @@ impl ContainersAssessment {
         }
     }
 
-    /// Total priced savings, or `None` when aggregate overflow prevented publication.
     pub fn priced_total_monthly_savings(&self) -> Option<i128> {
         match &self.state {
             ContainersAssessmentState::Total {
@@ -308,7 +248,6 @@ impl ContainersAssessment {
         }
     }
 
-    /// Whether the aggregate could not be represented and publication was withheld.
     pub const fn overflowed(&self) -> bool {
         matches!(&self.state, ContainersAssessmentState::Overflow { .. })
     }
@@ -514,8 +453,7 @@ pub open spec fn classify_model(
     }
 }
 
-} // verus!
-/// Executable resource-kind predicate used by native and verified classification.
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == resource_kind_is_ecs_service(kind),
@@ -524,9 +462,6 @@ fn resource_kind_is_ecs_service_exec(kind: ResourceKind) -> bool {
     matches!(kind, ResourceKind::EcsService)
 }
 
-/// Executable observation predicate used by native and verified classification.
-/// Its Verus postcondition ties this production path to the spec predicate;
-/// the spec-only declaration remains unavailable to native builds.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == observation_present(check, ev),
@@ -558,7 +493,6 @@ fn quantity_non_negative_exec(check: CheckId, ev: ContainersEvidence) -> bool {
     }
 }
 
-/// Effective minimum task count after deployment/failover/scaling floor exclusions.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result as int == effective_minimum_tasks_spec(ev),
@@ -622,9 +556,6 @@ fn observation_window_covers_exec(ev: ContainersEvidence, _policy: ContainersPol
 #[path = "wcontainers06/flux_core.rs"]
 mod flux_core;
 
-/// Classify one subject against one check. Returns `NotEligible` when the kind,
-/// protection or retention lookback does not match, `NotAssessed` when required
-/// evidence is missing or invalid, otherwise the threshold comparison decides.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     classify_model(check, ev, policy, rates, result),
@@ -779,9 +710,6 @@ fn priced_gate(quantity: i128, rate: Option<i128>, threshold: i128) -> Classific
     threshold_classification(monthly_cost, threshold)
 }
 
-/// The single threshold decision: a strictly positive monthly cost at or above
-/// the threshold flags; anything else (below threshold, zero or negative) does
-/// not, so a non-positive threshold can never turn a zero into a savings claim.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     threshold_model(cost as int, threshold as int, result),
@@ -801,7 +729,6 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     }
 }
 
-/// Resolve identical evidence duplicates and reject conflicting evidence.
 fn merge_duplicate(
     first: &ContainersEvidence,
     incoming: ContainersEvidence,
@@ -813,9 +740,6 @@ fn merge_duplicate(
     }
 }
 
-/// Evaluate a batch of inputs, collapsing identical duplicates by
-/// `(account_id, region, subject_id, check)` so each subject and ID yields
-/// exactly one result; conflicting evidence, including period, fails closed.
 pub fn classify_batch(
     inputs: &[ContainersInput],
     policy: ContainersPolicy,
@@ -845,8 +769,6 @@ pub fn classify_batch(
                 continue;
             }
         };
-        // Once a key conflicts, no later duplicate can restore a first-wins
-        // result. The classified slot is permanently invalid for this batch.
         let existing_evidence = match results.get(position) {
             Some(slot)
                 if slot.classification
@@ -869,10 +791,6 @@ pub fn classify_batch(
     results
 }
 
-/// Consuming boundary: evaluates all inputs and publishes only priced items.
-/// The priced total is returned only when the sum fits `i128`; on overflow the
-/// assessment is `Overflow` — nothing is published and nothing is silently
-/// capped.
 pub fn assess_containers(request: &ContainersRequest) -> ContainersAssessment {
     let items = classify_batch(&request.inputs, request.policy, request.rates);
     let mut priced_total_monthly_savings: i128 = 0;

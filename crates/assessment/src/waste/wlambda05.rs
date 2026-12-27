@@ -52,7 +52,6 @@ pub struct FunctionEvidence {
     pub alias_has_event_source_mapping: Option<bool>,
 }
 
-/// Per-GB-second rates in USD scaled by 10^10 (`MONEY_SCALE`), kept at parsed precision until the single truncation to micro-USD.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub struct LambdaRates {
@@ -78,10 +77,6 @@ impl LambdaPolicy {
     }
 }
 
-/// Standard duration SKUs in the AWS Price List. Lambda offers carry no
-/// architecture attribute: `group` and `usagetype` name it. Provisioned
-/// Concurrency and Lambda@Edge use other groups with the same unit, and the
-/// free-tier SKU has an empty `regionCode`.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 struct DurationOffer {
@@ -101,9 +96,6 @@ const ARM_DURATION: DurationOffer = DurationOffer {
     usage_type: "Lambda-GB-Second-ARM",
 };
 
-/// Duration is priced in tiers of the account's monthly GB-seconds per region
-/// and architecture (x86 steps at 6 and 15 billion, arm64 at 7.5 and 18.75
-/// billion). The evidence covers one function, not the account total.
 #[cfg(not(inventory_verus))]
 const FIRST_DURATION_TIER: u64 = 0;
 
@@ -116,9 +108,6 @@ const DURATION_TIER_SCALE: i128 = 10_000_000_000;
 #[cfg(not(inventory_verus))]
 const DURATION_SHARE_SCALE: i128 = 10_000;
 
-/// The account's monthly GB-seconds in the price index's region, in whole
-/// GB-seconds, supplied by the caller. `None` means the account usage for that
-/// architecture is unknown.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AccountDurationUsage {
@@ -143,8 +132,6 @@ impl DurationOffer {
     }
 }
 
-/// AWS prefixes usage types with a billing region code (`USW2-`) everywhere
-/// except us-east-1.
 #[cfg(not(inventory_verus))]
 fn regional_usage_type_matches(offered: &str, usage_type: &str) -> bool {
     offered
@@ -323,9 +310,6 @@ fn duration_tiers(
     Ok(tiers)
 }
 
-/// Quotes the span `[lo, hi)` (or the single point `lo == hi` when nothing
-/// moved) from the tiers that overlap it. Overlaps fail closed as
-/// `InvalidRate`, missing tiers or gaps as `MissingRate`.
 #[cfg(not(inventory_verus))]
 fn select_span_rate(
     tiers: &[DurationTier],
@@ -423,26 +407,12 @@ fn first_tier_rates(
 
 #[cfg(not(inventory_verus))]
 impl LambdaRates {
-    /// Quotes each architecture's first duration tier. The account's monthly
-    /// usage is unknown here, so existing callers keep the first-tier result;
-    /// use [`Self::from_price_index_for_usage`] to select the tiers the
-    /// account's usage reaches.
     pub fn from_price_index(
         index: &crate::prices::p02::PriceIndex,
     ) -> Result<Self, LambdaPriceError> {
         first_tier_rates(index)
     }
 
-    /// Quotes the duration tiers reached by moving a function's GB-seconds from
-    /// x86 to arm64, given the account's monthly GB-seconds per architecture.
-    /// The moved GB-seconds are `ceil(duration * share / 10_000)`; moving
-    /// removes them from the top of the x86 usage and adds them to the top of
-    /// the arm usage. A span touching several tiers quotes the lowest x86 rate
-    /// and the highest arm rate it touches, so savings are never overstated.
-    /// Tiers must cover the span without gaps or overlaps. An architecture
-    /// with unknown usage keeps its first-tier rate, and missing or invalid
-    /// function quantities also keep the first-tier rates because `classify`
-    /// rejects those rows.
     pub fn from_price_index_for_usage(
         index: &crate::prices::p02::PriceIndex,
         usage: AccountDurationUsage,

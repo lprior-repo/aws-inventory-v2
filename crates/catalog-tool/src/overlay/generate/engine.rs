@@ -41,8 +41,6 @@ impl Generated {
 }
 
 impl Generator {
-    /// `select` runs after every model is parsed and before endpoint rules are verified,
-    /// so endpoints are verified only for the services that will be generated.
     pub fn read(
         source: &Path,
         select: impl FnOnce(&BTreeMap<String, Value>) -> Result<BTreeSet<String>, Failure>,

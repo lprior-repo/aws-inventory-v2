@@ -1,9 +1,3 @@
-//! VPC topology projection: a VPC-centric view of the canonical snapshot graph.
-//!
-//! Membership and routing evidence stays fail-closed: only verified topology
-//! relations between observed resources are projected, and route facts carry
-//! partial coverage because route tables never assert exhaustive routes.
-
 #[path = "vpc/decision_core.rs"]
 mod decision_core;
 

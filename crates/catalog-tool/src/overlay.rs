@@ -59,19 +59,14 @@ pub use types::{
     Paginator, ReviewEvidence, Scope, ServiceOverlay, TokenPair,
 };
 
-/// The built-in review decisions without an external model source.
-/// Model-backed diagnostic detail is filled in during compilation.
 pub fn embedded() -> Result<Vec<ServiceOverlay>, NameError> {
     builtin::overlays()
 }
 
-/// Hand overlays merged with in-memory generated policies. A hand operation
-/// yields only to a generated `Expand` when it is `Defer` for required bindings.
 pub fn with_generated(generated: Vec<ServiceOverlay>) -> Result<Vec<ServiceOverlay>, OverlayError> {
     merge::merge(embedded()?, generated)
 }
 
-/// Compiles the effective overlay set for `root`, generating policies in memory.
 pub fn compile(
     root: &std::path::Path,
     source: &std::path::Path,

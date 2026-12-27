@@ -83,7 +83,6 @@ pub struct DeadlineReport<'a> {
     pub bucket_counts: DeadlineBucketCounts,
 }
 
-/// Calendar-ready deadline entry exported by `export_deadline_calendar`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeadlineCalendarEntry<'a> {
     pub date: CalendarDate,
@@ -93,7 +92,6 @@ pub struct DeadlineCalendarEntry<'a> {
     pub source: &'a str,
 }
 
-/// Calendar-ready export view over an assembled deadline report.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeadlineCalendar<'a> {
     dated: Vec<DeadlineCalendarEntry<'a>>,
@@ -111,8 +109,6 @@ impl<'a> DeadlineCalendar<'a> {
         &self.undated_source_ids
     }
 
-    /// Assembles `signals` and publishes the result only when assembly and
-    /// export both succeed, preserving the current snapshot on any error.
     pub fn replace_from_signals(
         &mut self,
         signals: &'a [OperationalSignal<'a>],
@@ -122,9 +118,6 @@ impl<'a> DeadlineCalendar<'a> {
         self.replace(&report)
     }
 
-    /// Stages `report` and publishes it over the current calendar only when
-    /// the whole export succeeds; unknown-only replacements clear prior
-    /// dated entries, and a failed export preserves the prior snapshot.
     pub fn replace(&mut self, report: &DeadlineReport<'a>) -> Result<(), DeadlineError> {
         let dated = export_dated_entries(report)?;
         let undated = reserve_undated_source_ids(report)?;
@@ -166,9 +159,6 @@ fn reserve_undated_source_ids<'a>(
     Ok(undated)
 }
 
-/// Real consumption boundary: assembles signals into a deadline report and
-/// exports calendar-ready entries. Returns the exported calendar only on a
-/// fully successful assembly; a failed assembly yields no partial state.
 pub fn export_deadline_calendar<'a>(
     signals: &'a [OperationalSignal<'a>],
     as_of: CalendarDate,

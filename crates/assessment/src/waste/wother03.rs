@@ -1,12 +1,3 @@
-//! wother03 — isolated FSx capacity hygiene and empty Kinesis stream policy.
-//!
-//! Evidence is bound to the exact current finding, subject, source, reference and
-//! period. Missing interval/scope evidence is unknown; a positive hygiene signal
-//! alone never implies a billing reduction. Kinesis cost remains explicitly
-//! unpriced until the catalog exposes an exact shard-hour usage mapping.
-//! The current assessment price index has no exact evidenced Kinesis shard-hour
-//! quote key, so observed provisioned streams remain MissingPrice.
-
 use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{
     AssessmentView, FindingResourceBinding, FindingView, SectionInput, ViewBuilder, ViewError,
@@ -129,8 +120,6 @@ pub use capture::{
 
 include!("wother03/core.rs");
 
-/// One immutable assessment view and its capture results, created atomically
-/// from a single input batch. Re-running the function cannot retain old results.
 pub struct AssessmentBatch<'a> {
     view: AssessmentView<'a>,
     captures: Vec<AssessedCapture<'a>>,
@@ -146,8 +135,6 @@ impl<'a> AssessmentBatch<'a> {
     }
 }
 
-/// Complete policy output: the published view and per-finding CSV from that
-/// same assessment batch. Consumers cannot accidentally combine stale results.
 pub struct Wother03Report<'a> {
     batch: AssessmentBatch<'a>,
     savings_csv: String,
@@ -183,8 +170,6 @@ pub enum Wother03ReportError {
     Allocation,
 }
 
-/// Runs capture preparation, view publication, assessment, redaction and the
-/// current savings CSV consumer as one stateless production entry point.
 pub fn assess_and_encode_capture_batch<'a>(
     input: SectionInput<'a, '_>,
     finding_resources: &[FindingResourceBinding<'a>],
@@ -197,7 +182,6 @@ pub fn assess_and_encode_capture_batch<'a>(
     encode_report(batch, redaction_policy, currency, billing_period)
 }
 
-/// Meter-backed production entry point feeding the same report consumer.
 pub fn assess_and_encode_meter_batch<'a>(
     input: SectionInput<'a, '_>,
     finding_resources: &[FindingResourceBinding<'a>],
@@ -250,8 +234,6 @@ pub enum AssessmentBatchError {
     ConflictingCapture,
 }
 
-/// Builds the current view and binds each prepared capture to its published
-/// finding rank before returning any assessment to report consumers.
 pub fn assess_capture_batch<'a>(
     input: SectionInput<'a, '_>,
     finding_resources: &[FindingResourceBinding<'a>],
@@ -306,7 +288,6 @@ fn same_capture(left: &AssessedCapture<'_>, right: &AssessedCapture<'_>) -> bool
 pub const CONSUMER_HISTORY_DAYS: usize = 30;
 const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
 
-/// Consumer evidence over the lookback window: observed days and the highest count seen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsumerDays {
     observed: [bool; CONSUMER_HISTORY_DAYS],
@@ -370,8 +351,6 @@ pub enum Evidence {
     },
 }
 
-/// All identity and interval fields are explicit so a hygiene result cannot be
-/// detached from its deployed subject or its exact finding provenance.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Observation<'a> {
     pub finding: FindingView<'a>,
@@ -436,8 +415,6 @@ pub enum PriceComponent {
     Unpriced(UnknownReason),
 }
 
-/// Result of classification bound to the exact finding that can enter the CSV
-/// savings consumer. It has no amount input; absence is structural, not zero.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SavingsProjection<'a> {
     finding: FindingView<'a>,
@@ -552,8 +529,6 @@ pub enum CurrentSavingsError {
     Csv(#[cfg_attr(not(inventory_verus), source)] SavingsProjectionError),
 }
 
-/// Publishes one current savings row per deployed resource and policy ID.
-/// Duplicate ranked findings cannot produce duplicate monetary claims.
 pub fn encode_current_savings_csv<'view, 'data>(
     current_view: &'view AssessmentView<'data>,
     safe_report: &ShareSafeReport,
@@ -655,8 +630,6 @@ pub fn savings_projection<'data>(
     }
 }
 
-/// Evaluates one observation. The function has no I/O, ambient clock, or
-/// retained state; rejected input cannot leave a previous success behind.
 pub fn assess(observation: Observation<'_>) -> Assessment {
     let resource = observation.finding.resource();
     let mut result = Assessment {

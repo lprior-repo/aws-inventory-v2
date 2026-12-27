@@ -109,7 +109,6 @@ plans! { part_2 {
         }),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateAgentCollaborator, CreateAgent, CreateAgentActionGroup, CreateAgentAlias,
     CreateDataSource, CreateFlow, CreateFlowAlias, CreateFlowVersion, CreateKnowledgeBase,

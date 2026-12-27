@@ -175,7 +175,6 @@ fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
     ));
     assert_eq!(log.entries()[0], adverse_retained);
 
-    // An older valid replay must not displace the newer retained adverse finding.
     let older_replay = publish(check, &valid, first, &mut log);
     assert!(matches!(
         older_replay,
@@ -192,9 +191,6 @@ fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
     assert_eq!(log.len(), 1);
     let recovered = log.entries()[0];
     assert_eq!(recovered.stable_id(), initial.stable_id());
-    // Without a revocation, an absence is sticky: merge keeps the NoCoverage/Absent
-    // envelope against a newer Fresh observation (decision.rs merge contract), while
-    // the newer valid observation is still retained as provenance.
     assert_eq!(recovered.envelope().observed_at_ms(), 2);
     assert_eq!(
         recovered.envelope().coverage_class(),

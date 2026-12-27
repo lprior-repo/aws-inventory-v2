@@ -147,7 +147,7 @@ pub(super) fn path_edge_limit_examples() -> (answer: bool)
     true
 }
 
-} // verus!
+}
 decision_item! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     #[cfg_attr(flux, flux::refined_by(
@@ -568,7 +568,7 @@ pub(crate) proof fn publication_spec_iff(input: RoutePublication)
     }
 }
 
-} // verus!
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(equal => ensures
     equal == route_identity_equal_spec(left, right),

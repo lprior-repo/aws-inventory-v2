@@ -124,7 +124,6 @@ pub struct SourceCatalog {
 }
 
 impl SourceCatalog {
-    /// Construct from caller-reviewed semantic mappings; relation and column names are never inferred from a question.
     pub fn new_reviewed(
         schema: &SnapshotSchema,
         rds: RdsMapping,
@@ -631,7 +630,6 @@ pub fn plan_question(
     }
 }
 
-/// Public user-facing consumer: only the sanitized structured plan is formatted; input text is never echoed or executed.
 pub fn respond_to_question(
     question: &str,
     context: &QuestionContext,

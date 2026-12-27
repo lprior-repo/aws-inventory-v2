@@ -169,15 +169,10 @@ impl<'index> NetworkingFixedPrice<'index> {
         const_value fixed_total: Money;
     }
 
-    /// Every fixed component is priced with evidenced evidence. Variable traffic
-    /// may still be unknown, so the fixed subtotal can be reported on its own.
     pub fn is_fixed_complete(&self) -> bool {
         self.charges.iter().all(|charge| charge.is_priced())
     }
 
-    /// Overall completeness additionally requires classified variable traffic.
-    /// Unknown traffic is never treated as zero bytes, so it cannot count as
-    /// complete evidence about the whole networking bill.
     pub fn is_complete(&self) -> bool {
         self.charges.iter().all(|charge| charge.is_priced()) && !self.variable.is_unknown()
     }

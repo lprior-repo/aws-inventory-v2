@@ -353,8 +353,6 @@ fn test_association_state_values(
         Err(RouteFactReason::InvalidAssociationStateValue),
     );
 
-    // Only the catalog-resolved State field is authoritative. An extra value
-    // under an unconfigured field must not combine with it to invent ambiguity.
     let competing_state = Record::encode(&item([
         (20, text("subnet-2")),
         (

@@ -142,8 +142,6 @@ fn resource_index<'a>(model: &Model<'a>) -> ResourceIndex<'a> {
     for (id, resource) in model.of_type("resource") {
         for operation in references(resource) {
             let resources = index.entry(operation).or_default();
-            // All references from one resource arrive together. Count a
-            // repeated reference only once when deciding ambiguity.
             if resources.last().is_none_or(|(previous, _)| *previous != id) {
                 resources.push((id, resource));
             }

@@ -1,19 +1,3 @@
-//! aiws303 — consumer gate for the ws303 S3 hygiene checks through the
-//! existing savings projection boundary.
-//!
-//! Exercises the production path only: a ws303-evidenced S3 finding flows
-//! through WS303's `project_recommendation`, the unchanged
-//! `SavingsRecommendationInput::new`/`encode_savings_csv` contract and the
-//! share-safe report. Valid → rejected → recovered is asserted on the actual
-//! computed CSV, never on echoes. Unknown evidence is never priced, zeroed or
-//! recast; the coverage column carries the unknown marker and the amount
-//! column stays empty.
-//!
-//! Unit convention: ws303 rates are USD micros per GiB-month and priced
-//! `monthly_savings` is USD micros per month. The finding's `usd_micros`
-//! carries that same monthly total without rescaling. Public CSV amount
-//! strings are decimal USD, where 1 USD = 1_000_000 USD micros.
-
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
@@ -165,8 +149,6 @@ fn cold_bucket(days: i128, bytes: i128) -> BucketEvidence {
     }
 }
 
-/// No production S3 resolver currently provides region/currency/effective-date
-/// bound prices, so public policy calls remain explicitly unpriced.
 fn resolved_rates() -> Rates {
     Rates::unresolved()
 }
@@ -229,7 +211,6 @@ fn safe_report<'view, 'data>(
     Ok(share_view(view, &policy)?)
 }
 
-/// `amount` is decimal USD, unlike the classifier's integer USD-micro total.
 fn recommendation<'a>(
     view: &AssessmentView<'a>,
     assessment: Assessment,
@@ -343,7 +324,6 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
-    // A rejected period cannot reuse the successful unpriced result.
     ensure_eq!(
         recommendation(
             &view,
@@ -443,7 +423,6 @@ fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), B
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
     ensure!(!csv.contains(",0,"));
-    // Consent cannot turn an unpriced finding into a known-price row.
     let supplied = recommendation(
         &view,
         unknown_classification,
@@ -456,7 +435,6 @@ fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), B
         encode_savings_csv(&view, &consented, &[supplied])?,
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
-    // Withheld consent hides the supplied amount too.
     let withheld = safe_report(&view, false)?;
     ensure_eq!(
         encode_savings_csv(&view, &withheld, &[supplied])?,

@@ -28,7 +28,6 @@ plans! { part_0 {
         }),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CopyBlueprintStage, CreateBlueprint, CreateBlueprintVersion, CreateDataAutomationLibrary,
     CreateDataAutomationProject, DeleteBlueprint, DeleteDataAutomationLibrary,

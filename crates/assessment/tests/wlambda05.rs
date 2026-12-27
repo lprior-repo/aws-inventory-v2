@@ -67,14 +67,11 @@ fn lambda_price_index_with_amounts(
     lambda_offer_index(region, &offers)
 }
 
-/// One Lambda product as the AWS Price List publishes it. There is no
-/// architecture attribute: `group` and `usagetype` carry it.
 struct LambdaOffer<'a> {
     sku: &'a str,
     group: &'a str,
     usage_type: &'a str,
     region: &'a str,
-    /// (beginRange, endRange, USD per GB-second)
     tiers: &'a [(&'a str, &'a str, &'a str)],
 }
 
@@ -143,7 +140,6 @@ fn lambda_offer_index(
     Ok((index, source))
 }
 
-/// Tiers and prices of the us-east-1 offer published 2026-12-10.
 const X86_TIERS: [(&str, &str, &str); 3] = [
     ("0", "6000000000", "0.0000166667"),
     ("6000000000", "15000000000", "0.0000150000"),
@@ -1576,7 +1572,6 @@ fn conflicting_evidence() -> inventory_assessment::waste::wlambda05::Classificat
     )
 }
 
-/// Every order of `rows`.
 fn permutations(rows: &[LambdaInput]) -> Vec<Vec<LambdaInput>> {
     let Some((first, rest)) = rows.split_first() else {
         return vec![Vec::new()];

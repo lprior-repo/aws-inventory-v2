@@ -97,7 +97,6 @@ plans! { part_3 {
     ("ListSyslogConfigurations", deferred("Selected syslog configuration records have logGroupArn, sourceType, and optional vpcEndpointId but no configuration ARN. Without an optional-key identity encoding, omitting VPC endpoint context can collapse distinct configurations and requiring it can reject valid records.")),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateSourceToS3TableIntegration, CancelExportTask, CancelImportTask, CreateExportTask,
     CreateImportTask, CreateLogAnomalyDetector, CreateLogGroup, CreateLogStream, CreateLookupTable,

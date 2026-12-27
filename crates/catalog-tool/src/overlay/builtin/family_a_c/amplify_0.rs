@@ -71,7 +71,6 @@ plans! { part_0 {
     ("ListWebhooks", denied(DenyReason::Secret)),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CreateApp, CreateBackendEnvironment, CreateBranch, CreateDeployment, CreateDomainAssociation,
     CreateWebhook, DeleteApp, DeleteBackendEnvironment, DeleteBranch, DeleteDomainAssociation,

@@ -112,7 +112,6 @@ fn finding_for(observation: &S3Observation<'_>) -> Result<Finding, PublishError>
         ReasonCode::None,
         observation.observed_at_ms,
         1000,
-        // The shared view cannot translate historical CUR minor units to USD.
         AmountBasis::Uncertain { usd_micros: 0 },
     )?;
     Ok(Finding::new(
@@ -126,8 +125,6 @@ fn finding_for(observation: &S3Observation<'_>) -> Result<Finding, PublishError>
     )?)
 }
 
-/// Publish one row per distinct object, recording only actual waste findings in
-/// the shared log. Incurred CUR charges are observations, not savings claims.
 pub fn publish<'log, 'resource>(
     log: &'log mut FindingLog,
     observations: &[S3Observation<'resource>],

@@ -15,8 +15,6 @@ fn minor_of(version: &str) -> Result<u16, LifecycleInputError> {
     parse_eks_milestone(&row(version, None)).map(|milestone| milestone.version().minor())
 }
 
-/// Independent oracle for the `1.N` grammar: `N` is ASCII digits, has no leading
-/// zero unless it is exactly `0`, and fits in `u16`.
 fn oracle_minor(version: &str) -> Result<u16, LifecycleInputError> {
     let rejected = Err(LifecycleInputError::InvalidEksVersion);
     let Some(minor) = version.strip_prefix("1.") else {

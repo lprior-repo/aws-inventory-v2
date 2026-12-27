@@ -30,18 +30,13 @@ const RECURSION_DEPTH: i128 = 10;
 const REGION: &str = "us-east-1";
 const SKU: &str = "PMC9N5C923BP22G8";
 
-/// Billed GB-seconds in the test window; at the open-ended tier rate they
-/// price to `INF_TIER_MICROS`.
 const BILLED_GB_SECONDS: i128 = 10_000;
 const INF_TIER_MICROS: i128 = 133_334;
 
-/// A published on-demand Lambda GB-second offer for `REGION`, dated 2026-03-01,
-/// with one flat tier covering every GB-second.
 fn published_index() -> Result<PriceIndex, Box<dyn Error>> {
     published_index_with(&[("0", "Inf", "0.0000133334")])
 }
 
-/// The same offer in the AWS price-list shape: three tiers, the last one open-ended (`Inf`).
 fn published_tiered_index() -> Result<PriceIndex, Box<dyn Error>> {
     published_index_with(&[
         ("0", "6000000000", "0.0000166667"),
@@ -945,7 +940,6 @@ fn evidence_reference_binds_eligibility_explanation_and_evidence_id() -> Result<
         reference(ResourceEligibility::Eligible)?,
         reference(ResourceEligibility::Default)?,
         reference(ineligible("ab", "c"))?,
-        // The same bytes split at another field boundary.
         reference(ineligible("a", "bc"))?,
         reference(ineligible("ab", "d"))?,
         reference(ineligible("other", "c"))?,
@@ -967,9 +961,6 @@ fn evidence_reference_binds_eligibility_explanation_and_evidence_id() -> Result<
     Ok(())
 }
 
-/// Stored findings keep the `telemetry/v1` reference of eligible telemetry. Only
-/// eligible telemetry becomes evidence, so these digests must not move without a
-/// new domain tag.
 #[test]
 fn eligible_telemetry_keeps_its_v1_evidence_reference() -> Result<(), Box<dyn Error>> {
     let key = deployed_resource("golden-fn")?;

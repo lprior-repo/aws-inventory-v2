@@ -485,9 +485,6 @@ fn economic_effect_for(
     }
 }
 
-/// One item per (volume, check), ordered by volume id then check. Identical
-/// repeated evidence collapses to one record; a volume whose records disagree
-/// is `NotAssessed(ConflictingEvidence)` for both checks.
 #[cfg(not(inventory_verus))]
 pub fn evaluate_webs03(volumes: &[Gp3VolumeEvidence]) -> Vec<Finding> {
     let mut first: BTreeMap<VolumeId, Gp3VolumeEvidence> = BTreeMap::new();

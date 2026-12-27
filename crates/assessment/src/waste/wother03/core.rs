@@ -18,8 +18,6 @@ pub enum StreamMode {
     OnDemand,
 }
 
-/// Pure decision core. Integer division gives ceil(80% of capacity), without
-/// overflowing for `u64::MAX` capacities.
 #[cfg_attr(flux, flux::sig(fn(free_bytes: u64, capacity_bytes: u64) -> bool[
     free_bytes <= capacity_bytes && free_bytes >= capacity_bytes - capacity_bytes / 5
 ]))]
@@ -32,7 +30,6 @@ pub fn free_capacity_at_least_eighty_percent(free_bytes: u64, capacity_bytes: u6
     free_bytes <= capacity_bytes && free_bytes >= capacity_bytes.saturating_sub(capacity_bytes / 5)
 }
 
-/// Exact pure signal gate shared by Kinesis classification and its proof contract.
 #[cfg_attr(flux, flux::sig(fn(
     incoming_bytes: u64,
     incoming_records: u64,
@@ -72,7 +69,6 @@ pub fn kinesis_empty_signal(
         }
 }
 
-/// Convert the deployed GiB-to-byte unit without allowing an overflowing multiply.
 #[cfg_attr(flux, flux::sig(fn(capacity_gib: u64) -> Option<u64[capacity_gib * 1_073_741_824]>[capacity_gib <= u64::MAX / 1_073_741_824]))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -80,7 +76,6 @@ pub fn kinesis_empty_signal(
     result.is_some() == (capacity_gib <= u64::MAX / 1_073_741_824),
     result.is_some() ==> result.unwrap() as int == capacity_gib as int * 1_073_741_824,
 ))]
-// The guard below makes the multiplication overflow-free; Flux proves that postcondition.
 #[allow(clippy::arithmetic_side_effects)]
 pub fn fsx_capacity_bytes(capacity_gib: u64) -> Option<u64> {
     if capacity_gib > u64::MAX / 1_073_741_824 {
@@ -89,7 +84,6 @@ pub fn fsx_capacity_bytes(capacity_gib: u64) -> Option<u64> {
     Some(capacity_gib * 1_073_741_824)
 }
 
-/// Preserve the three-way protection evidence distinction for the FSx classifier.
 #[cfg_attr(flux, flux::sig(fn(protected: Option<bool>) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -102,9 +96,6 @@ pub fn fsx_protection_allows_evaluation(protected: Option<bool>) -> bool {
     }
 }
 
-/// Replica, unexpired-snapshot and performance-floor exclusion evidence for FSx.
-/// Each exclusion independently removes the resource from the stale-capacity
-/// policy; `Some(false)` on all three is the only admitting state.
 #[cfg_attr(flux, flux::sig(fn(
     replica_present: Option<bool>,
     unexpired_snapshots_present: Option<bool>,
@@ -125,8 +116,6 @@ pub fn fsx_exclusions_absent(
         && performance_floor_required == Some(false)
 }
 
-/// Producer-outage exclusion evidence for Kinesis. An observed outage removes
-/// the stream from the empty-stream policy; missing evidence never consents.
 #[cfg_attr(flux, flux::sig(fn(producer_outage: Option<bool>) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -136,7 +125,6 @@ pub fn kinesis_producer_active(producer_outage: Option<bool>) -> bool {
     producer_outage == Some(false)
 }
 
-/// Extract capacity only when its evidence is complete and deletion is allowed.
 #[cfg_attr(flux, flux::sig(fn(
     capacity_gib: Option<u64>[@capacity_present],
     minimum_free_bytes: Option<u64>[@free_present],
@@ -160,7 +148,6 @@ pub fn fsx_required_fields(
     }
 }
 
-/// The exact invalid-quantity predicate used by FSx classification.
 #[cfg_attr(flux, flux::sig(fn(free_bytes: u64, capacity_bytes: u64) -> bool[
     capacity_bytes != 0 && free_bytes <= capacity_bytes
 ]))]
@@ -172,7 +159,6 @@ pub fn fsx_capacity_valid(free_bytes: u64, capacity_bytes: u64) -> bool {
     capacity_bytes != 0 && free_bytes <= capacity_bytes
 }
 
-/// Both observation and dependency scopes must be complete before Kinesis data is used.
 #[cfg_attr(flux, flux::sig(fn(interval_complete: bool, dependency_scope_complete: bool) -> bool[interval_complete && dependency_scope_complete]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -182,7 +168,6 @@ pub fn kinesis_evidence_complete(interval_complete: bool, dependency_scope_compl
     interval_complete && dependency_scope_complete
 }
 
-/// Extract all Kinesis evidence before applying the mode and empty-stream gates.
 #[cfg_attr(flux, flux::sig(fn(
     incoming_bytes: Option<u64>,
     incoming_records: Option<u64>,
@@ -220,7 +205,6 @@ pub fn kinesis_required_fields(
     }
 }
 
-/// Provisioned streams require shards; on-demand streams have an exact zero count.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == match mode {

@@ -265,7 +265,6 @@ fn compile_branch_emission(
                 Value::Int(match emission {
                     crate::overlay::Emission::EmitMetadata => 0,
                     crate::overlay::Emission::DiscoveryOnly => 1,
-                    // The runtime branch decoder accepts only metadata and discovery-only.
                     crate::overlay::Emission::WorkOnly => {
                         return Err(RuntimeCatalogCompileError::Path {
                             path: "branch emission".to_owned(),

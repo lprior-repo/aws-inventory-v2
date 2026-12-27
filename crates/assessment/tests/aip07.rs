@@ -475,7 +475,6 @@ struct ProrationCase {
 fn exact_proration_holds_and_unrepresentable_durations_fail_closed() -> Result<(), Box<dyn Error>> {
     let resource = resource("AWS::RDS::DBInstance")?;
     let engine = EngineId::parse("mysql")?;
-    // Unrepresentable durations fail closed in whole hour units.
     let cases = [
         ProrationCase {
             seconds: 0,

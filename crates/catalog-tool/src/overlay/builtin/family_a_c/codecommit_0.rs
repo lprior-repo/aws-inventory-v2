@@ -25,7 +25,6 @@ plans! { part_1 {
     key_listing("ListRepositories", "repositories", "repositoryId", "nextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateApprovalRuleTemplateWithRepository, BatchAssociateApprovalRuleTemplateWithRepositories,
     BatchDescribeMergeConflicts, BatchDisassociateApprovalRuleTemplateFromRepositories,

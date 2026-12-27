@@ -740,11 +740,6 @@ pub struct SubjectFacts {
     pub price_subject_matches: bool,
 }
 
-// Unverified consumer code: the verified kernel never compares subjects or
-// configurations itself, it decides over these precomputed bools. The kernel
-// takes these four bools plus the integer and Option fields of the observation
-// as its inputs; the proof harness in specs/verus/proofAiwbalancing05.rs mirrors
-// this function as subject_facts_h and proves it equal to subject_facts_spec.
 #[cfg(not(inventory_verus))]
 pub fn subject_facts<S: Copy + Ord + PartialEq>(
     observation: &Observation<S>,

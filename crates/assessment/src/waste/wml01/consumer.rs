@@ -59,8 +59,6 @@ fn same_finding(candidate: FindingView<'_>, requested: FindingView<'_>) -> bool 
                 .evidence_reference()
 }
 
-/// Current findings and their ordinals, by stable ID, so a batch does not scan
-/// the view once per row.
 struct CurrentFindings<'view>(HashMap<[u8; 32], Vec<(usize, FindingView<'view>)>>);
 
 impl<'view> CurrentFindings<'view> {
@@ -115,7 +113,6 @@ fn amount_text(amount: i128) -> Result<String, ProjectionError> {
     Ok(text)
 }
 
-/// Validates one row and returns its savings amount.
 fn validated_amount(
     check: CheckId,
     current: &CurrentFindings<'_>,
@@ -202,8 +199,6 @@ fn validated_amount(
 
 type SavingsBatchRow<'data> = (CheckId, FindingView<'data>, EndpointEvidence, RateQuote);
 
-/// Appends each valid row's finding and amount to `validated`, stopping at the
-/// first rejected row.
 fn validate_rows<'data>(
     view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'_>,
@@ -271,8 +266,6 @@ pub fn project_savings_batch<'data>(
     }
     let mut validated = Vec::new();
     let outcome = validate_rows(view, safe_report, rows, &mut validated);
-    // Encoding the accepted prefix before reporting a rejected row keeps errors
-    // in row order: an earlier row's encoding failure is returned first.
     let csv = encode_rows(view, safe_report, &validated)?;
     outcome.map(|()| csv)
 }

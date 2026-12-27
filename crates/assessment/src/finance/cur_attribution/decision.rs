@@ -88,7 +88,6 @@ pub(super) fn inventory_is_current_for_usage(
     {
         return false;
     }
-    // Positive overflow puts the inclusive upper bound beyond every i64 report time.
     match checked_upper_bound(inventory_finished_at, max_age_ms) {
         Some(latest) => report_as_of <= latest,
         None => true,

@@ -22,7 +22,6 @@ pub use eval::{EvalBatch, EvalCursor, EvalError, evaluate_snapshot_batch};
 pub use types::EvalRow;
 pub use types::SchemaError;
 
-/// A prepared offline read query that can page the same immutable snapshot and plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OfflineQuery {
     plan: CompiledReadPlan,
@@ -37,7 +36,6 @@ pub struct OfflineQueryBatch {
     pub provenance: QueryProvenance,
 }
 
-/// A prepared query pinned to the immutable snapshot used for every page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotQuery<'a> {
     tables: &'a SnapshotTables,
@@ -62,7 +60,6 @@ impl<'a> SnapshotQuery<'a> {
         self.tables
     }
 
-    /// Create owned worker inputs without consuming this pinned query.
     pub fn cloned_parts(&self) -> (SnapshotTables, CompiledReadPlan) {
         (self.tables.clone(), self.query.plan.clone())
     }
@@ -101,7 +98,6 @@ impl OfflineQuery {
     }
 }
 
-/// Evaluate one page of a fixed plan, retaining snapshot provenance for consumers.
 pub fn evaluate_plan_batch(
     tables: &SnapshotTables,
     plan: &CompiledReadPlan,
@@ -140,8 +136,6 @@ static EVAL_PERMITS: Semaphore = Semaphore::const_new(4);
 #[doc(hidden)]
 pub use cancel::execute_snapshot_with_checkpoint;
 
-/// Evaluate a previously compiled plan against one immutable, already-pinned snapshot.
-/// No SQL is sent to the database and no external capability is available here.
 pub async fn execute_snapshot(
     tables: &SnapshotTables,
     plan: &CompiledReadPlan,
@@ -296,8 +290,6 @@ fn outcome_from_evaluation(
     }
 }
 
-/// Execute against a revision archive, choosing the greatest committed revision
-/// timestamp at or before `as_of_ms` and stable-breaking ties by revision ID.
 pub async fn execute_as_of(
     archive: &SnapshotArchive,
     plan: &CompiledReadPlan,

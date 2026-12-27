@@ -44,7 +44,6 @@ plans! { part_2 {
             expand: from_binding("membershipIdentifier", "ListMemberships", "id")?)),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     BatchGetCollaborationAnalysisTemplate, BatchGetSchema, BatchGetSchemaAnalysisRule,
     CreateAnalysisTemplate, CreateCollaboration, CreateCollaborationChangeRequest,

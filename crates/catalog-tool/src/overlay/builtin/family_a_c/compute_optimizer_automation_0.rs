@@ -7,7 +7,6 @@ plans! { part_0 {
     ("ListOrganizationalUnits", deferred("Deferred: this organization-wide list is restricted to the management account or a delegated administrator and traverses the organization root and OUs; no delegated-administrator context or complete organization resource boundary is represented by the regional inventory plan.")),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateAccounts, CreateAutomationRule, DeleteAutomationRule, DisassociateAccounts,
     GetAutomationEvent, GetAutomationRule, ListAutomationEventSteps, ListAutomationRulePreview,

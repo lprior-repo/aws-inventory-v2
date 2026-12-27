@@ -342,8 +342,6 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
     let library = InventoryLibrary::new(&schema)?;
     let baseline = fixture.project(Subject::Subnets)?.into_parts();
 
-    // A complete record with no State yields an observed SQL NULL group. The
-    // missing-detail row is separate evidence and must not join that group.
     let expected_states = expected(Question::ByState).1;
     assert_observed_null_and_missing_state_are_distinct(&expected_states)?;
     let observed_states = run_consumer(

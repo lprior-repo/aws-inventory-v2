@@ -42,7 +42,6 @@ plans! { part_0 {
             expand: from_binding("appBundleIdentifier", "ListAppBundles", "arn")?)),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     BatchGetUserAccessTasks, ConnectAppAuthorization, CreateAppAuthorization, CreateIngestion,
     CreateIngestionDestination, DeleteAppAuthorization, DeleteAppBundle, DeleteIngestion,

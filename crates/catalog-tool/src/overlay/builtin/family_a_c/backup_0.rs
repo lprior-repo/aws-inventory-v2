@@ -66,7 +66,6 @@ plans! { part_4 {
     arn_listing("ListTieringConfigurations", "TieringConfigurations", "TieringConfigurationArn", "NextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateBackupVaultMpaApprovalTeam, CancelLegalHold, CreateBackupAccessPoint, CreateBackupPlan,
     CreateBackupVault, CreateFramework, CreateLegalHold, CreateLogicallyAirGappedBackupVault,

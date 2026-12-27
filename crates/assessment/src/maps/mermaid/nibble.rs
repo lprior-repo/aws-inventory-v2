@@ -1,6 +1,3 @@
-//! Dependency-free encoding decisions shared by the Mermaid exporter and
-//! its standalone Flux/Verus proof harnesses.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 

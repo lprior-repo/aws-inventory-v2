@@ -368,8 +368,6 @@ impl From<ViewError> for PublishError {
     }
 }
 
-/// Builds the current ECS waste section in the report's normal evidence view.
-/// The caller retains `finding_log` for as long as the returned view is used.
 const ECS_TASK_COLLECTION_SOURCE: &[u8] = b"ecs:ListTasks/DescribeTasks";
 const ECS_CPU_COLLECTION_SOURCE: &[u8] = b"ecs:DescribeTaskDefinition+cloudwatch:GetMetricData";
 const TASK_SOURCE_MISSING_REASON: &[u8] =

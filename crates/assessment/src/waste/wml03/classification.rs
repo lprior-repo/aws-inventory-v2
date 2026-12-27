@@ -272,7 +272,6 @@ fn active_counterexamples_are_not_eligible() {
 fn artifact_expiration_requires_real_observed_age_at_horizon() {
     let policy = MlPolicy::default_policy();
     let rates = MlRates::resolved(1);
-    // Absent observation: unknown, never priced, regardless of age evidence.
     assert_eq!(
         classify(
             CheckId::ExpiredTrainingArtifact,
@@ -282,7 +281,6 @@ fn artifact_expiration_requires_real_observed_age_at_horizon() {
         ),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    // Just under the 90-day horizon: hygiene flag alone does not price.
     assert_eq!(
         classify(
             CheckId::ExpiredTrainingArtifact,
@@ -292,7 +290,6 @@ fn artifact_expiration_requires_real_observed_age_at_horizon() {
         ),
         Classification::NotEligible
     );
-    // On the horizon: expired, priced on the proven quantity.
     assert_eq!(
         classify(
             CheckId::ExpiredTrainingArtifact,
@@ -304,7 +301,6 @@ fn artifact_expiration_requires_real_observed_age_at_horizon() {
             monthly_savings: 24
         }
     );
-    // Over the horizon: expired, priced on the proven quantity.
     assert_eq!(
         classify(
             CheckId::ExpiredTrainingArtifact,
@@ -316,8 +312,6 @@ fn artifact_expiration_requires_real_observed_age_at_horizon() {
             monthly_savings: 24
         }
     );
-    // Age-0 evidence with a zero horizon is priced only because the
-    // observed age genuinely meets the configured horizon, not by default.
     let zero_horizon = MlPolicy {
         artifact_retention_days: 0,
         ..policy
@@ -342,7 +336,6 @@ fn artifact_expiration_requires_real_observed_age_at_horizon() {
         ),
         Classification::NotEligible
     );
-    // Negative horizon is invalid policy: unknown, no savings.
     let negative_horizon = MlPolicy {
         artifact_retention_days: -1,
         ..policy
@@ -356,7 +349,6 @@ fn artifact_expiration_requires_real_observed_age_at_horizon() {
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     );
-    // Invalid (negative) observed age stays not-assessed before any gate.
     assert_eq!(
         classify(
             CheckId::ExpiredTrainingArtifact,
@@ -372,7 +364,6 @@ fn artifact_expiration_requires_real_observed_age_at_horizon() {
 fn retention_blocks_guidance_including_adjacent_and_invalid() {
     let policy = MlPolicy::default_policy();
     let rates = MlRates::resolved(1);
-    // age 29 < retention 30 => blocked; adjacent age 30 => eligible.
     assert_eq!(
         classify(
             CheckId::UnattachedNotebookStorage,
@@ -402,7 +393,6 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
         ),
         Classification::NotEligible
     );
-    // invalid adjacent values: negative age or negative retention.
     assert_eq!(
         classify(
             CheckId::UnattachedNotebookStorage,

@@ -9,7 +9,6 @@ pub use decision::{
 mod witness {
     use super::{EvidenceScope, OrphanRow, SnapshotCompletion, SnapshotEvidence, SnapshotOutcome};
 
-    /// Scope shared by the aib06 witness rows, mirrors `AssessmentAib06` DeletedRow scope.
     pub(super) const WITNESS_SCOPE: EvidenceScope<'static> = EvidenceScope {
         account: "210987654321",
         region: "us-east-1",
@@ -79,7 +78,6 @@ mod tests {
 
     #[test]
     fn happy_complete_snapshot_classifies_deleted_and_sums_cost() {
-        // i-123 is historical and absent from members => deleted; cost 300.
         assert_eq!(
             classify(row("i-123", 300), HISTORICAL_IDS, COMPLETE_EVIDENCE),
             Classification::Deleted
@@ -167,7 +165,6 @@ mod tests {
 
     #[test]
     fn member_present_is_present_not_deleted() {
-        // i-789 is in members => present even though not historical.
         assert_eq!(
             classify(row("i-789", 100), HISTORICAL_IDS, COMPLETE_EVIDENCE),
             Classification::Present
@@ -243,7 +240,6 @@ mod tests {
     fn cost_overflow_is_reported_not_panicked() {
         let rows = [row("i-123", u64::MAX), row("i-100", u64::MAX)];
         let historical = &["i-123", "i-100"];
-        // checked_add overflows => None, never a panic.
         assert_eq!(
             deleted_cost(&rows, WITNESS_SCOPE, historical, COMPLETE_EVIDENCE),
             Ok(None)
@@ -251,8 +247,6 @@ mod tests {
     }
     #[test]
     fn unverified_deleted_scope_is_all_unknown_even_when_row_scope_is_complete() {
-        // The deleted candidate's scope is not covered, but the rows' own scope
-        // is: Assess must still yield unknown classifications and no cost.
         let other_scope = EvidenceScope {
             account: "210987654321",
             region: "eu-west-1",

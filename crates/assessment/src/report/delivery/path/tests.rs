@@ -1,6 +1,3 @@
-//! `Clobber::Never` and the bundle publisher (specs/tla/client_report:
-//! `NoOverwrite`, `AtomicOutput`, `StagingCleaned`).
-
 #![allow(
     clippy::panic_in_result_fn,
     clippy::arithmetic_side_effects,
@@ -26,7 +23,6 @@ fn prepared(files: &[&[u8]]) -> Result<PreparedReport, Box<dyn Error>> {
     Ok(output.finish()?)
 }
 
-/// Every entry of `directory`, sorted.
 fn entries(directory: &Path) -> Result<Vec<String>, Box<dyn Error>> {
     let mut names = fs::read_dir(directory)?
         .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
@@ -49,13 +45,11 @@ fn new_report_never_replaces_an_existing_entry_and_leaves_no_staging() -> TestRe
     assert_eq!(fs::read(directory.path().join("a.json"))?, b"one");
     fs::create_dir(directory.path().join("d.json"))?;
     let over_dir = publish_report_new(directory.path(), "d.json", prepared(&[b"x"])?, LIMITS);
-    // A non-file entry is refused when the path is resolved, before staging.
     assert!(
         matches!(over_dir, Err(DeliveryError::Path(PathError::NonFileTarget))),
         "{over_dir:?}"
     );
     assert_eq!(entries(directory.path())?, ["a.json", "d.json"]);
-    // The existing replacing publisher is unchanged.
     publish_report(directory.path(), "a.json", prepared(&[b"three"])?, LIMITS)?;
     assert_eq!(fs::read(directory.path().join("a.json"))?, b"three");
     Ok(())
@@ -85,8 +79,6 @@ fn an_entry_name_is_one_safe_component() {
     }
 }
 
-/// After the rename only the staged entry itself, still in the approved
-/// directory, counts as published; anything else is indeterminate.
 #[test]
 fn a_target_swapped_after_the_rename_is_not_confirmed() -> TestResult {
     let regular = rustix::fs::FileType::RegularFile;
@@ -125,8 +117,6 @@ fn a_target_swapped_after_the_rename_is_not_confirmed() -> TestResult {
     Ok(())
 }
 
-/// A killed run leaves its staging entry under the documented name, and the
-/// next report into the same directory neither collides with it nor removes it.
 #[test]
 fn a_leftover_staging_file_does_not_block_the_next_report() -> TestResult {
     let directory = tempfile::tempdir()?;
@@ -144,7 +134,6 @@ fn no_replace_rename_refuses_a_target_created_after_the_check() -> TestResult {
     let directory = tempfile::tempdir()?;
     let parent = open_approved_root(&fs::canonicalize(directory.path())?)?;
     fs::write(directory.path().join("staged"), b"ours")?;
-    // Another process created the name between the check and the rename.
     fs::write(directory.path().join("out.pdf"), b"theirs")?;
     let renamed = rename_entry(&parent, "staged", "out.pdf", Clobber::Never);
     assert!(
@@ -207,7 +196,6 @@ fn bundle_refuses_bad_names_and_mismatched_plans_before_staging() -> TestResult 
         let refused = publish_bundle_new(directory.path(), dir_name, &report, LIMITS, names);
         assert!(refused.is_err(), "{dir_name} {names:?} was published");
     }
-    // Refused by the name rule itself, not by a later failure while staging.
     for names in [["a.csv", "a.csv"], ["x/a.csv", "b.csv"]] {
         let refused = publish_bundle_new(directory.path(), "ok", &report, LIMITS, &names);
         assert!(
@@ -222,8 +210,6 @@ fn bundle_refuses_bad_names_and_mismatched_plans_before_staging() -> TestResult 
     Ok(())
 }
 
-/// A file that already exists in the staging directory is never opened again,
-/// so no write can land in an entry this run did not create.
 #[test]
 fn staging_refuses_a_file_it_did_not_create() -> TestResult {
     let directory = tempfile::tempdir()?;

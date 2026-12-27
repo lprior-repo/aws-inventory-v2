@@ -37,8 +37,6 @@ pub enum CheckId {
     OverallocatedEphemeralStorage,
 }
 
-/// Required metric cadence: CloudWatch Lambda metrics are read at one sample
-/// per hour, so a complete lookback requires lookback_seconds / 3600 samples.
 #[cfg_attr(inventory_verus, verus_verify)]
 const METRIC_PERIOD_SECONDS: i128 = 3_600;
 

@@ -1,27 +1,3 @@
-//! wother02 — Other waste checks: idle OpenSearch domain and unused EFS throughput.
-//!
-//! Pure, deterministic, table-driven; no I/O. Pricing is joined only on proven
-//! quantities: the *measured unused* quantity observed over a full lookback
-//! interval with no excluded windows, after service-specific traffic/utilization
-//! and protection signals qualify. EFS unused throughput must remain above its
-//! documented SLO minimum and is priced only on that exact excess. A hygiene
-//! flag (deployed size, kind, or a protection state) alone never
-//! produces a billing claim — the priced component is
-//! `measured_unused_quantity × resolved_per_unit_rate` for the check's own ID.
-//!
-//! Missing required evidence (unused quantity not observed, lookback interval
-//! removed, excluded windows, unknown control scope, unresolved rate, or a
-//! signal that is not the policy's own utilization metric) yields
-//! [`Classification::NotAssessed`], never a zero, a negative, or a savings
-//! claim. Each check ID is isolated: a resource only ever matches the check
-//! whose resource kind it actually is, and only its own evidence and priced
-//! component are emitted.
-//!
-//! Cleanup guidance is blocked when a protection or retention control applies;
-//! the classification stays priced (the measured unused quantity is real) but
-//! the emitted guidance is `BlockedByProtection`, never "delete it". Unpriced
-//! and ineligible outcomes emit `NotRecommended`, never cleanup advice.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -31,22 +7,14 @@ pub mod consumer;
 #[path = "wother02/flux_core.rs"]
 mod flux_core;
 
-// One production implementation is used by Cargo and by the Verus harness.
-// Verification contracts are attached to these functions below; there is no
-// separately maintained executable model.
-
-/// Stable check IDs — one per Other waste subject.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// OpenSearch domain whose data nodes show no sustained search traffic.
     IdleOpenSearchDomain,
-    /// EFS file system paying for provisioned throughput it does not use.
     UnusedEfsThroughput,
 }
 
 impl CheckId {
-    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::IdleOpenSearchDomain => "other.idle_opensearch_domain",
@@ -55,7 +23,6 @@ impl CheckId {
     }
 }
 
-/// Resource kinds this slice distinguishes.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -63,14 +30,10 @@ pub enum ResourceKind {
     EfsFileSystem,
 }
 
-/// Provisioned quantities. Absent means unknown, never zero. Hygiene context
-/// only: they bound the measurement and are never priced directly.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeployedQuantity {
-    /// OpenSearch data-node count; `None` when not observed.
     pub nodes: Option<i128>,
-    /// EFS provisioned throughput MB/s; `None` when not observed.
     pub provisioned_throughput_mbps: Option<i128>,
 }
 
@@ -81,7 +44,6 @@ pub enum SignalCoverage {
     Incomplete,
 }
 
-/// Per-policy signal facts needed to distinguish waste from protected capacity.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicySignalEvidence {
@@ -99,37 +61,23 @@ pub enum PolicySignalEvidence {
     },
 }
 
-/// The measured unused quantity over an observation interval. Absent means not
-/// observed, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Measurement {
-    /// Measured unused units (idle data nodes, or unused provisioned MB/s)
-    /// sustained across the full lookback; `None` when not observed.
     pub unused_quantity: Option<i128>,
-    /// Observed interval length in days; `None` when no interval was recorded.
     pub lookback_days: Option<i128>,
-    /// True when any window was excluded from the measurement.
     pub exclusions_applied: bool,
 }
 
-/// Observed protection or retention state over the resource. `Unknown` fails
-/// closed: no savings, no cleanup guidance beyond what a not-assessed result
-/// carries.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlScope {
-    /// No protection or retention control was observed.
     None,
-    /// A protection control applies.
     Protected,
-    /// A retention control applies; cleanup guidance is blocked as well.
     Retention,
-    /// Control state not observed: the affected ID is unknown, no savings.
     Unknown,
 }
 
-/// Proven per-resource evidence.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResourceEvidence {
@@ -140,70 +88,40 @@ pub struct ResourceEvidence {
     pub control: ControlScope,
 }
 
-/// Why a check could not be assessed; always maps to "no savings claim".
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
-    /// A quantity is negative, or the measured unused quantity exceeds the
-    /// deployed quantity.
     InvalidQuantity,
-    /// A resolved per-unit rate is negative.
     InvalidRate,
-    /// The unused quantity was not observed (unknown, not zero).
     MissingMeasurement,
-    /// No observation interval was recorded.
     MissingLookback,
-    /// The observed interval is shorter than the minimum lookback.
     LookbackTooShort,
-    /// Required service-specific signal or exclusion evidence is absent.
     MissingPolicySignal,
-    /// Signal samples or request metrics cover less than the full lookback.
     IncompleteSignalCoverage,
-    /// Retained search indices, standby, EFS throughput floor or active mount excludes action.
     PolicyExclusion,
-    /// Excluded windows inside the interval: sustained idleness is unproven.
     ExcludedInterval,
-    /// Control mode not observed: cannot tell whether cleanup is safe.
     UnknownControlScope,
-    /// A required multiply/add/subtract would overflow i128.
     ArithmeticOverflow,
-    /// The deployed quantity bounding the measurement was not observed.
     MissingDeployedQuantity,
-    /// The deployment observation or its dependency scope is absent.
     MissingDeploymentSource,
-    /// The signal observation or its dependency scope is absent.
     MissingSignalSource,
-    /// An observation came from an AWS source not accepted by this policy.
     SourceMismatch,
-    /// The resolved rate has no resource dependency scope.
     MissingPriceScope,
-    /// The resolved price and threshold use different currencies.
     CurrencyMismatch,
-    /// The resolved price is not exact at the money scale.
     InexactAmount,
-    /// A savings threshold cannot be negative.
     InvalidThreshold,
-    /// A resolved price is negative or otherwise invalid.
     InvalidPrice,
-    /// Two observations for one subject and ID disagree; none is published.
     ConflictingEvidence,
 }
 
-/// The outcome for one (check, resource) pair.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    /// Priced monthly waste from the measured unused quantity.
     Priced { monthly_savings: i128 },
-    /// Cost computed but strictly below the flag threshold.
     BelowThreshold { cost: i128 },
-    /// Evidence insufficient — no savings claim is made.
     NotAssessed(NotAssessedReason),
-    /// Resource kind does not match this check's subject kind.
     NotEligible,
-    /// The waste predicate was evaluated and is false: there is no finding.
     NoFinding(NoFindingReason),
-    /// A qualified finding whose exact price is absent: no savings claim.
     NoEconomicClaim(NoEconomicClaimReason),
 }
 
@@ -217,13 +135,10 @@ pub enum NoFindingReason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoEconomicClaimReason {
     MissingPriceQuote,
-    /// The resolved rate and proven quantity use different units.
     UnitMismatch,
-    /// The resolved rate belongs to another dependency or subject scope.
     ScopeMismatch,
 }
 
-/// Whether the emitted cleanup guidance may recommend deletion.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Guidance {
@@ -232,8 +147,6 @@ pub enum Guidance {
     NotRecommended,
 }
 
-/// One (check, resource) outcome: classification plus the guidance the consumer
-/// may surface. Only a priced classification carries cleanup guidance.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment {
@@ -241,8 +154,6 @@ pub struct Assessment {
     pub guidance: Guidance,
 }
 
-/// Account and region identify the AWS dependency scope. `Unspecified` is
-/// unknown evidence, not a wildcard that can join prices across accounts.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DependencyScope {
@@ -258,8 +169,6 @@ pub enum Region {
     Unspecified,
 }
 
-/// AWS APIs accepted as evidence sources. No arbitrary source string is
-/// treated as proof of deployment or of a CloudWatch observation.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AwsSource {
@@ -270,16 +179,11 @@ pub enum AwsSource {
     Other,
 }
 
-/// The metric semantics accompanying a CloudWatch observation. A generic
-/// CloudWatch source is not enough: OpenSearch idleness and EFS unused
-/// throughput are different signals and cannot be substituted for each other.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalKind {
     Unspecified,
-    /// Search traffic from which idle OpenSearch data nodes are derived.
     OpenSearchSearchTraffic,
-    /// Provisioned-throughput utilization from which unused EFS MB/s is derived.
     EfsThroughputUtilization,
     Other,
 }
@@ -299,8 +203,6 @@ pub enum Currency {
     Other,
 }
 
-/// Dependency identity, AWS sources, and metric semantics accompanying one
-/// resource observation. All three are required for a proven signal.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EvidenceScope {
@@ -311,7 +213,6 @@ pub struct EvidenceScope {
     pub signal: SignalKind,
 }
 
-/// A resolved exact-micros monthly rate, still carrying its join identity.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScopedRate {
@@ -322,7 +223,6 @@ pub struct ScopedRate {
     pub amount_micros: i128,
 }
 
-/// Typed usage unit carried by a resolved AWS item-price query.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuoteUsageUnit {
@@ -330,9 +230,6 @@ pub enum QuoteUsageUnit {
     MonthlyThroughput,
 }
 
-/// Convert a successful AWS USD quote amount (in the pricing catalog's scaled
-/// currency units) into the policy's exact-micros monthly rate. Invalid scope,
-/// negative amounts, and fractional micros are rejected rather than rounded.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(quote_rate_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == quote_rate_view(dependency, subject, unit, usage_unit, scaled_quantity, currency, scaled_usd_amount)))]
@@ -368,7 +265,6 @@ pub fn scoped_rate_from_quote_amount(
     })
 }
 
-/// Threshold in the same exact-micros money unit as `ScopedRate`.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MoneyThreshold {
@@ -376,34 +272,27 @@ pub struct MoneyThreshold {
     pub currency: Currency,
 }
 
-/// Minimum observation interval that can prove sustained idleness (days).
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MIN_LOOKBACK_DAYS: i128 = 30;
 
-/// Threshold semantics shared by these service checks: the caller supplies an
-/// exact-micros USD threshold; it must be nonnegative and is inclusive for
-/// positive measured savings. The policy does not invent a fixed dollar floor.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThresholdRule {
     CallerSuppliedNonnegativeUsdMicrosInclusive,
 }
 
-/// Whether an observation with any excluded measurement window may be priced.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExclusionRule {
     RejectAnyExcludedWindow,
 }
 
-/// Remediation permitted after evidence and pricing pass all gates.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemediationRule {
     CleanupOnlyWhenUnprotected,
 }
 
-/// Auditable, table-driven contract for one Other service policy.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PriceService {
@@ -472,7 +361,6 @@ const UNUSED_EFS_SPEC: PolicySpecification = PolicySpecification {
     remediation: RemediationRule::CleanupOnlyWhenUnprotected,
 };
 
-/// Return the complete immutable policy contract for a stable check ID.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     inventory_verus,
@@ -486,8 +374,6 @@ pub const fn policy_specification(check: CheckId) -> PolicySpecification {
     }
 }
 
-/// Specification views used only in contracts. The executable functions below
-/// are verified against these views and are the functions called by consumers.
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn kind_matches(check: CheckId, ev: ResourceEvidence) -> bool {
@@ -796,7 +682,6 @@ pub open spec fn classify_scoped_view(
 }
 }
 
-/// The deployed quantity bounding the measurement for this check.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == deployed_quantity_view(check, ev)))]
 fn deployed_quantity(check: CheckId, ev: ResourceEvidence) -> Option<i128> {
@@ -806,7 +691,6 @@ fn deployed_quantity(check: CheckId, ev: ResourceEvidence) -> Option<i128> {
     }
 }
 
-/// The proven service-signal gate; policy thresholds and exclusions are explicit.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
@@ -967,8 +851,6 @@ pub(crate) fn measurement_proven(
     Ok(())
 }
 
-/// Monthly cost of the measured unused quantity: quantity × rate, overflow
-/// checked.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (match result {
@@ -986,8 +868,6 @@ fn unused_cost(quantity: i128, rate: i128) -> Result<i128, NotAssessedReason> {
         .ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 
-/// Shared eligibility, control, and measurement gate for every entry point.
-/// Returning `None` means all three gates passed; no caller can bypass them.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(evidence_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == evidence_failure_view(check, ev)))]
@@ -1013,7 +893,6 @@ fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classificati
     }
 }
 
-/// Validate the observation's AWS sources and account/region/subject scope.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(scope_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_failure_view(check, scope)))]
@@ -1059,8 +938,6 @@ pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessed
     None
 }
 
-/// Validate a rate's identity, currency, unit, and sign before it can join the
-/// measured quantity. A different account or subject is never a valid join.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(rate_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == rate_failure_view(check, scope, rate, threshold)))]
@@ -1126,11 +1003,6 @@ pub fn rate_failure(
     }
     None
 }
-/// Scoped production boundary used by the consumer. It joins a rate only when
-/// account, region, subject, source, unit, and currency all agree. A rate that
-/// disagrees on scope or unit yields no economic claim; a rate that disagrees on
-/// currency or sign, or has no scope, is not assessed. No savings is emitted in
-/// either case.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_scoped_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_scoped_view(check, ev, scope, rate, threshold)))]
@@ -1222,7 +1094,6 @@ pub fn assess_scoped(
     assess_scoped_optional(check, ev, scope, Some(rate), threshold)
 }
 
-/// Guidance is derived from the classification, never from a hygiene flag alone.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == guidance_view(control, classification)))]
 pub fn guidance_for(control: ControlScope, classification: Classification) -> Guidance {
@@ -1234,8 +1105,6 @@ pub fn guidance_for(control: ControlScope, classification: Classification) -> Gu
     }
 }
 
-/// Policy-aware remediation decision; the selected table rule controls whether
-/// a priced result can recommend cleanup.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == guidance_view(control, classification)))]
 pub fn policy_guidance_for(
@@ -1248,10 +1117,6 @@ pub fn policy_guidance_for(
     }
 }
 
-/// The single threshold decision: a strictly positive cost at or above the
-/// threshold flags; anything else (below threshold, zero or negative) does not,
-/// so a zero or a loss never becomes a savings claim; negative thresholds are
-/// rejected by the classification boundary as invalid.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_view(cost, threshold)))]
@@ -1265,9 +1130,6 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     }
 }
 
-/// Test-only adapters supply explicit fixture identity to the same public
-/// scoped core. They are not a second classifier and are absent from production
-/// and Verus builds.
 #[cfg(all(not(inventory_verus), any(test, kani)))]
 mod fixture {
     use super::*;
@@ -1463,11 +1325,8 @@ mod tests {
         KindRates::fully_proven()
     }
 
-    // ---- happy path per ID: priced on the measured unused quantity ----
-
     #[test]
     fn idle_opensearch_priced_on_measured_idle_nodes() {
-        // 4 idle nodes @58,400,000 micros = 233,600,000 >= threshold; deployed 5 bounds the measurement.
         let a = assess(
             CheckId::IdleOpenSearchDomain,
             opensearch(Some(4), Some(5)),
@@ -1485,8 +1344,6 @@ mod tests {
 
     #[test]
     fn unused_efs_throughput_priced_on_measured_unused_mbps() {
-        // 40 unused MB/s @3,000,000 micros = 120,000,000; deployed 64 bounds the measurement.
-        // The total provisioned 64 would price 192,000,000 — price only measured unused throughput.
         let a = assess(
             CheckId::UnusedEfsThroughput,
             efs(Some(40), Some(64)),
@@ -1528,8 +1385,6 @@ mod tests {
         assert_eq!(a.guidance, Guidance::NotRecommended);
     }
 
-    // ---- eligibility isolation: only its own ID matches ----
-
     #[test]
     fn opensearch_domain_is_not_eligible_for_efs_check() {
         assert_eq!(
@@ -1570,11 +1425,8 @@ mod tests {
         assert_eq!(b, Classification::NotEligible);
     }
 
-    // ---- threshold exactness on both sides ----
-
     #[test]
     fn threshold_exact_equality_flags() {
-        // 2 idle nodes @58,400,000 micros = 116,800,000 == threshold => Priced.
         let c = classify(
             CheckId::IdleOpenSearchDomain,
             opensearch(Some(2), Some(5)),
@@ -1591,7 +1443,6 @@ mod tests {
 
     #[test]
     fn threshold_one_below_does_not_flag() {
-        // 39 unused MB/s @3,000,000 micros = 117,000,000 < threshold 120,000,000.
         let c = classify(
             CheckId::UnusedEfsThroughput,
             efs(Some(39), Some(64)),
@@ -1603,7 +1454,6 @@ mod tests {
 
     #[test]
     fn threshold_one_above_flags() {
-        // 40 unused MB/s @3,000,000 micros = 120,000,000 >= 119,999,999 => Priced.
         let c = classify(
             CheckId::UnusedEfsThroughput,
             efs(Some(40), Some(64)),
@@ -1618,11 +1468,8 @@ mod tests {
         );
     }
 
-    // ---- not-assessed gating (adverse cases): unknown, never zero ----
-
     #[test]
     fn missing_unused_measurement_is_not_assessed_not_zero() {
-        // Deployed nodes observed but no unused measurement: unknown, no savings.
         let c = classify(
             CheckId::IdleOpenSearchDomain,
             opensearch(None, Some(5)),
@@ -1840,8 +1687,6 @@ mod tests {
 
     #[test]
     fn unknown_control_scope_fails_closed() {
-        // The consumer's adverse case: control state unobserved => the affected ID
-        // is unknown, no savings, and no cleanup guidance published.
         let ev = ResourceEvidence {
             control: ControlScope::Unknown,
             ..opensearch(Some(4), Some(5))
@@ -1888,8 +1733,6 @@ mod tests {
         assert_eq!(a.guidance, Guidance::BlockedByProtection);
     }
 
-    // ---- invalid values ----
-
     #[test]
     fn negative_measurement_is_not_assessed() {
         let c = classify(
@@ -1916,7 +1759,6 @@ mod tests {
 
     #[test]
     fn unused_exceeding_deployed_is_invalid_quantity() {
-        // 6 idle nodes cannot exceed 5 deployed nodes.
         let c = classify(
             CheckId::IdleOpenSearchDomain,
             opensearch(Some(6), Some(5)),
@@ -1927,7 +1769,6 @@ mod tests {
             c,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        // 80 unused MB/s cannot exceed 64 provisioned MB/s.
         let c = classify(
             CheckId::UnusedEfsThroughput,
             efs(Some(80), Some(64)),
@@ -2008,8 +1849,6 @@ mod tests {
 
     #[test]
     fn absent_deployed_quantity_is_not_assessed() {
-        // The deployed bound is required dependency evidence, not an optional
-        // hygiene flag; unknown cannot be replaced with zero or infinity.
         let c = classify(
             CheckId::IdleOpenSearchDomain,
             opensearch(Some(4), None),
@@ -2034,11 +1873,8 @@ mod tests {
         );
     }
 
-    // ---- the consuming boundary: valid then rejected then recovered ----
-
     #[test]
     fn valid_then_rejected_then_recovered_sequence() {
-        // Valid: priced at 233,600,000 micros on the measured unused quantity.
         let first = assess(
             CheckId::IdleOpenSearchDomain,
             opensearch(Some(4), Some(5)),
@@ -2051,8 +1887,6 @@ mod tests {
                 monthly_savings: 233_600_000
             }
         );
-        // Rejected immediately after: the observation interval is removed =>
-        // unknown, no savings, no stale publication of the earlier 233,600,000.
         let second = assess(
             CheckId::IdleOpenSearchDomain,
             ResourceEvidence {
@@ -2070,7 +1904,6 @@ mod tests {
             second.classification,
             Classification::NotAssessed(NotAssessedReason::MissingLookback)
         );
-        // Active counterexample: an EFS resource cannot satisfy the OpenSearch ID.
         let third = assess(
             CheckId::IdleOpenSearchDomain,
             efs(Some(40), Some(64)),
@@ -2078,7 +1911,6 @@ mod tests {
             THRESHOLD,
         );
         assert_eq!(third.classification, Classification::NotEligible);
-        // Recovered: the observation returns and the same ID prices again at 233,600,000.
         let fourth = assess(
             CheckId::IdleOpenSearchDomain,
             opensearch(Some(4), Some(5)),

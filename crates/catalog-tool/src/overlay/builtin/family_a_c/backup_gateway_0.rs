@@ -18,7 +18,6 @@ plans! { part_1 {
     arn_listing("ListVirtualMachines", "VirtualMachines", "ResourceArn", "NextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateGatewayToServer, CreateGateway, DeleteGateway, DeleteHypervisor,
     DisassociateGatewayFromServer, GetBandwidthRateLimitSchedule, GetHypervisorPropertyMappings,

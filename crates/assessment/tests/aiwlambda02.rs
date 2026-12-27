@@ -208,8 +208,6 @@ fn safe_report<'view, 'data>(
     Ok(share_view(view, &policy)?)
 }
 
-/// Exercise the real public consumer path, including the existing CSV encoder.
-/// Unpriced classifications become no input row; they never invent an amount.
 fn project_savings<'view, 'data>(
     view: &'view AssessmentView<'data>,
     assessment: &LambdaAssessment,
@@ -844,8 +842,6 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
             .expect("unrelated subject must be preserved");
         assert_eq!(unrelated_result.classification, Classification::Flagged);
         assert!(assessment.publication().is_empty());
-        // The unrelated subject has no current finding in this view, so only the
-        // conflicting subject could bind, and it is NotEligible.
         assert!(bound.is_empty());
         assert!(publication.is_empty());
         assert_eq!(
@@ -888,7 +884,6 @@ fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Resul
 fn latest_version_identity_binds_only_to_latest_evidence() -> Result<(), Box<dyn Error>> {
     let check = CheckId::UnreferencedPublishedVersion;
 
-    // A `$LATEST` finding never publishes, even when the caller claims a published version.
     let latest_key = resource(check, "lambda-version-3:$LATEST")?;
     let claimed_version = input(check, &latest_key, false);
     let latest_finding = finding(&claimed_version, &latest_key, AmountBasis::Absent)?;
@@ -897,7 +892,6 @@ fn latest_version_identity_binds_only_to_latest_evidence() -> Result<(), Box<dyn
     assert!(bound.is_empty());
     assert!(publication.is_empty());
 
-    // A published finding never binds to `$LATEST` evidence.
     let published_key = resource(check, "lambda-version-3")?;
     let mut latest_evidence = input(check, &published_key, false);
     latest_evidence.evidence.resource_kind = ResourceKind::LatestVersion;

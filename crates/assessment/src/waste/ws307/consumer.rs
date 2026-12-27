@@ -14,13 +14,9 @@ pub enum RetentionStatus {
 pub struct InventoryDestinationEvidence<'a> {
     pub subject: Option<&'a [u8]>,
     pub object_count: Option<u64>,
-    /// Completeness of the full 90-day inventory-configuration history.
     pub configuration_history_complete: bool,
-    /// Number of days covered by the configuration-history evidence.
     pub configuration_history_days: i128,
-    /// Whether any inventory configuration was active during that history.
     pub active_inventory_config_in_window: Option<bool>,
-    /// Whether an active producer/report destination exists for this prefix.
     pub active_report_destination: Option<bool>,
     pub listing_complete: bool,
     pub lookback_days: i128,
@@ -32,9 +28,7 @@ pub struct AnalyticsExportEvidence<'a> {
     pub subject: Option<&'a [u8]>,
     pub exports_generated: Option<u64>,
     pub consumer_reads: Option<u64>,
-    /// Completeness of registered-consumer inventory for the export scope.
     pub registered_consumer_scope_complete: bool,
-    /// Number of days covered by registered-consumer evidence.
     pub registered_consumer_scope_days: i128,
     pub registered_consumers: Option<u64>,
     pub access_logs_complete: bool,

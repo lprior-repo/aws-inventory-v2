@@ -21,7 +21,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         .collect())
 }
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CreateComponent, CreateForm, CreateTheme, DeleteComponent, DeleteForm, DeleteTheme,
     ExchangeCodeForToken, GetCodegenJob, GetComponent, GetForm, GetMetadata, GetTheme,

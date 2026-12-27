@@ -2316,10 +2316,8 @@ fn unsupported_observation<'a>(
     }
 }
 
-/// Resource id and evidence source of each source link.
 type SectionLinks = Vec<(String, Vec<u8>)>;
 
-/// Records both observations, then publishes each one in its own call.
 fn section_after_separate_updates(
     first: Webs01Observation<'_>,
     second: Webs01Observation<'_>,
@@ -2375,7 +2373,6 @@ fn coverage_only_resources_keep_one_source_link_across_later_updates() {
             assert_eq!(links, expected_links);
             assert_eq!(coverage, expected_coverage);
         }
-        // Repeating the subject replaces its link instead of adding one.
         let (links, coverage, _) = section_after_separate_updates(denied, denied);
         assert_eq!(links, [("vol-a".to_owned(), SOURCE.to_vec())]);
         assert_eq!(coverage, ["vol-a"]);

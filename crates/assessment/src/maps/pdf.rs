@@ -68,8 +68,6 @@ pub enum PdfError {
     Encoder(#[from] EncoderError),
 }
 
-/// Render the bounded canonical map as one PDF page. Resource lines carry the
-/// same stable digest IDs as SVG, while route labels retain resolution status.
 pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u8>, PdfError> {
     let layout = layout_graph(graph)?;
     let line_count = layout
@@ -313,7 +311,6 @@ pub struct PdfPublication {
 }
 
 impl PdfPublication {
-    /// Replace the current document; any failure clears the previous output.
     pub fn replace(
         &mut self,
         graph: &CanonicalGraph<'_>,

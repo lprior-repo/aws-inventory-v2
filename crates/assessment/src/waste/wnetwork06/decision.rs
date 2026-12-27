@@ -628,7 +628,6 @@ pub fn evaluate(
         assert(active == network_signal_matches_spec(evidence.signal, NetworkSignal::Active));
         assert(unused_zone == is_unused_zone_spec(id));
     }
-    // A hosted zone with any VPC association or query log is in use, so it is not a candidate.
     let dependency_observed = active || (unused_zone && quantity > 0);
     #[cfg(inventory_verus)]
     proof! {
@@ -1392,7 +1391,6 @@ verus! {
         result
     }
 
-    /// Every amount the production evaluation can publish is backed by AWS price-list provenance.
     pub proof fn published_implies_aws_provenance(
         id: PolicyId,
         evidence: NetworkEvidence,

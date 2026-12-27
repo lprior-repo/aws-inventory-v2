@@ -7,8 +7,6 @@ use inventory_assessment::waste::ws305::intake::{
 };
 use inventory_core::inventory::{AccountId, ResourceId};
 
-/// The shared report: its savings CSV with one row per listed claim, and its
-/// JSON.
 fn report(
     ledger: &Ledger,
     claims: &[&Observation<'_>],
@@ -67,7 +65,6 @@ fn only_the_replica_reaches_the_savings_csv() -> Result<(), Box<dyn Error>> {
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,1.15,USD,monthly,known\r\n")
     );
-    // Rule ids are published as their byte arrays, not as text.
     assert!(json.contains(&serde_json::to_string(TRANSITION_RULE_ID)?));
     assert!(json.contains(&serde_json::to_string(REPLICATION_RULE_ID)?));
     assert_eq!(

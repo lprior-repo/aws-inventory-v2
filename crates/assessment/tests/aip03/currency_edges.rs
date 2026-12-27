@@ -1,11 +1,3 @@
-// Currency, boundary and recovery evidence for the public tiered price API.
-//
-// Typed inputs only: every amount comes from an ingested offer file through
-// `resolve_rate`, and every expected total is computed independently from the
-// fixture's stated unit prices and tier bounds. Fallible fixture setup,
-// oracle arithmetic and every equality assertion return typed `Result`s; each
-// test propagates them with `?` and returns `Result`.
-
 use inventory_assessment::prices::p01::{Currency, Money, Unit, parse_decimal};
 use inventory_assessment::prices::p02::{PriceIndex, ingest_offer_file};
 use inventory_assessment::prices::p03::{TieredPrice, TieredPriceError, price_tiered_usage};
@@ -74,8 +66,6 @@ impl From<serde_json::Error> for FixtureError {
     }
 }
 
-/// Fallible equality oracle: a mismatch becomes a typed error carrying the
-/// actual and expected values instead of panicking inside a Result test.
 fn check_eq<T: PartialEq + fmt::Debug>(
     what: &'static str,
     actual: T,
@@ -175,11 +165,6 @@ fn quantity(value: &str) -> Result<inventory_assessment::prices::p01::UsageQuant
         .map_err(|_| FixtureError::Quantity)
 }
 
-/// Independent arithmetic for the shared schedule: tier 1 charges the first
-/// 100 requests, tier 2 charges the remainder. All arithmetic stays in scaled
-/// units (scale 1e10) so fractional quanta are never truncated; the final
-/// division yields minor units and must be exact for these fixtures. Values
-/// are derived here, never copied from the implementation.
 fn expected_minor_units(
     first_amount: &str,
     second_amount: &str,
@@ -339,9 +324,6 @@ fn adjacent_tier_boundary_belongs_to_exactly_one_tier() -> Result<(), FixtureErr
         FIRST_CODE,
     )?;
 
-    // 2,000 quanta (2e-7 requests) at 0.0005 give exactly 1 minor unit;
-    // fewer quanta leave an inexact remainder the API reports as
-    // PriceError::InexactAmount instead of a rounded total.
     let one_past = price_tiered_usage(
         &[
             resolved_in(&index, FIRST_CODE, 0, Currency::USD)?,

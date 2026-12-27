@@ -61,9 +61,6 @@ pub enum IdentityField {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdentityLeaf {
     Arn(MemberPath),
-    /// An ARN whose account segment need not be the scanning account. The
-    /// scanning account owns the resource only when the owner member of the
-    /// same row names it.
     OwnedArn {
         path: MemberPath,
         owner: MemberPath,

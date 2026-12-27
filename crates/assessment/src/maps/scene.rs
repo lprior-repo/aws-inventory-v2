@@ -141,11 +141,6 @@ pub fn prepare_scene<'g>(graph: &CanonicalGraph<'g>) -> Result<ExportScene<'g>, 
     })
 }
 
-/// Attach the actual financial projection to the same laid-out scene consumed
-/// by the Mermaid exporter. The graph's coverage, nodes, edges, verification
-/// proof metadata, and evidence must exactly match the projection binding.
-/// Borrows shorten to the scene lifetime; no view or layout is cloned and
-/// graph-only scenes are unchanged.
 pub fn prepare_financial_scene<'scene, 'data>(
     view: &'scene FinancialView<'data>,
     graph: &CanonicalGraph<'data>,

@@ -58,7 +58,6 @@ impl StackState {
     }
 }
 
-/// Stack-level evidence. Expiry and assessment instants are Unix seconds in UTC.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StackEvidence {
@@ -111,7 +110,6 @@ pub enum Classification {
     NotEligible,
 }
 
-/// Complete stack-resource closure and owner-exemption state captured for this stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StackResourceInventory<'a> {
     pub stack_id: &'a str,
@@ -274,8 +272,6 @@ pub open spec fn classify_spec(evidence: StackEvidence, grace: i128) -> Classifi
 }
 }
 
-/// Classifies one stack from its stack-level evidence alone. Inventory and owner
-/// checks are applied by `assess` to stacks that would otherwise be findings.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(evidence, policy.grace_seconds),
@@ -314,8 +310,6 @@ pub fn classify(evidence: StackEvidence, policy: PolicyRow) -> Classification {
     }
 }
 
-/// Decides a conflicting stack: silent when no record is actionable, otherwise
-/// ConflictingEvidence. `None` means the records agree and the first record decides.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == conflict_outcome_spec(conflicting, actionable),
@@ -332,7 +326,6 @@ pub fn conflict_outcome(conflicting: bool, actionable: bool) -> Option<Classific
     }
 }
 
-/// Applies the group's inventory and owner overlay to a would-be finding only.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == overlay_spec(classification, inventory_failure),
@@ -354,7 +347,6 @@ fn is_actionable(evidence: StackEvidence) -> bool {
     classify(evidence, PolicyRow::EXPIRED_SANDBOX_STACK) != Classification::NotEligible
 }
 
-/// Owner evidence that excludes a stack; complete, non-exempt owner evidence does not.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == owner_outcome_spec(owner),
@@ -373,8 +365,6 @@ pub fn owner_outcome(owner: OwnerEvidence) -> Option<NotAssessedReason> {
     }
 }
 
-/// Inventory scope and completeness outcome. Scope is checked first, then resource
-/// closure, then owner evidence.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == inventory_outcome_spec(scope_ok, completeness, owner),
@@ -410,10 +400,6 @@ fn inventory_failure(record: Record<'_>) -> Option<NotAssessedReason> {
     )
 }
 
-/// All records for one stack. Conflicts are detected against the first record; the
-/// first inventory failure across every record is kept, so out-of-scope resource rows
-/// fail closed even when they arrive after an in-scope row. A conflict is reported only
-/// when some record is assessable; a conflict where every record is not eligible is silent.
 struct Group<'a> {
     first: Record<'a>,
     conflicting: bool,
@@ -449,10 +435,6 @@ impl<'a> Group<'a> {
     }
 }
 
-/// Produces at most one stack-level result per stack. Resource rows are grouped by
-/// stack, so they cannot create separate or additive savings claims. Results follow
-/// the first record of each non-conflicting stack; conflicting stacks resolve through
-/// conflict_outcome, and eligible-not-expired stacks produce no result.
 pub fn assess<'a>(records: &[Record<'a>]) -> Vec<Assessment<'a>> {
     let mut groups: HashMap<&'a str, Group<'a>> = HashMap::with_capacity(records.len());
     let mut order: Vec<&'a str> = Vec::with_capacity(records.len());

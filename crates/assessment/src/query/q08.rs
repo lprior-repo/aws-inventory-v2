@@ -7,9 +7,6 @@ use sha2::{Digest, Sha256};
 use std::str::FromStr;
 use tokio_util::sync::CancellationToken;
 
-/// Production binding of the shared generic scan to actual runtime records.
-/// The proof graph verifies the same macro algorithm; public aiq08 integration
-/// tests exercise this real `definition.id().get()` projection on bundled records.
 fn definition_id(definition: &q07::NamedQueryDefinition) -> u32 {
     definition.id().get()
 }
@@ -68,8 +65,6 @@ pub enum NamedQueryExecuteError {
     Execute(#[from] q07::NamedQueryRunError),
 }
 
-/// The executable's bundled, read-only example catalog and immutable sample data.
-/// It deliberately has no database, filesystem, provider, or network capability.
 pub struct LocalQueryCatalog {
     schema: q03::SnapshotSchema,
     definitions: [q07::NamedQueryDefinition; 2],

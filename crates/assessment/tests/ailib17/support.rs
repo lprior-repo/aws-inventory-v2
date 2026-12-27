@@ -46,8 +46,6 @@ const VAULT_B_STANDARD: &str =
     "arn:aws:backup:us-west-2:222222222222:backup-vault:vault-b-standard";
 const VAULT_B_UNKNOWN: &str = "arn:aws:backup:us-west-2:222222222222:backup-vault:vault-b-unknown";
 
-/// Resolves the direct text vault-type field through the compiled AWS catalog
-/// and rejects any drift between the pinned field ID and its modeled name.
 fn backup_vault_type_field(catalog: &RuntimeCatalog<'_>) -> TestResult<FieldId> {
     let field = FieldId::new(29_687)?;
     if catalog.catalog().field_name(field)? != ailib17::STATE_FIELD_NAME {

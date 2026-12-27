@@ -89,7 +89,6 @@ struct PagePlanner {
     errors: Vec<(String, CloudKeyError)>,
 }
 
-/// Build the only permitted Cloud Asset API request. The caller owns HTTP and identity.
 pub fn build_gcp_list_request(
     project_number: &str,
     page_token: Option<&str>,
@@ -171,7 +170,6 @@ fn hex_digit(nibble: u8) -> char {
     }
 }
 
-/// Classify transport responses and decode successful pages without interpreting tokens.
 pub fn plan_gcp_http(
     selected: &[String],
     responses: &[GcpHttpResponse],
@@ -255,7 +253,6 @@ fn collect_project_http<E>(
     }
 }
 
-/// Decode one successful Cloud Asset list response without losing its continuation token.
 pub fn parse_gcp_asset_page(project_number: &str, body: &[u8]) -> GcpAssetPage {
     if !decision::project_number_valid(project_number) || body.len() > MAX_ASSET_RESPONSE_BYTES {
         return GcpAssetPage {
@@ -322,7 +319,6 @@ where
     serde_json::Value::deserialize(deserializer).map(Some)
 }
 
-/// Evaluate selected project pages atomically, preserving exact provider names and scope outcomes.
 pub fn plan_gcp(
     selected: &[String],
     pages: &[GcpAssetPage],

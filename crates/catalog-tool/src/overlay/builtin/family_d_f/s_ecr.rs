@@ -112,7 +112,6 @@ fn images() -> Result<super::support::Entry, NameError> {
     Ok(entry)
 }
 
-// Explicit deferrals; use the pinned model only to render their diagnostics.
 pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "BatchCheckLayerAvailability",
     "BatchDeleteImage",

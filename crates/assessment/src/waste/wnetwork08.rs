@@ -154,8 +154,6 @@ fn instant_unix_millis(at: PriceInstant) -> Option<i128> {
         .checked_add(i128::from(at.second_of_day()).checked_mul(1_000)?)
 }
 
-/// Kind validation precedes interval validation, exactly as in the batch
-/// report path; a price is only resolved for a matching assessment instant.
 pub fn assess_networking(
     observation: NetworkingObservation<'_>,
     index: &PriceIndex,

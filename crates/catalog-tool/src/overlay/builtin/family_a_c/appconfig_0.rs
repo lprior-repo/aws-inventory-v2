@@ -60,7 +60,6 @@ fn list_application_items() -> Result<OperationOverlay, NameError> {
     })
 }
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CreateApplication, CreateConfigurationProfile, CreateDeploymentStrategy, CreateEnvironment,
     CreateExperimentDefinition, CreateExtension, CreateExtensionAssociation,

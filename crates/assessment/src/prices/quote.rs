@@ -308,8 +308,6 @@ fn validate_parallel_currencies(
     schedule
         .foreign
         .sort_unstable_by_key(|tier| (tier.currency().code(), tier.range()));
-    // Each currency must independently duplicate the complete requested
-    // range set; unioning foreign ranges can hide a missing tier.
     for foreign in schedule
         .foreign
         .chunk_by(|left, right| left.currency() == right.currency())

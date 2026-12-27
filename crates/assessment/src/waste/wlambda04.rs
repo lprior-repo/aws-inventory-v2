@@ -85,9 +85,6 @@ pub enum LambdaTelemetryError {
     MissingProvenance,
 }
 
-/// Billed quantities and DLQ/recursion-guard state that no production
-/// collector supplies yet. Every fact is bound to the finding's function ARN,
-/// region, window and the observation's evidence id; any mismatch is rejected.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaSupplementalFacts {
@@ -101,10 +98,6 @@ pub struct LambdaSupplementalFacts {
     pub recursive_gb_seconds: i128,
 }
 
-/// Resolves the billed AWS Lambda GB-second rate from a published quote. Any
-/// mismatch (partition, region, product, currency, unit, range, date, scale or
-/// ambiguity) yields an unresolved rate, which classifies as
-/// `NotAssessed(MissingRate)`.
 #[cfg(not(inventory_verus))]
 pub fn resolve_published_rate(
     index: &PriceIndex,
@@ -143,9 +136,6 @@ pub fn resolve_published_rate(
             if !metadata.applies_to().is_empty() {
                 continue;
             }
-            // A scalar rate is exact only for one flat tier covering all usage.
-            // A tiered offer (or a second in-effect rate) fails closed instead of
-            // pricing every GB-second at one tier's rate.
             if selected.is_some() || rate.begin_range() != "0" || rate.end_range() != "Inf" {
                 return unresolved;
             }
@@ -483,8 +473,6 @@ impl LambdaTelemetryObservation {
                 evidence.recursive_chain_depth = peak_count;
             }
         }
-        // Facts bound to another function, region, window or evidence are
-        // treated as absent, so the finding stays NotAssessed.
         let bound_facts = facts.filter(|facts| {
             facts.function_arn == self.resource.id.as_str()
                 && facts.region == self.resource.region
@@ -626,13 +614,11 @@ impl<'view> SavingsRecommendation<'view> {
     }
 }
 
-/// One `(check, resource)` subject after its input rows are merged.
 struct MergedInput<'input> {
     input: &'input LambdaInput,
     conflicting: bool,
 }
 
-/// Total order over the rows of one subject; equal keys mean equal rows.
 fn duplicate_order(input: &LambdaInput) -> impl Ord + '_ {
     let evidence = &input.evidence;
     let binding = &input.binding;
@@ -659,10 +645,6 @@ fn duplicate_order(input: &LambdaInput) -> impl Ord + '_ {
     )
 }
 
-/// Merges rows per `(check, resource)` in first-seen order. Exact repeats change
-/// nothing. Rows that differ in any field conflict, and no later row clears that.
-/// A conflict keeps the smallest row, bound rows first, so the merged result does
-/// not depend on input order.
 fn merge_duplicates(
     inputs: &[LambdaInput],
     is_bound: impl Fn(&LambdaInput) -> bool,
@@ -710,8 +692,6 @@ fn assessment_from_items(items: Vec<LambdaResult>) -> LambdaAssessment {
     }
 }
 
-/// Assesses one item per `(check, resource)`. Rows for one subject that are not
-/// exact repeats fail closed as [`NotAssessedReason::ConflictingDuplicate`].
 pub fn assess_lambda(
     inputs: &[LambdaInput],
     policy: LambdaPolicy,
@@ -731,8 +711,6 @@ pub fn assess_lambda(
     assessment_from_items(items)
 }
 
-/// Current, source-linked Lambda findings of a view, by check and resource.
-/// A subject with more than one candidate is ambiguous and has none.
 #[cfg(not(inventory_verus))]
 struct LambdaCandidates<'data> {
     by_subject: HashMap<(&'data [u8], &'data ResourceKey), Option<FindingView<'data>>>,
@@ -794,7 +772,6 @@ impl<'data> LambdaCandidates<'data> {
             .flatten()
     }
 
-    /// Why `input` is not bound to its current finding; `None` when it is.
     fn binding_failure(&self, input: &LambdaInput) -> Option<NotAssessedReason> {
         let Some(finding) = self.get(input) else {
             return Some(NotAssessedReason::InvalidBinding);
@@ -850,8 +827,6 @@ fn lambda_binding_matches(input: &LambdaInput, finding: FindingView<'_>) -> bool
             .is_none_or(|days| days == i128::from(finding.finding().period()))
 }
 
-/// [`assess_lambda`] for rows that must also be bound to a current finding in
-/// `view`. A row with a wrong binding still conflicts with other rows for its subject.
 #[cfg(not(inventory_verus))]
 pub fn assess_lambda_bound(
     view: &AssessmentView<'_>,
@@ -946,8 +921,6 @@ pub fn assess_lambda_savings_csv(
     }
     let assessment = assess_lambda_bound(view, inputs, policy, rates);
     let recommendations = lambda_recommendations(view, &assessment);
-    // A recommendation only carries an amount when its item is priced and still
-    // bound to the finding, so equal counts mean no published item was dropped.
     let priced_count = assessment.publication().len();
     let mut amounts = Vec::new();
     amounts
@@ -1174,7 +1147,6 @@ mod boundary_tests {
             evidence: evidence(),
             binding: binding(),
         };
-        // An unobserved signal is NotAssessed; an absent signal is NotEligible.
         for retries_observed in [None, Some(false)] {
             let mut other = priced.clone();
             other.evidence.retries_observed = retries_observed;

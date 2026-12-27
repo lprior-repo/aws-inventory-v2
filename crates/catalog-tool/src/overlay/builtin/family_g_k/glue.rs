@@ -145,7 +145,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-// Glue rejects the larger MaxResults values advertised by the pinned model.
 fn capped_query(
     name: &'static str,
     items: &str,

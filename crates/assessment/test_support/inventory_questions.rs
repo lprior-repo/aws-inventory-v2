@@ -1,16 +1,3 @@
-//! Shared fixture builder for the offline inventory-question packs.
-//!
-//! Callers provide catalog-derived `KindSchema`s, subject field paths, and typed
-//! captured records. This module never infers resource state or computes expected
-//! SQL rows: pack tests own both. The baseline has complete coverage for every
-//! account/Region scope represented by the supplied two-account fixture. Tests can
-//! produce an adverse capture with `without_coverage`, restore the exact baseline
-//! with `recovered`, and generate deterministic reorder/repeat inputs with
-//! `permuted(seed, repeats)` (suitable for bounded property-test seed strategies).
-//!
-//! Include from a pack integration test with
-//! `#[path = "../test_support/inventory_questions.rs"] mod inventory_questions;`.
-
 use inventory_assessment::query::library::projection::{
     CapturedCoverage, CapturedInventory, CapturedProjection, CapturedResource, CapturedScope,
     CoverageFailure, Projection, ProjectionError, Subject, SubjectFieldPath,
@@ -21,10 +8,6 @@ use std::{collections::BTreeSet, error::Error, sync::Arc};
 
 pub(crate) type FixtureResult<T = ()> = Result<T, Box<dyn Error>>;
 
-/// A captured input row exactly as authored by a pack test.
-///
-/// This alias intentionally prevents the harness from fabricating native records,
-/// schema field IDs, or state values.
 pub(crate) type ResourceInput = CapturedResource;
 
 #[derive(Clone, Debug)]
@@ -80,20 +63,14 @@ impl CapturedQuestionFixture {
         })
     }
 
-    /// The immutable captured input used by projection and the public query runner.
     pub(crate) fn capture(&self) -> &CapturedInventory {
         &self.capture
     }
 
-    /// Project the fixture through the production projection boundary.
     pub(crate) fn project(&self, subject: Subject) -> Result<Projection, ProjectionError> {
         CapturedProjection::project(&self.capture, subject)
     }
 
-    /// Mark every represented subject scope for `account_id` as missing coverage.
-    ///
-    /// This deliberately retains the account/Region roster and records unknown
-    /// coverage; consumers must not interpret absent rows as a verified zero.
     pub(crate) fn without_coverage(&self, account_id: &str) -> FixtureResult<Self> {
         let kind = Kind::parse(self.subject.catalog_kind())?;
         let mut matched_scope = false;
@@ -122,7 +99,6 @@ impl CapturedQuestionFixture {
         self.with_parts(scopes, self.capture.resources().to_vec())
     }
 
-    /// Mark one exact subject account/Region scope unknown while preserving its rows.
     pub(crate) fn without_coverage_at(
         &self,
         account_id: &str,
@@ -196,7 +172,6 @@ impl CapturedQuestionFixture {
         self.with_parts(scopes, self.capture.resources().to_vec())
     }
 
-    /// Restore the original complete capture after an adverse case.
     pub(crate) fn recovered(&self) -> Self {
         Self {
             subject: self.subject,
@@ -205,11 +180,6 @@ impl CapturedQuestionFixture {
         }
     }
 
-    /// Create deterministic row-order variants and optionally repeat one identity.
-    ///
-    /// Repetition clones an existing typed capture row exactly, so it tests
-    /// idempotency rather than conflicting duplicate contents. Both `seed` and
-    /// `repeats` are explicit inputs and therefore shrink cleanly in property tests.
     pub(crate) fn permuted(&self, seed: u64, repeats: bool) -> FixtureResult<Self> {
         let mut rows = self.capture.resources().to_vec();
         shuffle(&mut rows, seed)?;

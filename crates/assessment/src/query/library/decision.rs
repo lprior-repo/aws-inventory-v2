@@ -42,8 +42,6 @@ pub fn coverage_complete_by_scopes(
     coverage_scope_result(has_matching_scope, all_matching_complete)
 }
 
-/// The supported, captured scope is admitted only when every selected scope
-/// for this exact subject is present and complete. Empty selections are not zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(accepted => ensures
     accepted == report.is_complete_for(subject, account, region),
@@ -58,8 +56,6 @@ pub fn coverage_complete(
     report.is_complete_for(subject, account, region)
 }
 
-/// Closed subjects are matched by their catalog's native resource type. This
-/// predicate is called by the production projection before a row is retained.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches ==> native_kind.as_str()@ == subject.catalog_kind()@,

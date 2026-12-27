@@ -102,8 +102,6 @@ fn public_assessment(core: CoreAssessment, price: Option<NetworkPrice>) -> Asses
     }
 }
 
-/// An hourly quote prices only a quantity measured in hours. The hosted-zone
-/// quantity is a count of VPC associations and queries, so it is never quote-backed.
 fn hourly_quote_applies(id: PolicyId) -> bool {
     matches!(id, PolicyId::UnreferencedResolverEndpoint)
 }
@@ -120,7 +118,6 @@ pub fn assess(observation: &NetworkObservation) -> Assessment {
             observation.evidence,
             Some(core_price),
         );
-        // A quote that cannot price the policy stays unpriced; only a binding conflict overrides.
         let keep_checked =
             hourly_quote_applies(observation.policy_id) || checked.decision == Decision::Unknown;
         let core = if keep_checked { checked } else { preliminary };

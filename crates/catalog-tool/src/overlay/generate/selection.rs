@@ -20,7 +20,6 @@ pub(super) fn services(
     validate(selected, values)
 }
 
-/// In-memory compilation: an absent `generated.services` selects no services.
 pub(super) fn compiled_services(
     root: &Path,
     values: &BTreeMap<String, Value>,

@@ -18,7 +18,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-// Explicit deferrals; use the pinned model only to render their diagnostics.
 super::super::lowering::model_deferrals! { pub(super),
     ApplyPendingMaintenanceAction, CopyClusterSnapshot, CreateCluster, CreateClusterSnapshot,
     DeleteCluster, DeleteClusterSnapshot, GetCluster, GetClusterSnapshot,

@@ -51,8 +51,6 @@ pub struct ProductionPrice {
     source_sha256: [u8; 32],
 }
 
-/// Resolves the on-demand hourly rate for a load balancer's billed reserved
-/// hours from the AWS price index. Target groups are free and never priced.
 pub fn resolve_price(
     request: Request,
     index: &PriceIndex,
@@ -178,8 +176,6 @@ pub fn region_id(region: &str) -> u64 {
     identity_hash(region)
 }
 
-/// The price observation identifies the source price file, so it is never
-/// zero: the low bit is forced on.
 fn price_provenance(source_sha256: &[u8; 32]) -> Provenance {
     let head = source_sha256
         .first_chunk::<8>()

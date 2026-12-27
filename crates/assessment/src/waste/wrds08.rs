@@ -315,9 +315,7 @@ pub enum StorageType {
     Io1,
     Io2,
     Magnetic,
-    /// Aurora cluster storage, `aurora` in DescribeDBClusters.
     Aurora,
-    /// Aurora I/O-Optimized cluster storage, `aurora-iopt1`.
     AuroraIoOptimized,
 }
 
@@ -333,18 +331,14 @@ pub enum DatabaseEngine {
     SqlServer,
 }
 
-/// The attribute values that identify one storage product in the AWS Price List.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 struct StorageOffer {
-    /// Without the billing region prefix (`USW2-`) carried outside us-east-1.
     usage_type: &'static str,
     database_engine: &'static str,
     deployment_option: &'static str,
 }
 
-/// The storage product for an observed database, as published in the
-/// `AmazonRDS` offer files. A combination AWS does not sell has no offer.
 #[cfg(not(inventory_verus))]
 fn storage_offer(
     storage_type: StorageType,
@@ -367,8 +361,6 @@ fn storage_offer(
                 Storage::Aurora | Storage::AuroraIoOptimized => return None,
             },
         ),
-        // SQL Server standbys are sold as mirrors. Its plain "Multi-AZ" offers
-        // are RDS Custom only.
         Deployment::MultiAzInstance if engine == Engine::SqlServer => (
             "Multi-AZ (SQL Server Mirror)",
             match storage_type {
@@ -417,8 +409,6 @@ fn storage_offer(
         | Deployment::MultiAzCluster
         | Deployment::Aurora => return None,
     };
-    // Aurora MySQL standard storage has no SKU of its own, only the
-    // engine-neutral one.
     let database_engine = match (engine, storage_type) {
         (Engine::AuroraMySql, Storage::Aurora) => "Any",
         _ => engine.indexed(),
@@ -432,9 +422,6 @@ fn storage_offer(
 
 #[cfg(not(inventory_verus))]
 impl StorageOffer {
-    /// Checks the attributes that identify the product. Real offers carry more
-    /// (location, volume type, edition, ...), which do not change the match. A
-    /// `deploymentModel` marks RDS Custom, which the evidence cannot establish.
     fn matches(self, dimensions: &[(String, String)], region: &str) -> bool {
         let dimension = |name: &str| {
             dimensions
@@ -633,7 +620,7 @@ pub fn price_admission_admitted(facts: PriceAdmissionFacts) -> bool {
             && price.scope_digest_spec() == scope_digest
             && price.rate_spec() == Some(usd_micros_per_unit)
             && price.identity_verified_spec()
-            && price.currency_spec() == [85u8, 83u8, 68u8] // USD
+            && price.currency_spec() == [85u8, 83u8, 68u8]
             && price.unit_spec() == PriceUnit::GbMonth,
         None => true,
     },
@@ -684,7 +671,7 @@ pub(crate) fn price_evidence_if_admitted(
     result.effective_at_spec() == effective_at,
     result.effective_until_spec() == effective_until,
     result.identity_verified_spec(),
-    result.currency_spec() == [85u8, 83u8, 68u8], // USD
+    result.currency_spec() == [85u8, 83u8, 68u8],
     result.storage_type_spec() == storage_type,
     result.database_engine_spec() == database_engine,
     result.deployment_spec() == deployment,
@@ -716,7 +703,7 @@ pub(crate) fn construct_admitted_price_evidence(
         effective_at,
         effective_until,
         identity_verified: true,
-        currency: [85u8, 83u8, 68u8], // USD
+        currency: [85u8, 83u8, 68u8],
         storage_type,
         database_engine,
         deployment,
@@ -1236,7 +1223,7 @@ impl PriceEvidence {
         let source_digest = self.source_digest_for_verus();
         let source_date = self.source_date_for_verus();
         let effective_date = self.effective_date_for_verus();
-        let currency_matches = array_equals(currency, [85u8, 83u8, 68u8]); // USD
+        let currency_matches = array_equals(currency, [85u8, 83u8, 68u8]);
         let unit_matches = price_unit_is_gb_month(unit);
         let source_digest_nonzero = !digest_is_zero(source_digest);
         let source_date_present = source_date.0 != 0 || source_date.1 != 0 || source_date.2 != 0;
@@ -1263,7 +1250,7 @@ impl PriceEvidence {
             reveal(effective_date_not_after_source_spec);
             assert(identity_valid == self.identity_verified_spec());
             assert(currency == self.currency_spec());
-            assert(currency_matches == array_eq_spec(currency, [85u8, 83u8, 68u8])); // USD
+            assert(currency_matches == array_eq_spec(currency, [85u8, 83u8, 68u8]));
             assert(unit == self.unit_spec());
             reveal(price_unit_is_gb_month_spec);
             assert(unit_matches == price_unit_is_gb_month_spec(unit));
@@ -1278,7 +1265,7 @@ impl PriceEvidence {
             ));
             assert(result
                 == (identity_valid
-                    && array_eq_spec(currency, [85u8, 83u8, 68u8]) // USD
+                    && array_eq_spec(currency, [85u8, 83u8, 68u8])
                     && price_unit_is_gb_month_spec(unit)
                     && !digest_is_zero_spec(source_digest)
                     && source_date != (0u16, 0u8, 0u8)
@@ -1396,7 +1383,7 @@ verus! {
     }
 
     pub closed spec fn quote_metadata_valid_spec(price: PriceEvidence) -> bool {
-        price.identity_verified_spec() && array_eq_spec(price.currency_spec(), [85u8, 83u8, 68u8]) // USD
+        price.identity_verified_spec() && array_eq_spec(price.currency_spec(), [85u8, 83u8, 68u8])
             && price_unit_is_gb_month_spec(price.unit_spec())
             && !digest_is_zero_spec(price.source_digest_spec())
             && price.source_date_spec() != (0u16, 0u8, 0u8)
@@ -1452,7 +1439,6 @@ verus! {
 
     }
 
-
     pub proof fn admitted_price_bindings_hold(
         evidence: RdsEvidence,
         price: PriceEvidence,
@@ -1474,7 +1460,7 @@ verus! {
             scope.scope_digest == price.scope_digest_spec(),
             scope.resource_digest == price.resource_digest_spec(),
             price.identity_verified_spec(),
-            array_eq_spec(price.currency_spec(), [85u8, 83u8, 68u8]), // USD
+            array_eq_spec(price.currency_spec(), [85u8, 83u8, 68u8]),
             price.unit_spec() == PriceUnit::GbMonth,
             !digest_is_zero_spec(price.source_digest_spec()),
             price.source_date_spec() != (0u16, 0u8, 0u8),

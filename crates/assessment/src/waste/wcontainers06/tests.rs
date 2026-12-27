@@ -98,7 +98,6 @@ fn request(inputs: Vec<ContainersInput>, rates: ContainersRates) -> ContainersRe
 fn positive_memory_and_desired_isolate_their_ids() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
-    // 100 MiB requested, 25 MiB p95 use: valid 25% utilization, 75 MiB reclaimable.
     let mem = service_ev(true, 100, 25, true, 1, 1, 1, 0, 45);
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, mem, policy, rates),
@@ -110,7 +109,6 @@ fn positive_memory_and_desired_isolate_their_ids() {
         classify(CheckId::ExcessDesiredMinimum, mem, policy, rates),
         Classification::BelowThreshold { monthly_cost: 0 }
     );
-    // 2 excess minimum tasks * 10 = 20 >= 20 threshold; schedule is idle.
     let des = service_ev(true, 100, 100, true, 3, 1, 1, 0, 45);
     assert_eq!(
         classify(CheckId::ExcessDesiredMinimum, des, policy, rates),
@@ -423,7 +421,6 @@ fn active_counterexamples_are_not_eligible() {
         classify(CheckId::ExcessDesiredMinimum, cluster_ev(), policy, rates),
         Classification::NotEligible
     );
-    // Protected service blocks cleanup guidance for both IDs.
     let mut protected = service_ev(true, 100, 0, true, 10, 0, 1, 0, 45);
     protected.protected = true;
     assert_eq!(
@@ -434,13 +431,11 @@ fn active_counterexamples_are_not_eligible() {
         classify(CheckId::ExcessDesiredMinimum, protected, policy, rates),
         Classification::NotEligible
     );
-    // Contract near miss: 25.1% of a 1000 MiB request is above the 25% gate.
     let near_miss = service_ev(true, 1000, 251, true, 1, 1, 1, 0, 45);
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, near_miss, policy, rates),
         Classification::NotEligible
     );
-    // Contract positive boundary: exactly 25% of the request is still priced.
     let exactly_25_percent = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
     assert_eq!(
         classify(
@@ -453,7 +448,6 @@ fn active_counterexamples_are_not_eligible() {
             monthly_savings: 750
         }
     );
-    // Contract negative: one scheduled active period in the complete window.
     let one_active_period = service_ev(true, 100, 100, true, 3, 1, 1, 1, 45);
     assert_eq!(
         classify(
@@ -470,7 +464,6 @@ fn active_counterexamples_are_not_eligible() {
 fn exclusions_suppress_pricing() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
-    // Baseline: 750 MiB reclaimable prices at rate 1 against threshold 10.
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
@@ -482,14 +475,12 @@ fn exclusions_suppress_pricing() {
             monthly_savings: 750
         }
     );
-    // OOM headroom of 745 MiB leaves 5 MiB reclaimable: below the threshold.
     let mut headroom = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
     headroom.oom_headroom_mib = 745;
     assert_eq!(
         classify(CheckId::UnderutilizedEcsMemory, headroom, policy, rates),
         Classification::BelowThreshold { monthly_cost: 5 }
     );
-    // Headroom covering all reclaimable memory leaves nothing to price.
     let mut fully_excluded = service_ev(true, 1000, 250, true, 1, 1, 1, 0, 45);
     fully_excluded.oom_headroom_mib = 1000;
     assert_eq!(
@@ -501,15 +492,12 @@ fn exclusions_suppress_pricing() {
         ),
         Classification::BelowThreshold { monthly_cost: 0 }
     );
-    // A scaling floor above the configured minimum raises the effective minimum:
-    // desired 6 - floor 5 = 1 task * 10 = 10 < threshold 20.
     let mut floored = service_ev(true, 100, 100, true, 6, 1, 2, 0, 45);
     floored.scaling_floor_tasks = 5;
     assert_eq!(
         classify(CheckId::ExcessDesiredMinimum, floored, policy, rates),
         Classification::BelowThreshold { monthly_cost: 10 }
     );
-    // A deployment floor equal to the desired count removes the excess entirely.
     let mut floor_at_desired = service_ev(true, 100, 100, true, 6, 1, 2, 0, 45);
     floor_at_desired.deployment_floor_tasks = 6;
     assert_eq!(
@@ -527,7 +515,6 @@ fn exclusions_suppress_pricing() {
 fn retention_blocks_guidance_including_adjacent_and_invalid() {
     let policy = ContainersPolicy::default_policy();
     let rates = ContainersRates::resolved(1, 10);
-    // age 29 < retention 30 => blocked; adjacent age 30 => eligible.
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
@@ -557,7 +544,6 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
         ),
         Classification::NotEligible
     );
-    // invalid adjacent values: negative age or negative retention.
     assert_eq!(
         classify(
             CheckId::UnderutilizedEcsMemory,
@@ -729,10 +715,6 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
     let overflow = assess_containers(&overflow_request);
     assert!(overflow.overflowed());
 }
-
-// =====================================================================
-// Production savings projection bridge tests (wcontainers06/bridge.rs).
-// =====================================================================
 
 mod bridge_tests {
     use super::*;
@@ -1557,7 +1539,6 @@ mod bridge_tests {
         }
     }
 
-    /// One subject/check cannot be published twice from contradictory periods.
     #[test]
     fn same_service_check_across_periods_fails_closed_to_one_item() {
         let earlier = memory_input("svc-1", 10);

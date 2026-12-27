@@ -424,8 +424,6 @@ impl<'view, 'data> FilteredReport<'view, 'data> {
     }
 }
 
-/// Unknown-metadata rows shared by every projected section, with hash indexes
-/// from (section id, key) to their position so repeated rows merge in O(1).
 #[derive(Default)]
 struct UnknownRows<'data> {
     resources: Vec<UnknownResource<'data>>,

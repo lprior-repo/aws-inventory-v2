@@ -88,9 +88,6 @@ wec203_core! {
         Annual,
     }
 
-
-
-
     #[cfg_attr(inventory_verus, derive(Structural))]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Exclusion {
@@ -354,7 +351,6 @@ wec203_core! {
         }
     }
 
-
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == legacy_classification_spec(deployed, target, facts, config, lookback),))]
     fn legacy_classification(
         deployed: InstanceProfile,
@@ -411,8 +407,6 @@ wec203_core! {
             Err(reason) => return Classification::NotAssessed(reason),
         }
         let _ = (facts.credit_cost_scaled, config);
-        // The current adapter has no authoritative, complete-window credit ledger.
-        // Caller-shaped values cannot stand in for that missing source.
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
     }
 

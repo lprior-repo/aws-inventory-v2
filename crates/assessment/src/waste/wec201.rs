@@ -60,8 +60,6 @@ verus! {
         0 <= value && value <= 1000
     }
 
-
-
     pub open spec fn status_classification_spec(status: i32) -> Classification {
         match status {
             0 => Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge),
@@ -933,9 +931,6 @@ pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<Wa
             InstanceState::Running => CheckId::LowPeakCpuMemoryHeadroom,
         }
     }
-    // Each identity keeps its first record and that record's item index. A record
-    // without an item (NotMatched or NotEligible) still takes part in conflict
-    // detection, so the outcome does not depend on which record came first.
     let mut seen: std::collections::HashMap<
         Ec2ResourceIdentity<'a>,
         (SubjectEvidence<'a>, bool, Option<usize>),

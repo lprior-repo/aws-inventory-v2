@@ -42,26 +42,14 @@ impl SnapshotIdentity<'_> {
     }
 }
 
-/// What an admission check run under the directory lock decided.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Admission<T> {
-    /// Write the snapshot under a name that must not exist yet.
     Publish,
-    /// Write nothing; make the directory durable first.
     Unchanged,
-    /// Write nothing and report `T`.
     Refuse(T),
 }
 
 impl SnapshotIdentity<'_> {
-    /// Publishes `stream` as a new file, never replacing `destination`.
-    ///
-    /// `admit` runs while this process holds the directory lock, so its view
-    /// of the directory cannot change before the rename. It gets a path that
-    /// names the locked directory itself, not `destination`'s parent by name,
-    /// so a directory moved or replaced after the lock is not the one it
-    /// lists. `Unchanged` syncs the directory before returning, so the file it
-    /// matched is durable.
     pub fn publish_new<T>(
         &self,
         destination: &Path,

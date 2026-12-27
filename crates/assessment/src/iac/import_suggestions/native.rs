@@ -281,8 +281,6 @@ struct NativeAssessment {
     nodes: Vec<NodeAssessment>,
 }
 
-/// Assess actual current and target native artifacts independently. The
-/// returned previews are inert owned data; no IaC or cloud command is run.
 pub fn preview_import_suggestions<'a>(
     graph: &CanonicalGraph<'a>,
     current: NativeImportEvidence<'a>,

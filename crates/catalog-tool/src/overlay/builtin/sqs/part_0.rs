@@ -15,9 +15,6 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         identity: Some(Identity::MapArn { path: path("Attributes")?, key: "QueueArn".to_owned(), resource_kind: ArnResourceKind::SqsQueue, request_url: Some(path("QueueUrl")?) }),
         paginator: Some(Paginator::None),
         bind: std::collections::BTreeMap::from([(path("QueueUrl")?, Binding::FromUrl { operation: name("ListQueues")?, path: path("$")?, resource_kind: UrlResourceKind::SqsQueue })]),
-        // SQS rejects explicit FIFO-only attributes on standard queues. All
-        // returns the attributes applicable to that queue; filter volatile
-        // response fields before persisting or hashing them.
         fixed: std::collections::BTreeMap::from([(path("AttributeNames")?, FixedValue::Strings(vec!["All".to_owned()]))]),
         exclude_map_keys: ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible", "ApproximateNumberOfMessagesDelayed", "LastModifiedTimestamp"]
             .into_iter().map(|key| Ok(MapKeyExclusion { path: path("Attributes")?, key: key.to_owned() }))
