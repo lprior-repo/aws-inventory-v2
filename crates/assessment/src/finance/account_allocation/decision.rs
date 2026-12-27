@@ -241,6 +241,75 @@ pub(super) fn checked_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
     total.to_i128()
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.1 == (left as int + right as int >= 18446744073709551616int),
+    result.0 as int == left as int + right as int
+        - (if result.1 { 18446744073709551616int } else { 0int }),
+))]
+#[cfg_attr(flux, flux::sig(fn(left: u64, right: u64) ->
+    (u64[flux_core::num::wrap_once(left + right, 0, u64::MAX)], bool[left + right > u64::MAX])))]
+pub(super) fn add_limb(left: u64, right: u64) -> (u64, bool) {
+    match left.checked_add(right) {
+        Some(sum) => (sum, false),
+        None => (left.wrapping_add(right), true),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.1 == (left as int + right as int + (if incoming { 1int } else { 0int }) >= 18446744073709551616int),
+    result.0 as int == left as int + right as int + (if incoming { 1int } else { 0int })
+        - (if result.1 { 18446744073709551616int } else { 0int }),
+))]
+#[cfg_attr(flux, flux::sig(fn(left: u64, right: u64, incoming: bool) ->
+    (u64[flux_core::num::wrap_once(flux_core::num::wrap_once(left + right, 0, u64::MAX) + (if incoming { 1 } else { 0 }), 0, u64::MAX)],
+     bool[left + right > u64::MAX || flux_core::num::wrap_once(left + right, 0, u64::MAX) + (if incoming { 1 } else { 0 }) > u64::MAX])))]
+pub(super) fn add_middle_with_carry(left: u64, right: u64, incoming: bool) -> (u64, bool) {
+    let (base, first) = add_limb(left, right);
+    let (middle, second) = add_limb(base, if incoming { 1 } else { 0 });
+    (middle, first || second)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (left as int + (if carry { 1int } else { 0int }) <= u64::MAX as int),
+    result.is_some() ==> result->Some_0 as int == left as int + (if carry { 1int } else { 0int }),
+))]
+#[cfg_attr(flux, flux::sig(fn(left: u64, carry: bool) ->
+    Option<u64[left + (if carry { 1 } else { 0 })]>[left + (if carry { 1 } else { 0 }) <= u64::MAX]))]
+pub(super) fn add_high_with_carry(left: u64, carry: bool) -> Option<u64> {
+    left.checked_add(if carry { 1 } else { 0 })
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (magnitude192(low, middle, high) + magnitude192(value_low, value_middle, 0)
+        < 6277101735386680763835789423207666416102355444464034512896int),
+    result.is_some() ==> magnitude192((result->Some_0).0, (result->Some_0).1, (result->Some_0).2)
+        == magnitude192(low, middle, high) + magnitude192(value_low, value_middle, 0),
+))]
+#[cfg_attr(flux, flux::sig(fn(low: u64, middle: u64, high: u64, value_low: u64, value_middle: u64) ->
+    Option<(
+        u64[flux_core::num::wrap_once(low + value_low, 0, u64::MAX)],
+        u64[flux_core::num::wrap_once(flux_core::num::wrap_once(middle + value_middle, 0, u64::MAX) + (if low + value_low > u64::MAX { 1 } else { 0 }), 0, u64::MAX)],
+        u64[high + (if middle + value_middle > u64::MAX || flux_core::num::wrap_once(middle + value_middle, 0, u64::MAX) + (if low + value_low > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 })]
+    )>[high + (if middle + value_middle > u64::MAX || flux_core::num::wrap_once(middle + value_middle, 0, u64::MAX) + (if low + value_low > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) <= u64::MAX]))]
+pub(super) fn add_magnitude_limbs(
+    low: u64,
+    middle: u64,
+    high: u64,
+    value_low: u64,
+    value_middle: u64,
+) -> Option<(u64, u64, u64)> {
+    let (next_low, carry_low) = add_limb(low, value_low);
+    let (next_middle, carry_middle) = add_middle_with_carry(middle, value_middle, carry_low);
+    match add_high_with_carry(high, carry_middle) {
+        Some(next_high) => Some((next_low, next_middle, next_high)),
+        None => None,
+    }
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 struct WideSum {
@@ -291,28 +360,17 @@ impl WideSum {
             Ok(part) => part,
             Err(_) => return true,
         };
-        let (next_low, carry_low) = low.overflowing_add(low_part);
-        let middle_sum = match u128::from(*middle)
-            .checked_add(value >> 64)
-            .and_then(|sum| sum.checked_add(u128::from(carry_low)))
-        {
-            Some(sum) => sum,
-            None => return true,
-        };
-        let high_carry = match u64::try_from(middle_sum >> 64) {
-            Ok(carry) => carry,
-            Err(_) => return true,
-        };
-        let next_high = match high.checked_add(high_carry) {
-            Some(sum) => sum,
-            None => return true,
-        };
-        let middle_part = match u64::try_from(middle_sum & u128::from(u64::MAX)) {
+        let middle_part = match u64::try_from(value >> 64) {
             Ok(part) => part,
             Err(_) => return true,
         };
+        let (next_low, next_middle, next_high) =
+            match add_magnitude_limbs(*low, *middle, *high, low_part, middle_part) {
+                Some(sum) => sum,
+                None => return true,
+            };
         *low = next_low;
-        *middle = middle_part;
+        *middle = next_middle;
         *high = next_high;
         false
     }
