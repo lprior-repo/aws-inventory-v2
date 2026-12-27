@@ -509,6 +509,16 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     );
 
     let entries = fixture.out_entries()?;
+    for (format, path) in [("json", "wrong.json/"), ("pdf", "wrong.pdf/.")] {
+        let rejected = fixture.database(format, &fixture.out(path), &[])?;
+        check_eq!(rejected.status.code(), Some(1), "{rejected:?}");
+        check!(rejected.stdout.is_empty(), "{rejected:?}");
+        check!(
+            String::from_utf8_lossy(&rejected.stderr).contains("--output"),
+            "{rejected:?}"
+        );
+    }
+    check_eq!(fixture.out_entries()?, entries);
     let none = fixture.out("none.json");
     check_eq!(
         refusal(&fixture.database("json", &none, &["--account", NOBODY])?)?,

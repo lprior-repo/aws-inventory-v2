@@ -50,8 +50,23 @@ fn output_must_name_a_new_entry_with_the_formats_extension() {
         output(Path::new("/tmp/bundle"), Format::Csv).map(|output| output.name),
         Ok("bundle".to_owned())
     );
+    assert_eq!(
+        output(Path::new("out/bundle/"), Format::Csv),
+        Ok(Output {
+            parent: PathBuf::from("out"),
+            name: "bundle".to_owned()
+        })
+    );
+    assert_eq!(
+        output(Path::new("./out/./r.json"), Format::Json).map(|output| output.name),
+        Ok("r.json".to_owned())
+    );
     for (path, format) in [
         ("r.pdf", Format::Json),
+        ("r.json/", Format::Json),
+        ("r.json/.", Format::Json),
+        ("out/r.pdf//", Format::Pdf),
+        ("out/r.pdf/./", Format::Pdf),
         ("r", Format::Json),
         ("r.json", Format::Pdf),
         ("bundle.csv", Format::Csv),

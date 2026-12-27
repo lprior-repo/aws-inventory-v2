@@ -98,6 +98,17 @@ pub(crate) fn output(path: &Path, format: Format) -> Result<Output, String> {
             name.len()
         ));
     }
+    if format != Format::Csv
+        && !path
+            .as_os_str()
+            .as_encoded_bytes()
+            .ends_with(name.as_bytes())
+    {
+        return Err(format!(
+            "--output {} names a directory, not a file",
+            path.display()
+        ));
+    }
     let actual = Path::new(name).extension().and_then(|value| value.to_str());
     if actual != extension(format) {
         return Err(match extension(format) {
