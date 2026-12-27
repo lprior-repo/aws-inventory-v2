@@ -66,6 +66,9 @@ async fn store() -> TestResult<(TestDatabase, PgStore)> {
 }
 
 async fn complete_roster(tx: &mut Transaction<'_, Postgres>, sweep: &SweepId) -> TestResult {
+    sqlx::query("ANALYZE inventory.work_queue")
+        .execute(&mut **tx)
+        .await?;
     sqlx::query(
         "WITH input AS (SELECT scope_key,row_number() OVER (ORDER BY scope_key) AS i \
          FROM inventory.work_queue WHERE sweep_id=$1), \
