@@ -225,22 +225,7 @@ impl DiscoveryContext {
         source: ContextSource,
         path: &[FieldId],
     ) -> Result<Option<ValueRef<'a>>, ContextError> {
-        let mut current = self.tail.as_deref();
-        let frame = loop {
-            let Some(node) = current else { break None };
-            let frame = &node.frame;
-            if frame.service.as_str() == service && frame.operation.as_str() == operation {
-                break Some(frame);
-            }
-            current = node.previous.as_deref();
-        };
-        let Some(frame) = frame else { return Ok(None) };
-        let record = match source {
-            ContextSource::SelectedItem => &frame.selected,
-            ContextSource::Response => &frame.response,
-            ContextSource::Request => &frame.request,
-        };
-        projection::value(record, path)
+        self.resolve(None, service, operation, source, path)
     }
 
     pub fn value_from_branch<'a>(
@@ -251,13 +236,24 @@ impl DiscoveryContext {
         source: ContextSource,
         path: &[FieldId],
     ) -> Result<Option<ValueRef<'a>>, ContextError> {
+        self.resolve(Some(branch), service, operation, source, path)
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        branch: Option<&str>,
+        service: &str,
+        operation: &str,
+        source: ContextSource,
+        path: &[FieldId],
+    ) -> Result<Option<ValueRef<'a>>, ContextError> {
         let mut current = self.tail.as_deref();
         let frame = loop {
             let Some(node) = current else { break None };
             let frame = &node.frame;
             if frame.service.as_str() == service
                 && frame.operation.as_str() == operation
-                && frame.branch.as_deref() == Some(branch)
+                && (branch.is_none() || frame.branch.as_deref() == branch)
             {
                 break Some(frame);
             }

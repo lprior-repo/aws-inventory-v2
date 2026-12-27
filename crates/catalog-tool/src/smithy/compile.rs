@@ -17,6 +17,14 @@ use inventory_core::{
     record::Value,
 };
 use std::path::Path;
+pub(super) fn as_text<'a>(
+    value: &'a serde_json::Value,
+    name: &str,
+) -> Result<&'a str, CompileError> {
+    value
+        .as_str()
+        .ok_or_else(|| CompileError::Trait(name.to_owned()))
+}
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

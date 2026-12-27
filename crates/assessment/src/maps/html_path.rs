@@ -637,25 +637,7 @@ fn escaped(output: &mut impl FmtWrite, value: &str) -> Result<(), HtmlPathRender
 }
 
 fn find_node<'a>(nodes: &[&'a ResourceKey], selected: &ResourceKey) -> Option<&'a ResourceKey> {
-    nodes
-        .binary_search_by(|node| resource_order(node, selected))
-        .ok()
-        .and_then(|index| nodes.get(index).copied())
-}
-
-fn resource_order(left: &ResourceKey, right: &ResourceKey) -> std::cmp::Ordering {
-    (
-        left.account.as_str(),
-        left.region.as_str(),
-        left.kind.as_str(),
-        left.id.as_str(),
-    )
-        .cmp(&(
-            right.account.as_str(),
-            right.region.as_str(),
-            right.kind.as_str(),
-            right.id.as_str(),
-        ))
+    nodes.get(super::path::find_node(nodes, selected)?).copied()
 }
 
 const fn coverage_label(coverage: SnapshotCoverage) -> &'static str {

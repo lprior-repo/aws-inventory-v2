@@ -1,6 +1,6 @@
 use std::ops::ControlFlow;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions};
@@ -47,39 +47,78 @@ fn compile_status(status: ExitStatus) -> Result<(), HarnessError> {
     )))
 }
 
-fn wait_compile(pid: Pid, timeout: Duration) -> Result<(), HarnessError> {
+pub(super) fn poll_until(
+    budget: usize,
+    timeout: Duration,
+    deadline_message: &str,
+    iteration_message: &str,
+    mut step: impl FnMut(Instant) -> Result<bool, HarnessError>,
+) -> Result<(), HarnessError> {
     let deadline = Instant::now()
         .checked_add(timeout)
-        .ok_or_else(|| HarnessError::invalid("invalid compilation deadline"))?;
-    match (0..1_000_000).try_for_each(|_| match compile_step(pid, deadline) {
+        .ok_or_else(|| HarnessError::invalid(deadline_message))?;
+    match (0..budget).try_for_each(|_| match step(deadline) {
         Ok(true) => ControlFlow::Break(Ok(())),
         Ok(false) => ControlFlow::Continue(()),
         Err(error) => ControlFlow::Break(Err(error)),
     }) {
         ControlFlow::Break(result) => result,
-        ControlFlow::Continue(()) => Err(HarnessError::invalid(
-            "Redis compilation polling exceeds iteration limit",
-        )),
+        ControlFlow::Continue(()) => Err(HarnessError::invalid(iteration_message)),
     }
 }
 
-fn compile_step(pid: Pid, deadline: Instant) -> Result<bool, HarnessError> {
-    let remaining = deadline
+pub(super) fn deadline_remaining(
+    deadline: Instant,
+    message: &str,
+) -> Result<Duration, HarnessError> {
+    deadline
         .checked_duration_since(Instant::now())
-        .ok_or_else(|| {
-            HarnessError::invalid("Redis compilation failed or timed out: wall deadline expired")
-        })?;
-    if exited(pid)? {
-        return Ok(true);
-    }
-    let timeout = rustix::event::Timespec::try_from(remaining.min(Duration::from_millis(10)))
-        .map_err(|error| {
-            HarnessError::invalid(format!("invalid compilation poll duration: {error}"))
-        })?;
-    match rustix::event::poll(&mut [], Some(&timeout)) {
-        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(false),
+        .ok_or_else(|| HarnessError::invalid(message))
+}
+
+pub(super) fn wait_readable(
+    stdout: Option<&mut ChildStdout>,
+    eof: bool,
+    duration: Duration,
+    label: &str,
+) -> Result<(), HarnessError> {
+    let timeout = rustix::event::Timespec::try_from(duration)
+        .map_err(|error| HarnessError::invalid(format!("{label} poll duration: {error}")))?;
+    let mut descriptors =
+        stdout.map(|stdout| rustix::event::PollFd::new(stdout, rustix::event::PollFlags::IN));
+    let active: &mut [rustix::event::PollFd] = match descriptors.as_mut() {
+        Some(descriptor) if !eof => std::slice::from_mut(descriptor),
+        _ => &mut [],
+    };
+    match rustix::event::poll(active, Some(&timeout)) {
+        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
         Err(error) => Err(std::io::Error::from(error).into()),
     }
+}
+
+fn wait_compile(pid: Pid, timeout: Duration) -> Result<(), HarnessError> {
+    poll_until(
+        1_000_000,
+        timeout,
+        "invalid compilation deadline",
+        "Redis compilation polling exceeds iteration limit",
+        |deadline| {
+            let left = deadline_remaining(
+                deadline,
+                "Redis compilation failed or timed out: wall deadline expired",
+            )?;
+            if exited(pid)? {
+                return Ok(true);
+            }
+            wait_readable(
+                None,
+                true,
+                left.min(Duration::from_millis(10)),
+                "invalid compilation",
+            )?;
+            Ok(false)
+        },
+    )
 }
 
 pub(super) fn exited(pid: Pid) -> Result<bool, HarnessError> {

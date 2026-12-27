@@ -74,13 +74,7 @@ pub(super) fn text_bound(
 }
 
 fn integer(kind: &str, value: i64) -> bool {
-    match kind {
-        "byte" => i8::try_from(value).is_ok(),
-        "short" => i16::try_from(value).is_ok(),
-        "integer" | "intEnum" => i32::try_from(value).is_ok(),
-        "long" => true,
-        _ => false,
-    }
+    crate::overlay::fixed_input::integer_matches(kind, value)
 }
 
 pub(super) fn enum_value(

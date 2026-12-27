@@ -373,7 +373,7 @@ fn wrong_types_and_runaway_nesting_are_rejected() -> TestResult<()> {
         node = record(vec![(1, node)])?;
     }
     let deep = rejected(vec![(18, node)])?;
-    if deep != super::DEPTH {
+    if deep != super::super::DEPTH {
         return Err(format!("unexpected message {deep}").into());
     }
     Ok(())

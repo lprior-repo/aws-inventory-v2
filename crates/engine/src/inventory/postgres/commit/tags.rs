@@ -425,20 +425,7 @@ async fn status(
         return Ok(accepted);
     }
     let keys = Keys::new(tags.iter().map(TagObservation::resource));
-    let coverage: Vec<_> = tags.iter().map(|tag| tag.coverage().as_str()).collect();
-    let sources: Vec<_> = tags.iter().map(|tag| tag.source().as_str()).collect();
-    let selected_at: Vec<_> = tags
-        .iter()
-        .map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms))
-        .collect();
-    let selected_sweep: Vec<_> = tags
-        .iter()
-        .map(|tag| {
-            tag.observed_sweep()
-                .map(inventory_core::inventory::ResourceId::as_str)
-                .unwrap_or(page.lease.sweep().as_str())
-        })
-        .collect();
+    let arrays = observation_arrays(tags.iter(), page);
     let (producer_scopes, observation_scopes) = observation_scopes(tx, page).await?;
     {
         let mut rows = sqlx::query(STATUS)
@@ -446,10 +433,10 @@ async fn status(
             .bind(&keys.regions)
             .bind(&keys.kinds)
             .bind(&keys.ids)
-            .bind(&coverage)
-            .bind(&sources)
-            .bind(&selected_at)
-            .bind(&selected_sweep)
+            .bind(&arrays.coverage)
+            .bind(&arrays.sources)
+            .bind(&arrays.selected_at)
+            .bind(&arrays.selected_sweep)
             .bind(&producer_scopes)
             .bind(&observation_scopes)
             .bind(page.observed_at_ms)
@@ -484,29 +471,16 @@ async fn payload(
         return Ok(());
     }
     let keys = Keys::new(tags.iter().map(|tag| tag.resource()));
-    let coverage: Vec<_> = tags.iter().map(|tag| tag.coverage().as_str()).collect();
-    let sources: Vec<_> = tags.iter().map(|tag| tag.source().as_str()).collect();
-    let selected_at: Vec<_> = tags
-        .iter()
-        .map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms))
-        .collect();
-    let selected_sweep: Vec<_> = tags
-        .iter()
-        .map(|tag| {
-            tag.observed_sweep()
-                .map(inventory_core::inventory::ResourceId::as_str)
-                .unwrap_or(page.lease.sweep().as_str())
-        })
-        .collect();
+    let arrays = observation_arrays(tags.iter().copied(), page);
     sqlx::query(PAYLOAD)
         .bind(&keys.accounts)
         .bind(&keys.regions)
         .bind(&keys.kinds)
         .bind(&keys.ids)
-        .bind(&coverage)
-        .bind(&sources)
-        .bind(&selected_at)
-        .bind(&selected_sweep)
+        .bind(&arrays.coverage)
+        .bind(&arrays.sources)
+        .bind(&arrays.selected_at)
+        .bind(&arrays.selected_sweep)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -518,41 +492,54 @@ async fn load(
     compared: &mut [Comparison],
 ) -> Result<(), StoreError> {
     let keys = Keys::new(page.tags.iter().map(TagObservation::resource));
-    let coverage: Vec<_> = page
-        .tags
-        .iter()
-        .map(|tag| tag.coverage().as_str())
-        .collect();
-    let sources: Vec<_> = page.tags.iter().map(|tag| tag.source().as_str()).collect();
-    let selected_at: Vec<_> = page
-        .tags
-        .iter()
-        .map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms))
-        .collect();
-    let selected_sweep: Vec<_> = page
-        .tags
-        .iter()
-        .map(|tag| {
-            tag.observed_sweep().map_or(
-                page.lease.sweep().as_str(),
-                inventory_core::inventory::ResourceId::as_str,
-            )
-        })
-        .collect();
+    let arrays = observation_arrays(page.tags.iter(), page);
     let mut rows = sqlx::query(LOAD)
         .bind(&keys.accounts)
         .bind(&keys.regions)
         .bind(&keys.kinds)
         .bind(&keys.ids)
-        .bind(coverage)
-        .bind(sources)
-        .bind(&selected_at)
-        .bind(&selected_sweep)
+        .bind(&arrays.coverage)
+        .bind(&arrays.sources)
+        .bind(&arrays.selected_at)
+        .bind(&arrays.selected_sweep)
         .fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {
         compare(&row, &page.tags, compared)?;
     }
     Ok(())
+}
+
+struct ObservationArrays<'a> {
+    coverage: Vec<&'static str>,
+    sources: Vec<&'static str>,
+    selected_at: Vec<i64>,
+    selected_sweep: Vec<&'a str>,
+}
+
+fn observation_arrays<'a>(
+    tags: impl Iterator<Item = &'a TagObservation>,
+    page: &'a PageCommit,
+) -> ObservationArrays<'a> {
+    let (lower, _) = tags.size_hint();
+    let mut arrays = ObservationArrays {
+        coverage: Vec::with_capacity(lower),
+        sources: Vec::with_capacity(lower),
+        selected_at: Vec::with_capacity(lower),
+        selected_sweep: Vec::with_capacity(lower),
+    };
+    for tag in tags {
+        arrays.coverage.push(tag.coverage().as_str());
+        arrays.sources.push(tag.source().as_str());
+        arrays
+            .selected_at
+            .push(tag.observed_at_ms().unwrap_or(page.observed_at_ms));
+        arrays.selected_sweep.push(
+            tag.observed_sweep()
+                .map(inventory_core::inventory::ResourceId::as_str)
+                .unwrap_or(page.lease.sweep().as_str()),
+        );
+    }
+    arrays
 }
 
 fn compare(

@@ -1,5 +1,5 @@
 use super::{
-    CompileError,
+    CompileError, as_text,
     encode::{map, name},
     metadata::append_namespace,
 };
@@ -213,10 +213,4 @@ fn add_namespace(shape: &Shape, out: &mut Vec<(CatalogKey, Value)>) -> Result<()
     )?;
     out.push((CatalogKey::XmlNamespace, map(fields)?));
     Ok(())
-}
-
-fn as_text<'a>(value: &'a Json, name: &str) -> Result<&'a str, CompileError> {
-    value
-        .as_str()
-        .ok_or_else(|| CompileError::Trait(name.to_owned()))
 }

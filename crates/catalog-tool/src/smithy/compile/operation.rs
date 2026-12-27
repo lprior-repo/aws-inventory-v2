@@ -1,6 +1,6 @@
 mod paginator;
 use super::{
-    CompileError,
+    CompileError, as_text,
     encode::{map, name, optional_target, reference},
     service,
 };
@@ -205,10 +205,5 @@ fn text<'a>(value: &'a Json, key: &str, name: &str) -> Result<&'a str, CompileEr
     value
         .get(key)
         .and_then(Json::as_str)
-        .ok_or_else(|| CompileError::Trait(name.to_owned()))
-}
-fn as_text<'a>(value: &'a Json, name: &str) -> Result<&'a str, CompileError> {
-    value
-        .as_str()
         .ok_or_else(|| CompileError::Trait(name.to_owned()))
 }

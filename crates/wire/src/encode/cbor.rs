@@ -1,7 +1,6 @@
 use aws_smithy_cbor::Encoder;
 use inventory_core::record::{Key, Value};
 
-use crate::MAX_DEPTH;
 use crate::encode::{self, EncodeError};
 use crate::ir::{MemberIr, OperationIr, ServiceIr, ShapeIr, ShapeKind};
 
@@ -45,11 +44,7 @@ fn write(
     value: &Value,
     depth: usize,
 ) -> Result<(), EncodeError> {
-    if depth > MAX_DEPTH {
-        return Err(EncodeError::invalid(
-            "input nesting exceeds record depth limit",
-        ));
-    }
+    encode::guard(depth)?;
     let child = depth.saturating_add(1);
     match &shape.kind {
         ShapeKind::Boolean => encoder.boolean(encode::boolean(shape, value)?),
@@ -126,12 +121,7 @@ fn write(
             }
             return Ok(());
         }
-        _ => {
-            return Err(EncodeError::invalid(format!(
-                "unsupported input shape {}",
-                shape.name
-            )));
-        }
+        _ => return Err(encode::unsupported(shape)),
     };
     Ok(())
 }

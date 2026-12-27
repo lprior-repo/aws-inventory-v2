@@ -388,7 +388,7 @@ fn float_range(shape: &serde_json::Value, value: f64) -> bool {
     };
     bound("min").is_none_or(|min| value >= min) && bound("max").is_none_or(|max| value <= max)
 }
-fn integer_matches(kind: &str, value: i64) -> bool {
+pub(crate) fn integer_matches(kind: &str, value: i64) -> bool {
     match kind {
         "byte" => i8::try_from(value).is_ok(),
         "short" => i16::try_from(value).is_ok(),

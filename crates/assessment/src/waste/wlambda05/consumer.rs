@@ -3,8 +3,9 @@ use super::{
     LambdaPriceError, LambdaRates, NotAssessedReason,
 };
 use crate::evidence::fact::{EvidenceReference, ResourceScope, StableId};
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+use crate::waste::live_consumer::{self, format_priced_amount};
 use inventory_core::inventory::{Region, ResourceKey};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -394,13 +395,6 @@ impl<'view> SavingsRecommendation<'view> {
     }
 }
 
-fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
-    view.historical_sections()
-        .iter()
-        .flat_map(|section| section.findings().iter())
-        .any(|historical| historical.finding() == finding.finding())
-}
-
 fn result_identity_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
     finding.finding().rule_id() == result.check.as_str().as_bytes()
         && result.binding.matches_identity(finding)
@@ -408,17 +402,6 @@ fn result_identity_matches(result: &LambdaResult, finding: &FindingView<'_>) -> 
 
 fn result_evidence_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
     result_identity_matches(result, finding) && result.binding.matches_observation(finding)
-}
-
-fn source_link_matches(
-    section: &SectionView<'_>,
-    finding: &FindingView<'_>,
-    source: &[u8],
-) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
 }
 
 fn dependency_scope_known(finding: &FindingView<'_>) -> bool {
@@ -432,21 +415,10 @@ fn finding_for_result<'view>(
     view: &AssessmentView<'view>,
     result: &LambdaResult,
 ) -> Option<FindingView<'view>> {
-    let mut matches = view.sections().iter().flat_map(|section| {
-        section.findings().iter().copied().filter(move |finding| {
-            result_identity_matches(result, finding)
-                && source_link_matches(section, finding, result.binding.source.as_bytes())
-                && !is_historical(view, finding)
-        })
-    });
-    let finding = matches.next()?;
-    if matches.next().is_some()
-        || !dependency_scope_known(&finding)
-        || !result_evidence_matches(result, &finding)
-    {
-        return None;
-    }
-    Some(finding)
+    live_consumer::unique_current_finding(view, result.binding.source.as_bytes(), |_, finding| {
+        result_identity_matches(result, finding)
+    })
+    .filter(|finding| dependency_scope_known(finding) && result_evidence_matches(result, finding))
 }
 
 pub fn recommendations<'view>(
@@ -506,16 +478,6 @@ fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, Saving
     }
 }
 
-fn format_priced_amount(micros: i128) -> String {
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        format!("{whole}.00")
-    } else {
-        format!("{whole}.{fraction:06}")
-    }
-}
-
 pub fn savings_input<'view, 'data>(
     view: &AssessmentView<'data>,
     assessment: &LambdaAssessment,
@@ -535,44 +497,20 @@ where
     ) {
         return Err(SavingsInputError::InvalidAmount);
     }
-    let bound_section = view.sections().iter().find(|section| {
-        section
-            .findings()
-            .iter()
-            .any(|finding| finding == &recommendation.finding)
-    });
-    let Some(bound_section) = bound_section else {
+    let Some((result, expected_finding)) = live_consumer::verified_result(
+        view,
+        recommendation.finding,
+        assessment.items(),
+        |result| {
+            (result.check == recommendation.check
+                && result_evidence_matches(result, &recommendation.finding))
+            .then(|| result.binding.source.as_bytes())
+        },
+        finding_for_result,
+    )?
+    else {
         return Ok(None);
     };
-    if is_historical(view, &recommendation.finding)
-        || !source_link_matches(
-            bound_section,
-            &recommendation.finding,
-            recommendation.finding.finding().evidence_source(),
-        )
-    {
-        return Ok(None);
-    }
-    let mut matching_results = assessment.items().iter().filter(|result| {
-        result.check == recommendation.check
-            && result_evidence_matches(result, &recommendation.finding)
-            && source_link_matches(
-                bound_section,
-                &recommendation.finding,
-                result.binding.source.as_bytes(),
-            )
-    });
-    let result = matching_results
-        .next()
-        .ok_or(SavingsInputError::InvalidAmount)?;
-    if matching_results.next().is_some() {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let expected_finding =
-        finding_for_result(view, result).ok_or(SavingsInputError::InvalidAmount)?;
-    if recommendation.finding != expected_finding {
-        return Err(SavingsInputError::InvalidAmount);
-    }
     let actual_outcome = outcome_from_classification(result.classification);
     if recommendation.outcome != actual_outcome {
         return Err(SavingsInputError::InvalidAmount);

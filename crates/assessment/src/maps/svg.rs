@@ -272,8 +272,7 @@ fn validate_scene(scene: &ExportScene<'_>) -> Result<(), RenderError> {
 fn label_bytes(scene: &ExportScene<'_>, findings: &[&Finding]) -> Result<usize, RenderError> {
     let mut total = 0usize;
     for node in scene.nodes() {
-        validate_identity_characters(node.identity())?;
-        add_label(&mut total, identity_bytes(node.identity())?)?;
+        add_label(&mut total, identity_bytes(identity_parts(node.identity()))?)?;
     }
     for route in scene.routes() {
         let edge = route.edge();
@@ -286,8 +285,7 @@ fn label_bytes(scene: &ExportScene<'_>, findings: &[&Finding]) -> Result<usize, 
         }
         if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
             for candidate in candidates.iter() {
-                validate_endpoint_characters(*candidate)?;
-                add_label(&mut total, endpoint_bytes(*candidate)?)?;
+                add_label(&mut total, identity_bytes(endpoint_parts(*candidate))?)?;
             }
         }
     }
@@ -311,28 +309,22 @@ fn label_bytes(scene: &ExportScene<'_>, findings: &[&Finding]) -> Result<usize, 
     Ok(total)
 }
 
-fn validate_identity_characters(key: &ResourceKey) -> Result<(), RenderError> {
-    for value in [
+fn identity_parts(key: &ResourceKey) -> [&str; 4] {
+    [
         key.account.as_str(),
         key.region.as_str(),
         key.kind.as_str(),
         key.id.as_str(),
-    ] {
-        validate_xml_text(value)?;
-    }
-    Ok(())
+    ]
 }
 
-fn validate_endpoint_characters(endpoint: Endpoint<'_>) -> Result<(), RenderError> {
-    for value in [
+fn endpoint_parts(endpoint: Endpoint<'_>) -> [&str; 4] {
+    [
         endpoint.account(),
         endpoint.region(),
         endpoint.kind(),
         endpoint.id(),
-    ] {
-        validate_xml_text(value)?;
-    }
-    Ok(())
+    ]
 }
 
 fn validate_xml_text(value: &str) -> Result<(), RenderError> {
@@ -391,34 +383,15 @@ fn add_label(total: &mut usize, amount: usize) -> Result<(), RenderError> {
     Ok(())
 }
 
-fn identity_bytes(key: &ResourceKey) -> Result<usize, RenderError> {
-    let mut total = 9usize;
-    for value in [
-        key.account.as_str(),
-        key.region.as_str(),
-        key.kind.as_str(),
-        key.id.as_str(),
-    ] {
-        total = total
-            .checked_add(value.len())
-            .ok_or(RenderError::SizeOverflow)?;
+fn identity_bytes(parts: [&str; 4]) -> Result<usize, RenderError> {
+    for value in parts {
+        validate_xml_text(value)?;
     }
-    Ok(total)
-}
-
-fn endpoint_bytes(endpoint: Endpoint<'_>) -> Result<usize, RenderError> {
-    let mut total = 9usize;
-    for value in [
-        endpoint.account(),
-        endpoint.region(),
-        endpoint.kind(),
-        endpoint.id(),
-    ] {
-        total = total
+    parts.into_iter().try_fold(9usize, |total, value| {
+        total
             .checked_add(value.len())
-            .ok_or(RenderError::SizeOverflow)?;
-    }
-    Ok(total)
+            .ok_or(RenderError::SizeOverflow)
+    })
 }
 
 fn render_document(
@@ -581,35 +554,15 @@ fn mode_label(mode: inventory_core::catalog::runtime::RelationTargetMode) -> &'s
 }
 
 fn escaped_identity(output: &mut impl FmtWrite, key: &ResourceKey) -> Result<(), RenderError> {
-    for (index, value) in [
-        key.account.as_str(),
-        key.region.as_str(),
-        key.kind.as_str(),
-        key.id.as_str(),
-    ]
-    .iter()
-    .enumerate()
-    {
-        if index != 0 {
-            output
-                .write_str(" / ")
-                .map_err(|_| RenderError::SizeOverflow)?;
-        }
-        escaped(output, value)?;
-    }
-    Ok(())
+    escaped_parts(output, identity_parts(key))
 }
 
 fn escaped_endpoint(output: &mut impl FmtWrite, endpoint: Endpoint<'_>) -> Result<(), RenderError> {
-    for (index, value) in [
-        endpoint.account(),
-        endpoint.region(),
-        endpoint.kind(),
-        endpoint.id(),
-    ]
-    .iter()
-    .enumerate()
-    {
+    escaped_parts(output, endpoint_parts(endpoint))
+}
+
+fn escaped_parts(output: &mut impl FmtWrite, parts: [&str; 4]) -> Result<(), RenderError> {
+    for (index, value) in parts.into_iter().enumerate() {
         if index != 0 {
             output
                 .write_str(" / ")

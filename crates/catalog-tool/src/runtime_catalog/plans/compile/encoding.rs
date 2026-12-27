@@ -343,24 +343,10 @@ fn selected_field_uses_member(field: &crate::overlay::IdentityField, member: &st
 }
 
 fn has_binding_to(expansion: &OperationOverlay, service: &str, operation: &str) -> bool {
-    expansion
-        .branches
-        .iter()
-        .map(Some)
-        .chain(expansion.branches.is_empty().then_some(None))
-        .any(|branch| {
-            expansion
-                .bind
-                .iter()
-                .filter(|(path, _)| {
-                    !branch.is_some_and(|branch| {
-                        branch.fixed.contains_key(*path) || branch.bind.contains_key(*path)
-                    })
-                })
-                .map(|(_, binding)| binding)
-                .chain(branch.into_iter().flat_map(|branch| branch.bind.values()))
-                .any(|binding| binding_references(binding, service, operation))
-        })
+    crate::overlay::stage::branches(expansion).any(|branch| {
+        crate::overlay::stage::stage_bindings(expansion, branch)
+            .any(|binding| binding_references(binding, service, operation))
+    })
 }
 
 fn binding_references(binding: &Binding, service: &str, operation: &str) -> bool {

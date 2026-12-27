@@ -209,7 +209,7 @@ fn hash_next(file: &mut File, buffer: &mut [u8], digest: &mut Sha256) -> Option<
     }
 }
 
-fn invalid(message: impl Into<String>) -> Box<dyn std::error::Error> {
+pub(super) fn invalid(message: impl Into<String>) -> Box<dyn std::error::Error> {
     Box::new(io::Error::new(io::ErrorKind::InvalidData, message.into()))
 }
 

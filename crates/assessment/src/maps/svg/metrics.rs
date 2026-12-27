@@ -1,12 +1,13 @@
 use super::super::graph::{self, CanonicalGraph};
 use super::super::layout::MAX_LAYOUT_COLUMNS;
-use super::super::scene::{ExportScene, SceneRoute};
+use super::super::scene::ExportScene;
 use super::nodes::WrapState;
 use super::{
     EVIDENCE_CHARS_PER_LINE, EVIDENCE_FONT_PIXELS, EVIDENCE_ROW_HEIGHT, EVIDENCE_SECTION_BASE,
     FINDING_CARD_WIDTH, FINDING_FONT_PIXELS, FINDING_LINE_HEIGHT, FINDING_TEXT_X, LINE_HEIGHT,
     NODE_ROW_GAP, NODE_TEXT_WIDTH, NODE_WIDTH, NODE_X_STEP, RenderError, TOPOLOGY_FONT_PIXELS,
 };
+use super::{decimal_digits, decimal_digits_u64, mode_label};
 use crate::evidence::fact::Finding;
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -27,70 +28,35 @@ pub(super) fn canvas_size(
     let row_step = node_height
         .checked_add(NODE_ROW_GAP)
         .ok_or(RenderError::SizeOverflow)?;
-    let mut width = 720usize;
-    let mut height = 180usize;
+    let mut extent = CanvasExtent {
+        width: 720,
+        height: 180,
+    };
     for node in scene.nodes() {
-        let x = node
-            .x()
-            .checked_mul(NODE_X_STEP)
-            .and_then(|value| value.checked_add(24))
-            .ok_or(RenderError::SizeOverflow)?;
-        let y = node
-            .y()
-            .checked_mul(row_step)
-            .and_then(|value| value.checked_add(24))
-            .ok_or(RenderError::SizeOverflow)?;
-        width = width.max(
-            x.checked_add(NODE_WIDTH)
-                .and_then(|value| value.checked_add(48))
-                .ok_or(RenderError::SizeOverflow)?,
-        );
-        height = height.max(
-            y.checked_add(node_height)
-                .and_then(|value| value.checked_add(24))
-                .ok_or(RenderError::SizeOverflow)?,
-        );
+        size_node_at(node.x(), node.y(), node_height, row_step, &mut extent)?;
     }
     for (index, route) in scene.routes().enumerate() {
-        size_route(route, index, row_step, &mut width, &mut height)?;
+        let source = route.source().ok_or(RenderError::InvalidScene)?;
+        size_route_at(
+            (source.x(), source.y()),
+            route.destination().map(|node| (node.x(), node.y())),
+            route.edge(),
+            index,
+            row_step,
+            &mut extent,
+        )?;
     }
-    let graph_bottom = height.checked_add(24).ok_or(RenderError::SizeOverflow)?;
-    let evidence_rows = evidence_rows(scene)?;
-    if evidence_rows > 0 {
-        let evidence_width = 24usize
-            .checked_add(
-                EVIDENCE_CHARS_PER_LINE
-                    .checked_mul(EVIDENCE_FONT_PIXELS)
-                    .ok_or(RenderError::SizeOverflow)?,
-            )
-            .ok_or(RenderError::SizeOverflow)?;
-        width = width.max(evidence_width);
-    }
-    if evidence_rows > 0 {
-        height = height
-            .checked_add(EVIDENCE_SECTION_BASE)
-            .and_then(|value| value.checked_add(evidence_rows.checked_mul(EVIDENCE_ROW_HEIGHT)?))
-            .ok_or(RenderError::SizeOverflow)?;
-    }
-    for finding in findings {
-        let card_right = 24usize
-            .checked_add(finding_width(finding)?)
-            .and_then(|value| value.checked_add(24))
-            .ok_or(RenderError::SizeOverflow)?;
-        width = width.max(card_right);
-    }
-    let finding_start = height;
-    if !findings.is_empty() {
-        let total = findings.iter().try_fold(0usize, |total, finding| {
-            total
-                .checked_add(finding_height(finding)?)
-                .ok_or(RenderError::SizeOverflow)
+    let graph_bottom = extent
+        .height
+        .checked_add(24)
+        .ok_or(RenderError::SizeOverflow)?;
+    let evidence_rows = scene
+        .routes()
+        .enumerate()
+        .try_fold(0usize, |total, (index, route)| {
+            evidence_rows_for_edge(total, index, route.edge())
         })?;
-        height = height
-            .checked_add(48)
-            .and_then(|value| value.checked_add(total))
-            .ok_or(RenderError::SizeOverflow)?;
-    }
+    let (width, height, finding_start) = finish_canvas_size(extent, evidence_rows, findings)?;
     Ok((
         width,
         height,
@@ -99,86 +65,6 @@ pub(super) fn canvas_size(
         graph_bottom,
         finding_start,
     ))
-}
-
-fn size_route(
-    route: SceneRoute<'_, '_>,
-    index: usize,
-    row_step: usize,
-    width: &mut usize,
-    height: &mut usize,
-) -> Result<(), RenderError> {
-    let source = route.source().ok_or(RenderError::InvalidScene)?;
-    let source_x = source
-        .x()
-        .checked_mul(NODE_X_STEP)
-        .and_then(|value| value.checked_add(24))
-        .ok_or(RenderError::SizeOverflow)?;
-    let label_x = route
-        .destination()
-        .map_or_else(
-            || {
-                source_x
-                    .checked_add(NODE_WIDTH)
-                    .and_then(|value| value.checked_add(70))
-            },
-            |destination| {
-                let target_x = destination.x().checked_mul(NODE_X_STEP)?.checked_add(24)?;
-                if target_x > source_x {
-                    source_x.checked_add(NODE_WIDTH)?.checked_add(8)
-                } else {
-                    source_x.checked_add(8)
-                }
-            },
-        )
-        .ok_or(RenderError::SizeOverflow)?;
-    let label_width = if route.destination().is_some() {
-        text_display_width(route.edge().relation())?
-    } else {
-        reference_display_width(route.edge())?
-    };
-    let pixel_width = label_width
-        .checked_mul(TOPOLOGY_FONT_PIXELS)
-        .ok_or(RenderError::SizeOverflow)?;
-    *width = (*width).max(
-        label_x
-            .checked_add(pixel_width)
-            .ok_or(RenderError::SizeOverflow)?,
-    );
-    if route.destination().is_none() {
-        let ref_y = reference_y(source.y(), index, row_step)?;
-        *height = (*height).max(ref_y.checked_add(56).ok_or(RenderError::SizeOverflow)?);
-        let reference_x = source
-            .x()
-            .checked_mul(NODE_X_STEP)
-            .and_then(|value| value.checked_add(NODE_WIDTH.checked_add(460)?))
-            .ok_or(RenderError::SizeOverflow)?;
-        *width = (*width).max(reference_x);
-    }
-    Ok(())
-}
-
-fn evidence_rows(scene: &ExportScene<'_>) -> Result<usize, RenderError> {
-    scene
-        .routes()
-        .enumerate()
-        .try_fold(0usize, |total, (edge_index, route)| {
-            route.edge().evidence_keys().iter().enumerate().try_fold(
-                total,
-                |subtotal, (index, key)| {
-                    let edge_digits = decimal_digits(edge_index)?;
-                    let key_digits = decimal_digits(index)?;
-                    let prefix = 18usize
-                        .checked_add(edge_digits)
-                        .and_then(|value| value.checked_add(key_digits))
-                        .ok_or(RenderError::SizeOverflow)?;
-                    let line_count = wrap_lines(prefix, key)?;
-                    subtotal
-                        .checked_add(line_count)
-                        .ok_or(RenderError::SizeOverflow)
-                },
-            )
-        })
 }
 
 #[derive(Clone, Copy)]
@@ -233,7 +119,7 @@ pub(super) fn preflight_canvas_size(
         .try_fold(0usize, |total, (index, edge)| {
             evidence_rows_for_edge(total, index, edge)
         })?;
-    finish_canvas_size(extent, evidence_rows, findings)
+    finish_canvas_size(extent, evidence_rows, findings).map(|(width, height, _)| (width, height))
 }
 
 fn size_node_at(
@@ -388,7 +274,7 @@ fn finish_canvas_size(
     mut extent: CanvasExtent,
     evidence_rows: usize,
     findings: &[&Finding],
-) -> Result<(usize, usize), RenderError> {
+) -> Result<(usize, usize, usize), RenderError> {
     if evidence_rows > 0 {
         let evidence_width = 24usize
             .checked_add(
@@ -411,6 +297,7 @@ fn finish_canvas_size(
             .ok_or(RenderError::SizeOverflow)?;
         extent.width = extent.width.max(card_right);
     }
+    let finding_start = extent.height;
     if !findings.is_empty() {
         let total = findings.iter().try_fold(0usize, |sum, finding| {
             sum.checked_add(finding_height(finding)?)
@@ -422,7 +309,7 @@ fn finish_canvas_size(
             .and_then(|value| value.checked_add(total))
             .ok_or(RenderError::SizeOverflow)?;
     }
-    Ok((extent.width, extent.height))
+    Ok((extent.width, extent.height, finding_start))
 }
 
 pub(super) fn text_display_width(value: &str) -> Result<usize, RenderError> {
@@ -478,7 +365,7 @@ fn add_term_width(
             if index > 0 {
                 add_display_width(width, 1)?;
             }
-            add_display_width(width, decimal_digits_u32(*field)?)?;
+            add_display_width(width, decimal_digits_u64(u64::from(*field))?)?;
         }
         add_display_width(width, 1)?;
     }
@@ -579,41 +466,4 @@ pub(super) fn wrap_lines(prefix: usize, text: &str) -> Result<usize, RenderError
     let mut state = WrapState::new();
     state.push_str(text, capacity)?;
     state.line().checked_add(1).ok_or(RenderError::SizeOverflow)
-}
-
-fn decimal_digits(mut value: usize) -> Result<usize, RenderError> {
-    let mut digits = 1usize;
-    while value >= 10 {
-        value /= 10;
-        digits = digits.checked_add(1).ok_or(RenderError::SizeOverflow)?;
-    }
-    Ok(digits)
-}
-
-fn decimal_digits_u32(mut value: u32) -> Result<usize, RenderError> {
-    let mut digits = 1usize;
-    while value >= 10 {
-        value /= 10;
-        digits = digits.checked_add(1).ok_or(RenderError::SizeOverflow)?;
-    }
-    Ok(digits)
-}
-
-fn decimal_digits_u64(mut value: u64) -> Result<usize, RenderError> {
-    let mut digits = 1usize;
-    while value >= 10 {
-        value /= 10;
-        digits = digits.checked_add(1).ok_or(RenderError::SizeOverflow)?;
-    }
-    Ok(digits)
-}
-
-fn mode_label(mode: RelationTargetMode) -> &'static str {
-    match mode {
-        RelationTargetMode::SelectedFields => "selected fields",
-        RelationTargetMode::SelectedRootText => "selected root text",
-        RelationTargetMode::BoundContextFields => "bound context fields",
-        RelationTargetMode::BoundContextRootText => "bound context root text",
-        RelationTargetMode::CanonicalId => "canonical ID",
-    }
 }

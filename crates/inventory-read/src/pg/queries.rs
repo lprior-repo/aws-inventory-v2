@@ -154,13 +154,11 @@ pub(super) async fn fetch_page(
             .bind(&cursor.kind)
             .bind(&cursor.id);
     }
-    let mut rows = query
+    let rows = query
         .bind(page_limit(request.limit)?)
         .fetch_all(&mut **tx)
         .await?;
-    let has_more = rows.len() > request.limit;
-    rows.truncate(request.limit);
-    Ok((rows, has_more))
+    Ok(limited(rows, request.limit))
 }
 
 pub(super) async fn stored_resource_ids(
@@ -431,6 +429,26 @@ fn bind_node<'q>(query: Query<'q>, node: &'q GraphNode) -> Query<'q> {
         .bind(&node.id)
 }
 
+pub(super) fn bind_edge<'q>(query: Query<'q>, edge: &'q GraphEdge) -> Query<'q> {
+    query
+        .bind(edge.from.account.as_str())
+        .bind(edge.from.region.as_str())
+        .bind(edge.from.kind.as_str())
+        .bind(edge.from.id.as_str())
+        .bind(edge.to.account.as_str())
+        .bind(edge.to.region.as_str())
+        .bind(edge.to.kind.as_str())
+        .bind(edge.to.id.as_str())
+        .bind(edge.relation.as_str())
+        .bind(edge.provenance.as_str())
+}
+
+pub(super) fn limited<T>(mut rows: Vec<T>, limit: usize) -> (Vec<T>, bool) {
+    let has_more = rows.len() > limit;
+    rows.truncate(limit);
+    (rows, has_more)
+}
+
 pub(super) async fn count_node_edges(
     tx: &mut Transaction<'_, Postgres>,
     node: &GraphNode,
@@ -455,17 +473,11 @@ pub(super) async fn fetch_node_edges(
     let mut builder = sqlx::QueryBuilder::<Postgres>::new("SELECT * FROM inventory.edges WHERE ");
     builder.push(NODE_EDGES).push(EDGE_PAGE);
     let cursor = request.after.as_ref().map(|cursor| &cursor.edge);
-    let rows = bind_node(builder.build(), node)
-        .bind(cursor.map(|v| v.from.account.as_str()))
-        .bind(cursor.map(|v| v.from.region.as_str()))
-        .bind(cursor.map(|v| v.from.kind.as_str()))
-        .bind(cursor.map(|v| v.from.id.as_str()))
-        .bind(cursor.map(|v| v.to.account.as_str()))
-        .bind(cursor.map(|v| v.to.region.as_str()))
-        .bind(cursor.map(|v| v.to.kind.as_str()))
-        .bind(cursor.map(|v| v.to.id.as_str()))
-        .bind(cursor.map(|v| v.relation.as_str()))
-        .bind(cursor.map(|v| v.provenance.as_str()))
+    let mut query = bind_node(builder.build(), node);
+    if let Some(edge) = cursor {
+        query = bind_edge(query, edge);
+    }
+    let rows = query
         .bind(page_limit(request.limit)?)
         .fetch_all(&mut **tx)
         .await?;
@@ -570,9 +582,8 @@ async fn fetch_endpoint_edges(
         .push(order)
         .push(" LIMIT $5");
     let query = bind_node(builder.build(), node);
-    let mut rows = query.bind(page_limit(limit)?).fetch_all(&mut **tx).await?;
-    let has_more = rows.len() > limit;
-    rows.truncate(limit);
+    let rows = query.bind(page_limit(limit)?).fetch_all(&mut **tx).await?;
+    let (rows, has_more) = limited(rows, limit);
     Ok((
         rows.into_iter()
             .map(decode_edge)

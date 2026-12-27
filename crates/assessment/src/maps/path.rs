@@ -769,9 +769,9 @@ fn reserve_vec<T>(capacity: usize) -> Result<Vec<T>, PathError> {
     Ok(output)
 }
 
-fn find_node(nodes: &[&ResourceKey], selected: &ResourceKey) -> Option<usize> {
+pub(super) fn find_node(nodes: &[&ResourceKey], selected: &ResourceKey) -> Option<usize> {
     nodes
-        .binary_search_by(|node| resource_order(node, selected))
+        .binary_search_by_key(&resource_identity(selected), |node| resource_identity(node))
         .ok()
 }
 
@@ -780,36 +780,8 @@ fn find_endpoint(
     endpoint: crate::snapshot::s05::Endpoint<'_>,
 ) -> Option<usize> {
     nodes
-        .binary_search_by(|node| {
-            (
-                node.account.as_str(),
-                node.region.as_str(),
-                node.kind.as_str(),
-                node.id.as_str(),
-            )
-                .cmp(&(
-                    endpoint.account(),
-                    endpoint.region(),
-                    endpoint.kind(),
-                    endpoint.id(),
-                ))
-        })
+        .binary_search_by_key(&endpoint_identity(endpoint), |node| resource_identity(node))
         .ok()
-}
-
-fn resource_order(left: &ResourceKey, right: &ResourceKey) -> std::cmp::Ordering {
-    (
-        left.account.as_str(),
-        left.region.as_str(),
-        left.kind.as_str(),
-        left.id.as_str(),
-    )
-        .cmp(&(
-            right.account.as_str(),
-            right.region.as_str(),
-            right.kind.as_str(),
-            right.id.as_str(),
-        ))
 }
 
 fn route_identity_from_parts<'a>(

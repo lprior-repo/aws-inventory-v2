@@ -14,7 +14,7 @@ use crate::report::csv::savings::{
     encode_savings_csv,
 };
 #[cfg(not(inventory_verus))]
-use crate::waste::live_consumer::{self, format_priced_amount, is_historical, source_link_matches};
+use crate::waste::live_consumer::{self, format_priced_amount};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::{Region, ResourceKey};
 
@@ -1280,18 +1280,10 @@ fn finding_for_result<'view>(
     result: &LambdaResult,
 ) -> Option<FindingView<'view>> {
     let binding = result.input().binding.as_ref()?;
-    let mut matches = view.sections().iter().flat_map(|section| {
-        section.findings().iter().copied().filter(move |finding| {
-            result_identity_matches(result, finding)
-                && source_link_matches(section, finding, binding.source.as_bytes())
-                && !is_historical(view, finding)
-        })
-    });
-    let finding = matches.next()?;
-    if matches.next().is_some() || !result_evidence_matches(result, &finding) {
-        return None;
-    }
-    Some(finding)
+    live_consumer::unique_current_finding(view, binding.source.as_bytes(), |_, finding| {
+        result_identity_matches(result, finding)
+    })
+    .filter(|finding| result_evidence_matches(result, finding))
 }
 
 #[cfg(not(inventory_verus))]
@@ -1382,46 +1374,22 @@ where
     {
         return Err(SavingsInputError::InvalidAmount);
     }
-    let bound_section = view.sections().iter().find(|section| {
-        section
-            .findings()
-            .iter()
-            .any(|finding| finding == &recommendation.finding)
-    });
-    let Some(bound_section) = bound_section else {
+    let Some((result, expected_finding)) = live_consumer::verified_result(
+        view,
+        recommendation.finding,
+        assessment.items(),
+        |result| {
+            let binding = result.input().binding.as_ref()?;
+            (result.input().check == recommendation.check
+                && result_evidence_matches(result, &recommendation.finding))
+            .then(|| binding.source.as_bytes())
+        },
+        finding_for_result,
+    )?
+    else {
         return Ok(None);
     };
-    if is_historical(view, &recommendation.finding)
-        || !source_link_matches(
-            bound_section,
-            &recommendation.finding,
-            recommendation.finding.finding().evidence_source(),
-        )
-    {
-        return Ok(None);
-    }
-    let mut matching_results = assessment.items().iter().filter(|result| {
-        result.input().check == recommendation.check
-            && result_evidence_matches(result, &recommendation.finding)
-            && result.input().binding.as_ref().is_some_and(|binding| {
-                source_link_matches(
-                    bound_section,
-                    &recommendation.finding,
-                    binding.source.as_bytes(),
-                )
-            })
-    });
-    let result = matching_results
-        .next()
-        .ok_or(SavingsInputError::InvalidAmount)?;
-    if matching_results.next().is_some() {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let expected_finding =
-        finding_for_result(view, result).ok_or(SavingsInputError::InvalidAmount)?;
-    if recommendation.finding != expected_finding
-        || recommendation.outcome != result.classification()
-    {
+    if recommendation.outcome != result.classification() {
         return Err(SavingsInputError::InvalidAmount);
     }
     let expected_amount = outcome_amount_text(recommendation.outcome)?;

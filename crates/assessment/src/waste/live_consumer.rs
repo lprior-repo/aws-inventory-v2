@@ -31,6 +31,56 @@ pub(crate) fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>
         .any(|historical| historical.finding() == finding.finding())
 }
 
+pub(super) fn unique_current_finding<'data>(
+    view: &AssessmentView<'data>,
+    source: &[u8],
+    matches: impl Fn(&SectionView<'data>, &FindingView<'data>) -> bool,
+) -> Option<FindingView<'data>> {
+    let mut candidates = view.sections().iter().flat_map(|section| {
+        let matches = &matches;
+        section.findings().iter().copied().filter(move |finding| {
+            matches(section, finding)
+                && source_link_matches(section, finding, source)
+                && !is_historical(view, finding)
+        })
+    });
+    let finding = candidates.next()?;
+    candidates.next().is_none().then_some(finding)
+}
+
+pub(super) fn verified_result<'a, 'data, T>(
+    view: &AssessmentView<'data>,
+    finding: FindingView<'data>,
+    items: &'a [T],
+    matching_source: impl Fn(&T) -> Option<&[u8]>,
+    resolve: impl FnOnce(&AssessmentView<'data>, &T) -> Option<FindingView<'data>>,
+) -> Result<Option<(&'a T, FindingView<'data>)>, SavingsInputError> {
+    let Some(section) = view
+        .sections()
+        .iter()
+        .find(|s| s.findings().contains(&finding))
+    else {
+        return Ok(None);
+    };
+    if is_historical(view, &finding)
+        || !source_link_matches(section, &finding, finding.finding().evidence_source())
+    {
+        return Ok(None);
+    }
+    let mut results = items.iter().filter(|item| {
+        matching_source(item).is_some_and(|source| source_link_matches(section, &finding, source))
+    });
+    let result = results.next().ok_or(SavingsInputError::InvalidAmount)?;
+    if results.next().is_some() {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    let expected = resolve(view, result).ok_or(SavingsInputError::InvalidAmount)?;
+    if finding != expected {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    Ok(Some((result, expected)))
+}
+
 pub(crate) fn format_priced_amount(micros: i128) -> String {
     let whole = micros / 1_000_000;
     let fraction = micros % 1_000_000;

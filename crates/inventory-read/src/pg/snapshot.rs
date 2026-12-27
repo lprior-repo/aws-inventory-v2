@@ -1,5 +1,6 @@
 use super::queries::{
-    count_filtered, count_node_edges, fetch_node_edges, fetch_page, record_lengths, unsigned,
+    count_filtered, count_node_edges, fetch_node_edges, fetch_page, limited, record_lengths,
+    unsigned,
 };
 use super::*;
 
@@ -107,9 +108,8 @@ impl Snapshot {
     ) -> Result<EdgePage, StoreError> {
         validate_page_limit(request.limit)?;
         let total_matching = count_node_edges(&mut self.tx, node).await?;
-        let mut edges = fetch_node_edges(&mut self.tx, node, &request).await?;
-        let has_more = edges.len() > request.limit;
-        edges.truncate(request.limit);
+        let edges = fetch_node_edges(&mut self.tx, node, &request).await?;
+        let (edges, has_more) = limited(edges, request.limit);
         Ok(EdgePage {
             next: next_edge_cursor(&edges, has_more),
             edges,

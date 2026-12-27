@@ -11,11 +11,8 @@ use inventory_core::catalog::TimestampFormat;
 use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_core::record::{Key, Value};
 
-use crate::MAX_DEPTH;
 use crate::encode::{self, EncodeError, smithy_format};
 use crate::ir::{ListIr, MapIr, MemberIr, OperationIr, ServiceIr, ShapeIr, ShapeKind};
-
-const DEPTH: &str = "input nesting exceeds record depth limit";
 
 pub fn encode_root(
     service: &ServiceIr,
@@ -99,17 +96,18 @@ fn write_value(
             out.extend_from_slice(b"{}");
         }
         ShapeKind::Document => write_document_value(value, out, depth)?,
-        ShapeKind::Structure => write_structure_value(service, target, value, out, deeper(depth)?)?,
-        ShapeKind::Union => write_union_value(service, target, value, out, deeper(depth)?)?,
-        ShapeKind::List(list) => {
-            write_list_value(service, target, list, value, out, deeper(depth)?)?
+        ShapeKind::Structure => {
+            write_structure_value(service, target, value, out, encode::deeper(depth)?)?
         }
-        ShapeKind::Map(map) => write_map_value(service, target, map, value, out, deeper(depth)?)?,
+        ShapeKind::Union => write_union_value(service, target, value, out, encode::deeper(depth)?)?,
+        ShapeKind::List(list) => {
+            write_list_value(service, target, list, value, out, encode::deeper(depth)?)?
+        }
+        ShapeKind::Map(map) => {
+            write_map_value(service, target, map, value, out, encode::deeper(depth)?)?
+        }
         ShapeKind::BigInteger | ShapeKind::BigDecimal | ShapeKind::Other => {
-            return Err(EncodeError::invalid(format!(
-                "unsupported input shape {}",
-                target.name
-            )));
+            return Err(encode::unsupported(target));
         }
     }
     Ok(())
@@ -122,9 +120,7 @@ fn write_structure_value(
     out: &mut Vec<u8>,
     depth: usize,
 ) -> Result<(), EncodeError> {
-    if depth > MAX_DEPTH {
-        return Err(EncodeError::invalid(DEPTH));
-    }
+    encode::guard(depth)?;
     let members = encode::structure(target, value)?;
     out.push(b'{');
     let mut pending = false;
@@ -155,9 +151,7 @@ fn write_union_value(
     out: &mut Vec<u8>,
     depth: usize,
 ) -> Result<(), EncodeError> {
-    if depth > MAX_DEPTH {
-        return Err(EncodeError::invalid(DEPTH));
-    }
+    encode::guard(depth)?;
     let (member, inner) = encode::union(target, value)?;
     out.push(b'{');
     write_member_key(member, service, out);
@@ -181,9 +175,7 @@ fn write_list_value(
     out: &mut Vec<u8>,
     depth: usize,
 ) -> Result<(), EncodeError> {
-    if depth > MAX_DEPTH {
-        return Err(EncodeError::invalid(DEPTH));
-    }
+    encode::guard(depth)?;
     let items = encode::list(target, value)?;
     let element = service.shape(list.element.target)?;
     out.push(b'[');
@@ -218,9 +210,7 @@ fn write_map_value(
     out: &mut Vec<u8>,
     depth: usize,
 ) -> Result<(), EncodeError> {
-    if depth > MAX_DEPTH {
-        return Err(EncodeError::invalid(DEPTH));
-    }
+    encode::guard(depth)?;
     let entries = encode::map(target, value)?;
     let value_shape = service.shape(map.value.target)?;
     out.push(b'{');
@@ -249,9 +239,7 @@ fn write_map_value(
 }
 
 fn write_document_value(value: &Value, out: &mut Vec<u8>, depth: usize) -> Result<(), EncodeError> {
-    if depth > MAX_DEPTH {
-        return Err(EncodeError::invalid(DEPTH));
-    }
+    encode::guard(depth)?;
     match value {
         Value::Null => out.extend_from_slice(b"null"),
         Value::Bool(flag) => {
@@ -265,8 +253,8 @@ fn write_document_value(value: &Value, out: &mut Vec<u8>, depth: usize) -> Resul
             write_float_text(encoder.encode(), wide.is_finite(), out);
         }
         Value::Text(text) => write_quoted(text, out),
-        Value::List(items) => write_document_array(items, out, deeper(depth)?)?,
-        Value::Map(entries) => write_document_object(entries, out, deeper(depth)?)?,
+        Value::List(items) => write_document_array(items, out, encode::deeper(depth)?)?,
+        Value::Map(entries) => write_document_object(entries, out, encode::deeper(depth)?)?,
         Value::Bytes(_) | Value::Time(_) => {
             return Err(EncodeError::invalid(
                 "document cannot contain bytes or time",
@@ -339,12 +327,6 @@ fn write_timestamp_value(
         }
     }
     Ok(())
-}
-
-fn deeper(depth: usize) -> Result<usize, EncodeError> {
-    depth
-        .checked_add(1)
-        .ok_or_else(|| EncodeError::invalid(DEPTH))
 }
 
 fn write_member_key(member: &MemberIr, service: &ServiceIr, out: &mut Vec<u8>) {
