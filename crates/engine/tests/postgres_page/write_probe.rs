@@ -1,6 +1,3 @@
-//! Bounded, synthetic PostgreSQL diagnostics. SQL statement counts exclude
-//! transaction control. They are not network packet counts. WAL is server-side
-//! statement attribution, and the timer covers the entire durable API call.
 use super::{TestResult, pages};
 use inventory_core::inventory::{Tag, TagCoverage, TagObservation};
 use inventory_core::record::{Exclusions, Value};
@@ -291,8 +288,6 @@ async fn check_mixed(pool: &PgPool, width: usize, at: i64, token: u8, rows: u32)
     Ok(())
 }
 
-// Force one candidate to appear while the writer is waiting for its first
-// group lock. Without the fresh snapshot the writer would miss us-west-2.
 #[tokio::test]
 #[ignore = "controlled PostgreSQL probe, requires pg_stat_statements"]
 async fn concurrent_reference_churn_restarts_with_expanded_lock_domains() -> TestResult {

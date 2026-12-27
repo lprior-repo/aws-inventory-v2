@@ -5,8 +5,6 @@ CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "recovery", "conflict"}
 ASSUME Scenario \in Scenarios
 
-\* The production implementation is checked at the same boundary vectors by
-\* Flux, Verus, and Rust tests; this model covers the decision and evidence lifecycle only.
 IO2Good == [check |-> "io2", type |-> "io2", state |-> "attached",
     iops |-> 4000, p95 |-> 1000, complete |-> TRUE, attached |-> "yes",
     gib |-> 0, mounted |-> "mounted", raw_device |-> "no", days |-> 0,

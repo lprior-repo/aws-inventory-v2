@@ -231,4 +231,4 @@ fn unknown_ownership_is_rejected(stable_identity: u64) -> (result: ImportDecisio
     )
 }
 
-} // verus!
+}

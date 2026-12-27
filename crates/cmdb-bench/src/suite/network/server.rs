@@ -117,8 +117,6 @@ impl Peer {
             peer.addresses.push(listener.local_addr()?);
             listeners.push(listener);
         }
-        // Complete fallible setup before spawning any task. A failed bind or
-        // allocation therefore cannot leave partially started listeners.
         for listener in listeners {
             let context = ServerContext {
                 case: case.clone(),
@@ -224,8 +222,6 @@ struct ServerContext {
 }
 
 async fn serve(listener: TcpListener, context: ServerContext) -> SuiteResult {
-    // Every logical request can establish a connection; allow one extra wave
-    // for Hyper's speculative connections. Active sockets remain bounded.
     let budget = context
         .case
         .requests
@@ -263,8 +259,6 @@ async fn connection(socket: TcpStream, context: ServerContext) -> SuiteResult {
         result = serve_transport(socket, &context) => result,
     };
     if result.is_err() {
-        // Hyper may discard a speculative HTTP/2 connection. Count all peer
-        // errors; exact response, protocol and request checks still must pass.
         increment(&context.statistics.connection_errors)?;
     }
     Ok(())

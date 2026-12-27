@@ -79,4 +79,4 @@ fn associated_row_belongs_to_its_section(
     production_composition_decision::row_owned_by_section(owner, section, same_presentation)
 }
 
-} // verus!
+}

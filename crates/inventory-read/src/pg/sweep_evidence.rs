@@ -94,10 +94,6 @@ impl Snapshot {
     }
 }
 
-/// The latest observation of the scope key `{key}` (a SQL expression):
-/// newest `observed_at`, then retained order, and a tied `complete` without
-/// retained order demoted to `unobserved`. `latest_scope_observation` and
-/// `latest_scope_outcomes` both use this one text.
 const LATEST_FOR_KEY: &str = "WITH observations AS ( \
                  SELECT o.sweep_id,o.outcome, \
                         CASE WHEN o.outcome='unobserved' \

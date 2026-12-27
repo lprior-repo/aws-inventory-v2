@@ -1,5 +1,3 @@
-//! Emit a standalone oracle by splicing the exact production receipt decision.
-//! Usage: native_oracle REPO_ROOT > oracle.rs; rustc oracle.rs; ./oracle
 use std::{env, fs, io, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -24,7 +24,6 @@ use super::relations::{EdgeLabel, relation_labels};
 use super::view::{ViewTransform, f32_of};
 use focus::Focus;
 
-/// Screen pixels of the graph a drag, fling or zoom always leaves visible.
 const PAN_KEEP: f64 = 48.0;
 
 script_mod! {
@@ -34,8 +33,6 @@ script_mod! {
     mod.draw.DrawDagNode = mod.std.set_type_default() do #(DrawDagNode::script_shader(vm)){
         ..mod.draw.DrawQuad
         pixel: fn(){
-            // A halo is drawn on a quad inflated by halo_reach px on every side;
-            // its glow falls off from the rounded node edge inside that quad.
             if self.halo > 0.0 {
                 let centre = self.rect_size * 0.5
                 let half = centre - vec2(self.halo_reach + self.radius)
@@ -51,8 +48,6 @@ script_mod! {
             return sdf.result
         }
     }
-    // `pos.x` runs along the segment and `pos.y` across its width, so a dash
-    // at `along + pos.x * span` is placed on the whole edge.
     mod.draw.DrawDagLine = mod.std.set_type_default() do #(DrawDagLine::script_shader(vm)){
         ..mod.draw.DrawAffineQuad
         pixel: fn(){
@@ -65,8 +60,6 @@ script_mod! {
             return vec4(rgb * edge, self.color.a * edge)
         }
     }
-    // Dots on a 28px world pitch, panned and zoomed with the camera, over the
-    // background colour. The second layer moves at 0.35 of the camera offset.
     mod.draw.DrawDagGrid = mod.std.set_type_default() do #(DrawDagGrid::script_shader(vm)){
         ..mod.draw.DrawQuad
         pixel: fn(){
@@ -99,7 +92,6 @@ pub struct DagSelectAction {
     pub id: Option<String>,
 }
 
-/// The relationship under a selected or clicked edge, as the edge card shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EdgeDetail {
     pub from: String,
@@ -108,13 +100,11 @@ pub struct EdgeDetail {
     pub provenance: String,
 }
 
-/// A click on a relationship curve: the drawn edge's index, see `DagView::edge_detail`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DagEdgeAction {
     pub slot: Option<usize>,
 }
 
-/// A double-click on a node: the explorer expands it or unfolds its stack.
 #[derive(Clone, Debug, Default)]
 pub struct DagOpenAction {
     pub id: Option<String>,
@@ -163,11 +153,8 @@ pub struct DagView {
     view: ViewTransform,
     #[rust]
     selection: Option<usize>,
-    /// Index into the drawn edges of the selected relationship, if any. Derived from
-    /// `selected_key` after every graph rebuild.
     #[rust]
     selected_edge: Option<usize>,
-    /// The selected relationship's identity, which survives rebuilds that move its slot.
     #[rust]
     selected_key: Option<edge_hit::EdgeKey>,
     #[rust]
@@ -178,7 +165,7 @@ pub struct DagView {
     rect: Rect,
     #[rust]
     needs_fit: bool,
-    /// The node a framing without a selection centres on (the explorer's root).
+    #[rust]
     framing_anchor: Option<usize>,
     #[rust]
     camera: Camera,
@@ -206,18 +193,12 @@ pub struct DagView {
     tap_id: Option<String>,
     #[rust]
     flow_phase: f32,
-    /// Seconds since the selection or relationship focus last changed,
-    /// driving the fading 3-second edge flow; None when neither is set or
-    /// that flow has ended.
     #[rust]
     burst_age: Option<f64>,
-    /// Explorer marks painted on top of the nodes: expanded, pinned, folded counts.
     #[rust]
     marks: Marks,
-    /// The edge drawn at full strength and labelled, as `(from, to)` node indices.
     #[rust]
     highlight_pair: Option<(usize, usize)>,
-    /// Nodes drawn with a ring, as a find marks them; empty when none.
     #[rust]
     marked: Vec<bool>,
 }
@@ -235,11 +216,8 @@ pub struct DrawDagNode {
     pub radius: f32,
     #[live]
     pub border_size: f32,
-    /// 0 for a normal node; above 0 the quad is drawn as a soft glow of this strength.
     #[live]
     pub halo: f32,
-    /// How many px the halo quad is inflated past the node on each side. Each
-    /// caller sets it to the same number it inflates the quad by.
     #[live]
     pub halo_reach: f32,
 }
@@ -251,16 +229,12 @@ pub struct DrawDagLine {
     pub draw_super: DrawAffineQuad,
     #[live]
     pub color: Vec4f,
-    /// Fraction of the edge (0..1) where this segment starts.
     #[live]
     pub along: f32,
-    /// Fraction of the edge this segment covers.
     #[live]
     pub span: f32,
-    /// 0 for a solid line, 1 for full flow energy.
     #[live]
     pub flow: f32,
-    /// Wrapping flow phase in 0..1.
     #[live]
     pub phase: f32,
 }
@@ -299,8 +273,6 @@ impl DagView {
         self.apply_dag(cx, dag, mode);
     }
 
-    /// The explorer's drawn graph. `keep_camera` leaves the view where it is
-    /// after a merge; a new seed reframes the graph.
     pub fn set_explored(
         &mut self,
         cx: &mut Cx,
@@ -333,8 +305,6 @@ impl DagView {
         }
     }
 
-    /// A path or impact result is a new scene, even when it contains exactly
-    /// the resources already visible in the neighbourhood.
     pub fn set_evidence(&mut self, cx: &mut Cx, source: &DataGraph) {
         self.apply_dag(
             cx,
@@ -344,7 +314,6 @@ impl DagView {
     }
 
     pub fn set_dag(&mut self, cx: &mut Cx, graph: DagGraph) {
-        // A grid map (the schema) draws its relation labels like a relationship map.
         let mode = if graph.grid_layout()
             || graph.edges().iter().any(|edge| edge.layout && edge.overlay)
         {
@@ -399,15 +368,12 @@ impl DagView {
         self.drag = None;
         self.pulse = None;
         if mode == Presentation::Evidence {
-            // Fit after the evidence toolbar has taken its final size. A glide
-            // from the previous graph can leave the new target off screen.
             self.focus = None;
             self.focus_fade = Fade::default();
         } else {
             self.resolve_focus();
         }
         if keep_camera && reframe && self.dag.node_count() > 0 {
-            // A merge keeps the camera; the layout moved, the view did not.
         } else if reframe && self.dag.node_count() > 0 {
             self.glide_home(cx);
         } else {
@@ -426,12 +392,10 @@ impl DagView {
         self.selected_node().map(DagNode::id)
     }
 
-    /// The selected relationship's drawn index.
     pub fn selected_edge(&self) -> Option<usize> {
         self.selected_edge
     }
 
-    /// Selects or clears a relationship; redraws only when it changes.
     pub fn select_edge(&mut self, cx: &mut Cx, slot: Option<usize>) {
         self.selected_key = slot.and_then(|slot| self.edge_key(slot));
         if self.selected_edge != slot {
@@ -440,8 +404,6 @@ impl DagView {
         }
     }
 
-    /// Re-finds the selected relationship in the rebuilt graph. When it is no longer
-    /// drawn, the selection goes with it.
     fn resolve_selected_edge(&mut self) {
         let Some(key) = self.selected_key.clone() else {
             self.selected_edge = None;
@@ -459,7 +421,6 @@ impl DagView {
         }
     }
 
-    /// The identity of the drawn edge `slot`.
     fn edge_key(&self, slot: usize) -> Option<edge_hit::EdgeKey> {
         let layout = self.dag.edges().get(slot)?;
         let edge = self.graph.edges().get(layout.source)?;
@@ -470,7 +431,6 @@ impl DagView {
         })
     }
 
-    /// Endpoints, relation and provenance of the drawn edge `slot`.
     pub fn edge_detail(&self, slot: usize) -> Option<EdgeDetail> {
         let key = self.edge_key(slot)?;
         let layout = self.dag.edges().get(slot)?;
@@ -483,7 +443,6 @@ impl DagView {
         })
     }
 
-    /// The drawn edge under the window point `abs`, within six pixels of its curve.
     pub fn edge_at(&self, abs: DVec2) -> Option<usize> {
         let mut curves = Vec::new();
         let mut slots = Vec::new();
@@ -491,7 +450,6 @@ impl DagView {
             let (Some(from), Some(to)) = (self.dag.rect(edge.from), self.dag.rect(edge.to)) else {
                 continue;
             };
-            // The anchors are already in window coordinates, as the painter draws them.
             let (start, end, _, bend) = self.edge_anchors(from, to);
             curves.push(edge_hit::curve(start, end, bend));
             slots.push(slot);
@@ -520,7 +478,6 @@ impl DagView {
         }
     }
 
-    /// Draws the edge between two node indices at full strength, with its label.
     pub fn set_highlight_pair(&mut self, cx: &mut Cx, pair: Option<(usize, usize)>) {
         if self.highlight_pair != pair {
             self.highlight_pair = pair;
@@ -528,7 +485,6 @@ impl DagView {
         }
     }
 
-    /// Rings the nodes at `indices`; an empty slice clears the rings.
     pub fn set_marked(&mut self, cx: &mut Cx, indices: &[usize]) {
         let mut marked = vec![false; self.graph.nodes().len()];
         for &index in indices {
@@ -568,8 +524,6 @@ impl DagView {
 }
 
 impl DagView {
-    /// `view`, panned back if it would leave less than `PAN_KEEP` pixels of
-    /// the graph on screen.
     fn bounded(&self, view: ViewTransform) -> ViewTransform {
         view.kept_in_view(self.rect, self.dag.width(), self.dag.height(), PAN_KEEP)
     }
@@ -608,7 +562,6 @@ impl Widget for DagView {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         let previous_rect = self.rect;
         let next_rect = cx.walk_turtle(walk);
-        // Evidence and grid maps keep their whole-graph framing on resize.
         let refit_on_resize =
             self.presentation == Presentation::Evidence || self.graph.grid_layout();
         if refit_on_resize

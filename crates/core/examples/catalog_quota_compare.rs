@@ -1,5 +1,3 @@
-//! Verify that a v6-to-v7 catalog upgrade changes only quota metadata and receipts.
-
 use inventory_core::{
     catalog::{MAX_CATALOG_BYTES, runtime::RuntimeCatalog},
     record::{FieldId, Key, MapRef, Value, ValueRef},

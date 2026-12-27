@@ -8,8 +8,6 @@ use inventory_fleet_core::AccountReport;
 use std::{future::Future, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-/// Poll renewal and collection together. Awaiting renewal alone can deadlock a
-/// borrowed collector that currently owns a transaction needed by renewal.
 pub(super) async fn maintain(
     store: &PgStore,
     lease: &FleetLease,
@@ -42,8 +40,6 @@ pub(super) async fn maintain(
                     match tokio::time::timeout(grace, &mut work).await {
                         Ok(Err(error)) if incomplete(&error) => return Err(error),
                         Err(_) => {
-                            // Retain ownership until expiry while admitted
-                            // effects may still be settling in the database.
                             return Err(RunFailure::failed("shutdown_deadline_leases_may_remain"));
                         }
                         _ => {},

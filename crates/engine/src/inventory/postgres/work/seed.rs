@@ -14,9 +14,6 @@ pub(super) async fn classify(
     tx: &mut Transaction<'_, Postgres>,
     account: &AccountId,
 ) -> Result<SeedMode, StoreError> {
-    // Every canonical key starts with the length-prefixed account. Seek to
-    // its lower bound on scope_outcomes_complete and inspect just that key.
-    // The lease fence keeps this result valid across all root batches.
     let mut prefix = Vec::with_capacity(16);
     put_text(&mut prefix, account.as_str())?;
     let has_history: bool = sqlx::query_scalar(
@@ -210,8 +207,6 @@ async fn insert_mode_admitted(
     Ok(())
 }
 
-// Keep the fresh query free of any historical subplan while sharing the
-// ordinality and exclusion handling with the historical insert.
 macro_rules! seed_query {
     ($history:literal, $last_complete:literal, $early_start:literal) => {
         concat!(

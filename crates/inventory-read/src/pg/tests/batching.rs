@@ -588,7 +588,6 @@ async fn postgres_cache_generation_tracks_snapshot_visibility_and_reconnects() -
     let (database, _) = populated_database().await?;
     let reader = Database::open_configured(database.url(), 1, Duration::from_secs(5)).await?;
     let writer = PgPool::connect(database.url()).await?;
-    // An idle transaction keeps xmin fixed across these writes.
     let mut idle = writer.begin().await?;
     sqlx::query("SELECT pg_current_xact_id()")
         .execute(&mut *idle)
@@ -597,8 +596,6 @@ async fn postgres_cache_generation_tracks_snapshot_visibility_and_reconnects() -
     sqlx::query("UPDATE inventory.resources SET name='updated' WHERE id='id-1'")
         .execute(&mut *old)
         .await?;
-    // Advance xmax beyond the still-open writer. Its later commit must be
-    // detected even when it leaves the upper transaction boundary unchanged.
     sqlx::query("UPDATE inventory.resources SET name='second' WHERE id='id-2'")
         .execute(&writer)
         .await?;

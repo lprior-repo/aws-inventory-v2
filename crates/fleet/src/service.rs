@@ -1,10 +1,3 @@
-//! A fixed-plan warm worker. The catalog, TLS pool, dense execution index and
-//! bounded credential-provider cache survive successive durable jobs.
-//!
-//! Socket, heartbeat and per-job cancellation tasks own their resources in
-//! JoinSets. The borrowing collection loop remains on the parent task, while
-//! those independently polled tasks stay responsive during block_in_place.
-
 mod execution;
 mod monitor;
 
@@ -28,8 +21,6 @@ pub struct ServiceSummary {
     pub writer: Option<inventory_writer::WriterStats>,
 }
 
-/// Call on Tokio's multithread runtime. SIGINT/SIGTERM must cancel `abort`
-/// from an independently spawned task. A socket Drain finishes the active job.
 pub async fn run(
     plan: &FleetPlan,
     catalog: &RuntimeCatalog<'_>,
@@ -65,8 +56,6 @@ async fn run_open(
         return Err(Error::Invalid("warm service requires if-present resume"));
     }
     let shard = options.shard;
-    // Bucket-limit samples are useful to the one-shot CLI only. They are
-    // excluded from warm job reports, so do not retain them across jobs.
     let options = RunnerOptions {
         collect_aws_limits: false,
         ..options
@@ -102,8 +91,6 @@ async fn run_open(
     );
     let result = execution::jobs(plan, shard, &runner, control, &lease, &signals, &abort).await;
     signals.draining.cancel();
-    // Parent has now finalized or failed its active job. Stop and join all
-    // separately polled services before releasing ownership or closing pools.
     signals.stop.cancel();
     let stopped = monitor::join_all(&mut tasks).await;
     let released = monitor::bounded(control, control.release(&lease)).await;

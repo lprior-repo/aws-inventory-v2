@@ -5,8 +5,6 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // A bar: a dark track with its fill drawn over it from the left (or from the
-    // bottom for a histogram column). `fill` is the share drawn, 0 to 1.
     mod.draw.DrawOverviewBar = mod.std.set_type_default() do #(DrawOverviewBar::script_shader(vm)){
         ..mod.draw.DrawQuad
         pixel: fn(){
@@ -19,15 +17,12 @@ script_mod! {
         }
     }
 
-    // The tag-coverage donut: the tagged share in teal, the rest on the track.
     mod.draw.DrawCoverageRing = mod.std.set_type_default() do #(DrawCoverageRing::script_shader(vm)){
         ..mod.draw.DrawQuad
         pixel: fn(){
-            // Angles run clockwise from the top, in turns of the circle.
             let v = self.pos * self.rect_size - self.rect_size * 0.5
             let radius = length(v)
             let turn = fract(atan2(v.x, -v.y) / 6.2831853)
-            // An 8px band whose centre line is 40px from the middle of a 96px quad.
             let band = clamp(4.0 - abs(radius - 40.0) + 0.5, 0.0, 1.0)
             let lit = clamp((self.fraction - turn) * 4096.0, 0.0, 1.0)
             let colour = mix(vec3(0.106, 0.212, 0.267), vec3(0.333, 0.851, 0.796), lit)
@@ -47,7 +42,6 @@ script_mod! {
         draw_ring: mod.draw.DrawCoverageRing{}
     }
 
-    // A list row's face is a flat button laid under its labels and bar.
     mod.widgets.OverviewRowButton = ButtonFlatter{
         width: Fill height: Fill
         text: ""
@@ -71,7 +65,6 @@ script_mod! {
         }
     }
 
-    // The pointer cursor lets the row report hover, which opens the full-kind tip.
     let OverviewRow = View{width: Fill height: 36 flow: Overlay cursor: MouseCursor.Hand}
     let OverviewRowFace = View{
         width: Fill height: Fill
@@ -122,7 +115,6 @@ script_mod! {
         draw_text.color: mod.tokens.text_subtle
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
-    // A card's caption with its glyph: the glyph sits before the caption.
     let OverviewCardHead = View{
         width: Fill height: Fit
         flow: Right spacing: 6

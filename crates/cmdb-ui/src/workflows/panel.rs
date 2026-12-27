@@ -1,13 +1,9 @@
-//! Saved investigations panel: saved filters, bookmarked resources, and their
-//! selection, navigation and empty states.
 use super::{Bookmark, EMPTY_NAME_REASON, SaveOutcome, SavedView, Workspace, compare};
 use crate::data::{Filter, Row};
 use cmdb_ui::investigate::remember_slot;
 use makepad_widgets::*;
 
-/// Height of one saved-filter or bookmark row, and of a list's empty-state row.
 const ROW_HEIGHT: f64 = 64.0;
-/// A list grows with its entries up to this many rows, then scrolls.
 const MAX_VISIBLE_ROWS: u32 = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,8 +16,6 @@ pub enum WorkflowAction {
 script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
-    // Panel actions are the inspector's quiet button. A card's main action is the
-    // primary face; disabled actions keep their shape and draw their text faint.
     let PanelAction = mod.widgets.InspectorAction{
         draw_text +: {color_disabled: mod.tokens.text_faint}
         draw_bg +: {color_disabled: mod.tokens.surface border_color_disabled: mod.tokens.border_subtle}
@@ -166,18 +160,14 @@ pub struct WorkflowPanel {
     last_bookmark_query: String,
     #[rust]
     matches_generation: Option<u64>,
-    /// Row counts last applied to the saved-filter and bookmark list heights.
     #[rust]
     list_rows: [Option<u32>; 2],
-    /// Saved-filter and bookmark entries under the pointer, by storage index.
     #[rust]
     view_hover: Option<usize>,
-    /// The hover state each saved-filter row slot last painted.
     #[rust]
     view_painted: Vec<Option<bool>>,
     #[rust]
     bookmark_hover: Option<usize>,
-    /// The hover state each bookmark row slot last painted.
     #[rust]
     bookmark_painted: Vec<Option<bool>>,
 }
@@ -201,8 +191,6 @@ impl Widget for WorkflowPanel {
     }
 }
 
-/// Draws one empty-state row. `PortalList` keeps asking for items until its
-/// viewport is full, so only item 0 is drawn; drawing nothing ends the pass.
 fn draw_list_empty(cx: &mut Cx2d, list: &mut PortalList, message: &str) {
     list.set_item_range(cx, 0, 1);
     while let Some(item_id) = list.next_visible_item(cx) {
@@ -215,9 +203,6 @@ fn draw_list_empty(cx: &mut Cx2d, list: &mut PortalList, message: &str) {
     }
 }
 
-/// The storage index of the entry whose row the pointer is over after this frame's
-/// actions, starting from `current`. Rows are keyed by entry, not list position, so the
-/// highlight follows the entry when the list is filtered or scrolled.
 fn hovered_row(
     cx: &mut Cx,
     view: &View,
@@ -242,14 +227,10 @@ fn hovered_row(
     hover
 }
 
-/// Rows a list shows for `entries` matches: one empty-state row when nothing
-/// matches, otherwise every match up to the scroll limit.
 fn visible_rows(entries: usize) -> u32 {
     u32::try_from(entries).map_or(MAX_VISIBLE_ROWS, |n| n.clamp(1, MAX_VISIBLE_ROWS))
 }
 
-/// Selection that replaces a deleted entry: the next match (its storage index
-/// shifts down by one once the entry is gone), else the previous match.
 fn selection_after_delete(matches: &[usize], position: usize) -> Option<usize> {
     matches
         .get(position.saturating_add(1))
@@ -261,7 +242,6 @@ fn selection_after_delete(matches: &[usize], position: usize) -> Option<usize> {
         })
 }
 
-/// A list's selection navigation: which neighbours exist for the selected match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Navigation {
     selected: bool,
@@ -283,7 +263,6 @@ fn navigation(matches: &[usize], selected: usize) -> Navigation {
     )
 }
 
-/// A bookmark's display title; resources whose name is their ID show it once.
 fn bookmark_title(b: &Bookmark) -> String {
     if b.name.trim().is_empty() || b.name == b.id {
         b.id.clone()
@@ -303,8 +282,6 @@ fn matching_indices<T>(items: &[T], query: &str, haystack: impl Fn(&T) -> String
         .collect()
 }
 
-/// `selected` when it is still a match, else the first match (`usize::MAX`
-/// marks an empty selection).
 fn keep_selection(matches: &[usize], selected: usize) -> usize {
     if matches.binary_search(&selected).is_ok() {
         selected
@@ -327,14 +304,10 @@ fn bookmark_matches(workspace: &Workspace, query: &str) -> Vec<usize> {
 
 impl WorkflowPanel {
     pub fn sync(&mut self, cx: &mut Cx, filter: &Filter, current: Option<&Row>) {
-        // A blocked store is loaded again on each sync, so a repaired file or
-        // another instance's write is picked up without restarting the app.
         if should_reload(self.initialized, &self.workspace) {
             self.workspace.reload();
             self.initialized = true;
             self.status_text.clear();
-            // A reloaded workspace can share a generation with the one that was
-            // matched, so force the matches to be recomputed.
             self.matches_generation = None;
         }
         self.current_filter = filter.clone();
@@ -373,7 +346,6 @@ impl WorkflowPanel {
     fn input_text(&self, cx: &mut Cx, path: &[LiveId]) -> String {
         self.view.text_input(cx, path).text().trim().to_owned()
     }
-    /// Sizes each list to its entries so a short list leaves no dead gap.
     fn render_lists(&mut self, cx: &mut Cx) {
         let rows = [
             visible_rows(self.view_matches.len()),
@@ -418,7 +390,6 @@ impl WorkflowPanel {
         }
         let save_name = self.input_text(cx, ids!(save_name));
         let rename = self.input_text(cx, ids!(rename_name));
-        // Names are unique, so a taken name includes the selected filter's own.
         let can_rename = selected.is_some()
             && !rename.is_empty()
             && !self.workspace.views.iter().any(|v| v.name == rename);
@@ -560,8 +531,6 @@ impl WorkflowPanel {
             item.draw_all_unscoped(cx);
         }
     }
-    /// The list position clicked this frame, either by its Select button or by a
-    /// primary press and release over the same row.
     fn clicked_position(
         &self,
         cx: &mut Cx,
@@ -675,8 +644,6 @@ impl WorkflowPanel {
             .then(|| self.workspace.bookmarks.get(self.bookmark_index))
             .flatten()
     }
-    /// Saves the current inventory filter under the typed name; the name is
-    /// cleared only once the filter is stored on disk.
     fn save_current_filter(&mut self, cx: &mut Cx) {
         let name = save_name(&self.input_text(cx, ids!(save_name)));
         if name.is_empty() {
@@ -687,7 +654,6 @@ impl WorkflowPanel {
             .workspace
             .save_view(name.as_str(), self.current_filter.clone());
         self.status_text = save_outcome_status(&result, &name);
-        // A failed save leaves the name typed; the status line shows the reason.
         if result.is_ok() {
             if let Some(index) = view_named(&self.workspace.views, &name) {
                 self.view_index = index;
@@ -699,7 +665,6 @@ impl WorkflowPanel {
         let Some(row) = self.current.as_ref() else {
             return;
         };
-        // A failed bookmark shows its reason in the status line.
         let Ok(added) = self.workspace.bookmark(row) else {
             return;
         };
@@ -746,7 +711,6 @@ impl WorkflowPanel {
             Ok(false) => {
                 self.status_text = format!("Choose a new name; “{new}” is empty or already used.");
             }
-            // The storage reason is shown by the status line.
             Err(_) => {}
         }
     }
@@ -783,7 +747,6 @@ enum Step {
     Previous,
     Next,
 }
-/// The neighbouring match of `selected`, or `selected` itself at either end.
 fn step(matches: &[usize], selected: usize, direction: Step) -> usize {
     let Ok(position) = matches.binary_search(&selected) else {
         return selected;
@@ -820,7 +783,6 @@ fn comparison_text(selected: Option<&Bookmark>, current: Option<&Row>) -> String
     }
 }
 
-/// Status line after a filter is saved under `name`.
 fn saved_status(outcome: SaveOutcome, name: &str) -> String {
     match outcome {
         SaveOutcome::Created => format!("Saved filter “{name}”."),
@@ -828,18 +790,14 @@ fn saved_status(outcome: SaveOutcome, name: &str) -> String {
     }
 }
 
-/// The name a filter is saved under: surrounding whitespace is not part of it.
 fn save_name(typed: &str) -> String {
     typed.trim().to_owned()
 }
 
-/// Index of the saved view called `name`, comparing trimmed names only.
 fn view_named(views: &[SavedView], name: &str) -> Option<usize> {
     views.iter().position(|v| v.name == name)
 }
 
-/// Status line for the result of a save: the saved or updated message, or the
-/// reason the store gave. Every result sets a status.
 fn save_outcome_status(result: &Result<SaveOutcome, String>, name: &str) -> String {
     match result {
         Ok(outcome) => saved_status(*outcome, name),
@@ -847,13 +805,10 @@ fn save_outcome_status(result: &Result<SaveOutcome, String>, name: &str) -> Stri
     }
 }
 
-/// Status line while the store refuses changes, with the reason it gave.
 fn read_only_status(reason: &str) -> String {
     format!("Saved views are read-only · {reason}")
 }
 
-/// Whether the panel must load the workspace again: on first use, and while the
-/// store is blocked, so a repaired file is picked up without a restart.
 fn should_reload(initialized: bool, workspace: &Workspace) -> bool {
     !initialized || workspace.is_blocked()
 }
@@ -902,7 +857,6 @@ mod tests {
 
     #[test]
     fn deleting_a_middle_match_selects_the_next_match_at_its_shifted_index() {
-        // Matches 1, 4, 7 of the stored entries; deleting 4 moves 7 to 6.
         assert_eq!(selection_after_delete(&[1, 4, 7], 1), Some(6));
     }
 
@@ -964,8 +918,6 @@ mod tests {
         let mut row_named = row.clone();
         row_named.name = "my-bucket".into();
         let bookmark = Bookmark::from(&row_named);
-        // The id stays in the title, so bookmarks that share a name are
-        // still told apart.
         assert_eq!(bookmark_title(&bookmark), "my-bucket · bucket/a");
         let bookmark_id = Bookmark::from(&row);
         assert_eq!(bookmark_title(&bookmark_id), row.id.as_str());
@@ -1019,14 +971,12 @@ mod tests {
     fn comparison_text_says_when_tags_could_not_be_compared_or_show_no_change()
     -> Result<(), Box<dyn std::error::Error>> {
         let row = row_with_id("bucket/a");
-        // Tags were never observed, so nothing can be claimed about them.
         let unobserved = comparison_text(Some(&Bookmark::from(&row)), Some(&row));
         assert_eq!(
             unobserved,
             "Tag comparison unavailable: one observation is incomplete or unobserved."
         );
 
-        // With every tag observed on both sides, an unchanged resource says so.
         let observed = Row {
             account: "123456789012".into(),
             tag_observation: Some(inventory_read::model::StoredTagObservation {
@@ -1137,7 +1087,6 @@ mod tests {
     }
 }
 
-/// Paints a saved row's head: the hovered row takes the raised face, the others the surface.
 fn style_row_head(cx: &mut Cx, mut head: ViewRef, hovered: bool) {
     if hovered {
         script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface_raised } });

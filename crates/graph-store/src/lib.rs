@@ -72,8 +72,6 @@ pub trait GraphBackend: Send + Sync {
         key: &NodeKey,
         limit: u16,
     ) -> impl Future<Output = Result<TagAffiliations, GraphError>> + Send;
-    /// Return true only after creating every node in one fenced operation.
-    /// False requests ordinary ordered reconciliation (including any old edges).
     fn try_create_isolated(
         &self,
         _nodes: &[NodeRow],

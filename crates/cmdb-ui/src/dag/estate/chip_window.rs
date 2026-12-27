@@ -1,11 +1,5 @@
-//! The Estate chip window: which services one chip page shows, as plain unsigned integer
-//! code. This file imports nothing from the rest of the crate so the formal proof can check it
-//! on its own.
-
-/// Chips on one page of the Estate chip row.
 pub const CHIP_SLOTS: usize = 12;
 
-/// The services on one chip page: `len` services starting at rank `start`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(flux, flux::refined_by(start: int, len: int))]
 pub struct Window {
@@ -15,7 +9,6 @@ pub struct Window {
     pub len: usize,
 }
 
-/// How many chip pages `total` services need: none for no services.
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[allow(
     clippy::arithmetic_side_effects,
@@ -25,13 +18,11 @@ pub fn page_count(total: usize) -> usize {
     total / CHIP_SLOTS + usize::from(!total.is_multiple_of(CHIP_SLOTS))
 }
 
-/// The chip page that holds the service at rank `index`.
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 pub fn page_of(index: usize) -> usize {
     index / CHIP_SLOTS
 }
 
-/// The services shown on chip page `page` out of `total`, clamped to the last page.
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,
@@ -60,12 +51,10 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    /// The end of a window, if it does not overflow.
     fn end(window: Window) -> Option<usize> {
         window.start.checked_add(window.len)
     }
 
-    /// Every contract clause of `chip_window` for one `total` and `page`.
     fn assert_contract(total: usize, page: usize) -> Result<(), TestCaseError> {
         let window = chip_window(total, page);
         prop_assert!(end(window).is_some_and(|end| end <= total));
@@ -140,21 +129,17 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(2048))]
 
-        /// Clauses 1 to 3 of the contract hold for every total and page, including values
-        /// near usize::MAX.
         #[test]
         fn window_satisfies_the_bounds_clauses(total in near_limits(), page in near_limits()) {
             assert_contract(total, page)?;
         }
 
-        /// A page past the last one shows the last page.
         #[test]
         fn page_past_the_last_clamps(total in near_limits(), page in near_limits()) {
             let last = page_count(total).saturating_sub(1);
             prop_assert_eq!(chip_window(total, page), chip_window(total, page.min(last)));
         }
 
-        /// The page of each index holds that index, and pages cover 0..total once each.
         #[test]
         fn walking_pages_covers_every_index_exactly_once(total in 0..=5_000usize) {
             let mut seen = vec![0usize; total];
@@ -171,7 +156,6 @@ mod tests {
             prop_assert!(seen.iter().all(|count| *count == 1));
         }
 
-        /// The pages a total needs are the fewest that hold every service.
         #[test]
         fn page_count_is_the_fewest_pages_that_hold_every_service(total in near_limits()) {
             let pages = page_count(total);

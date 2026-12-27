@@ -1,4 +1,3 @@
-//! Check the bounded child-budget receipts and all strict-cap controls.
 use std::{
     collections::BTreeSet,
     env,

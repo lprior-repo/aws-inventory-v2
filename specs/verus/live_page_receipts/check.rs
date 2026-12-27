@@ -16,7 +16,7 @@ const VERIFY_SHA: &str = "b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b88
 const EARLY: &str = "let finish = cancel_read(cancel, snapshot.finish()).await;";
 const RELEASE: &str = "    finish?;";
 const DELIVERY_SOURCE: &str = "crates/inventory-read/src/reader/finish_delivery.rs";
-const DELIVERY_SHA: &str = "0b0498d60eca9155a73721d45fe2601fa55a4dfdf40193b86c028600f94a611c";
+const DELIVERY_SHA: &str = "f24903cfa7ee3a7f63a0d9862e7f7c92e8acf1453985ed6d4f7f89f3b0808bff";
 const CONTROLS: [(&str, &str); 5] = [
     ("early", "ReceiptRequiresSuccessfulFinish"),
     ("reach", "NoSuccessfulReceipt"),
@@ -468,7 +468,9 @@ fn gate(root: &Path) -> Result<()> {
             }),
         "native delivery mutant did not fail the four error outcomes",
     )?;
-    println!("Production finish delivery verified in source; Verus and native rejected its ignored-finish mutant (four error outcomes).");
+    println!(
+        "Production finish delivery verified in source; Verus and native rejected its ignored-finish mutant (four error outcomes)."
+    );
     let proof = fs::read_to_string(work.join("receipt_verus.rs"))?;
     require(
         proof.matches("0=>(0,3)").count() == 1,

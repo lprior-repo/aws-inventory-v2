@@ -16,8 +16,6 @@ type StoredSweepManifest = (
 type RawPlanDimensions = (Vec<String>, Vec<String>, Vec<String>, Vec<String>);
 
 impl PgStore {
-    /// Publish an immutable account identity for a sweep. Repeating the same
-    /// identity is harmless; reusing a sweep id for another account is rejected.
     pub async fn create_sweep_manifest(
         &self,
         sweep: &SweepId,
@@ -176,9 +174,6 @@ impl PgStore {
         )
     }
 
-    /// Compatibility discovery for callers expecting one database-wide sweep.
-    /// Returns `MultipleActiveSweeps` when independent accounts are collecting.
-    /// Account-aware callers should use [`Self::discover_active_sweep_for`].
     pub async fn discover_active_sweep(&self) -> Result<Option<SweepId>, StoreError> {
         let mut tx = self.pool.begin().await?;
         let active = lease::active(&mut tx, None).await?;
@@ -186,8 +181,6 @@ impl PgStore {
         Ok(active)
     }
 
-    /// Discover this account's unfinished traversal, including legacy queued
-    /// work without a manifest. Resume still requires a matching manifest.
     pub async fn discover_active_sweep_for(
         &self,
         account: &AccountId,
@@ -673,8 +666,6 @@ const PLAN_HEADER_SQL: &str = "SELECT \
     CASE WHEN cardinality(selected_operations)<=4096 AND NOT EXISTS(SELECT 1 FROM unnest(selected_operations) AS item(value) WHERE value IS NULL OR octet_length(value)>256) AND (SELECT COALESCE(sum(octet_length(value)::bigint),0) FROM unnest(selected_operations) AS item(value))<=1100000 THEN selected_operations END AS selected_operations \
     FROM inventory.sweep_plans JOIN inventory.sweeps USING(sweep_id) WHERE inventory.sweep_plans.sweep_id=$1";
 
-// A channel is a hint only. Never copy identifiers into a notification or
-// accept a notification as proof of ownership.
 fn channel(sweep: &SweepId) -> Result<String, StoreError> {
     use sha2::{Digest, Sha224};
     base16ct::lower::encode_str(&Sha224::digest(sweep.as_str()), &mut [0; 56])
@@ -683,10 +674,6 @@ fn channel(sweep: &SweepId) -> Result<String, StoreError> {
 }
 
 impl PgStore {
-    /// Wait for a deferred manifest. LISTEN before the snapshot closes the
-    /// subscription race. Call once per idle cadence and race the wait with
-    /// shutdown and the cadence timer. A single-slot pool only checks the
-    /// snapshot, so manifest publication cannot be blocked by its own listener.
     pub async fn wait_for_manifest(
         &self,
         deferred: &[(SweepId, AccountId)],
@@ -717,8 +704,6 @@ impl PgStore {
         };
         let mut index = ready(&mut listener).await?;
         if index.is_none() && self.config.max_connections() > 1 {
-            // Also recheck after a lost connection. No polling or unbounded
-            // replay on spurious notifications; the regular timer is fallback.
             let _notification = listener.try_recv().await?;
             index = ready(&mut listener).await?;
         }

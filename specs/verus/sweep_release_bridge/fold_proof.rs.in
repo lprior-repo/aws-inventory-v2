@@ -4,7 +4,6 @@ verus! {
 enum StoreError { StaleLease, Other(u32) }
 enum SweepError { Store(StoreError) }
 
-// Checked substitute for std::Result::and, which native parity calls directly.
 enum FoldResult { Ok, Err(SweepError) }
 impl FoldResult {
     fn and(self, next: Self) -> (out: Self)

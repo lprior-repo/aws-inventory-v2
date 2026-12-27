@@ -76,14 +76,6 @@ impl PgStore {
         Ok(outcome.owned(item.page))
     }
 
-    /// Commits independently leased pages atomically, in input order. Every
-    /// lease is validated before page effects, and projection publication is
-    /// shared by the transaction. Completion counts belong to the last input
-    /// page of each sweep that becomes empty.
-    ///
-    /// Semantic rejection rolls back the entire batch. A SQL/transport error
-    /// can be an ambiguous COMMIT acknowledgement; this API is not a replay
-    /// receipt protocol. Do not retry that error by treating pages as uncommitted.
     pub async fn commit_batch(
         &self,
         batch: Vec<BatchCommit>,
@@ -102,10 +94,6 @@ impl PgStore {
             .collect())
     }
 
-    /// Atomically commits mixed pages and terminal outcomes in input order.
-    /// Every work fence is checked before any effect. A draining sweep's change
-    /// counts belong to its last input, regardless of that input's kind.
-    /// SQLx errors retain the existing ambiguous-acknowledgement contract.
     pub async fn commit_work_batch(
         &self,
         batch: Vec<WorkCommit>,
@@ -214,8 +202,6 @@ impl PgStore {
             if attempt == locking::MAX_ATTEMPTS.saturating_sub(1) {
                 plan.fallback();
             }
-            // The dependency reread must observe commits made during lock
-            // waits even if the database or role has a stronger default.
             let mut tx = self
                 .pool
                 .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
@@ -240,8 +226,6 @@ impl PgStore {
                 continue;
             };
             pending.flush(&mut tx).await?;
-            // All fallible result shaping happens before COMMIT. Semantic errors
-            // therefore never masquerade as an uncertain acknowledgement.
             let outcomes = C::collect(outcomes)?;
             if let Some(deferred) = held.deferred
                 && !deferred.settle(&mut tx).await?
@@ -263,9 +247,6 @@ enum TerminalMode {
     Shadow,
 }
 
-// Database effects only: the caller owns the transaction and the pending
-// outbox. This boundary permits bounded persistence batches to share one
-// publication without issuing a COMMIT or acknowledging any intermediate batch.
 async fn persist_and_drain(
     store: &PgStore,
     tx: &mut Transaction<'_, Postgres>,
@@ -316,17 +297,12 @@ async fn persist_batch(
     }
     let mixed_durable = matches!(mode, TerminalMode::Durable) && !empty_terminal;
     let minimum = store.config.copy_min_rows();
-    // Empty pages next to explicit finishes belong to their terminal run.
-    // Keep those runs separate from populated pages even though the empty
-    // pages would also qualify for grouped page writes on their own.
     let has_finishes = mixed_durable
         && prepared
             .inputs
             .iter()
             .any(|input| matches!(input.item, batching::Item::Finish(_)));
     let mut outcomes = Vec::with_capacity(prepared.inputs.len());
-    // Only adjacent independent pages share writes. Each run sees all
-    // preceding effects in this transaction. Shadow replay remains ordered.
     for run in prepared.inputs.chunk_by(|a, b| {
         if empty_terminal || !mixed_durable {
             return empty_terminal;
@@ -378,9 +354,6 @@ async fn persist_empty_terminal_pages(
                 "empty terminal page batch contains a finish",
             ));
         };
-        // Item::prepare checked the catalog stage and bindings for every
-        // page. No source needs an authority digest here. Still validate
-        // the owner encoding, which can add context to a parent scope.
         crate::inventory::work::ownership_scope_bytes(
             item.page.lease.scope(),
             item.page.lease.bindings(),
@@ -422,7 +395,6 @@ async fn persist_one(
 ) -> Result<Option<batching::Outcome>, StoreError> {
     let outcome = match input.item {
         batching::Item::Page(item, _) => {
-            // Empty pages still perform Context and page-authority validation.
             let Some(stats) = persist(store, tx, &item.page, &input.direct, plan, pending).await?
             else {
                 return Ok(None);
@@ -479,8 +451,6 @@ async fn advance(
         .as_ref()
         .and_then(|until| until.as_ref().ok().copied());
     let (repeated, persisted_until) = queue::advance(tx, page, bound).await?;
-    // An overflowing bound still rejects a new continuation, but does not
-    // prevent a repeated cursor from settling terminally.
     if !repeated {
         deadline.transpose()?;
     }
@@ -571,8 +541,6 @@ async fn write(
     if states.is_empty() {
         return Ok(());
     }
-    // load() already marked unchanged existing rows seen. Neither COPY
-    // includes them. A changed existing facet still requires upsert semantics.
     let direct = if changed_rows(states) >= copy_min_rows
         && states
             .values()

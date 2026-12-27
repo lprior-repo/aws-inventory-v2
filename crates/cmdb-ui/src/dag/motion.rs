@@ -1,26 +1,13 @@
-//! Frame-driven camera and highlight motion for the graph canvas.
-//!
-//! Everything here is pure: the widget feeds it the elapsed frame time and
-//! reads back the transform and fade levels to paint.
-
 use makepad_widgets::{DVec2, Rect, dvec2};
 
 use super::view::{MAX_SCALE, MIN_SCALE, ViewTransform, f32_of};
 
-/// Longest frame step the integrator accepts; a stalled frame must not
-/// teleport the camera.
 pub const MAX_STEP: f64 = 1.0 / 20.0;
-/// Inertia decay rate per second after a fling.
 const FRICTION: f64 = 5.5;
-/// Fling speed (px/s) below which inertia stops.
 const MIN_SPEED: f64 = 14.0;
-/// Fling speed ceiling (px/s).
 const MAX_SPEED: f64 = 6_000.0;
-/// How fast an animated zoom closes on its target scale.
 const ZOOM_RATE: f64 = 16.0;
-/// Duration of a camera glide (focus, refit).
 pub const GLIDE_SECONDS: f64 = 0.5;
-/// Duration of the selection pulse ring.
 const PULSE_SECONDS: f64 = 0.7;
 
 fn approach(rate: f64, dt: f64) -> f64 {
@@ -46,8 +33,6 @@ struct Glide {
     elapsed: f64,
 }
 
-/// Camera motion: drag inertia, anchored zoom tween, and eased glides.
-/// At most one of zoom or glide runs; inertia never runs during a glide.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Camera {
     inertia: DVec2,
@@ -64,7 +49,6 @@ impl Camera {
         *self = Self::default();
     }
 
-    /// Continue a released drag at `velocity` px/s, decaying with friction.
     pub fn fling(&mut self, velocity: DVec2) {
         self.glide = None;
         let speed = velocity.x.hypot(velocity.y);
@@ -80,14 +64,10 @@ impl Camera {
         };
     }
 
-    /// Queue a zoom by `factor` around `anchor`; repeated wheel ticks compound
-    /// on the pending target so fast scrolling stays proportional.
     pub fn zoom_by(&mut self, current: ViewTransform, factor: f32, anchor: DVec2) {
         self.zoom_within(current, factor, anchor, MIN_SCALE);
     }
 
-    /// [`Self::zoom_by`] that may zoom out to `floor` instead of
-    /// [`MIN_SCALE`] (a canvas whose fit is smaller than the shared floor).
     pub fn zoom_within(&mut self, current: ViewTransform, factor: f32, anchor: DVec2, floor: f32) {
         self.glide = None;
         self.inertia = DVec2::default();
@@ -110,7 +90,6 @@ impl Camera {
         });
     }
 
-    /// Advance by `dt` seconds and return the transform to draw.
     pub fn step(&mut self, view: ViewTransform, rect: Rect, dt: f64) -> ViewTransform {
         let dt = dt.clamp(0.0, MAX_STEP);
         if let Some(glide) = self.glide.as_mut() {
@@ -147,8 +126,6 @@ impl Camera {
     }
 }
 
-/// Interpolate two transforms through their viewport centres in world space
-/// and their scales geometrically, so a glide neither swoops nor lurches.
 fn blend(from: ViewTransform, to: ViewTransform, rect: Rect, t: f64) -> ViewTransform {
     if t >= 1.0 {
         return to;
@@ -171,7 +148,6 @@ fn blend(from: ViewTransform, to: ViewTransform, rect: Rect, t: f64) -> ViewTran
     }
 }
 
-/// A scalar easing toward a target at an exponential rate.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Fade {
     pub value: f64,
@@ -191,7 +167,6 @@ impl Fade {
     }
 }
 
-/// One-shot linear progress, used for the selection pulse ring.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pulse {
     pub node: usize,
@@ -206,7 +181,6 @@ impl Pulse {
         }
     }
 
-    /// Advance; returns `false` once the pulse has finished.
     pub fn step(&mut self, dt: f64) -> bool {
         self.progress += dt.clamp(0.0, MAX_STEP) / PULSE_SECONDS;
         self.progress < 1.0

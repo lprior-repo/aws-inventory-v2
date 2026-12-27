@@ -1,25 +1,4 @@
 ---- MODULE Publication ----
-(* Refines crates/harness/src/install/graph:
-   Download (download.rs:95-122, 157-185 publish()):
-     Begin/Finish: stream into O_TMPFILE, digest verified during fetch.
-     Sync: temporary.sync_all().
-     Link: linkat(O_TMPFILE -> final name) succeeds -> link durable only after
-           DirSync (parent.sync_all()).
-     Exists: EEXIST -> require_existing(digest); no parent sync on this path.
-   Receipt (receipt.rs:131-140 publish(), 178-203 write_receipt_observed):
-     Stage: create + write installation.json content (O_TMPFILE).
-     WriteSync: sync_all on the staged content (source.verify after).
-     Commit: linkat(installation.json) NOREPLACE; EEXIST -> Conflict (publication refused).
-     ReceiptDirSync: store() fsync(parent) after success.
-   Install lock (ownership.rs:45-60, graph.rs:113-114): renameat NOREPLACE of a
-     private dir; exclusive while held; released by Unlock.
-   Power loss (PowerLoss): an unsynced link may vanish; an unsynced data inode
-     behind a durable-looking link may tear. Process crash is subsumed: all
-     actions are disabled after the crash step.
-
-   BUG_LINK_BEFORE_SYNC  : download links / receipt commits before data sync.
-   BUG_NO_LOCK           : install lock ignores the holder.
-   BUG_RECEIPT_OVERWRITE : receipt published by overwrite, not NOREPLACE. *)
 EXTENDS Naturals
 
 CONSTANTS DProcs, IProcs,
@@ -33,21 +12,21 @@ ASSUME BUG_RECEIPT_OVERWRITE \in BOOLEAN /\ CRASH \in BOOLEAN
 DPhases == {"run", "linked", "ok", "err"}
 IPhases == {"idle", "locked", "staged", "committed", "failed", "released"}
 
-VARIABLES tmp,      \* per downloader O_TMPFILE: none, partial, full
-          tsync,    \* per downloader: temp inode data synced
-          dph,      \* per downloader phase
-          name,     \* final download name: absent, good (digest-pinned), torn
-          nameIno,  \* downloader whose inode is behind name, or none
-          ndata,    \* name's inode data durable
-          ndir,     \* name's link durable (parent fsync)
-          staged,   \* per installer: receipt content written to its O_TMPFILE
-          rsync,    \* per installer: staged receipt content synced
-          receipt,  \* installation.json: none or installer id
-          rtorn,    \* installation.json content torn (data unsynced at link)
-          rdir,     \* receipt link durable
-          holding,  \* installers holding the install lock
-          iph,      \* per installer phase
-          crashed   \* power loss happened: all processes gone
+VARIABLES tmp,
+          tsync,
+          dph,
+          name,
+          nameIno,
+          ndata,
+          ndir,
+          staged,
+          rsync,
+          receipt,
+          rtorn,
+          rdir,
+          holding,
+          iph,
+          crashed
 
 vars == <<tmp, tsync, dph, name, nameIno, ndata, ndir, staged, rsync,
           receipt, rtorn, rdir, holding, iph, crashed>>
@@ -78,22 +57,18 @@ Init ==
     /\ iph = [i \in IProcs |-> "idle"]
     /\ crashed = FALSE
 
-(* ---- downloader ---- *)
-
 Begin(p) ==
     /\ ~crashed /\ dph[p] = "run" /\ tmp[p] = "none"
     /\ tmp' = [tmp EXCEPT ![p] = "partial"]
     /\ UNCHANGED <<tsync, dph, name, nameIno, ndata, ndir, staged, rsync,
                    receipt, rtorn, rdir, holding, iph, crashed>>
 
-(* digest verified during fetch: the temp inode is complete *)
 Finish(p) ==
     /\ ~crashed /\ dph[p] = "run" /\ tmp[p] = "partial"
     /\ tmp' = [tmp EXCEPT ![p] = "full"]
     /\ UNCHANGED <<tsync, dph, name, nameIno, ndata, ndir, staged, rsync,
                    receipt, rtorn, rdir, holding, iph, crashed>>
 
-(* temporary.sync_all() *)
 Sync(p) ==
     /\ ~crashed /\ dph[p] = "run" /\ tmp[p] \in {"partial", "full"}
     /\ ~tsync[p]
@@ -102,7 +77,6 @@ Sync(p) ==
     /\ UNCHANGED <<tmp, dph, name, nameIno, ndir, staged, rsync,
                    receipt, rtorn, rdir, holding, iph, crashed>>
 
-(* fetch fails before publication; O_TMPFILE discarded *)
 Fail(p) ==
     /\ ~crashed /\ dph[p] = "run"
     /\ dph' = [dph EXCEPT ![p] = "err"]
@@ -111,7 +85,6 @@ Fail(p) ==
     /\ UNCHANGED <<name, nameIno, ndata, ndir, staged, rsync,
                    receipt, rtorn, rdir, holding, iph, crashed>>
 
-(* linkat succeeds. Correct code only links a fully synced temp inode. *)
 Link(p) ==
     /\ ~crashed /\ dph[p] = "run" /\ name = "absent"
     /\ \/ (tmp[p] = "full" /\ tsync[p])
@@ -124,7 +97,6 @@ Link(p) ==
     /\ UNCHANGED <<tmp, tsync, staged, rsync, receipt, rtorn, rdir,
                    holding, iph, crashed>>
 
-(* linkat EEXIST: require_existing(digest); no parent sync on this path *)
 Exists(p) ==
     /\ ~crashed /\ dph[p] = "run" /\ name # "absent"
     /\ dph' = [dph EXCEPT ![p] = IF name = "good" THEN "ok" ELSE "err"]
@@ -133,15 +105,12 @@ Exists(p) ==
     /\ UNCHANGED <<name, nameIno, ndata, ndir, staged, rsync,
                    receipt, rtorn, rdir, holding, iph, crashed>>
 
-(* parent.sync_all() after this process's own linkat *)
 DirSync(p) ==
     /\ ~crashed /\ dph[p] = "linked" /\ nameIno = p
     /\ dph' = [dph EXCEPT ![p] = "ok"]
     /\ ndir' = TRUE
     /\ UNCHANGED <<tmp, tsync, name, nameIno, ndata, staged, rsync,
                    receipt, rtorn, rdir, holding, iph, crashed>>
-
-(* ---- installer ---- *)
 
 Lock(i) ==
     /\ ~crashed /\ iph[i] = "idle"
@@ -151,7 +120,6 @@ Lock(i) ==
     /\ UNCHANGED <<tmp, tsync, dph, name, nameIno, ndata, ndir, staged, rsync,
                    receipt, rtorn, rdir, crashed>>
 
-(* write_receipt_observed: write installation.json content *)
 Stage(i) ==
     /\ ~crashed /\ iph[i] = "locked" /\ i \in holding
     /\ staged' = staged \cup {i}
@@ -159,14 +127,12 @@ Stage(i) ==
     /\ UNCHANGED <<tmp, tsync, dph, name, nameIno, ndata, ndir, rsync,
                    receipt, rtorn, rdir, holding, crashed>>
 
-(* sync_all() on the staged content *)
 WriteSync(i) ==
     /\ ~crashed /\ i \in staged /\ i \notin rsync
     /\ rsync' = rsync \cup {i}
     /\ UNCHANGED <<tmp, tsync, dph, name, nameIno, ndata, ndir, staged,
                    receipt, rtorn, rdir, holding, iph, crashed>>
 
-(* linkat(installation.json) NOREPLACE succeeds. Correct code links only synced content. *)
 Commit(i) ==
     /\ ~crashed /\ iph[i] = "staged" /\ i \in holding /\ receipt = "none"
     /\ \/ i \in rsync
@@ -178,7 +144,6 @@ Commit(i) ==
     /\ UNCHANGED <<tmp, tsync, dph, name, nameIno, ndata, ndir, staged, rsync,
                    holding, crashed>>
 
-(* overwrite-style publication replaces an existing receipt (bug variant) *)
 CommitOverwrite(i) ==
     /\ ~crashed /\ BUG_RECEIPT_OVERWRITE /\ iph[i] = "staged" /\ i \in holding
     /\ receipt # "none"
@@ -190,7 +155,6 @@ CommitOverwrite(i) ==
     /\ UNCHANGED <<tmp, tsync, dph, name, nameIno, ndata, ndir, staged, rsync,
                    holding, crashed>>
 
-(* linkat EEXIST on installation.json: publication refused, original kept *)
 Conflict(i) ==
     /\ ~crashed /\ ~BUG_RECEIPT_OVERWRITE
     /\ iph[i] = "staged" /\ i \in holding /\ receipt # "none"
@@ -198,7 +162,6 @@ Conflict(i) ==
     /\ UNCHANGED <<tmp, tsync, dph, name, nameIno, ndata, ndir, staged, rsync,
                    receipt, rtorn, rdir, holding, crashed>>
 
-(* store(): fsync(parent) after a committed receipt *)
 ReceiptDirSync(i) ==
     /\ ~crashed /\ iph[i] = "committed" /\ receipt = i /\ ~rdir
     /\ rdir' = TRUE
@@ -213,8 +176,6 @@ Unlock(i) ==
     /\ iph' = [iph EXCEPT ![i] = "released"]
     /\ UNCHANGED <<tmp, tsync, dph, name, nameIno, ndata, ndir, staged, rsync,
                    receipt, rtorn, rdir, crashed>>
-
-(* ---- power loss ---- *)
 
 PowerLoss ==
     /\ CRASH /\ ~crashed
@@ -249,14 +210,12 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* Safety
 NoTornName == name # "torn"
 NoTornReceipt == ~rtorn
 MutualExclusion == \A i, j \in holding : i = j
 DownloadOkHasGood == \A p \in DProcs : (dph[p] = "ok" /\ ~crashed) => name = "good"
 ReceiptOfCommitted == \A i \in IProcs : (iph[i] = "committed" /\ ~crashed) => receipt = i
 
-\* Action properties
 GoodStable == [][(name = "good") => (name' = "good" \/ crashed')]_vars
 ReceiptStable == [][(receipt # "none" /\ ~crashed') => (receipt' = receipt)]_vars
 ====

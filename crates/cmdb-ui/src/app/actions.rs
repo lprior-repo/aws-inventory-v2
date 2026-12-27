@@ -3,7 +3,6 @@ use crate::chrome::{CHANGED_CHIPS, FACET_CONTROLS};
 use crate::frame_time::FrameTimeRecorder;
 use crate::table::{SelectionStep, SortKey, caret_pose};
 
-/// Sortable header buttons, with their column and the caption they keep.
 const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
     (ids!(sort_name), SortKey::Name, "NAME"),
     (ids!(sort_id), SortKey::Id, "ID"),
@@ -98,9 +97,6 @@ impl App {
         }
     }
 
-    /// Opens Relationships around the selected resource. Explore is an explicit
-    /// return to its neighborhood: path and impact endpoints stay available for a
-    /// deliberate rerun, but their old graph overlay is hidden first.
     pub(super) fn open_relationships(&mut self, cx: &mut Cx) {
         self.topology_path.invalidate_result();
         self.topology_impact.invalidate_result();
@@ -111,7 +107,6 @@ impl App {
         self.explore_seed_selected(cx);
     }
 
-    /// A header click cycles that column's sort and captions every sortable header.
     fn handle_sort_heads(&mut self, cx: &mut Cx, actions: &Actions) {
         let Some(key) = SORT_HEADS
             .iter()
@@ -181,8 +176,6 @@ impl App {
         }
     }
 
-    /// Sets Reduce motion on every animated view. The Reduce motion checkbox is
-    /// the caller's to keep in step.
     pub(super) fn apply_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
         self.reduced_motion = reduced;
         if reduced {
@@ -223,7 +216,6 @@ impl App {
         {
             overview.set_reduced_motion(cx, reduced);
         }
-        // The palette's fade is its one animation; under Reduce motion it snaps.
         self.palette_fade_snaps = reduced;
         let fade_ms = if reduced { 0.0 } else { 120.0 };
         let mut palette = self.ui.widget(cx, ids!(palette));
@@ -304,15 +296,12 @@ impl App {
             self.map_history.clear();
             self.ontology.reset_session();
             self.topology_worker.stop();
-            // A stalled old connection cannot hold the new database's
-            // controls busy, even while the old worker is still stopping.
             self.topology_path = Default::default();
             self.topology_impact = Default::default();
             self.comparison_path_queued = false;
             self.investigation_override = None;
             self.set_workspace_source(cx, &config);
         }
-        // A new worker answers nothing for the old one's requests, so the explorer starts over.
         self.reset_explorer(cx);
         self.worker_config = Some(config.clone());
         self.graph_access_error = None;
@@ -510,17 +499,14 @@ impl App {
             self.toggle_command_palette(cx);
             return;
         }
-        // While the palette is open it owns the keyboard: nothing reaches the table.
         if self.palette_open(cx) {
             self.handle_palette_key(cx, key.key_code);
             return;
         }
-        // Escape leaves the resource search, so the table takes the plain keys next.
         if key.key_code == KeyCode::Escape && self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
             cx.set_key_focus(Area::Empty);
             return;
         }
-        // Enter on a node the canvas has selected expands it (or unfolds a stack).
         if self.view_mode == ViewMode::Graph
             && matches!(key.key_code, KeyCode::ReturnKey | KeyCode::NumpadEnter)
             && !key.modifiers.control
@@ -535,8 +521,6 @@ impl App {
         if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {
             return;
         }
-        // Alt+↑/↓ is the advertised way to step through results while typing a
-        // filter, so the resource search keeps it; other text inputs own their keys.
         if key.modifiers.alt {
             if cx.key_focus_takes_text() && !self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
                 return;
@@ -549,7 +533,6 @@ impl App {
             self.step_table_selection(cx, step);
             return;
         }
-        // Plain keys move the table only while nothing else holds the keyboard.
         let focus_is_empty = matches!(cx.key_focus(), Area::Empty);
         let focus_is_table = self.table(cx).key_focus(cx);
         if !plain_keys_drive_table(focus_is_empty, focus_is_table, cx.key_focus_takes_text()) {
@@ -578,8 +561,6 @@ impl App {
         self.step_table_selection(cx, step);
     }
 
-    /// Moves the selection through the table, keeps the new row in view and
-    /// asks for its selection.
     fn step_table_selection(&mut self, cx: &mut Cx, step: SelectionStep) {
         let target = self
             .table(cx)
@@ -599,8 +580,6 @@ impl App {
             let open = self.explore_panel_open();
             self.window_width = change.new_geom.inner_size.x;
             self.window_height = change.new_geom.inner_size.y;
-            // The hint moves only when the window crosses the compact threshold; a size
-            // not yet known (0 by 0 at startup) never counts as compact.
             let known = self.window_width > 0.0 && self.window_height > 0.0;
             let small = super::exploration::compact(self.window_width, self.window_height);
             if known && small != self.hint_in_footer {
@@ -694,10 +673,6 @@ pub(super) fn dim_tab(cx: &mut Cx, mut button: ButtonRef) {
     });
 }
 
-/// Whether a plain key (no Ctrl, Cmd or Alt) should drive the table. Only an
-/// empty key focus or the table itself may take it: a focused button, chip,
-/// tab, sort header or checkbox keeps its own Enter and arrows, and a text
-/// input keeps every key it is typing into.
 pub(crate) fn plain_keys_drive_table(
     focus_is_empty: bool,
     focus_is_table: bool,
@@ -723,7 +698,6 @@ mod tests {
 
     #[test]
     fn given_a_focused_sort_header_or_chip_when_enter_arrives_then_the_table_ignores_it() {
-        // A button or chip holding focus is neither empty focus nor the table.
         assert!(!plain_keys_drive_table(false, false, false));
     }
 

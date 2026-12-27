@@ -6,9 +6,6 @@ use crate::worker::tests::real::fixtures::everything_deployed;
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{Connection, PgConnection};
 
-/// The worker must not hold a transaction open while it waits. The fixture's
-/// own pooled connection can still be idle in a transaction just after a
-/// commit, so give it time to be released before blaming the worker.
 async fn no_open_reader(fixture: &Fixture, stage: &str) -> TestResult {
     let mut observer = PgConnection::connect(fixture.url()).await?;
     let started = std::time::Instant::now();

@@ -107,8 +107,6 @@ impl App {
         if self.shutting_down {
             return false;
         }
-        // The explorer owns the canvas: selecting inside it moves the inspector
-        // and leaves the graph where it is.
         if self.explore_active() {
             let changed = self.explore_select_row(cx, row);
             self.refresh(cx);
@@ -131,10 +129,6 @@ impl App {
         changed
     }
 
-    /// Select a node from the graph and explicitly expand its neighborhood.
-    /// Normal selection deliberately does not enqueue while a graph is shown,
-    /// so tab resumes and ordinary row restoration do not unexpectedly replace
-    /// the graph. A graph click/back action is an explicit explore instead.
     pub(super) fn request_graph_selection(&mut self, cx: &mut Cx, row: crate::data::Row) -> bool {
         if self.shutting_down {
             return false;
@@ -152,8 +146,6 @@ impl App {
         changed
     }
 
-    /// `wiring` asks the loader for the edges among the returned neighbours; only
-    /// the Relationships view does, a plain table selection does not.
     pub(super) fn enqueue_expansion(
         &self,
         row: &crate::data::Row,

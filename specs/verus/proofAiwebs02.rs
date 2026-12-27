@@ -24,8 +24,6 @@ verus! {
         }
     }
 
-    /// Deployed gp2 example: 100 GiB gp2 @10/GiB-mo, gp3 @8/GiB-mo => delta 200 >= 100
-    /// threshold => Priced(200), the gp2->gp3 ID only.
     fn witness_gp2_priced() {
         assert(classify(
             CheckId::Gp2ToGp3Delta,
@@ -36,8 +34,6 @@ verus! {
         ) == Classification::Priced { monthly_savings: 200 });
     }
 
-    /// Deployed io1 example: 100 GiB io1 @12/GiB-mo vs io2 @9/GiB-mo => delta 300 >= 100
-    /// threshold => Priced(300), the io1->io2 ID only.
     fn witness_io1_priced() {
         assert(classify(
             CheckId::Io1ToIo2Delta,
@@ -48,8 +44,6 @@ verus! {
         ) == Classification::Priced { monthly_savings: 300 });
     }
 
-    /// Removing a required rate (gp2 source price) makes the gp2 check NotAssessed
-    /// with MissingSourceRate — no savings claimed.
     fn witness_missing_rate_not_assessed() {
         let rates = ClassRates {
             gp2_per_gib_month: None,
@@ -68,8 +62,6 @@ verus! {
         ) == Classification::NotAssessed(NotAssessedReason::MissingSourceRate));
     }
 
-    /// Active counterexample: a gp3 volume run through the gp2 check is NotEligible,
-    /// so no savings is fabricated for the wrong class.
     fn witness_wrong_class_not_eligible() {
         let vol = VolumeEvidence {
             volume_type: VolumeType::Gp3,
@@ -86,20 +78,16 @@ verus! {
         ) == Classification::NotEligible);
     }
 
-    /// Core either-side invariant, proven symbolically for every delta/threshold pair:
-    /// Priced iff delta >= threshold and savings == delta; BelowThreshold iff delta < threshold.
     fn witness_threshold_either_side_symbolic() {
         assert(forall|delta: int, threshold: int| either_side(delta, threshold));
     }
 
-    /// Boundary exactness on concrete values: == flags, one below does not.
     fn witness_threshold_boundary() {
         assert(threshold_classification(100, 100) == Classification::Priced { monthly_savings: 100 });
         assert(threshold_classification(99, 100) == Classification::BelowThreshold { delta: 99 });
         assert(threshold_classification(101, 100) == Classification::Priced { monthly_savings: 101 });
     }
 
-    /// Negative provisioned IOPS on io1 is InvalidQuantity, never a priced delta.
     fn witness_negative_iops_invalid() {
         assert(classify(
             CheckId::Io1ToIo2Delta,
@@ -110,8 +98,6 @@ verus! {
         ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
     }
 
-    /// gp2 above the free IOPS baseline with no resolved excess rate is
-    /// MissingExcessRate, not priced at a placeholder.
     fn witness_unresolved_excess_rate() {
         let vol = VolumeEvidence {
             volume_type: VolumeType::Gp2,
@@ -128,7 +114,6 @@ verus! {
         ) == Classification::NotAssessed(NotAssessedReason::MissingExcessRate));
     }
 
-    /// A non-positive threshold never turns a zero delta into a savings claim.
     fn witness_zero_delta_zero_threshold() {
         assert(threshold_classification(0, 0) == Classification::BelowThreshold { delta: 0 });
         assert(threshold_classification(-5, -10) == Classification::BelowThreshold { delta: -5 });

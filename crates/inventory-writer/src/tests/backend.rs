@@ -20,7 +20,6 @@ pub enum Mode {
     Ambiguous,
     WrongCount,
     WrongKind,
-    /// Only batches containing this sequence wait for an explicit release.
     BlockSequence(i64),
 }
 

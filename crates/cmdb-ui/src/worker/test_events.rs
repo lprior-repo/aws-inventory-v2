@@ -7,7 +7,6 @@ pub(super) struct WaitState {
     graph: bool,
     selected: bool,
     pending: Vec<WorkerEvent>,
-    /// The latest estate map, kept apart from the command accounting.
     estate: Option<WorkerEvent>,
     last_status: Option<(Option<u64>, String)>,
 }
@@ -185,7 +184,6 @@ impl DataWorker {
         Ok(state.take(snapshot))
     }
 
-    /// The latest estate map the worker published, once.
     pub(crate) fn test_estate(&self) -> Result<Option<WorkerEvent>, String> {
         let mut state = self.pending_test_events.borrow_mut();
         if let Some(outputs) = &self.events {

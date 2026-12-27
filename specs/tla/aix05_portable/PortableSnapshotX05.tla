@@ -1,20 +1,6 @@
 ---- MODULE PortableSnapshotX05 ----
 EXTENDS FiniteSets, Naturals
 
-\* Source map (also indexed in sources.tsv):
-\* crates/assessment/src/experience/x05/decision.rs implements SameCounts,
-\* failed-tag rejection, invalid-input rejection, and publication decisions.
-\* crates/cmdb-ui/src/worker/portable.rs maps those decisions to snapshots.
-\* crates/cmdb-ui/src/table/state.rs clears unavailable counts on fatal input.
-\* crates/cmdb-ui/src/data/mod.rs and chrome.rs render "Inventory counts
-\* unavailable" and hide account columns; empty input preserves the old view.
-\* specs/verus/proofAix05.rs includes the production decision module directly.
-\* crates/assessment/tests/aix05.rs exercises its public consumer API.
-\* tests/integration/aix05_portable.rs compares the real CLI and desktop readers.
-\* crates/cmdb-ui/src/app/integration_tests/interaction.rs checks rendered labels.
-
-\* ID-specific bounded model for aws-inventory-v2-aix05. Naturals supplies the
-\* integer range used by CountValues; each denominator is bounded to 0..2.
 CountValues == 0..2
 Counts == [
     deployed: CountValues,
@@ -46,9 +32,6 @@ Init ==
     /\ view = "old-success"
     /\ numeric_summary = "verified"
 
-\* Runtime refinement: a completely read native v2 input reaches the real
-\* PortableDeployment::new publication decision only when actual consumer
-\* counts agree and failed_tag_read_visible is false.
 PublishValid ==
     /\ phase = "start"
     /\ \E c \in Counts, t \in (TagStates \ {"failed-visible"}):
@@ -60,8 +43,6 @@ PublishValid ==
     /\ view' = "new-success"
     /\ numeric_summary' = "verified"
 
-\* The adverse input immediately follows a valid publication. The previous
-\* current generation remains identifiable, but its successful view is cleared.
 RejectFailedTags ==
     /\ phase = "replaced"
     /\ tags # "failed-visible"
@@ -81,8 +62,6 @@ RejectCountMismatch ==
     /\ numeric_summary' = "unavailable"
     /\ UNCHANGED <<cli, tags, current>>
 
-\* Empty input is invalid, not an empty successful inventory. It leaves the
-\* current view, numeric summary, selection denominators, and generation intact.
 RejectEmpty ==
     /\ phase = "replaced"
     /\ phase' = "empty-rejected"
@@ -94,7 +73,6 @@ Stutter ==
 
 Next == PublishValid \/ RejectFailedTags \/ RejectCountMismatch \/ RejectEmpty \/ Stutter
 
-\* Safety-only specification: no fairness or liveness claim is made.
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==

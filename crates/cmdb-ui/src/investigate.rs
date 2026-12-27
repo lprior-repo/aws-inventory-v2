@@ -12,18 +12,12 @@ pub use tree::InvestigationRecord;
 use tree::{DiffKind, FieldDiff, MAX_DETAIL_TEXT_BYTES, VisibleNode, compare_values};
 use worker::{InvestigationReader, ReaderEvent, RequestData};
 
-/// Horizontal step per tree level; matches the 18px column the connector shader draws.
 const TREE_INDENT_STEP: f64 = 18.0;
-/// Deepest indent in levels. Deeper rows would leave the label no room in the
-/// name column, so the indent stops here and the type column stays aligned.
 const TREE_MAX_INDENT_LEVELS: usize = 8;
-/// Indent plus label width, so the type column lines up at every depth.
 const TREE_NAME_COLUMN: f64 = 242.0;
 
 mod ui;
 pub use ui::script_mod;
-/// The tone of the record status line: a ready state, a pending one, a limit that still
-/// leaves the record usable, or a failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StatusRole {
     Success,
@@ -32,7 +26,6 @@ enum StatusRole {
     Danger,
 }
 
-/// The tone of the record status line for a panel state.
 fn status_role(state: PanelState) -> StatusRole {
     match state {
         PanelState::Ready => StatusRole::Success,
@@ -79,7 +72,6 @@ pub struct InvestigationPanel {
     baseline_delta_text: String,
     #[rust]
     search: String,
-    /// `search` trimmed and lowercased, kept current by `set_search` for the tree's hit test.
     #[rust]
     search_needle: String,
     #[rust]
@@ -88,8 +80,6 @@ pub struct InvestigationPanel {
     selected_path: String,
     #[rust]
     rows: Vec<VisibleNode>,
-    /// What each row slot last painted. A row widget that is kept between draws skips its
-    /// script evaluations while its paint is unchanged.
     #[rust]
     painted: Vec<Option<RowPaint>>,
     #[rust]
@@ -278,8 +268,6 @@ impl InvestigationPanel {
         self.show_baseline_delta(cx);
     }
 
-    /// Writes the baseline line and collapses it while it is empty, so no blank band is left
-    /// in the header when there is no comparison.
     fn show_baseline_delta(&self, cx: &mut Cx) {
         let label = self.view.label(cx, ids!(baseline_delta));
         label.set_text(cx, &self.baseline_delta_text);
@@ -297,14 +285,11 @@ impl InvestigationPanel {
         self.set_record_status(cx, "Record unavailable", status_role(self.state));
     }
 
-    /// Keeps the search text and its trimmed, lowercased form together.
     fn set_search(&mut self, text: String) {
         self.search_needle = text.trim().to_lowercase();
         self.search = text;
     }
 
-    /// Sets the record status message in its role's token, and shows the pill only while
-    /// there is text.
     fn set_record_status(&self, cx: &mut Cx, text: &str, role: StatusRole) {
         let mut label = self.view.label(cx, ids!(record_action_status));
         label.set_text(cx, text);
@@ -440,7 +425,6 @@ impl InvestigationPanel {
             },
         };
         view.label(cx, ids!(record_title)).set_text(cx, title);
-        // Fact chips: one value label per chip, shown only while a record is loaded.
         view.widget(cx, ids!(record_chips))
             .set_visible(cx, self.record.is_some());
         if let Some(record) = self.record.as_ref() {
@@ -459,7 +443,6 @@ impl InvestigationPanel {
             view.label(cx, ids!(chip_size_value))
                 .set_text(cx, &format!("{} bytes", record.record_bytes));
         }
-        // Limits on the record, or the load error when there is no record.
         let notes = self.record.as_ref().map_or_else(
             || self.error.clone(),
             |record| {
@@ -563,7 +546,6 @@ impl InvestigationPanel {
         };
         view.label(cx, ids!(comparison_summary))
             .set_text(cx, &comparison);
-        // The count pills show only for a finished comparison of two values.
         let counts = match (pinned, current) {
             (Some(pin), Some(now))
                 if self.comparison_complete
@@ -723,8 +705,6 @@ impl InvestigationPanel {
         let mut clicked = None;
         let row_state = (self.hover, self.pressed);
         for (index, item) in list.items_with_actions(actions) {
-            // The chevron captures its own press, so it is read as a button click,
-            // while a press anywhere else on the row selects it.
             if item.button(cx, ids!(expand)).clicked(actions) {
                 clicked = Some((index, true));
             }
@@ -771,7 +751,6 @@ impl InvestigationPanel {
     fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         if self.rows.is_empty() {
             list.set_item_range(cx, 0, 1);
-            // PortalList keeps asking past the range until an item draws nothing.
             while let Some(item_id) = list.next_visible_item(cx) {
                 if item_id != 0 {
                     continue;
@@ -797,8 +776,6 @@ impl InvestigationPanel {
             let selected = row.path == self.selected_path;
             let hovered = self.hover == Some(index) || self.pressed == Some(index);
             let paint = row_paint(row, search_hit(row, needle), selected, hovered);
-            // A recycled or new row widget starts from the template, so it is always painted.
-            // A kept widget already shows what this slot painted last, so it is skipped.
             if !existed || self.painted.get(index).copied().flatten() != Some(paint) {
                 apply_row_paint(cx, &item, row.kind, paint);
                 remember_slot(&mut self.painted, index, paint);
@@ -812,8 +789,6 @@ impl InvestigationPanel {
     }
 }
 
-/// Everything a tree row paints through script evaluations, so a row whose values are
-/// unchanged skips them. Built from the row and its state on each draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct RowPaint {
     open: f64,
@@ -824,11 +799,9 @@ struct RowPaint {
     label_width: f64,
     search_hit: bool,
     head: HeadTone,
-    /// The value kind, which colours the kind caption; a slot reused for another value repaints.
     kind: &'static str,
 }
 
-/// The row's head fill: the selected row, the hovered or pressed row, or the resting face.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HeadTone {
     Selected,
@@ -836,13 +809,11 @@ enum HeadTone {
     Rest,
 }
 
-/// The paint values for one visible row.
 fn row_paint(row: &VisibleNode, search_hit: bool, selected: bool, hovered: bool) -> RowPaint {
     let (open, leaf) = match (row.expandable, row.expanded) {
         (false, _) => (0.0, 1.0),
         (true, expanded) => (if expanded { 1.0 } else { 0.0 }, 0.0),
     };
-    // Deep paths keep a bounded indent so the label column stays readable.
     let levels = u16::try_from(row.depth.min(TREE_MAX_INDENT_LEVELS)).unwrap_or(0);
     let indent = f64::from(levels) * TREE_INDENT_STEP;
     let head = if selected {
@@ -865,8 +836,6 @@ fn row_paint(row: &VisibleNode, search_hit: bool, selected: bool, hovered: bool)
     }
 }
 
-/// Stores `value` for list slot `index`, growing the record when the slot is new. A list
-/// keeps a row widget between draws, so a slot's record says what that widget shows.
 pub fn remember_slot<T: Copy>(slots: &mut Vec<Option<T>>, index: usize, value: T) {
     if slots.len() <= index {
         slots.resize(index.saturating_add(1), None);
@@ -876,7 +845,6 @@ pub fn remember_slot<T: Copy>(slots: &mut Vec<Option<T>>, index: usize, value: T
     }
 }
 
-/// Applies `paint` and the row's kind colour to one tree row widget.
 fn apply_row_paint(cx: &mut Cx, item: &WidgetRef, kind: &str, paint: RowPaint) {
     let open = paint.open;
     let leaf = paint.leaf;
@@ -893,7 +861,6 @@ fn apply_row_paint(cx: &mut Cx, item: &WidgetRef, kind: &str, paint: RowPaint) {
     let label_width = paint.label_width;
     let mut label = item.label(cx, ids!(node_label));
     script_apply_eval!(cx, label, { width: #(label_width) });
-    // Rows the search matches take the accent colour; the rest keep the label colour.
     if paint.search_hit {
         script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.accent } });
     } else {
@@ -939,7 +906,6 @@ impl Widget for InvestigationPanel {
     }
 }
 
-/// Added, removed and changed counts of a comparison, in that order.
 fn difference_counts(differences: &[FieldDiff]) -> [usize; 3] {
     let count = |kind: DiffKind| differences.iter().filter(|diff| diff.kind == kind).count();
     [
@@ -949,11 +915,8 @@ fn difference_counts(differences: &[FieldDiff]) -> [usize; 3] {
     ]
 }
 
-/// Paints a value's kind in the structure tree: one quiet app token per kind, so the column
-/// reads as type badges. Kinds not listed (for example `string`) take the info token.
 fn style_value_kind(cx: &mut Cx, mut kind: LabelRef, value_kind: &str) {
     match value_kind {
-        // A tree limit (display or path bound) is a warning, not an ordinary kind.
         "limit" => {
             script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.warning } });
         }
@@ -978,7 +941,6 @@ fn style_value_kind(cx: &mut Cx, mut kind: LabelRef, value_kind: &str) {
     }
 }
 
-/// Whether a visible row matches the search, in the same fields the tree searches.
 fn search_hit(row: &VisibleNode, needle: &str) -> bool {
     !needle.is_empty()
         && [
@@ -991,9 +953,6 @@ fn search_hit(row: &VisibleNode, needle: &str) -> bool {
         .any(|field| field.to_lowercase().contains(needle))
 }
 
-/// Expands the ancestors of the difference at `path` and returns the search
-/// and selected path to show. An active search that hides that row is cleared,
-/// so the difference stays selected.
 fn reveal_difference(
     record: Option<&InvestigationRecord>,
     search: &str,

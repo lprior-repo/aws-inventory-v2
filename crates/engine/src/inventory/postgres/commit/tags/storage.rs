@@ -41,10 +41,6 @@ pub(super) async fn replace(
     Ok(())
 }
 
-// Owners are bound separately so a complete-empty observation still clears
-// its own keys in a mixed page. Both writes use the same snapshot, and their
-// key sets are disjoint. Skip unchanged pairs before ON CONFLICT to avoid
-// even a tuple lock (and its WAL record) for every retained tag.
 const UPDATE: &str = "
 WITH owners AS (
     SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[])

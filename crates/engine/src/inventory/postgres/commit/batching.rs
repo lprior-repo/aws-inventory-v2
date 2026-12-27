@@ -25,7 +25,6 @@ pub(super) struct Input<'a> {
 }
 
 impl Input<'_> {
-    /// Only ordinary durable mixed runs may group these queue-only transitions.
     pub fn can_group_terminal(&self) -> bool {
         match self.item {
             Item::Page(item, expected_children) => {
@@ -41,9 +40,6 @@ impl Input<'_> {
         }
     }
 
-    /// Grouped pages may advance only their own already-locked cursor.
-    /// Overflow stays on the serial path, where a repeated cursor may still
-    /// settle successfully without retaining a lease.
     pub fn can_group_page_writes(&self, copy_min_rows: usize) -> bool {
         match self.item {
             Item::Page(item, expected_children) => {
@@ -138,7 +134,6 @@ impl<'a> Prepared<'a> {
         })
     }
 
-    /// Fleet rows are locked in account order, held through COMMIT.
     pub async fn validate_coordinators(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -149,7 +144,6 @@ impl<'a> Prepared<'a> {
         Ok(())
     }
 
-    /// Match resume's canonical work-row order before any page data is changed.
     pub async fn validate_leases(
         &self,
         tx: &mut Transaction<'_, Postgres>,

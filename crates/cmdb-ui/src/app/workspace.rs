@@ -14,22 +14,16 @@ use inventory_read::model::GraphNode;
 
 pub(super) const COMPACT_INSPECTOR_BREAKPOINT: f64 = 1_100.0;
 
-/// Minimum widths of the facet rail and the inspector. These match the `min_vertical` floors
-/// in the shell's splits (ui.rs).
 pub(super) const RAIL_MIN_WIDTH: f64 = 150.0;
 pub(super) const INSPECTOR_MIN_WIDTH: f64 = 220.0;
 
-/// The most a side pane may take of the window's width.
 pub(super) const PANE_MAX_SHARE: f64 = 0.4;
 
-/// `width` held between a pane's minimum and its share of the window. Where the minimum is
-/// larger than the share (a narrow window), the minimum wins.
 pub(super) fn clamp_pane_width(width: f64, window: f64, minimum: f64) -> f64 {
     let ceiling = (window * PANE_MAX_SHARE).max(minimum);
     width.max(minimum).min(ceiling)
 }
 
-/// Each top-bar control with the view it opens and its widget path.
 const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 5] = [
     (TopControl::Inventory, ViewMode::Table, ids!(table_tab)),
     (TopControl::Estate, ViewMode::Estate, ids!(estate_tab)),
@@ -42,8 +36,6 @@ const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 5] = [
     ),
 ];
 
-/// Rail rows whose chip text the column may cut short, with the chip each row holds. A tip
-/// opens on the right of the row.
 const RAIL_TIPS: [(&[LiveId], &[LiveId]); 9] = [
     (ids!(account_option_0_row), ids!(prod_button)),
     (ids!(account_option_1_row), ids!(staging_button)),
@@ -56,15 +48,11 @@ const RAIL_TIPS: [(&[LiveId], &[LiveId]); 9] = [
     (ids!(kind_option_3_row), ids!(lambda_button)),
 ];
 
-/// Inspector values that the panel may cut short, each with the label that holds the text. A
-/// tip opens on the left of the panel, which sits at the window's edge.
 const INSPECTOR_TIPS: [(&[LiveId], &[LiveId]); 2] = [
     (ids!(detail_name_block), ids!(detail_name)),
     (ids!(detail_hash_block), ids!(detail_hash)),
 ];
 
-/// Overview kind rows whose name the row may cut short, with the name each holds. A tip opens
-/// on the right of the row and carries the full kind.
 const OVERVIEW_KIND_TIPS: [(&[LiveId], &[LiveId]); 8] = [
     (ids!(overview_kind_0_row), ids!(overview_kind_0_name)),
     (ids!(overview_kind_1_row), ids!(overview_kind_1_name)),
@@ -76,8 +64,6 @@ const OVERVIEW_KIND_TIPS: [(&[LiveId], &[LiveId]); 8] = [
     (ids!(overview_kind_7_row), ids!(overview_kind_7_name)),
 ];
 
-/// The estate's service chips and their colour swatches, in rank order: chip `n` scopes the
-/// map to the `n`th service by size.
 const ESTATE_CHIPS: [(&[LiveId], &[LiveId]); CHIP_SLOTS] = [
     (ids!(estate_service_0), ids!(estate_swatch_0)),
     (ids!(estate_service_1), ids!(estate_swatch_1)),
@@ -93,8 +79,6 @@ const ESTATE_CHIPS: [(&[LiveId], &[LiveId]); CHIP_SLOTS] = [
     (ids!(estate_service_11), ids!(estate_swatch_11)),
 ];
 
-/// A service chip's face: the selection token marks the scoped service, the resting face
-/// marks every other one.
 fn style_scope_chip(cx: &mut Cx, mut chip: ButtonRef, active: bool) {
     if active {
         script_apply_eval!(cx, chip, {
@@ -119,7 +103,6 @@ fn style_scope_chip(cx: &mut Cx, mut chip: ButtonRef, active: bool) {
     }
 }
 
-/// The full scope and meta line of a collection status row when either is cut short.
 fn operations_row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     let labels = [
         item.label(cx, ids!(scope_title)),
@@ -134,7 +117,6 @@ fn operations_row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     crate::tips::group_tip(any_cut, &lines)
 }
 
-/// The request for a hovered row: its text beside the row when the text is cut short.
 fn tip_for(cx: &Cx, row: &ViewRef, text: &str, cut: bool, side: TooltipPosition) -> TipRequest {
     match crate::tips::group_tip(cut, &[text]) {
         Some(tip) => TipRequest::Show {
@@ -146,7 +128,6 @@ fn tip_for(cx: &Cx, row: &ViewRef, text: &str, cut: bool, side: TooltipPosition)
     }
 }
 
-/// The top-bar control that marks where the operator is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TopControl {
     Inventory,
@@ -156,8 +137,6 @@ pub(super) enum TopControl {
     CollectionStatus,
 }
 
-/// Graph, Investigation and Saved are reached from inside the inventory, so
-/// they keep the Inventory control marked.
 pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
     match mode {
         ViewMode::Table | ViewMode::Graph | ViewMode::Investigation | ViewMode::Saved => {
@@ -170,12 +149,10 @@ pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
     }
 }
 
-/// Whether `control` is the marked control for `mode`; the styling loop uses this.
 pub(super) fn is_active(control: TopControl, mode: ViewMode) -> bool {
     active_top_control(mode) == control
 }
 
-/// The key hints belong to the inventory table, where Alt arrows move the selection.
 pub(super) fn key_hint_visible(mode: ViewMode) -> bool {
     mode == ViewMode::Table
 }
@@ -231,7 +208,6 @@ impl App {
         self.ui
             .widget(cx, ids!(saved_views))
             .set_visible(cx, self.view_mode == ViewMode::Table);
-        // Export sits beside Refresh only where the table is shown in full.
         self.ui.button(cx, ids!(export_csv)).set_visible(
             cx,
             self.view_mode == ViewMode::Table && !self.compact_layout,
@@ -269,8 +245,6 @@ impl App {
         self.ui
             .widget(cx, ids!(inspector_rail))
             .set_visible(cx, inspector_shown);
-        // A hidden rail folds its split pane away, so the centre takes the room and the
-        // bar does not keep a gap for it.
         self.fold_rail_panes(cx, rail_shown, inspector_shown);
         let details_toggle = self.ui.button(cx, ids!(details_toggle));
         details_toggle.set_visible(cx, inventory_view && self.compact_layout && !focused);
@@ -287,9 +261,6 @@ impl App {
             .set_visible(cx, !focused);
     }
 
-    /// Holds the facet rail and the inspector between their minimums and 40 per cent of the
-    /// window, after a bar moves or the window is resized. Nothing is written when the width
-    /// is already inside the range, so the bar is never pushed while it is at rest.
     pub(super) fn hold_pane_widths(&self, cx: &mut Cx) {
         if self.window_width <= 0.0 {
             return;
@@ -310,8 +281,6 @@ impl App {
         }
     }
 
-    /// Folds the facet rail's split pane (A) or the inspector's (B) when that rail is
-    /// hidden, and opens them again when it is shown.
     fn fold_rail_panes(&self, cx: &mut Cx, rail_shown: bool, inspector_shown: bool) {
         let rail_fold = if rail_shown {
             SplitterCollapse::None
@@ -339,8 +308,6 @@ impl App {
         }
     }
 
-    /// Opens the shared tip over a rail row or an inspector value whose text may be cut short,
-    /// and closes it when the pointer leaves.
     fn handle_hover_tips(&mut self, cx: &mut Cx, actions: &Actions) {
         for (row_id, chip_id) in RAIL_TIPS {
             let row = self.ui.view(cx, row_id);
@@ -359,8 +326,6 @@ impl App {
         self.hover_label_tips(cx, actions, &OVERVIEW_KIND_TIPS, TooltipPosition::Right);
     }
 
-    /// Opens the shared tip over each row in `pairs` whose label is cut short, and closes it
-    /// when the pointer leaves the row.
     fn hover_label_tips(
         &mut self,
         cx: &mut Cx,
@@ -383,8 +348,6 @@ impl App {
         }
     }
 
-    /// Hover tips for collection status rows: a row whose scope or meta line is cut short
-    /// shows both lines while the pointer is over it.
     fn handle_operations_tips(&mut self, cx: &mut Cx, actions: &Actions) {
         let list = self.ui.portal_list(cx, ids!(queue));
         let mut requests = Vec::new();
@@ -623,8 +586,6 @@ impl App {
         }
     }
 
-    /// Copies the loaded rows, filtered and in display order, as CSV, bounded
-    /// like the TSV export: at most 5,000 rows and 2 MiB.
     pub(super) fn export_table_csv(&mut self, cx: &mut Cx) {
         const MAX_CSV_ROWS: usize = 5_000;
         const MAX_CSV_BYTES: usize = 2_097_152;
@@ -646,9 +607,6 @@ impl App {
         self.refresh(cx);
     }
 
-    /// Title and pane of the inventory workspace for the current mode: the
-    /// table, the topology canvas or the estate map, each with only the
-    /// toolbar controls that act on it.
     pub(super) fn sync_panes(&mut self, cx: &mut Cx) {
         let mode = self.view_mode;
         let estate = mode == ViewMode::Estate;
@@ -669,7 +627,6 @@ impl App {
         self.ui
             .view(cx, ids!(graph_pane))
             .set_visible(cx, mode == ViewMode::Graph);
-        // Leaving the map takes its tip down with it.
         let leaving_estate = self.ui.view(cx, ids!(estate_pane)).visible() && !estate;
         self.ui.view(cx, ids!(estate_pane)).set_visible(cx, estate);
         if leaving_estate {
@@ -695,8 +652,6 @@ impl App {
         }
     }
 
-    /// Hand the loaded estate and the current selection to the estate map
-    /// and summarise it in the toolbar.
     pub(super) fn sync_estate_map(&mut self, cx: &mut Cx) {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
         let table = self.table(cx);
@@ -706,8 +661,6 @@ impl App {
         ) else {
             return;
         };
-        // A failed connection read still leaves the resources worth drawing;
-        // only a load that produced none at all is a failure to show.
         let connections_error = table.estate_error();
         let inventory_error = table.inventory_error();
         let error = inventory_error.or(connections_error);
@@ -740,7 +693,6 @@ impl App {
             EstateState::Ready | EstateState::ReadyWithUnverified { .. }
         );
         map.set_estate(cx, table.estate(), state);
-        // After a refresh the row shows the page holding the scoped service.
         map.reveal_scope();
         let selected = table.selected_row().map(|row| row.key);
         map.select_key(cx, selected.as_deref());
@@ -792,8 +744,6 @@ impl App {
         self.sync_estate_scope(cx);
     }
 
-    /// The scope line, the service chips of the shown page (name, count, swatch, scoped face)
-    /// and the pager, from the map's services, its scope and its chip page.
     fn sync_estate_scope(&mut self, cx: &mut Cx) {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
         let Some(map) = canvas.borrow::<EstateMap>() else {
@@ -828,15 +778,12 @@ impl App {
         self.sync_estate_pager(cx, services.len(), page);
     }
 
-    /// The pager under the chips: hidden when everything fits on one page, otherwise the page
-    /// label and the previous and next buttons, disabled at the ends.
     fn sync_estate_pager(&mut self, cx: &mut Cx, total: usize, page: usize) {
         let pages = page_count(total);
         let page = clamp_page(total, page);
         let paged = pages > 1;
         let label = self.ui.label(cx, ids!(estate_service_page));
         label.set_visible(cx, paged);
-        // The label is empty on one page, so the hidden pager reads as no text.
         label.set_text(
             cx,
             &if paged {
@@ -864,8 +811,6 @@ impl App {
         self.handle_estate_tips(cx, actions, canvas.widget_uid());
         self.handle_estate_service_tips(cx, actions);
         if self.ui.button(cx, ids!(estate_open)).clicked(actions) {
-            // The same path as the inspector's Relationships button: select the
-            // resource, then open the explorer seeded from the selection.
             let selected = canvas
                 .borrow::<EstateMap>()
                 .and_then(|map| map.selected_key().map(str::to_owned));
@@ -879,7 +824,6 @@ impl App {
             return;
         };
         let Some(key) = key else {
-            // Clear both selections so the map ring and resource action follow.
             let changed = !open
                 && self
                     .table(cx)
@@ -917,8 +861,6 @@ impl App {
         }
     }
 
-    /// Clicking a service chip scopes the map to that service; clicking the scoped chip clears
-    /// it. The pager moves the chip page, which does not change the scope.
     fn handle_estate_scope(&mut self, cx: &mut Cx, actions: &Actions) {
         let forward = self
             .ui
@@ -1013,7 +955,6 @@ impl App {
         }
         Some(text)
     }
-    /// Shows or hides the map's dot tip in the shared callout.
     fn handle_estate_tips(&mut self, cx: &mut Cx, actions: &Actions, canvas: WidgetUid) {
         let requests: Vec<TipRequest> = actions
             .filter_widget_actions(canvas)
@@ -1032,7 +973,6 @@ impl App {
         }
     }
 
-    /// Selects the estate resource `key` in the inventory and opens the explorer from it.
     fn open_estate_relationships(&mut self, cx: &mut Cx, key: Option<String>) {
         let Some(row) = key.and_then(|key| self.estate_row(cx, &key)) else {
             return;
@@ -1041,7 +981,6 @@ impl App {
         self.open_relationships(cx);
     }
 
-    /// The estate resource with `key`, if the estate holds it.
     fn estate_row(&mut self, cx: &mut Cx, key: &str) -> Option<Row> {
         self.table(cx).borrow::<ResourceTable>().and_then(|table| {
             table
@@ -1054,7 +993,6 @@ impl App {
     }
 }
 
-/// `148 resources · 212 connections · 9 groups`, the estate at a glance.
 fn estate_status(
     model: &crate::dag::estate::model::EstateModel,
     estate: &crate::data::Estate,
@@ -1142,7 +1080,6 @@ impl App {
         }
     }
 
-    /// Shows the loaded rows on the Overview and grows its bars.
     fn activate_overview(&mut self, cx: &mut Cx) {
         let now = crate::table::now_ms();
         let table = self.table(cx);
@@ -1164,7 +1101,6 @@ impl App {
         self.sync_overview_isolated(cx);
     }
 
-    /// Hands the loaded rows to the Overview after a page or snapshot lands.
     pub(super) fn sync_overview_rows(&self, cx: &mut Cx) {
         let now = crate::table::now_ms();
         let table = self.table(cx);
@@ -1180,7 +1116,6 @@ impl App {
         }
     }
 
-    /// Copies the Collection status isolated count to the Overview card.
     fn sync_overview_isolated(&self, cx: &mut Cx) {
         let isolated = self
             .ui
@@ -1196,8 +1131,6 @@ impl App {
         }
     }
 
-    /// A drill-down row applies its account, region or kind to the current
-    /// inventory filter and opens Inventory, as the inspector links do.
     fn handle_overview_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         let action = self
             .ui
@@ -1221,8 +1154,6 @@ impl App {
             OverviewAction::Region(value) => filter.region = Some(value),
             OverviewAction::Kind(value) => filter.kind = Some(value),
         }
-        // The Overview counts every loaded row, so the table it opens must show
-        // them all too: a drill-down widens the CHANGED window back to Any time.
         self.set_changed_within(cx, ChangedWithin::Any);
         self.open_inventory_filter(cx, filter);
     }
@@ -1392,7 +1323,6 @@ impl App {
         self.ui
             .button(cx, ids!(impact_clear))
             .set_enabled(cx, self.topology_impact.active());
-        // The status row only takes canvas height once an impact root is set.
         self.ui
             .widget(cx, ids!(impact_controls))
             .set_visible(cx, self.topology_impact.active());
@@ -1448,8 +1378,6 @@ impl App {
     }
 }
 
-/// The status line after a TSV copy of `count` of the `loaded` resources. Only a
-/// single resource takes the singular noun.
 fn tsv_copy_status(count: usize, loaded: usize) -> String {
     if count == loaded {
         let noun = if count == 1 { "resource" } else { "resources" };

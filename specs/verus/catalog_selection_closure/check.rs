@@ -1,4 +1,3 @@
-//! Check finite catalog selection closure receipts without Python.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -247,7 +246,6 @@ fn check(root: &Path) -> Result<()> {
     }
     let read_pinned = |(relative, digest): (&str, &str), copy: &str| -> Result<String> {
         let bytes = fs::read(source_root.join(relative))?;
-        // Hash the very bytes later compiled, not a second read of a live checkout path.
         let input = work.join(copy);
         fs::write(&input, &bytes)?;
         pin(work, &input, digest)?;

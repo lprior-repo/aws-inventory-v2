@@ -14,8 +14,6 @@ fn validate_bounded_edge_limit(limit: usize) -> Result<(), StoreError> {
 }
 
 impl Snapshot {
-    /// One ordered page and truncation flag for every input, including missing
-    /// and repeated nodes. Accepts up to 16 nodes with up to 100 edges each.
     pub async fn edge_frontier(
         &mut self,
         nodes: &[GraphNode],
@@ -67,8 +65,6 @@ impl Snapshot {
     ) -> Result<ResourceRowPage, StoreError> {
         let first = request.after.is_none();
         let page = self.page_row_slice(filter, request).await?;
-        // An untruncated first page without a continuation already contains
-        // every match in the snapshot, including when the result is empty.
         let total_matching = if first && page.next.is_none() && !page.truncated {
             u64::try_from(page.rows.len()).map_err(|_| StoreError::StoredRow)?
         } else {
@@ -82,7 +78,6 @@ impl Snapshot {
         })
     }
 
-    /// Fetches bounded rows without counting the complete matching set.
     pub async fn page_row_slice(
         &mut self,
         filter: &ResourceFilter,
@@ -117,8 +112,6 @@ impl Snapshot {
         })
     }
 
-    /// Reads a bounded set of outgoing relationships without counting the
-    /// full set. The flag indicates additional outgoing relationships exist.
     pub async fn outgoing_edges(
         &mut self,
         node: &GraphNode,
@@ -128,8 +121,6 @@ impl Snapshot {
         super::queries::fetch_outgoing_edges(&mut self.tx, node, limit).await
     }
 
-    /// Bounded endpoint prefix for graph expansion. Unlike the public page API this
-    /// permits the graph's larger scan cap, while still issuing a LIMIT query.
     pub async fn outgoing_edges_bounded(
         &mut self,
         node: &GraphNode,
@@ -139,9 +130,6 @@ impl Snapshot {
         super::queries::fetch_outgoing_edges(&mut self.tx, node, limit).await
     }
 
-    /// Reads a bounded set of incoming relationships without counting the
-    /// full set. Returned edges retain their stored from/to direction. The flag
-    /// indicates additional incoming relationships exist.
     pub async fn incoming_edges(
         &mut self,
         node: &GraphNode,
@@ -151,7 +139,6 @@ impl Snapshot {
         super::queries::fetch_incoming_edges(&mut self.tx, node, limit).await
     }
 
-    /// Bounded incoming endpoint prefix for graph expansion beyond the public page cap.
     pub async fn incoming_edges_bounded(
         &mut self,
         node: &GraphNode,
@@ -161,14 +148,6 @@ impl Snapshot {
         super::queries::fetch_incoming_edges(&mut self.tx, node, limit).await
     }
 
-    /// Reads metadata and record sizes in key order, omitting absent resources.
-    ///
-    /// Empty input returns an empty result. Duplicate keys repeat their row.
-    /// This does not fetch or decode record bodies; use [`Self::detail`] for that.
-    ///
-    /// # Errors
-    /// Returns an error if the key count exceeds the page limit, a query fails,
-    /// or an indexed resource has no matching record header.
     pub async fn rows_for_keys(
         &mut self,
         keys: &[ResourceKey],
@@ -186,12 +165,6 @@ impl Snapshot {
             .collect()
     }
 
-    /// Which (account, region, resource ID) identities are stored under any
-    /// kind, in this snapshot. The result is sorted and has no duplicates.
-    ///
-    /// # Errors
-    /// Returns an error if more than [`MAX_PAGE_LIMIT`] identities are given or
-    /// the query fails.
     pub async fn stored_resource_ids(
         &mut self,
         identities: &[(&str, &str, &str)],

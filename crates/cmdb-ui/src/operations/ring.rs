@@ -1,28 +1,16 @@
-//! The collection status ring: the six outcome shares drawn as one donut, and
-//! the timing that sweeps it in and counts the tile numbers up to a report.
-
 use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::f32_of;
 use makepad_widgets::*;
 
-/// Number of outcome segments, one per tile, in tile order.
 pub(crate) const OUTCOME_SEGMENTS: usize = 6;
-/// Seconds the ring takes to sweep in when a report first arrives.
 pub(crate) const SWEEP_SECONDS: f64 = 0.6;
-/// Seconds the tile numbers take to count up to a new report.
 pub(crate) const COUNT_SECONDS: f64 = 0.4;
-/// Parts per million: the resolution of a segment's share of the ring.
 const PPM: u128 = 1_000_000;
-/// The eased count is computed to 2^32 steps, so small differences still move.
 const EASE_STEPS: u64 = 1 << 32;
 const EASE_STEPS_F64: f64 = 4_294_967_296.0;
-/// 2^52: adding it to a value in [0, 2^52) leaves the rounded value in the mantissa.
 const ROUND_SHIFT: f64 = 4_503_599_627_370_496.0;
 const MANTISSA_MASK: u64 = (1 << 52) - 1;
 
-/// Each outcome's share of the ring, in tile order (complete, partial,
-/// inaccessible, unsupported, failed, unobserved). The shares sum to 1.0 within
-/// a few parts per million, or are all zero when there are no checks.
 pub(crate) fn ring_fractions(counts: [u64; OUTCOME_SEGMENTS]) -> [f32; OUTCOME_SEGMENTS] {
     let total: u128 = counts.iter().map(|&count| u128::from(count)).sum();
     if total == 0 {
@@ -30,7 +18,6 @@ pub(crate) fn ring_fractions(counts: [u64; OUTCOME_SEGMENTS]) -> [f32; OUTCOME_S
     }
     let doubled = total.saturating_mul(2);
     counts.map(|count| {
-        // Round to the nearest part per million using integers only.
         let parts = u128::from(count)
             .saturating_mul(PPM)
             .saturating_mul(2)
@@ -41,8 +28,6 @@ pub(crate) fn ring_fractions(counts: [u64; OUTCOME_SEGMENTS]) -> [f32; OUTCOME_S
     })
 }
 
-/// The count shown `t` of the way from `from` to `to`. Ease-out cubic; `t` is
-/// clamped, so the result is exactly `from` at or below 0 and `to` at or above 1.
 pub(crate) fn count_up(from: u64, to: u64, t: f64) -> u64 {
     if t.is_nan() || t <= 0.0 {
         return from;
@@ -64,10 +49,6 @@ pub(crate) fn count_up(from: u64, to: u64, t: f64) -> u64 {
     }
 }
 
-/// A count for the ring's centre, short enough to fit the inner circle: plain
-/// below 1,000; one decimal of thousands (`1.2k`) up to 9,999; whole thousands
-/// (`12k`) up to 999,999; one decimal of millions (`1.2M`) up to 9,999,999; and
-/// whole millions after that. A zero decimal is dropped (`1k`, `12M`).
 pub(crate) fn compact_count(count: u64) -> String {
     let (unit, suffix, one_decimal) = match count {
         0..1_000 => return count.to_string(),
@@ -79,7 +60,6 @@ pub(crate) fn compact_count(count: u64) -> String {
     if !one_decimal {
         return format!("{whole}{suffix}");
     }
-    // Tenths of the unit, truncated rather than rounded.
     let tenths = count.checked_div(unit / 10).unwrap_or(0);
     let integer = tenths.checked_div(10).unwrap_or(0);
     let decimal = tenths.checked_rem(10).unwrap_or(0);
@@ -90,22 +70,14 @@ pub(crate) fn compact_count(count: u64) -> String {
     }
 }
 
-/// Whether a draw must ask for another frame. An active reveal always does:
-/// a request made while the panel was hidden may never have been delivered,
-/// so each draw re-asks rather than trusting an earlier request.
 pub(crate) fn frame_needed(animating: bool) -> bool {
     animating
 }
 
-/// `value` rounded to the nearest whole number, for 0 <= value < 2^52. Adding
-/// 2^52 moves the whole part into the float's mantissa, so its bits hold the
-/// integer directly and no float-to-integer cast is needed.
 fn round_to_u64(value: f64) -> u64 {
     (value.clamp(0.0, ROUND_SHIFT) + ROUND_SHIFT).to_bits() & MANTISSA_MASK
 }
 
-/// One reveal of the panel: the ring sweep and the tile count-up, advanced by
-/// frame times. Both end on exact values, after which the panel stops ticking.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Reveal {
     from: [u64; OUTCOME_SEGMENTS],
@@ -116,8 +88,6 @@ pub(crate) struct Reveal {
 }
 
 impl Reveal {
-    /// A reveal from `from` to `to`. `sweeps` is whether the ring sweeps in;
-    /// without it the ring stays whole and only the counts move.
     pub(crate) fn new(
         from: [u64; OUTCOME_SEGMENTS],
         to: [u64; OUTCOME_SEGMENTS],
@@ -132,13 +102,11 @@ impl Reveal {
         }
     }
 
-    /// Advance to the frame at `time`, in seconds. The first frame starts the clock.
     pub(crate) fn advance(&mut self, time: f64) {
         let started = *self.started.get_or_insert(time);
         self.elapsed = (time - started).max(0.0);
     }
 
-    /// The counts on show at this point of the reveal.
     pub(crate) fn counts(&self) -> [u64; OUTCOME_SEGMENTS] {
         let t = self.elapsed / COUNT_SECONDS;
         let mut shown = [0; OUTCOME_SEGMENTS];
@@ -148,12 +116,10 @@ impl Reveal {
         shown
     }
 
-    /// The exact counts the reveal ends on.
     pub(crate) fn target(&self) -> [u64; OUTCOME_SEGMENTS] {
         self.to
     }
 
-    /// How much of the ring the sweep has drawn, 0 to 1, clockwise from the top.
     pub(crate) fn sweep(&self) -> f32 {
         if self.sweeps {
             f32_of(ease_out_cubic(self.elapsed / SWEEP_SECONDS))
@@ -162,7 +128,6 @@ impl Reveal {
         }
     }
 
-    /// Whether the sweep and the count-up have both reached their ends.
     pub(crate) fn finished(&self) -> bool {
         let counted = self.elapsed >= COUNT_SECONDS;
         let swept = !self.sweeps || self.elapsed >= SWEEP_SECONDS;
@@ -170,9 +135,6 @@ impl Reveal {
     }
 }
 
-/// The donut's drawing inputs, one instance per draw. `fractions` holds the
-/// first four segment shares and `tail` the last two, in tile order; `sweep`
-/// is how much of the ring is drawn.
 #[derive(Script, ScriptHook, Debug)]
 #[repr(C)]
 pub struct DrawOutcomeRing {
@@ -186,8 +148,6 @@ pub struct DrawOutcomeRing {
     pub sweep: f32,
 }
 
-/// The collection status donut. It draws whatever shares and sweep the panel
-/// last set; it runs no motion of its own.
 #[derive(Script, ScriptHook, Widget)]
 pub struct OutcomeRing {
     #[uid]
@@ -208,7 +168,6 @@ pub struct OutcomeRing {
 }
 
 impl OutcomeRing {
-    /// Sets the segment shares and how much of the ring the next draw shows.
     pub(crate) fn set_shape(
         &mut self,
         cx: &mut Cx,

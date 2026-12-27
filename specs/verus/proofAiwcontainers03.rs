@@ -10,9 +10,6 @@ use vstd::prelude::{verus, *};
 verus! {
     use wcontainers03::*;
 
-    /// Concrete policy fixture: monthly cost gates of 10 for volumes and 24 for
-    /// clusters, with a 30-day idle lookback. Rust consumer tests separately pin these
-    /// values to `ContainersPolicy::default_policy()`.
     exec fn policy_default() -> (result: ContainersPolicy)
         ensures result.volume_threshold == 10
             && result.cluster_threshold == 24
@@ -25,8 +22,6 @@ verus! {
         }
     }
 
-    /// All rates resolved at 1 per unit — the concrete pricing fixture used by
-    /// the witnesses and the unit tests.
     exec fn rates_all() -> (result: ContainersRates)
         ensures result.rate_per_unit == Some(1i128),
     {
@@ -35,8 +30,6 @@ verus! {
         }
     }
 
-    /// Evidence constructors are fixtures only. Classification witnesses call
-    /// the executable core through its Verus postcondition.
     exec fn volume(unattached: bool, gib: i128, age_days: i128) -> (result: ContainersEvidence)
         ensures result.resource_kind == ResourceKind::PersistentVolume
             && result.unattached == unattached
@@ -78,8 +71,6 @@ verus! {
         }
     }
 
-    /// Witness 1: deployed unattached volume, 10 GiB at 1/GiB-month = 10 >=
-    /// threshold, idle 45 >= 30 days => only the volume ID prices 10.
     fn witness_volume_priced() {
         proof {
             reveal(classify_spec);
@@ -104,8 +95,6 @@ verus! {
         assert(result == Classification::NotEligible);
     }
 
-    /// Witness 2: deployed empty cluster, zero observed nodes and 24 cluster-hours
-    /// at 1/hour = 24 >= threshold, idle 45 days => only the cluster ID prices 24.
     fn witness_cluster_priced() {
         proof {
             reveal(classify_spec);
@@ -130,8 +119,6 @@ verus! {
         assert(result == Classification::NotEligible);
     }
 
-    /// Witness 3: removing the dependency rate makes both IDs explicitly
-    /// NotAssessed, even inside the retention lookback; neither claims savings.
     fn witness_missing_rate_not_assessed() {
         proof {
             reveal(classify_spec);
@@ -157,8 +144,6 @@ verus! {
         assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
     }
 
-    /// Removing the observation interval remains MissingObservation rather than
-    /// being hidden as NotEligible by the retention gate.
     fn witness_missing_observation_not_assessed() {
         proof {
             reveal(classify_spec);
@@ -176,8 +161,6 @@ verus! {
         assert(result == Classification::NotAssessed(NotAssessedReason::MissingObservation));
     }
 
-    /// A negative observed node count is invalid evidence, not an active empty
-    /// cluster and not a retention exclusion.
     fn witness_invalid_observation_not_assessed() {
         proof {
             reveal(classify_spec);
@@ -195,7 +178,6 @@ verus! {
         assert(result == Classification::NotAssessed(NotAssessedReason::InvalidObservation));
     }
 
-    /// Active counterexamples never match their respective checks.
     fn witness_active_counterexamples_not_eligible() {
         proof {
             reveal(classify_spec);
@@ -220,8 +202,6 @@ verus! {
         assert(result == Classification::NotEligible);
     }
 
-    /// Retention blocks cleanup guidance below the lookback and permits it at
-    /// the exact adjacent day once all required evidence is present.
     fn witness_retention_lookback_boundary() {
         proof {
             reveal(classify_spec);
@@ -246,7 +226,6 @@ verus! {
         assert(result == Classification::Priced { monthly_savings: 10 });
     }
 
-    /// Exact threshold and adjacent values on the real threshold decision.
     fn witness_threshold_boundary() {
         proof {
             reveal(threshold_classification_spec);
@@ -261,7 +240,6 @@ verus! {
         assert(result == Classification::BelowThreshold { monthly_cost: -1i128 });
     }
 
-    /// Invalid quantities and rates are not-assessed, never priced deltas.
     fn witness_invalid_pricing_evidence() {
         proof {
             reveal(classify_spec);

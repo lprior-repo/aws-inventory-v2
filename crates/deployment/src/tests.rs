@@ -12,7 +12,6 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const ACCOUNT: &str = "000000000000";
 const REGION: &str = "us-east-1";
 
-/// Tally of one classified snapshot, mirroring the `deployed` export counts.
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Counts {
     deployed: u64,
@@ -34,9 +33,6 @@ fn text_value(value: &str) -> Value {
     Value::Text(value.to_owned())
 }
 
-/// Classifies every `(kind, id, record)` of one account and Region after
-/// observing the snapshot's evidence, as every consumer does, and returns the
-/// tally plus the ids of deployed rows in input order.
 fn run<'a>(rows: &[(&'a str, &'a str, Value)]) -> Result<(Counts, Vec<Option<&'a str>>)> {
     let scoped = rows
         .iter()
@@ -45,7 +41,6 @@ fn run<'a>(rows: &[(&'a str, &'a str, Value)]) -> Result<(Counts, Vec<Option<&'a
     run_in(&scoped)
 }
 
-/// [`run`] over `(account, region, kind, id, record)` rows.
 fn run_in<'a>(
     rows: &[(&'a str, &'a str, &'a str, &'a str, Value)],
 ) -> Result<(Counts, Vec<Option<&'a str>>)> {
@@ -91,7 +86,6 @@ fn run_in<'a>(
     Ok((counts, deployed))
 }
 
-/// A record of `kind` in the test account and Region.
 fn stored<'a>(kind: &'a str, record: &'a [u8]) -> Stored<'a> {
     Stored {
         account: ACCOUNT,

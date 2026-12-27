@@ -12,8 +12,6 @@ use crate::{Error, Result};
 
 const MAGIC: &[u8; 8] = b"IWCAUTH1";
 
-/// An opaque local-control secret. Debug never reveals it. It is not accepted
-/// in an environment variable or command-line value by the CLI.
 #[derive(Clone)]
 pub struct AuthToken(Arc<[u8; 32]>);
 
@@ -52,8 +50,6 @@ impl AuthToken {
         Ok(Self(Arc::new(token)))
     }
 
-    /// Reads at most 66 bytes; mode and inode checks occur before secret bytes
-    /// are read. Same-user processes are within the local control trust boundary.
     #[cfg(unix)]
     pub fn load(path: &Path) -> Result<Self> {
         use std::os::unix::fs::MetadataExt;
@@ -84,9 +80,6 @@ impl AuthToken {
         Self::create_file_with(path, |parent| std::fs::File::open(parent)?.sync_all())
     }
 
-    /// Writes a fresh token to `path` (which must not exist). If any step after
-    /// the file is created fails, the file is removed so a secret is never left
-    /// behind on a path the caller was told was not created.
     #[cfg(unix)]
     fn create_file_with(
         path: &Path,

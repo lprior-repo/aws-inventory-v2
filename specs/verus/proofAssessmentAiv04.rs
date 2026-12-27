@@ -175,4 +175,4 @@ fn production_unobserved_account_stays_unobserved(
 fn main() {
 }
 
-} // verus!
+}

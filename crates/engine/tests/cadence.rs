@@ -703,7 +703,6 @@ async fn ownership_wakes_are_targeted_coalesced_and_do_not_change_the_cadence() 
                 2 => assert_eq!(deferred, [0]),
                 _ => return None,
             }
-            // Duplicate signal for profile 1 must not retry profile 0 or spin.
             Some(1)
         }
         async fn retry_profile(&self, profile: usize) -> RunOutcome {

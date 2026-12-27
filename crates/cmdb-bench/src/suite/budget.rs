@@ -1,7 +1,3 @@
-//! Bound retained observations before starting a potentially hours-long run.
-//! The estimate includes pretty JSON padding and bounded sample metadata. It
-//! deliberately leaves headroom below the report reader's 256 MiB ceiling.
-
 use super::{
     MAX_REQUEST_LATENCIES, Observation, SuiteResult, Workload, args::Options, manifest::Entry,
 };
@@ -13,8 +9,6 @@ const MAX_ESTIMATED_REPORT_BYTES: u64 = 240 * 1_024 * 1_024;
 const SAMPLE_METADATA_BYTES: u64 = 4 * 1_024;
 const CASE_METADATA_BYTES: u64 = 16 * 1_024;
 const REPORT_METADATA_BYTES: u64 = 4 * 1_024 * 1_024;
-// A u64 has at most 20 digits; 40 also covers indentation and separators in
-// Report.results[].samples[].latencies_ns[]. No measured values are discarded.
 const LATENCY_JSON_BYTES: u64 = 40;
 
 #[derive(Debug)]
@@ -98,8 +92,6 @@ pub(super) fn validate_observation(workload: &Workload, sample: &Observation) ->
         latencies_ns: &[],
         counters: &sample.counters,
     };
-    // Reserve opening/closing padding when the empty latency array becomes
-    // nonempty. Its element bytes are accounted for separately above.
     if add(nested_json_size(&metadata)?, 64)? > SAMPLE_METADATA_BYTES {
         return Err("observation metadata exceeds the preflight report budget".into());
     }
@@ -149,8 +141,6 @@ impl Write for JsonSize {
 fn nested_json_size(value: &impl Serialize) -> SuiteResult<u64> {
     let mut size = JsonSize::default();
     serde_json::to_writer_pretty(&mut size, value)?;
-    // Sixteen extra spaces per line exceed the actual report nesting of
-    // options, entries and samples. Serialization streams into a counter.
     add(size.bytes, multiply(add(size.newlines, 1)?, 16)?)
 }
 

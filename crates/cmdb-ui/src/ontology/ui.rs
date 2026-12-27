@@ -1,6 +1,3 @@
-//! What the schema map shows: the canvas graph, the status line, find, and the
-//! side panel text. Everything here is pure so the widget code only places text.
-
 use crate::dag::graph::{DagGraph, NodeKind};
 use crate::data::Row;
 use crate::ontology::model::{
@@ -11,23 +8,17 @@ use cmdb_ui::explore::source_words;
 use cmdb_ui::naming::{grouped, write_friendly_kind};
 use makepad_widgets::Vec4f;
 
-/// Rows in the side panel that show resources or endpoint pairs.
 pub(crate) const PANEL_ROWS: usize = 10;
-/// Relation rows in the side panel, both for the estate summary and for a kind.
 pub(crate) const RELATION_ROWS: usize = 12;
 
-/// A relation type as the schema map names it: `(from_kind, relation, to_kind)`.
 pub(crate) type RelationKey = (String, String, String);
 
-/// Which kind and relation the panel describes. The relation is held by its
-/// identity, not by its position, because a fresh read re-sorts the relation list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Selection {
     pub kind: Option<String>,
     pub relation: Option<RelationKey>,
 }
 
-/// The identity of a relation type.
 pub(crate) fn relation_key(relation: &KindRelation) -> RelationKey {
     (
         relation.from_kind.clone(),
@@ -36,12 +27,10 @@ pub(crate) fn relation_key(relation: &KindRelation) -> RelationKey {
     )
 }
 
-/// Whether `relation` is the relation type `key` names.
 fn is_relation(relation: &KindRelation, key: &RelationKey) -> bool {
     relation.from_kind == key.0 && relation.relation == key.1 && relation.to_kind == key.2
 }
 
-/// Whether `relation` is the relation type the selection holds.
 pub(crate) fn is_selected(relation: &KindRelation, selection: &Selection) -> bool {
     selection
         .relation
@@ -49,7 +38,6 @@ pub(crate) fn is_selected(relation: &KindRelation, selection: &Selection) -> boo
         .is_some_and(|key| is_relation(relation, key))
 }
 
-/// The selected relation of `selection` in `model`, if the model still holds it.
 pub(crate) fn selected_relation<'a>(
     model: &'a OntologyModel,
     selection: &Selection,
@@ -61,10 +49,8 @@ pub(crate) fn selected_relation<'a>(
         .find(|relation| is_relation(relation, key))
 }
 
-/// What the Ontology tab holds between events.
 #[derive(Debug, Default)]
 pub(crate) struct OntologyScreen {
-    /// A read has been started at least once; the tab starts one on first open.
     pub requested: bool,
     pub refresh_pending: bool,
     pub loading: bool,
@@ -73,19 +59,12 @@ pub(crate) struct OntologyScreen {
     pub error: Option<String>,
     pub selection: Selection,
     pub find_query: String,
-    /// Kinds that the find box matches, in map order.
     pub find_matches: Vec<String>,
-    /// The match Enter last moved to.
     pub find_cursor: usize,
-    /// The loaded resource (or pair endpoint) each Explore button selects.
     pub targets: Vec<Option<Row>>,
 }
 
 impl OntologyScreen {
-    /// Clears a selection that the current model no longer holds. A selected kind
-    /// that is gone clears the whole selection; a selected relation that is gone
-    /// clears only the relation. A relation that is still there stays selected
-    /// wherever the re-read put it.
     pub(crate) fn prune_selection(&mut self) {
         let Some(model) = &self.model else {
             self.selection = Selection::default();
@@ -106,14 +85,11 @@ impl OntologyScreen {
         }
     }
 
-    /// Puts the tab back to "not loaded": the model, selection, find and any
-    /// read in flight are dropped. Called on a worker restart or database switch.
     pub fn reset_session(&mut self) {
         *self = Self::default();
     }
 }
 
-/// The friendly name for a kind, such as `EC2 · Instance`.
 pub(crate) fn friendly_kind(kind: &str) -> String {
     let mut out = String::new();
     write_friendly_kind(kind, &mut out);
@@ -124,9 +100,6 @@ pub(crate) fn count(value: usize) -> String {
     grouped(u64::try_from(value).unwrap_or(u64::MAX))
 }
 
-/// `<k> kinds · <r> relationship types · <e> relationships scanned`, with the
-/// reason the read stopped appended when it stopped early: the edge cap keeps its
-/// wording; the time budget names its length in seconds.
 pub(crate) fn status_text(model: &OntologyModel) -> String {
     if model.edges_scanned == 0 {
         return String::from("No relationships recorded yet");
@@ -149,19 +122,13 @@ pub(crate) fn status_text(model: &OntologyModel) -> String {
     text
 }
 
-/// The canvas graph and what it holds: the schema map as drawn.
 #[derive(Debug, Default)]
 pub(crate) struct SchemaGraph {
     pub graph: DagGraph,
-    /// The model relation index of each drawn edge, by the canvas edge slot.
     pub relation_of_edge: Vec<usize>,
-    /// Relation types the canvas could not draw (a node or edge cap was hit).
     pub undrawn_relations: usize,
 }
 
-/// The canvas graph: one node per kind, one labelled edge per relation type.
-/// Kinds are laid out as a grid by service, then by resource count, so one
-/// service's kinds sit together; edges are drawn quiet.
 pub(crate) fn schema_graph(model: &OntologyModel) -> SchemaGraph {
     let mut graph = DagGraph::default();
     graph.set_grid_layout(true);
@@ -200,7 +167,6 @@ pub(crate) fn schema_graph(model: &OntologyModel) -> SchemaGraph {
     }
 }
 
-/// Title, then a second line with the resource count.
 fn node_label(node: &KindNode) -> String {
     format!(
         "{}\n{} resources",
@@ -209,12 +175,10 @@ fn node_label(node: &KindNode) -> String {
     )
 }
 
-/// `<RELATION> · <count>` on an edge.
 pub(crate) fn relation_label(relation: &KindRelation) -> String {
     format!("{} · {}", relation.relation, count(relation.count))
 }
 
-/// Kinds whose friendly name or raw name contains `query`, ignoring case.
 pub(crate) fn find_kinds(model: &OntologyModel, query: &str) -> Vec<String> {
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
@@ -231,7 +195,6 @@ pub(crate) fn find_kinds(model: &OntologyModel, query: &str) -> Vec<String> {
         .collect()
 }
 
-/// Indices of the relation types that start or end at `kind`, in model order.
 pub(crate) fn relations_of(model: &OntologyModel, kind: &str) -> Vec<usize> {
     model
         .relations
@@ -242,7 +205,6 @@ pub(crate) fn relations_of(model: &OntologyModel, kind: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Panel title for a selected kind: its name and resource count.
 pub(crate) fn kind_title(node: &KindNode) -> String {
     format!(
         "{} · {} resources",
@@ -251,7 +213,6 @@ pub(crate) fn kind_title(node: &KindNode) -> String {
     )
 }
 
-/// Panel title for a relation: `<from kind> — <RELATION> → <to kind>`.
 pub(crate) fn relation_title(relation: &KindRelation) -> String {
     format!(
         "{} — {} → {}",
@@ -261,7 +222,6 @@ pub(crate) fn relation_title(relation: &KindRelation) -> String {
     )
 }
 
-/// Each source of a relation, in words, with its count.
 pub(crate) fn relation_sources(relation: &KindRelation) -> Vec<String> {
     relation
         .by_source
@@ -270,8 +230,6 @@ pub(crate) fn relation_sources(relation: &KindRelation) -> Vec<String> {
         .collect()
 }
 
-/// The other end of a relation as seen from `kind`: `→` towards a kind it points
-/// at, `←` from a kind that points at it. The pill beside it names the relation.
 pub(crate) fn relation_choice(relation: &KindRelation, kind: &str) -> String {
     if relation.from_kind == kind {
         format!("→ {}", friendly_kind(&relation.to_kind))
@@ -280,7 +238,6 @@ pub(crate) fn relation_choice(relation: &KindRelation, kind: &str) -> String {
     }
 }
 
-/// The real pairs of one relation, for the panel rows.
 pub(crate) fn pair_lines(sample: Option<&RelationSample>) -> Vec<String> {
     sample.map_or_else(Vec::new, |sample| {
         sample
@@ -291,7 +248,6 @@ pub(crate) fn pair_lines(sample: Option<&RelationSample>) -> Vec<String> {
     })
 }
 
-/// The sample for a relation type, if the scan kept one.
 pub(crate) fn sample_for<'a>(
     samples: &'a [RelationSample],
     relation: &KindRelation,
@@ -303,8 +259,6 @@ pub(crate) fn sample_for<'a>(
     })
 }
 
-/// Packs a badge colour as `0xRRGGBB`. Each channel is matched to the byte
-/// it came from, so the result is exact for colours built from bytes.
 fn packed(colour: Vec4f) -> u32 {
     let channel = |value: f32| -> u32 {
         (0_u8..=255)
@@ -317,14 +271,12 @@ fn packed(colour: Vec4f) -> u32 {
         .saturating_add(channel(colour.z))
 }
 
-/// What Explore does for one row: open Relationships on its resource, or say the resource is not loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExploreDecision {
     Open,
     NotLoaded,
 }
 
-/// Explore opens Relationships only for the row's own resource. Without one, it never opens another row's.
 pub(crate) fn explore_decision(has_target: bool) -> ExploreDecision {
     if has_target {
         ExploreDecision::Open
@@ -333,17 +285,13 @@ pub(crate) fn explore_decision(has_target: bool) -> ExploreDecision {
     }
 }
 
-/// The line the panel shows when Explore has no loaded resource to select.
 pub(crate) const NOT_LOADED_NOTE: &str =
     "Not in the loaded inventory — clear filters to explore it";
 
-/// `10 of 72 resources` when a list shows fewer than it holds; `None` when it shows all.
 pub(crate) fn list_note(shown: usize, total: usize, noun: &str) -> Option<String> {
     (shown < total).then(|| format!("{} of {} {noun}", count(shown), count(total)))
 }
 
-/// `text` cut to `max_chars` characters with an ellipsis. Never splits a character,
-/// and breaks at the last space when that keeps at least half the room, so a word is not cut.
 pub(crate) fn ellipsize(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.to_owned();
@@ -394,7 +342,6 @@ mod tests {
         assert!(graph.quiet_edges());
     }
 
-    /// The canvas of `model`, as the widget draws it.
     fn graph_of(model: &OntologyModel) -> DagGraph {
         schema_graph(model).graph
     }
@@ -585,7 +532,6 @@ mod tests {
         assert_eq!(ellipsize("abc", 1), "…");
     }
 
-    /// A model whose kinds are exactly the endpoints of `relations`.
     fn relation_model(relations: &[(&str, &str, &str, usize)]) -> OntologyModel {
         let mut kinds: Vec<KindNode> = Vec::new();
         for (from, _, to, _) in relations {
@@ -641,7 +587,6 @@ mod tests {
             },
             ..OntologyScreen::default()
         };
-        // The same relation now has the most edges, so it moves from index 2 to 0.
         screen.model = Some(relation_model(&[
             ("AWS::EC2::Subnet", "USES", "AWS::S3::Bucket", 30),
             ("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 9),
@@ -730,7 +675,6 @@ mod tests {
             },
             ..OntologyScreen::default()
         };
-        // The next read holds no S3 bucket kind at all.
         screen.model = Some(relation_model(&[(
             "AWS::EC2::Subnet",
             "IN_VPC",

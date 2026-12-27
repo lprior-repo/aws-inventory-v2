@@ -4,17 +4,14 @@
 mod cost_reconciliation_decision;
 
 use cost_reconciliation_decision::{
-    decide_comparison_gate, decide_delta, delta_view,
+    ComparisonGate, DeltaDecision, DeltaError, decide_comparison_gate, decide_delta, delta_view,
     different_scope_is_incomparable as different_scope_gate_proof, equal_totals_zero_delta,
-    out_of_range_subtraction_is_rejected, within_tolerance_view, ComparisonGate, DeltaDecision,
-    DeltaError,
+    out_of_range_subtraction_is_rejected, within_tolerance_view,
 };
 use vstd::prelude::*;
 
 verus! {
 
-/// Equal symbolic totals of every i128 magnitude produce an exact zero delta
-/// within any non-negative tolerance on the shared executable decision core.
 fn equal_totals_yield_zero_delta(cur: i128, tolerance: i128) -> (result: Result<
     DeltaDecision,
     DeltaError,
@@ -34,7 +31,6 @@ fn equal_totals_yield_zero_delta(cur: i128, tolerance: i128) -> (result: Result<
     decided
 }
 
-/// Accepted equal totals preserve the consumer-visible exact zero delta.
 fn accepted_case_delta_is_zero_and_within(tolerance: i128) -> (within: bool)
     requires
         tolerance >= 0,
@@ -48,8 +44,6 @@ fn accepted_case_delta_is_zero_and_within(tolerance: i128) -> (within: bool)
     }
 }
 
-/// The zero-delta contract holds for every symbolic equal total, not only a
-/// literal zero-valued input.
 fn symbolic_equal_totals_stay_within_tolerance(cur: i128, tolerance: i128) -> (within: bool)
     requires
         tolerance >= 0,
@@ -63,11 +57,6 @@ fn symbolic_equal_totals_stay_within_tolerance(cur: i128, tolerance: i128) -> (w
     }
 }
 
-/// A genuinely different scope never yields a comparable delta: the real
-/// executable `decide_comparison_gate` reports `ScopeMismatch`, which the
-/// production `reconcile` maps to
-/// `Reconciliation::Incomparable(IncomparableReason::ScopeMismatch)`, so no
-/// delta can be presented for it.
 fn different_scope_yields_scope_mismatch_gate(scope_matches: bool) -> (gate: ComparisonGate)
     requires
         !scope_matches,
@@ -82,7 +71,6 @@ fn different_scope_yields_scope_mismatch_gate(scope_matches: bool) -> (gate: Com
     gate
 }
 
-/// An out-of-range difference is never reported as a comparable delta.
 fn overflow_is_rejected_not_zeroed(cur: i128, ce: i128, tolerance: i128) -> (rejected: bool)
     requires
         tolerance >= 0,
@@ -98,5 +86,5 @@ fn overflow_is_rejected_not_zeroed(cur: i128, ce: i128, tolerance: i128) -> (rej
     decided.is_err()
 }
 
-} // verus!
+}
 fn main() {}

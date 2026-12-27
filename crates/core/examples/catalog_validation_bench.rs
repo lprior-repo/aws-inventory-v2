@@ -1,6 +1,3 @@
-//! Standalone startup probe. Link this same source against baseline/current
-//! release libraries to compare validation without catalog or I/O changes.
-
 use inventory_core::catalog::{Catalog, MAX_CATALOG_BYTES, runtime::RuntimeCatalog};
 use sha2::{Digest, Sha256};
 use std::{error::Error, fmt::Write as _, fs::File, hint::black_box, io::Read, time::Instant};

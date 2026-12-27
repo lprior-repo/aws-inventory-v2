@@ -15,8 +15,6 @@ impl ApiExecutor {
         ))
     }
 
-    /// Lets a slow attempt race one duplicate request through the same send
-    /// gate. Only for idempotent reads.
     #[must_use]
     pub fn with_hedging(mut self) -> Self {
         self.hedging = true;

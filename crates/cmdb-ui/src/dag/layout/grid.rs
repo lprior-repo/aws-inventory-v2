@@ -1,21 +1,11 @@
-//! Grid placement for kind-level maps: nodes take their order from insertion,
-//! fill each column top to bottom, and share one fixed node size so every name
-//! has room. Columns hold at most `GRID_MAX_ROWS` nodes, and the column count
-//! is the smallest that keeps every column that full.
-
 use super::place::Column;
 use super::{DagLayout, LayoutRect, MAX_LAYOUT_NODES, NODE_W, PADDING, collect_edges, f32_index};
 use crate::dag::graph::DagGraph;
 
-/// Width of one grid node: the layout's node width, which the viewport culls by.
 pub const GRID_NODE_W: f32 = NODE_W;
-/// Height of one grid node: a title line and a count line.
 pub const GRID_NODE_H: f32 = 44.0;
-/// Space between columns, where the relation edges run.
 pub const GRID_H_GAP: f32 = 36.0;
-/// Space between nodes in a column.
 pub const GRID_V_GAP: f32 = 10.0;
-/// Most nodes in one column.
 pub const GRID_MAX_ROWS: usize = 8;
 
 impl DagLayout {
@@ -28,8 +18,6 @@ impl DagLayout {
                 ..Self::default()
             };
         }
-        // The fewest columns that keep every column at most GRID_MAX_ROWS deep,
-        // then the fewest rows that fill those columns evenly.
         let columns = node_count.div_ceil(GRID_MAX_ROWS);
         let rows = node_count.div_ceil(columns);
         let mut rects = Vec::with_capacity(node_count);

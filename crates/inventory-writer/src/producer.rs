@@ -380,8 +380,6 @@ impl Producer {
     }
 
     pub fn lane(&self, scope: &ScopeKey) -> Result<usize, StoreError> {
-        // Route the entire scope, including terminal results and flushes,
-        // identically. The last page no longer has a continuation token.
         let isolated = self.shared.options.isolated;
         let ordinary = self
             .lanes

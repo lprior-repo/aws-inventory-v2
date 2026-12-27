@@ -1,5 +1,3 @@
-//! Flux contracts exercise arithmetic kernels called by both production IDs.
-
 #[path = "../../crates/assessment/src/waste/wother02/flux_core.rs"]
 mod flux_core;
 

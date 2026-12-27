@@ -164,7 +164,6 @@ fn generate_receipt(spec: &Path, work: &Path) -> Result<()> {
 fn generate_native(spec: &Path, work: &Path, body: &str) -> Result<()> {
     let driver = fs::read(spec.join("native.rs"))?;
     let manifest = fs::read_to_string(spec.join("native.Cargo.toml"))?;
-    // Keep these tiny packages independent even if work lives under a workspace.
     let manifest = format!("{manifest}\n[workspace]\n");
     let prepare = |name: &str| -> Result<_> {
         let dir = work.join(name);
@@ -179,10 +178,6 @@ fn generate_native(spec: &Path, work: &Path, body: &str) -> Result<()> {
         .try_for_each(|(name, from, to, _)| write_mutant(&prepare(name)?, body, from, to))
 }
 
-/// Stage every Rust input for review before any tool is invoked.
-///
-/// # Errors
-/// Returns an error on input drift, ambiguous mutation sites, or staging IO failure.
 pub fn generate(root: &Path, work: &Path) -> Result<()> {
     let spec = root.join(SPEC);
     let source = fs::read_to_string(root.join(PRODUCER)).context("read writer producer")?;
@@ -278,13 +273,11 @@ fn tlc_run(work: &Path, tools: &Tools, log: &mut String) -> Result<Rows> {
                     &[receipt, count],
                     log,
                 )?;
-                // A substring alone would also accept, e.g., 17490 states or depth 50.
                 ensure!(
                     text.lines().any(|line| tlc_summary(line, code, count)),
                     "TLC {name}: expected exact summary {count:?}\n{text}"
                 );
                 if name == "projection" {
-                    // TLC prints a row per explored transition, so duplicates are expected.
                     return Ok(parse_rows(&text, TLC_ROWS)?.1);
                 }
                 Ok(states)
@@ -452,8 +445,6 @@ fn verus_run(work: &Path, tools: &Tools, states: &Rows, log: &mut String) -> Res
         log,
     )?;
     check_receipts(&text, "Verus", states)?;
-    // For a pending target with sticky uncertainty, the mutation violates the
-    // Pending and Unknown equivalences. Require a diagnostic on those clauses.
     let text = checked(
         command(
             log,
@@ -491,10 +482,6 @@ fn check_pin(path: &Path, expected: &str) -> Result<()> {
     Ok(())
 }
 
-/// Run the bounded model, native frozen-clock scenarios and Inspect receipt proof.
-///
-/// # Errors
-/// Returns an error if tool pins, execution, control outcomes or receipt parity fail.
 pub fn run(_root: &Path, work: &Path, tools: &Tools, log: &mut String) -> Result<()> {
     check_pin(&tools.jar, TLC_SHA)?;
     check_pin(&tools.verus, VERUS_SHA)?;

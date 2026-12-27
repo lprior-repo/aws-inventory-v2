@@ -1,5 +1,3 @@
-//! CPU parallelism for a borrowed compiled catalog, without unsafe scopes,
-//! leaked backing buffers, or reparsing the catalog for every account.
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -22,14 +20,9 @@ pub enum ParallelError {
     Panicked,
 }
 
-// Debug account-future frames exceed the platform's default worker stack.
 #[cfg(debug_assertions)]
 const DEBUG_ACCOUNT_WORKER_STACK_SIZE: usize = 8_388_608;
 
-/// Run one bounded account stream on each scoped OS thread. Network/timer work
-/// uses the caller's Tokio runtime; decoding and assembly can use multiple CPU
-/// cores. Cancellation must be signalled through `cancel` from an independently
-/// polled task. All workers are joined before this function returns.
 pub async fn run_parallel(
     plan: &FleetPlan,
     shard: Shard,
@@ -66,8 +59,6 @@ fn scoped(
     selected
         .try_reserve_exact(plan.selected_count(shard))
         .map_err(inventory_fleet_core::Error::from)?;
-    // Filtering a plan preserves account order. Each job owns exactly one
-    // output slot even when it finishes on a different worker.
     selected.extend(plan.selected(shard).map(|target| Slot {
         target,
         report: OnceLock::new(),

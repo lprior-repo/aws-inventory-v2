@@ -1,4 +1,3 @@
-//! Read the paired database run's settings without putting a URL in argv or diagnostics.
 use super::SuiteResult;
 use sqlx::{ConnectOptions, Connection, postgres::PgConnectOptions};
 use std::{fmt::Write as _, io::Write as _, process::ExitCode, time::Duration};
@@ -17,7 +16,6 @@ pub(super) async fn run() -> SuiteResult<ExitCode> {
 }
 
 async fn read_settings(url: &str) -> SuiteResult<Vec<Setting>> {
-    // Database errors can contain credentials or other parts of the URL.
     let options = url
         .parse::<PgConnectOptions>()
         .map_err(|_| "Invalid PostgreSQL URL")?

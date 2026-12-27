@@ -1,8 +1,4 @@
 ---- MODULE AssessmentAilib08 ----
-\* Refinement: captured scope transitions correspond to CapturedInventory projection;
-\* Run abstracts InventoryPack::run / InventoryLibrary::run coverage admission and
-\* Q07's five read-only SQL results. Exact SQL rows are independently asserted by
-\* crates/assessment/tests/ailib08.rs; rejection clears publication before return.
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANT Scenario

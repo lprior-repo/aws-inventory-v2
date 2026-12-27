@@ -1,5 +1,3 @@
-//! R07: an interrupted PostgreSQL initialization is distinguishable from a ready
-//! schema and `create` resumes it instead of failing forever.
 #[path = "postgres_support/catalog_store.rs"]
 mod catalog_store;
 mod postgres_support;
@@ -81,16 +79,12 @@ async fn given_concurrent_creators_when_database_is_empty_then_both_finish_ready
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_5000_kinds_when_initialized_then_batch_sql_counts_are_bounded() -> TestResult {
-    // Forty 125-kind batches each take the shared schema lock and a lane
-    // lock. Initial creation and publication each take one exclusive lock, and
-    // the sweep-plan and retained-history tables each serialize creation once.
     check_batch_sql_counts(PgWriteConfig::default(), 40, 84).await
 }
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_5000_kinds_when_serial_then_original_sql_budget_is_preserved() -> TestResult {
-    // Twelve kind locks plus one serialized creation per extension table family.
     check_batch_sql_counts(PgWriteConfig::new(1)?, 10, 14).await
 }
 
@@ -231,8 +225,6 @@ async fn wait_for_schema_lock_waiters(pool: &PgPool) -> TestResult {
 async fn check(pool: &PgPool, url: &str) -> TestResult {
     let parsed = DatabaseUrl::parse(url)?;
     let config = PgWriteConfig::default();
-    // Fail the last table, the only one in the second 500-table batch, after the
-    // first batch has committed.
     let (registry, bytes) = registry(501, None)?;
     let local_catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let Some(last) = registry.schemas().last() else {

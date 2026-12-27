@@ -1,6 +1,3 @@
-//! Back's target: which history entry to return to, given which entries are drawn.
-
-/// Index of the most recent history entry that is drawn on the canvas, if any.
 #[cfg_attr(flux, flux::sig(fn(drawn: &[bool][@n]) -> Option<usize{v: v < n}>))]
 pub fn back_index(drawn: &[bool]) -> Option<usize> {
     drawn.iter().rposition(|drawn| *drawn)
@@ -29,10 +26,6 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(4096))]
 
-        /// Clause 1: a selected index is inside the history.
-        /// Clause 2: the selected entry is drawn.
-        /// Clause 3: no later entry is drawn.
-        /// No drawn entry means nothing is selected.
         #[test]
         fn given_any_history_when_scanned_then_the_three_clauses_hold(
             drawn in proptest::collection::vec(any::<bool>(), 0..=64),

@@ -1,27 +1,6 @@
 ---- MODULE AssessmentAib04 ----
 EXTENDS Integers, Sequences
 
-\* Bounded CUR2 -> normalized CUR line adapter (assessment aib04).
-\*
-\* Type discipline, repairing the TLC failure recorded in
-\* target/tla/assessment_aib04/AssessmentAib04.log and the three sibling
-\* failure logs:
-\* 1. Every value slot (line item type, resource, usage interval, decimal
-\*    amount) is an element of ONE record domain with consistent field
-\*    types: {tag, text, units, fraction, start, finish}.  Absent is a typed
-\*    sentinel in that same domain, so absent evidence is never zero, never
-\*    a fabricated resource, and never compared against a scalar.
-\* 3. NoLine is a typed line sentinel in the normalized-line domain
-\*    {lineType, lineItemType, resource, interval, amount}; NoRow is a
-\*    typed row sentinel in the row domain
-\*    {lineItemType, resource, interval, amount}.
-\* 4. Every quantifier whose value is conjoined with something else is
-\*    wrapped in parentheses.  TLA+ extends a quantifier body maximally, so
-\*    "\A i \in S : P" followed by "/\ Q" would otherwise absorb Q into the
-\*    loop body and silently drop Q when the range is empty.
-\* 5. Every subscript and projection is behind a guard, so no expression
-\*    compares or extends incompatible values.
-
 Txt(s) ==
   [tag |-> "Text", text |-> s, units |-> 0, fraction |-> 0,
    start |-> 0, finish |-> 0]
@@ -46,7 +25,6 @@ Row(rowId, lineItemType, resource, interval, amount) ==
 
 NoRow == Row(0, Absent, Absent, Absent, Absent)
 
-\* Finite representative CUR2 input values.
 TypeValues == {Txt("Usage"), Txt("Fee")}
 BlankLineItemType == "   "
 ControlLineItemType == "Us\nage"
@@ -91,8 +69,6 @@ InitialRowsWithResource ==
 
 ValidRowsWithResource == InitialRowsWithResource \cup {SameSourceCorrectedFee}
 
-\* Boundary case: optional resource absent; the line is retained without a
-\* fabricated resource.
 ValidRowsWithoutResource ==
   { Row(10, t, Absent, i, a) : t \in TypeValues, i \in Intervals, a \in Amounts }
   \cup {SameSourceFee}
@@ -143,8 +119,6 @@ NamedFieldInvalid(row, fault) ==
          UsageWindowInvalid(row.lineItemType.text, row.interval.start, row.interval.finish)
     [] OTHER -> FALSE
 
-\* CUR2 row -> normalized CUR line.  Line item type, resource (Absent stays
-\* Absent), usage interval and decimal amount are preserved verbatim.
 NormalizeRow(row) ==
   [lineType |-> CurLine,
    sourceRowId |-> row.rowId,
@@ -228,8 +202,6 @@ RowErrors == { RowError(row) : row \in InvalidRows }
 
 Results == {NoResult} \cup LineOutcomes \cup RowErrors
 
-\* Total adaptation function: invalid row -> row-specific error; valid row,
-\* with or without resource -> normalized line; anything else -> NoResult.
 Adapter(row) ==
   IF row \notin InputRows THEN NoResult
   ELSE IF SingleRowFault(row) = NoFault THEN LineOutcome(row)
@@ -333,7 +305,6 @@ CanonicalBatchService(service) ==
     [] service \in {"es", "opensearch", "AmazonES", "Amazon OpenSearch Service",
                     "Amazon Elasticsearch Service"} -> "opensearch"
     [] OTHER -> ""
-
 
 ReservationResourceValid(evidence) ==
   CASE evidence.service = "ec2" ->
@@ -993,7 +964,6 @@ AcceptFirst(row) ==
         /\ singlePhase' = "Accepted"
         /\ UNCHANGED <<rejectedRow, replayOutcome, recoveryObservations>>)
 
-\* Boundary case: optional resource absent -> line retained without resource.
 Boundary(row) ==
   /\ row \in ValidRowsWithoutResource
   /\ result = NoResult
@@ -1012,9 +982,6 @@ Boundary(row) ==
         /\ singlePhase' = "Accepted"
         /\ UNCHANGED <<rejectedRow, replayOutcome, recoveryObservations>>)
 
-\* The accepted case repeated through the consuming boundary with the very
-\* same row: the observable result is preserved and the published history is
-\* two copies of that one line.
 AcceptRepeat(row) ==
   /\ row \in ValidRows
   /\ row = lastInput
@@ -1034,12 +1001,6 @@ AcceptRepeat(row) ==
         /\ repeatedSuccess' = TRUE
         /\ UNCHANGED <<singlePhase, rejectedRow, replayOutcome, recoveryObservations>>)
 
-\* Adverse case: invalid required CUR2 field -> row-specific error, run
-\* immediately after a valid accepted call (resource-bearing acceptance,
-\* resource-absent boundary acceptance, or the repeated acceptance).
-\* Nothing is published: committed and the accepted row are unchanged, so
-\* the rejected call neither reuses nor overwrites a stale successful result
-\* and produces no partial publication.
 Adverse(row) ==
   /\ row \in InvalidRows
   /\ lastInput = acceptedRow
@@ -1084,7 +1045,6 @@ RecoverReplay ==
   /\ UNCHANGED <<committed, acceptedRow, acceptedCalls, consumerObservations,
                  repeatedSuccess, rejectedRow, replayOutcome, batchVars>>
 
-\* A completed observation may stutter; it publishes nothing.
 Terminal ==
   /\ result.kind \in {"Line", "RowError"}
   /\ UNCHANGED vars
@@ -1116,9 +1076,6 @@ CommittedIsAcceptedLine ==
   (\A i \in 1..Len(committed) :
        committed[i] = LineOutcome(acceptedRow))
 
-\* During a rejection the published history is still exactly the accepted
-\* line(s): all entries normalize one valid accepted row, and the observable
-\* resource of that line is either a real resource or the typed Absent.
 FailureCommittedOK ==
   IF Len(committed) \in 1..2
   THEN (/\ acceptedRow \in ValidRows
@@ -1434,7 +1391,6 @@ TypeOK ==
   /\ (singlePhase # "Recovered" => recoveryObservations = <<>>)
   /\ SingleStateOK
 
-\* Published history is the accepted line, unaffected by any rejection.
 AcceptedHistoryOK ==
   /\ Len(committed) = acceptedCalls
   /\ Len(consumerObservations) = acceptedCalls
@@ -1492,8 +1448,6 @@ NoStaleOK ==
         /\ result.sourceRow # acceptedRow)
   ELSE TRUE
 
-\* CUR2 row with resource => normalized line that still carries that
-\* resource.
 ResourcePreservedOK ==
   IF result.kind = "Line" /\ result.sourceRow \in ValidRowsWithResource
   THEN (/\ result.line.lineType = CurLine
@@ -1501,8 +1455,6 @@ ResourcePreservedOK ==
         /\ result.line.resource = result.sourceRow.resource)
   ELSE TRUE
 
-\* Field-for-field normalization; an absent resource stays absent instead of
-\* acquiring a fabricated one.
 NormalizationOK ==
   IF result.kind = "Line"
   THEN (/\ result.line \in NormalizedLines

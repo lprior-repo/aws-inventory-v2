@@ -19,15 +19,11 @@ vars == <<phase,inner,frame,context,filter,contract,op,outcome,accepted,expired>
 
 NoToken == [nonce |-> "none", q |-> "none", c |-> "none", keyInFilter |-> FALSE]
 
-(* Each initial state owns a single transaction (80-94); context "live" is
-   one attempt opened by Reader::live_page, not a reusable public handle. *)
 Init ==
   /\ phase = "Ready" /\ inner = TRUE /\ frame = FALSE /\ expired = FALSE
   /\ context \in Contexts /\ filter \in Filters /\ contract \in Contracts
   /\ op = "none" /\ outcome = "none" /\ accepted = NoToken
 
-(* reader.rs:211-215 and cursor.rs:57-73. No token, ordinary match, or
-   an abstract rejected key/token; checked before entering native.take. *)
 Tokens == [nonce : Contexts, q : Filters, c : Contracts, keyInFilter : BOOLEAN]
 TokenChecks(t) ==
   IF t = NoToken THEN TRUE
@@ -39,7 +35,6 @@ RejectToken(t) ==
   /\ outcome' = "cursor-rejected"
   /\ UNCHANGED <<phase,inner,frame,context,filter,contract,op,accepted,expired>>
 
-(* native.rs:149-153,168-174,201-209; error.rs:76-84. No in-flight frame. *)
 BeforeTake(o) ==
   /\ phase \in {"Ready","Exhausted"}
   /\ o \in {"invalid","missing","cancel-before"}
@@ -50,8 +45,6 @@ TimePasses ==
   /\ ~expired /\ expired' = TRUE
   /\ UNCHANGED <<phase,inner,frame,context,filter,contract,op,outcome,accepted>>
 
-(* NativeSnapshot::take checks deadline first, and an empty Option also
-   yields SnapshotExpired. Expiration can sit latent in the ready handle. *)
 TakeUnavailable ==
   /\ phase = "Exhausted" \/ (phase = "Ready" /\ expired)
   /\ phase' = "Exhausted" /\ inner' = FALSE /\ outcome' = "expired"
@@ -65,8 +58,6 @@ TakeRead(k,t) ==
   /\ op' = k /\ accepted' = t /\ outcome' = "none"
   /\ UNCHANGED <<context,filter,contract,expired>>
 
-(* Success reinserts synchronously before native output returns. Cursor
-   serialization is afterwards and contains no interior suspension point. *)
 NativeReadOk ==
   /\ phase = "Borrowed"
   /\ phase' = IF op = "page" THEN "Encode" ELSE "Ready"
@@ -78,9 +69,6 @@ Encode(o) ==
   /\ phase' = "Ready" /\ outcome' = o
   /\ UNCHANGED <<inner,frame,context,filter,contract,op,accepted,expired>>
 
-(* backend error exits at the inner ?; deadline timeout exits at the
-   outer ?; select cancellation drops the native future. All three
-   drop its owning frame, leaving the caller's Option empty. *)
 ReadExit(o) ==
   /\ phase = "Borrowed"
   /\ o \in {"backend-error","timeout","cancel-in-read"}
@@ -89,10 +77,6 @@ ReadExit(o) ==
   /\ inner' = (phase' = "Ready") /\ frame' = FALSE /\ outcome' = o
   /\ UNCHANGED <<context,filter,contract,op,accepted,expired>>
 
-(* native.rs:269-276. A details/detail read can fail with ResourceBudget
-   after the handle is taken; finish_read restores it, so the snapshot
-   stays usable. BudgetDropsHandle is the regression switch: TRUE drops
-   the handle instead. *)
 ResourceBudgetExit ==
   /\ phase = "Borrowed"
   /\ op \in {"detail","details"}
@@ -101,8 +85,6 @@ ResourceBudgetExit ==
   /\ frame' = FALSE /\ outcome' = "resource-budget"
   /\ UNCHANGED <<context,filter,contract,op,accepted,expired>>
 
-(* finish(self) consumes the public handle even if its wrapper doesn't
-   poll native.finish. No commit/rollback outcome is inferred from cancel. *)
 BeginFinish ==
   /\ phase = "Ready" /\ ~expired
   /\ phase' = "Finishing" /\ inner' = FALSE /\ frame' = TRUE /\ outcome' = "none"

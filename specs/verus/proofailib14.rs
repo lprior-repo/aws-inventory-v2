@@ -1,30 +1,3 @@
-//! Verus proof bridge for the aws-inventory-v2-ailib14 topics query pack.
-//!
-//! Every obligation calls the real production pure core: the SQL decisions in
-//! `crates/assessment/src/query/q03/decision.rs` (the exact functions the q03
-//! evaluator uses for typed equality, row admission, group membership and
-//! counted aggregation) and `crates/assessment/src/query/library/decision_core.rs`
-//! (the exact functions the coverage gate, scope lookup, identity-repeat guard
-//! and row projection call). No formula is restated and no shadow result type
-//! exists: each question's answer is the aggregate value produced by the same
-//! helpers the production query pipeline calls, over the two-account captured
-//! topic fixture.
-//!
-//! Obligations discharged:
-//! - exact ordered five-row projection for Identifiers and MissingDetails;
-//! - exact grouped COUNT(1) answers for CountByAccount and CountByRegion,
-//!   with an out-of-fixture key counted as zero and cross-account keys
-//!   excluded (the fixture has no such row, so no row is invented);
-//! - exact ByState groups where unobserved state rows are admitted by the
-//!   same filter the evaluator uses (state_observed == false), so an
-//!   unknown/null state never merges into an observed group;
-//! - a rejected (CoverageIncomplete) invocation publishes no row via
-//!   `published_row`, and a recovered complete fold publishes again, with a
-//!   fresh fold so no stale rows survive; `require_scope_index` rejects the
-//!   missing scope instead of defaulting;
-//! - repeated identity with the same payload is Duplicate (no duplicated
-//!   aggregate) and with a different payload is Conflict, independent of
-//!   argument order.
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
@@ -867,7 +840,6 @@ fn rejected_then_recovered_fold_publishes_no_stale_rows() {
     let (a_unfiltered, b_unfiltered, a_for_a, b_for_a, a_for_b, b_for_b) = flags;
     assert(a_unfiltered && b_unfiltered && a_for_a && !b_for_a && !a_for_b && b_for_b);
     let rows = fixture();
-    // The accepted invocation completes both scopes and publishes the row.
     let accepted_a = production_query_core::coverage_scope_step(false, true, a_unfiltered, true);
     let accepted_b = production_query_core::coverage_scope_step(
         accepted_a.0,
@@ -878,10 +850,6 @@ fn rejected_then_recovered_fold_publishes_no_stale_rows() {
     let accepted = production_query_core::coverage_scope_result(accepted_b.0, accepted_b.1);
     let accepted_published = production_query_core::published_row(accepted, Some(rows.a_fifo));
     assert(accepted && accepted_published.is_some());
-    // The immediately following rejected invocation starts a fresh fold: the
-    // account A scope is present but incomplete, so the fold cannot complete
-    // and nothing of the previous answer is published, not even a row of the
-    // separately complete scope B.
     let rejected_a = production_query_core::coverage_scope_step(false, true, a_unfiltered, false);
     let rejected_b = production_query_core::coverage_scope_step(
         rejected_a.0,
@@ -893,8 +861,6 @@ fn rejected_then_recovered_fold_publishes_no_stale_rows() {
     let stale_a = production_query_core::published_row(rejected, Some(rows.a_fifo));
     let stale_b = production_query_core::published_row(rejected, Some(rows.b_fifo));
     assert(!rejected && stale_a.is_none() && stale_b.is_none());
-    // Recovery is again a fresh fold and publishes only after both scopes are
-    // complete, so the recovered answer contains no residue of the rejection.
     let recovered_a = production_query_core::coverage_scope_step(false, true, a_unfiltered, true);
     let recovered_b = production_query_core::coverage_scope_step(
         recovered_a.0,
@@ -935,4 +901,4 @@ fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture(
 fn main() {
 }
 
-} // verus!
+}

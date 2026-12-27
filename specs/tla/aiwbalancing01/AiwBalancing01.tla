@@ -7,9 +7,6 @@ NoTargets == "balancing.lb_no_targets"
 EmptyListeners == "balancing.empty_listener_set"
 IDs == {NoTargets, EmptyListeners}
 NoAmount == -1
-\* Time is modelled in seconds: the millisecond values (2592000000, 86400000)
-\* exceed TLC's integer range. Scaling by 1000 preserves every comparison,
-\* difference and modulus used by IntervalFault.
 LOOKBACK_SECS == 2592000
 DAY_SECS == 86400
 InitialClassification == [

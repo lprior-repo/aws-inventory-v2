@@ -84,8 +84,6 @@ fn portable_rejection_hides_unverified_counts_in_the_rendered_app() -> TestResul
 fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
     supervised(|| {
         let (mut cx, mut app) = app()?;
-        // Row "c" shares account-b/region-b but brings its own kind, so the
-        // account and region rails mix counts (2 and 1) while kinds stay at 1.
         let rows = ["a", "b", "c"]
             .map(|id| Row {
                 account: format!("account-{}", if id == "c" { "b" } else { id }),
@@ -122,9 +120,6 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
             (ids!(euwest_button), ids!(euwest_mark), "region-a"),
             (ids!(s3_button), ids!(s3_mark), "kind-b"),
         ];
-        // Unfiltered: each chip shows how many loaded rows carry its value.
-        // The rail ranks values by count, so the two-row values take the
-        // first slot and the count follows the value through that ordering.
         for (button, label, count) in [
             (ids!(prod_button), "account-b", 2),
             (ids!(staging_button), "account-a", 1),
@@ -150,8 +145,6 @@ fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
                 move |app| app.handle_event(cx, &Event::Actions(actions))
             });
             assert!(app.ui.widget(&mut cx, mark).visible(), "{label}");
-            // A facet filter makes the loaded rows a subset, so every rail
-            // drops its counts, not only the rail that was filtered.
             assert_eq!(app.ui.widget(&mut cx, button).text(), label);
             for (other, _, other_label) in chips {
                 assert_eq!(app.ui.widget(&mut cx, other).text(), other_label);
@@ -314,7 +307,6 @@ fn given_row_deleted_between_pages_when_viewer_auto_pages_then_it_reaches_the_la
             WorkerEvent::Snapshot { rows, total: 1001, has_more: true, error: None, .. }
                 if rows.len() == 500
         ));
-        // Delete from the already-read slice before its continuation is requested.
         runtime.block_on(async {
             let writer = sqlx::PgPool::connect(fixture.url()).await?;
             let deleted = sqlx::query("DELETE FROM inventory.resources WHERE id='item-0000'")
@@ -632,8 +624,6 @@ fn given_live_app_with_blocked_output_when_shutdown_event_arrives_then_timer_and
     })
 }
 
-/// A selected row with a loaded record, so the details pane shows real links.
-/// Its id differs from its name so a test can tell which one the pane shows.
 fn selected_row(app: &mut App, cx: &mut Cx) -> TestResult<Row> {
     let row = Row {
         account: "111111111111".into(),
@@ -655,8 +645,6 @@ fn selected_row(app: &mut App, cx: &mut Cx) -> TestResult<Row> {
         tags_truncated: false,
         tag_observation: None,
     };
-    // No worker is running in this fixture, so apply the selection to the
-    // table directly, then let the app render the details pane from it.
     let selected = app
         .table(cx)
         .borrow_mut::<ResourceTable>()
@@ -668,8 +656,6 @@ fn selected_row(app: &mut App, cx: &mut Cx) -> TestResult<Row> {
     Ok(row)
 }
 
-/// Load rows whose account, region and kinds match the selected row, so the
-/// facet rails have chips that a details link can mark as active.
 fn load_matching_rows(app: &mut App, cx: &mut Cx, row: &Row) -> TestResult {
     let make = |id: &str, kind: &str| Row {
         account: row.account.clone(),
@@ -696,8 +682,6 @@ fn load_matching_rows(app: &mut App, cx: &mut Cx, row: &Row) -> TestResult {
         .ok_or("missing inventory table")?
         .apply_snapshot(cx, crate::data::Counts::default(), rows, 3, false, None);
     app.refresh(cx);
-    // The loaded page contains the selected key, so the selection survives it
-    // and the details pane still shows the same row.
     assert_eq!(
         selected(app, cx).map(|selected| selected.key).as_deref(),
         Some(row.key.as_str())
@@ -720,8 +704,6 @@ fn click(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
     with_gated_worker(app, |app| app.handle_event(cx, &Event::Actions(actions)));
 }
 
-/// Select a different row through the app's own selection path, and check
-/// that the selection landed on that row.
 fn switch_selection(app: &mut App, cx: &mut Cx, row: Row) {
     let key = row.key.clone();
     with_gated_worker(app, |app| {
@@ -776,8 +758,6 @@ fn detail_links_filter_the_rail_and_leave_other_facets_alone() -> TestResult {
         let selected = selected_row(&mut app, &mut cx)?;
         load_matching_rows(&mut app, &mut cx, &selected)?;
 
-        // The kind link shows the friendly two-part name, and clicking it
-        // filters by the underlying kind while account and region stay clear.
         assert_eq!(
             app.ui.button(&mut cx, ids!(detail_kind)).text(),
             "S3 · Bucket"
@@ -785,8 +765,6 @@ fn detail_links_filter_the_rail_and_leave_other_facets_alone() -> TestResult {
         click(&mut app, &mut cx, ids!(detail_kind));
         let filter = app.filter(&mut cx);
         assert_eq!(filter.kind.as_deref(), Some("AWS::S3::Bucket"));
-        // The other facets stay clear in the filter, in their inputs and in
-        // the rail marks, so nothing but the kind rail reads as active.
         assert_eq!(filter.account, None);
         assert_eq!(filter.region, None);
         for input in [ids!(account_filter_input), ids!(region_filter_input)] {
@@ -795,13 +773,10 @@ fn detail_links_filter_the_rail_and_leave_other_facets_alone() -> TestResult {
         for mark in [ids!(prod_mark), ids!(useast_mark)] {
             assert!(!app.ui.widget(&mut cx, mark).visible());
         }
-        // The rail's own text input follows, so the chip and the input agree.
         assert_eq!(
             app.ui.text_input(&mut cx, ids!(kind_filter_input)).text(),
             "AWS::S3::Bucket"
         );
-        // With two buckets loaded the kind ranks into the first chip slot.
-        // The filter is now active, so the chip is marked and shows no count.
         assert_eq!(
             app.ui.button(&mut cx, ids!(ec2_button)).text(),
             "S3 · Bucket"
@@ -839,8 +814,6 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
     supervised(|| {
         let (mut cx, mut app) = app()?;
         selected_row(&mut app, &mut cx)?;
-        // The pane shows the resource id and its name in separate fields, so
-        // the id the Copy button acts on is the one shown here.
         assert_eq!(app.ui.label(&mut cx, ids!(detail_id)).text(), "bucket-7");
         assert_eq!(
             app.ui.label(&mut cx, ids!(detail_name)).text(),
@@ -857,11 +830,8 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
             "Copied"
         );
         assert!(!app.copy_feedback.is_empty());
-        // The label reverts when the timer this click armed fires.
         let armed = app.copy_feedback.0;
 
-        // Re-selecting the row that is already selected is not a change, so
-        // with no worker to accept it the feedback stays where it was.
         let same = selected(&app, &mut cx).ok_or("missing selected row")?;
         assert!(!app.request_selection(&mut cx, same));
         assert_eq!(
@@ -872,7 +842,6 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
             app.copy_feedback.0, armed,
             "unchanged selection rearmed the timer"
         );
-        // Firing the armed timer reverts the label while the row stays selected.
         app.handle_event(
             &mut cx,
             &Event::Timer(TimerEvent {
@@ -885,7 +854,6 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
             "Copy ID"
         );
         assert!(app.copy_feedback.is_empty());
-        // Copy again, so the selection change below has live feedback to clear.
         click(&mut app, &mut cx, ids!(copy_resource_id));
         assert_eq!(
             app.ui.button(&mut cx, ids!(copy_resource_id)).text(),
@@ -893,8 +861,6 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
         );
         let armed = app.copy_feedback.0;
 
-        // Selecting a different resource must not leave "Copied" beside an ID
-        // that was never copied.
         let other = Row {
             id: "bucket-8".into(),
             name: "Bucket eight".into(),
@@ -907,9 +873,6 @@ fn copy_id_reports_copied_and_resets_when_the_selection_changes() -> TestResult 
             "Copy ID"
         );
         assert!(app.copy_feedback.is_empty());
-        // A timer event for the feedback that was just cleared leaves the
-        // label alone. Whether the timer itself was stopped is not
-        // observable here.
         app.handle_event(
             &mut cx,
             &Event::Timer(TimerEvent {
@@ -961,8 +924,6 @@ fn show_all_tags_expands_and_collapses_only_the_selected_row() -> TestResult {
             "Show all tags"
         );
 
-        // Expansion belongs to one row. Selecting a different resource, with
-        // fewer tags of its own, shows that resource's tags collapsed.
         click(&mut app, &mut cx, ids!(detail_all_tags));
         let second = Row {
             id: "bucket-8".into(),
@@ -980,8 +941,6 @@ fn show_all_tags_expands_and_collapses_only_the_selected_row() -> TestResult {
             app.ui.button(&mut cx, ids!(detail_all_tags)).text(),
             "Show all tags"
         );
-        // Returning to the first resource shows it expanded again: expansion
-        // is remembered per row, not dropped when the selection moves.
         switch_selection(&mut app, &mut cx, first);
         assert_eq!(app.ui.label(&mut cx, ids!(detail_id)).text(), "bucket-7");
         assert!(
@@ -1006,7 +965,6 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
         assert!(!app.reduced_motion);
         let toggle = app.ui.check_box(&cx, ids!(motion_toggle));
 
-        // Start a scene fade so the toggle has something to stop.
         app.scene_frame = cx.new_next_frame();
 
         toggle.set_active(&mut cx, true, Animate::No);
@@ -1030,11 +988,8 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
         );
         assert!(surfaces_reduced(&app, &cx, true));
         assert!(app.palette_fade_snaps);
-        // Turning the toggle on ends the scene fade.
         assert_eq!(app.scene_frame, NextFrame::default());
 
-        // Turning motion back on is not a one-way switch: both surfaces
-        // follow the toggle back.
         toggle.set_active(&mut cx, false, Animate::No);
         let actions = cx.capture_actions(|cx| {
             cx.widget_action(toggle.widget_uid(), CheckBoxAction::Change(false))
@@ -1060,8 +1015,6 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
     })
 }
 
-/// Whether the table, the Collection status panel and the Overview panel all
-/// read `reduced` back from their own state.
 fn surfaces_reduced(app: &App, cx: &Cx, reduced: bool) -> bool {
     let table = app
         .ui

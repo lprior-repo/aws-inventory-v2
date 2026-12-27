@@ -1,6 +1,3 @@
-//! The command palette's app side: opening and closing its overlay, matching as
-//! the query changes, the keys it owns while open, and running a result.
-
 use super::*;
 use crate::dag::estate::EstateMap;
 use crate::dag::widget::DagView;
@@ -9,11 +6,8 @@ use crate::palette::{
     retake_palette_focus,
 };
 
-/// Draws given to the palette's input to take the keyboard after it opens.
 const PALETTE_FOCUS_ATTEMPTS: u8 = 8;
 
-/// One result slot, top to bottom: its wrapper, its row button and the glyph for each kind
-/// of result.
 struct PaletteSlotIds {
     slot: &'static [LiveId],
     row: &'static [LiveId],
@@ -105,16 +99,12 @@ impl App {
         self.ui.redraw(cx);
     }
 
-    /// Closes the palette and hands the keyboard back where it was. Does nothing
-    /// when the palette is already closed.
     pub(super) fn close_command_palette(&mut self, cx: &mut Cx) {
         self.focus_palette_attempts = 0;
         cx.set_key_focus(Area::Empty);
         self.ui.modal(cx, ids!(palette)).close(cx);
     }
 
-    /// Matches `query` against the loaded rows, reading them where the table
-    /// keeps them.
     fn palette_items_for(&self, cx: &mut Cx, query: &str) -> Vec<PaletteItem> {
         self.table(cx).borrow::<ResourceTable>().map_or_else(
             || palette_matches(query, &[]),
@@ -122,7 +112,6 @@ impl App {
         )
     }
 
-    /// Recomputes the results when the query text changes, and shows them.
     pub(super) fn handle_palette(&mut self, cx: &mut Cx, actions: &Actions) {
         if let Some(text) = self.ui.text_input(cx, ids!(palette_input)).changed(actions) {
             self.sync_palette_query(cx, &text);
@@ -138,8 +127,6 @@ impl App {
         }
     }
 
-    /// Matches `query` if it differs from the last one matched. The input's text
-    /// is read again before a key acts, so a result never lags the typed query.
     fn sync_palette_query(&mut self, cx: &mut Cx, query: &str) {
         if query == self.palette_query {
             return;
@@ -150,8 +137,6 @@ impl App {
         self.render_palette(cx);
     }
 
-    /// Writes the results into the rows, hides the spare slots, picks each row's glyph by its
-    /// kind and highlights the cursor.
     fn render_palette(&self, cx: &mut Cx) {
         for (slot, ids) in PALETTE_SLOTS.iter().enumerate() {
             let item = self.palette_items.get(slot);
@@ -168,7 +153,6 @@ impl App {
                 let resource_icon = self.ui.widget(cx, ids.resource_icon);
                 action_icon.set_visible(cx, is_action);
                 resource_icon.set_visible(cx, !is_action);
-                // The glyph is muted, or accent on the highlighted row.
                 let selected = slot == self.palette_cursor;
                 let mut glyph = if is_action {
                     action_icon
@@ -190,8 +174,6 @@ impl App {
         self.ui.label(cx, ids!(palette_hint)).set_text(cx, hint);
     }
 
-    /// Keys while the palette is open. It owns the arrows, Enter and Escape, and
-    /// typing goes to its input, so none of them reach the table.
     pub(super) fn handle_palette_key(&mut self, cx: &mut Cx, key: KeyCode) {
         let text = self.ui.text_input(cx, ids!(palette_input)).text();
         self.sync_palette_query(cx, &text);
@@ -209,7 +191,6 @@ impl App {
         }
     }
 
-    /// Moves the highlight one row, wrapping at either end.
     fn step_palette_cursor(&mut self, cx: &mut Cx, forward: bool) {
         let len = self.palette_items.len();
         if len == 0 {
@@ -226,7 +207,6 @@ impl App {
         self.render_palette(cx);
     }
 
-    /// Closes the palette, then runs the result.
     fn run_palette_item(&mut self, cx: &mut Cx, item: PaletteItem) {
         self.close_command_palette(cx);
         match item {
@@ -235,7 +215,6 @@ impl App {
         }
     }
 
-    /// Runs an action through the same handlers its control uses.
     fn run_palette_action(&mut self, cx: &mut Cx, action: PaletteAction) {
         match action {
             PaletteAction::GoInventory => self.set_view_mode(cx, ViewMode::Table),
@@ -258,8 +237,6 @@ impl App {
         }
     }
 
-    /// Fits the map on screen: the estate map or the relationship canvas. Any
-    /// other view has no map to fit.
     fn fit_active_map(&mut self, cx: &mut Cx) {
         match self.view_mode {
             ViewMode::Estate => {
@@ -296,7 +273,6 @@ impl App {
         }
         let key = row.key.clone();
         if self.display_position(cx, &key).is_none() {
-            // A CHANGED window can hide a loaded row, so widen it to show the row.
             self.set_changed_within(cx, ChangedWithin::Any);
         }
         self.request_selection(cx, row);
@@ -318,9 +294,6 @@ impl App {
         self.ui.widget(cx, ids!(palette_input)).key_focus(cx)
     }
 
-    /// Appends typed text while the palette is open and its input lacks the
-    /// keyboard, so keystrokes sent right after it opens are not lost. Once the
-    /// input has focus it takes the text itself and this does nothing.
     pub(super) fn buffer_palette_text(&mut self, cx: &mut Cx, typed: &str) {
         if !app_applies_typing(self.palette_open(cx), self.palette_input_focused(cx)) {
             return;
@@ -330,7 +303,6 @@ impl App {
         self.set_palette_query(cx, &query);
     }
 
-    /// Removes the last character while the app owns typing (see `buffer_palette_text`).
     fn backspace_palette_query(&mut self, cx: &mut Cx) {
         if !app_applies_typing(self.palette_open(cx), self.palette_input_focused(cx)) {
             return;
@@ -347,10 +319,6 @@ impl App {
         self.sync_palette_query(cx, query);
     }
 
-    /// Gives the palette's input the keyboard. The modal hands its content the
-    /// keyboard on the draw that first shows it, which can come after an earlier
-    /// attempt, so the attempt is retried on the next draws until the input holds
-    /// it. Nothing is retaken once the palette has closed.
     pub(super) fn settle_palette_focus(&mut self, cx: &mut Cx) {
         let open = self.palette_open(cx);
         if !retake_palette_focus(
@@ -371,7 +339,6 @@ impl App {
     }
 }
 
-/// Paints a result row as the highlighted one or as a resting one.
 fn paint_row(cx: &mut Cx, mut button: ButtonRef, selected: bool) {
     if selected {
         script_apply_eval!(cx, button, {

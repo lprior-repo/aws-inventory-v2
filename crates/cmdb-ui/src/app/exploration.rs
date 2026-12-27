@@ -1,8 +1,3 @@
-//! The explorer in the Relationships view. It holds the accumulated graph: a
-//! resource's neighbourhood is seeded when Relationships opens, and each expand
-//! merges the loader's answer in place. Plain clicks only select; the controls,
-//! double-click and Enter map onto the explorer's own operations here.
-
 use super::*;
 use crate::dag::widget::{DagEdgeAction, DagView, EdgeDetail};
 use crate::data::{Graph, Row};
@@ -12,14 +7,10 @@ use crate::explore::pending::Purpose;
 use crate::explore::{ExploreGraph, Hood, LegendRow, NeighbourRow, PageRequest, source_words};
 use crate::table::badge::badge_colour;
 
-/// Trail crumbs the bar shows, most recent last.
 const CRUMBS: usize = 8;
-/// Characters a crumb keeps before it is cut with an ellipsis.
 const CRUMB_CHARS: usize = 18;
-/// Most selections the Back history keeps.
 const HISTORY_CAP: usize = 32;
 
-/// Window width from which the explorer panel opens by default.
 const EXPLORE_PANEL_BREAKPOINT: f64 = 1_280.0;
 
 const LEGEND_KIND_IDS: [&[LiveId]; LEGEND_ROWS] = [
@@ -266,7 +257,6 @@ const CRUMB_IDS: [&[LiveId]; CRUMBS] = [
     ids!(explore_crumb_7),
 ];
 
-/// An answer the explorer takes: what it was asked for, and the neighbourhood.
 pub(super) struct ExploreAnswer {
     purpose: Purpose,
     hood: Hood,
@@ -274,24 +264,19 @@ pub(super) struct ExploreAnswer {
     root_row: Row,
 }
 
-/// One explorer load to send: the neighbourhood of `row`, or one page of a stack of it.
 pub(super) struct Load {
     pub(super) row: Row,
     pub(super) page: Option<crate::worker::GroupPageRequest>,
-    /// Echoed by the worker's one answer; see `explore::pending`.
     pub(super) ticket: u64,
 }
 
 impl App {
-    /// Whether the explorer owns the canvas: Relationships is open, no path or
-    /// impact overlay is shown, and the explorer holds a resource.
     pub(super) fn explore_active(&self) -> bool {
         self.view_mode == ViewMode::Graph
             && self.topology_graph().is_none()
             && !self.explore.is_empty()
     }
 
-    /// The drawn graph and its marks, while the explorer owns the canvas.
     pub(super) fn explore_drawn(&self) -> Option<(Graph, Marks)> {
         self.explore_active().then(|| {
             let (graph, mut marks) = canvas::drawn(&self.explore.visible());
@@ -300,10 +285,6 @@ impl App {
         })
     }
 
-    /// Whether the side panel is open: the user's choice, else open from the
-    /// breakpoint width up.
-    /// Whether a window of `width` closes the open panel: the panel shuts below the
-    /// breakpoint, and the user reopens it.
     pub(super) fn panel_closes_on_resize(open: bool, width: f64) -> bool {
         open && width < EXPLORE_PANEL_BREAKPOINT
     }
@@ -313,7 +294,6 @@ impl App {
             .unwrap_or(self.window_width >= EXPLORE_PANEL_BREAKPOINT)
     }
 
-    /// Drawn resources the find box matches, in id order; empty while the box is empty.
     fn explore_find_matches(&self) -> Vec<String> {
         let query = self.explore_find_query.trim();
         if query.is_empty() {
@@ -322,7 +302,6 @@ impl App {
         self.explore.find(query)
     }
 
-    /// The edge the canvas has selected: its endpoints, relation and source.
     fn explore_edge_detail(&self, cx: &mut Cx) -> Option<EdgeDetail> {
         let widget = self.ui.widget(cx, ids!(dag));
         let dag = widget.borrow::<DagView>()?;
@@ -330,7 +309,6 @@ impl App {
         dag.edge_detail(slot)
     }
 
-    /// A resource's name, or its id when the explorer has no name for it.
     fn explore_label(&self, id: &str) -> String {
         let name = self.explore.name(id);
         if name.is_empty() {
@@ -347,7 +325,6 @@ impl App {
         }
     }
 
-    /// Drops the canvas and table selection; the inspector follows the table.
     fn clear_explore_selection(&mut self, cx: &mut Cx) {
         let widget = self.ui.widget(cx, ids!(dag));
         if let Some(mut dag) = widget.borrow_mut::<DagView>() {
@@ -358,8 +335,6 @@ impl App {
         }
     }
 
-    /// After a legend press: the edge selection is dropped, and so is the node
-    /// selection when its kind is now hidden.
     fn after_legend_toggle(&mut self, cx: &mut Cx) {
         self.clear_explore_edge(cx);
         if let Some(row) = self.selected_row(cx)
@@ -370,7 +345,6 @@ impl App {
         self.refresh(cx);
     }
 
-    /// Hover on a neighbour row shows its kind in full when the panel cuts it short.
     fn handle_neighbour_tips(&mut self, cx: &mut Cx, actions: &Actions) {
         for (index, row_id) in NEIGHBOUR_ROW_IDS.iter().enumerate() {
             let row = self.ui.view(cx, row_id);
@@ -395,7 +369,6 @@ impl App {
         }
     }
 
-    /// The side panel's actions: toggle, legend, neighbours, find and the edge card.
     fn handle_explore_panel(&mut self, cx: &mut Cx, actions: &Actions) {
         if self
             .ui
@@ -403,7 +376,6 @@ impl App {
             .clicked(actions)
         {
             self.explore_panel_pref = Some(!self.explore_panel_open());
-            // The canvas changes width with the panel, so the graph frames again as Fit does.
             self.explore_reframe = true;
             self.refresh(cx);
         }
@@ -513,8 +485,6 @@ impl App {
         }
     }
 
-    /// Opening Relationships. A resource the explorer already holds as its root keeps
-    /// its accumulated graph; any other selection re-seeds from the loader.
     pub(super) fn explore_seed_selected(&mut self, cx: &mut Cx) {
         let Some(row) = self.selected_row(cx) else {
             return;
@@ -525,7 +495,6 @@ impl App {
         self.explore_seed_row(cx, row);
     }
 
-    /// Starts the explorer over at `row`: the previous graph, history and loads go.
     fn explore_seed_row(&mut self, cx: &mut Cx, row: Row) {
         self.explore = ExploreGraph::default();
         self.explore_rows.clear();
@@ -548,8 +517,6 @@ impl App {
         );
     }
 
-    /// Selects `row` inside the explorer. The loaded graph is kept and nothing is
-    /// requested, so a plain click never reloads the canvas.
     pub(super) fn explore_select_row(&mut self, cx: &mut Cx, row: Row) -> bool {
         let changed = self
             .table(cx)
@@ -562,11 +529,8 @@ impl App {
         changed
     }
 
-    /// A plain click on a drawn node: selects it, keeps the previous selection for
-    /// Back, and puts the node on the trail.
     pub(super) fn explore_select(&mut self, cx: &mut Cx, id: &str) {
         if canvas::is_stack(id) {
-            // A stack is selected by its id alone; Enter then unfolds it.
             self.explore_stack = Some(id.to_owned());
             self.refresh(cx);
             return;
@@ -588,8 +552,6 @@ impl App {
         self.refresh(cx);
     }
 
-    /// Asks the loader for `row`'s neighbourhood; the answer merges in place. The
-    /// node is selected too, so the inspector follows the expansion.
     pub(super) fn explore_expand(&mut self, cx: &mut Cx, row: Row) {
         let id = row.key.clone();
         self.explore_stack = None;
@@ -613,7 +575,6 @@ impl App {
         self.refresh(cx);
     }
 
-    /// Double-click or Enter on a drawn node: a resource expands, a stack unfolds.
     pub(super) fn explore_open(&mut self, cx: &mut Cx, id: &str) {
         match canvas::open_action(id) {
             NodeAction::Expand(id) => {
@@ -626,9 +587,6 @@ impl App {
         }
     }
 
-    /// Takes the explorer's answer to a graph load. The load is matched by the node
-    /// it was requested for and the explorer generation, never by the selection, so an
-    /// expansion still lands after the user selects another node.
     fn explore_answer(
         &mut self,
         ticket: u64,
@@ -637,7 +595,6 @@ impl App {
     ) -> Option<ExploreAnswer> {
         let pending = self.explore_pending.take(ticket)?;
         if !successful {
-            // A failed load changes nothing: no merge, no expanded mark, no empty seed.
             self.explore_failed =
                 crate::explore::pending::Pendings::retry_target(&pending.purpose, &pending.row);
             return None;
@@ -683,7 +640,6 @@ impl App {
         self.prune_explore_rows();
     }
 
-    /// Collapses an expanded node; the resources only it introduced leave too.
     pub(super) fn explore_collapse(&mut self, cx: &mut Cx, id: &str) {
         self.explore.collapse(id);
         self.prune_explore_rows();
@@ -696,8 +652,6 @@ impl App {
         self.refresh(cx);
     }
 
-    /// Brings the next members out of a folded stack. When memory is exhausted and the
-    /// store has more, the next page is requested; it unfolds when it lands.
     pub(super) fn explore_unfold(&mut self, cx: &mut Cx, id: &str) {
         let moved = self.explore.unfold(id);
         if moved == 0
@@ -714,8 +668,6 @@ impl App {
         }
     }
 
-    /// Asks for one page of a stack: the explorer's pending entry is the stack's, so the
-    /// answer joins that stack.
     fn request_explore_page(&mut self, cx: &mut Cx, stack: &str, request: PageRequest) {
         let Some(row) = self.explore_rows.get(&request.root).cloned() else {
             return;
@@ -728,7 +680,6 @@ impl App {
             limit: request.limit,
         };
         let purpose = Purpose::Page(stack.to_owned());
-        // A page already asked for is in flight; a second click must not ask again.
         if self.explore_pending.contains(&row.key, &purpose) {
             return;
         }
@@ -744,22 +695,17 @@ impl App {
         );
     }
 
-    /// A ticket no other explorer request has.
     fn next_explore_ticket(&mut self) -> u64 {
         self.explore_ticket = self.explore_ticket.saturating_add(1);
         self.explore_ticket
     }
 
-    /// Sends a load now, or queues it behind the load in flight.
     pub(super) fn explore_load(&mut self, cx: &mut Cx, load: Load) {
         if let Some(next) = self.explore_outbox.offer(load.ticket, load) {
             self.send_explore_loads(cx, next);
         }
     }
 
-    /// The one answer to an explorer request arrives. A loaded answer merges by its
-    /// ticket; a superseded one only drops the request. Either way the outbox releases
-    /// the next load for this ticket, exactly once.
     pub(super) fn apply_explore_outcome(
         &mut self,
         cx: &mut Cx,
@@ -770,7 +716,6 @@ impl App {
             crate::worker::ExploreOutcome::Loaded { graph, error } => {
                 let successful = error.is_none();
                 let answer = self.explore_answer(ticket, &graph, successful);
-                // A page only brings members into the explorer; the inspector keeps its list.
                 let page = matches!(
                     answer.as_ref().map(|answer| &answer.purpose),
                     Some(Purpose::Page(_))
@@ -788,7 +733,6 @@ impl App {
                 }
             }
             crate::worker::ExploreOutcome::Superseded => {
-                // A seed cut short by another explorer request is offered again, not lost.
                 if let Some(pending) = self.explore_pending.take(ticket) {
                     self.explore_failed = crate::explore::pending::Pendings::retry_target(
                         &pending.purpose,
@@ -802,8 +746,6 @@ impl App {
         }
     }
 
-    /// Sends `first`; a load that cannot be sent is dropped with a visible error and the
-    /// next queued load is tried, so the outbox never stalls on a failed send.
     fn send_explore_loads(&mut self, cx: &mut Cx, first: Load) {
         let mut next = Some(first);
         while let Some(load) = next.take() {
@@ -856,17 +798,13 @@ impl App {
         )
     }
 
-    /// Retry for a seed that did not load: seeds the same resource again.
     pub(super) fn explore_retry(&mut self, cx: &mut Cx) {
         if let Some(row) = self.explore_failed.clone() {
             self.explore_seed_row(cx, row);
         }
     }
 
-    /// The next Back target. Once the explorer is shown, entries no longer drawn are
-    /// skipped, so Back never selects a resource that is not on the canvas.
     pub(super) fn back_target(&mut self) -> Option<Row> {
-        // An entry is drawn when its node is on the canvas now: a folded member is not.
         let drawn: Vec<bool> = if self.explore_active() {
             let shown: std::collections::HashSet<String> = self
                 .explore
@@ -888,8 +826,6 @@ impl App {
         target
     }
 
-    /// Forgets the explorer and its loads when the worker or database changes. A seed
-    /// still waiting becomes the retry target, so the view is never silently empty.
     pub(super) fn reset_explorer(&mut self, cx: &mut Cx) {
         let interrupted = self.explore_pending.waiting_seed();
         self.explore = ExploreGraph::default();
@@ -905,7 +841,6 @@ impl App {
         self.clear_explore_selection(cx);
     }
 
-    /// Back to the seed alone: the explorer returns to its first answer.
     pub(super) fn explore_reset(&mut self, cx: &mut Cx) {
         let Some(seed) = self.explore_seed.clone() else {
             return;
@@ -924,14 +859,12 @@ impl App {
         self.refresh(cx);
     }
 
-    /// The trail entries the bar shows: the most recent `CRUMBS`, oldest first.
     fn crumb_window(&self) -> Vec<String> {
         let trail = self.explore.trail();
         let start = trail.len().saturating_sub(CRUMBS);
         trail.iter().skip(start).cloned().collect()
     }
 
-    /// A trail crumb selects its node and centres the canvas on it.
     pub(super) fn explore_crumb(&mut self, cx: &mut Cx, index: usize) {
         let window = self.crumb_window();
         if let Some(id) = window.get(index).cloned() {
@@ -940,8 +873,6 @@ impl App {
         }
     }
 
-    /// Centres the canvas on the selected node, keeping its zoom.
-    /// Frames the explorer's root with its relationships when a new graph is seeded.
     pub(super) fn focus_explore_root(&mut self, cx: &mut Cx) {
         let Some(root) = self.explore.root().map(str::to_owned) else {
             return;
@@ -981,7 +912,6 @@ impl App {
         }
     }
 
-    /// The node the canvas has selected, when the explorer owns the canvas.
     pub(super) fn explore_selected_id(&self, cx: &mut Cx) -> Option<String> {
         if !self.explore_active() {
             return None;
@@ -991,7 +921,6 @@ impl App {
         dag.selected_id().map(str::to_owned)
     }
 
-    /// Button, trail and keyboard actions for the explorer.
     pub(super) fn handle_explore_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         if let Some(id) = crate::graph_view::open_id(&self.ui, cx, actions)
             && self.explore_active()
@@ -1031,7 +960,6 @@ impl App {
         }
     }
 
-    /// Writes the explorer's status line, pin label and trail bar.
     pub(super) fn sync_explore_controls(&mut self, cx: &mut Cx, marks: Option<&Marks>) {
         let failed = self.explore.is_empty() && self.explore_failed.is_some();
         self.ui
@@ -1081,8 +1009,6 @@ impl App {
         self.sync_explore_panel(cx, marks);
     }
 
-    /// Fills the side panel: neighbour rows, legend rows, the edge card and the find
-    /// count. The panel itself shows only while the explorer owns the canvas.
     fn sync_explore_panel(&mut self, cx: &mut Cx, marks: Option<&Marks>) {
         let active = self.explore_active();
         let shown = active && self.explore_panel_open() && !self.map_focus && !self.compact_layout;
@@ -1243,9 +1169,6 @@ impl App {
             .set_text(cx, &count);
     }
 
-    /// Writes the kind legend: swatch in the kind's colour, name, count, and a toggle.
-    /// Hidden rows are dimmed and their toggle offers to show. Returns the rows that
-    /// did not fit.
     fn sync_kind_rows(&mut self, cx: &mut Cx, rows: &[LegendRow]) -> usize {
         for (index, row) in rows.iter().enumerate().take(LEGEND_ROWS) {
             self.ui
@@ -1281,8 +1204,6 @@ impl App {
         rows.len().saturating_sub(LEGEND_ROWS)
     }
 
-    /// Writes the relation legend: name, count and a toggle. Returns the rows that did
-    /// not fit.
     fn sync_relation_rows(&mut self, cx: &mut Cx, rows: &[LegendRow]) -> usize {
         for index in 0..LEGEND_ROWS {
             let row = rows.get(index);
@@ -1319,7 +1240,6 @@ impl App {
     }
 }
 
-/// Below this width or height the window is compact: the canvas hint moves to the footer.
 pub(crate) fn compact(width: f64, height: f64) -> bool {
     width < 1100.0 || height < 700.0
 }

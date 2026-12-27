@@ -127,5 +127,5 @@ fn production_write_text_hex_emission_is_exact(byte: u8) {
     });
 }
 
-} // verus!
+}
 fn main() {}

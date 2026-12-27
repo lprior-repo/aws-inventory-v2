@@ -11,10 +11,6 @@ Times == {-5, 0, 8}
 Pair(c,e) == [completed |-> c, ended |-> e]
 Missing == [kind |-> "missing", at |-> 0]
 OutcomeValues == {Missing} \cup [kind : Outcomes \ {"missing"}, at : Times]
-\* 3 = same sweep's orphan outcome, 4 = other sweep's outcome for matching raw key 1.
-\* Exactly one queue/outcome per (sweep_id, scope_key), production PK.
-\* "unclaimed" = both generations zero; "current" = both positive and equal;
-\* "mismatch" = distinct, including positive queue generation with older authority.
 Join == {k \in Keys : q[k] # "absent" /\ o[k].kind # "missing"}
 Effective == {k \in Keys : q[k] = "current"}
 Authority(k) == IF Fault = "mismatch" THEN q[k] \in {"current","mismatch"} ELSE k \in Effective

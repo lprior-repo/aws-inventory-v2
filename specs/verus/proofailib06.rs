@@ -11,8 +11,6 @@ mod decision_core;
 #[cfg(inventory_verus)]
 verus! {
 
-/// Missing or partial selected-scope evidence is rejected by the exact
-/// production admission predicate; empty selection cannot become a zero.
 fn coverage_admission_rejects_unknown_evidence() {
     let complete = decision_core::coverage_result_is_complete(true, true);
     let partial = decision_core::coverage_result_is_complete(true, false);
@@ -26,8 +24,6 @@ fn coverage_admission_rejects_unknown_evidence() {
     assert(!empty_selection);
 }
 
-/// The production fold step retains prior coverage status and marks an
-/// incomplete matching scope, without allowing unrelated scopes to change it.
 fn matching_scope_fold_preserves_adverse_status() {
     let complete = decision_core::coverage_scope_step(false, true, true, true);
     assert(complete.0 && complete.1);
@@ -39,8 +35,6 @@ fn matching_scope_fold_preserves_adverse_status() {
     assert(!accepted);
 }
 
-/// The production identity rule accepts equal repeated payloads and rejects
-/// conflicting repeats, so an ambiguous identity cannot be aggregated.
 fn identity_repeat_policy() {
     let matching_repeat = match decision_core::classify_identity_repeat(true, true) {
         decision_core::IdentityRepeat::New => false,
@@ -62,8 +56,6 @@ fn identity_repeat_policy() {
     assert(distinct_identity);
 }
 
-/// Production row admission requires every subject, contract, coverage,
-/// identity, and detail predicate; each independently missing condition fails.
 fn projection_row_admission_conjunction() {
     let valid = decision_core::projection_is_safe(true, true, true, true, true);
     let incomplete = decision_core::projection_is_safe(true, true, false, true, true);
@@ -79,8 +71,6 @@ fn projection_row_admission_conjunction() {
     assert(!missing_detail);
 }
 
-/// The actual native-kind byte comparator accepts the EIP kind and does not
-/// confuse it with EC2 instances.
 fn native_kind_comparison_is_exact() {
     let eip = [65u8, 87, 83, 58, 58, 69, 67, 50, 58, 58, 69, 73, 80];
     let instance = [65u8, 87, 83, 58, 58, 69, 67, 50, 58, 58, 73, 110, 115, 116, 97, 110, 99, 101];
@@ -126,4 +116,4 @@ fn eip_association_classification() {
 fn main() {
 }
 
-} // verus!
+}

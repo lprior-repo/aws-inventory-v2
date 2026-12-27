@@ -1,32 +1,4 @@
 ---- MODULE AssessmentWother08 ----
-(*
-Stack-level model of other.expired_sandbox_stack.
-
-Mirrors crates/assessment/src/waste/wother08.rs:
-  classify  : environment -> status -> expiry against the record's own assessment
-              instant minus one day -> retention protection; Finding and Retained are the
-              only eligible outcomes
-  assess    : records are grouped per stack. A stack is modelled as the pair of its first
-              two records (a single-record stack repeats its record); three or more records
-              are not modelled. Two records conflict when they differ in any field that
-              Group::absorb compares: the evidence (including the assessment instant and
-              the stack status), the inventory's resource list, or the stack the inventory
-              names. A conflict fails closed when some record is actionable (its
-              stack-level classification is not NotEligible) and is silent otherwise.
-              Whether the record's own resource is listed is a per-record overlay and is
-              not compared. The inventory/owner overlay applies only to would-be findings,
-              using the first failing record. NotEligible is never recorded.
-
-Abstraction of the compared values. absorb compares by equality, and classify reads the
-status only through is_terminal. The model keeps two terminal symbols (terminal_a,
-terminal_b), two non-terminal symbols (in_progress, deleted), and three resource lists
-(full, alt, partial). Any two distinct production states that are both terminal, or both
-non-terminal, produce the same classification, so the model's distinct symbols decide the
-same conflict and eligibility outcomes as the production states they stand for. Two
-distinct full resource lists produce the same outcome as the two symbols full and alt.
-
-Each stack is assessed exactly once.
-*)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
 
 Stacks == {"s1", "s2"}
@@ -59,11 +31,6 @@ Outcomes == {NotEligible, Finding, Retained, NA_MissingEnv, NA_MissingStatus, NA
              NA_MissingProtection, NA_MissingStackInventory, NA_IncompleteStackInventory,
              NA_MissingOwner, NA_IncompleteOwner, NA_OwnerExempt, NA_Conflict, NA_WrongScope}
 
-\* assessed: the record's assessment instant.
-\* stack:    "same" when inventory.stack_id names the record's stack; otherwise a foreign id.
-\* ids:      the inventory's resource list: "full" and "alt" both list the record's own
-\*           resource and differ in content; "partial" is an incomplete list.
-\* member:   "in_scope" when the record's own resource is listed, "wrong_scope" otherwise.
 Base == [env |-> "sandbox", status |-> "terminal_a", expiry |-> 8, prot |-> "unprotected",
          inv |-> "complete", owner |-> "clear", assessed |-> 10, stack |-> "same",
          ids |-> "full", member |-> "in_scope"]
@@ -121,15 +88,12 @@ InventoryOutcome(c) ==
   ELSE IF c.owner = "exempt" THEN NA_OwnerExempt
   ELSE Finding
 
-\* Group::absorb compares the evidence, the inventory's resource list and the inventory's
-\* stack. The record's own membership is a per-record overlay, so it is erased first.
 Core(c) == [c EXCEPT !.member = "in_scope"]
 Conflicting(p) == Core(p[1]) # Core(p[2])
 
 Actionable(p) ==
   ClassifyEvidence(p[1]) # NotEligible \/ ClassifyEvidence(p[2]) # NotEligible
 
-\* The first failing record decides the overlay, as in the Rust Group.
 GroupInventoryOutcome(p) ==
   IF InventoryOutcome(p[1]) # Finding THEN InventoryOutcome(p[1]) ELSE InventoryOutcome(p[2])
 
@@ -152,9 +116,6 @@ Init ==
   /\ records = [s \in Stacks |-> <<>>]
   /\ done = [s \in Stacks |-> FALSE]
 
-\* The case pair of a stack is chosen when that stack is assessed. Choosing it in Init would
-\* enumerate every pair of both stacks as a separate initial state; choosing it here reaches
-\* the same (pair, outcome) combinations with a single initial state.
 Assess(s) ==
   /\ ~done[s]
   /\ \E p \in Pairs :
@@ -189,13 +150,11 @@ RetainedRequiresProtection ==
   \A s \in Stacks :
     records[s] = <<Retained>> => /\ ~Conflicting(cases[s]) /\ cases[s][1].prot = "protected"
 
-\* A conflict is reported when some record is actionable and is silent otherwise.
 ConflictFollowsActionability ==
   \A s \in Stacks :
     done[s] /\ Conflicting(cases[s]) =>
       IF Actionable(cases[s]) THEN records[s] = <<NA_Conflict>> ELSE records[s] = <<>>
 
-\* Witness invariants: each is violated by a reachable state that records the outcome.
 NotReachedFinding == ~(\E s \in Stacks : records[s] = <<Finding>>)
 NotReachedRetained == ~(\E s \in Stacks : records[s] = <<Retained>>)
 NotReachedMissingEnvironmentTag == ~(\E s \in Stacks : records[s] = <<NA_MissingEnv>>)
@@ -211,7 +170,6 @@ NotReachedConflictingEvidence == ~(\E s \in Stacks : records[s] = <<NA_Conflict>
 NotReachedSilentConflict ==
   ~(\E s \in Stacks : done[s] /\ Conflicting(cases[s]) /\ ~Actionable(cases[s]))
 NotReachedWrongScope == ~(\E s \in Stacks : records[s] = <<NA_WrongScope>>)
-\* Two records with the same inventory and evidence, where only one resource is listed.
 NotReachedMemberPairWrongScope ==
   ~(\E s \in Stacks :
       records[s] = <<NA_WrongScope>> /\ cases[s][1].member # cases[s][2].member)

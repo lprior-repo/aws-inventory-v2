@@ -812,4 +812,4 @@ fn main() {
     unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture();
 }
 
-} // verus!
+}

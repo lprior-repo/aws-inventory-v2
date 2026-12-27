@@ -171,12 +171,7 @@ fn owns_dependencies(
     }
 }
 
-/// A dependency is owned when the facet owns the dependency path and every
-/// surviving descendant; a container owned by another facet above it does not
-/// take the path away. Only when nothing at or below the path survives (a
-/// scalar shadowed it) does the nearest owned ancestor decide.
 fn owns_path(dependency: &[Key], facet: usize, owners: &BTreeMap<Path, usize>) -> bool {
-    // Lexicographic path ordering keeps every descendant in one contiguous range.
     let mut covered = owners
         .range::<[Key], _>((
             std::ops::Bound::Included(dependency),

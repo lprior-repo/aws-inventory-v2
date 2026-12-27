@@ -1,17 +1,6 @@
 ---- MODULE UncappedConnect ----
 EXTENDS Naturals, FiniteSets
 
-\* Standalone path only. Attempts start together without admission. Each
-\* connection gets a single deadline::connect scope (socket.rs). A named
-\* endpoint may await a shared lookup, whereas a literal address skips DNS.
-\* Resolve abstracts completion of one caller's await, including a waiter
-\* that takes over a cancelled lookup. The resolver itself is not modeled.
-\* Deadline represents an inner future still Pending at timeout. Polling
-\* can instead finish the operation first, even on the last tick.
-\* A typed error can still lose a pool race before SdkConnector::call sees it.
-\* Observe abstracts the two counter updates after a surfaced deadline.
-\* Only quiescent counts are compared. Kernel timeouts, request timeouts,
-\* retries, counter saturation and interleaved snapshots are out of scope.
 CONSTANTS Attempts, Budget, SharePhase, CountDropped
 ASSUME /\ Attempts # {} /\ IsFiniteSet(Attempts)
        /\ Budget \in Nat /\ Budget > 0
@@ -43,8 +32,6 @@ Tick ==
     /\ ticks' = ticks + 1
     /\ UNCHANGED <<pc, phase, captured, expiredIn, observed>>
 
-\* SharedResolver returns before connecting. LimitedTcpConnector then hands
-\* the connected stream to TLS. Neither transition renews the deadline.
 Advance(a) ==
     /\ pc[a] \in {"dns", "tcp"}
     /\ LET p == IF pc[a] = "dns" THEN "tcp" ELSE "tls"
@@ -87,8 +74,6 @@ Next == \/ Tick
 ExactPhase == captured = expiredIn
 OnlySurfaced == \A p \in Phases :
     observed[p] = Cardinality({a \in Attempts : pc[a] = "seen" /\ expiredIn[a] = p})
-\* The finite nonterminal steps cannot cycle. Weak fairness excludes eternal
-\* stuttering before a tick, completion, cancellation or error delivery.
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 Resolved == <>Done
 ====

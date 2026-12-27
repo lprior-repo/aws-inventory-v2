@@ -406,8 +406,6 @@ fn append_reads(shape: Shape, page_rows: u16, state: State, output: &mut Vec<Cas
             continue;
         }
         for access in [Access::First, Access::Deep, Access::All] {
-            // A single-page traversal executes exactly the first-page path.
-            // Count it once instead of inflating the matrix with an alias.
             if access == Access::All
                 && filter
                     .expected(shape)

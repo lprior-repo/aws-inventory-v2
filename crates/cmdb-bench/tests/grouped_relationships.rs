@@ -1,6 +1,3 @@
-//! Supplement the grouped suite with a catalog-reviewed two-kind projection.
-//! The EC2 pages use synthetic data. The EC2 plans,
-//! field paths, relationship evidence and PostgreSQL implementation are real.
 use inventory_core::{
     catalog::runtime::{IdentityPlan, RuntimeCatalog},
     inventory::{
@@ -88,9 +85,6 @@ async fn measure(
         return Err("durability settings disabled".into());
     }
     let mut states = BTreeMap::new();
-    // Native VPC facets survive the two subnet-scope misses. A second VPC
-    // facet in us-west-2 shares the batch with 254, 255 or 256 subnets.
-    // Isolate each boundary under a fresh account within this arm.
     for second in [127_u16, 128, 129] {
         let subnets = second.saturating_add(127);
         let rows = subnets.saturating_add(1);

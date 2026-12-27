@@ -20,7 +20,6 @@ async fn native_snapshot_export_is_atomic_sorted_and_content_verified() -> TestR
     let query = reader.prepare(all())?;
     let directory = tempfile::tempdir()?;
     let output = directory.path().join("headers.cborseq");
-    // Fleet account exports run on a multithreaded executor.
     fn require_send<F: Send>(future: F) -> F {
         future
     }

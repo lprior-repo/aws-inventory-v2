@@ -1,4 +1,3 @@
-//! Check the bounded post-release result and release-reply fold projections.
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,

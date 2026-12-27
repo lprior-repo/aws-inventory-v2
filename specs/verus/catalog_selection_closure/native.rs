@@ -193,8 +193,6 @@ fn catalog() -> RuntimeCatalog<'static> {
     }
 }
 
-// Compare the entire result, including errors and source metadata, for each
-// guard, receipt and negative control.
 fn select<'a>(
     source: RuntimeCatalog<'a>,
     selectors: &[String],

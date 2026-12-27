@@ -1,18 +1,9 @@
-//! Plain-language presentation of AWS identities: the short name people use
-//! for a resource, a readable resource kind and grouped counts.
-
-/// The name a person would call a resource: its recorded name, unless that
-/// is empty or an ARN, else the meaningful tail of its ARN id
-/// (`backstage-portal-task` from `…:task-definition/backstage-portal-task:3`).
-/// Ids that are not ARNs (`vpc-064b…`, `Budget`) are already short.
 pub fn short_name<'a>(name: &'a str, id: &'a str) -> &'a str {
     let name = name.trim();
     let source = if name.is_empty() { id } else { name };
     arn_tail(source).unwrap_or(source)
 }
 
-/// The resource part of an ARN reduced to its last meaningful segment, or
-/// `None` when `value` is not an ARN.
 fn arn_tail(value: &str) -> Option<&str> {
     let resource = value.strip_prefix("arn:")?.splitn(5, ':').nth(4)?;
     let resource = resource.strip_suffix(":*").unwrap_or(resource);
@@ -41,9 +32,6 @@ fn generated_hex(value: &str) -> bool {
         && value.bytes().any(|b| b.is_ascii_alphabetic())
 }
 
-/// Writes `IAM · Managed policy` for `AWS::IAM::ManagedPolicy` (and
-/// `Bedrock · Agent` for `AWS::ApiOnly::Bedrock::Agent`) into `out`,
-/// replacing its contents. Kinds without a namespace are humanised whole.
 pub fn write_friendly_kind(kind: &str, out: &mut String) {
     out.clear();
     let short = kind
@@ -60,10 +48,6 @@ pub fn write_friendly_kind(kind: &str, out: &mut String) {
     }
 }
 
-/// `ManagedPolicy` → `Managed policy`, `DBInstance` → `DB instance`,
-/// `VPC` → `VPC`; `::` between parts reads as a space. Word breaks fall
-/// before a capital that follows a lower-case letter or digit, or that ends
-/// an upper-case run and starts a lower-case word.
 fn humanise(camel: &str, out: &mut String) {
     if !camel.is_ascii() {
         out.push_str(camel);
@@ -100,7 +84,6 @@ fn humanise(camel: &str, out: &mut String) {
     }
 }
 
-/// `11,910` from `11910`.
 pub fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len().saturating_add(digits.len() / 3));
@@ -113,7 +96,6 @@ pub fn grouped(count: u64) -> String {
     out
 }
 
-/// `1 account`, `4 Regions`: a grouped count and its noun, plural unless one.
 pub fn counted(count: u64, one: &str, many: &str) -> String {
     let mut text = grouped(count);
     text.push(' ');

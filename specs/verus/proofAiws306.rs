@@ -54,4 +54,4 @@ fn maximum_expiry_is_not_a_finding() {
 
 fn main() {}
 
-} // verus!
+}

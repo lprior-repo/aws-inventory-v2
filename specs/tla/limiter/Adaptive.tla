@@ -1,82 +1,41 @@
 ------------------------------ MODULE Adaptive ------------------------------
-(**** AIMD concurrency controller, admission queue, server-paced cooldowns,
-      and the epoch fence.
-
- Refinement map (crates/engine/src/limiter/):
-   ReadEpoch / AdmitCas / Park / TakeNotify
-       adaptive.rs try_acquire (epoch.load BEFORE the active CAS),
-       admission.rs acquire_local loop (try_acquire -> notified enable ->
-       recheck -> select{cancel, rejected, notified}).
-   ThrottleFence / ThrottleStale / ThrottleCutRead / ThrottleCutStore
-       adaptive.rs throttle(): CAS epoch fence, in_flight read, AIMD cut
-       compute, target store, notify_waiters.
-   FlySuccessCross / FlySuccessInc / FlySuccessNoop
-       adaptive.rs success(): noop while unlearned; one AIMD growth per
-       crossing; plain increment below the crossing point.
-   EndAttempt
-       ConcurrencyPermit Drop: active - 1, then notify_one.
-   BeginAttempt / PaceTick
-       admission.rs admit: wait_until(due_at) (pacing.rs cooldown), then
-       the acquire loop. Cooldowns are modelled as countdowns (equivalent
-       to max(cooldown, now + d) hints).
-   FlyRetryAfterHint / HintReject
-       bucket.rs feedback Retry-After path + pacing.rs apply_hint.
-   AttemptThrottleEnd / AttemptOkEnd / AttemptTransientEnd /
-   AttemptTimeoutEnd / BackoffEnd
-       execute_inner retry loop + retry.rs budgets and backoff
-       (jitter abstracted away).
-
- Race A (stale-tag admission): the permit epoch is sampled BEFORE the
-   admission CAS, so a request admitted after a cut can carry the pre-cut
-   epoch; its throttle fails the fence and the cut it witnessed is lost.
-   CONSTANT SampleEpoch = "BeforeCas" models the current code, "Atomic"
-   the fix (epoch sampled inside the same critical section as admission).
- Race B (lost cut): throttle() fences, reads in_flight, computes the cut,
-   then STOREs the target. Two generations racing interleave read/store
-   and the later store wins. CONSTANT CutStoreMode = "Store" models the
-   current code, "Update" the fix (recompute from the current target at
-   store time).
-*)
 
 EXTENDS Naturals, FiniteSets, TLC
 
 CONSTANTS
-    NumWorkers,         (* concurrent callers, >= 2 *)
-    MaxActive,          (* modelled capacity of the active counter *)
-    ConfiguredTarget,   (* 0 = unset bucket (unlearned), else learned *)
+    NumWorkers,
+    MaxActive,
+    ConfiguredTarget,
     MaxTarget,
     MaxSuccesses,
     MaxEpoch,
-    MaxHintDelay,       (* Retry-After delay bound, in ticks *)
-    MaxThrottleRetries, (* MAX_THROTTLE_RETRIES analogue (code: 8) *)
-    MaxBackoff,         (* backoff sleep bound, ticks *)
-    MaxAttempts,        (* max_attempts analogue *)
-    MaxTimeouts,        (* timeouts budget before exhaustion.  The shipped
-                          cfg sets 1, so the model exhausts on the FIRST
-                          timeout; the code exhausts on the SECOND, at
-                          timeouts >= 2 (execution.rs:120). *)
-    FenceOn,            (* FALSE: throttle skips the epoch fence *)
-    SampleEpoch,        (* "BeforeCas" | "Atomic" *)
-    CutStoreMode,       (* "Store" | "Update" *)
-    StoreNotifyPermit,  (* FALSE: notify_one stores no permit when idle *)
-    MaxGrowths,        (* success-driven growth bound *)
-    MaxCutsPerGen      (* fence cuts per generation bound *)
+    MaxHintDelay,
+    MaxThrottleRetries,
+    MaxBackoff,
+    MaxAttempts,
+    MaxTimeouts,
+    FenceOn,
+    SampleEpoch,
+    CutStoreMode,
+    StoreNotifyPermit,
+    MaxGrowths,
+    MaxCutsPerGen
 
 VARIABLES
     epoch, active, target, learned, successes,
-    cooldown_left,    (* pacing cooldown remaining, 0 = none *)
+    cooldown_left,
     rejected, notify1, peak,
-    bumps,            (* epoch values consumed by a successful fence CAS *)
-    growths,          (* success-driven target increments *)
-    gen_cut_count,    (* cuts attributed to each epoch *)
-    target_cut,       (* a cut happened since the last success crossing *)
-    cut_monotone_violated, (* history: a learned cut RAISED the target *)
-    phase,            (* per-worker lifecycle *)
-    wtag,             (* epoch sampled at ReadEpoch *)
-    admit_gen,        (* epoch at admission *)
-    outcome,          (* per-worker outcome decision *)
-    pending_throttle, (* throttle feedback in flight *)
-    fenced,           (* worker past the fence, computing/storing a cut *)
+    bumps,
+    growths,
+    gen_cut_count,
+    target_cut,
+    cut_monotone_violated,
+    phase,
+    wtag,
+    admit_gen,
+    outcome,
+    pending_throttle,
+    fenced,
     cut_candidate, cut_inflight,
     throttles_left, attempts_left, timeouts_left,
     backoff_left, pace_left,
@@ -144,11 +103,6 @@ Init ==
     /\ dropped = [ w \in WORKERS |-> FALSE ]
     /\ pace_left = [ w \in WORKERS |-> 0 ]
 
-(**** Actions: request lifecycle. ****)
-(** execute_inner -> attempt(): pacing wait_until(due_at), then admit.
-    Rejection cancels every select (HintReject broadcast); cancellation
-    is modelled by the Retry module. Each new attempt resets the
-    per-attempt outcome markers; budgets persist. **)
 BeginAttempt(w) ==
     /\ phase[w] = "None"
     /\ outcome' = [outcome EXCEPT ![w] = "None"]
@@ -188,10 +142,6 @@ PaceTick(w) ==
                    cut_inflight, throttles_left, attempts_left,
                    timeouts_left, backoff_left, dropped>>
 
-(** Admission (admission.rs acquire_local + adaptive.rs try_acquire).
-    ReadEpoch samples the epoch BEFORE the admission CAS (race A); with
-    SampleEpoch = "Atomic" the fix samples it inside the critical
-    section instead, modelled by AdmitCas re-sampling wtag. **)
 ReadEpoch(w) ==
     /\ phase[w] = "Tag"
     /\ wtag' = [wtag EXCEPT ![w] = epoch]
@@ -219,7 +169,6 @@ AdmitCas(w) ==
                    throttles_left, attempts_left, timeouts_left,
                    backoff_left, pace_left>>
 
-(** Park: notified enable + recheck fails + the select parks. **)
 Park(w) ==
     /\ phase[w] = "Tag"
     /\ phase' = [phase EXCEPT ![w] = "Wait"]
@@ -230,7 +179,6 @@ Park(w) ==
                    cut_inflight, throttles_left, attempts_left,
                    timeouts_left, backoff_left, pace_left, dropped>>
 
-(** The select resolves on notified: consume the permit, recheck. **)
 TakeNotify(w) ==
     /\ phase[w] = "Wait"
     /\ notify1
@@ -243,9 +191,6 @@ TakeNotify(w) ==
                    cut_inflight, throttles_left, attempts_left,
                    timeouts_left, backoff_left, pace_left, dropped>>
 
-(** HintReject: an invalid or excessive Retry-After hint. The rejected
-    token cancels every select (admit, attempt, backoff, pacing); flying
-    permits are dropped as those selects resolve. **)
 HintReject(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "None"
@@ -259,9 +204,6 @@ HintReject(w) ==
                    cut_inflight, throttles_left, attempts_left,
                    timeouts_left, backoff_left, pace_left, dropped>>
 
-(**** Actions: request outcomes and the throttle fence chain. ****)
-
-(** AttemptThrottled: bucket.feedback Throttled -> pacing + throttle. **)
 FlyThrottle(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "None"
@@ -273,9 +215,6 @@ FlyThrottle(w) ==
                    fenced, cut_candidate, cut_inflight, throttles_left,
                    attempts_left, timeouts_left, backoff_left, pace_left, dropped>>
 
-(** throttle() epoch fence: CAS(epoch, epoch+1) succeeds only for the
-    generation the request was admitted in (wtag). With FenceOn = FALSE
-    the fence is skipped and the cut is attributed to the current epoch. **)
 ThrottleFence(w) ==
     /\ pending_throttle[w]
     /\ ~fenced[w]
@@ -295,9 +234,6 @@ ThrottleFence(w) ==
                    throttles_left, attempts_left, timeouts_left,
                    backoff_left, pace_left, dropped>>
 
-(** Fence CAS failed: a newer generation already fenced; this throttle's
-    cut is skipped entirely (the stale-holder write is suppressed) and
-    the hint is consumed: pending_throttle[w] is cleared. **)
 ThrottleStale(w) ==
     /\ pending_throttle[w]
     /\ ~fenced[w]
@@ -311,7 +247,6 @@ ThrottleStale(w) ==
                    throttles_left, attempts_left, timeouts_left,
                    backoff_left, pace_left, dropped>>
 
-(** Fence passed: read in_flight and compute the AIMD cut target. **)
 ThrottleCutRead(w) ==
     /\ fenced[w]
     /\ cut_inflight' = [cut_inflight EXCEPT ![w] = active]
@@ -324,12 +259,6 @@ ThrottleCutRead(w) ==
                    fenced, outcome, pending_throttle, throttles_left,
                    attempts_left, timeouts_left, backoff_left, pace_left, dropped>>
 
-(** Store the cut: learned := true, successes reset, wake every waiter.
-    Race B: with CutStoreMode = "Store" the stored value was computed
-    from the target/in_flight read above (a concurrent cut's store can be
-    overwritten); "Update" recomputes from the CURRENT target at store
-    time. cut_monotone_violated records a learned cut that RAISED the
-    target. **)
 ThrottleCutStore(w) ==
     /\ fenced[w]
     /\ \/ CutStoreMode = "Store"
@@ -349,9 +278,6 @@ ThrottleCutStore(w) ==
                    cut_candidate, cut_inflight, outcome, throttles_left,
                    attempts_left, timeouts_left, backoff_left, pace_left, dropped>>
 
-(**** Actions: success and transient/timeout outcomes. ****)
-
-(** success(): one AIMD growth per crossing (test_success_grows_one_per_crossing). **)
 FlySuccessCross(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "None"
@@ -369,7 +295,6 @@ FlySuccessCross(w) ==
                    attempts_left, timeouts_left, backoff_left, pace_left,
                    cut_monotone_violated, learned, dropped>>
 
-(** success(): below the crossing point, just count. **)
 FlySuccessInc(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "None"
@@ -384,7 +309,6 @@ FlySuccessInc(w) ==
                    throttles_left, attempts_left, timeouts_left,
                    backoff_left, pace_left, learned, dropped>>
 
-(** success() before any throttle: no-op (test_success_before_any_throttle). **)
 FlySuccessNoop(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "None"
@@ -397,7 +321,6 @@ FlySuccessNoop(w) ==
                    throttles_left, attempts_left, timeouts_left,
                    backoff_left, pace_left, dropped>>
 
-(** Transient / Timeout outcomes. **)
 FlyTransient(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "None"
@@ -420,7 +343,6 @@ FlyTimeout(w) ==
                    throttles_left, attempts_left, timeouts_left,
                    backoff_left, pace_left, dropped>>
 
-(** RetryAfter valid delay: pacing cooldown = max(cooldown, now + d). **)
 FlyRetryAfterHint(w, d) ==
     /\ d \in 1 .. MaxHintDelay
     /\ phase[w] = "Fly"
@@ -434,13 +356,6 @@ FlyRetryAfterHint(w, d) ==
                    throttles_left, attempts_left, timeouts_left,
                    backoff_left, pace_left, dropped>>
 
-(**** Actions: attempt end (permit drop + retry decision). ****)
-
-(** Attempt permit Drop: active - 1, then notify_one wakes one waiter
-    (StoreNotifyPermit = FALSE models notify_one storing no permit when
-    idle: the next parker sleeps forever). The worker keeps phase "Fly"
-    until its retry-decision action fires. The dropped flag makes the
-    permit drop happen exactly once per admission. **)
 EndAttempt(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] # "None"
@@ -458,8 +373,6 @@ EndAttempt(w) ==
                    cut_inflight, throttles_left, attempts_left,
                    timeouts_left, backoff_left, pace_left>>
 
-(** execute_inner retry decision after a throttle: throttles < MAX ->
-    backoff and retry; otherwise Exhausted. **)
 AttemptThrottleEnd(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "Throttle"
@@ -477,7 +390,6 @@ AttemptThrottleEnd(w) ==
                    outcome, pending_throttle, fenced, cut_candidate,
                    cut_inflight, attempts_left, timeouts_left, pace_left, dropped>>
 
-(** Ok -> return. **)
 AttemptOkEnd(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "Success"
@@ -489,7 +401,6 @@ AttemptOkEnd(w) ==
                    cut_inflight, throttles_left, attempts_left,
                    timeouts_left, backoff_left, pace_left, dropped>>
 
-(** Transient / RetryAfter: attempts budget (max_attempts). **)
 AttemptTransientEnd(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] \in {"Transient", "RetryAfter"}
@@ -507,10 +418,6 @@ AttemptTransientEnd(w) ==
                    outcome, pending_throttle, fenced, cut_candidate, cut_inflight, throttles_left,
                    timeouts_left, pace_left, dropped>>
 
-(** Timeout: attempts and timeouts budgets.  The code exhausts after 2
-    timeouts even when attempts remain (test_timeout_retries_are_bounded,
-    execution.rs:120); the shipped cfg's MaxTimeouts = 1 exhausts one
-    timeout earlier. **)
 AttemptTimeoutEnd(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "Timeout"
@@ -539,7 +446,6 @@ AttemptTimeoutEnd(w) ==
                    outcome, pending_throttle, fenced, cut_candidate,
                    cut_inflight, throttles_left, pace_left, dropped>>
 
-(** Backoff sleep completes; execute_inner loops. **)
 BackoffEnd(w) ==
     /\ phase[w] = "Backoff"
     /\ backoff_left[w] >= 1
@@ -578,7 +484,6 @@ Next ==
     \/ \E w \in WORKERS : AttemptTimeoutEnd(w)
     \/ \E w \in WORKERS : BackoffEnd(w)
 
-(**** TypeOK. ****)
 TypeOK ==
     /\ epoch \in 0 .. MaxEpoch
     /\ active \in 0 .. NumWorkers
@@ -609,10 +514,6 @@ TypeOK ==
     /\ backoff_left \in [WORKERS -> 0 .. MaxBackoff]
     /\ pace_left \in [WORKERS -> 0 .. MaxHintDelay]
 
-(**** Safety invariants. ****)
-
-(** Each admission holds exactly one permit; the permit drop happens
-    exactly once (dropped flag); permits never exceed live workers. **)
 ActiveBound == active <= NumWorkers
 
 PeakBounded == peak <= NumWorkers
@@ -623,32 +524,19 @@ SuccessesBelowTarget == learned => successes < target
 
 CooldownBounded == cooldown_left <= MaxHintDelay
 
-(** Every epoch bump is recorded in bumps; with the fence on, each
-    generation is cut at most once. **)
 CutsFenced == epoch = Cardinality(bumps)
 
 OneCutPerGeneration == FenceOn => \A g \in EPOCHS : gen_cut_count[g] <= 1
 
-(** A learned AIMD cut never RAISES the target (race B: violated by
-    CutStoreMode = "Store"). **)
 CutMonotone == ~cut_monotone_violated
 
-(** With SampleEpoch = "Atomic" a flying request's sampled epoch always
-    equals its admission generation (race A: violated by "BeforeCas"). **)
 AdmissionTagAligned ==
     SampleEpoch = "Atomic" =>
         \A w \in WORKERS : phase[w] = "Fly" => wtag[w] = admit_gen[w]
 
-(** Under "BeforeCas" a request can sample the epoch before a cut and still
-    be admitted after it, carrying a stale tag.  Its throttle then fails the
-    fence CAS (ThrottleStale) and the cut it witnessed is lost: the stale
-    permit is never fenced.  Falsifiable only under "BeforeCas"; vacuous
-    under "Atomic", where AdmitCas re-samples wtag to the admission epoch. **)
 StaleTagFenced ==
     SampleEpoch = "BeforeCas" =>
         \A w \in WORKERS : (wtag[w] # admit_gen[w]) => fenced[w]
-
-(**** Liveness. ****)
 
 AllRequestsDone == \A w \in WORKERS : <>(phase[w] = "Done")
 
@@ -659,7 +547,6 @@ ThrottleChainProgress ==
         []( (pending_throttle[w] /\ ~fenced[w]) =>
               <>( fenced[w] \/ ~pending_throttle[w] ) )
 
-(**** Fairness: every action is fairly scheduled. ****)
 Fairness ==
     /\ \A w \in WORKERS : WF_vars(BeginAttempt(w))
     /\ \A w \in WORKERS : WF_vars(PaceTick(w))

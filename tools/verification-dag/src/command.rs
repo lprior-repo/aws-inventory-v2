@@ -64,8 +64,6 @@ pub fn run(
             child.wait()?;
             bail!("{program:?} exceeded time or output bound");
         }
-        // Wake on exit, but still sample the shared output file at least
-        // once per watchdog interval. Older kernels may lack pidfd_open.
         let interval = until
             .saturating_duration_since(Instant::now())
             .min(Duration::from_millis(20));

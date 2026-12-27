@@ -216,4 +216,4 @@ proof fn production_reference_excludes_test_alias(evidence: FunctionEvidence)
     assert(wlambda05::classify_alias_spec(evidence, LambdaPolicy) == Classification::NotEligible);
 }
 
-} // verus!
+}

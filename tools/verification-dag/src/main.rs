@@ -30,22 +30,28 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Phase {
-    /// Print the pinned scope and trusted boundaries before handing out proof work.
+    #[command(
+        about = "Print the pinned scope and trusted boundaries before handing out proof work"
+    )]
     Map,
-    /// Produce an unattested bundle. Use only on the protected runner for signoff.
+    #[command(about = "Produce an unattested bundle. Use only on the protected runner for signoff")]
     Check {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Run one or all slices as diagnostics, without producing a packet.
+    #[command(about = "Run one or all slices as diagnostics, without producing a packet")]
     Diagnose { slice: Option<Slice> },
-    /// Require a signed independent review with zero findings before human signoff.
+    #[command(
+        about = "Require a signed independent review with zero findings before human signoff"
+    )]
     Review {
         packet: PathBuf,
         #[arg(long, env = "VERIFICATION_AUTHORITIES")]
         authorities: PathBuf,
     },
-    /// Verify three signatures, rerun the lanes, and publish the verified snapshot.
+    #[command(
+        about = "Verify three signatures, rerun the lanes, and publish the verified snapshot"
+    )]
     Accept {
         packet: PathBuf,
         #[arg(long, env = "VERIFICATION_AUTHORITIES")]
@@ -202,7 +208,6 @@ impl RunContext<'_> {
                 writer::run(snapshot, &writer, &tools, log)
             })?;
         }
-        // After the lanes: the bridge lane emits cases.rs, which native.rs includes.
         retain_sources(&generated, &generated, out, &mut artifacts)?;
         ensure!(
             tools.attest(&policy.tool_pins)? == fingerprints,

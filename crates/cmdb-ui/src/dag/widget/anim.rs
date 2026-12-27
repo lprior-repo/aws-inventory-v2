@@ -7,9 +7,7 @@ use super::paint_style::{
 };
 use crate::dag::motion::{Fade, MAX_STEP, Pulse};
 
-/// Hover highlight fade-in rate (1/s).
 const HOVER_RATE: f64 = 18.0;
-/// Focus dim/undim rate (1/s).
 const FOCUS_RATE: f64 = 9.0;
 
 impl DagView {
@@ -29,13 +27,10 @@ impl DagView {
         }
     }
 
-    /// Whether animations are suppressed; mirrors the inspector's motion toggle.
     pub fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }
 
-    /// Request a frame tick. Safe to call repeatedly: only the latest request
-    /// is matched, and the tick clamps its step after any gap.
     pub(super) fn kick(&mut self, cx: &mut Cx) {
         self.next_frame = cx.new_next_frame();
     }
@@ -82,10 +77,6 @@ impl DagView {
             || self.pulse.is_some()
     }
 
-    /// Restart the 3-second flow burst after the selection or relationship
-    /// focus changed, and request the frame that runs it unless motion is
-    /// reduced. A plain relationship focus gets the same burst as a
-    /// selection; only the evidence presentation keeps flowing.
     pub(super) fn flow_changed(&mut self, cx: &mut Cx) {
         let bursting = self.selection.is_some() || self.focused_id().is_some();
         self.burst_age = bursting.then_some(0.0);
@@ -94,10 +85,6 @@ impl DagView {
         }
     }
 
-    /// Flow energy of the edge between two graph nodes: full while the
-    /// hovered node is one end or the edge lies on the shown path or impact
-    /// evidence; a selected end or an edge on the relationship focus bursts
-    /// for the 3-second window.
     pub(super) fn edge_flow(&self, from: usize, to: usize) -> f32 {
         let (_, on_focus_path) = self.edge_emphasis(from, to);
         let touches = |node: Option<usize>| node.is_some_and(|node| node == from || node == to);
@@ -110,12 +97,10 @@ impl DagView {
         )
     }
 
-    /// Whether the path or impact evidence presentation is shown.
     pub(super) fn on_evidence(&self) -> bool {
         self.presentation == Presentation::Evidence
     }
 
-    /// Whether any drawn edge carries flow. Only then does the tick run.
     pub(super) fn flow_edges_active(&self) -> bool {
         flow_live(
             self.hover.is_some(),

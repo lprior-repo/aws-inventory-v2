@@ -13,7 +13,6 @@ const STAGE: &str = concat!(
 );
 const FIRST_PAGE: &str =
     "SELECT * FROM inventory_retire_projection ORDER BY account,region,kind,id LIMIT 1000";
-// Keep the row comparison as an index condition in generic prepared plans.
 const NEXT_PAGE: &str = "SELECT * FROM inventory_retire_projection WHERE (account,region,kind,id)>($1,$2,$3,$4) ORDER BY account,region,kind,id LIMIT 1000";
 
 pub(super) async fn stage(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {

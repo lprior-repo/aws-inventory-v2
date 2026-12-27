@@ -5,10 +5,6 @@ use crate::inventory::StoreError;
 use inventory_core::inventory::ScopeOutcome;
 use sqlx::{Postgres, Transaction};
 
-// Successful terminal pages clear their cursor but retain last_complete.
-// Non-page finishes retain the cursor and update last_complete only for Complete.
-// Both retain token history and authority-generation/prefix state. The final
-// sweep drain runs in a later statement after both tables have changed.
 const ADVANCE: &str = "WITH input AS MATERIALIZED (\
     SELECT * FROM UNNEST($1::text[],$2::bytea[],$3::bigint[],$4::bigint[],\
     $5::text[],$6::text[],$7::boolean[],$8::boolean[]) \

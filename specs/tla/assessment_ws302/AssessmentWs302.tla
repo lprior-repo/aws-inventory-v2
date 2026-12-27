@@ -325,7 +325,6 @@ ResolveQuote ==
                     published_savings, publication>>
 
 Terminal == /\ phase = "done" /\ UNCHANGED vars
-\* Adversarial consumer mutation: publish an unresolved finding as priced savings.
 RegressionPublishWithoutQuote ==
     /\ Scenario = "regression"
     /\ phase = "done"

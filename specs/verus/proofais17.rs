@@ -1,9 +1,5 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
-// Proof boundary: pure S17 decisions over the primitive inputs supplied by the
-// native inventory_core adapter. Parsing, storage, I/O, and the adapter's
-// TagSource/TagCoverage mapping remain native consumer-test scope.
-
 #[path = "../../crates/assessment/src/snapshot/s17/kernel.rs"]
 mod kernel;
 
@@ -183,7 +179,7 @@ fn recovery_publishes_new_complete_observation() {
 fn main() {
 }
 
-} // verus!
+}
 #[cfg(not(inventory_verus))]
 fn main() {
     let sweep: &[u8] = b"sweep";

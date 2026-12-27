@@ -14,7 +14,6 @@ pub open spec fn some_hours(hours: i128) -> Option<i128> {
     Some(hours)
 }
 
-/// The production threshold decision is exact on both sides of the boundary.
 proof fn threshold_boundary_exact(delta: i128, threshold: i128)
     ensures
         match decision::threshold_classification_spec(delta, threshold) {
@@ -30,7 +29,6 @@ proof fn threshold_boundary_exact(delta: i128, threshold: i128)
     assert(decision::either_side_spec(delta, threshold));
 }
 
-/// A priced off-hours classification uses the proven delta and resolved rate.
 proof fn priced_off_hours_implies_proven_delta(
     e: WorkloadEvidence,
     rate: OnDemandRate,
@@ -66,7 +64,6 @@ proof fn priced_off_hours_implies_proven_delta(
         == (Classification::Priced { monthly_savings: 1_000_000 }));
 }
 
-/// A priced unmatched-reservation classification requires both hygiene signals.
 proof fn priced_unmatched_implies_observed_signals(
     e: WorkloadEvidence,
     rate: OnDemandRate,
@@ -266,10 +263,6 @@ proof fn witness_other_class_not_eligible(deployed_resource_digest: [u8; 32])
     assert(result == (Classification::NotEligible));
 }
 
-// Executable witnesses call the production exec functions.  The spec theorems
-// above remain as symbolic properties; these functions exercise the exec/spec
-// postconditions with concrete evidence and an unbound rate. Genuine quote
-// binding and CSV projection are covered by native tests, not this proof.
 fn exec_witness_off_hours_priced() -> (result: Classification)
     ensures
         result == (Classification::Priced { monthly_savings: 1_000_000 }),
@@ -773,6 +766,6 @@ fn exec_witness_unmatched_overflow_not_assessed() -> (result: Classification)
     )
 }
 
-} // verus!
+}
 
 fn main() {}

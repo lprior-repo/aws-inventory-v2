@@ -1,6 +1,3 @@
-//! Change tracking: how long ago a resource last changed, the bucket that
-//! colours its row dot, and the CHANGED rail filter that keeps recent rows.
-
 use crate::data::Row;
 
 const MINUTE_MS: i64 = 60_000;
@@ -8,10 +5,8 @@ const HOUR_MS: i64 = 3_600_000;
 const DAY_MS: i64 = 86_400_000;
 const WEEK_MS: i64 = 604_800_000;
 const MONTH_MS: i64 = 2_592_000_000;
-/// 365 days; years are counted in whole multiples of this.
 const YEAR_MS: i64 = 31_536_000_000;
 
-/// How recently a resource changed, as the row dot shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgeBucket {
     Day,
@@ -21,7 +16,6 @@ pub enum AgeBucket {
 }
 
 impl AgeBucket {
-    /// The dot colour (`0xRRGGBB`); `None` when the dot is not drawn.
     pub fn dot_rgb(self) -> Option<u32> {
         match self {
             Self::Day => Some(0x55d9cb),
@@ -32,8 +26,6 @@ impl AgeBucket {
     }
 }
 
-/// The bucket of a change `now_ms - last_changed_ms` old. A timestamp in the
-/// future reads as a change from today.
 pub fn age_bucket(now_ms: i64, last_changed_ms: i64) -> AgeBucket {
     if last_changed_ms > now_ms {
         return AgeBucket::Day;
@@ -50,9 +42,7 @@ pub fn age_bucket(now_ms: i64, last_changed_ms: i64) -> AgeBucket {
     }
 }
 
-/// A short age phrase such as `5 minutes ago` or `2 years ago`.
 pub fn relative_age(now_ms: i64, then_ms: i64) -> String {
-    // Negative for a timestamp in the future, which reads as just now.
     let age = now_ms.saturating_sub(then_ms);
     if age < MINUTE_MS {
         return "just now".to_owned();
@@ -70,9 +60,6 @@ pub fn relative_age(now_ms: i64, then_ms: i64) -> String {
     format!("{count} {unit}{plural} ago")
 }
 
-/// Whether a resource changed within the last week (a Day or Week bucket).
-/// Decided once when a map is built, never per frame; an unrecorded change
-/// time is never recent.
 pub fn recently_changed(now_ms: i64, last_changed_ms: Option<i64>) -> bool {
     last_changed_ms.is_some_and(|last_changed| {
         matches!(
@@ -82,14 +69,11 @@ pub fn recently_changed(now_ms: i64, last_changed_ms: Option<i64>) -> bool {
     })
 }
 
-/// The bucket of a row, `None` when its change time is not recorded.
 pub fn row_bucket(row: &Row, now_ms: i64) -> Option<AgeBucket> {
     row.last_changed_ms
         .map(|last_changed| age_bucket(now_ms, last_changed))
 }
 
-/// The rail's changed-since choice. Not part of `Filter`, so saved views never
-/// carry it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChangedWithin {
     #[default]
@@ -100,7 +84,6 @@ pub enum ChangedWithin {
 }
 
 impl ChangedWithin {
-    /// Whether a row in `bucket` is inside this window.
     pub fn admits(self, bucket: AgeBucket) -> bool {
         match self {
             Self::Any => true,
@@ -110,7 +93,6 @@ impl ChangedWithin {
         }
     }
 
-    /// The status-line phrase for an active window; `None` for `Any`.
     pub fn label(self) -> Option<&'static str> {
         match self {
             Self::Any => None,
@@ -121,8 +103,6 @@ impl ChangedWithin {
     }
 }
 
-/// Positions into `rows` whose change falls inside `within`, in loaded order.
-/// A row with no recorded change time stays only under `Any`.
 pub fn changed_positions(rows: &[Row], within: ChangedWithin, now_ms: i64) -> Vec<usize> {
     rows.iter()
         .enumerate()
@@ -134,8 +114,6 @@ pub fn changed_positions(rows: &[Row], within: ChangedWithin, now_ms: i64) -> Ve
         .collect()
 }
 
-/// The wall clock in milliseconds since the Unix epoch; 0 if the clock is
-/// before it or the value does not fit.
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -150,8 +150,6 @@ fn statement(
             );
         }
         Input::Staging => {
-            // Consume this page's stage inside the upsert statement. COMMIT
-            // cleanup alone is insufficient when several pages share a tx.
             query.push("DELETE FROM pg_temp.stg_resources RETURNING *");
         }
     }

@@ -8,9 +8,6 @@ pub(super) use relations::read as relations;
 pub(super) const MAX_ITEMS: usize = 65_536;
 pub(super) const MAX_COLUMNS: usize = 4096;
 
-/// A short-lived positional index for maps whose fields are queried repeatedly.
-/// The slots are bounded by the known metadata vocabulary rather than by
-/// untrusted field IDs. Values remain opaque until a caller reads one.
 #[derive(Clone, Copy)]
 pub(super) struct IndexedFields<'a, const N: usize> {
     map: MapRef<'a>,

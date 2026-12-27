@@ -96,7 +96,6 @@ impl Reader {
         Query::new(spec)
     }
 
-    /// Return global latest-outcome counts and up to `limit` oldest observed scopes.
     pub async fn scope_freshness(
         &self,
         now_ms: i64,
@@ -120,7 +119,6 @@ impl Reader {
         .await
     }
 
-    /// Report observed history and pending work separately on one snapshot.
     pub async fn scope_coverage(
         &self,
         now_ms: i64,

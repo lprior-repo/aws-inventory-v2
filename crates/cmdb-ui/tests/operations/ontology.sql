@@ -1,12 +1,3 @@
--- Ontology demo fixture. Load after fixture.sql with -v items=60 -v dense_map=off.
--- Adds 40 kinds in 23 services across 2 accounts and 3 Regions. Each kind is
--- registered in inventory.kinds with its own kind_N table. Records carry only
--- the fields the deployment rule (crates/deployment/src/rules.rs) reads, so the
--- rows classify as deployed. Relation labels and (from_kind, relation, to_kind)
--- triples are authored in crates/catalog-tool/src/kind_map/. Hub: vpc-hub (111111111111,
--- us-east-1) is the target of IN_VPC from every resource in its cell. Cycle:
--- role-a <-> role-b (ASSUMES_ROLE); a handful of other role-to-role links. Record keys are written in sorted order: the reader rejects other orders.
-
 CREATE FUNCTION pg_temp.cbor_text(s text) RETURNS bytea LANGUAGE sql IMMUTABLE AS $$
 SELECT CASE WHEN octet_length(s) < 24 THEN decode(to_hex(96 + octet_length(s)), 'hex')
             ELSE decode('78' || lpad(to_hex(octet_length(s)), 2, '0'), 'hex') END
@@ -60,8 +51,6 @@ INSERT INTO ont_kinds VALUES
     ('AWS::EC2::RouteTable', 36, 'rtb-', 'checkout-routes', 'kind_40'),
     ('AWS::EC2::InternetGateway', 24, 'igw-', 'checkout-igw', 'kind_41');
 
--- Cells are the 6 (account, Region) pairs; instances 1-600 fill cell 0 so the
--- hub VPC there gets 600 IN_VPC neighbours. Each cell holds one VPC.
 CREATE TEMP TABLE ont_base AS
 SELECT k.kind, k.idp, k.nprefix, n::int AS n,
        CASE WHEN k.kind = 'AWS::EC2::Instance' AND n <= 600 THEN 0
@@ -160,9 +149,6 @@ FROM ont_res WHERE n % 10 < 7;
 INSERT INTO inventory.tag_observations(account, region, kind, id, coverage, observed_at, last_complete_at)
 SELECT account, region, kind, id, 'complete', 1764709000000, 1764709000000 FROM ont_res;
 
--- Source label rotates over exactly model, reviewed-rule and inferred-exact.
--- Labels are the uppercase relation names authored in crates/catalog-tool/src/kind_map/.
--- LogGroups take no part in any triple: they are the 40 edge-less resources.
 CREATE TEMP TABLE ont_triples(src text, rel text, tgt text);
 INSERT INTO ont_triples VALUES
     ('AWS::EC2::Instance', 'IN_SUBNET', 'AWS::EC2::Subnet'),
@@ -248,7 +234,6 @@ JOIN ont_res b ON b.kind = t.tgt AND b.account = a.account AND b.region = a.regi
               AND b.ord = 1 + (a.ord - 1 + CASE WHEN a.kind = b.kind THEN 1 ELSE 0 END) % b.cnt
 WHERE NOT (a.kind = b.kind AND a.id = b.id);
 
--- Each internet gateway is attached to the VPC its record names; each route table sits in its VPC.
 INSERT INTO inventory.edges(from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation, source)
 SELECT a.account, a.region, a.kind, a.id, b.account, b.region, b.kind, b.id,
        CASE a.kind WHEN 'AWS::EC2::InternetGateway' THEN 'ATTACHED_TO' ELSE 'IN_VPC' END,
@@ -257,7 +242,6 @@ FROM ont_res a JOIN ont_res b ON b.kind = 'AWS::EC2::VPC' AND b.account = a.acco
                              AND b.id = a.parent_vpc
 WHERE a.kind IN ('AWS::EC2::InternetGateway', 'AWS::EC2::RouteTable');
 
--- Role cycle (role-a <-> role-b) and a handful of role-to-role links (Role chain), both ASSUMES_ROLE.
 INSERT INTO inventory.edges(from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation, source)
 SELECT a.account, a.region, a.kind, a.id, b.account, b.region, b.kind, b.id, 'ASSUMES_ROLE', 'model'
 FROM ont_res a JOIN ont_res b ON b.kind = a.kind
@@ -265,9 +249,6 @@ WHERE a.kind = 'AWS::IAM::Role'
   AND ((a.id = 'role-a' AND b.id = 'role-b') OR (a.id = 'role-b' AND b.id = 'role-a')
        OR (a.n BETWEEN 3 AND 7 AND b.n = a.n + 1));
 
--- Fixture instances with no edge yet (all but the few fixture.sql wires) get a
--- subnet and VPC in their own account and Region, so the fixture's 60 rows are
--- connected too. Only the fixture's rows (ids i-0000xx) are touched.
 CREATE TEMP TABLE ont_fixture_free AS
 SELECT r.account, r.region, r.id, row_number() OVER (PARTITION BY r.account, r.region ORDER BY r.id) AS ord
 FROM inventory.resources r
@@ -288,7 +269,6 @@ JOIN ont_res b ON b.kind = 'AWS::EC2::VPC' AND b.account = f.account AND b.regio
 
 DROP TABLE ont_fixture_free, ont_triples, ont_res, ont_stage, ont_base, ont_kinds;
 
--- Sanity: no edge may join a resource to itself, and every endpoint must be a stored resource.
 DO $$
 DECLARE bad bigint;
 BEGIN
@@ -303,14 +283,3 @@ BEGIN
     IF bad > 0 THEN RAISE EXCEPTION 'ontology.sql: % edges with a missing endpoint', bad; END IF;
 END
 $$;
-
--- Totals (psql after loading onto fixture.sql; fixture rows included in resources and edges):
---   resources: 2,986 (60 from fixture.sql, 2,926 added); all deployed
---   kinds: 41 (fixture's EC2 Instance plus 40 added, including EC2 RouteTable and InternetGateway); 23 services
---   edges: 8,819 added here (model, reviewed-rule and inferred-exact, rotated by row), plus 4 fixture edges
---   relation labels added: 32 distinct, all uppercase names from crates/catalog-tool/src/kind_map/
---   (from_kind, relation, to_kind) triples added: 76 distinct, one of them the Role ASSUMES_ROLE Role link
---   self-loops: 0 (checked by the final statement, which raises if any edge joins a resource to itself)
---   edge-less resources: 40 (exactly the LogGroups, which take part in no triple)
---   hub: vpc-hub is the IN_VPC target of 760 resources (600 instances plus the rest of its cell)
---   tags on about 71% of resources; about 5% of resources changed within the past 3 days; 6 non-ASCII names

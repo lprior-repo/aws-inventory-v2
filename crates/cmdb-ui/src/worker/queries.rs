@@ -38,7 +38,6 @@ pub(super) enum PreparedRefresh {
     Unchanged,
 }
 
-/// Apply a refresh only after the runner accepts its page revision.
 pub(super) fn apply_refresh(
     state: &mut WorkerState,
     filter: Filter,
@@ -47,8 +46,6 @@ pub(super) fn apply_refresh(
     let estate = match refresh {
         Ok(PreparedRefresh::PortableRejected(error)) => {
             let preserve_view = error.preserve_view();
-            // Even an empty input which preserves the visible rows must fence
-            // follow-up graph/page success until a valid replacement arrives.
             state.portable_rejection = Some(error.clone());
             if !preserve_view {
                 state.deployed = Deployed::default();
@@ -90,10 +87,6 @@ pub(super) fn apply_refresh(
     )
 }
 
-/// Prepares a refresh without changing the active page or estate.
-///
-/// The snapshot and revision are read within the refresh timeout. The pass
-/// then gets the classify timeout if the stored content changed.
 pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefresh, String> {
     if let WorkerSource::Portable { config } = &state.source {
         let snapshot = match super::portable::read(config) {
@@ -127,9 +120,6 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
         let revision = match snapshot.cache_generation().await {
             Ok(generation) => generation,
             Err(_) => {
-                // Hardened deployments can restrict access to PostgreSQL
-                // statistics. The failed probe aborts its transaction, so
-                // restart the full read without caching under the same timeout.
                 drop(snapshot);
                 snapshot = source
                     .database
@@ -165,8 +155,6 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
     Ok(pass)
 }
 
-/// Classifies the snapshot at `revision`, reads its deployed rows and builds
-/// the estate map, without touching the last classification.
 async fn reclassify(
     snapshot: &mut DatabaseSnapshot,
     rule: DeploymentRule,
@@ -184,8 +172,6 @@ async fn reclassify(
     ))))
 }
 
-/// Up to one page of deployed rows matching `filter`, starting at `offset`,
-/// with the number matching and the offset of the next page.
 #[cfg(test)]
 pub(super) fn page_of(
     deployed: &Deployed,
@@ -205,8 +191,6 @@ pub(super) fn page_of(
     (rows, total, (end < matching).then_some(end))
 }
 
-/// Builds the first page while counting matches, recording the source position
-/// of the first matching row that was not returned.
 fn first_page(deployed: &Deployed, filter: &Filter) -> (Vec<Row>, u64, Option<usize>) {
     let mut rows = Vec::new();
     let mut matching = 0_usize;
@@ -222,8 +206,6 @@ fn first_page(deployed: &Deployed, filter: &Filter) -> (Vec<Row>, u64, Option<us
     (rows, u64::try_from(matching).unwrap_or(u64::MAX), next)
 }
 
-/// Loads from the first matching source row that has not yet been sent. One
-/// additional match is inspected to determine whether another page remains.
 fn following_page(
     deployed: &Deployed,
     filter: &Filter,
@@ -247,9 +229,6 @@ fn following_page(
     (rows, next)
 }
 
-/// Answers with the page after the one the last refresh or load-more sent for
-/// `filter`. Stale requests (other filter or exhausted pages) are answered with
-/// an error and never advance the page.
 pub(super) fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent {
     if let Some(event) = state.rejected_event() {
         return event;
@@ -508,8 +487,6 @@ mod tests {
             };
             let original = rows.first().ok_or("missing initial row")?;
             let unchanged = prepare_refresh(&state).await?;
-            // Another database on the same cluster may have committed between
-            // these snapshots. Either way this must return the same sorted rows.
             let reused = matches!(unchanged, PreparedRefresh::Unchanged);
             let (again, estate) = apply_refresh(&mut state, Filter::default(), Ok(unchanged));
             let WorkerEvent::Snapshot {
@@ -591,7 +568,6 @@ mod tests {
             sqlx::query("LOCK TABLE inventory.resources IN ACCESS EXCLUSIVE MODE")
                 .execute(&mut *lock)
                 .await?;
-            // Cancel only after the reader is waiting on the fixture's lock.
             let blocked = tokio::time::timeout(Duration::from_secs(5), async {
                 tokio::select! {
                     _ = prepare_refresh(&state) => Err("refresh unexpectedly completed".into()),
@@ -623,7 +599,6 @@ mod tests {
             ));
             let graph = query_graph(&mut state, Some(root()), false).await;
             assert!(matches!(graph, WorkerEvent::Graph { error: None, .. }));
-            // Only terminate the same test reader that was blocked above.
             let terminated = sqlx::query_scalar::<_, bool>(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
                 WHERE pid=$1 AND datname=current_database() AND usename=current_user
@@ -692,8 +667,6 @@ mod tests {
     }
 }
 
-/// One neighbour-group page for an explored root. PostgreSQL only: the FalkorDB
-/// backend reports no group totals, so the explorer never asks it for a page.
 pub(super) async fn query_page(
     state: &mut WorkerState,
     node: GraphNode,

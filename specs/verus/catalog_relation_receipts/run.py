@@ -18,7 +18,7 @@ SOURCE = {
     Path("crates/core/src/catalog/views/shape.rs"): "b111afff03c1ac162951f9f620b6ca35e00f3dbe11021decf3305fdb2680fa36",
     VALIDATION: "42585fefcbcc4bd807c392c43d619e17ccc56585c86de110d2a75a3d6b2314f9",
     Path("crates/core/src/catalog/views/wire/validation.rs"): "f6d6ba6f022bf604b9bf1f7e827a816568e596c74b41a52a76e832fb48b60bf2",
-    Path("crates/core/src/catalog/tests/validation.rs"): "395aa7af4b9e13a30b1793efa6442cf1d9a6fa02d0349127003e9c6b13e110cd",
+    Path("crates/core/src/catalog/tests/validation.rs"): "0cb196eeb1081f9053cdb3e001ce71a67d38e2c37b1ed6079652a1815a9e88fc",
 }
 NATIVE = re.compile(r'^REL\|(list|map|other)\|([0-3])\|([0-3])\|([0-3])\|([0-7])\|([a-z]+)$', re.M)
 TLC = re.compile(r'^<<"(list|map|other)", ([0-3]), ([0-3]), ([0-3]), ([0-7]), "([a-z]+)">>$', re.M)

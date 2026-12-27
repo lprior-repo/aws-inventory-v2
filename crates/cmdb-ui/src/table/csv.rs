@@ -3,9 +3,6 @@ use crate::data::Row;
 
 const HEADER: &str = "name,id,kind,region,account,first_seen_utc,last_changed_utc";
 
-/// Writes `rows` as RFC 4180 CSV under the header row, stopping at `max_rows`
-/// rows or once the next row would take the text past `max_bytes`. Returns the
-/// text and how many rows it holds.
 pub(crate) fn rows_to_csv<'a>(
     rows: impl Iterator<Item = &'a Row>,
     max_rows: usize,
@@ -35,8 +32,6 @@ pub(crate) fn rows_to_csv<'a>(
     (out, written)
 }
 
-/// The status line after a copy of `count` rows out of `total` loaded rows.
-/// Only a single row takes the singular noun.
 pub(crate) fn copy_status(count: usize, total: usize) -> String {
     let grouped = |n: usize| cmdb_ui::naming::grouped(u64::try_from(n).unwrap_or(u64::MAX));
     let noun = |n: usize| if n == 1 { "row" } else { "rows" };
@@ -52,10 +47,6 @@ pub(crate) fn copy_status(count: usize, total: usize) -> String {
     }
 }
 
-/// A field as CSV needs it. A field that a spreadsheet would run as a formula
-/// (leading `=`, `+`, `-`, `@`, tab or carriage return) gets a leading
-/// apostrophe first. The field is then quoted when it holds a comma, a quote or
-/// a line break, with each inner quote doubled.
 fn quote(value: &str) -> String {
     let guarded = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{value}")

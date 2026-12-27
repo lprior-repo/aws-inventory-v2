@@ -1,12 +1,3 @@
-//! AIR16 shared PDF decision assertions, included by both proof roots
-//! (`proofID.rs` and `assessment_air16_pdf.rs`) via `#[path]`.
-//!
-//! The verus! block below is moved verbatim from proofID.rs (the PDF
-//! section, proofID.rs lines 88–233) — no copied or weakened assertions.
-//! Each root supplies its own `pdf_decision` module (the real production
-//! `crates/assessment/src/report/pdf/decision.rs` by #[path]) and its own
-//! `evidence::status` visibility before including this module.
-
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 

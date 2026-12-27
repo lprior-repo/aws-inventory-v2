@@ -1,61 +1,43 @@
-//! The explorer's drawing bridge: the drawn view as the loader's graph type the
-//! canvas reads, the marks the canvas paints on top, the status wording, and the
-//! action each click, double-click or Enter asks for. Nothing here touches widgets.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ExploreGraph, Hood, HoodNode, View};
 use crate::data::{Edge, Graph, Row};
 
-/// Id prefix of stack nodes (`fold` builds them as `stack:<root>:<relation>:<direction>:<kind>`).
 pub const STACK_PREFIX: &str = "stack:";
 
-/// What the canvas paints on top of the drawn graph, keyed by drawn node id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Marks {
     pub expanded: BTreeSet<String>,
     pub pinned: BTreeSet<String>,
-    /// Folded member count of each stack node.
     pub stacks: BTreeMap<String, usize>,
-    /// Drawn nodes the find box matches; they get a ring.
     pub found: BTreeSet<String>,
 }
 
-/// What a click, double-click or Enter on a drawn node asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NodeAction {
-    /// Selects the node: the inspector follows, nothing is loaded.
     Select(String),
-    /// Loads the node's neighbourhood and merges it into the explorer.
     Expand(String),
-    /// Brings a folded stack's next members out.
     Unfold(String),
 }
 
-/// Totals shown in the explorer status line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Totals {
-    /// Resources drawn on the canvas (folded members and stack nodes excluded).
     pub resources: usize,
     pub relationships: usize,
     pub expanded: usize,
-    /// Every resource the explorer holds, folded members included.
     pub loaded: usize,
 }
 
-/// Most resources one explorer holds; the status says so once it is reached.
 pub const NODE_LIMIT: usize = super::MAX_NODES;
 
 pub fn is_stack(id: &str) -> bool {
     id.starts_with(STACK_PREFIX)
 }
 
-/// A single click selects a node and never loads anything.
 pub fn click_action(id: &str) -> NodeAction {
     NodeAction::Select(id.to_owned())
 }
 
-/// A double-click or Enter expands a resource and unfolds a stack.
 pub fn open_action(id: &str) -> NodeAction {
     if is_stack(id) {
         NodeAction::Unfold(id.to_owned())
@@ -64,8 +46,6 @@ pub fn open_action(id: &str) -> NodeAction {
     }
 }
 
-/// The drawn graph plus its marks. Ids are resource keys or stack ids, so a node
-/// keeps its id across merges.
 pub fn drawn(view: &View) -> (Graph, Marks) {
     let mut marks = Marks::default();
     let nodes = view
@@ -108,8 +88,6 @@ pub fn drawn(view: &View) -> (Graph, Marks) {
     (graph, marks)
 }
 
-/// The neighbourhood the loader returned, with the root guaranteed present: a
-/// failed or empty load still seeds the explorer with the selected resource.
 pub fn seed_hood(graph: &Graph, root: &Row) -> Hood {
     let mut hood = Hood::from_loaded(graph).unwrap_or_else(|| Hood {
         root: root.key.clone(),
@@ -149,20 +127,13 @@ pub fn totals(graph: &ExploreGraph) -> Totals {
     }
 }
 
-/// Plain wording for a count, with thousands separators.
 fn count(value: usize) -> String {
     crate::naming::grouped(u64::try_from(value).unwrap_or(u64::MAX))
 }
 
-/// Note once the displayed-resource limit is reached.
 pub const DRAWN_LIMIT_NOTE: &str = "limit of 600 reached";
-/// Note once the held-resource cap refuses further loads.
 pub const HELD_LIMIT_NOTE: &str = "limit of 10,000 loaded reached";
 
-/// The limit note for a graph with `drawn` resources and stacks on the canvas and
-/// `held` stored resources. Derived from the graph each time: once a limit no longer
-/// bites (collapsing below it), the note goes. Held takes precedence, since it is the
-/// one that refuses loads.
 pub fn limit_note(drawn: usize, held: usize) -> Option<&'static str> {
     if held >= super::budget::MAX_HELD {
         Some(HELD_LIMIT_NOTE)
@@ -173,8 +144,6 @@ pub fn limit_note(drawn: usize, held: usize) -> Option<&'static str> {
     }
 }
 
-/// `<n> resources · <m> relationships · <k> expanded`, then a note when a load
-/// was cut short and the limit note for the graph, when one applies.
 pub fn status_text(totals: Totals, truncated: bool, limit: Option<&str>) -> String {
     let mut text = format!(
         "{} resources · {} relationships · {} expanded",
@@ -195,8 +164,6 @@ pub fn status_text(totals: Totals, truncated: bool, limit: Option<&str>) -> Stri
     text
 }
 
-/// A trail crumb's text: the name, cut to `max` characters with an ellipsis.
-/// Counts characters, never bytes, so non-ASCII names stay whole.
 pub fn crumb_text(name: &str, max: usize) -> String {
     let chars: Vec<char> = name.chars().collect();
     if chars.len() <= max {
@@ -387,7 +354,6 @@ mod tests {
 
         let totals = totals(&graph);
 
-        // Drawn resources exclude folded members; every stored resource counts as loaded.
         assert_eq!(totals.resources, 9);
         assert_eq!(totals.loaded, 14);
         assert_eq!(totals.relationships, 13);

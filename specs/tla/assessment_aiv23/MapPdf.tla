@@ -25,8 +25,6 @@ EdgeRows == {EdgeRow(id) : id \in EdgeIds}
 EvidenceRows == {EvidenceRow(src, per) : src \in Sources, per \in Periods}
 RowAlphabet == NodeRows \cup EdgeRows \cup EvidenceRows
 
-\* The wire grammar is ASCII: kind|identity|source|period\n for each row,
-\* with the literal PDF-model header and trailer. Len therefore counts bytes.
 RowWire(row) == row.kind \o "|" \o row.identity \o "|" \o row.source
                 \o "|" \o row.period \o "\n"
 

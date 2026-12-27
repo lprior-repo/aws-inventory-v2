@@ -1,14 +1,6 @@
 ---- MODULE CapacityInventory ----
 EXTENDS Integers, FiniteSets
 
-\* Mirrors production capacity projection semantics:
-\* - duplicate evidence is deduplicated for per-resource projection counts,
-\*   but any duplicateCount > 0 forces the overall outcome to stay Partial;
-\* - conflicting duplicate evidence (differing payload) forces the resource to
-\*   stay unresolved, marks the totals Partial, and never publishes Complete;
-\* - unresolved relationships are retained in the unresolved bucket;
-\* - an incomplete scope publishes Partial explicitly, never Complete;
-\* - recovery from a conflicting or duplicate census republishes a complete inventory.
 CONSTANTS Members, InitialEvidenced, ScopeInitiallyComplete, RelationshipInitiallyResolved,
           ConflictInitially, DuplicateCountInitially
 
@@ -36,7 +28,6 @@ Init ==
 Project ==
   /\ phase = "ready"
   /\ projected' = evidenced \cap Members
-  \* identical duplicates are deduplicated: each member counted exactly once
   /\ projectionCounts' = [resource \in Members |->
        IF resource \in projected' THEN 1 ELSE 0]
   /\ unresolved' = (Members \ evidenced) \cup (evidenced \ Members)

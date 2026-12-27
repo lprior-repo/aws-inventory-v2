@@ -134,4 +134,4 @@ fn a_year_of_usage_is_normalized_to_thirty_days() {
 fn main() {
 }
 
-} // verus!
+}

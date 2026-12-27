@@ -97,7 +97,6 @@ async fn expand_isolated(
     expanded
 }
 
-/// Scripted graph topology only; the worker reads actual PostgreSQL metadata.
 async fn empty_graph(listener: tokio::net::TcpListener) -> TestResult {
     let (socket, _) = listener.accept().await?;
     let mut reader = tokio::io::BufReader::new(socket);

@@ -10,10 +10,6 @@ RedshiftCheck == "wother01.idle_redshift_cluster"
 UnpricedReason == "no-proven-billable-quantity"
 Days == 30
 
-\* Mirrors crates/assessment/src/waste/wother01.rs: cache ProcessedCommands Count Sum
-\* per CacheNode, Redshift QueriesCompleted Count Sum and DatabaseConnections Count
-\* Maximum per Cluster, each classified independently with no publication state.
-
 Series(metric, unit, statistic, scope, scope_id, cluster, region, value) ==
     [metric |-> metric,
      unit |-> unit,

@@ -6,7 +6,6 @@ Modes == {"happy", "failure", "edge", "recovery", "scopeMiss", "late", "tier2", 
 
 ASSUME Mode \in Modes
 
-\* All scaled rates are exact multiples of 0.05 USD: 2, 3, 4, and 5 model units.
 LinuxEarly == [family |-> "Compute Instance", instance |-> "syn.small",
   platform |-> "NA", os |-> "Linux", region |-> "us-east-1", partition |-> "aws",
   tenancy |-> "Shared", license |-> "No License required",

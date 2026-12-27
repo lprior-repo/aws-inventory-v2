@@ -2,12 +2,6 @@ use std::collections::HashMap;
 
 use crate::data::{Facet, Row};
 
-/// Most-frequent-first order for each facet, learned from the unfiltered
-/// inventory. The rail only has a few chips per facet, and the data layer
-/// lists options in arrival (= alphabetical) order, so without this a 48-kind
-/// inventory showed four obscure `AWS::ApiOnly::Bedrock…` kinds as the quick
-/// filters. The order is frozen while a filter is active, so the chips do not
-/// reshuffle under the operator when the filtered page holds a single value.
 #[derive(Default)]
 pub(super) struct FacetRank {
     account: FacetOrder,
@@ -46,7 +40,6 @@ impl FacetRank {
 
     pub(super) fn learn(&mut self, rows: &[Row]) {
         for facet in FACETS {
-            // value -> (count, first arrival) so equal counts keep arrival order.
             let mut seen: HashMap<&str, (usize, usize)> = HashMap::new();
             for (arrival, row) in rows.iter().enumerate() {
                 let (count, _) = seen.entry(value(row, facet)).or_insert((0, arrival));
@@ -63,8 +56,6 @@ impl FacetRank {
         }
     }
 
-    /// Reorders `options` most-frequent first; values the unfiltered inventory
-    /// never showed keep their arrival order after the ranked ones.
     pub(super) fn rank(&self, facet: Facet, mut options: Vec<String>) -> Vec<String> {
         let positions = self.order(facet);
         options.sort_by_cached_key(|option| positions.get(option).copied().unwrap_or(usize::MAX));
@@ -163,8 +154,6 @@ mod tests {
     }
 
     fn naive_rank(rows: &[Row], facet: Facet, mut options: Vec<String>) -> Vec<String> {
-        // Independent reference. Count each candidate directly in the input,
-        // breaking ties by first appearance and leaving unseen values last.
         options.sort_by_cached_key(|option| {
             let occurrences = rows
                 .iter()

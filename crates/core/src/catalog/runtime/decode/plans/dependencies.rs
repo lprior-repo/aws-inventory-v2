@@ -135,9 +135,6 @@ pub(super) fn validate(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCata
     })
 }
 
-// Store only resource plans and sort by (kind, original index). The outer
-// validation loop still visits plans in source order, and each matching slice
-// visits earlier plans in source order, preserving the prior first-error pair.
 fn prior_resource_indices<'a>(
     plans: &'a [CallablePlan<'_>],
 ) -> Result<Vec<(&'a str, usize)>, RuntimeCatalogError> {

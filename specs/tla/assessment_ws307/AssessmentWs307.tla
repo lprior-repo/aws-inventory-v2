@@ -1,12 +1,8 @@
 ---- MODULE AssessmentWs307 ----
 EXTENDS Integers, Sequences, FiniteSets
-\* This bounded model checks policy outcomes for explicitly supplied evidence values only.
-\* It does not model AWS evidence collection, Rust consumer execution, FindingLog recording,
-\* or production reachability; production behavior is covered separately by consumer tests.
 
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge"}
-\* Scenario is selected by TLC through the cfg files; no unconstrained assumption is needed.
 
 AssessmentID == "aws-inventory-v2-aiws307"
 EmptyInventory == "s3.empty_inventory_destination"

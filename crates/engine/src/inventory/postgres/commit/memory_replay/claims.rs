@@ -22,10 +22,6 @@ const CLAIM: &str = "WITH input AS (\
     RETURNING i.ordinal,w.scope_key,w.generation,w.lease_until\
 ) SELECT ordinal,scope_key,generation,lease_until FROM claimed ORDER BY ordinal";
 
-/// The caller slices at the next explicit seed before asking for a window.
-/// A continuation can use the same scope only after its cursor has advanced.
-/// Stop after a page that can admit children, even if those children appear
-/// to be unrelated to the already-known scopes.
 pub(super) fn window_len(available: &[WorkCommit]) -> Result<usize, StoreError> {
     let mut scopes = BTreeSet::new();
     let mut counts = BatchCounts::default();
@@ -198,8 +194,6 @@ impl<'a> Inputs<'a> {
     }
 }
 
-/// Claim one bounded independent window in one round trip. An incomplete or
-/// mismatched response aborts the entire outer transaction, including claims.
 pub(super) async fn acquire(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,

@@ -147,8 +147,6 @@ async fn parent_cancellation_and_expired_deadline_ready_before_repoll_reports_ca
 
     assert!(futures_util::poll!(&mut run).is_pending());
     assert_eq!(runner.started.load(Ordering::SeqCst), 1);
-    // Crossing the deadline fires the timer, then the parent is cancelled, so
-    // both biased select arms are ready before the account future is repolled.
     tokio::time::advance(Duration::from_secs(2)).await;
     cancel.cancel();
     let report = run.await?;
@@ -314,8 +312,6 @@ async fn work_completing_before_deadline_is_not_misclassified_as_timed_out()
 
     assert!(futures_util::poll!(&mut run).is_pending());
     assert_eq!(settled.load(Ordering::Relaxed), 1);
-    // Only cleanup is pending now. Crossing the deadline must not change
-    // the result of the already completed account.
     tokio::time::advance(Duration::from_secs(5)).await;
     let report = run.await?;
 
@@ -423,7 +419,6 @@ async fn cancellation_from_an_owned_sibling_task_unblocks_scoped_workers()
     Ok(())
 }
 
-/// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
 const HOST: inventory_fleet::core::Host = inventory_fleet::core::Host {
     memory: inventory_fleet::core::HostMemory {
         bytes: inventory_fleet::core::FALLBACK_PAGE_MEMORY,

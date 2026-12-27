@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Checks the viewer's three proven decisions with Verus, then checks that each proof
-# rejects a seeded fault, so a contract that proves nothing cannot pass.
-#
-#   VERUS_BIN=/path/to/verus specs/verus/viewer_decisions.sh
-#
-# Verus must find its Rust toolchain (RUSTUP_TOOLCHAIN) and Z3 (VERUS_Z3_PATH) as usual.
 set -euo pipefail
 : "${VERUS_BIN:?Point VERUS_BIN at the verus binary}"
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

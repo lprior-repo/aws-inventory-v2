@@ -25,9 +25,6 @@ pub(crate) async fn sweep(
     sweep_target(command, log, cancel, false).await
 }
 
-/// Time the whole child process. In database mode there is no graph
-/// connection. Process teardown is included, so the measurement is an
-/// upper bound on elapsed time to the final durable PostgreSQL commit.
 pub(crate) async fn sweep_target(
     mut command: Command,
     log: &Path,

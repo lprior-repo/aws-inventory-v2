@@ -65,7 +65,6 @@ async fn blocked_bulk_write_allows_chain_ack_and_scope_flush_while_global_flush_
     let chain_ticket = handle.enqueue(super::support::page(chain, 2)).await?;
     backend.started(2).await?;
 
-    // The designated chain commit bypasses the blocked bulk backend permit.
     let (ack, _) = tokio::time::timeout(Duration::from_secs(2), chain_ticket.wait()).await??;
     check_eq!(ack.stats.resources_inserted, 2);
     tokio::time::timeout(Duration::from_secs(2), handle.flush_scope(&chain_scope)).await??;

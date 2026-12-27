@@ -268,7 +268,6 @@ mod tests {
 
     type TestResult = std::result::Result<(), Box<dyn std::error::Error>>;
 
-    /// Host with no readable memory files and unknown parallelism: deterministic fallbacks.
     const HOST: Host = Host {
         memory: HostMemory {
             bytes: FALLBACK_PAGE_MEMORY,
@@ -296,7 +295,6 @@ mod tests {
         }
     }
 
-    /// Distinct region names that satisfy `bounds::region` and the AWS partition.
     fn regions(count: usize) -> Vec<String> {
         (0..count)
             .map(|index| format!("region-{index}-x"))

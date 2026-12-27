@@ -23,15 +23,12 @@ impl Database {
         Ok(Self { inner })
     }
 
-    /// A serial refresh worker reuses one backend between snapshots. This
-    /// preserves session-scoped cache keys while SQLx releases a transaction.
     pub async fn open_refresh_session(target: &str) -> Result<Self, ViewError> {
         let inner =
             pg::Database::open_configured(target, 1, std::time::Duration::from_secs(30)).await?;
         Ok(Self { inner })
     }
 
-    /// Open a single-connection topology session with bounded statements.
     pub async fn open_topology(
         target: &str,
         timeout: std::time::Duration,
@@ -86,7 +83,6 @@ impl Database {
             .await
     }
 
-    /// Reviewed catalog bytes verified against the stored digest; `None` when absent.
     pub async fn reviewed_catalog(&self) -> Result<Option<Vec<u8>>, ViewError> {
         self.read(async |snapshot| snapshot.reviewed_catalog().await)
             .await
@@ -112,8 +108,6 @@ impl Database {
 }
 
 impl DatabaseSnapshot {
-    /// One ordered page and truncation flag for every input, including missing
-    /// and repeated nodes. Accepts up to 16 nodes with up to 100 edges each.
     pub async fn edge_frontier(
         &mut self,
         nodes: &[GraphNode],
@@ -155,10 +149,6 @@ impl DatabaseSnapshot {
         Ok(self.inner.page_row_slice(filter, request).await?)
     }
 
-    /// Returns metadata and record sizes for the requested keys in input order.
-    ///
-    /// # Errors
-    /// Returns a read error for oversized requests, missing record headers, or query failures.
     pub async fn rows_for_keys(
         &mut self,
         keys: &[ResourceKey],
@@ -170,24 +160,18 @@ impl DatabaseSnapshot {
         Ok(self.inner.detail(node).await?)
     }
 
-    /// Reviewed catalog bytes verified against the stored digest; `None` when absent.
     pub async fn reviewed_catalog(&mut self) -> Result<Option<Vec<u8>>, ViewError> {
         Ok(self.inner.reviewed_catalog().await?)
     }
 
-    /// An exact session-local cache key, or None when a full reload is required.
     pub async fn cache_generation(&mut self) -> Result<Option<pg::SnapshotGeneration>, ViewError> {
         Ok(self.inner.cache_generation().await?)
     }
 
-    /// Revision of the stored resources and reviewed catalog; it changes
-    /// whenever a resource is added, removed or rewritten or the catalog is replaced.
     pub async fn revision(&mut self) -> Result<pg::Revision, ViewError> {
         Ok(self.inner.revision().await?)
     }
 
-    /// Visits every stored record kind by kind in key order, holding at most
-    /// `batch` record bodies at a time. Returns the number visited.
     pub async fn visit_records(
         &mut self,
         batch: usize,
@@ -209,7 +193,6 @@ impl DatabaseSnapshot {
             .await
     }
 
-    /// [`Self::visit_records`] over only the kinds `include` accepts.
     pub async fn visit_records_where(
         &mut self,
         batch: usize,
@@ -222,8 +205,6 @@ impl DatabaseSnapshot {
             .await?)
     }
 
-    /// Visits every distinct containment link between two different resources
-    /// in keyset batches of `batch`; `visit` returns `false` to stop.
     pub async fn visit_parent_links(
         &mut self,
         batch: usize,
@@ -232,8 +213,6 @@ impl DatabaseSnapshot {
         Ok(self.inner.visit_parent_links(batch, visit).await?)
     }
 
-    /// Visits every stored relationship between two different resources in
-    /// keyset batches of `batch`; `visit` returns `false` to stop.
     pub async fn visit_edges(
         &mut self,
         batch: usize,
@@ -250,7 +229,6 @@ impl DatabaseSnapshot {
         Ok(self.inner.outgoing_edges(node, limit).await?)
     }
 
-    /// Bounded endpoint prefix used by the PostgreSQL graph fallback.
     pub async fn outgoing_edges_bounded(
         &mut self,
         node: &GraphNode,
@@ -259,8 +237,6 @@ impl DatabaseSnapshot {
         Ok(self.inner.outgoing_edges_bounded(node, limit).await?)
     }
 
-    /// Reads a bounded set of incoming relationships without counting the
-    /// full set. Returned edges retain their stored from/to direction.
     pub async fn incoming_edges(
         &mut self,
         node: &GraphNode,
@@ -269,7 +245,6 @@ impl DatabaseSnapshot {
         Ok(self.inner.incoming_edges(node, limit).await?)
     }
 
-    /// Bounded incoming endpoint prefix used by the PostgreSQL graph fallback.
     pub async fn incoming_edges_bounded(
         &mut self,
         node: &GraphNode,

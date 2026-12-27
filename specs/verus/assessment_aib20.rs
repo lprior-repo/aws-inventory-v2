@@ -8,7 +8,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Adverse requirement: a missing period is a gap marker, never a successful zero.
 proof fn missing_period_yields_gap_marker_not_zero()
     ensures
         decision::point_value_arm_spec(decision::COVERAGE_MISSING, false)
@@ -20,7 +19,6 @@ proof fn missing_period_yields_gap_marker_not_zero()
 {
 }
 
-/// Missing and unobserved periods carrying a present total are typed conflicts.
 proof fn missing_coverage_with_costs_is_rejected()
     ensures
         decision::point_value_arm_spec(decision::COVERAGE_MISSING, true) == decision::ARM_CONFLICT,
@@ -29,7 +27,6 @@ proof fn missing_coverage_with_costs_is_rejected()
 {
 }
 
-/// Partial coverage with a present total remains observed for the public consumer.
 proof fn partial_coverage_with_costs_remains_observed()
     ensures
         decision::point_value_arm_spec(decision::COVERAGE_PARTIAL, true) == decision::ARM_OBSERVED,
@@ -38,7 +35,6 @@ proof fn partial_coverage_with_costs_remains_observed()
 {
 }
 
-/// The observed-zero arm exists only for complete coverage.
 proof fn observed_zero_requires_complete_coverage(coverage: u8, has_amount: bool)
     requires
         coverage < decision::COVERAGE_MISSING,
@@ -48,7 +44,6 @@ proof fn observed_zero_requires_complete_coverage(coverage: u8, has_amount: bool
 {
 }
 
-/// Observed points never arise from unobserved coverage.
 proof fn observed_points_require_observed_coverage(coverage: u8, has_amount: bool)
     ensures
         (decision::point_value_arm_spec(coverage, has_amount) == decision::ARM_OBSERVED
@@ -57,7 +52,6 @@ proof fn observed_points_require_observed_coverage(coverage: u8, has_amount: boo
 {
 }
 
-/// Success requirement: accepted periods are strictly ordered cost points.
 fn production_point_arm_matches_spec(coverage: u8, has_amount: bool) -> (arm: u8)
     ensures
         arm == decision::point_value_arm_spec(coverage, has_amount),
@@ -65,7 +59,6 @@ fn production_point_arm_matches_spec(coverage: u8, has_amount: bool) -> (arm: u8
     decision::point_value_arm(coverage, has_amount)
 }
 
-/// Year/month lexicographic ordering is preserved by a monotone period-linear index.
 proof fn period_order_code_matches_linear_index(
     year_left: u16,
     month_left: u8,
@@ -111,7 +104,6 @@ proof fn period_order_code_matches_linear_index(
     }
 }
 
-/// Signed arithmetic stays in mathematical signed minor units, not absolute-cost units.
 proof fn signed_refund_sum_is_preserved()
     ensures
         (10i128 as int) + (-2i128 as int) == 8,
@@ -189,4 +181,4 @@ proof fn accepted_periods_yield_ordered_points(years: Seq<u16>, months: Seq<u8>)
     }
 }
 
-} // verus!
+}

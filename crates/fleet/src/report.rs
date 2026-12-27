@@ -50,11 +50,9 @@ impl FleetReport {
     }
 }
 
-/// Validated configuration and derived limits, not sampled rate or CPU telemetry.
 #[derive(Clone, Debug, Serialize)]
 pub struct AdmissionReport {
     pub configured: BudgetSpec,
-    /// Resolved page memory and whether it was configured or probed (and how).
     pub page_memory: PageMemory,
     pub effective_page_slots: u64,
     pub effective_account_execution_workers: usize,
@@ -77,8 +75,6 @@ pub struct QuotaReport {
     pub retained_entries: usize,
 }
 
-/// One database-wide snapshot, which may include other shards' pending work.
-/// Collection does not perform graph delivery; None means no snapshot obtained.
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct ProjectionReport {
     pub pending: u64,
@@ -96,7 +92,6 @@ pub struct EndpointPhaseReport {
     pub max_ns: u64,
 }
 
-/// Fleet-wide SDK transport observations, shared by CLI and warm-job reports.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct TransportReport {
     pub requests_sent: u64,

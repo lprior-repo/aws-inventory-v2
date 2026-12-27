@@ -25,7 +25,6 @@ pub(super) async fn lease(
     }
 }
 
-/// A failed or dropped task cancels its parent and its dependent work.
 pub(super) async fn guarded(
     abort: CancellationToken,
     dependent: CancellationToken,

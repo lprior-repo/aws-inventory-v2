@@ -118,8 +118,6 @@ impl Cpu {
     }
 }
 
-// This function is only called after try_wait returned None. The direct
-// child has not been reaped so its PID cannot have been reused.
 fn stop(child: &mut Child) -> Result<()> {
     let signal = i32::try_from(child.id())
         .map_err(|err| err.to_string())

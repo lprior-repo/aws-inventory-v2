@@ -28,8 +28,6 @@ use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
 use crate::tips::{TipRequest, group_tip, label_is_cut_short};
 
-/// The full name, id and kind of a row when the column cuts one of them short: each label's
-/// laid-out text is measured against the width its column leaves it.
 fn row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     let labels = [
         item.label(cx, ids!(name)),
@@ -47,18 +45,13 @@ fn row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
 use glide::{glide, place_bar};
 use sort::sorted_order;
 
-/// A keyboard move through the loaded rows, in display order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SelectionStep {
-    /// Forward (positive) or back (negative) by this many rows.
     By(isize),
     First,
     Last,
 }
 
-/// The display position that `step` lands on from `current`, clamped to the
-/// `len` rows. `None` when nothing is loaded, the step is empty, or the
-/// selection would not move.
 pub(crate) fn step_position(
     current: Option<usize>,
     step: SelectionStep,
@@ -82,17 +75,12 @@ pub(crate) fn step_position(
     (current != Some(target)).then_some(target)
 }
 
-/// Approach rate (1/s) of the hover sheen fade.
 const HOVER_RATE: f64 = 12.0;
 
 script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // Drawn over the rows: the selection bar and its faint tint, and the hover
-    // sheen. Both are their own quads, so they move without touching the
-    // cached row textures. Colours are the selection token in premultiplied
-    // form.
     mod.draw.DrawTableBar = mod.std.set_type_default() do #(DrawTableBar::script_shader(vm)){
         ..mod.draw.DrawQuad
         pixel: fn(){
@@ -108,9 +96,6 @@ script_mod! {
         }
     }
 
-    // Name first, then the id only where it says something the name does
-    // not, the readable kind, and the scope. The account column sits last and
-    // hides while the inventory spans a single account.
     mod.widgets.cmdb_col_kind = 184
     mod.widgets.cmdb_col_region = 104
     mod.widgets.cmdb_col_account = 104
@@ -123,14 +108,8 @@ script_mod! {
             flow: Right spacing: 0
             align: Align{y: 0.5}
             draw_bg.color: theme.color_u_hidden
-            // A View only reports finger/hover actions when it has a cursor; without
-            // it row clicks and hover never reached `click_index`/`track_hover`.
             cursor: MouseCursor.Hand
-            // A 3px gutter the table's selection bar is drawn over, so the cells
-            // keep the header's columns whatever the row state.
             View{width: 3 height: 36}
-            // The change-age dot sits in a fixed 14px slot so the name column keeps
-            // its place under the header (3 gutter + 14 slot + 7 padding = 24).
             View{width: 14 height: 36 flow: Right spacing: 0 align: Align{y: 0.5}
                 padding: Inset{left: 4 right: 0 top: 0 bottom: 0}
                 age_dot := RoundedView{width: 6 height: 6
@@ -143,9 +122,6 @@ script_mod! {
                 flow: Right spacing: 0
                 align: Align{y: 0.5}
                 padding: Inset{left: 7 right: 24 top: 0 bottom: 0}
-                // Every cell is a Fill-width label inside a sized View: Makepad lays
-                // out Fill-width and fixed-width labels with different line boxes, so
-                // mixing them put the ID/NAME text 2px above ACCOUNT/REGION/KIND.
                 View{width: Fill height: Fit padding: Inset{right: 16}
                     name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
                 }
@@ -153,8 +129,6 @@ script_mod! {
                     res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                 }
                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
-                    // The pill's fill and border are set per row from the kind's badge hue.
-                    // Hugs short kinds, fills the column and truncates long ones (see fill_row).
                     kind_pill := RoundedView{width: Fit height: Fit
                         padding: Inset{left: 8 right: 8 top: 2 bottom: 2}
                         draw_bg.color: theme.color_u_hidden
@@ -175,11 +149,6 @@ script_mod! {
         SolidView{width: Fill height: 1 draw_bg.color: theme.color_u_1}
     }
 
-    // The single empty item (see table/widget.rs). While loading it shows only
-    // the loading text; otherwise the empty block, led by a search glyph. The
-    // built-in empty-state widget is in the catalog family, which this app does
-    // not link, so the block is restyled here. Rust sets each block's top margin
-    // so it sits centred in the table.
     let TableEmpty = View{
         width: Fill height: Fill
         flow: Down align: Align{x: 0.5 y: 0.0}
@@ -221,7 +190,6 @@ script_mod! {
             spacing: 0
             scroll_bar: ScrollBar{}
             Row := CachedView{TableRow{}}
-            // Not a CachedView: a fill-height cached texture stalled the app at 100% CPU.
             Empty := TableEmpty{}
         }
     }
@@ -266,41 +234,30 @@ pub struct ResourceTable {
     #[rust]
     facet_rank: FacetRank,
 
-    /// First visible item and its sub-row offset at the last draw; a change means the list scrolled.
     #[rust]
     list_scroll: (usize, f64),
     #[rust]
     reduced_motion: bool,
-    /// Where the selected row sat at the last draw, in window pixels.
     #[rust]
     bar_target: Option<Rect>,
-    /// The selection bar's current top edge, gliding toward `bar_target`.
     #[rust]
     bar_y: Option<f64>,
-    /// Where the hovered row sat when last drawn; kept so its sheen can fade out.
     #[rust]
     hover_rect: Option<Rect>,
     #[rust]
     hover_fade: Fade,
-    /// A tip change from the last hover, for the app to apply once it reads the actions.
     #[rust]
     pending_tip: Option<TipRequest>,
     #[rust]
     next_frame: NextFrame,
     #[rust]
     last_tick: Option<f64>,
-    /// The column the loaded rows are sorted by; `None` keeps the store's order.
     #[rust]
     sort: Option<(SortKey, SortDir)>,
-    /// Display position → index into the loaded rows. Rebuilt only when the rows
-    /// or the sort change; the store itself is never reordered.
     #[rust]
     order: Vec<usize>,
-    /// Feedback that stands in for the status line until the sort or the page changes.
     #[rust]
     status_note: Option<String>,
-    /// The CHANGED rail's window. Applied in memory to the loaded rows; kept
-    /// beside the filter so it is never saved with a view.
     #[rust]
     changed: ChangedWithin,
 }
@@ -310,7 +267,6 @@ impl ResourceTable {
         self.data.loaded_rows()
     }
 
-    /// The loaded rows in display order.
     pub(crate) fn display_rows(&self) -> impl Iterator<Item = &Row> + '_ {
         self.order
             .iter()
@@ -321,17 +277,12 @@ impl ResourceTable {
         self.sort
     }
 
-    /// The row at a display position.
     fn display_row(&self, position: usize) -> Option<&Row> {
         self.order
             .get(position)
             .and_then(|&index| self.data.visible_row(index))
     }
 
-    /// Recomputes the display order for the current rows, window and sort, and
-    /// keeps the selection's position in step with it. When the display empties
-    /// the selection clears, and when rows return, or the selected row is hidden,
-    /// the first shown row is selected.
     fn rebuild_order(&mut self) {
         let was_empty = self.order.is_empty();
         let rows = self.data.loaded_rows();
@@ -353,8 +304,6 @@ impl ResourceTable {
             }
             DisplayChange::Keep => {}
         }
-        // A selection the window hides moves to the first shown row, so the
-        // inspector never describes a row the table does not show.
         let hidden = self
             .data
             .selected_row()
@@ -369,7 +318,6 @@ impl ResourceTable {
         self.changed
     }
 
-    /// Applies a CHANGED window to the loaded rows, composed with the sort.
     pub(crate) fn set_changed_within(&mut self, cx: &mut Cx, window: ChangedWithin) {
         if self.changed == window {
             return;
@@ -382,7 +330,6 @@ impl ResourceTable {
         self.view.redraw(cx);
     }
 
-    /// Where the selected row sits in display order, if it is loaded.
     fn selected_position(&self) -> Option<usize> {
         let selected = self.data.selected_row()?;
         let is_selected = |position: usize| {
@@ -394,16 +341,12 @@ impl ResourceTable {
             .or_else(|| (0..self.order.len()).find(|&position| is_selected(position)))
     }
 
-    /// Steps the selection through the display order. Returns the position and
-    /// row it lands on, or `None` when it would not move.
     pub fn move_selection(&mut self, step: SelectionStep) -> Option<(usize, Row)> {
         let target = step_position(self.selected_position(), step, self.order.len())?;
         let row = self.display_row(target)?.clone();
         Some((target, row))
     }
 
-    /// Cycles the sort for `key` (ascending, descending, off), keeps the
-    /// selection in view and redraws. The caller refreshes the status line.
     pub(crate) fn cycle_sort(&mut self, cx: &mut Cx, key: SortKey) {
         self.sort = next_sort(self.sort, key);
         clear_note_on_view_change(&mut self.status_note, true);
@@ -416,7 +359,6 @@ impl ResourceTable {
         self.view.redraw(cx);
     }
 
-    /// Replaces the status line with `note` until the sort or the page changes.
     pub(crate) fn set_status_note(&mut self, note: Option<String>) {
         self.status_note = note;
     }
@@ -436,8 +378,6 @@ impl ResourceTable {
     pub fn clicked_row(&mut self, cx: &mut Cx, actions: &Actions) -> Option<Row> {
         self.track_hover(cx, actions);
         let index = self.click_index(cx, actions)?;
-        // A row click hands the keyboard to the table, so plain keys move it again
-        // rather than the button or header that held focus.
         cx.set_key_focus(Area::Empty);
         self.selected_index = Some(index);
         let row = self.display_row(index)?;
@@ -448,7 +388,6 @@ impl ResourceTable {
         .then(|| row.clone())
     }
 
-    /// True when the empty state's "Clear filters" button was clicked.
     pub fn empty_clear_clicked(&mut self, cx: &mut Cx, actions: &Actions) -> bool {
         let list = self.view.portal_list(cx, ids!(list));
         let mut clicked = false;
@@ -506,12 +445,10 @@ impl ResourceTable {
         }
     }
 
-    /// The tip the last hover asked for, if any; the app applies it once.
     pub(crate) fn take_tip(&mut self) -> Option<TipRequest> {
         self.pending_tip.take()
     }
 
-    /// Sets the hovered row; the sheen fades toward it (snapping under reduced motion).
     fn set_hover(&mut self, hover: Option<usize>) {
         self.hover = hover;
         self.hover_fade.target = if hover.is_some() { 1.0 } else { 0.0 };
@@ -520,21 +457,17 @@ impl ResourceTable {
         }
     }
 
-    /// Drops the hover and its sheen at once, with no fade.
     fn clear_hover(&mut self) {
         self.hover = None;
         self.hover_fade = Fade::default();
         self.hover_rect = None;
     }
 
-    /// Read back by the integration tests to prove the toggle reached this panel.
     #[cfg(test)]
     pub fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }
 
-    /// Mirrors the inspector's motion toggle. Turning it on snaps every motion
-    /// in the table to rest and stops the frame ticks.
     pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
         self.reduced_motion = reduced;
         if reduced {
@@ -546,8 +479,6 @@ impl ResourceTable {
         }
     }
 
-    /// One frame of glide and fade. The draw that follows requests the next
-    /// frame only while something is still moving.
     pub(super) fn tick(&mut self, cx: &mut Cx, time: f64) {
         let dt = self
             .last_tick
@@ -563,7 +494,6 @@ impl ResourceTable {
         self.view.redraw(cx);
     }
 
-    /// Whether the selection bar or the hover sheen is still moving.
     fn motion_pending(&self) -> bool {
         let bar_moving = match (self.bar_target, self.bar_y) {
             (Some(target), Some(y)) => y != target.pos.y,
@@ -589,7 +519,6 @@ impl ResourceTable {
             .unwrap_or_else(|| self.scoped_status())
     }
 
-    /// The store's status, with the CHANGED window named while one is active.
     fn scoped_status(&self) -> String {
         let line = self.data.status_line();
         match self.changed.label() {
@@ -631,18 +560,15 @@ impl ResourceTable {
         self.data.graph_status()
     }
 
-    /// Rows the table shows: the loaded rows after the CHANGED window, in display order.
     pub fn visible_len(&self) -> usize {
         self.order.len()
     }
 
-    /// The neighbouring row `direction` steps away (`0` moves nothing).
     #[cfg(test)]
     pub fn adjacent_visible_row(&mut self, direction: isize) -> Option<(usize, Row)> {
         self.move_selection(SelectionStep::By(direction))
     }
 
-    /// The display position of the loaded row with `key`, if the table shows it.
     pub(crate) fn display_position(&self, key: &str) -> Option<usize> {
         (0..self.order.len())
             .find(|&position| self.display_row(position).is_some_and(|row| row.key == key))
@@ -683,8 +609,6 @@ impl ResourceTable {
         self.facet_rank.rank(facet, self.data.options(facet))
     }
 
-    /// Loaded rows that carry `value` under `facet`; `None` if never observed.
-    /// With a CHANGED window active, counts only the rows the table shows.
     pub fn facet_count(&self, facet: crate::data::Facet, value: &str) -> Option<u64> {
         let loaded = self.data.facet_count(facet, value)?;
         if self.changed == ChangedWithin::Any {
@@ -701,7 +625,6 @@ impl ResourceTable {
         u64::try_from(shown).ok()
     }
 
-    /// Re-learns the facet order only from the unfiltered inventory.
     fn learn_facet_rank(&mut self) {
         if *self.data.filter() == Filter::default() && self.changed == ChangedWithin::Any {
             self.facet_rank.learn(self.data.loaded_rows());
@@ -816,14 +739,12 @@ impl ResourceTable {
         changed
     }
 
-    /// Selects `row` for the explorer, keeping the loaded graph.
     pub fn apply_explore_selection(&mut self, cx: &mut Cx, row: Row) -> bool {
         let changed = self.data.select_row_keeping_graph(row);
         self.view.redraw(cx);
         changed
     }
 
-    /// Clears the selection for the explorer, keeping the loaded graph.
     pub fn deselect_keeping_graph(&mut self, cx: &mut Cx) -> bool {
         let changed = self.data.deselect_keeping_graph();
         self.view.redraw(cx);
@@ -844,7 +765,6 @@ impl ResourceTable {
     }
 
     fn draw_list(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
-        // Any scroll, whole-row or sub-row, moves the rows under the pointer.
         let scroll = (list.first_id(), list.first_scroll());
         let scrolled = scroll != self.list_scroll;
         if scrolled {
@@ -856,7 +776,6 @@ impl ResourceTable {
         if visible == 0 {
             self.bar_target = None;
             self.bar_y = None;
-            // The list's own turtle is the viewport the empty block centres in.
             let table_height = cx.turtle().size().y;
             draw_empty(
                 cx,
@@ -894,8 +813,6 @@ impl ResourceTable {
             }
         }
         self.bar_target = selected_rect;
-        // Scrolling, reduced motion and a bar with no place yet all land on the
-        // row; only a selection change glides.
         self.bar_y = match selected_rect {
             None => None,
             Some(target) => Some(place_bar(
@@ -910,8 +827,6 @@ impl ResourceTable {
         self.draw_motion(cx);
     }
 
-    /// Draws the selection bar and the hover sheen over the rows, and asks for
-    /// the next frame only while either is still moving.
     fn draw_motion(&mut self, cx: &mut Cx2d) {
         if let (Some(target), Some(y)) = (self.bar_target, self.bar_y) {
             let bar = Rect {
@@ -974,8 +889,6 @@ impl ResourceTable {
     }
 }
 
-/// Feedback such as "Copied … as CSV" describes the rows the table showed when
-/// it was made. It is dropped as soon as the table shows different rows.
 pub(crate) fn clear_note_on_view_change(note: &mut Option<String>, view_changed: bool) {
     if view_changed {
         *note = None;

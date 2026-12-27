@@ -5,9 +5,6 @@ use sqlx::{Postgres, Row, Transaction};
 use std::collections::BTreeMap;
 const COMPLETE_ROSTER: &str = "SELECT EXISTS(SELECT 1 FROM inventory.sweeps WHERE sweep_id=$1 AND completed=1) AND NOT EXISTS(SELECT 1 FROM work_queue w LEFT JOIN scope_outcomes o USING(sweep_id,scope_key) WHERE w.sweep_id=$1 AND w.generation>0 AND (w.authority_generation<>w.generation OR o.outcome IS DISTINCT FROM 'complete' AND (o.outcome IS DISTINCT FROM 'unobserved' OR o.detail IS DISTINCT FROM $2)))";
 
-// Empty is an explicit identity marker for canonical, non-contextual roots.
-// Derived keys are computed by the same Rust encoder used for observations.
-// NULL is reserved for older writers; never infer identity from a legacy row.
 const AGGREGATE: &str = concat!(
     "WITH authority_work AS MATERIALIZED (",
     "SELECT w.planned_root_scope_key,w.scope_key AS work_scope_key,",
@@ -31,8 +28,6 @@ const AGGREGATE: &str = concat!(
     "SELECT source,bool_and(complete),bool_and(prefix) FROM authority_work GROUP BY source"
 );
 
-// Fetch the outcome by primary key for each returned row. The inclusive index
-// bound also covers the first page; IS DISTINCT FROM excludes the cursor itself.
 const LEGACY_WORK: &str = "SELECT w.scope_key,w.bindings,w.authority_complete,w.planned_root_scope_key, \
     coalesce((SELECT o.outcome FROM scope_outcomes o \
               WHERE o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key),'partial') AS outcome \
@@ -189,8 +184,6 @@ async fn stage_legacy(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
 ) -> Result<(), StoreError> {
-    // Older rows can share an authority with new rows. The conflict merge
-    // below ANDs both flags across all batches, including the SQL reduction.
     let mut after: Option<Vec<u8>> = None;
     loop {
         let mut authorities = BTreeMap::new();

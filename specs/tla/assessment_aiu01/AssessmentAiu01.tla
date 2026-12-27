@@ -3,21 +3,6 @@ EXTENDS Naturals, Sequences
 
 CONSTANT Mode
 
-\* ---------------------------------------------------------------------------
-\* Refinement target: crates/assessment/src/ownership/u01.rs
-\*   evaluate(configured, team_key, observation)
-\*     = validate(configured, team_key)? ; Ok(select(team_key, observation))
-\*   validate order: TeamKey::validate, count_admitted, per-entry
-\*     (len > MAX_STRATEGY_NAME_BYTES then parse_strategy), missing strategy,
-\*     first_duplicate, entry_rank_admitted.
-\*   select: first tag whose key equals the configured key, then
-\*     evidence_disposition(has_claim, coverage_is_fresh, complete) decides
-\*     Fresh / Retained / Absent / Unknown.
-\* The model reproduces that order and the publication discipline of a caller
-\* that exposes exactly one terminal observation per attempt: the staged
-\* observation is archived when, and only when, its attempt publishes.
-\* ---------------------------------------------------------------------------
-
 StrategyNames ==
   {"ExplicitOverride", "Directory", "Iac", "Tags", "Stack", "Application",
    "DedicatedAccount", "OptInNaming"}
@@ -26,16 +11,11 @@ FixedOrder ==
   <<"ExplicitOverride", "Directory", "Iac", "Tags", "Stack", "Application",
     "DedicatedAccount", "OptInNaming">>
 
-\* Production bound: MAX_STRATEGY_NAME_BYTES = 128, compared as bytes before the
-\* name is recognized. 128 bytes is therefore admitted and then reported as an
-\* unknown strategy; 129 bytes is rejected as too long first.
 X8 == "xxxxxxxx"
 X16 == X8 \o X8
 X32 == X16 \o X16
 X64 == X32 \o X32
 X128 == X64 \o X64
-\* Two distinct 129-byte payloads: the bound rejects the over-long class, not
-\* one specific literal.
 OverLongName == X128 \o "x"
 OverLongName2 == X128 \o "y"
 
@@ -49,8 +29,6 @@ ValidKey(k) == k \in Teams
 
 ValueOf(k) == IF k = "team-key:payments" THEN "blue" ELSE "green"
 
-\* Claims carry their own source, resource, and origin attempt. Attempt metadata
-\* is separate so failed reads cannot rewrite retained-claim provenance.
 InheritedKey == "team-key:owner-team"
 InheritedRow == [key |-> InheritedKey, value |-> "inherited",
                  resource |-> "resource:owner", source |-> "Inline",
@@ -267,8 +245,6 @@ Rank(name) ==
     [] name = "OptInNaming" -> 7
     [] OTHER -> 8
 
-\* The production loop tests the byte bound, then recognition, walking entries
-\* in configured order; the first offending entry decides the error.
 FirstNameError(s) ==
   LET RECURSIVE Scan(_)
       Scan(i) ==
@@ -281,14 +257,11 @@ FirstNameError(s) ==
 HasEarlierDup(rows, i) ==
   \E j \in 1..(i - 1) : rows[j].priority = rows[i].priority
 
-\* first_duplicate reports the earliest earlier entry with an equal priority.
 FirstEarlierDup(rows, i) ==
   CHOOSE j \in 1..(i - 1) :
     rows[j].priority = rows[i].priority
     /\ \A k \in 1..(j - 1) : rows[k].priority # rows[i].priority
 
-\* Mirrors first_duplicate: the first entry, in configured order, whose
-\* priority equals an earlier entry, paired with that earliest earlier entry.
 Duplicate(rows) ==
   LET RECURSIVE Scan(_)
       Scan(i) ==
@@ -301,7 +274,6 @@ Duplicate(rows) ==
 
 HasDuplicate(s) == \E i \in 1..Len(Config(s)) : HasEarlierDup(Config(s), i)
 
-\* entry_rank_admitted: the priority is a rank (<= 7) and equals fixed_rank.
 HasInvalidOrder(s) ==
   \E i \in DOMAIN Config(s) :
     (Config(s)[i].priority > 7)
@@ -335,8 +307,6 @@ ErrorNames ==
   \cup {MissingError(name) : name \in StrategyNames}
   \cup {"MissingStrategy:none"}
 
-\* Structural diagnosis derived from the production decision order:
-\* key, count, names, missing, duplicates, ranks.
 Diagnose(s) ==
   IF Len(Config(s)) > 8 THEN "TooManyStrategies"
   ELSE IF FirstNameError(s) # "none" THEN FirstNameError(s)
@@ -345,9 +315,6 @@ Diagnose(s) ==
   ELSE IF HasInvalidOrder(s) THEN "InvalidOrder"
   ELSE "none"
 
-\* Independent oracle: literal expectations pinned by the production tests and
-\* the Kani duplicate-boundary harness, written separately from Diagnose so the
-\* two derivations must agree for every published result.
 TableError(s) ==
   CASE s = "valid" -> "none"
     [] s = "too_many" -> "TooManyStrategies"
@@ -387,8 +354,6 @@ ProvenanceValues == Resources \cup {"none"}
 OriginValues == 0..4
 Outcomes == {"accepted", "rejected"}
 
-\* The staged attempt and its prior retained claim are separate; only a published
-\* result joins current-attempt provenance with the selected claim's provenance.
 VARIABLES phase, attempt, target, key, observation, history, historyLog,
           obsLog, published, visible
 
@@ -607,8 +572,6 @@ TypeOK ==
   /\ (visible = NoneRecord)
      \/ (\E i \in DOMAIN published : visible = published[i])
 
-\* One archived observation per published record, and the ledger trails the
-\* attempt in flight, so nothing is published for an attempt still validating.
 LedgerGrounded ==
   /\ Len(obsLog) = Len(published)
   /\ Len(published) = (IF phase = "done" THEN attempt ELSE attempt - 1)
@@ -616,9 +579,6 @@ LedgerGrounded ==
 PublishedIndexed ==
   \A i \in DOMAIN published : published[i].attempt = i
 
-\* Done implies a terminal publication for this exact attempt, with the visible
-\* surface replaced by it: no pending, cleared, or half-built result survives a
-\* validation branch.
 DoneTerminal ==
   IF phase = "done"
   THEN /\ Len(published) = attempt
@@ -634,8 +594,6 @@ OutcomeTotal ==
     /\ (published[i].outcome = "accepted") <=> (published[i].error = "none")
     /\ (published[i].outcome = "rejected") <=> (published[i].error # "none")
 
-\* Unknown strategy is terminal for every attempt that reaches it, including a
-\* non-purposed attempt, and it carries no observation-derived evidence.
 UnknownAlwaysTerminal ==
   \A i \in DOMAIN published :
     (ValidKey(key) /\ ScenarioAt(i) = "unknown") =>
@@ -647,9 +605,6 @@ UnknownAlwaysTerminal ==
         /\ published[i].coverage = "none"
         /\ published[i].precedence = <<>> )
 
-\* Each published record is explained by the observation archived for that same
-\* attempt: a later observation can never be read back as an earlier result,
-\* and an earlier one can never be reused for a later attempt.
 RecordUsesOwnObservation ==
   /\ \A i \in DOMAIN published :
        (published[i].outcome = "accepted") =>
@@ -732,15 +687,11 @@ HistoryGrounded ==
              THEN TagRow(Last(published))
              ELSE historyLog[Len(published)])
 
-\* Immutable visible publication: the caller-visible value is an append-only
-\* published record and always the newest one, never the staged observation.
 VisibleIsLatest ==
   IF Len(published) = 0
   THEN visible = NoneRecord
   ELSE visible = Last(published)
 
-\* The visible value derives from an archived observation of a published
-\* attempt, never from the staged observation of the attempt in flight.
 VisibleFromArchivedObservation ==
   (visible = NoneRecord)
   \/ (\E i \in DOMAIN published :
@@ -765,13 +716,9 @@ ExpectedError(i) ==
 TableExpectedError(i) ==
   IF ValidKey(key) THEN TableError(ScenarioAt(i)) ELSE "InvalidTeamKey"
 
-\* Structural diagnosis and key-first ordering: key validation precedes every
-\* policy check on every attempt.
 ValidationOrder ==
   \A i \in DOMAIN published : published[i].error = ExpectedError(i)
 
-\* The independent expectation table agrees with the structural derivation for
-\* every published result.
 DiagnosticTable ==
   \A i \in DOMAIN published : published[i].error = TableExpectedError(i)
 
@@ -797,10 +744,6 @@ GroundedOutcome ==
               {"confirmed-absent", "partial-miss", "unobserved"} =>
              (published[i].tag = "none" /\ published[i].selected = "none")))
 
-\* The configured team key is honored at the consuming boundary: an accepted
-\* result is keyed on the configured key, carries the configured key's value
-\* exactly when evidence was present, and reports a real absence as no value
-\* rather than another key's value.
 ConfiguredKeyHonored ==
   \A i \in DOMAIN published :
     (published[i].outcome = "accepted") =>
@@ -817,8 +760,6 @@ ConfiguredKeyHonored ==
         /\ (published[i].tag = "none" => published[i].tagKey = "none")
         /\ (published[i].tag # "none" => published[i].tagKey = key) )
 
-\* Neither the conflicting inherited claim nor the unrelated claim that precede
-\* the configured key in tag order can be published as the accepted result.
 ForeignKeyNeverSelected ==
   \A i \in DOMAIN published :
     (published[i].outcome = "accepted") =>
@@ -830,8 +771,6 @@ ForeignKeyNeverSelected ==
         /\ (published[i].selected # "none") =>
              (published[i].selected = published[i].tag) )
 
-\* A rejected attempt publishes no partial evidence and exactly the collision
-\* pair production reports for that fixture.
 NoStalePolicy ==
   \A i \in DOMAIN published :
     (published[i].outcome = "rejected") =>
@@ -852,16 +791,12 @@ FixedPrecedence ==
     (published[i].outcome = "accepted") =>
       (published[i].precedence = FixedOrder)
 
-\* Independent characterization of the policy order from the rank function
-\* alone: an accepted precedence lists the eight strategies in ranks 0..7.
 PrecedenceIsPolicyOrder ==
   \A i \in DOMAIN published :
     (published[i].outcome = "accepted") =>
       ( /\ Len(published[i].precedence) = 8
         /\ \A k \in 1..8 : Rank(published[i].precedence[k]) = k - 1 )
 
-\* Freshness is grounded in the coverage that carried it, and a claim is never
-\* reported for a rejected attempt.
 FreshnessGrounded ==
   /\ \A i \in DOMAIN published :
        (published[i].claim = "fresh") =>
@@ -931,8 +866,6 @@ StaleTagNeverFresh ==
     /\ (obsLog[i].coverage \in {"Failed", "Unobserved"}) =>
          (published[i].claim \in {"retained", "unobserved", "none"})
 
-\* Partial, failed, or unobserved evidence is not a negative: only a complete
-\* observation may report the configured claim as absent.
 IncompleteNeverNegative ==
   \A i \in DOMAIN published :
     (published[i].coverage \in {"Partial", "Failed", "Unobserved"}) =>
@@ -965,8 +898,6 @@ DuplicateDiagnosed ==
         /\ published[i].error = "DuplicatePriority"
         /\ published[i].collision = Duplicate(Config(ScenarioAt(i))) )
 
-\* Missing-strategy diagnosis is taken in policy order and outranks the
-\* duplicate defect that is present in the same fixture.
 MissingNamesFirstAbsent ==
   /\ ~Present("missing", "Application")
   /\ Present("missing", "DedicatedAccount")
@@ -977,9 +908,6 @@ MissingNamesFirstAbsent ==
         /\ ValidKey(key)) =>
          (published[i].error = "MissingStrategy:Application")
 
-\* Rejection is not sticky: the fourth attempt through the same boundary is
-\* accepted, so a caller is left with neither a stale success nor a latched
-\* rejection.
 RecoversAfterRejection ==
   IF ValidKey(key) /\ phase = "done" /\ attempt = 4
   THEN published[4].outcome = "accepted"
@@ -991,8 +919,6 @@ RejectedAt(i, err) ==
   (i \in DOMAIN published) /\ (published[i].outcome = "rejected")
   /\ (published[i].error = err)
 
-\* Repeated accepted evaluation with fresh evidence carries the configured
-\* key's value and the full policy order.
 RepeatedAccepted(i) ==
   /\ Accepted(i)
   /\ published[i].key = key
@@ -1007,9 +933,6 @@ RepeatedAccepted(i) ==
   /\ published[i].collision = <<>>
   /\ published[i].tag = ValueOf(key)
 
-\* Witness guard: every Reached predicate below indexes published[1..4], so the
-\* guard must be the first conjunct, and it pins the attempt count so a witness
-\* cannot be satisfied by a different attempt than the one it names.
 Witness == phase = "done" /\ attempt = 4 /\ Len(published) = 4
 
 NoEvidence(rec) ==
@@ -1031,8 +954,6 @@ ReachedHappy ==
   /\ published[1].tagSource # published[2].tagSource
   /\ published[1].tagResource # published[2].tagResource
 
-\* Unknown strategy rejected immediately after a valid case, with no stale
-\* successful result left published, and recovery on the next attempt.
 ReachedFailure ==
   /\ Witness
   /\ target = "unknown"
@@ -1055,8 +976,6 @@ ReachedAdverseAfterSuccess ==
   /\ NoEvidence(published[3])
   /\ RepeatedAccepted(4)
 
-\* Ordered evidence survives adjacent valid attempts: the exact collision pair
-\* is reported for the accepted rank, then a fresh valid result follows.
 DuplicateWitness(rank, s) ==
   /\ Witness
   /\ target = s
@@ -1106,7 +1025,6 @@ ReachedInvalidRank255 ==
   /\ NoEvidence(published[3])
   /\ RepeatedAccepted(4)
 
-\* 128 bytes is admitted by the bound and then rejected as unrecognized.
 ReachedNameExact ==
   /\ Witness
   /\ target = "name_exact"
@@ -1116,9 +1034,6 @@ ReachedNameExact ==
   /\ NoEvidence(published[3])
   /\ RepeatedAccepted(4)
 
-\* 129 bytes is rejected by the bound before recognition is attempted. The
-\* witness names both distinct over-long payloads so the outcome is pinned to
-\* the bound class rather than to one literal.
 ReachedNameTooLong ==
   /\ Witness
   /\ target \in {"name_too_long", "name_too_long2"}
@@ -1128,8 +1043,6 @@ ReachedNameTooLong ==
   /\ NoEvidence(published[3])
   /\ RepeatedAccepted(4)
 
-\* The two over-long fixtures differ only in payload, and both are diagnosed the
-\* same way, so the rejection cannot come from recognizing one spelling.
 BothOverLongRejected ==
   /\ Mode = "over-long"
   /\ Witness
@@ -1142,8 +1055,6 @@ BothOverLongRejected ==
   /\ RepeatedAccepted(3)
   /\ RepeatedAccepted(4)
 
-\* A retained match under Failed coverage is published as retained, never as
-\* fresh evidence, and never as a negative.
 ReachedRetained ==
   /\ Witness
   /\ Mode = "retained"
@@ -1183,8 +1094,6 @@ ReachedForeignProvenance ==
   /\ published[3].tag = obsLog[3].value
   /\ RepeatedAccepted(4)
 
-\* A partial observation without the configured row is a miss, not a negative
-\* and not a completion.
 RepeatedAcceptedFrom(i, first) ==
   /\ Accepted(i)
   /\ published[i].key = key
@@ -1326,7 +1235,6 @@ ReachedChangedValue ==
   /\ published[2].tagResource = obsLog[2].resource
   /\ RepeatedAccepted(4)
 
-\* Only a complete observation without the configured row may report absence.
 ReachedConfirmedAbsent ==
   /\ Witness
   /\ target = "valid"
@@ -1339,7 +1247,6 @@ ReachedConfirmedAbsent ==
   /\ published[3].selected = "none"
   /\ RepeatedAccepted(4)
 
-\* Key validation precedes unknown-strategy recognition on every attempt.
 ReachedInvalidKeyBeforeUnknown ==
   /\ Witness
   /\ target = "unknown"

@@ -11,9 +11,6 @@ ASSUME /\ Accounts # {}
 VARIABLES available, held, cancelled, drained
 vars == <<available, held, cancelled, drained>>
 
-(* A permit token identifies one in-flight page by the account holding it and
-   a slot index. One account may hold several distinct tokens at once, mirroring
-   reserve_batch merging up to CLAIM_BATCH permits and Reservation::split. *)
 Permits == [account: Accounts, slot: 1..Capacity]
 
 Init ==
@@ -68,9 +65,6 @@ TypeOK ==
   /\ available \in 0..Capacity
   /\ drained \subseteq Accounts
 
-(* Total held permits, summed over every account, plus available equals the
-   shared capacity. Cardinality counts tokens, so an account holding several
-   pages contributes several permits. *)
 SharedCapacityBound == available + Cardinality(held) = Capacity
 
 CancellationIsAccountLocal ==

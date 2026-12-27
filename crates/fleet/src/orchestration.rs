@@ -13,8 +13,6 @@ use crate::{FleetReport, report::elapsed};
 
 mod deadline;
 
-/// Implementations own all I/O for one account and must cooperate with the
-/// supplied cancellation token. No task is detached by the orchestrator.
 pub trait AccountRunner: Sync {
     fn run(
         &self,
@@ -22,7 +20,6 @@ pub trait AccountRunner: Sync {
         cancel: CancellationToken,
     ) -> impl Future<Output = std::result::Result<AccountReport, RunFailure>> + Send;
 
-    /// Use a nonblocking execution path when accounts share a polling thread.
     fn run_multiplexed(
         &self,
         target: &Target,
@@ -56,8 +53,6 @@ impl RunFailure {
     }
 }
 
-/// Allocates at most `active_accounts` running futures. Account enumeration is
-/// lazy, so a 100k-account plan does not create 100k tasks or credential loads.
 pub async fn run(
     plan: &FleetPlan,
     shard: Shard,
@@ -78,8 +73,6 @@ pub async fn run(
         .map(|target| execute(target, runner, &local, timeout, grace, true))
         .buffer_unordered(usize::from(budget.active_accounts));
     tokio::pin!(jobs);
-    // Only constant-time accounting occurs between polls. Output is emitted by
-    // the caller after all child futures have completed or been cancelled.
     while let Some((id, report)) = jobs.next().await {
         let settled = AccountOutcome::new(plan, id, report).and_then(|outcome| {
             totals.record(&outcome)?;
@@ -151,7 +144,6 @@ pub(crate) async fn execute(
     };
     let observer = deadline::Observer::start(cancel.clone(), deadline);
     let work = async {
-        // Drain can poll this future before the select ever polled it.
         if cancel.is_cancelled() {
             return Err(RunFailure {
                 outcome: Outcome::Cancelled,
@@ -165,7 +157,6 @@ pub(crate) async fn execute(
         }
     };
     tokio::pin!(work);
-    // Observe work settlement before joining the independent deadline watcher.
     let (stop_result, work_outcome) = tokio::select! {
         biased;
         () = parent.cancelled() => {
@@ -232,8 +223,6 @@ where
     F: Future<Output = std::result::Result<AccountReport, RunFailure>>,
 {
     cancel.cancel();
-    // The result is deliberately not promoted to Complete after the caller's
-    // cancellation/deadline. An interrupted fleet remains explicitly partial.
     let code = match tokio::time::timeout(grace, work).await {
         Ok(Err(failure)) if failure.code == "shutdown_deadline_leases_may_remain" => failure.code,
         Ok(_) => match outcome {

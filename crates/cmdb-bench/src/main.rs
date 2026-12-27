@@ -19,8 +19,6 @@ mod suite;
 #[cfg(feature = "collector")]
 mod sweep;
 
-// Exercise the acceptance policy and proxy accounting even on build agents
-// without the SDK service graph or an emulator.
 #[cfg(all(test, not(feature = "collector")))]
 mod sweep {
     mod args;

@@ -110,7 +110,6 @@ async fn writes_refused(fixture: &Fixture) -> TestResult {
             "SQL denied: only SELECT, WITH, VALUES, EXPLAIN, TABLE or SHOW queries are permitted"
         );
     }
-    // A read prefix cannot smuggle a write: the gate names the keyword class.
     for statement in [
         "WITH gone AS (DELETE FROM resources RETURNING id) SELECT * FROM gone",
         "EXPLAIN ANALYZE DELETE FROM resources",
@@ -126,7 +125,6 @@ async fn writes_refused(fixture: &Fixture) -> TestResult {
             "{statement}"
         );
     }
-    // The read-only role and transaction still refuse what the gate cannot see.
     for (statement, code, message) in [
         (
             "SELECT * INTO inventory.bad FROM resources",

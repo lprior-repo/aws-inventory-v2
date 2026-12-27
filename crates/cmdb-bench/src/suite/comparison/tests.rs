@@ -201,8 +201,6 @@ fn incomplete_duplicate_and_forged_reports_do_not_pass() -> SuiteResult {
 fn matching_truncated_reports_cannot_claim_a_larger_selection() -> SuiteResult {
     let mut before = fixture(100_000)?;
     let mut after = fixture(100_000)?;
-    // Both reports now claim the original unfiltered selection while retaining
-    // the same one-case subset and self-consistent success counters.
     before.options.filter = None;
     after.options.filter = None;
     check(

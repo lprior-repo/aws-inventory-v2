@@ -37,7 +37,6 @@ impl Default for OptionsSpec {
     }
 }
 
-/// Validated once on startup; all loops and externally driven growth are bounded.
 #[derive(Clone, Copy, Debug)]
 pub struct Options(OptionsSpec);
 

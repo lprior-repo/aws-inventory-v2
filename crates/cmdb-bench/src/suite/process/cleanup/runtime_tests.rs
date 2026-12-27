@@ -49,9 +49,6 @@ async fn gap_child(root: &Path) -> SuiteResult {
         &admin,
         |name| append(root, "pending", name),
         |name| async move {
-            // This independent receipt is a test oracle, deliberately not the
-            // production ownership confirmation. The parent kills us only
-            // after observing that CREATE succeeded and this callback parked.
             let receipt = serde_json::to_vec(&Receipt {
                 owned,
                 pending: name,
@@ -98,10 +95,7 @@ async fn gap_parent(root: &Path) -> SuiteResult {
         .spawn()?;
     let pid = child.id().ok_or("creation-gap child PID missing")?;
     let receipt = await_receipt(root, &mut child).await;
-    // This is the production deadline/kill/reap path. The callback never
-    // advances, so the timeout location is deterministic rather than a race.
     let stopped = crate::suite::process::wait(&mut child, 1, &CancellationToken::new()).await;
-    // Preserve the production rule: no database cleanup without confirmed exit.
     let outcome = stopped?;
     let cleaned = databases(&admin, root, pid, started).await;
     let receipt = receipt?;
@@ -111,8 +105,6 @@ async fn gap_parent(root: &Path) -> SuiteResult {
     )?;
     let mut connection = connect(&admin).await?;
     let verified = verify_gap(&mut connection, &receipt, outcome, cleaned).await;
-    // Only the independent successful-CREATE receipt gives this test authority
-    // to remove the deliberately retained pending fixture after its assertion.
     let removed = remove_receipt(&mut connection, &receipt).await;
     let closed = connection.close().await;
     verified?;
@@ -214,7 +206,6 @@ async fn confirmation_failure_finishes_database_removal_before_returning() -> Su
     let name = created.ok_or("CREATE never reached the confirmation callback")?;
     let mut connection = connect(&admin).await?;
     let remaining = exists(&mut connection, &name).await;
-    // The callback itself proves this fixture was created by this test.
     let removed = remove_receipt(
         &mut connection,
         &Receipt {

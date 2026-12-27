@@ -160,7 +160,6 @@ fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
             }
         };
         for (index, line) in text.split_inclusive('\n').enumerate() {
-            // A grouped case registers a candidate and a reference per sample.
             if index >= 440 {
                 issue = Some("database ledger event limit exceeded; cleanup was truncated".into());
                 break;
@@ -197,9 +196,6 @@ fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
                 issue = Some("worker database count exceeded sample limit".into());
                 break;
             }
-            // A later pending state is conservative if a ledger write was
-            // interrupted around confirmation: never turn ambiguity into a
-            // destructive DROP.
             states.insert(name.to_owned(), state);
         }
     }
@@ -218,9 +214,6 @@ fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
 }
 
 async fn settle_registered(connection: &mut PgConnection, ledger: &Ledger) -> SuiteResult {
-    // Even an unconfirmed CREATE must settle before checking whether a database
-    // exists. Terminate only the exact startup identity registered by this
-    // reaped worker; a pending name never grants permission to DROP it.
     let owned_error = remove_owned(connection, &ledger.owned).await.err();
     let mut pending_error = None;
     for name in &ledger.pending {
@@ -241,7 +234,6 @@ async fn settle_registered(connection: &mut PgConnection, ledger: &Ledger) -> Su
     if let Some(owned_error) = owned_error {
         return Err(owned_error);
     }
-    // Pending settlement is fail-closed: no pending database is ever dropped.
     if let Some(pending_error) = pending_error {
         return Err(pending_error);
     }
@@ -269,7 +261,6 @@ async fn settle_registered(connection: &mut PgConnection, ledger: &Ledger) -> Su
 async fn remove_owned(connection: &mut PgConnection, owned: &BTreeSet<String>) -> SuiteResult {
     for name in owned {
         settle_creation(connection, name).await?;
-        // owns accepts only the harness prefix and fixed hexadecimal components.
         let sql = format!("DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
         sqlx::query(AssertSqlSafe(sql))
             .execute(&mut *connection)
@@ -279,14 +270,11 @@ async fn remove_owned(connection: &mut PgConnection, owned: &BTreeSet<String>) -
 }
 
 async fn settle_creation(connection: &mut PgConnection, name: &str) -> SuiteResult {
-    // This startup identity is present before the creator can send any SQL,
-    // including while its CREATE is in transit or not yet reflected in query.
     let application = inventory_harness::postgres::creation_application_name(name)?;
     let terminated: Vec<bool> = sqlx::query_scalar(
         "SELECT pg_terminate_backend(pid,5000) FROM pg_catalog.pg_stat_activity WHERE pid<>pg_backend_pid() AND application_name=$1 AND backend_type='client backend'"
     ).bind(&application).fetch_all(&mut *connection).await?;
     if terminated.iter().any(|stopped| !stopped) {
-        // A backend can exit between its discovery and the termination call.
         let remaining: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_activity WHERE application_name=$1 AND backend_type='client backend')",
         )

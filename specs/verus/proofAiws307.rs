@@ -81,4 +81,4 @@ fn exact_lookback_boundary() {
 
 fn main() {}
 
-} // verus!
+}

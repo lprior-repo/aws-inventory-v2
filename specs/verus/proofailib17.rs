@@ -553,8 +553,6 @@ fn count_state(rows: &Fixture, key: &StateKey<'_>) -> (result: Result<i64, ()>)
     )
 }
 
-/// Five fixture rows: standard_a, isolated_a, unclassified_a in account A
-/// (us-east-1), standard_b, unknown_b in account B (us-west-2).
 fn identifiers_are_the_exact_five_projected_rows() {
     let rows = fixture();
     let standard_a_admitted = question_admission(&rows.standard_a, Question::Identifiers);
@@ -888,4 +886,4 @@ fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture(
 fn main() {
 }
 
-} // verus!
+}

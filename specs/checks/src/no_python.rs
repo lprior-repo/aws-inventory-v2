@@ -1,5 +1,3 @@
-//! Fail the migration gate on tracked Python source and recognized launch hooks.
-//! This checks staged/committed content only. Stage release edits before running.
 #![forbid(unsafe_code)]
 use std::{
     error::Error,
@@ -112,8 +110,6 @@ fn scan(
     Ok(())
 }
 
-// Check the staged blob, not its checkout path: Git never follows symlink
-// contents here. Stream bytes rather than buffering an entire executable.
 fn with_blob(
     object: &str,
     read: impl FnOnce(&mut BufReader<std::process::ChildStdout>) -> Result<()>,
@@ -127,8 +123,6 @@ fn with_blob(
         let stdout = child.stdout.take().ok_or("missing Git blob stdout")?;
         let mut stream = BufReader::new(stdout);
         read(&mut stream)?;
-        // Consume remaining bytes for non-shell executables without parsing or
-        // storing them, so Git's success can still be checked independently.
         std::io::copy(&mut stream, &mut std::io::sink())?;
         Ok(())
     })();

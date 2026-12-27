@@ -1,8 +1,6 @@
 use super::*;
 
 impl ApiExecutor {
-    /// Link an executor to its owner's cancellation before admitting work.
-    /// Cancelling this executor never cancels its owner or sibling executors.
     #[must_use]
     pub fn with_cancellation_parent(mut self, parent: &CancellationToken) -> Self {
         let cancellation = parent.child_token();
@@ -32,8 +30,6 @@ impl ApiExecutor {
         self.counters.snapshot()
     }
 
-    /// Returns observations for every bucket used by this executor, including
-    /// buckets that were evicted from the live registry.
     #[must_use]
     pub fn bucket_limits(&self) -> Vec<BucketLimit> {
         self.registry
@@ -156,8 +152,6 @@ impl ApiExecutor {
         }
     }
 }
-// Record even if cancellation drops a future while it is sleeping. A successful
-// first attempt needs no extra clock read or atomic update.
 struct RetryChain<'a> {
     bucket: &'a Bucket,
     started: Option<Instant>,

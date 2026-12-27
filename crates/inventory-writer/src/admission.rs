@@ -1,7 +1,3 @@
-//! A lane reservation precedes global byte admission, without holding an mpsc
-//! Permit across an await. Unaccepted producers therefore cannot keep the closed
-//! receiver alive during drain. Every queued command, including barriers, owns
-//! one lane reservation until dequeue; try_reserve must then have capacity.
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},

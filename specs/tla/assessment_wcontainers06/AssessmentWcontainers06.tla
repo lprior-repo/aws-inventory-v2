@@ -47,8 +47,6 @@ InputAtPeriod(check, ev, rates, finding_period) ==
 InputAtReference(check, ev, rates, finding_reference) ==
     [Input(check, ev, rates) EXCEPT !.finding_reference = finding_reference]
 
-\* Production can construct only unresolved rates. Keep raw classifier inputs
-\* separate from the public-call projection so proof fixtures do not invent prices.
 PublicInput(input) ==
     [input EXCEPT !.rates = NoRates]
 
@@ -194,8 +192,6 @@ CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in Inputs}
 PublicResult(input) == Result(PublicInput(input))
 
-\* The publication boundary is a pure projection of a result; raw classifier
-\* fixtures can therefore be checked without making them public calls.
 PublicationFor(result) ==
     IF result.classification = "priced"
        /\ result.input.ev.scope_known
@@ -317,8 +313,6 @@ EligibilityIsolatesCheck ==
     /\ Classify(Input("desired", [SvcDesiredPriced EXCEPT !.minimum_maintained = FALSE], FullRates)) = "not-eligible"
     /\ Classify(Input("desired", [SvcDesiredPriced EXCEPT !.desired = 0], FullRates)) = "not-eligible"
 
-\* Contract exclusions: OOM headroom and deployment/failover/scaling floors reduce
-\* the reclaimable quantity below the pricing threshold without changing eligibility.
 ExclusionSuppression ==
     /\ Classify(Input("memory", SvcMemHeadroom, FullRates)) = "below-threshold"
     /\ PricedSavings(Input("memory", SvcMemHeadroom, FullRates)) = 0
@@ -415,7 +409,6 @@ NoUnverifiedPublication ==
         => publication = <<>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
-\* Raw classifier positives remain independent of the public unresolved-rate API.
 RawFailureTrace ==
     <<Result(Input("memory", SvcMemPriced, FullRates)),
       Result(Input("memory", SvcNoMemObs, FullRates)),
@@ -524,7 +517,6 @@ ScopeWitness ==
     /\ publication = <<>>
     /\ publication_history = << <<>>, <<>> >>
     /\ UnknownScopeClassifiesButConsumerWithholds
-
 
 ResultPeriodComesFromEvidence ==
     /\ \A input \in Inputs : Result(input).period = input.ev.period

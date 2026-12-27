@@ -1,7 +1,6 @@
 use super::{ExecutionBranch, PlanScope};
 use std::collections::TryReserveError;
 
-/// A plan ordinal within one prepared catalog. Never persist this identifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlanId(pub(super) u32);
 
@@ -21,7 +20,6 @@ impl PlanId {
     }
 }
 
-/// A branch-aware stage ordinal within one prepared catalog. Never persist it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StageId(pub(super) u32);
 
@@ -41,16 +39,11 @@ impl StageId {
     }
 }
 
-/// Independent construction limits, checked before allocating each collection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExecutionIndexLimits {
-    /// Selected callable plans, including bootstrap and tag plans.
     pub max_plans: usize,
-    /// Explicit branches plus one stage for each unbranched plan.
     pub max_stages: usize,
-    /// Expanded binding edges admitted during construction, before deduplication.
     pub max_dependency_edges: usize,
-    /// Consumer links admitted during construction, before deduplication, including wildcards.
     pub max_consumer_links: usize,
 }
 
@@ -101,7 +94,6 @@ pub enum ExecutionIndexError {
     Inconsistent,
 }
 
-/// One executable branch, or the implicit stage of an unbranched plan.
 #[derive(Clone, Copy, Debug)]
 pub struct ExecutionStage<'a> {
     pub(super) id: StageId,
@@ -138,7 +130,6 @@ impl<'a> ExecutionStage<'a> {
     }
 }
 
-/// Missing identity/region plans remain explicit for selected or fixture catalogs.
 #[derive(Debug, Default)]
 pub struct BootstrapPlans {
     pub account_identity: Option<PlanId>,
@@ -146,7 +137,6 @@ pub struct BootstrapPlans {
     pub endpoint_discovery: Vec<PlanId>,
 }
 
-/// Retained element counts; a caller can enforce tighter preparation budgets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExecutionIndexStats {
     pub plans: usize,

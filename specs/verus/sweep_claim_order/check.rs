@@ -1,4 +1,3 @@
-//! Check the bounded pending sweep-claim ownership projection.
 use std::{
     collections::BTreeSet,
     env,
@@ -140,7 +139,6 @@ fn extract(repo: &Path, work: &Path, native: &Path) -> Check {
         &path.join("scheduler.rs"),
         "3a0ee19e26bd724fa0d5dd521e5e88c146f0dee7",
     )?;
-    // Keep the legacy projection and its fixture-only staging wrapper separate.
     fs::write(native.join("src/extract.rs"), [
         lines(&shared,371,380)?, lines(&draining,225,240)?,
         lines(&admission,37,42)?, lines(&admission,66,78)?, lines(&admission,305,308)?,
@@ -154,7 +152,6 @@ fn extract(repo: &Path, work: &Path, native: &Path) -> Check {
     Ok(())
 }
 
-// Read Cargo's canonical generated package scalar records, not general TOML.
 fn packages(path: &Path) -> Check<BTreeSet<Package>> {
     let text = fs::read_to_string(path)?;
     let mut out = BTreeSet::new();

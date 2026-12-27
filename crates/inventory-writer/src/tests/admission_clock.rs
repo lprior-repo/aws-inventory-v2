@@ -1,9 +1,3 @@
-//! Admission deadlines on a paused tokio clock.
-//!
-//! The lane's stall deadline and the account barrier's settle deadline are the
-//! two places this crate makes decisions from tokio time. These tests start the
-//! runtime paused, so every expiry lands at an exact virtual instant and no test
-//! waits on the wall clock or a database.
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use tokio::{
@@ -45,7 +39,6 @@ fn after(start: Instant, offset: Duration) -> TestResult<Instant> {
         .ok_or("virtual deadline overflow")?)
 }
 
-/// Occupies one lane slot the way an enqueued command does, until dropped.
 async fn hold(lane: &Lane, shared: &Shared, deadline: Instant) -> TestResult<Queued> {
     let slot = lane.reserve(shared, deadline).await?;
     let (barrier, _unused) = oneshot::channel();

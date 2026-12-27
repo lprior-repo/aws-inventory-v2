@@ -186,9 +186,6 @@ fn consumers(index: &ExecutionIndex<'_, '_>, named: bool) -> SuiteResult<Observa
         by_name(index, &queries)? == expected,
         "named and numeric consumer lookups disagree",
     )?;
-    // Only the named lookup has a meaningful byte-oriented input (its prepared
-    // service/operation/branch strings). StageId inputs have no equivalent
-    // wire-size semantic, so leave that operation's byte counter at zero.
     let input_bytes = if named {
         queries.iter().try_fold(0_usize, |total, query| {
             total

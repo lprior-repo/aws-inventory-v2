@@ -1,13 +1,6 @@
 ---- MODULE AssessmentAilib09 ----
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-\* ID-specific bounded model of the five offline Amazon RDS database questions
-\* registered by crates/assessment/src/query/library/ailib09.rs (Pack 9, query
-\* IDs 91..95) and admitted by crates/assessment/src/query/library/decision.rs.
-\* The fixture mirrors crates/assessment/tests/ailib09.rs: four captured DB
-\* instances across exactly two accounts and two regions, every record carrying
-\* an observed DBInstanceStatus value, with mixed detail evidence.
-
 NativeKind == "AWS::RDS::DBInstance"
 PackName == "ailib09"
 QuestionSlugs == <<"identifiers", "count_by_account", "count_by_region", "by_state", "missing_details">>
@@ -74,8 +67,6 @@ Init ==
     /\ identityRecoverySeen = FALSE
 
 ScopeOf(row) == <<row.account, row.region, row.kind>>
-\* Fields of the flat fixture records are accessed directly; ScopeOf is the
-\* (account, region, kind) identity of one captured row.
 SelectedScopes == {key \in ScopeKeys :
     (accountFilter = "all" \/ accountFilter = key[1])
         /\ (regionFilter = "all" \/ regionFilter = key[2])
@@ -88,10 +79,7 @@ Eligible == {index \in 1..Len(order) :
     ScopeOf(InputRows[index]) \in SelectedScopes
         /\ coverage[ScopeOf(InputRows[index])] = "complete"
         /\ InputRows[index].kind = NativeKind}
-\* Production canonical_resources sorts by full identity and collapses exact
-\* repeats; sets model the deduplicated projected rows.
 Projected == {InputRows[index] : index \in Eligible}
-\* Full resource identity: account, region, kind and the captured native id.
 UniqueIdent == {<<InputRows[index].account, InputRows[index].region,
                   InputRows[index].kind, InputRows[index].id>> : index \in Eligible}
 
@@ -256,9 +244,6 @@ NoCrossAccountRows == execution = "accepted" =>
 NoAcceptedRunUnderRemovedScope ==
     /\ (execution = "accepted" /\ accountFilter = "all" /\ regionFilter = "all")
         => coverage = AllComplete
-\* Accepted runs publish no duplicated aggregates: the projected identity set has
-\* exactly as many elements as the projected row set, and a repeated-identity run
-\* on the full complete fixture still publishes the exact expected five results.
 NoDuplicateIdentityAggregates ==
     /\ ((execution = "accepted" /\ accountFilter = "all" /\ regionFilter = "all"
             /\ coverage = AllComplete)
@@ -282,4 +267,3 @@ NotReachedHappyFiveExact == ~happySeen
 NotReachedAdverseRejection == ~adverseRejectedSeen
 NotReachedReorderRepeatStable == ~(reorderSeen /\ repeatSeen)
 ====
-

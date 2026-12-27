@@ -106,7 +106,6 @@ impl Cluster {
             ]),
             0,
         )?;
-        // Explicit hostssl-only policy rather than initdb's general host records.
         fs::write(
             self.path("pg/pg_hba.conf"),
             "hostssl all all 127.0.0.1/32 scram-sha-256\n",
@@ -162,7 +161,6 @@ impl Cluster {
     fn url(&self) -> Result<String> {
         let cert = self.path("ca.crt");
         let cert = cert.to_str().ok_or("certificate path is not UTF-8")?;
-        // URI-encode path bytes (including a caller's TMPDIR) rather than inject shell.
         let encoded: String = cert
             .bytes()
             .map(|b| {

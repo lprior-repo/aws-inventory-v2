@@ -1,4 +1,3 @@
-//! Run the bounded completed-sweep model and all named controls.
 use std::{
     env,
     error::Error,

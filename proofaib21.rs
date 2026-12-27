@@ -302,6 +302,6 @@ fn main() {
     }
 }
 
-} // verus!
+}
 #[cfg(not(inventory_verus))]
 fn main() {}

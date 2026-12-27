@@ -93,11 +93,6 @@ AllCases == {ColdPositive, ColdAdverse, ColdIncomplete, ColdTooYoung, ColdAboveA
              ArchiveAtAge, ArchiveMissingQuote}
 OutcomeDomain == {Outcome(input) : input \in AllCases}
 
-\* Runtime map: Evaluate abstracts evaluate_ws304; Publish abstracts
-\* publish_ws304_savings; the finding log and report projection consume the
-\* same evaluated item/evidence tuple through record_ws304_findings and
-\* project_ws304_savings. Each scenario uses one subject per check; key
-\* abstracts (subject_id, check).
 Item(input) == [key |-> input.check, input |-> input, result |-> Outcome(input)]
 PublicationLine(input) ==
     [subject |-> input.check, check |-> input.check,
@@ -130,8 +125,6 @@ Evaluate ==
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
 
-\* Publish maps to publish_ws304_savings: identical retries are idempotent,
-\* while a different item with the same key rejects the whole publication.
 Publish ==
     /\ ~rejected
     /\ \E i \in 1..Len(history) :
@@ -151,10 +144,6 @@ Publish ==
                      /\ rejected' = TRUE
         /\ UNCHANGED <<phase, call, result, history>>
 
-\* Fault injection is reachable only in the unverified witness scenario; its
-\* expected counterexample follows a missing retrieval quote and publishes a
-\* positive amount. The duplicate and conflict witness configs exercise two
-\* evaluated items with the same (subject_id, check) key.
 PublishUnverifiedWitness ==
     /\ Scenario = "unverified"
     /\ ~rejected

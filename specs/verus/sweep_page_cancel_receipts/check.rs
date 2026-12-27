@@ -1,4 +1,3 @@
-//! Verify the bounded page-cancellation receipts without backend calls.
 use std::{
     collections::BTreeSet,
     env,

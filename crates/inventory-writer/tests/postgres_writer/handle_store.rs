@@ -30,7 +30,6 @@ async fn inventory_store_handle_claims_commits_and_finishes_with_durable_ack() -
         check_eq!(result.stats.resources_inserted, 0);
         check_eq!(finish_stats.resources_deleted, 0);
 
-        // A completed call is a durable acknowledgement from the writer actor.
         check_eq!(fixture.counts().await?, (0, 0, 2, 0));
         let outcomes: Vec<String> =
             sqlx::query_scalar("SELECT outcome FROM inventory.scope_outcomes ORDER BY observed_at")
@@ -165,8 +164,6 @@ async fn standalone_full_lane_and_tail_preserve_every_durable_result() -> TestRe
         check_eq!(options.max_pending_bytes, defaults.max_pending_bytes);
         check_eq!(options.max_batch_bytes, defaults.max_batch_bytes);
         check_eq!(options.flush_interval_us, defaults.flush_interval_us);
-        // Keep all pages on one lane and let the barrier flush the tail
-        // without depending on how the fixture's scope keys are hashed.
         let pages = fixture.pages(ACCOUNT, 129).await?;
         let writer = Writer::start(
             Arc::clone(&fixture.store),
@@ -230,8 +227,6 @@ async fn empty_continuation_commits_while_a_sibling_operation_waits_for_projecti
                 .ok_or("missing test lease")
         };
 
-        // These scopes normally share a lane. Hold a real writer transaction
-        // open while an empty page persists its token on a separate connection.
         let mut blocker = fixture.pool.begin().await?;
         sqlx::query("LOCK TABLE inventory.projection_outbox IN SHARE MODE")
             .execute(&mut *blocker)

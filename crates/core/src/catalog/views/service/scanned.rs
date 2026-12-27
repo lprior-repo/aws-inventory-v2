@@ -1,5 +1,3 @@
-//! Frozen scanned validation path used only as a differential test oracle.
-
 use super::super::{Service, Shape, validate_shapes};
 use crate::{
     catalog::{CatalogError, CatalogKey, list},

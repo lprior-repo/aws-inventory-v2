@@ -1,22 +1,17 @@
 #![forbid(unsafe_code)]
 
-//! Genuine duplicate-row witness for the containers query proof root.
-//! The parent supplies the same production projection, admission, and grouped
-//! count helpers used by the other witnesses; this module only adds the
-//! identity comparison and repeat fold needed to exercise a second row.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
 use super::{
-    account_key_match, count_projected_row, ecs_row, optional_text_matches, question_admission,
-    ACCOUNT_A, ARN_A_ACTIVE, ARN_A_PROVISIONING, EAST,
+    ACCOUNT_A, ARN_A_ACTIVE, ARN_A_PROVISIONING, EAST, account_key_match, count_projected_row,
+    ecs_row, optional_text_matches, question_admission,
 };
 #[cfg(inventory_verus)]
 use crate::production_query_core::{
-    classify_identity_repeat, CapturedDetail, DetailMissingReason, IdentityRepeat, InventoryRow,
-    Question,
+    CapturedDetail, DetailMissingReason, IdentityRepeat, InventoryRow, Question,
+    classify_identity_repeat,
 };
 
 #[cfg(inventory_verus)]
@@ -33,7 +28,6 @@ fn optional_text_equal(left: Option<&str>, right: Option<&str>) -> (result: bool
     }
 }
 
-/// Identity is the production resource key projected into an InventoryRow.
 fn same_identity(left: &InventoryRow<'_>, right: &InventoryRow<'_>) -> (result: bool)
     ensures
         result == (left.account_id@ == right.account_id@ && left.region@ == right.region@
@@ -43,7 +37,6 @@ fn same_identity(left: &InventoryRow<'_>, right: &InventoryRow<'_>) -> (result: 
         && left.resource_id == right.resource_id
 }
 
-/// Payload equality covers every projected field outside the resource key.
 fn same_payload(left: &InventoryRow<'_>, right: &InventoryRow<'_>) -> (result: bool)
     ensures
         result == (optional_text_matches(left.state, right.state) && left.state_observed
@@ -57,8 +50,6 @@ fn same_payload(left: &InventoryRow<'_>, right: &InventoryRow<'_>) -> (result: b
     )
 }
 
-/// Fold two independently constructed copies of alpha, then a distinct beta.
-/// Only the production classifier decides whether the second row is counted.
 pub fn duplicate_row_adds_no_aggregate() {
     let original = ecs_row(ACCOUNT_A, EAST, ARN_A_ACTIVE, Some("ACTIVE"), CapturedDetail::Complete);
     let duplicate = ecs_row(
@@ -120,4 +111,4 @@ pub fn duplicate_row_adds_no_aggregate() {
     assert(distinct_count == Ok(2i64));
 }
 
-} // verus!
+}

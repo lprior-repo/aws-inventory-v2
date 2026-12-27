@@ -9,9 +9,6 @@ AssessmentID == "aws-inventory-v2-aiwlambda02"
 CurInputID == "aws-inventory-v2-aiwebs01"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
-\* Completeness of closures and invocation targets is fixed complete in this
-\* model; their gates are pinned by the Rust unit tests and the Verus witnesses
-\* in specs/verus/proofAiwlambda02.rs, not by the Flux specs.
 Checks == {"hygiene", "version"}
 Kinds == {"function", "version", "latest"}
 Classifications == {"flagged", "not-assessed", "not-eligible"}
@@ -22,7 +19,6 @@ LookbackDomain == {Missing, 89, 90, 120}
 SizeDomain == {Missing, 0, 262144, 20971520}
 RefDomain == {Missing, 0, 1}
 
-\* Hygiene requires a complete 90-day lookback.
 MinLookbackDays == 90
 
 KindOf(check) == IF check = "hygiene" THEN "function" ELSE "version"
@@ -79,7 +75,6 @@ QuantitiesValid(input) ==
      /\ (input.e.lookback = Missing \/ input.e.lookback >= 0)
      /\ (input.e.references = Missing \/ input.e.references >= 0)
      /\ (input.e.size = Missing \/ input.e.size >= 0)
-
 
 Classify(input) ==
     IF ~QuantitiesValid(input)

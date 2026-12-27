@@ -1,8 +1,3 @@
-//! Explorer model behind the Relationships view: a pure accumulator that merges
-//! the neighbourhoods the graph loader returns, folds crowded neighbours into
-//! stack nodes, and answers what the canvas, legend and search need. Nothing
-//! here touches widgets or the database.
-
 pub mod budget;
 pub mod canvas;
 mod fold;
@@ -18,23 +13,13 @@ pub use model::{
 };
 pub use panel::NeighbourRow;
 
-/// Most resources one explorer stores, folded or shown; stack nodes count too.
 pub const MAX_NODES: usize = 600;
-/// An expansion that adds more new neighbours than this, sharing kind, relation
-/// and direction, folds them into one stack node.
 pub const FOLD_OVER: usize = 12;
-/// Neighbours of a folded group that stay visible, first by name.
 pub const FOLD_KEEP: usize = 8;
-/// Members moved out of a stack by one unfold step.
 pub const UNFOLD_STEP: usize = 24;
-/// On a root with more than `WIDE_GROUPS` groups, a group with more than this many
-/// members folds: its `WIDE_KEEP` first members stay visible, the rest go to its stack.
 pub const WIDE_FOLD_OVER: usize = 4;
-/// Above this many neighbour groups a root keeps `WIDE_KEEP` members visible per group.
 pub const WIDE_GROUPS: usize = 4;
-/// Members visible per group when the root has more than `WIDE_GROUPS` groups.
 pub const WIDE_KEEP: usize = 3;
-/// Members a stack fetches per page from the store.
 pub const PAGE_SIZE: usize = 24;
 
 #[cfg(test)]
@@ -70,8 +55,6 @@ mod support {
         }
     }
 
-    /// A root of kind `Root` with `count` neighbours of `kind`, each linked by
-    /// `uses` outgoing; ids sort by index so name order is predictable.
     pub fn fan(root: &str, prefix: &str, kind: &str, count: usize) -> Hood {
         let mut nodes = vec![node(root, "Root")];
         let mut edges = Vec::new();

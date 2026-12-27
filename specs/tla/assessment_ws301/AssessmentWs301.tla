@@ -18,7 +18,6 @@ AbandonedOutcomes == {"None", "Priced", "NotAssessed", "NotEligible"}
 GapOutcomes == {"None", "PolicyGap", "NotAssessed", "NotEligible"}
 Reasons == {"none", "missingPrice", "invalidPrice", "stalePeriod", "missingPolicy"}
 BillingKinds == {"none", "monthlySavings", "policyGapHygiene", "unassessed"}
-\* Abstract input: the incomplete upload is older than the 7-day policy-gap threshold.
 UploadOld == scenario \in {"both", "policyGap", "policyGapRecover"}
 
 Init ==

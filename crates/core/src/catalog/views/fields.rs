@@ -1,12 +1,3 @@
-//! A temporary field index for eager validation of a structurally checked map.
-//!
-//! Public catalog views stay small, borrowed and `Copy`. Validation instead
-//! indexes each map once without decoding unused values. Metadata after a large
-//! shapes/members list must not skip that list for every check. The fixed
-//! table is bounded by the catalog vocabulary, never by an untrusted field ID.
-//! Zero is the absent sentinel; a value starts after the nonempty map/key header.
-//! Checked positions retain generic skip compatibility and original error offsets.
-
 use crate::{
     catalog::{CatalogError, CatalogKey},
     record::{KeyRef, ListRef, MapRef, ValueRef},

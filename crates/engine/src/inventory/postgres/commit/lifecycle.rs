@@ -1,11 +1,3 @@
-//! Admission, resume, and a draining commit decide queue emptiness under the
-//! exclusive lifecycle fence. Other terminal transitions share the fence and
-//! recheck emptiness under the settle latch, held through COMMIT; a recheck
-//! that finds the queue empty retries fenced. A batch without a terminal
-//! transition shares the fence without the latch: its own scopes stay pending.
-//! Claims/release only move between pending states and cannot invalidate this
-//! predicate.
-
 use super::batching::Prepared;
 use crate::inventory::postgres::lease;
 use crate::inventory::work::transitions::encode_scope;
@@ -83,7 +75,6 @@ impl<'a> Transitions<'a> {
                 .into_iter()
                 .flat_map(|page| &page.children)
             {
-                // Seed INSERT keeps the first spec for a new scope.
                 transitions.child_sweeps.push(child.sweep().as_str());
                 transitions.child_scopes.push(encode_scope(child.scope())?);
                 transitions
@@ -193,7 +184,6 @@ async fn acquire_inner<'a>(
             lease::lock_shared(tx).await?;
         }
     }
-    // Fresh flags after the lifecycle wait include competing terminal commits.
     let transitions = Transitions::new(prepared, terminal(tx, prepared).await?)?;
     let drained = transitions.drained(tx).await?;
     if fenced {

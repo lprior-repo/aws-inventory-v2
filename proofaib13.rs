@@ -50,4 +50,4 @@ fn scope_conservation_handoff_matches_checked_add(
     production_decision::checked_add_matches(attributed, unallocated, source)
 }
 
-} // verus!
+}

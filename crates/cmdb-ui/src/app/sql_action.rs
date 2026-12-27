@@ -207,9 +207,6 @@ fn display_value(value: &SqlValue) -> String {
     }
 }
 
-/// Seconds since the epoch with six decimals. The engine floors `seconds`, so
-/// `micros` always counts forwards; before the epoch the fraction is shown as the
-/// distance towards zero instead (`-1` and `500_000` is `-0.500000`).
 fn display_timestamp(seconds: i64, micros: u32) -> String {
     if seconds < 0 && micros > 0 {
         let whole = seconds.saturating_add(1).unsigned_abs();

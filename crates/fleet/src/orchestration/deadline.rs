@@ -1,5 +1,3 @@
-//! One owned observer per active account keeps cancellation live while borrowed
-//! scoped CPU workers join. It owns tokens only, never account or catalog data.
 use super::RunFailure;
 use tokio_util::sync::CancellationToken;
 
@@ -24,11 +22,8 @@ impl Observer {
         Self { stop, task }
     }
 
-    /// Join the observer task. Does not check the clock; expiration is determined
-    /// by the caller's select observation, not by a later time check.
     pub(super) async fn stop(mut self) -> Result<(), RunFailure> {
         self.stop.cancel();
-        // Await by reference so Drop still aborts the task if the join is cancelled.
         (&mut self.task).await.map_err(|error| {
             if error.is_panic() {
                 RunFailure::failed("account_deadline_observer_panicked")

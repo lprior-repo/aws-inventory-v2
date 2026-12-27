@@ -41,7 +41,6 @@ impl ControlStore {
         rows::job(&row)
     }
 
-    /// Ascending stable sequence keyset; gaps are allowed after history pruning.
     pub async fn jobs(&self, after: i64, limit: u16) -> Result<(Vec<Job>, Option<i64>)> {
         model::validate_page(after, limit)?;
         let sql = rows::job_sql!(
@@ -104,9 +103,6 @@ impl ControlStore {
         })
     }
 
-    /// Legacy JSON rows are converted in memory per download; the stored row is
-    /// never rewritten, so concurrent readers see identical deterministic bytes
-    /// and the stored digest stays authoritative.
     pub async fn convert_legacy_report(
         &self,
         id: &Id,
@@ -167,8 +163,6 @@ impl ControlStore {
         }))
     }
 
-    /// PostgreSQL slices the bytea so each response buffer is at most one frame.
-    /// If retention deletes the report mid-transfer, retrieval fails explicitly.
     pub async fn report_chunk(&self, id: &Id, offset: u32, length: u32) -> Result<Vec<u8>> {
         if length == 0
             || length > u32::try_from(crate::MAX_FRAME_BYTES).map_err(|_| Error::ReportLimit)?

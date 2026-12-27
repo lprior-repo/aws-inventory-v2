@@ -563,4 +563,4 @@ fn witness_observation_interval_boundary() {
     assert(!zero_lookback_covers);
 }
 
-} // verus!
+}

@@ -1,7 +1,3 @@
-//! One bounded executor shared by both topology tools in a desktop session.
-//! Connections are reused only for the exact same database configuration.
-//! Every trace starts its own repeatable-read snapshot.
-
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -16,7 +12,6 @@ use crate::topology_impact::{self, ImpactReport};
 use crate::topology_path::{self, PathResult};
 
 const TRACE_TIMEOUT: Duration = Duration::from_secs(8);
-// The path and impact controls admit at most one pending request each.
 const QUEUE_LIMIT: usize = 2;
 
 pub(crate) struct Pending<T> {
@@ -26,8 +21,6 @@ pub(crate) struct Pending<T> {
 
 impl<T> Pending<T> {
     pub fn invalidate(&mut self) {
-        // Closing the channel cancels running work. Even a reply already
-        // queued when the selection changed must still be discarded.
         drop(self.cancel.take());
     }
 
@@ -59,8 +52,6 @@ enum Job {
 #[derive(Default)]
 pub(crate) struct Worker {
     active: Option<Session>,
-    // At most one previous worker can overlap a new one. Backpressure
-    // prevents rapid configuration changes from accumulating threads.
     retiring: Vec<JoinHandle<()>>,
 }
 
@@ -79,8 +70,6 @@ impl Worker {
                 self.retiring.push(thread);
             }
         }
-        // Even a finished thread may have thread-local destructors to run.
-        // Joining it on the UI thread could delay closing the window.
         self.retiring.retain(|thread| !thread.is_finished());
     }
 
@@ -171,8 +160,6 @@ impl Session {
                         () = run(&database, receiver) => {},
                     }
                 });
-                // Keep the retiring slot until any blocking resolver finishes.
-                // A timed shutdown could detach one per configuration change.
                 drop(runtime);
             })
             .map_err(|error| format!("Could not start topology worker · {error}"))?;
@@ -187,8 +174,6 @@ impl Session {
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        // Signal shutdown even if the application is dropped without an
-        // explicit shutdown event. Remaining handles may finish asynchronously.
         self.stop();
     }
 }
@@ -217,9 +202,6 @@ async fn run(target: &str, mut jobs: queue::Receiver<Job>) {
     }
 }
 
-// SQLx rolls back and checks the connection before returning it to
-// this one-slot pool. Keeping the pool bounds cancelled queries waiting
-// on the server, even if a user rapidly changes selection.
 async fn connect<'a>(
     target: &str,
     database: &'a mut Option<Database>,
@@ -244,7 +226,6 @@ impl<T> Ticket<T> {
             reply,
             wake,
         } = self;
-        // Count queueing, connection setup and all reads against one deadline.
         let result = tokio::select! {
             biased;
             _ = cancelled => Err("Search cancelled".to_owned()),

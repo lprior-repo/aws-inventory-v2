@@ -1,26 +1,6 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
-//! Verus proof bridge for the containers query pack (aws-inventory-v2-ailib15).
-//!
-//! Production links, imported verbatim from the shared approved helpers:
-//! - `crates/assessment/src/query/q03/decision.rs`: `SqlValue`,
-//!   `SqlEquality`, `filter_row_admission`, `row_for_group`,
-//!   `group_membership_step`, `admitted_group_count_step`.
-//! - `crates/assessment/src/query/library/decision_core.rs`: `Question`,
-//!   `InventoryRow`, `CapturedDetail`, `project_detail`, `project_text_state`,
-//!   `project_inventory_row`, `published_row`, `projection_is_safe`,
-//!   `classify_identity_repeat` (repeat consistency derived directly from
-//!   production semantics as `!same_identity || same_payload`),
-//!   `require_scope_index`, `CoverageScope`, `new_coverage_scope`,
-//!   `coverage_scope_matches_bytes`, `coverage_scope_step`,
-//!   `coverage_scope_result`, `coverage_admission`.
-//!
-//! The proof demonstrates the five containers questions over a bounded
-//! two-account captured fixture with exact independent expected rows, and the
-//! adverse case: removing containers coverage from one scope yields no
-//! invented zero, no cross-account match, and no publication (fail closed).
-
 #[cfg(inventory_verus)]
 #[path = "assessment_ailib15_duplicate_rows.rs"]
 mod duplicate_rows;
@@ -57,7 +37,6 @@ use production_query_core::{
     require_scope_index,
 };
 
-/// Derives consistency from the actual production identity-repeat result.
 fn identity_repeat_consistency(same_identity: bool, same_payload: bool) -> (result: bool)
     ensures
         result == (!same_identity || same_payload),
@@ -101,9 +80,6 @@ const ARN_B_UNOBSERVED: &'static str = "arn:aws:ecs:us-west-2:222222222222:clust
 
 const ARN_B_ABSENT: &'static str = "arn:aws:ecs:us-west-2:222222222222:cluster/epsilon";
 
-/// Input units: one captured row per inventory record; all fields are UTF-8
-/// byte strings; state text is the kind-specific status string; evidence
-/// flags come from the offline capture, never invented.
 #[derive(Clone, Copy)]
 enum Column {
     Account,
@@ -131,7 +107,6 @@ struct StateKey<'a> {
     state: Option<&'a str>,
 }
 
-/// Independent expected-row contract for one projected row.
 spec fn expected_row(
     row: InventoryRow<'_>,
     account: &str,
@@ -197,7 +172,6 @@ spec fn fixture_expected(fixture: &Fixture) -> bool {
     )
 }
 
-/// SQL result schema of all five questions, in projection order.
 spec fn result_schema() -> Seq<&'static str> {
     seq![
         "account_id",
@@ -211,8 +185,6 @@ spec fn result_schema() -> Seq<&'static str> {
     ]
 }
 
-/// Admission predicate per question, expressed through the shared row
-/// projection and grouped admission helpers.
 spec fn question_admission_spec(row: &InventoryRow<'_>, question: Question) -> bool {
     row.kind@ == KIND@ && match question {
         Question::ByState => row.state_observed,
@@ -221,7 +193,6 @@ spec fn question_admission_spec(row: &InventoryRow<'_>, question: Question) -> b
     }
 }
 
-/// Exact expected aggregates, stated independently of any counting code.
 spec fn account_expected(candidate: &str) -> i64 {
     if candidate@ == ACCOUNT_A@ {
         2i64
@@ -242,9 +213,6 @@ spec fn region_expected(candidate: &str) -> i64 {
     }
 }
 
-/// Scope-qualified state groups: only observed states group; the two None
-/// rows differ by observation evidence and never merge, and groups never
-/// cross account/region.
 spec fn state_expected(key: &StateKey<'_>) -> i64 {
     if key.account@ == ACCOUNT_A@ && key.region@ == EAST@ && optional_text_matches(
         key.state,
@@ -268,7 +236,6 @@ spec fn state_expected(key: &StateKey<'_>) -> i64 {
     }
 }
 
-/// Q1: exact identifier rows (account, region, kind, resource_id).
 spec fn expected_identifiers() -> Seq<(&'static str, &'static str, &'static str)> {
     seq![
         (ACCOUNT_A, EAST, ARN_A_ACTIVE),
@@ -279,7 +246,6 @@ spec fn expected_identifiers() -> Seq<(&'static str, &'static str, &'static str)
     ]
 }
 
-/// Q5: exactly the three missing-detail rows, with their real reasons.
 spec fn expected_missing_detail_rows() -> Seq<(&'static str, &'static str)> {
     seq![
         (ARN_A_PROVISIONING, "truncated"),
@@ -288,7 +254,6 @@ spec fn expected_missing_detail_rows() -> Seq<(&'static str, &'static str)> {
     ]
 }
 
-/// Builds one projected row through the shared production projection.
 fn ecs_row(
     account_id: &'static str,
     region: &'static str,
@@ -335,8 +300,6 @@ fn fixture() -> (result: Fixture)
     }
 }
 
-/// Pure projection of one inventory row to the SQL column domain: no I/O, no
-/// stand-in types; `SqlValue` comes from the production decision module.
 fn projected_value<'a>(row: &InventoryRow<'a>, column: Column) -> (result: SqlValue<'a>)
     ensures
         match (column, result) {
@@ -377,8 +340,6 @@ fn projected_value<'a>(row: &InventoryRow<'a>, column: Column) -> (result: SqlVa
     }
 }
 
-/// Typed equality fold for one admission predicate: kind match plus the
-/// question-specific additional predicate, through `row_for_group`.
 fn question_admission(row: &InventoryRow<'_>, question: Question) -> (result: Result<bool, ()>)
     ensures
         result == Ok(question_admission_spec(row, question)),
@@ -414,7 +375,6 @@ fn question_admission(row: &InventoryRow<'_>, question: Question) -> (result: Re
     row_for_group(kind_admitted, additional)
 }
 
-/// Group key membership through the shared `group_membership_step`.
 fn account_key_match(candidate: &str, row: &InventoryRow<'_>) -> (result: bool)
     ensures
         result == (candidate@ == row.account_id@),
@@ -451,7 +411,6 @@ fn state_key_match(key: &StateKey<'_>, row: &InventoryRow<'_>) -> (result: bool)
     group_membership_step(region, group_state, projected_value(row, Column::State))
 }
 
-/// One bounded grouped-count step through the shared aggregate admission.
 fn count_projected_row(count: i64, keys_match: bool, admission: Result<bool, ()>) -> (result:
     Result<i64, ()>)
     ensures
@@ -474,9 +433,6 @@ fn count_projected_row(count: i64, keys_match: bool, admission: Result<bool, ()>
     }
 }
 
-/// Q2 witness: exact account counts, including no invented zero for an
-/// unknown account (it is simply absent; 0 comes from the definition, not
-/// from pretending evidence exists).
 fn count_account(rows: &Fixture, candidate: &str) -> (result: Result<i64, ()>)
     requires
         fixture_expected(rows),
@@ -510,7 +466,6 @@ fn count_account(rows: &Fixture, candidate: &str) -> (result: Result<i64, ()>)
     )
 }
 
-/// Boundary witness: same aggregate under a reordered input order.
 fn count_account_reordered(rows: &Fixture, candidate: &str) -> (result: Result<i64, ()>)
     requires
         fixture_expected(rows),
@@ -544,7 +499,6 @@ fn count_account_reordered(rows: &Fixture, candidate: &str) -> (result: Result<i
     )
 }
 
-/// Q3 witness: exact region counts.
 fn count_region(rows: &Fixture, candidate: &str) -> (result: Result<i64, ()>)
     requires
         fixture_expected(rows),
@@ -578,9 +532,6 @@ fn count_region(rows: &Fixture, candidate: &str) -> (result: Result<i64, ()>)
     )
 }
 
-/// Q4 witness: scope-qualified state counts; uncaptured state is never a
-/// group member; None states group only with complete evidence and never
-/// merge across scopes.
 fn count_state(rows: &Fixture, key: &StateKey<'_>) -> (result: Result<i64, ()>)
     requires
         fixture_expected(rows),
@@ -614,7 +565,6 @@ fn count_state(rows: &Fixture, key: &StateKey<'_>) -> (result: Result<i64, ()>)
     )
 }
 
-/// Q1 witness: exactly the five projected identifiers, no more, no fewer.
 fn identifiers_are_the_exact_five_projected_rows() {
     let rows = fixture();
     let alpha_admitted = question_admission(&rows.alpha, Question::Identifiers);
@@ -640,7 +590,6 @@ fn identifiers_are_the_exact_five_projected_rows() {
     assert(expected_identifiers().len() == 5usize);
 }
 
-/// Q2/Q3/Q4 aggregate witnesses, plus determinism under reorder and repeat.
 fn account_and_region_counts_come_from_projected_membership() {
     let rows = fixture();
     let account_a = count_account(&rows, ACCOUNT_A);
@@ -655,20 +604,16 @@ fn account_and_region_counts_come_from_projected_membership() {
     assert(region_east == Ok(2i64));
     assert(region_west == Ok(3i64));
     assert(region_missing == Ok(0i64));
-    // Reorder inputs: identical aggregates.
     let reordered_a = count_account_reordered(&rows, ACCOUNT_A);
     let reordered_b = count_account_reordered(&rows, ACCOUNT_B);
     assert(reordered_a == Ok(2i64));
     assert(reordered_b == Ok(3i64));
-    // Repeat one identity (same rows re-counted): identical aggregates.
     let repeat_a = count_account(&rows, ACCOUNT_A);
     let repeat_b = count_account(&rows, ACCOUNT_B);
     assert(repeat_a == account_a);
     assert(repeat_b == account_b);
 }
 
-/// Q4 witness: unobserved state is excluded; observed-None is groupable with
-/// evidence and never merges across accounts; unknown scopes are absent.
 fn state_counts_exclude_missing_detail_without_merging_null_identities() {
     let rows = fixture();
     let active = StateKey { account: ACCOUNT_A, region: EAST, state: Some("ACTIVE") };
@@ -691,7 +636,6 @@ fn state_counts_exclude_missing_detail_without_merging_null_identities() {
     assert(rows.epsilon.state.is_none() && rows.epsilon.state_observed);
 }
 
-/// Q5 witness: exactly three missing-detail rows with their real reasons.
 fn missing_details_are_the_exact_three_projected_rows() {
     let rows = fixture();
     let alpha_missing = question_admission(&rows.alpha, Question::MissingDetails);
@@ -722,7 +666,6 @@ fn missing_details_are_the_exact_three_projected_rows() {
     assert(expected_missing_detail_rows().len() == 3usize);
 }
 
-/// Overflow and type-error witnesses for the shared grouped-count steps.
 fn grouped_count_preserves_nonmembers_and_rejects_overflow() {
     let nonmember_at_limit = count_projected_row(i64::MAX, false, Ok(true));
     let member_at_limit = count_projected_row(i64::MAX, true, Ok(true));
@@ -752,15 +695,10 @@ fn grouped_count_preserves_nonmembers_and_rejects_overflow() {
     assert(invalid_group_value_rejected);
 }
 
-/// Byte-level scope construction over the real kind string.
 fn coverage_scope_flags() -> (result: (bool, bool, bool, bool, bool, bool))
     ensures
         result == (true, true, true, false, false, true),
 {
-    // Exact known-length ASCII bytes so distinct account/region fields are
-    // provably unequal: `us-east-1` (9 bytes) differs from `us-west-2` at
-    // offset 3; account fields stay equal between a scope's own pair and are
-    // never compared against the other account in the falsifying direction.
     let kind = SCOPE_KIND.as_bytes();
     let east_array = [117u8, 115, 45, 101, 97, 115, 116, 45, 49];
     let west_array = [117u8, 115, 45, 119, 101, 115, 116, 45, 50];
@@ -788,7 +726,6 @@ fn coverage_scope_flags() -> (result: (bool, bool, bool, bool, bool, bool))
     (a_unfiltered, b_unfiltered, a_for_a, b_for_a, a_for_b, b_for_b)
 }
 
-/// Adverse fold: with B removed, combined coverage is incomplete.
 fn fold_coverage_flags(flags: (bool, bool, bool, bool, bool, bool)) -> (result: (bool, bool, bool))
     requires
         flags == (true, true, true, false, false, true),
@@ -813,10 +750,6 @@ fn fold_coverage_flags(flags: (bool, bool, bool, bool, bool, bool)) -> (result: 
     (unfiltered, filtered_a, filtered_b)
 }
 
-/// Adverse-case witness: removing containers coverage from one scope leaves
-/// the other scope queryable, rejects the removed scope, and prevents cross-
-/// account matching. Rejected immediately after a valid case:
-/// the fresh fold starts at the neutral identity, so no stale success leaks.
 fn removed_scope_denies_with_coverage_incomplete_and_other_scope_is_exact() {
     let flags = coverage_scope_flags();
     let (unfiltered, filtered_a, filtered_b) = fold_coverage_flags(flags);
@@ -874,8 +807,6 @@ fn removed_scope_denies_with_coverage_incomplete_and_other_scope_is_exact() {
     assert(present_scope == Ok(0usize));
 }
 
-/// Recovery witness: after the scope is restored the fresh fold is complete
-/// and rows publish again, with no stale rejection carried over.
 fn recovery_after_restore_publishes_without_stale_rejection() {
     let flags = coverage_scope_flags();
     let (a_unfiltered, b_unfiltered, a_for_a, _b_for_a, _a_for_b, b_for_b) = flags;
@@ -916,9 +847,6 @@ fn recovery_after_restore_publishes_without_stale_rejection() {
     });
 }
 
-/// Boundary witness: a separately projected duplicate row adds no aggregate;
-/// an inconsistent identity payload blocks publication; a consistent one does
-/// not.
 fn duplicate_identity_adds_no_aggregate_and_conflicts_block_publication() {
     duplicate_rows::duplicate_row_adds_no_aggregate();
     let rows = fixture();
@@ -942,8 +870,6 @@ fn duplicate_identity_adds_no_aggregate_and_conflicts_block_publication() {
     assert(conflict_publication.is_none());
 }
 
-/// Publication gate: unsafe projections publish nothing; safe ones publish
-/// the exact projected rows.
 fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture() {
     let rows = fixture();
     let suppressed = published_row(false, Some(rows.alpha));
@@ -959,4 +885,4 @@ fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture(
 fn main() {
 }
 
-} // verus!
+}

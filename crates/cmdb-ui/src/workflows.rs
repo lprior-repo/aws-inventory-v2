@@ -1,7 +1,3 @@
-//! Local investigation state for saved inventory views and resource bookmarks.
-//!
-//! The storage model never stores connection strings, credentials, or database
-//! contents; the panel that edits it lives in `panel`.
 mod panel;
 
 use crate::data::{Filter, Row};
@@ -27,15 +23,11 @@ pub struct SavedView {
     pub filter: Filter,
 }
 
-/// Why a filter cannot be saved under a blank name.
 pub const EMPTY_NAME_REASON: &str = "Name the filter before saving.";
 
-/// What saving a filter under a name did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveOutcome {
-    /// The name was new and is now stored.
     Created,
-    /// The name already existed; it now holds the filter just saved.
     Updated,
 }
 
@@ -82,7 +74,6 @@ impl Bookmark {
     pub fn identity(&self) -> (&str, &str, &str, &str) {
         (&self.account, &self.region, &self.kind, &self.id)
     }
-    /// Whether `row` is a current observation of this bookmarked resource.
     pub fn is_observation_of(&self, row: &Row) -> bool {
         self.identity() == (&row.account, &row.region, &row.kind, &row.id)
     }
@@ -99,7 +90,6 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// Replaces this workspace with the state file as it is now.
     pub fn reload(&mut self) {
         self.reload_from(&state_path());
     }
@@ -311,12 +301,9 @@ impl Workspace {
         }
         out
     }
-    /// Whether the store refuses changes: the file was not loaded in full, or
-    /// another instance wrote it after this one loaded it.
     pub fn is_blocked(&self) -> bool {
         self.load_blocked
     }
-    /// Stores `filter` under `name`. The outcome says whether the name was new.
     pub fn save_view(
         &mut self,
         name: impl Into<String>,
@@ -356,8 +343,6 @@ impl Workspace {
             SaveOutcome::Created
         })
     }
-    /// Renames a saved filter. `Ok(false)` means the new name is empty, the same
-    /// as another filter, or the old name is unknown.
     pub fn rename_view(&mut self, old: &str, new: impl Into<String>) -> Result<bool, String> {
         if self.load_blocked {
             return Err(self.blocked_reason());
@@ -387,7 +372,6 @@ impl Workspace {
         self.commit(move |w| w.views.retain(|v| v.name != name))?;
         Ok(true)
     }
-    /// Bookmarks the resource of `row`. `Ok(false)` means it was already bookmarked.
     pub fn bookmark(&mut self, row: &Row) -> Result<bool, String> {
         self.bookmark_at(&state_path(), row)
     }
@@ -418,9 +402,6 @@ impl Workspace {
             .clone()
             .unwrap_or_else(|| "saved workspace was not fully loaded; reload before saving".into())
     }
-    /// Applies `change` in memory and writes the result to the state file. If the
-    /// write fails the change is undone, so the list never shows an entry that is
-    /// not on disk.
     fn commit(&mut self, change: impl FnOnce(&mut Self)) -> Result<(), String> {
         self.commit_at(&state_path(), change)
     }
@@ -567,7 +548,6 @@ impl Workspace {
     }
 }
 
-/// Differences between a bookmarked observation and the currently selected row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceComparison {
     pub identity: String,
@@ -705,9 +685,6 @@ fn dec(s: &str) -> Option<String> {
     String::from_utf8(decoded).ok()
 }
 
-/// Stable text export for the currently loaded page. The caller should label it
-/// as loaded rows because this is not an export of every database match.
-/// Export complete rows up to `max_bytes`; returns the text and row count.
 pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usize) {
     let mut s = String::from(
         "account\tregion\tkind\tid\tname\tresource_key\tfirst_seen_ms\tlast_changed_ms\ttags\n",
@@ -873,8 +850,6 @@ mod tests {
     #[test]
     fn compare_reports_no_changes_for_identical_complete_observations() {
         let row = row_with_id("bucket/a");
-        // Both sides must have seen every tag. Otherwise the comparison says
-        // it cannot tell, rather than claiming nothing changed.
         let observed = Row {
             tag_observation: Some(inventory_read::model::StoredTagObservation {
                 coverage: inventory_core::inventory::TagCoverage::Complete,
@@ -993,21 +968,15 @@ mod tests {
         row2.account = "222".into();
         row2.region = "r2".into();
         let rows = vec![row1, row2];
-        // A generous budget admits every row, in order, one tab-separated line
-        // per resource with every column in a fixed position.
         let (text, count) = export_loaded_tsv_bounded(&rows, 4096);
         assert_eq!(count, 2);
         let second = "222\tr2\tAWS::S3::Bucket\tid2\tid2\tkey/id2\t\t\t\n";
         let first = "111\tr1\tAWS::S3::Bucket\tid1\tid1\tkey/id1\t\t\t\n";
-        // Both rows appear, in order, with the header in front.
         assert!(
             text.ends_with(&format!("{first}{second}")),
             "both rows: {text}"
         );
         assert!(text.starts_with("account\tregion\tkind\tid\tname\tresource_key"));
-        // The budget is the largest number of bytes that admits the first row
-        // but not the second: everything before the second row, plus one byte
-        // short of what the second row needs.
         let second_row_start = text
             .find(second)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "second row missing"))?;
@@ -1018,7 +987,6 @@ mod tests {
         assert_eq!(one, 1);
         assert!(one_row.ends_with(first));
         assert_eq!(one_row.len(), second_row_start);
-        // No row fits, so only the header is written.
         let (header_only, none) = export_loaded_tsv_bounded(&rows, 20);
         assert_eq!(none, 0);
         assert!(header_only.starts_with("account\tregion"));
@@ -1188,8 +1156,6 @@ mod tests {
         let path = dir.path().join("workspace.tsv");
         fs::write(&path, "# local CMDB investigation state v2\n")?;
         let mut workspace = Workspace::load_from(&path);
-        // Another instance writes the file after this one loaded it, so the
-        // save fails and blocks the store.
         fs::write(
             &path,
             "# local CMDB investigation state v2\nview\tother\t\t\t\t\tN\tN\n",
@@ -1201,7 +1167,6 @@ mod tests {
         );
         assert!(workspace.is_blocked());
         assert!(workspace.views.is_empty());
-        // Reloading picks up the other instance's file and unblocks saving.
         let mut reloaded = Workspace::load_from(&path);
         assert!(!reloaded.is_blocked());
         assert_eq!(reloaded.views.len(), 1);

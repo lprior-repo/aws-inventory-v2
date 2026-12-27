@@ -42,8 +42,6 @@ MissingInterval == [ResolverValid EXCEPT !.interval_ms = 0]
 MissingScope == [ResolverValid EXCEPT !.dependency_scope = "missing"]
 ZeroTimeResolver == [ResolverValid EXCEPT !.observed_at_ms = 0]
 ZeroTimeHostedZone == [HostedZoneValid EXCEPT !.observed_at_ms = 0]
-\* Usage absent: quantity is -1 (below zero), while the price is internally consistent
-\* (amount = quantity * 42, binding, aws-price-list). Savings must still not be published.
 MissingUsage == [ResolverValid EXCEPT !.quantity_scaled = -1,
                  !.price.amount_minor = -42, !.price.quantity = -1]
 Active == [ResolverValid EXCEPT !.signal = "active"]
@@ -52,7 +50,6 @@ ResolverActiveMissingScope == [ResolverValid EXCEPT !.dependency_scope = "missin
 HostedActiveMissingScope == [HostedZoneValid EXCEPT !.dependency_scope = "missing",
                              !.signal = "active"]
 ShortResolverInterval == [ResolverValid EXCEPT !.interval_ms = 0]
-\* A hosted zone with a VPC association or query log is in use, so it must never match.
 HostedZoneInUse == [HostedZoneValid EXCEPT !.quantity_scaled = 1, !.price.quantity = 1]
 ShortHostedZoneWindow == [HostedZoneValid EXCEPT !.interval_ms = Lookback - 1,
                           !.lookback_ms = Lookback - 1]
@@ -67,8 +64,6 @@ WrongUnit == [ResolverValid EXCEPT !.price.unit = "fortnights"]
 LowercaseHours == [ResolverValid EXCEPT !.price.unit = "hours"]
 ForgedSuccess == [ResolverValid EXCEPT !.price.provenance = "caller",
                   !.price.amount_minor = 999, !.price.binding = FALSE]
-\* A genuine AWS-bound quote whose provenance is the cost-and-usage report: it is a match
-\* with evidence, but its quote is not admitted as published savings.
 CostUsageReportQuote == [ResolverValid EXCEPT !.price.provenance = "cost-and-usage-report"]
 
 AllInputs == {ResolverValid, HostedZoneValid, MissingRequired, MissingInterval,
@@ -195,7 +190,6 @@ Result(input) ==
      unpriced_reason |-> UnpricedReason(input), reason |-> Reason(input),
      remediation |-> Remediation(input)]
 
-\* The model's only consumer-visible surface is the public assess/assess_many result.
 Calls ==
     CASE Scenario = "resolver" -> <<ResolverValid, ResolverValid>>
       [] Scenario = "hosted" -> <<HostedZoneValid, HostedZoneValid>>
@@ -211,7 +205,6 @@ CallLimit == Len(Calls)
 ResultDomain == {NoResult}
                \cup {Result(input) : input \in AllInputs}
 
-\* A result is published exactly when the public surface admits it as AWS-price-list savings.
 Published(r) ==
     /\ r.classification = "match"
     /\ r.provenance = "aws-price-list"
@@ -360,7 +353,6 @@ UnpricedAndRecovered ==
         /\ (Len(history) < 12 \/ history[12].classification = "match")
         /\ (Len(history) < 12 \/ history[12].amount_minor = 42)
 
-\* Valid resolver evidence with a valid AWS price list quote is published as priced savings.
 ResolverWitness ==
     /\ Scenario = "resolver"
     /\ phase = "done"
@@ -374,7 +366,6 @@ ResolverWitness ==
     /\ public_result.provenance = "aws-price-list"
     /\ publication = <<Result(ResolverValid), Result(ResolverValid)>>
 
-\* Valid hosted-zone evidence without a quote is published as explicit unpriced.
 HostedZoneWitness ==
     /\ Scenario = "hosted"
     /\ phase = "done"

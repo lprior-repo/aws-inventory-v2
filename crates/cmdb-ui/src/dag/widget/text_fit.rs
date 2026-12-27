@@ -1,24 +1,16 @@
-//! Single-line labels measured against the shaped glyph run and cut with a
-//! trailing ellipsis, so node and relation text always stays inside its box.
-
 use makepad_widgets::*;
 
 use crate::dag::view::f32_of;
 
 const ELLIPSIS: &str = "…";
 
-/// How a single-line label fits a width.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum LabelFit {
-    /// The whole label fits.
     Whole,
-    /// Draw `text[..end]`, `width` wide, followed by an ellipsis.
     Truncated { end: usize, width: f32 },
-    /// Not even one cluster and the ellipsis fit.
     Hidden,
 }
 
-/// One shaped glyph: the byte offset of its cluster and its pen edges.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct GlyphSpan {
     pub cluster: usize,
@@ -26,9 +18,6 @@ pub(super) struct GlyphSpan {
     pub right: f32,
 }
 
-/// Fits a label whose shaped run is `width` wide (glyphs in visual order)
-/// into `max_width`, reserving `ellipsis` for the cut marker. A cut never
-/// splits a cluster.
 pub(super) fn fit_label(
     glyphs: impl IntoIterator<Item = GlyphSpan>,
     width: f32,
@@ -65,16 +54,12 @@ pub(super) fn fit_label(
     LabelFit::Whole
 }
 
-/// A measured label: how it fits and how wide it draws, in screen pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FittedText {
     pub fit: LabelFit,
     pub width: f64,
 }
 
-/// Measures `text` at the current `draw_text` style and fits it into
-/// `max_width` screen pixels. Layouts come from the font layout cache, so a
-/// steady frame does not allocate.
 pub(crate) fn measure(
     draw_text: &DrawText,
     cx: &mut Cx2d,
@@ -120,7 +105,6 @@ pub(crate) fn measure(
     }
 }
 
-/// Draws a label measured by [`measure`] at `pos`.
 pub(crate) fn draw(
     draw_text: &mut DrawText,
     cx: &mut Cx2d,
@@ -146,7 +130,6 @@ pub(crate) fn draw(
 mod tests {
     use super::{GlyphSpan, LabelFit, fit_label};
 
-    /// Fixed-advance glyph run for an ASCII label.
     fn run(text: &str, advance: f32) -> (Vec<GlyphSpan>, f32) {
         let glyphs: Vec<GlyphSpan> = text
             .char_indices()

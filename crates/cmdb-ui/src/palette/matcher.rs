@@ -1,12 +1,8 @@
 use super::{PaletteAction, PaletteItem};
 use crate::data::Row;
 
-/// Most results the palette lists at once.
 pub(crate) const MAX_ITEMS: usize = 8;
 
-/// Results for `query`: matching actions in declaration order, then matching
-/// loaded resources in row order, capped at `MAX_ITEMS`. An empty query lists
-/// the first actions and no resources.
 pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
     let needle = query.trim().to_lowercase();
     let mut items = Vec::with_capacity(MAX_ITEMS);
@@ -43,8 +39,6 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
     items
 }
 
-/// Whether `text` contains the lowercased `needle`. Both sides are lowercased
-/// as whole strings, so no byte index is ever sliced.
 fn contains(text: &str, needle: &str) -> bool {
     needle.is_empty() || text.to_lowercase().contains(needle)
 }

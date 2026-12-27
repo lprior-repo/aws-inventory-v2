@@ -2,9 +2,6 @@ use super::{Input, Item};
 use crate::inventory::StoreError;
 use sqlx::{Postgres, Transaction};
 
-// Preserve the established page-only statement and its four input arrays.
-// Complete finishes also have a complete outcome, but retain different cursor
-// and scheduling semantics; only the Item::Page variant can enter this path.
 const ADVANCE: &str = "WITH input AS MATERIALIZED (\
     SELECT * FROM UNNEST($1::text[],$2::bytea[],$3::bigint[],$4::bigint[]) \
     i(sweep,scope,generation,observed_at)), outcome AS (\

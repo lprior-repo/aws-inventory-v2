@@ -178,7 +178,7 @@ proof fn element_ordinals_are_unique_per_index() {
         i != j ==> ordinal_spec(i) != ordinal_spec(j));
 }
 
-} // verus!
+}
 fn main() {
     let _ = markup_characters_escape_to_distinct_entities();
     let _ = xml_control_characters_are_rejected();

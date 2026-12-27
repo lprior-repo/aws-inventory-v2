@@ -38,7 +38,6 @@ async fn remove_last(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         );
     }
 
-    // NULL authority: inert historical evidence; no capability is granted.
     let seeded = sqlx::query(
         "INSERT INTO inventory.reviewed_reference_evidence(proof,from_account,from_region,from_kind,from_id)
          SELECT decode(repeat('11',32),'hex'),account,region,kind,id FROM inventory.resources",

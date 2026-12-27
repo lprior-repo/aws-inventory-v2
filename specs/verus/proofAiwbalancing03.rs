@@ -95,6 +95,6 @@ fn reserved_quantity_never_exceeds_billed_units(quantity: i128, units: i128) -> 
     reserved_quantity_within(quantity, units)
 }
 
-} // verus!
+}
 
 fn main() {}

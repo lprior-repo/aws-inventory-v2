@@ -5,9 +5,7 @@ use super::{DagEdgeAction, DagOpenAction, DagSelectAction, DagView, DragState};
 use crate::dag::view::{ViewTransform, f32_of};
 
 const CLICK_SLOP: f64 = 4.0;
-/// A release this long after the last pointer motion is a stop, not a fling.
 const FLING_WINDOW: f64 = 0.08;
-/// Weight of the newest pointer sample in the drag velocity estimate.
 const VELOCITY_BLEND: f64 = 0.6;
 
 pub(super) fn harness_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
@@ -92,8 +90,6 @@ fn release(view: &mut DagView, cx: &mut Cx, fe: &FingerUpEvent) {
     }
     match fe.tap_count {
         1 => select_single_tap(view, cx, fe.abs),
-        // Double-click opens the node (the explorer expands it); Shift
-        // double-click keeps the older focus toggle.
         2 if fe.modifiers.shift => view.toggle_focus(cx, view.tap_id.clone()),
         2 => emit_open(view, cx),
         _ => {}
@@ -109,7 +105,6 @@ fn emit_open(view: &mut DagView, cx: &mut Cx) {
 
 fn select_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
     let node = hit_node(view, abs);
-    // A node wins over an edge; an edge click leaves the node selection as it is.
     if node.is_none()
         && let Some(slot) = view.edge_at(abs)
     {

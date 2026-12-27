@@ -3,8 +3,6 @@ use minicbor::{Encoder, encode::Write};
 use std::collections::BTreeMap;
 
 impl super::Record {
-    /// Encode optional text fields in increasing field-ID order. Absent values
-    /// are omitted, including when every field is absent.
     pub fn encode_text_fields(
         fields: &[(super::FieldId, Option<&str>)],
     ) -> Result<Self, RecordError> {

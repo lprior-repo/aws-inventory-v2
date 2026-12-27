@@ -1,7 +1,3 @@
-//! Drawing the estate map: quiet lines, muted service-coloured dots, the one
-//! accent for the selection, and names revealed by importance as the view
-//! zooms in: the best-connected resources first, everyone once there is room.
-
 use std::cmp::Ordering;
 use std::ops::Range;
 
@@ -15,32 +11,23 @@ use crate::dag::widget::paint_style::{
 use crate::dag::widget::text_fit::{FittedText, LabelFit};
 use crate::dag::widget::{segment, text_fit};
 
-/// Glow reach past a dot's outer edge, and the glow strength of the hovered
-/// (scaled by its fade) and selected dots.
 const HALO_REACH: f32 = 14.0;
 const HALO_HOVER: f32 = 0.55;
 const HALO_SELECTED: f32 = 0.9;
 
-/// Calm slate for relationship lines.
 const LINE: u32 = 0x6a7a92;
 const LINE_ALPHA: f32 = 0.50;
-/// Alpha of everything outside a hovered dot's neighbourhood.
 const DIM: f32 = 0.14;
 const TEXT: u32 = 0xdfe4ec;
 const TEXT_META: u32 = 0x8a95a8;
-/// The canvas colour, for plates and the selection ring's gap.
 const BACKGROUND: u32 = 0x071522;
-/// From this zoom every name with room for it is drawn.
 const LABEL_SCALE: f32 = 1.15;
-/// Names drawn at the fitted zoom; the allowance grows with the square of
-/// the zoom past it, so names arrive as the dots spread apart.
 const HOME_LABELS: f64 = 10.0;
 const MAX_LABELS: usize = 260;
 const LABEL_WIDTH: f64 = 160.0;
 const LABEL_FONT: f32 = 9.5;
 const META_FONT: f32 = 8.5;
 const CAPTION_SCALE: f32 = 0.35;
-/// Gap between a dot and its name, and the padding of the plate behind it.
 const LABEL_GAP: f64 = 6.0;
 const PLATE_PAD: f64 = 3.0;
 
@@ -53,7 +40,6 @@ fn count(value: usize) -> f64 {
     f64::from(u32::try_from(value).unwrap_or(u32::MAX))
 }
 
-/// World rectangle `[min_x, min_y, max_x, max_y]` visible on the canvas.
 #[allow(clippy::arithmetic_side_effects)]
 fn visible_world(map: &EstateMap) -> [f32; 4] {
     let (rect, all) = (map.map_rect, map.rect);
@@ -91,14 +77,11 @@ fn within_x(outer: Rect, inner: Rect) -> bool {
     inner.pos.x >= outer.pos.x && inner.pos.x + inner.size.x <= outer.pos.x + outer.size.x
 }
 
-/// Height of one text line at `font`, in screen pixels.
 #[allow(clippy::arithmetic_side_effects)]
 fn text_line(font: f32) -> f64 {
     f64::from(font) * 1.45
 }
 
-/// One dot in label order (best connected first) and where its name was
-/// placed this frame. Reused across frames, so labelling never allocates.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct LabelSlot {
     node: usize,
@@ -112,7 +95,6 @@ struct Placed {
     lit: bool,
 }
 
-/// The hovered or selected dot's two-line label: name above kind.
 #[derive(Clone, Copy, Debug)]
 struct Featured {
     plate: Rect,
@@ -156,8 +138,6 @@ impl EstateMap {
         cx.end_turtle();
     }
 
-    /// The dot grid behind the map: the canvas origin sits where the map's
-    /// world origin does, so the grid pans and zooms with the dots.
     fn paint_background(&mut self, cx: &mut Cx2d) {
         let origin_x = self.map_rect.pos.x - self.rect.pos.x;
         let origin_y = self.map_rect.pos.y - self.rect.pos.y;
@@ -169,8 +149,6 @@ impl EstateMap {
         self.draw_bg.draw_abs(cx, self.rect);
     }
 
-    /// Soft glows behind the selected and hovered dots, drawn over the lines
-    /// and under every dot.
     fn paint_halos(&mut self, cx: &mut Cx2d) {
         let scale = f64::from(self.view.scale);
         let selected = self.selected.map(|node| (node, HALO_SELECTED));
@@ -216,8 +194,6 @@ impl EstateMap {
         self.hover.is_some()
     }
 
-    /// Nothing else is drawn under the selected and hovered dots' labels:
-    /// they claim their space first.
     fn reserve_featured(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) {
         self.placed.clear();
         for node in [self.selected, self.hover].into_iter().flatten() {
@@ -244,7 +220,6 @@ impl EstateMap {
             }
             let touches =
                 |node: Option<usize>| node.is_some_and(|node| node == edge.from || node == edge.to);
-            // A line stays lit while either end is in the scoped service.
             let out_of_scope = scope.is_some_and(|rank| {
                 self.model.rank(edge.from) != rank && self.model.rank(edge.to) != rank
             });
@@ -259,8 +234,6 @@ impl EstateMap {
             };
             let start = self.view.to_screen(self.map_rect, a[0], a[1]);
             let end = self.view.to_screen(self.map_rect, b[0], b[1]);
-            // Estate lines are single straight quads: the flow runs the
-            // whole length, and only lines touching a lit dot carry it.
             self.draw_line.along = 0.0;
             self.draw_line.span = 1.0;
             self.draw_line.phase = self.flow_phase;
@@ -283,8 +256,6 @@ impl EstateMap {
         self.draw_line.end_many_instances(cx);
     }
 
-    /// Draws the visible dots and records their screen boxes in `placed`
-    /// (returning their range) so later names keep clear of them.
     #[allow(clippy::arithmetic_side_effects)]
     fn paint_dots(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) -> Range<usize> {
         let scale = f64::from(self.view.scale);
@@ -308,7 +279,6 @@ impl EstateMap {
             } else {
                 0.95
             };
-            // Under the selection ring, which covers it when the node is selected.
             if self.model.recently_changed(node) {
                 self.circle(
                     cx,
@@ -335,7 +305,6 @@ impl EstateMap {
         first..self.placed.len()
     }
 
-    /// A filled disc; callers bracket it with `begin/end_many_instances`.
     #[allow(clippy::arithmetic_side_effects)]
     fn circle(&mut self, cx: &mut Cx2d, centre: DVec2, radius: f64, fill: Vec4f) {
         self.rounded(
@@ -357,8 +326,6 @@ impl EstateMap {
         self.draw_dot.draw_abs(cx, rect);
     }
 
-    /// Whether `area` overlaps nothing placed this frame, ignoring the
-    /// entries in `skip`.
     fn is_clear(&self, area: Rect, skip: &Range<usize>) -> bool {
         self.placed
             .iter()
@@ -399,8 +366,6 @@ impl EstateMap {
         }
     }
 
-    /// Keeps `labels` holding every dot exactly once, best connected first
-    /// (then by node), re-sorting only when the estate changed.
     fn order_labels(&mut self) {
         let layout = self.model.layout();
         let nodes = layout.node_count();
@@ -423,10 +388,6 @@ impl EstateMap {
         }
     }
 
-    /// Chooses which names to draw. The best-connected dots within the zoom's
-    /// allowance and the hovered neighbourhood may sit over other dots on a
-    /// plate; from [`LABEL_SCALE`] the rest follow wherever they clear every
-    /// dot. No name overlaps another or a caption.
     #[allow(clippy::arithmetic_side_effects)]
     fn place_labels(&mut self, cx: &mut Cx2d, bounds: [f32; 4], dots: Range<usize>) {
         self.order_labels();
@@ -463,8 +424,6 @@ impl EstateMap {
         }
     }
 
-    /// Where `node`'s name fits: right of its dot, else left of it, inside
-    /// the canvas and clear of everything placed outside `skip`.
     #[allow(clippy::arithmetic_side_effects)]
     fn place_name(
         &mut self,
@@ -503,7 +462,6 @@ impl EstateMap {
             .map(|plate| Placed { plate, fit, lit })
     }
 
-    /// Plates first in one batch, then the names above them.
     #[allow(clippy::arithmetic_side_effects)]
     fn paint_labels(&mut self, cx: &mut Cx2d) {
         self.draw_dot.begin_many_instances(cx);
@@ -534,8 +492,6 @@ impl EstateMap {
         }
     }
 
-    /// The selected or hovered dot's name with its kind beneath, on a plate
-    /// right of the dot (left of it at the canvas edge).
     #[allow(clippy::arithmetic_side_effects)]
     fn featured_box(&mut self, cx: &mut Cx2d, node: usize, bounds: [f32; 4]) -> Option<Featured> {
         let point = self.model.layout().point(node)?;
@@ -571,7 +527,6 @@ impl EstateMap {
         })
     }
 
-    /// Featured labels draw after every other name, above their neighbours.
     #[allow(clippy::arithmetic_side_effects)]
     fn paint_featured(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) {
         for node in [self.selected, self.hover].into_iter().flatten() {

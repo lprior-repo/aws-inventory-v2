@@ -61,4 +61,4 @@ fn within_limit_satisfies_boundary_contract(value: usize, limit: usize) -> (admi
     decision::within_limit(value, limit)
 }
 
-} // verus!
+}

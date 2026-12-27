@@ -81,8 +81,6 @@ pub(super) async fn lock(
         return Ok(());
     }
     let arrays = Arrays::new(groups);
-    // This is the existing schema-14 resource-group lock namespace. Sort hash
-    // values, not resource names; hash collisions may only add serialization.
     sqlx::query("SELECT pg_advisory_xact_lock(key) FROM (SELECT DISTINCT hashtextextended(ROW(a,r,k)::text,14) AS key FROM UNNEST($1::text[],$2::text[],$3::text[]) u(a,r,k)) groups ORDER BY key")
         .bind(arrays.accounts)
         .bind(arrays.regions)

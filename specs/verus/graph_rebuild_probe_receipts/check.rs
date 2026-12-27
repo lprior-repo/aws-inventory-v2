@@ -178,7 +178,6 @@ fn lock(path: &Path) -> Result<BTreeSet<String>> {
     let text = fs::read_to_string(path)?;
     let keys = ["name", "version", "source", "checksum"];
     let mut identities = BTreeSet::new();
-    // Cargo writes canonical one-line quoted identity fields. Fail closed on other spellings.
     for package in text.split("[[package]]").skip(1) {
         let table = package.split("\n[").next().ok_or("empty package table")?;
         if !table.lines().any(|l| l.starts_with("checksum = ")) {

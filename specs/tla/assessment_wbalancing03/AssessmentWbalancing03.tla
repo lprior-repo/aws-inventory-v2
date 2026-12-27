@@ -8,8 +8,6 @@ ASSUME Scenario \in Scenarios
 TargetID == "balancing.unattached_target_group"
 CapacityID == "balancing.unused_capacity_reservation"
 
-\* Model units are small so TLC integers never overflow. Scale stands for the
-\* Rust SCALE (1e10 units per hour); LookbackHours stands for 720 hours.
 Scale == 10
 LookbackHours == 720
 LookbackQuantity == LookbackHours * Scale
@@ -55,16 +53,11 @@ LBInputs == {LBBase,
     [LBBase EXCEPT !.reserved = 2, !.hours = LookbackQuantity + Scale],
     [LBBase EXCEPT !.hours = LookbackQuantity + Scale],
     [LBBase EXCEPT !.hours = -1],
-    \* 3 * 7 = 21 is not a multiple of Scale: production rejects the price as inexact.
     [LBBase EXCEPT !.hours = 7],
-    \* A second priced rate; with rate 3 it prices the same finding at a different amount.
     [LBBase EXCEPT !.rate = 4],
     [LBBase EXCEPT !.attached = 1],
-    \* Every reserved unit is held for availability: not eligible.
     [LBBase EXCEPT !.availability = 1],
-    \* Two units, one held for availability: a partial split is unknown.
     [LBBase EXCEPT !.reserved = 2, !.availability = 1],
-    \* One unit, no billed hours, one unit held for availability: units and hours disagree.
     [LBBase EXCEPT !.hours = 0, !.availability = 1],
     [LBBase EXCEPT !.protection = "delete"],
     [LBBase EXCEPT !.price_present = FALSE],
@@ -84,24 +77,19 @@ Inputs == CASE Scenario = "target" -> TGInputs
              [] Scenario = "capacity" -> LBInputs
              [] Scenario = "failure" -> FailureInputs
 
-\* Kind, source and unit must all name the check's own signal.
 Admitted(i) ==
     /\ i.kind = ExpectedKind(i.check)
     /\ i.source = ExpectedSource(i.check)
     /\ i.unit = ExpectedUnit(i.check)
 
-\* Units reserved for availability are excluded from the unused-capacity check.
 FullyHeldForAvailability(i) ==
     /\ i.check = CapacityID
     /\ i.reserved > 0
     /\ i.availability = i.reserved
 
-\* Production rounds nothing: a non-exact product is rejected before pricing.
 RawAmount(i) == (i.rate * i.hours) \div Scale
 Exact(i) == i.rate * i.hours = Scale * RawAmount(i)
 
-\* Signal and admission checks, in production order. Returns "ok" when the
-\* evidence is admitted for the freshness and pricing stages.
 TargetValidate(i) ==
     IF ~i.listing_complete THEN "unknown:incomplete-closure"
     ELSE IF i.listeners + i.rules + i.asgs > 0 THEN "nomatch:active"
@@ -124,7 +112,6 @@ Validate(i) ==
     ELSE IF i.check = TargetID THEN TargetValidate(i)
     ELSE LoadBalancerValidate(i)
 
-\* Pricing stage, reached only by fresh, admitted evidence.
 Price(i) ==
     IF i.protection # "none" THEN "unpriced:protection"
     ELSE IF i.check = TargetID THEN "unpriced:free-resource"
@@ -177,7 +164,6 @@ Spec == Init /\ [][Next]_vars
 
 Done == phase = "done"
 
-\* Decisions produced only after the freshness check.
 PriceStage(d) ==
     d \in {"priced", "unpriced:free-resource", "unpriced:missing-rate",
            "unpriced:price-mismatch", "unpriced:price-rejected",
@@ -208,7 +194,6 @@ PricedSavingsEqualsQuote ==
         /\ public_result.amount = (input.rate * input.hours) \div Scale
         /\ public_result.quantity = input.hours)
 
-\* A floor-based amount for an inexact product would fail this equality.
 PricedIsExact ==
     Done => (public_result.decision = "priced" =>
         input.rate * input.hours = Scale * public_result.amount)

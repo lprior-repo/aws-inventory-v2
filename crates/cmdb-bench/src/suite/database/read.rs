@@ -302,8 +302,6 @@ async fn export_owned(
             }
         )
     })??;
-    // Keep failed exports for diagnosis; successful files have been fully
-    // validated and need not accumulate across hundreds of repeated cases.
     tokio::fs::remove_file(output).await?;
     Ok(Observation {
         elapsed_ns,

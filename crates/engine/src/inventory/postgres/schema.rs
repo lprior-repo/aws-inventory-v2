@@ -15,12 +15,6 @@ use inventory_core::inventory::KindSchema;
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::sync::Arc;
 
-/// Publication state of the `inventory` schema.
-///
-/// `initialize` creates the shared tables first, then the per-kind tables in
-/// bounded batches, and writes `schema_version` last in its own transaction. The
-/// `schema_version` row is therefore the atomic "ready" record: a namespace
-/// without it is an interrupted initialization that `initialize` resumes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SchemaState {
     Absent,
@@ -191,9 +185,6 @@ async fn initialize_shared(
     sqlx::query("CREATE SCHEMA inventory")
         .execute(&mut *tx)
         .await?;
-    // One simple-protocol batch replaces a prepare and execute cycle for
-    // every static statement. The surrounding transaction still publishes
-    // the shared schema and its catalog identity atomically.
     let mut ddl = sqlx::QueryBuilder::<Postgres>::new("");
     for statement in shared::TABLES
         .iter()

@@ -542,4 +542,4 @@ fn witness_core_missing_untrusted_usage_is_unpriced()
 fn main() {
 }
 
-} // verus!
+}

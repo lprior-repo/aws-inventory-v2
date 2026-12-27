@@ -52,7 +52,6 @@ fn given_explorer_with_loads_in_flight_when_worker_restarts_then_explorer_is_emp
         assert!(app.explore_seed.is_none());
         assert!(app.explore_outbox.is_idle());
         assert!(app.map_history.is_empty());
-        // The seed that was waiting becomes the retry target, never a silent empty view.
         assert_eq!(
             app.explore_failed.as_ref().map(|row| row.key.as_str()),
             Some("hub")

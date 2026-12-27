@@ -4,8 +4,6 @@ use crate::inventory::StoreError;
 use inventory_core::inventory::AccountId;
 use sqlx::{Postgres, Row, Transaction};
 
-// The clock CTE consumes the locked row before reading wall-clock time. A lock
-// wait must not allow an already-expired owner to pass a stale timestamp check.
 macro_rules! read {
     ($strength:literal) => {
         concat!(

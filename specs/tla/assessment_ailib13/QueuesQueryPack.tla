@@ -1,10 +1,4 @@
 ------------------------------- MODULE QueuesQueryPack -------------------------------
-(*** Bounded Amazon SQS queue question pack. Mirrors the AILIB12 functions
-pack shape with queue-specific data: FIFO classification state from
-Attributes.FifoQueue ("fifo"/"standard"), unavailable-state rows excluded
-from by_state but reported by missing_details, and coverage admission per
-captured scope. Constants match crates/assessment/src/query/library/ailib13.rs
-(SUBJECT = Subject::Queues, ids 131..135) and tests/ailib13.rs fixture rows. ***)
 EXTENDS Naturals, FiniteSets, Sequences
 
 Accounts == {"111111111111", "222222222222"}
@@ -255,7 +249,6 @@ Next == Run \/ RemoveOneScope \/ RestoreCoverage \/ SelectAccountA \/ SelectAcco
     \/ RepeatIdentity \/ TerminalStutter
 Spec == Init /\ [][Next]_vars
 
-
 TypeOK ==
     /\ completeScopes \subseteq ScopeKeys
     /\ accountFilter \in Accounts \cup {"all", "000000000000"}
@@ -274,8 +267,6 @@ TypeOK ==
     /\ stableInputsSeen \in BOOLEAN
     /\ RegistrationIsExact
     /\ RegistrationMatchesDefinitions
-
-
 
 NoFalseAdmission == execution = "accepted" => Admitted
 NoStaleSuccessOnRejection == execution = "rejected" => results = EmptyResults

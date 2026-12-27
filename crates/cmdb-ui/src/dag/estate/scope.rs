@@ -1,26 +1,18 @@
-//! The service scope: one service's chip picked above the map dims every other service's dots
-//! and lines, and the scope line names the choice. The chips are one page of the services by
-//! size, [`CHIP_SLOTS`] at a time, with a pager to the others.
-
 use super::model::ServiceEntry;
 use crate::dag::widget::paint_style::rgb;
 
 pub use super::chip_window::{CHIP_SLOTS, Window, chip_window, page_count, page_of};
 
-/// One service chip: its text (name and resource count) and its dot colour.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServiceChip {
     pub text: String,
     pub color: u32,
 }
 
-/// The linear RGB of a service colour, for a chip's swatch.
 pub fn swatch(color: u32) -> [f32; 3] {
     rgb(color)
 }
 
-/// The scope after a chip is clicked: a chip that is already the scope clears it, any other
-/// chip becomes the scope.
 pub fn toggle(current: Option<&str>, clicked: &str) -> Option<String> {
     if current == Some(clicked) {
         None
@@ -29,7 +21,6 @@ pub fn toggle(current: Option<&str>, clicked: &str) -> Option<String> {
     }
 }
 
-/// The scope line above the map.
 pub fn scope_line(scope: Option<&str>) -> String {
     match scope {
         None => "All services".to_owned(),
@@ -37,7 +28,6 @@ pub fn scope_line(scope: Option<&str>) -> String {
     }
 }
 
-/// The chips for the services on one page, in rank order.
 pub fn service_chips(window: &[ServiceEntry]) -> Vec<ServiceChip> {
     window
         .iter()
@@ -64,20 +54,16 @@ pub fn service_chips(window: &[ServiceEntry]) -> Vec<ServiceChip> {
         .collect()
 }
 
-/// The services on the chip page `page` of `services`, by rank: the page clamped to the last.
 pub fn page_services(services: &[ServiceEntry], page: usize) -> &[ServiceEntry] {
     let window = chip_window(services.len(), page);
     let end = window.start.saturating_add(window.len);
     services.get(window.start..end).unwrap_or_default()
 }
 
-/// The page `page` clamped to the last page of `total` services.
 pub fn clamp_page(total: usize, page: usize) -> usize {
     page.min(page_count(total).saturating_sub(1))
 }
 
-/// The pager label for the page `page` of `total` services, such as `1–12 of 37`; empty when
-/// there are no services.
 pub fn page_label(total: usize, page: usize) -> String {
     if total == 0 {
         return String::new();
@@ -88,8 +74,6 @@ pub fn page_label(total: usize, page: usize) -> String {
     format!("{first}\u{2013}{last} of {total}")
 }
 
-/// Whether a service called `name` is in `services`, so a scope can be kept or cleared. Every
-/// service can be scoped, so the scope is dropped only when its service has gone.
 pub fn is_service(services: &[ServiceEntry], name: &str) -> bool {
     services.iter().any(|service| service.name == name)
 }

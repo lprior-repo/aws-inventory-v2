@@ -1,7 +1,3 @@
-//! File adapter for the shared native-export experience core.
-//! All publication decisions are made by `assessment::experience::x05`; this
-//! module only opens files and projects the resulting rows into the real view.
-
 use super::{
     PortableConfig, PortableDeployment, PortableReadError, PortableRejection,
     projection::row_from_resource,
@@ -47,8 +43,6 @@ pub fn read(config: &PortableConfig) -> Result<PortableSnapshot, PortableReadErr
     let catalog = read_catalog(&config.catalog)?;
     let digest = x05::catalog_digest(&catalog);
     let catalog_ref = Catalog::borrow(&catalog).map_err(|error| error.to_string())?;
-    // Both classification passes see one immutable, bounded byte sequence.
-    // This also prevents a file replacement between passes from mixing evidence.
     let mut input = Cursor::new(bytes.as_slice());
     let observed = x05::snapshot_evidence(&mut input, catalog_ref, &digest)?;
     input.set_position(0);
@@ -263,7 +257,6 @@ mod tests {
         unreadable["record_cbor_hex"] = json!("zz");
         let mut later_rows = vec![excluded, unclassified, unreadable];
         if coverage == Some("failed") {
-            // Later complete observations must not hide the first row's failure.
             for later in &mut later_rows {
                 later["tag_observation"] = json!({
                     "coverage": "complete",

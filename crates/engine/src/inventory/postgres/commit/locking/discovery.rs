@@ -4,9 +4,6 @@ use crate::inventory::StoreError;
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeSet;
 
-// The base is fixed to page write groups. Do not recursively treat read-only
-// target groups as changed: reconciliation visits incoming sources once, then
-// recomputes every outgoing reference of those sources.
 const DOMAINS: &str = concat!(
     "WITH base AS MATERIALIZED (SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::bytea[]) u(account,region,kind,scope)), ",
     "sources AS MATERIALIZED (SELECT account,region,kind FROM base UNION ",
@@ -31,10 +28,6 @@ impl<'a> Request<'a> {
     }
 }
 
-/// When neither direction has candidates, the base is the whole domain.
-/// Both NOT EXISTS predicates are statement-wide. Acquire all distinct keys
-/// in the same signed hash order as group::lock, or acquire none. Even on
-/// success the caller must run required() in a new post-lock snapshot.
 pub(super) async fn lock_isolated(
     tx: &mut Transaction<'_, Postgres>,
     request: &Request<'_>,
@@ -78,8 +71,6 @@ pub(super) async fn required(
             return Ok(None);
         }
     }
-    // A domain can occur once as source columns and once as encoded target.
-    // 129 distinct representations therefore cannot fit in 64 domains.
     if rows.len() == 129 {
         return Ok(None);
     }

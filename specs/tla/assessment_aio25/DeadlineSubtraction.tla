@@ -1,6 +1,4 @@
 -------------------- MODULE DeadlineSubtraction --------------------
-(* TLC cannot represent i64 boundaries; small sentinels preserve the same
-   closed-range subtraction structure for boundary and near-miss cases. *)
 EXTENDS Integers, Sequences, TLC
 
 CONSTANT WitnessIndex

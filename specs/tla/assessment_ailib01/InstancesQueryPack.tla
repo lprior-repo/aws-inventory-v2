@@ -1,16 +1,4 @@
 ---- MODULE InstancesQueryPack ----
-\* Bounded TLA+ model of the ailib01 native-instance question pack.
-\*
-\* Production refinement surface:
-\*   crates/assessment/src/query/library.rs        question registration, SQL, coverage admission
-\*   crates/assessment/src/query/library/decision.rs  coverage_scope_step/coverage_scope_result
-\*   crates/assessment/src/query/library/projection.rs identity dedupe and row projection
-\*   crates/assessment/tests/ailib01.rs            expected rows asserted independently of SQL
-\*
-\* The model exercises the two-account, two-Region captured fixture (eight instances),
-\* the removal of exactly one captured scope, deterministic input reordering, and an
-\* exact repeat of one captured identity, plus a causal removed-scope rejection
-\* followed by exact retained AccountA/West filtered publication.
 EXTENDS Naturals, FiniteSets, Sequences
 
 Accounts == {"111111111111", "222222222222"}
@@ -53,7 +41,6 @@ RegistrationIsExact ==
 
 RegistrationMatchesDefinitions == Registration = ExpectedRegistration
 
-\* Resource IDs are the captured canonical identifiers for the fixture.
 ResourceIds == {"i-a1", "i-a2", "i-a3", "i-a4", "i-a5", "i-b0", "i-b1", "i-b2"}
 ScopeA == <<AccountA, East>>
 ScopeB == <<AccountA, West>>
@@ -61,9 +48,6 @@ ScopeC == <<AccountB, East>>
 ScopeD == <<AccountB, West>>
 ScopeKeys == {ScopeA, ScopeB, ScopeC, ScopeD}
 AllScopes == ScopeKeys
-\* "NULL" is the observed-absent Instance.State.Name group: i-a4 details are
-\* complete but the captured record carries no state value, while i-a3 has no
-\* observed state evidence at all and is excluded from by_state.
 ResourceById == [id \in ResourceIds |->
     CASE id = "i-a1" -> [account |-> AccountA, region |-> East,
                          kind |-> CatalogKind, resource_id |-> "i-a1",
@@ -98,8 +82,6 @@ ResourceById == [id \in ResourceIds |->
                    state |-> "running", state_observed |-> TRUE,
                    details_complete |-> TRUE, missing_reason |-> ""]]
 FixtureOrder == <<"i-a1", "i-a5", "i-a2", "i-b1", "i-a3", "i-b2", "i-a4", "i-b0">>
-\* The canonical "no rows published" result: identifier/state/missing sets are
-\* empty and both count maps are the unique function over the empty domain.
 EmptyCountMap == [field \in {} |-> 0]
 EmptyResults == [identifiers |-> {}, count_by_account |-> EmptyCountMap,
                  count_by_region |-> EmptyCountMap, by_state |-> {},
@@ -183,8 +165,6 @@ EligibleInputIndices == {index \in 1..Len(inputOrder) :
     <<InputRows[index].account, InputRows[index].region>> \in SelectedScopes
         /\ <<InputRows[index].account, InputRows[index].region>> \in completeScopes
         /\ InputRows[index].kind = CatalogKind}
-\* One row per captured identity: an exact repeat is admitted by the production
-\* identity gate and then deduplicated instead of being aggregated twice.
 CanonicalInputIndices == SelectSeq(
     [index \in 1..Len(inputOrder) |-> index],
     LAMBDA index: index \in EligibleInputIndices
@@ -381,14 +361,6 @@ NotReachedAdverse == ~ModelWitnessAdverse
 NotReachedStableInputs == ~ModelWitnessStableInputs
 NotReachedBoundary == ~ModelWitnessBoundary
 
-\* Falsifiability of RejectedHasNoRows: after RemoveOneScope, four rows in
-\* still-complete scopes remain eligible, so BuiltResults is non-empty. A
-\* rejected Run must publish EmptyResults, never that partial aggregate.
-\* Dedicated safety surface: each invariant is falsifiable in principle (it
-\* constrains a reachable state predicate over real model variables) and holds
-\* on every reachable state of this bounded model. Run with
-\* InstancesQueryPack.safety.cfg; the happy/adverse/stable cfgs retain their
-\* witness-reachability checks so this cfg cannot pass vacuously.
 IdleHasNoPublication == execution = "idle" => NoPublishedRows(results)
 AcceptedImpliesCoverageComplete == execution = "accepted" => CoverageComplete
 RejectedHasNoRows == execution = "rejected" => NoPublishedRows(results)
@@ -405,11 +377,6 @@ UnobservedStateNeverAppearsInByState == execution = "accepted" =>
             group.state = ProjectedRows[index].state
 MissingDetailAlwaysCarriesReason == execution = "accepted" =>
     \A row \in MissingDetails : row[4] # ""
-\* A removed scope must not be treated as known coverage for the selection the
-\* run would publish: if any still-removed scope is among the selected scopes,
-\* coverage is incomplete and the run cannot accept. Selecting only scopes whose
-\* own capture is complete (e.g. SelectAccountB after removing ScopeA) stays
-\* admissible, so the antecedent is the removed scope being selected.
 RemovedScopeStaysUnknownUntilRestore ==
     (\E scope \in SelectedScopes : scope \notin completeScopes) => ~CoverageComplete
 

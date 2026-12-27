@@ -1,5 +1,3 @@
-//! Differential persistence measurements. Each arm owns a registered,
-//! disposable database with the same sweep IDs, timestamps and resource keys.
 use super::{Observation, RunContext, SuiteResult, elapsed, fixture::Fixture, types::*};
 use crate::pipeline_fixture as data;
 use inventory_core::{
@@ -263,7 +261,6 @@ async fn pages(
     if leases.len() != 3 {
         return Err("missing grouped lease".into());
     }
-    // Claims may use a dispersed index. Give both arms identical ragged pages.
     leases.sort_by(|a, b| a.scope().region().as_str().cmp(b.scope().region().as_str()));
     leases
         .into_iter()
@@ -285,7 +282,6 @@ async fn pages(
                     },
                 )? {
                     let name = scalar.name().ok_or("missing fixture name")?;
-                    // Synthetic nested record exercises persistence, not service decoding.
                     let record = Record::encode(&Value::Map(BTreeMap::from([
                         (Key::Name("name".into()), Value::Text(name.into())),
                         (
@@ -307,8 +303,6 @@ async fn pages(
             let tags = if index == 1 && barrier == Barrier::Tags {
                 data::tags(&observations, 0, crate::pipeline::Phase::Initial)?
             } else if barrier == Barrier::Fanout {
-                // ListTables has no reviewed dependency relationship. Use
-                // the supported per-resource tag fanout on this authority.
                 observations
                     .iter()
                     .map(|resource| -> SuiteResult<_> {
@@ -341,8 +335,6 @@ async fn pages(
         .collect()
 }
 
-/// Compare complete sorted multisets. Outbox sequence assignments depend on
-/// transaction boundaries, so only compare the key and semantic flags there.
 async fn exact_state(
     left: &Fixture,
     right: &Fixture,

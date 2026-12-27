@@ -21,7 +21,6 @@ impl RuntimeCatalog<'_> {
         Ok(self)
     }
 
-    /// Returns a service-selected view while retaining the complete source catalog.
     pub fn selected_services(&self, selectors: &[String]) -> Result<Self, RuntimeCatalogError> {
         let selected = selected_mask(&self.plans, selectors)?;
         let retained = self

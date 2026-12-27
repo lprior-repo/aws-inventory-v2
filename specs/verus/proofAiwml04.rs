@@ -14,7 +14,6 @@ pub open spec fn some_hours(hours: i128) -> Option<i128> {
     Some(hours)
 }
 
-/// The production threshold decision is exact on both sides of the boundary.
 proof fn threshold_boundary_exact(delta: i128, threshold: i128)
     ensures
         match decision::threshold_classification_spec(delta, threshold) {
@@ -30,8 +29,6 @@ proof fn threshold_boundary_exact(delta: i128, threshold: i128)
     assert(decision::either_side_spec(delta, threshold));
 }
 
-/// Witness: deployed GPU inference workload with idle headroom over the
-/// lookback; only this ID, its evidence and the priced delta are produced.
 proof fn witness_gpu_headroom_priced(e: WorkloadEvidence, rate: OnDemandRate, threshold: i128)
     requires
         decision::quantities_valid_spec(e),
@@ -62,7 +59,6 @@ proof fn witness_gpu_headroom_priced(e: WorkloadEvidence, rate: OnDemandRate, th
     }));
 }
 
-/// Positive invocation observations are an active endpoint counterexample.
 proof fn witness_active_endpoint_not_eligible(e: WorkloadEvidence, rate: OnDemandRate)
     requires
         decision::quantities_valid_spec(e),
@@ -82,8 +78,6 @@ proof fn witness_active_endpoint_not_eligible(e: WorkloadEvidence, rate: OnDeman
     assert(result == Classification::NotEligible);
 }
 
-/// Witness: deployed async endpoint idle over the window; only this ID,
-/// its evidence and the priced delta are produced.
 proof fn witness_async_endpoint_priced(e: WorkloadEvidence, rate: OnDemandRate, threshold: i128)
     requires
         decision::quantities_valid_spec(e),
@@ -112,7 +106,6 @@ proof fn witness_async_endpoint_priced(e: WorkloadEvidence, rate: OnDemandRate, 
     }));
 }
 
-/// Removing the required utilization observation leaves the GPU ID unknown.
 proof fn witness_gpu_missing_observation_not_assessed(e: WorkloadEvidence, rate: OnDemandRate)
     requires
         decision::quantities_valid_spec(e),
@@ -132,7 +125,6 @@ proof fn witness_gpu_missing_observation_not_assessed(e: WorkloadEvidence, rate:
     assert(result == (Classification::NotAssessed(NotAssessedReason::MissingGpuUtilization)));
 }
 
-/// Removing the lookback interval leaves the GPU ID unknown.
 proof fn witness_gpu_missing_lookback_not_assessed(e: WorkloadEvidence, rate: OnDemandRate)
     requires
         decision::quantities_valid_spec(e),
@@ -154,7 +146,6 @@ proof fn witness_gpu_missing_lookback_not_assessed(e: WorkloadEvidence, rate: On
     assert(result == (Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)));
 }
 
-/// Negative quantities take precedence over a simultaneously missing lookback.
 proof fn witness_negative_invocation_precedes_missing_lookback(
     e: WorkloadEvidence,
     rate: OnDemandRate,
@@ -174,7 +165,6 @@ proof fn witness_negative_invocation_precedes_missing_lookback(
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
 }
 
-/// Removing the endpoint observation interval leaves the endpoint ID unknown.
 proof fn witness_endpoint_missing_hours_not_assessed(e: WorkloadEvidence, rate: OnDemandRate)
     requires
         e.workload_kind == WorkloadKind::AsyncEndpoint,
@@ -195,7 +185,6 @@ proof fn witness_endpoint_missing_hours_not_assessed(e: WorkloadEvidence, rate: 
     assert(result == (Classification::NotAssessed(NotAssessedReason::MissingEndpointHours)));
 }
 
-/// Removing the endpoint observation window leaves its ID unknown.
 proof fn witness_endpoint_missing_lookback_not_assessed(e: WorkloadEvidence, rate: OnDemandRate)
     requires
         decision::quantities_valid_spec(e),
@@ -216,7 +205,6 @@ proof fn witness_endpoint_missing_lookback_not_assessed(e: WorkloadEvidence, rat
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
 }
 
-/// Missing deployed identity blocks endpoint analysis even with otherwise complete observations.
 proof fn witness_endpoint_missing_deployed_identity_not_assessed(
     e: WorkloadEvidence,
     rate: OnDemandRate,
@@ -237,7 +225,6 @@ proof fn witness_endpoint_missing_deployed_identity_not_assessed(
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity));
 }
 
-/// Missing invocation evidence cannot be treated as zero activity.
 proof fn witness_endpoint_missing_invocations_not_assessed(e: WorkloadEvidence, rate: OnDemandRate)
     requires
         decision::quantities_valid_spec(e),
@@ -258,7 +245,6 @@ proof fn witness_endpoint_missing_invocations_not_assessed(e: WorkloadEvidence, 
     assert(result == (Classification::NotAssessed(NotAssessedReason::MissingInvocations)));
 }
 
-/// Removing the deployed identity leaves both IDs unknown.
 proof fn witness_missing_deployed_identity_not_assessed(e: WorkloadEvidence, rate: OnDemandRate)
     requires
         rate.usd_scaled_per_hour == Some(10_000_000i128),
@@ -277,7 +263,6 @@ proof fn witness_missing_deployed_identity_not_assessed(e: WorkloadEvidence, rat
     )));
 }
 
-/// A hygiene flag without a resolved rate never claims savings.
 proof fn witness_missing_rate_not_assessed(e: WorkloadEvidence)
     requires
         decision::quantities_valid_spec(e),
@@ -307,7 +292,6 @@ proof fn witness_missing_rate_not_assessed(e: WorkloadEvidence)
     assert(result == (Classification::NotAssessed(NotAssessedReason::MissingOnDemandRate)));
 }
 
-/// Eligibility isolates the IDs: a mismatched kind never matches either check.
 proof fn witness_kind_isolation(e: WorkloadEvidence, rate: OnDemandRate)
     requires
         rate.usd_scaled_per_hour == Some(10_000_000i128),
@@ -354,7 +338,6 @@ proof fn witness_kind_isolation(e: WorkloadEvidence, rate: OnDemandRate)
     }
 }
 
-/// Retention protection blocks cleanup guidance: the endpoint is not eligible.
 proof fn witness_retention_protection_blocks_guidance(e: WorkloadEvidence, rate: OnDemandRate)
     requires
         e.workload_kind == WorkloadKind::AsyncEndpoint,
@@ -372,7 +355,6 @@ proof fn witness_retention_protection_blocks_guidance(e: WorkloadEvidence, rate:
     assert(result == (Classification::NotEligible));
 }
 
-/// A priced classification implies the resolved rate.
 proof fn priced_implies_resolved_rate(e: WorkloadEvidence, rate: OnDemandRate, threshold: i128)
     requires
         matches!(
@@ -385,7 +367,6 @@ proof fn priced_implies_resolved_rate(e: WorkloadEvidence, rate: OnDemandRate, t
     assert(decision::resolved_rate_spec(rate).is_some());
 }
 
-/// Every priced delta satisfies the threshold relation, without a quantifier.
 proof fn priced_delta_threshold_relation(delta: i128, threshold: i128)
     ensures
         match decision::threshold_classification_spec(delta, threshold) {
@@ -396,7 +377,6 @@ proof fn priced_delta_threshold_relation(delta: i128, threshold: i128)
     assert(decision::either_side_spec(delta, threshold));
 }
 
-/// Priced savings equal the proven delta on both IDs.
 proof fn priced_savings_equals_delta(e: WorkloadEvidence, rate: OnDemandRate, threshold: i128)
     requires
         decision::classify_spec(CheckId::GpuInferenceHeadroom, e, rate, threshold) == (
@@ -414,7 +394,6 @@ proof fn priced_savings_equals_delta(e: WorkloadEvidence, rate: OnDemandRate, th
     assert(decision::gpu_delta_spec(223, 1_000) == 223_000);
 }
 
-/// Boundary is preserved on both sides of the threshold.
 proof fn witness_threshold_below(e: WorkloadEvidence, rate: OnDemandRate, threshold: i128)
     requires
         threshold > 0,
@@ -434,4 +413,4 @@ proof fn witness_threshold_below(e: WorkloadEvidence, rate: OnDemandRate, thresh
     assert(decision::either_side_spec(threshold, threshold));
 }
 
-} // verus!
+}

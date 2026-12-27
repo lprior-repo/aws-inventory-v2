@@ -9,8 +9,6 @@ use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
 verus! {
-    /// The deployed FSx classifier calls this same checked integer gate. The
-    /// witness covers the threshold, its adjacent miss, and the largest capacity.
     fn fsx_capacity_gate_matches_its_observed_boundary() -> (answer: bool)
         ensures answer == true,
     {
@@ -40,9 +38,6 @@ verus! {
             && !wother03_core::kinesis_producer_active(None)
     }
 
-    /// The Kinesis classifier delegates exactly this gate: both ingress
-    /// aggregates must be zero and the deployed stream must have no consumers,
-    /// protection, or excessive retention. On-demand does not require shards.
     fn kinesis_gate_rejects_counterexamples() -> (answer: bool)
         ensures answer == true,
     {

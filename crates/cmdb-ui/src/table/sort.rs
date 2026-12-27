@@ -1,6 +1,5 @@
 use crate::data::Row;
 
-/// The column the loaded rows are ordered by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SortKey {
     Name,
@@ -16,8 +15,6 @@ pub(crate) enum SortDir {
     Desc,
 }
 
-/// One header click: ascending, then descending, then off, for the clicked column.
-/// Clicking a different column starts that column ascending.
 pub(crate) fn next_sort(
     current: Option<(SortKey, SortDir)>,
     key: SortKey,
@@ -29,8 +26,6 @@ pub(crate) fn next_sort(
     }
 }
 
-/// How a header's caret shows: `shown` only on the active column, and `turn` in radians
-/// so an ascending caret points up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CaretPose {
     pub(crate) shown: bool,
@@ -54,9 +49,6 @@ pub(crate) fn caret_pose(key: SortKey, sort: Option<(SortKey, SortDir)>) -> Care
     }
 }
 
-/// The positions in `order` (indices into `rows`) arranged in display order.
-/// Stable: rows that compare equal keep their order in both directions. `None`
-/// keeps `order` as given.
 pub(crate) fn sorted_order(
     rows: &[Row],
     mut order: Vec<usize>,
@@ -65,7 +57,6 @@ pub(crate) fn sorted_order(
     let Some((key, dir)) = sort else {
         return order;
     };
-    // Keys are computed once per row, not once per comparison.
     let keys: Vec<String> = rows
         .iter()
         .map(|row| sort_text(row, key).to_lowercase())
@@ -78,7 +69,6 @@ pub(crate) fn sorted_order(
     order
 }
 
-/// The text a row sorts by under `key`. Names sort by the name the table shows.
 fn sort_text(row: &Row, key: SortKey) -> &str {
     match key {
         SortKey::Name => cmdb_ui::naming::short_name(&row.name, &row.id),
@@ -114,7 +104,6 @@ mod tests {
             (0..rows.len()).collect(),
             Some((SortKey::Name, SortDir::Desc)),
         );
-        // c, b, then the two "a" rows in their loaded order (i1 before i3).
         assert_eq!(order, vec![2, 0, 1, 3]);
         let ascending = sorted_order(
             &rows,

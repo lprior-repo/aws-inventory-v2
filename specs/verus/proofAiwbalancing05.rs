@@ -358,7 +358,6 @@ fn make_evidence(id: CheckId, subject: u64) -> (result: Observation<u64>)
     assert(core.threshold == balancing_core::spec::policy_core_spec(id).threshold);
     assert(core.at_least == balancing_core::spec::policy_core_spec(id).at_least);
     assert(core.price_unit == balancing_core::spec::policy_core_spec(id).price_unit);
-    // Executable construction pairs each spec witness with its exec counterpart.
     let interval_value = make_interval();
     let region_value = make_region();
     let provenance_value = make_provenance();
@@ -508,9 +507,6 @@ fn make_price(id: CheckId, subject: u64) -> (result: Price<u64>)
     }
 }
 
-// Verified harness copies of the unverified consumer fact computation. They
-// compare u64 subjects and whole configurations here, so the kernel only ever
-// sees the resulting bools.
 fn subject_facts_h(observation: &Observation<u64>, price_subject: Option<u64>) -> (result: SubjectFacts)
     ensures result == balancing_core::spec::subject_facts_spec(*observation, price_subject),
 {

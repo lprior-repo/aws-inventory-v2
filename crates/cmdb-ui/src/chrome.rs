@@ -69,7 +69,6 @@ pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
     },
 ];
 
-/// The CHANGED rail chips in rail order: the chip, its mark and the window it applies.
 pub(crate) const CHANGED_CHIPS: [(WidgetPath, WidgetPath, ChangedWithin); 4] = [
     (
         ids!(changed_any),
@@ -127,8 +126,6 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
     let table_widget = ui.widget(cx, ids!(table));
     let table = table_widget.borrow::<ResourceTable>()?;
     let filter = table.filter();
-    // Do not show counts for a filtered subset of a facet. Only look up
-    // counts after choosing the visible rows, including any promoted value.
     let show_counts = FACET_CONTROLS
         .iter()
         .all(|controls| controls.value(&filter).is_none());
@@ -198,9 +195,6 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
     script_eval!(cx, { mod.state.visible_count = #(state.visible_len) });
 }
 
-/// The first `slots` ranked options, with an active value that ranks below
-/// them taking the last slot, so the chip for the applied filter (and its
-/// mark) never disappears from the rail.
 fn displayed_options(mut options: Vec<String>, slots: usize, active: Option<&str>) -> Vec<String> {
     let promoted = active.and_then(|active| {
         options
@@ -242,8 +236,6 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     set_chip_selection(reset, ui.widget(cx, ids!(all_mark)), cx, unfiltered);
 }
 
-/// The filter value behind chip `index` of `controls`; kind chips show the
-/// readable kind, so a chip's text is not always its value.
 pub(crate) fn chip_value(
     table: &ResourceTable,
     controls: &FacetControls,
@@ -259,8 +251,6 @@ pub(crate) fn chip_value(
     .nth(index)
 }
 
-/// The chip label: the readable value, then its loaded-row count (`ec2 · 12`)
-/// when the count is known.
 fn chip_text(value: &str, facet: Facet, count: Option<u64>) -> String {
     let mut text = String::new();
     match facet {
@@ -371,7 +361,6 @@ fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row, expanded: bool) {
     );
 }
 
-/// The inspector's last-changed line: the UTC instant, then how long ago.
 fn last_changed_text(last_changed_ms: Option<i64>, now_ms: i64) -> String {
     match last_changed_ms {
         Some(changed) => format!(

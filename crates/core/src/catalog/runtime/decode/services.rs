@@ -50,9 +50,6 @@ fn serial_entries(catalog: Catalog<'_>) -> Result<Vec<Entry<'_>>, CatalogError> 
     catalog.map_services(fused_entry)?.collect()
 }
 
-// Each model is validated against the same immutable field registry. Assign
-// one at a time because model sizes vary widely. Collect in catalog order so
-// the first error and the input to the name sort match sequential decoding.
 fn parallel_entries(catalog: Catalog<'_>, workers: usize) -> Result<Vec<Entry<'_>>, CatalogError> {
     use std::sync::{
         OnceLock,
@@ -76,7 +73,6 @@ fn parallel_entries(catalog: Catalog<'_>, workers: usize) -> Result<Vec<Entry<'_
     };
     std::thread::scope(|scope| {
         for _ in 1..workers {
-            // The caller drains the same queue if a helper cannot be started.
             if std::thread::Builder::new()
                 .spawn_scoped(scope, run)
                 .is_err()
@@ -91,8 +87,6 @@ fn parallel_entries(catalog: Catalog<'_>, workers: usize) -> Result<Vec<Entry<'_
         .collect()
 }
 
-// Bound cache growth before successful validation; unusually large services
-// still validate and index with the same two-pass behavior as before.
 const INDEX_BEFORE_VALIDATION_LIMIT: usize = 4096;
 
 fn fused_entry<'a>(

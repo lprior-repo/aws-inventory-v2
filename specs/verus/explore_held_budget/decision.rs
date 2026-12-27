@@ -2,7 +2,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// The admission rule of `crates/cmdb-ui/src/explore/budget.rs`, as mathematics.
 pub open spec fn admit_spec(held: nat, incoming: nat, cap: nat) -> nat {
     if held >= cap {
         0
@@ -13,7 +12,6 @@ pub open spec fn admit_spec(held: nat, incoming: nat, cap: nat) -> nat {
     }
 }
 
-/// How many of `incoming` new members may be stored when `held` are stored under `cap`.
 fn admit(held: usize, incoming: usize, cap: usize) -> (granted: usize)
     ensures
         granted <= incoming,
@@ -34,7 +32,6 @@ fn admit(held: usize, incoming: usize, cap: usize) -> (granted: usize)
     }
 }
 
-/// Storing what was admitted never passes the cap.
 proof fn admitted_total_stays_under_cap(held: nat, incoming: nat, cap: nat)
     requires
         held <= cap,
@@ -43,7 +40,6 @@ proof fn admitted_total_stays_under_cap(held: nat, incoming: nat, cap: nat)
 {
 }
 
-/// Once a request is cut short, nothing more is admitted until something is released.
 proof fn refusal_is_sticky(held: nat, asked: nat, later: nat, cap: nat)
     requires
         held <= cap,
@@ -53,7 +49,6 @@ proof fn refusal_is_sticky(held: nat, asked: nat, later: nat, cap: nat)
 {
 }
 
-/// Nothing is refused while there is room for all of it.
 proof fn no_refusal_with_room(held: nat, incoming: nat, cap: nat)
     requires
         held + incoming <= cap,
@@ -62,7 +57,6 @@ proof fn no_refusal_with_room(held: nat, incoming: nat, cap: nat)
 {
 }
 
-/// A whole session of pages, each admitted and stored, stays under the cap.
 fn fill(cap: usize, pages: &Vec<usize>) -> (held: usize)
     ensures
         held <= cap,
@@ -88,4 +82,4 @@ fn main() {
     assert(held <= 10_000);
 }
 
-} // verus!
+}

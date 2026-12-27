@@ -62,8 +62,6 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
     let mut legacy_elapsed = Vec::new();
     let mut expected = None;
     for sample in 0..WARMUP + SAMPLES {
-        // Reset only previously claimed deadlines outside each measured arm.
-        // Real leases use the database clock, not this synthetic API argument.
         expire_claimed(pool, &sweep).await?;
         let now = i64::from(sample).saturating_mul(2).saturating_add(1_000);
         let pending = if mixed {

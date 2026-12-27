@@ -142,5 +142,5 @@ fn combined_nibbles_stay_within_one_byte() {
     assert(too_large.is_none());
 }
 
-} // verus!
+}
 fn main() {}

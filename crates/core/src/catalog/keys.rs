@@ -1,7 +1,5 @@
 use crate::record::{FieldId, RecordError};
 
-// Keep the public enum order independent from the explicit wire field IDs.
-// This list expands to an ordinary enum and an exhaustive match.
 macro_rules! catalog_keys {
     ($($key:ident => $field:literal),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]

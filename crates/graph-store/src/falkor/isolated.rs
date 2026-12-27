@@ -1,5 +1,3 @@
-//! Atomic insert for a bounded set of previously unseen resources. Existing
-//! nodes may have obsolete tags or edges, so they always use reconciliation.
 use super::FalkorDb;
 use crate::encoding::{Query, digest, hex, quote};
 use crate::{GraphError, NodeRow, response};
@@ -9,8 +7,6 @@ impl FalkorDb {
     pub(super) async fn create_new(&self, nodes: &[NodeRow]) -> Result<bool, GraphError> {
         let (query, keys) = match create_query(nodes) {
             Ok(prepared) => prepared,
-            // A row that cannot use this encoding must still go through
-            // individual validation, preserving the valid prefix on error.
             Err(GraphError::InvalidRow | GraphError::QueryTooLarge) => return Ok(false),
             Err(error) => return Err(error),
         };
@@ -53,8 +49,6 @@ fn create_query(nodes: &[NodeRow]) -> Result<(String, BTreeSet<String>), GraphEr
         }
         query.push("}")?;
     }
-    // Both the absence check and the writes run in one fenced GRAPH.QUERY.
-    // CREATE is safe only with unique inputs and a zero count for all keys.
     query.push(
         "] UNWIND $rows AS row OPTIONAL MATCH (existing:Resource {key:row.key}) \
                 WITH count(existing) AS hits WHERE hits=0 UNWIND $rows AS item \

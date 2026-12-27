@@ -1,4 +1,3 @@
-//! Build the historical Operations Queue source-bound native proof harnesses.
 use std::error::Error;
 use std::{env, fs};
 

@@ -2,36 +2,27 @@ use std::num::NonZeroUsize;
 
 use serde::Serialize;
 
-/// Page memory used when neither `/proc/meminfo` nor a cgroup v2 ceiling is readable.
 pub const FALLBACK_PAGE_MEMORY: u64 = 17_179_869_184;
 
-/// Machine facts that resolve host-derived budget defaults.
-///
-/// Built once by the [`Host::probe`] action at process start, or from fixed
-/// values; budget calculations only ever receive the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Host {
     pub memory: HostMemory,
     pub parallelism: Parallelism,
 }
 
-/// Logical CPUs available to this process, as reported by the platform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Parallelism {
     Measured(NonZeroUsize),
-    /// The platform could not report parallelism; one worker is used.
     Unavailable,
 }
 
-/// Page memory available to this process, keeping a quarter as headroom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct HostMemory {
     pub bytes: u64,
     pub source: MemorySource,
 }
 
-/// Which reading bounded [`HostMemory::bytes`]; `Fallback` means neither was readable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemorySource {
@@ -40,9 +31,6 @@ pub enum MemorySource {
     Fallback,
 }
 
-/// Raw procfs/cgroupfs text. `None` marks a file that does not exist on this
-/// host (non-Linux, cgroup v1, no memory controller); the resulting
-/// [`MemorySource`] records which readings were usable.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MemoryReadings<'a> {
     pub meminfo: Option<&'a str>,
@@ -51,8 +39,6 @@ pub struct MemoryReadings<'a> {
 }
 
 impl Host {
-    /// Action: reads `/proc/meminfo`, this process's cgroup v2 memory files,
-    /// and `available_parallelism`.
     pub fn probe() -> Self {
         let meminfo = read_optional(std::path::Path::new("/proc/meminfo"));
         let cgroup_dir = read_optional(std::path::Path::new("/proc/self/cgroup"))
@@ -77,8 +63,6 @@ impl Host {
 }
 
 impl HostMemory {
-    /// The smaller of `MemAvailable` and the cgroup room (`memory.max - memory.current`),
-    /// scaled to three quarters; [`FALLBACK_PAGE_MEMORY`] when neither parses.
     #[must_use]
     pub fn from_readings(readings: MemoryReadings<'_>) -> Self {
         let host = readings.meminfo.and_then(mem_available_bytes);
@@ -95,7 +79,6 @@ impl HostMemory {
     }
 }
 
-/// Action: logical CPUs available to this process.
 #[must_use]
 pub fn machine_parallelism() -> Parallelism {
     match std::thread::available_parallelism() {
@@ -104,7 +87,6 @@ pub fn machine_parallelism() -> Parallelism {
     }
 }
 
-/// Account execution workers: the operator's explicit count, else one per logical CPU.
 #[must_use]
 pub fn resolve_account_workers(requested: Option<usize>, machine: Parallelism) -> usize {
     match (requested, machine) {
@@ -114,8 +96,6 @@ pub fn resolve_account_workers(requested: Option<usize>, machine: Parallelism) -
     }
 }
 
-/// A missing or unreadable file is an expected host shape, not a failure:
-/// callers fall back and record the fallback in [`MemorySource`].
 fn read_optional(path: &std::path::Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
@@ -139,9 +119,6 @@ fn cgroup_v2_path(cgroup: &str) -> Option<&str> {
     cgroup.lines().find_map(|line| line.strip_prefix("0::"))
 }
 
-/// Room available under the cgroup ceiling. With a numeric `memory.max` but a
-/// missing or unparseable `memory.current`, the limit itself is the room.
-/// `None` when the cgroup has no memory ceiling (`max`).
 fn cgroup_room(max: Option<&str>, current: Option<&str>) -> Option<u64> {
     let max = max?.trim().parse::<u64>().ok()?;
     let room = match current {

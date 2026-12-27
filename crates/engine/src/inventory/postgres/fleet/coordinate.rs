@@ -5,9 +5,6 @@ use crate::inventory::postgres::{PgStore, accounts, lease};
 use inventory_core::inventory::AccountId;
 
 impl PgStore {
-    /// Acquire one account coordinator, or return `None` while another owner is
-    /// live. Repeating the same live owner and contract recovers the original
-    /// fence without extending its expiry; call `renew_fleet` to extend it.
     pub async fn claim_fleet(
         &self,
         account: &AccountId,
@@ -30,8 +27,6 @@ impl PgStore {
         Ok(result)
     }
 
-    /// Renew only a live matching owner and epoch. Existing wrappers remain
-    /// authorized because each operation reads the persisted deadline.
     pub async fn renew_fleet(
         &self,
         lease: &FleetLease,
@@ -40,8 +35,6 @@ impl PgStore {
         renew(&self.pool, lease, lease_ms).await
     }
 
-    /// Release conditionally on owner and epoch, retaining the contract for any
-    /// pending work. Repeating a successful release is idempotent until takeover.
     pub async fn release_fleet(&self, lease: &FleetLease) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
         let state = state::lock(&mut tx, lease.account()).await?;
@@ -58,8 +51,6 @@ impl PgStore {
     }
 }
 
-/// Owned renewal capability for an independently polled coordinator heartbeat.
-/// It shares the connection pool and immutable fence, not the store registry.
 pub struct PgFleetRenewal {
     pool: sqlx::PgPool,
     lease: FleetLease,

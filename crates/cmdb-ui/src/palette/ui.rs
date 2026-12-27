@@ -4,13 +4,9 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // One result row: a flat, left-aligned button. The app paints the highlighted
-    // row and hides the rows past the end of the results.
     mod.widgets.PaletteRow = mod.widgets.InspectorAction{
         width: Fill height: 34
         align: Align{x: 0.0 y: 0.5}
-        // The left inset leaves room for the glyph over it, and the right inset for the
-        // category word (see PaletteSlot).
         padding: Inset{left: 38 right: 84 top: 0 bottom: 0}
         draw_bg +: {
             color: mod.tokens.surface
@@ -28,8 +24,6 @@ script_mod! {
         }
     }
 
-    // A result slot: the row's button with its glyph laid over the row's left inset. Only one
-    // glyph shows, bolt for an action and cube for a loaded resource.
     let PaletteSlot = View{
         width: Fill height: 34
         flow: Overlay
@@ -159,8 +153,6 @@ script_mod! {
         }
     }
 
-    // A modal over the whole window, so the palette floats above every view and
-    // takes no room in the layout. Escape and a press on the dimmed ground close it.
     mod.widgets.CommandPalette = mod.widgets.Modal{
         fade_ms: 120
         bg_view +: {draw_bg +: {color: mod.tokens.scrim}}

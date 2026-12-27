@@ -1,4 +1,3 @@
-//! Dependency-free Linux proof driver for the production UI revision protocol.
 use std::collections::BTreeSet;
 use std::env;
 use std::error::Error;

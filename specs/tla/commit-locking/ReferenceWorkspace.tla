@@ -3,9 +3,6 @@ EXTENDS Naturals
 CONSTANT ClearAfterPage
 ASSUME ClearAfterPage \in BOOLEAN
 
-\* One physical session under the reference fence. Each source owns a
-\* possible edge to a shared target. The transaction may replace either
-\* source twice, commit after either page, or roll back and reuse the session.
 Sources == {"a", "b"}
 Endpoints(edges) == IF edges = {} THEN {} ELSE edges \cup {"target"}
 Delta(a,b) == (a \ b) \cup (b \ a)
@@ -22,8 +19,6 @@ Init ==
     /\ sources = {} /\ desired = {} /\ staged = {}
     /\ pages = 0
 
-\* selection::begin, write::batch, write::finish. The oracle applies the
-\* current replacement directly, independently of the session's staging rows.
 Page(s, wanted) ==
     LET chosen == sources \cup {s}
         edges == desired \cup wanted
@@ -40,8 +35,6 @@ Page(s, wanted) ==
         /\ pages' = pages + 1
         /\ UNCHANGED <<durable, published>>
 
-\* Pending::flush and COMMIT publish together. ON COMMIT DELETE ROWS
-\* clears the workspace. Rollback restores the same empty starting state.
 EndTx(commit) ==
     /\ pages > 0
     /\ durable' = IF commit THEN rows ELSE durable

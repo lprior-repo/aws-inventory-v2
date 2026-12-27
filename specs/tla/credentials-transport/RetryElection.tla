@@ -1,10 +1,6 @@
 ---- MODULE RetryElection ----
 EXTENDS Naturals, Integers, FiniteSets
 
-\* Models SharedResolver's in-flight Flight, cancellation-safe OnceCell
-\* initializer replacement, Flight::recovery_at, and each caller's independent
-\* deadline::connect Setup.retry_until. DNS/TCP details are abstracted to a
-\* negative first lookup, pending confirmation sleep, and successful confirm.
 CONSTANTS Budget, RecoveryDelay, MinimumSetup, MaxTime, ResetOnReelect
 ASSUME /\ Budget \in Nat /\ Budget > RecoveryDelay + MinimumSetup
        /\ RecoveryDelay \in Nat /\ RecoveryDelay > 0
@@ -67,9 +63,6 @@ NegativeLookup ==
                     retryUsed, flight, initOwner, sleepOwner, recoveryAt,
                     originalAt, slept, checkAt>>
 
-\* A caller's own retry_until must leave its normal setup allowance after the
-\* full possible wait. The first caller anchors recoveryAt once; replacement
-\* initializers reuse that absolute instant and therefore wait only its tail.
 BeginFirstDelay ==
     /\ flight /\ phase = "negative" /\ initOwner \in active
     /\ recoveryAt = NoTime
@@ -108,8 +101,6 @@ SkipRecoveryWait ==
     /\ UNCHANGED <<now, active, joined, startAt, deadline, retryUntil,
                     flight, initOwner, recoveryAt, originalAt, slept, checkAt>>
 
-\* If this caller's own reserve has already run out, confirmation proceeds
-\* immediately. It never inherits another caller's retry_until value.
 SkipForCallerBudget ==
     /\ flight /\ phase = "negative" /\ initOwner \in active
     /\ now > retryUntil[initOwner]

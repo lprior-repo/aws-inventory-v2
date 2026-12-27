@@ -1,8 +1,6 @@
 ---- MODULE StackQuestionsAILIB20 ----
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-\* ID-specific bounded model of the captured fixture in tests/ailib20.rs.
-\* These are the actual account/region/resource/status values from that fixture.
 Accounts == {"111111111111", "222222222222"}
 Regions == {"us-east-1", "us-west-2"}
 Kind == "aws::cloudformation::stack"
@@ -46,7 +44,6 @@ Init ==
 InputScopes == {<<input[i].account, input[i].region, input[i].kind>>
     : i \in 1..Len(input)}
 Covered == InputScopes # {} /\ \A scope \in InputScopes : coverage[scope]
-\* Keep the first occurrence of each identity; later repeats add no aggregate.
 UniqueIndices == {i \in 1..Len(input) : \A j \in 1..Len(input) :
     j < i => input[j].id # input[i].id}
 UniqueInput == {input[i] : i \in UniqueIndices}

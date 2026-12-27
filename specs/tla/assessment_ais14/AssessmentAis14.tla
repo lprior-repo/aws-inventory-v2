@@ -6,21 +6,16 @@ ByteCap == 6
 MaxEpoch == 1
 MaxConcurrentStaging == 1
 
-\* A descriptor is its id, its real admitted byte length and its intake batch.
-\* Ownership is not a separate dimension because the pool is shared: a2 is
-\* requested by the intake worker, b2 by its successor, and both draw on the
-\* same two caps. Every admission below is a request for the shared pool, so
-\* no per-owner copy of the counters can appear in this model.
-A1 == [id |-> "a1", bytes |-> 3, round |-> 1]   \* accepted pair, batch 1
-B1 == [id |-> "b1", bytes |-> 2, round |-> 1]   \* accepted pair, batch 1
-A2 == [id |-> "a2", bytes |-> 2, round |-> 2]   \* repeated pair, batch 2
-B2 == [id |-> "b2", bytes |-> 3, round |-> 2]   \* repeated pair, batch 2
+A1 == [id |-> "a1", bytes |-> 3, round |-> 1]
+B1 == [id |-> "b1", bytes |-> 2, round |-> 1]
+A2 == [id |-> "a2", bytes |-> 2, round |-> 2]
+B2 == [id |-> "b2", bytes |-> 3, round |-> 2]
 A3 == [id |-> "a3", bytes |-> 2, round |-> 3]
 B3 == [id |-> "b3", bytes |-> 3, round |-> 3]
 F2 == [id |-> "f2", bytes |-> 2, round |-> 2]
-OS == [id |-> "os", bytes |-> 7, round |-> 2]   \* over byte cap, spare pages
-PC == [id |-> "pc", bytes |-> 1, round |-> 2]   \* over page cap, spare bytes
-BX == [id |-> "bx", bytes |-> 5, round |-> 2]   \* over byte cap, spare pages
+OS == [id |-> "os", bytes |-> 7, round |-> 2]
+PC == [id |-> "pc", bytes |-> 1, round |-> 2]
+BX == [id |-> "bx", bytes |-> 5, round |-> 2]
 
 Requests == {A1, B1, A2, B2, A3, B3, F2, OS, PC, BX}
 RequestIds == {r.id : r \in Requests}
@@ -44,14 +39,6 @@ ResultKinds == {"idle", "reserved", "staging", "staged", "published", "failed",
 Report(k, S, n) == [kind |-> k, ids |-> S, round |-> n]
 IdleResult == Report("idle", {}, 0)
 
-\* staging   ids with an invoked callback whose checked completion is pending
-\* live      charged pages: the permit is the charge, they cannot be separated
-\* staged    ids whose callback completed with exactly the admitted byte count
-\* published verified pages transferred to durable snapshot publication
-\* rejected  pages refused at admission, before any charge or staging
-\* released  ids whose charge was returned (monotone, never reused)
-\* lost      charges dropped by a restart (monotone, never resurrected)
-\* result    last reported outcome, scoped to the current batch
 VARIABLES live, staging, staged, written, failed, failedPartial, published, rejected,
           released, lost, received, usedPages, usedBytes, result, batch, epoch,
           earlyOversizeRefusal, acceptedBeforeRejection, publishFailed
@@ -80,16 +67,11 @@ Init ==
   /\ acceptedBeforeRejection = FALSE
   /\ publishFailed = {}
 
-\* Checked admission precondition: the real page length is inside the byte cap
-\* and both shared caps can absorb one more page. No charge is created unless
-\* this holds, so a rejection can never leave a partial charge behind.
 CanAdmit(r) ==
   /\ r.bytes <= ByteCap
   /\ usedPages + 1 <= PageCap
   /\ usedBytes + r.bytes <= ByteCap
 
-\* A request is only fresh if no charge, publication, rejection, release or
-\* restart has already accounted for it.
 Fresh(r) ==
   /\ r.round = batch
   /\ r.id \notin ids(live) \cup ids(published) \cup ids(rejected)
@@ -178,7 +160,6 @@ FailStage(r) ==
                  received, batch, epoch, earlyOversizeRefusal, acceptedBeforeRejection,
                  publishFailed>>
 
-\* Rejection happens before staging: no charge, no callback invocation.
 Reject(r) ==
   /\ Fresh(r)
   /\ ~CanAdmit(r)
@@ -195,12 +176,9 @@ Reject(r) ==
                  published, released, lost, received, usedPages, usedBytes, batch, epoch,
                  publishFailed>>
 
-\* Cancellation returns the charge exactly once and withdraws pending or staged work.
 Release(r) ==
   /\ r \in live
   /\ r.id \notin released
-  \* Explicit guards so the returned charge is never folded below zero: the
-  \* page being released is itself the evidence that both counters carry it.
   /\ usedPages >= 1
   /\ usedBytes >= r.bytes
   /\ live' = live \ {r}
@@ -263,8 +241,6 @@ FailPublish(r) ==
                  received, batch, epoch, earlyOversizeRefusal,
                  acceptedBeforeRejection>>
 
-\* Batch boundary: only after the first pair is durably published and the pool
-\* is empty does the repeated intake batch open.
 CloseRound ==
   /\ batch = 1
   /\ live = {}
@@ -288,8 +264,6 @@ Recover ==
                  published, rejected, released, lost, received, usedPages, usedBytes, epoch,
                  earlyOversizeRefusal, acceptedBeforeRejection, publishFailed>>
 
-\* Restart: in-flight charges and pending callbacks are dropped; durable
-\* publication, rejections and releases survive. The pool is rebuilt empty.
 Restart ==
   /\ live /= {}
   /\ epoch < MaxEpoch
@@ -307,11 +281,6 @@ Restart ==
   /\ UNCHANGED <<published, rejected, released, received, batch,
                  earlyOversizeRefusal, acceptedBeforeRejection, publishFailed>>
 
-\* Explicit skip action. Its only job is to keep an exhausted state (for example
-\* after a restart dropped the in-flight batch) from being reported as a
-\* deadlock. It asserts nothing about progress: no liveness, eventuality or
-\* fairness property is checked in this module, so a behavior that only ever
-\* stutters is not claimed to satisfy anything.
 Stutter == UNCHANGED vars
 
 Next ==
@@ -356,14 +325,11 @@ TypeOK ==
   /\ batch \in {1, 2, 3}
   /\ epoch \in 0..MaxEpoch
 
-\* At most one batch is in flight, and only pages of that batch are charged.
 LiveInRound ==
   live \subseteq RoundPages(batch)
 ConcurrentStagingBound ==
   Cardinality(staging) <= MaxConcurrentStaging
 
-\* The shared caps bound real page storage: the counters are exactly the charge
-\* of the live set, never a declaration detached from a page.
 CapacityBounds ==
   /\ usedPages = Cardinality(live)
   /\ usedBytes = SumBytes(live)
@@ -372,9 +338,6 @@ CapacityBounds ==
   /\ usedPages <= PageCap
   /\ usedBytes <= ByteCap
 
-\* Staging serves an owned charge and every charged or published page carries a
-\* real admitted length inside the byte cap, so an oversized page can never
-\* reach staging or publication.
 StagingServesCharge ==
   /\ staged \subseteq ids(live)
   /\ staging \subseteq ids(live)
@@ -399,16 +362,12 @@ PublicationOrder ==
   \A r \in published:
     r.round = 2 => RequiredPages(1) \subseteq published
 
-
-
 PublishedAfterExactStage ==
   \A r \in published: written[r.id] = r.bytes
 
 StagingExactness ==
   /\ \A r \in Requests: r.id \in staged => written[r.id] = r.bytes
 
-\* A rejected page is never charged, staged, published, released or dropped by
-\* a restart, and no accepted report can name it.
 ReceiveIsolation ==
   received \cap ids(rejected) = {}
 
@@ -464,15 +423,11 @@ ResultIsCurrent ==
          /\ result.ids /= {}
          /\ result.ids \subseteq released))
 
-\* Permits are returned exactly once: a released id is never live, published or
-\* lost again, and a live id was never released.
 ReleaseExactlyOnce ==
   /\ ids(live) \cap released = {}
   /\ ids(published) \cap released = {}
   /\ ids(lost) \cap released = {}
 
-\* Restart parity: a dropped charge is never resurrected and never appears as
-\* durable publication; durable publication is what survives.
 RestartParity ==
   /\ epoch \in 0..MaxEpoch
   /\ \A r \in lost: r.id \notin released
@@ -537,8 +492,6 @@ Safety ==
   /\ RestartParity
   /\ failedPartial \subseteq failed
 
-\* Success: two reservations respect capacity, and the repeated accepted pair
-\* has been consumed through the publication boundary of the shared pool.
 HappyWitness ==
   /\ publishFailed = {}
   /\ received = {"a2", "b2"}
@@ -658,8 +611,6 @@ PostSuccessRejectionWitness ==
   /\ batch = 2
   /\ epoch = 0
 
-\* Boundary: cancellation returns both permits exactly once; the final release
-\* cancels a2 while its partial callback is pending after b2's permit returned.
 EdgeWitness ==
   /\ publishFailed = {}
   /\ received = {}
@@ -749,29 +700,4 @@ NotReachedSingleLossRecovery == ~SingleLossRecovery
 
 NotReachedOversizedBeforeReceive == ~OversizedBeforeReceiveWitness
 
-\* Refinement map (model -> implementation boundary):
-\*  live, usedPages, usedBytes   charged pages and the shared counters of the
-\*                               admission pool; the permit is the charge record
-\*                               and no state exists with a page but no charge
-\*  Admit                        try_reserve: checked length precondition, then
-\*                               charge under one serialized counter update
-\*  CompleteStage                callback success after exact admitted length
-\*  FailStage                    callback failure, independent of bytes written
-\*  PublishPage                    individual durable page commit after exact
-\*                               successful staging completion
-\*  FailPublish                    failed second page commit; earlier durable
-\*                               publication remains visible
-\*  Reject                        the oversized / over-capacity decision taken
-\*                               before staging, with no charge created
-\*  Release                      cancel/drop path returning the permit once
-\*  rejected                     the rejected decision evidence (Oversized and
-\*                               capacity refusals), never a negative for a
-\*                               key, tag, authority, scope, edge or retirement
-\*  CloseRound                   end of the first accepted pair's batch
-\*  Restart                      process restart: volatile charges and pending
-\*                               callbacks dropped; only exact completed pages
-\*                               remain in durable publication
-\*  result                       reported decision/evidence for the live batch
-\*  RequiredPages                complete page set needed for a batch publication
-\*
 ====

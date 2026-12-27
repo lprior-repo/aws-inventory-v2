@@ -1,33 +1,21 @@
-//! Explorer state: the resources and relations merged so far, and the view
-//! choices the canvas, legend and search read (pins, hidden kinds and relations,
-//! trail). Merging and folding live in the sibling `fold` module.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::data::Graph;
 pub use crate::data::GroupTotal;
 
-/// Most entries the trail keeps; the oldest is dropped first.
 const TRAIL_CAP: usize = 32;
-/// Most matches one search returns.
 const FIND_CAP: usize = 50;
 
-/// A neighbourhood as the explorer takes it: a neutral copy of what the graph
-/// loader returns. `root` is the resource key of the expanded node.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hood {
     pub root: String,
     pub nodes: Vec<HoodNode>,
     pub edges: Vec<HoodEdge>,
-    /// True counts per neighbour group. Empty means unknown: members are all there is.
     pub totals: Vec<GroupTotal>,
-    /// Whether `totals` are lower bounds (the store's edge window was reached).
     pub totals_partial: bool,
     pub truncated: bool,
 }
 
-/// The next bounded read that brings more members of one stack from the store:
-/// members of `kind` reached from `root` by `relation`, in stable key order, skipping `offset`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageRequest {
     pub root: String,
@@ -55,8 +43,6 @@ pub struct HoodEdge {
 }
 
 impl Hood {
-    /// The neighbourhood the graph worker loaded, or `None` when the load names
-    /// no root node.
     pub fn from_loaded(graph: &Graph) -> Option<Self> {
         let root = graph.tag_root.clone()?;
         let nodes = graph
@@ -90,7 +76,6 @@ impl Hood {
     }
 }
 
-/// What one merge changed. `folded` counts neighbours hidden inside stacks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Merge {
     pub added_nodes: usize,
@@ -99,8 +84,6 @@ pub struct Merge {
     pub limit_reached: bool,
 }
 
-/// A resource the explorer has stored. `seen_from` lists the expanded roots whose
-/// neighbourhoods contained it; `stack` is set while it is folded.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Node {
     pub(super) name: String,
@@ -111,26 +94,18 @@ pub(super) struct Node {
     pub(super) groups: BTreeSet<String>,
 }
 
-/// Neighbours of one kind folded under one expanded root, by stack id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Stack {
     pub(super) kind: String,
-    /// Folded members held in memory, unfolded first.
     pub(super) members: Vec<String>,
-    /// The expanded root the group hangs off, and the group's edge shape.
     pub(super) root: String,
     pub(super) relation: String,
     pub(super) outgoing: bool,
-    /// True member count of the group, when the loader counted it.
     pub(super) total: Option<usize>,
-    /// Members of the group fetched from the store so far; the next page starts here.
     pub(super) loaded: usize,
-    /// The total is a lower bound; the stack label shows it with a trailing `+`.
     pub(super) partial: bool,
 }
 
-/// Members of the group still hidden: the true total minus those shown, or, when the
-/// total is unknown, the folded members in memory.
 pub(super) fn remaining(stack: &Stack, visible: usize) -> usize {
     match stack.total {
         Some(total) => total.saturating_sub(visible),
@@ -138,14 +113,12 @@ pub(super) fn remaining(stack: &Stack, visible: usize) -> usize {
     }
 }
 
-/// The short, friendly kind a stack shows: `AWS::EC2::SecurityGroup` is `Security group`.
 pub(super) fn short_kind(kind: &str) -> String {
     let mut friendly = String::new();
     crate::naming::write_friendly_kind(kind, &mut friendly);
     friendly.rsplit(" · ").next().unwrap_or_default().to_owned()
 }
 
-/// Shown members per stack group, counted over the resources not folded.
 pub(super) fn visible_counts(nodes: &BTreeMap<String, Node>) -> BTreeMap<&str, usize> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for node in nodes.values().filter(|node| node.stack.is_none()) {
@@ -168,9 +141,7 @@ pub struct ExploreGraph {
     pub(super) trail: Vec<String>,
     pub(super) hidden_kinds: BTreeSet<String>,
     pub(super) hidden_relations: BTreeSet<String>,
-    /// Whether any merged neighbourhood was cut short by the loader's query limits.
     pub(super) truncated: bool,
-    /// Whether the last unfold stopped short because the node budget was full.
     pub(super) at_limit: bool,
 }
 
@@ -180,8 +151,6 @@ pub struct View {
     pub edges: Vec<ViewEdge>,
 }
 
-/// A drawn node. A stack node has an id starting `stack:`, a `+<n> more` name and
-/// `stack: Some(n)` where `n` is the number of members still folded in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ViewNode {
     pub id: String,
@@ -222,8 +191,6 @@ pub struct NeighbourGroup {
 }
 
 impl ExploreGraph {
-    /// Drawn resources plus stack nodes; this is what `MAX_NODES` bounds. Folded
-    /// members count as zero until they are unfolded.
     pub fn node_count(&self) -> usize {
         self.nodes
             .values()
@@ -236,22 +203,18 @@ impl ExploreGraph {
         self.node_count() == 0
     }
 
-    /// Whether any merged neighbourhood reported truncation.
     pub fn any_truncated(&self) -> bool {
         self.truncated
     }
 
-    /// Whether the last `unfold` stopped short because the node budget was full.
     pub fn at_limit(&self) -> bool {
         self.at_limit
     }
 
-    /// Whether `id` is a stored resource (folded or not) or a stack node.
     pub(super) fn stored(&self, id: &str) -> bool {
         self.nodes.contains_key(id) || self.stacks.contains_key(id)
     }
 
-    /// Kind of `id` when it is drawn: a shown resource or a stack. Ignores hidden kinds.
     pub(super) fn shown_kind(&self, id: &str) -> Option<&str> {
         match self.nodes.get(id) {
             Some(node) => node.stack.is_none().then_some(node.kind.as_str()),
@@ -264,13 +227,10 @@ impl ExploreGraph {
             .is_some_and(|kind| !self.hidden_kinds.contains(kind))
     }
 
-    /// Name of a stored resource, or empty when it is not stored.
     fn name_of(&self, id: &str) -> &str {
         self.nodes.get(id).map_or("", |node| node.name.as_str())
     }
 
-    /// The drawn graph: hidden kinds, hidden relations and any edge with an
-    /// undrawn endpoint are left out. Folded members are not drawn; their stack is.
     pub fn visible(&self) -> View {
         let mut nodes: Vec<ViewNode> = self
             .nodes
@@ -321,13 +281,6 @@ impl ExploreGraph {
         View { nodes, edges }
     }
 
-    /// Kinds and relations with counts, hidden ones included so they can be
-    /// switched back on.
-    ///
-    /// Counting rule: a relation's count is the number of stored edges between two
-    /// stored resources. A folded member's own edge is stored, so each folded member
-    /// is counted once, and the drawn stack edge (one per stack) stands for those
-    /// edges and is not counted again. Kind counts include folded members.
     pub fn legend(&self) -> Legend {
         let kinds = tally(self.nodes.values().map(|node| node.kind.as_str()))
             .into_iter()
@@ -358,7 +311,6 @@ impl ExploreGraph {
         }
     }
 
-    /// Ids of drawn resources whose name or id contains `query`, ignoring case.
     pub fn find(&self, query: &str) -> Vec<String> {
         let needle = query.to_lowercase();
         self.nodes
@@ -374,8 +326,6 @@ impl ExploreGraph {
             .collect()
     }
 
-    /// Neighbours of `id` grouped by relation, direction and kind, folded members
-    /// included. Members sort by name.
     pub fn neighbours(&self, id: &str) -> Vec<NeighbourGroup> {
         let mut groups: BTreeMap<(String, bool, String), Vec<String>> = BTreeMap::new();
         for edge in &self.edges {
@@ -409,7 +359,6 @@ impl ExploreGraph {
             .collect()
     }
 
-    /// Flips the pin on a stored resource; returns whether it is now pinned.
     pub fn toggle_pin(&mut self, id: &str) -> bool {
         if self.pinned.remove(id) {
             return false;
@@ -421,7 +370,6 @@ impl ExploreGraph {
         true
     }
 
-    /// Appends `id` to the trail unless it is already the last entry.
     pub fn visit(&mut self, id: &str) {
         if self.trail.last().map(String::as_str) == Some(id) {
             return;
@@ -436,17 +384,14 @@ impl ExploreGraph {
         &self.trail
     }
 
-    /// Whether `id` is a stored resource or stack, folded or drawn.
     pub fn contains(&self, id: &str) -> bool {
         self.stored(id)
     }
 
-    /// The resource the explorer was seeded from.
     pub fn root(&self) -> Option<&str> {
         self.root.as_deref()
     }
 
-    /// Name of a stored resource; empty when it is not stored.
     pub fn name(&self, id: &str) -> &str {
         self.name_of(id)
     }
@@ -468,7 +413,6 @@ impl ExploreGraph {
     }
 }
 
-/// Counts each name; names come back in sorted order.
 fn tally<'a>(names: impl Iterator<Item = &'a str>) -> BTreeMap<&'a str, usize> {
     let mut counts = BTreeMap::new();
     for name in names {
@@ -478,13 +422,11 @@ fn tally<'a>(names: impl Iterator<Item = &'a str>) -> BTreeMap<&'a str, usize> {
     counts
 }
 
-/// Largest count first, then name.
 fn ranked(mut rows: Vec<LegendRow>) -> Vec<LegendRow> {
     rows.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
     rows
 }
 
-/// Plain wording for where an edge came from; unknown sources read as collector records.
 pub fn source_words(source: &str) -> &'static str {
     match source {
         "model" => "Stated by the AWS API model",

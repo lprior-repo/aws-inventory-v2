@@ -1,14 +1,6 @@
-//! Exponential glide for table motion, such as the selection bar's height.
-
-/// Approach rate (1/s) of a glide.
 const GLIDE_RATE: f64 = 22.0;
-/// Distance (px) within which a glide lands exactly on its target.
 const LAND_PX: f64 = 0.5;
 
-/// One step of a glide from `current` toward `target` over `dt` seconds.
-///
-/// Never overshoots. Returns `target` exactly once it is within half a pixel,
-/// and whenever `dt` is not a finite positive step or a value is not finite.
 pub(crate) fn glide(current: f64, target: f64, dt: f64) -> f64 {
     if !dt.is_finite() || dt <= 0.0 || !current.is_finite() || !target.is_finite() {
         return target;
@@ -21,10 +13,6 @@ pub(crate) fn glide(current: f64, target: f64, dt: f64) -> f64 {
     }
 }
 
-/// Where the selection bar sits this draw. A scroll snaps it to its row, so it
-/// stays locked to the row while the wheel moves the list. A selection change
-/// keeps it where it was, so `glide` carries it over; a bar with no place yet
-/// lands on its row.
 pub(crate) fn place_bar(current: Option<f64>, target: f64, snap: bool) -> f64 {
     match current {
         Some(current) if !snap => current,

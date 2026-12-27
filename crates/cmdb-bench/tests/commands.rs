@@ -20,8 +20,6 @@ fn compare(before: &Path, after: &Path, flags: &[&str]) -> Result<Output, std::i
         .output()
 }
 fn table(profile: &str, value: u64) -> String {
-    // The CLI treats sweep timings as regression evidence only when both
-    // reports carry verified seed parity and publication evidence.
     format!(
         "# profile\t{profile}\n# server.fsync\ton\n# collector.success\tyes\n# seed_fixture_parity\tverified\n# publishable\tyes\nmeasurement\tmin\tmedian\tmax\nP1.cold_wall_ms\t{value}\t{value}\t{value}\n"
     )

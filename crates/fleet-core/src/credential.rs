@@ -143,8 +143,6 @@ fn role_arn(value: &str, account: &str, partition: Partition) -> bool {
     let Some(path) = parts.next().and_then(|value| value.strip_prefix("role/")) else {
         return false;
     };
-    // IAM paths allow any printable ASCII except space; only the role name
-    // itself is limited to [A-Za-z0-9+=,.@_-].
     let (prefix, name) = path
         .rsplit_once('/')
         .map_or((None, path), |(prefix, name)| (Some(prefix), name));

@@ -1,13 +1,6 @@
 ---- MODULE AssessmentAiq07 ----
 EXTENDS Naturals, FiniteSets
 
-\* Abstract transition model only: this module has no executable refinement map to q07.rs.
-\* Action coverage: ValidateUnique / Reject* correspond to validate_named_query and
-\* its consumer error checks in tests/aiq07.rs; BindTyped / BindRecovery correspond to
-\* bind_named_query and consumer tests for typed/missing/recovered inputs; Execute* maps
-\* to run_named_query -> q03::execute_snapshot and the row-budget/filter test assertions.
-\* TLC proves properties of these abstract transitions; it does not prove Rust behavior.
-
 CONSTANT Scenario
 Scenarios == {"success", "missing", "missing-recovery", "duplicate", "unsupported", "unknown", "wrong-type", "boundary", "over-limit"}
 Phases == {"loaded", "validated", "bound", "rejected", "complete", "truncated"}

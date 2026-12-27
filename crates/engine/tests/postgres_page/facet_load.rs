@@ -222,8 +222,6 @@ async fn given_two_owners_when_only_one_misses_twice_then_just_its_facet_retires
 async fn retire_one_owner(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let (left, right) = seed(store).await?;
     finish(store, left, right).await?;
-    // Inert historical evidence intentionally present on both the affected
-    // resource and a distinct resource that must remain unaffected.
     let seeded = sqlx::query(
         "INSERT INTO inventory.reviewed_reference_evidence(proof,from_account,from_region,from_kind,from_id)
          SELECT decode(repeat('22',32),'hex'),account,region,kind,id

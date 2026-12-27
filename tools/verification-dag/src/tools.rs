@@ -164,8 +164,6 @@ impl Flux {
     }
 }
 
-/// Digest of the one sysroot file whose name has the pattern's prefix and
-/// suffix on either side of its single `*`.
 fn sysroot_file_digest(sysroot: &Path, pattern: &str) -> Result<(String, String)> {
     let (prefix, suffix) = pattern
         .split_once('*')

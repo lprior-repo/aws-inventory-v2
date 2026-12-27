@@ -85,4 +85,4 @@ fn stale_completion_is_rejected(last: u64, sequence: u64)
     assert(!accepted);
 }
 
-} // verus!
+}

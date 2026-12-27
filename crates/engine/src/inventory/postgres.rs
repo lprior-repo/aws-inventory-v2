@@ -39,8 +39,6 @@ pub struct PgStore {
     pub(crate) config: PgWriteConfig,
 }
 
-/// A read-only readiness check. Keep the connection for the later catalog
-/// check or initialization, once the caller has validated its inputs.
 pub struct PgStoreProbe {
     pool: PgPool,
     config: PgWriteConfig,
@@ -93,8 +91,6 @@ impl PgStore {
         })
     }
 
-    /// Returns the open store for a fully initialized schema. An interrupted
-    /// initialization returns `None` so callers `create` (which resumes it).
     pub async fn is_ready(
         url: &DatabaseUrl,
         config: PgWriteConfig,
@@ -147,11 +143,6 @@ impl PgStore {
         }
     }
 
-    /// Open a writer and update account-discovery, coordinator, and claim-index
-    /// support in older schema-14 databases. Installing extensions needs DDL
-    /// rights. Installing the dispersed claim index fails if it cannot
-    /// immediately take a SHARE lock on work_queue. Retry after writers drain.
-    /// Existing extensions are checked without DDL.
     pub async fn open(
         url: &DatabaseUrl,
         config: PgWriteConfig,
@@ -188,8 +179,6 @@ impl PgStore {
         self.config
     }
 
-    /// Reads the effective session setting from the writer pool. This is a
-    /// diagnostic for benchmark publication, not a collection hot-path check.
     pub async fn synchronous_commit_setting(&self) -> Result<String, StoreError> {
         Ok(sqlx::query_scalar("SHOW synchronous_commit")
             .fetch_one(&self.pool)

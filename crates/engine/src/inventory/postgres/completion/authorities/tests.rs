@@ -19,7 +19,6 @@ fn work(sweep: &SweepId, index: usize) -> TestResult<WorkSpec> {
         OperationId::parse(&format!("Describe{}", index / 4))?,
         None,
     )?;
-    // The two context discriminators with identical bindings must collapse.
     match index % 4 {
         0 => {}
         1 => scope = scope.with_branch("branch".to_owned())?,

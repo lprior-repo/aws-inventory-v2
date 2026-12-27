@@ -4,8 +4,6 @@ use inventory_read::model::{
     ScopeFreshnessQuery, ScopeFreshnessReport, ScopeOutcomeCounts, ScopeOutcomeSelection,
 };
 
-/// Fixture scopes (oldest first): global@10 complete, us-east-1@20 failed,
-/// eu-west-1@30 inaccessible, us-west-2@40 partial.
 async fn outcomes(fixture: &support::Fixture) -> TestResult {
     sqlx::query(
         "DELETE FROM inventory.scope_outcomes \
@@ -40,8 +38,6 @@ async fn report(
         .await?)
 }
 
-/// Global counts never depend on the filter; `matching` counts every match
-/// while `listed` holds only the page.
 fn assert_page(report: &ScopeFreshnessReport, matching: u64, expected: &[(&str, ScopeOutcome)]) {
     assert_eq!(report.total_scopes, 4);
     assert_eq!(

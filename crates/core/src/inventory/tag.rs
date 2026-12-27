@@ -61,9 +61,6 @@ impl TagCoverage {
     }
 }
 
-/// Where a tag snapshot was read. A dedicated tag endpoint read outranks the
-/// tags embedded in the owner's own response, but only within the sweep that
-/// observed it; the store enforces that ordering regardless of arrival order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TagSource {
     Inline,
@@ -90,7 +87,6 @@ pub struct TagObservation {
 }
 
 impl TagObservation {
-    /// Tags embedded in the owner's own response.
     pub fn new(
         resource: ResourceKey,
         coverage: TagCoverage,
@@ -99,7 +95,6 @@ impl TagObservation {
         Self::with_source(resource, coverage, tags, TagSource::Inline)
     }
 
-    /// Tags read from a dedicated tag endpoint.
     pub fn dedicated(
         resource: ResourceKey,
         coverage: TagCoverage,

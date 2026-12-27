@@ -7,14 +7,10 @@ use super::{
 use crate::{Error, Id, JobState, Result};
 
 impl ControlStore {
-    /// Acquiring an expired owner also recovers its one running job atomically.
-    /// Recovery is at-least-once: the inventory work queue supplies page fences.
     pub async fn acquire(&self) -> Result<Lease> {
         let mut tx = self.pool.begin().await?;
         let row = sqlx::query("SELECT owner,epoch,lease_until > clock_timestamp() AS live FROM inventory.fleet_control_services WHERE name=$1 FOR UPDATE")
             .bind(self.name.as_str()).fetch_one(&mut *tx).await?;
-        // The query can have waited on a row lock. Recheck database time after
-        // acquiring it rather than trusting the query's pre-wait expression.
         let live: bool = sqlx::query_scalar("SELECT COALESCE(lease_until > clock_timestamp(),false) FROM inventory.fleet_control_services WHERE name=$1")
             .bind(self.name.as_str()).fetch_one(&mut *tx).await?;
         if live {
@@ -46,7 +42,6 @@ impl ControlStore {
         Ok(())
     }
 
-    /// A drained service retains queued jobs for the next same-contract owner.
     pub async fn drain(&self, lease: &Lease) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         self.fence(&mut tx, lease).await?;

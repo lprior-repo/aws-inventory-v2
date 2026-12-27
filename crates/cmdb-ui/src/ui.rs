@@ -6,8 +6,6 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // A view tab is a segment of the one segmented group in the top bar: flat until it
-    // is the view in use (highlight_tab fills it), so the four read as one control.
     let WorkspaceTab = ViewTab{
         height: 28
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
@@ -33,10 +31,7 @@ script_mod! {
                     padding: 0
                     margin: 0
 
-
                     CachedView{width: Fill height: 68
-                        // The top bar is a Toolbar: brand at the leading edge, the view
-                        // tabs in the middle, the fleet status at the trailing edge.
                         AppBar{
                             width: Fill height: 68 bar_height: 68
                             padding: Inset{left: 26 right: 26 top: 0 bottom: 0}
@@ -107,7 +102,6 @@ script_mod! {
                         visible: false
                         saved_panel := mod.widgets.WorkflowPanel{}
                     }
-                    // The schema map: one node per kind, one labelled edge per relation type.
                     ontology_workspace := View{
                         width: Fill height: Fill
                         visible: false
@@ -475,9 +469,6 @@ script_mod! {
                         width: Fill height: Fill
                         flow: Right spacing: 0
 
-
-                        // Two nested splits: the facet rail | (centre | inspector). Each pane
-                        // keeps its floor as a law; the rails fold through set_collapse.
                         rail_split := mod.widgets.Sash{
                         width: Fill height: Fill
                         align: FromA(192.)
@@ -563,7 +554,6 @@ script_mod! {
                             }
                             View{width: Fill height: theme.space_2}
                             changed_heading := SectionLabel{text: "CHANGED"}
-                            // One row of four segments; the active one shows a teal underline.
                             View{width: Fill height: Fit flow: Right spacing: 3
                                 View{width: Fill height: Fit flow: Down spacing: 1
                                     changed_any := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "Any"}
@@ -591,10 +581,8 @@ script_mod! {
                             tag_key_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag key"}
                             tag_value_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag value · blank ok"}
                             tag_value_exact := mod.widgets.RailCheck{text: "Match value"}
-                            // Clear space so the scroll area ends above Saved views.
                             View{width: Fill height: 8}
                             }
-                            // Clear space between the scrolling facets and the pinned controls.
                             View{width: Fill height: 8}
                             saved_views := mod.widgets.InspectorAction{text: "Saved views"}
                             motion_toggle := mod.widgets.RailCheck{text: "Reduce motion"}
@@ -707,8 +695,6 @@ script_mod! {
                                 padding: Inset{left: theme.space_6, right: theme.space_6, top: 0 bottom: 0}
                                 align: Align{y: 0.5}
                                 draw_bg.color: mod.tokens.surface
-                                // Same cell structure as the table rows (sized View around a
-                                // Fill-width label) so header text and row text share columns.
                                 View{width: Fill height: Fit padding: Inset{right: 16}
                                     sort_name := mod.widgets.ColumnSort{width: Fill text: "NAME"}
                                 }
@@ -741,8 +727,6 @@ script_mod! {
                             graph_host := View{
                                     width: Fill height: Fill
                                     flow: Down spacing: theme.space_2
-                                    // Three control rows: one toolbar, one status row with the
-                                    // trail, and the path/impact strip while an overlay is set.
                                     CachedView{
                                         width: Fill height: Fit flow: Down spacing: theme.space_1
                                         ScrollXView{width: Fill height: Fit
@@ -750,8 +734,6 @@ script_mod! {
                                             width: Fill height: Fit
                                             flow: Flow.Right spacing: 8
                                             align: Align{y: 0.5}
-                                            // Path/impact overlays hide only the neighborhood
-                                            // filters; Fit and Trace stay usable on any graph.
                                             map_filters := View{
                                                 width: Fit height: Fit
                                                 flow: Right spacing: 8
@@ -868,11 +850,9 @@ script_mod! {
                                             }
                                         }
                                     }
-                                    // The canvas and the explorer panel beside it.
                                     explore_work := View{
                                         width: Fill height: Fill
                                         flow: Right spacing: 10
-                                    // The canvas; the gesture hint sits over its bottom-left corner.
                                     View{
                                         width: Fill height: Fill new_batch: true
                                         flow: Overlay
@@ -890,7 +870,6 @@ script_mod! {
                                             }
                                         }
                                     }
-                                    // Side panel: a card beside the canvas. Neighbours first, then the legend, then find.
                                     explore_panel := RoundedView{
                                         width: 260 height: Fill visible: false
                                         flow: Down
@@ -1284,7 +1263,6 @@ script_mod! {
                                         }
                                     }
                                     }
-                                    // The gesture hint in the footer, shown instead of the canvas overlay on a compact window.
                                     map_gesture_footer := Label{
                                         width: Fill height: Fit visible: false
                                         max_lines: 1
@@ -1292,7 +1270,6 @@ script_mod! {
                                         draw_text.color: mod.tokens.text_muted
                                         draw_text.text_style: theme.font_body_s
                                     }
-                                    // Status of the most recent load, dim, under the canvas.
                                     graph_counts := Label{
                                         width: Fill height: Fit
                                         max_lines: 1
@@ -1309,7 +1286,6 @@ script_mod! {
                                 visible: false
                                 flow: Down spacing: theme.space_1
                                 padding: Inset{left: theme.space_6, right: theme.space_6, top: theme.space_1, bottom: theme.space_6}
-                                // The scope line names the service the chips below scope the map to.
                                 estate_scope := Label{
                                     width: Fill height: Fit
                                     max_lines: 1
@@ -1318,7 +1294,6 @@ script_mod! {
                                     draw_text.color: mod.tokens.text_secondary
                                     draw_text.text_style: theme.font_body_s
                                 }
-                                // One chip per service of the shown page, by size, with its colour swatch.
                                 estate_chips := View{
                                     width: Fill height: Fit
                                     flow: Flow.Right{wrap: true} spacing: 10
@@ -1383,7 +1358,6 @@ script_mod! {
                                         estate_swatch_11 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
                                         estate_service_11 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
                                     }
-                                    // The pager: the chip page, hidden while every service fits on one.
                                     estate_service_prev := ButtonFlatter{width: Fit height: 26 visible: false text: "‹"}
                                     estate_service_page := Label{
                                         width: Fit height: Fit visible: false
@@ -1445,11 +1419,8 @@ script_mod! {
                         }
                     }
                     }
-                    // The floating layers, last in the body so they draw over every pane. The
-                    // host takes no room in the body's layout.
                     overlays := mod.widgets.OverlayLayers{
                         menus := mod.widgets.MenuLayer{}
-                        // The one hover tip for ellipsized text; it hides itself on scroll and click.
                         hover_tip := mod.widgets.CalloutTooltip{
                             text_color: mod.tokens.text_strong
                             bg_color: mod.tokens.surface_hover

@@ -1,6 +1,3 @@
-//! Pointer input for the estate map: drag to pan (with fling), wheel to zoom,
-//! hover to light a dot's connections, click to select, double-click to open.
-
 use makepad_widgets::*;
 
 use super::layout::EstateLayout;
@@ -9,11 +6,8 @@ use super::{Drag, EstateMap, EstateMapAction};
 use crate::dag::view::{ViewTransform, f32_of};
 
 const CLICK_SLOP: f64 = 4.0;
-/// A release this long after the last pointer motion is a stop, not a fling.
 const FLING_WINDOW: f64 = 0.08;
-/// Weight of the newest pointer sample in the drag velocity estimate.
 const VELOCITY_BLEND: f64 = 0.6;
-/// Screen pixels around a dot that still count as hitting it.
 const HIT_SLOP: f64 = 4.0;
 
 pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
@@ -103,8 +97,6 @@ fn release(map: &mut EstateMap, cx: &mut Cx, fe: &FingerUpEvent) {
     match fe.tap_count {
         1 => select(map, cx, hit(map, fe.abs)),
         2 => {
-            // The dot under the tap that completes the double-click opens,
-            // not the one the first tap selected.
             if let Some(key) = opened_key(&map.model, hit(map, fe.abs)) {
                 cx.widget_action(
                     map.uid,
@@ -119,12 +111,10 @@ fn release(map: &mut EstateMap, cx: &mut Cx, fe: &FingerUpEvent) {
     }
 }
 
-/// The resource a double-click opens: the dot under its completing tap.
 pub(super) fn opened_key(model: &EstateModel, node: Option<usize>) -> Option<String> {
     node.and_then(|node| model.key(node)).map(str::to_owned)
 }
 
-/// Select a dot (or clear with `None`) and tell the app.
 pub(super) fn select(map: &mut EstateMap, cx: &mut Cx, node: Option<usize>) {
     if map.selected == node {
         return;
@@ -167,14 +157,10 @@ fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: D
     }
 }
 
-/// The dot under `abs`, if any.
 pub(super) fn hit(map: &EstateMap, abs: DVec2) -> Option<usize> {
     hit_at(map.model.layout(), map.view, map.map_rect, abs)
 }
 
-/// The dot under screen point `abs` in a map drawn with `view` relative to
-/// `map_rect`. Pointer events only arrive inside the widget, so `abs` is not
-/// bounded here: dots panned anywhere on the canvas stay clickable.
 pub(super) fn hit_at(
     layout: &EstateLayout,
     view: ViewTransform,

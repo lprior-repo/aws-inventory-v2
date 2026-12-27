@@ -88,9 +88,6 @@ pub enum CurParseError {
     InvalidAmount(PriceError),
 }
 
-// Restores the `impl From<PriceError> for CurParseError` that the stripped
-// `#[from]` attribute on `InvalidAmount` would have generated, so `?` over
-// `add_money`/`parse_decimal` resolves under bare verus.
 impl From<PriceError> for CurParseError {
     fn from(error: PriceError) -> Self {
         CurParseError::InvalidAmount(error)

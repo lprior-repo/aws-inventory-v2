@@ -132,8 +132,6 @@ async fn repeated_reference_commits_on_one_connection_replace_only_their_own_edg
                 projection_keys(store).await?,
                 BTreeSet::from([key(A, source_id)?, key(B, target_id)?])
             );
-            // Consume the current outbox rows before the next transaction so
-            // each assertion checks only that commit pair's endpoints.
             let pending = store.drain_projection(16).await?;
             let acknowledgements = pending
                 .into_iter()
@@ -254,7 +252,6 @@ async fn projection_keys(store: &PgStore) -> TestResult<BTreeSet<ResourceKey>> {
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn late_target_republishes_every_source_across_reference_and_endpoint_pages() -> TestResult {
     run_single_connection(async |store, pool, _| {
-        // Four full reference batches and a partial second endpoint batch.
         let mut source = page(store, "many-sources", A, Vec::new(), &[&arn(B)], true).await?;
         let mut expected = BTreeSet::new();
         for index in 0..1024 {

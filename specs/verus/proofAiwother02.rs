@@ -163,8 +163,6 @@ pub fn threshold(amount: i128) -> MoneyThreshold {
     MoneyThreshold { amount_micros: amount, currency: Currency::Usd }
 }
 
-/// The accepted OpenSearch witness crosses the same scoped production core
-/// used by consumer::evaluate, not a detached mirror.
 fn witness_opensearch_priced() {
     assert(classify_scoped(
         CheckId::IdleOpenSearchDomain,
@@ -191,8 +189,6 @@ fn witness_opensearch_priced() {
     ) == Classification::NotEligible);
 }
 
-/// The accepted EFS witness prices measured unused MB/s, never the total
-/// provisioned throughput, and is isolated from the OpenSearch ID.
 fn witness_efs_priced_on_measured_unused() {
     assert(classify_scoped(
         CheckId::UnusedEfsThroughput,
@@ -301,10 +297,6 @@ fn witness_cross_account_rate_no_economic_claim() {
     ) == Classification::NoEconomicClaim(NoEconomicClaimReason::ScopeMismatch));
 }
 
-/// Model the successful typed USD Hours quote: the published unit price is
-/// 800,000,000 decimal-scaled units, queried for 730 hours, yielding
-/// 584,000,000,000 scaled units. The shared production bridge converts
-/// that exact amount to USD micros and preserves resource identity.
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == node_rate_view()))]
 fn rate_from_typed_opensearch_quote() -> ScopedRate {
     let indexed_usd_amount = 800_000_000i128;
@@ -344,9 +336,6 @@ fn witness_quote_bridge_rejects_invalid_currency_or_usage() {
     ).is_None());
 }
 
-/// A previously priced observation is rejected when the typed lookup no
-/// longer resolves; a later successful typed quote recovers through the
-/// same amount bridge used by the production consumer.
 fn witness_quote_rejection_then_recovery() {
     let typed_rate = rate_from_typed_opensearch_quote();
     assert(classify_scoped(
@@ -826,4 +815,4 @@ fn witness_policy_signal_thresholds_and_exclusions() {
 fn main() {
 }
 
-} // verus!
+}

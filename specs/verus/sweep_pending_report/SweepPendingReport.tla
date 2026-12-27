@@ -3,7 +3,6 @@ EXTENDS Integers, TLC
 CONSTANT ForgivePending
 VARIABLE row, receipt
 vars == <<row, receipt>>
-(*  Pending code 2 is the native maximal u64, not a small pending count. *)
 Rows == {<<p, b, r>> : p \in 0..2, b \in 0..1, r \in {0, 7}}
 Init == /\ row \in Rows
         /\ receipt = <<-1, -1>>

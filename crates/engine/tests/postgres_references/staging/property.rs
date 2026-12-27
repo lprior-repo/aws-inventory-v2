@@ -68,7 +68,6 @@ fn exercise(rt: &tokio::runtime::Runtime, url: &str) -> TestResult {
 }
 
 async fn check(store: &PgStore, pool: &PgPool, id: u64, edits: &[Option<&str>]) -> TestResult {
-    // Restore the same starting state before every trace, including shrinks.
     let empty = unlinked(store, &format!("reset-{id}")).await?;
     store.commit_page(empty).await?;
     acknowledge(store).await?;

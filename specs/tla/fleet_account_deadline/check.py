@@ -29,9 +29,7 @@ def receipts(s):
         r'^<<\s*<<(\d), (\d)>>, (\d), (\d), <<(\d), (\d)>>\s*>>$',s,re.M)]
 
 def main():
-    pinned(ROOT/"crates/fleet/src/orchestration.rs","da912b9bafd676689ce61eee1dffc8a8f3effa77257738c17af723aebf113318")
-    # Pin the exact Outcome enum block native_oracle slices from outcome.rs;
-    # a whole-file pin would also freeze unrelated FleetTotals edits.
+    pinned(ROOT/"crates/fleet/src/orchestration.rs","de0bfd86d621f8e182c1fa510e260095f30ba4c5aa3c5506a4b3167ed6023a2e")
     outcome_src=(ROOT/"crates/fleet-core/src/outcome.rs").read_text()
     require(outcome_src.count("pub enum Outcome {\n    Complete,\n    Partial,\n    Failed,\n    Cancelled,\n    TimedOut,\n    Busy,\n    ContractMismatch,\n}")==1,"outcome enum drift")
     jar=pinned(Path(os.environ["TLA2TOOLS_JAR"]).resolve(),"28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b")

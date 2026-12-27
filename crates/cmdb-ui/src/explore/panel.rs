@@ -1,46 +1,30 @@
-//! The explorer side panel's pure parts: one row per neighbour group with its true
-//! total, the rule that keeps a selection only while its kind is shown, and the
-//! wrap-around step of the find box.
-
 use super::model::{ExploreGraph, NeighbourGroup};
 
-/// Neighbour rows the panel shows; more groups read as a `+ n more groups` line.
 pub const NEIGHBOUR_ROWS: usize = 12;
-/// Legend rows per section; more kinds or relations read as a `+ n more` line.
 pub const LEGEND_ROWS: usize = 16;
 
-/// One neighbour group of the selected node, as the panel lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NeighbourRow {
     pub relation: String,
     pub outgoing: bool,
     pub kind: String,
-    /// The group's true size: the loader's total when a stack holds the group,
-    /// otherwise the members held.
     pub total: usize,
-    /// Members of the group already drawn on the canvas.
     pub shown: usize,
-    /// The total is a lower bound (the store's edge window was reached).
     pub partial: bool,
-    /// The folded stack that holds the rest of the group, when there is one.
     pub stack: Option<String>,
 }
 
 impl NeighbourRow {
-    /// The arrow for the group's direction from the selected node.
     pub fn arrow(&self) -> &'static str {
         if self.outgoing { "→" } else { "←" }
     }
 
-    /// Members of the group that are not on the canvas.
     pub fn off_canvas(&self) -> usize {
         self.total.saturating_sub(self.shown)
     }
 }
 
 impl ExploreGraph {
-    /// The selected node's neighbour groups with totals. Groups with the most members
-    /// off the canvas come first, so the rows that can grow lead; then relation and kind.
     pub fn neighbour_rows(&self, id: &str) -> Vec<NeighbourRow> {
         let mut rows: Vec<NeighbourRow> = self
             .neighbours(id)
@@ -84,7 +68,6 @@ impl ExploreGraph {
         }
     }
 
-    /// Whether the node `id` stays selected: it is drawn and its kind is not hidden.
     pub fn selection_shown(&self, id: &str) -> bool {
         self.nodes
             .get(id)
@@ -92,13 +75,10 @@ impl ExploreGraph {
     }
 }
 
-/// The kind's short friendly name, as the panel and the canvas label it.
 pub fn kind_label(kind: &str) -> String {
     super::model::short_kind(kind)
 }
 
-/// The index the find box moves to on Enter: the next match, wrapping to the first.
-/// `None` when there are no matches.
 pub fn next_match(count: usize, current: Option<usize>) -> Option<usize> {
     if count == 0 {
         return None;

@@ -2,10 +2,6 @@ use super::{BatchCommit, bytes};
 use crate::inventory::{ChangeStats, CommitResult, StoreError, WorkLease};
 use inventory_core::inventory::ScopeOutcome;
 
-/// A terminal work outcome that did not arrive as a successful resource page.
-///
-/// This preserves the `finish_scope` contract: cursor history and authority are
-/// retained, and only `Complete` updates the work item's scheduling timestamp.
 pub struct ScopeFinish {
     pub lease: WorkLease,
     pub outcome: ScopeOutcome,
@@ -27,7 +23,6 @@ impl ScopeFinish {
     }
 }
 
-/// Independently leased work committed in one bounded, atomic transaction.
 pub enum WorkCommit {
     Page(BatchCommit),
     PageWithExpectedChildren {
@@ -57,10 +52,6 @@ impl WorkCommit {
     }
 }
 
-/// An acknowledgement returned only after the whole transaction commits.
-///
-/// Only a page can carry a continuation lease. Boxing that optional lease keeps
-/// terminal acknowledgements compact; the existing page-only API stays unboxed.
 pub enum WorkCommitResult {
     Page {
         result: CommitResult,
@@ -69,14 +60,12 @@ pub enum WorkCommitResult {
     Finish(ChangeStats),
 }
 
-/// Owns rejected work items so bounded retries can reuse their payloads.
 pub struct WorkBatchFailure {
     items: Vec<WorkCommit>,
     error: StoreError,
 }
 
 impl WorkBatchFailure {
-    /// Packages a backend error with its original owned work items.
     pub fn new(items: Vec<WorkCommit>, error: StoreError) -> Self {
         Self { items, error }
     }

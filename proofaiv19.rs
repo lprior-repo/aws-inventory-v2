@@ -97,7 +97,7 @@ fn stable_enumerator_ordinals_are_injective(first: usize, second: usize) {
     }
 }
 
-} // verus!
+}
 #[cfg(inventory_verus)]
 fn main() {
     markup_action_matches_production(38);

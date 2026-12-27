@@ -65,8 +65,6 @@ async fn seed(store: &PgStore) -> TestResult<Expected> {
     let record = Record::encode(&Value::Map(
         [(Key::Field(FieldId::new(4)?), Value::Text("kept".into()))].into(),
     ))?;
-    // Exercise the public writer's maximum valid UTF-8 tag payload while the
-    // production (tag_key, tag_value) index remains installed.
     let tag = Tag::new(
         "\u{1f680}".repeat(MAX_TAG_KEY_CHARS),
         "\u{1f30d}".repeat(MAX_TAG_VALUE_CHARS),
@@ -271,9 +269,6 @@ async fn concurrent_reopen_does_not_deadlock_index_upgrade() -> TestResult {
 
         sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('projection_outbox_pending_count',convert_to('99998','UTF8')) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
             .execute(pool).await?;
-        // Both openers must converge while each index is built concurrently. A
-        // blocking advisory-lock waiter retains a snapshot and deadlocks the
-        // owner's CREATE INDEX CONCURRENTLY on affected PostgreSQL versions.
         tokio::time::timeout(Duration::from_secs(30), async {
             tokio::try_join!(reopen(url), reopen(url))
         })
@@ -315,7 +310,6 @@ async fn legacy_null_column_is_removed_without_changing_kind_rows() -> TestResul
 async fn invalid_cursor_index_is_rebuilt_once_without_losing_data() -> TestResult {
     run(async |pool, url, expected| {
         sqlx::query("DROP INDEX inventory.resources_cursor_order").execute(pool).await?;
-        // A concurrent build that fails during the scan leaves an invalid index.
         let failed = sqlx::query("CREATE INDEX CONCURRENTLY resources_cursor_order ON inventory.resources ((1 / (length(id) - length(id))))").execute(pool).await;
         if !matches!(failed, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("22012")) {return Err("expected injected index build error".into());}
         let invalid: bool = sqlx::query_scalar("SELECT NOT indisvalid FROM pg_index WHERE indexrelid='inventory.resources_cursor_order'::regclass").fetch_one(pool).await?;

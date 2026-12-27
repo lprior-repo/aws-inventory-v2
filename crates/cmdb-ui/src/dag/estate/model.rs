@@ -1,7 +1,3 @@
-//! Everything the estate map draws, derived once from an [`Estate`]: the
-//! layout, per-dot labels, tips and colours, the services by size and the captions of
-//! standalone service clusters. Painting only reads this.
-
 use std::collections::HashMap;
 
 use super::layout::{EstateLayout, MAX_ESTATE_NODES, fnv};
@@ -10,16 +6,12 @@ use crate::age::{now_ms, recently_changed};
 use crate::data::{Estate, Row};
 use inventory_assessment::evidence::estate::EstateDisposition;
 
-/// Muted service colours, most common service first; later services share
-/// `OTHER`. Selection alone uses the saturated accent.
 const PALETTE: [u32; 11] = [
     0x6f9fd8, 0xd2b06e, 0x6fbf9a, 0xd48c8c, 0xa696d4, 0x6fb5c2, 0xd4a072, 0x9ebd7d, 0xc69ab8,
     0x8e9ed6, 0xbcb27e,
 ];
 pub const OTHER: u32 = 0x7d8696;
 
-/// One service of the estate: its name, how many resources it holds and its dot colour.
-/// Services are ranked by count, so a service's rank is its index.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServiceEntry {
     pub name: String,
@@ -36,7 +28,6 @@ pub struct Caption {
     pub text: String,
     pub x: f32,
     pub y: f32,
-    /// The service rank the standalone cluster belongs to.
     pub rank: usize,
 }
 
@@ -56,8 +47,6 @@ pub struct EstateModel {
     fingerprint: u64,
 }
 
-/// `EC2` from `AWS::EC2::VPC`, `Bedrock` from `AWS::ApiOnly::Bedrock::Agent`;
-/// the whole kind when it has no namespace.
 pub fn service_of(kind: &str) -> &str {
     let mut parts = short_kind(kind).split("::");
     match (parts.next(), parts.next()) {
@@ -66,16 +55,12 @@ pub fn service_of(kind: &str) -> &str {
     }
 }
 
-/// `EC2::VPC` from `AWS::EC2::VPC` and `Bedrock::Agent` from
-/// `AWS::ApiOnly::Bedrock::Agent`.
 fn short_kind(kind: &str) -> &str {
     kind.strip_prefix("AWS::ApiOnly::")
         .or_else(|| kind.strip_prefix("AWS::"))
         .unwrap_or(kind)
 }
 
-/// Identity of the drawn estate: every row's key, name and kind (labels and
-/// colours come from them) and every edge's endpoints.
 pub fn fingerprint(estate: &Estate) -> u64 {
     let nodes = estate.nodes.iter().map(|row| {
         fnv(row.key.as_bytes())
@@ -96,9 +81,6 @@ pub fn fingerprint(estate: &Estate) -> u64 {
 }
 
 impl EstateModel {
-    /// Model the first [`MAX_ESTATE_NODES`] rows; the layout reports the
-    /// rest as not drawn, and nothing else (services, index, captions)
-    /// counts them.
     pub fn build(estate: &Estate) -> Self {
         Self::build_with_fingerprint(estate, fingerprint(estate))
     }
@@ -115,7 +97,6 @@ impl EstateModel {
             .map(|(node, row)| (row.key.clone(), node))
             .collect();
         let (ranked, service_rank) = rank_services(rows, &estate.records);
-        // Decided once per build, like the colours: rings do not follow the clock.
         let now = now_ms();
         let keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
         let edges: Vec<(usize, usize)> = estate
@@ -208,7 +189,6 @@ impl EstateModel {
         self.colors.get(node).copied().unwrap_or(OTHER)
     }
 
-    /// Whether the node changed within a week when the model was built.
     pub fn recently_changed(&self, node: usize) -> bool {
         self.recent.get(node).copied().unwrap_or(false)
     }
@@ -217,22 +197,18 @@ impl EstateModel {
         self.index.get(key).copied()
     }
 
-    /// The hover tip's text for `node`: name, then friendly kind, account and region.
     pub fn tip(&self, node: usize) -> &str {
         self.tips.get(node).map_or("", String::as_str)
     }
 
-    /// The service rank of `node`; `usize::MAX` for a node the model does not hold.
     pub fn rank(&self, node: usize) -> usize {
         self.ranks.get(node).copied().unwrap_or(usize::MAX)
     }
 
-    /// Services by size; a service's rank is its index here.
     pub fn services(&self) -> &[ServiceEntry] {
         &self.services
     }
 
-    /// The rank of the service called `name`, if the estate has one.
     pub fn rank_of_service(&self, name: &str) -> Option<usize> {
         self.services
             .iter()
@@ -244,8 +220,6 @@ impl EstateModel {
     }
 }
 
-/// The name a person calls the resource (`backstage-portal-task`, not its
-/// task-definition ARN).
 fn label_of(row: &crate::data::Row) -> String {
     crate::naming::short_name(&row.name, &row.id).to_owned()
 }
@@ -337,10 +311,6 @@ fn color_of(rank: usize) -> u32 {
     PALETTE.get(rank).copied().unwrap_or(OTHER)
 }
 
-/// Each node's service. A flat API-only kind such as
-/// `AWS::ApiOnly::Ec2SecurityGroupVpcAssociation` joins the namespaced service
-/// it starts with (`EC2`, longest match, ignoring case) so it is not a lone
-/// group; with no match it stands under its own short name.
 fn service_names<'a>(kind: &'a str, known: &[&'a str]) -> &'a str {
     let service = service_of(kind);
     if !service.contains("::") {

@@ -46,7 +46,6 @@ fn docs_only(attrs: &[syn::Attribute]) -> bool {
 }
 
 fn parse_source(source: &str) -> Result<syn::File> {
-    // syn can strip a BOM or shebang before computing byte ranges.
     ensure!(
         !source.starts_with('\u{feff}'),
         "unexpected UTF-8 BOM in Rust input"
@@ -92,8 +91,6 @@ fn plain_path(expr: &syn::ExprPath, names: &[&str]) -> bool {
             .is_some_and(|ident| names.iter().any(|name| ident == *name))
 }
 
-// This grammar admits only scalar expressions over the guard parameters. It is
-// used for the plain exec extraction and for validating (not rendering) assertions.
 fn scalar_expr(
     expr: &Expr,
     proof: bool,
@@ -412,8 +409,6 @@ fn proof_sources(fixtures: &Path, work: &Path, source: &str) -> Result<()> {
     )
 }
 
-/// Stage the complete check inputs for the parent's pre-execution scan. The
-/// only source deferred to execution is the typed TLC decision table.
 pub fn generate(root: &Path, work: &Path) -> Result<()> {
     let ui = root.join(UI);
     let fixtures = root.join(FIXTURES);
@@ -541,10 +536,8 @@ fn decisions(work: &Path, tools: &Tools, log: &mut String) -> Result<Decisions> 
     Ok(cases)
 }
 
-/// Consume only the staged check inputs; do not re-read the source checkout.
 pub fn bridge(_root: &Path, work: &Path, tools: &Tools, log: &mut String) -> Result<()> {
     let cases = decisions(work, tools, log)?;
-    // Re-emit parsed values, never splice TLC text into the compiler input.
     let mut source = String::from("&[\n");
     cases
         .into_iter()

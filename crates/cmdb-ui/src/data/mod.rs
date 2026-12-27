@@ -1,7 +1,5 @@
 use crate::naming::grouped;
 
-/// Kind namespace for records the collector reads from plain APIs rather than
-/// from a reviewed CloudFormation resource type.
 const API_ONLY_KIND_PREFIX: &str = "AWS::ApiOnly::";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -29,8 +27,6 @@ pub struct Edge {
     pub provenance: String,
 }
 
-/// How many neighbours one relation, direction and kind has in the store, as
-/// the loader counted them. Empty when the backend cannot count them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GroupTotal {
     pub relation: String,
@@ -43,9 +39,7 @@ pub struct GroupTotal {
 pub struct Graph {
     pub nodes: Vec<Row>,
     pub edges: Vec<Edge>,
-    /// Group totals for the root, when the loader counted them.
     pub group_totals: Vec<GroupTotal>,
-    /// The totals are lower bounds: the store's edge window was reached before the end.
     pub group_totals_partial: bool,
     pub truncated: bool,
     pub postgres_fallback: bool,
@@ -54,25 +48,14 @@ pub struct Graph {
     pub tags_truncated: bool,
 }
 
-/// Every deployed resource and every recorded relationship between two
-/// deployed resources, loaded once per session for the estate map.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Estate {
-    /// Resources the shared deployment rule classifies as deployed.
-    /// Shared with the deployment cache for this immutable revision.
     pub nodes: std::sync::Arc<Vec<Row>>,
-    /// Edges whose both endpoints are in `nodes` (keys match `Row::key`).
     pub edges: Vec<Edge>,
-    /// Stored records the rule excluded (AWS-managed, defaults, settings…).
     pub excluded: u64,
-    /// Stored records whose kind has no deployment rule yet.
     pub unclassified: u64,
-    /// Stored records whose body or evidence could not be read, so the rule
-    /// could not decide; never shown as deployed.
     pub unreadable: u64,
-    /// Scope-aware row-level classification and links to source evidence.
     pub records: std::sync::Arc<Vec<inventory_assessment::evidence::estate::EstateRecord>>,
-    /// True when the edge scan stopped at its budget before reading every edge.
     pub edges_truncated: bool,
 }
 
@@ -105,13 +88,10 @@ enum Wanted {
 pub struct Data {
     rows: Vec<Row>,
     filter: Filter,
-    /// Search text of the last replaced page; a change means a new search.
     page_query: String,
     selected: Option<Row>,
     wanted: Wanted,
     graph: Graph,
-    /// Verified inventory-wide counts. `None` means the current read failed;
-    /// it must never be rendered as a successful zero-count snapshot.
     counts: Option<Counts>,
     total_matching: u64,
     has_more: bool,
@@ -122,7 +102,6 @@ pub struct Data {
     accounts: Vec<String>,
     regions: Vec<String>,
     kinds: Vec<String>,
-    /// How many loaded rows carry each facet value.
     facet_counts: std::collections::HashMap<(Facet, String), u64>,
     estate: Estate,
     estate_error: Option<String>,
@@ -142,7 +121,6 @@ impl Data {
         self.estate_error.as_deref()
     }
 
-    /// True once the worker has classified the inventory (successfully or not).
     pub fn estate_loaded(&self) -> bool {
         self.estate_loaded
     }
@@ -154,7 +132,6 @@ impl Data {
     }
 
     pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
-        // A replaced page is a fresh read: counts restart from its rows.
         self.facet_counts.clear();
         let previous = self.selected.as_ref().map(|row| row.key.clone());
         self.observe_facets(&rows);
@@ -162,8 +139,6 @@ impl Data {
         self.total_matching = total_matching;
         self.has_more = has_more;
         self.more_pending = false;
-        // A new search lands on its exact match; refreshing the same search
-        // keeps whatever the operator picked.
         let new_search = self.filter.query.trim() != self.page_query;
         self.wanted = if new_search {
             self.selected = None;
@@ -206,10 +181,6 @@ impl Data {
         }
     }
 
-    /// Exact ID or name match for a search. Rows arrive in keyset order, so an
-    /// `AWS::ApiOnly::` record sharing an ID with the real CloudFormation
-    /// resource (e.g. a VPC's ClassicLink DNS status) sorts first; the
-    /// deployed resource wins instead.
     fn exact_match(&self, query: &str) -> Option<&Row> {
         if query.is_empty() {
             return None;
@@ -222,12 +193,10 @@ impl Data {
             .min_by_key(|row| row.kind.starts_with(API_ONLY_KIND_PREFIX))
     }
 
-    /// True when the worker has a continuation cursor for the current filter.
     pub fn has_more(&self) -> bool {
         !self.loading && self.has_more
     }
 
-    /// Marks a next-page request as in flight; returns the filter it must carry.
     pub fn begin_more(&mut self) -> Option<Filter> {
         if !self.has_more() || self.more_pending {
             return None;
@@ -236,7 +205,6 @@ impl Data {
         Some(self.filter.clone())
     }
 
-    /// Appends a next page only when it answers the in-flight request for the current filter.
     pub fn apply_more(
         &mut self,
         filter: &Filter,
@@ -293,8 +261,6 @@ impl Data {
         }
     }
 
-    /// Loaded rows that carry `value` under `facet`. `None` when the value has
-    /// never been observed.
     pub fn facet_count(&self, facet: Facet, value: &str) -> Option<u64> {
         self.facet_counts
             .iter()
@@ -326,7 +292,6 @@ impl Data {
         self.error = error;
     }
 
-    /// The current inventory read failure, if the worker is not retrying it.
     pub fn inventory_error(&self) -> Option<&str> {
         if self.loading || self.more_pending {
             None
@@ -340,9 +305,6 @@ impl Data {
         self.graph_error = error;
     }
 
-    /// Reconciles the selected row with the authoritative loaded row after an
-    /// accepted graph. A placeholder (`record_bytes == None`) never replaces
-    /// loaded metadata; the graph node is repaired to match instead.
     pub fn reconcile_selected_with_graph(&mut self) {
         let Some(selected) = self.selected.as_ref() else {
             return;
@@ -430,8 +392,6 @@ impl Data {
         true
     }
 
-    /// Selects `row` but keeps the loaded graph: the explorer draws its own
-    /// accumulated graph, so a plain click in it must not drop the last load.
     pub fn select_row_keeping_graph(&mut self, row: Row) -> bool {
         self.wanted = Wanted::None;
         if self
@@ -445,7 +405,6 @@ impl Data {
         true
     }
 
-    /// Clears the selection and keeps the loaded graph.
     pub fn deselect_keeping_graph(&mut self) -> bool {
         self.wanted = Wanted::None;
         self.selected.take().is_some()
@@ -589,8 +548,6 @@ impl Data {
         )
     }
 
-    /// The table's status: what is listed and how much of it is loaded
-    /// (`258 deployed`, `400 of 1,201 deployed · 100 shown`).
     pub fn status_line(&self) -> String {
         if self.loading {
             return "Loading inventory…".to_owned();
@@ -684,7 +641,6 @@ impl Data {
     }
 }
 
-/// `count` and `noun`, with an `s` unless there is exactly one.
 fn append_excluded(message: &mut String, excluded: u64) {
     if excluded > 0 {
         message.push_str(&format!(" · {} excluded", grouped(excluded)));
@@ -712,8 +668,6 @@ pub enum Facet {
 #[cfg(test)]
 mod tests;
 
-/// The widget consumes a selection synchronously. Only its final DAG owns
-/// strings, and no borrowed resource detail survives a graph revision.
 pub struct FilteredGraph<'a> {
     pub nodes: Vec<&'a Row>,
     pub edges: Vec<&'a Edge>,

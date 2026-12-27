@@ -1,8 +1,6 @@
 ---- MODULE AssessmentWother03 ----
 EXTENDS Naturals, FiniteSets
 
-\* A model value keeps missing optional measurements distinct from numbers and
-\* strings during TLC fingerprinting and comparison.
 CONSTANT Missing
 
 Ids == {"other.stale_fsx_capacity", "other.empty_kinesis_stream"}
@@ -53,9 +51,6 @@ vars == <<id, kind, source, binding, interval, scope, fsxFreePct,
 IsFsxCheck == id = "other.stale_fsx_capacity"
 IsKinesisCheck == id = "other.empty_kinesis_stream"
 
-\* Each check reads only its own resource fields, so the other resource's fields
-\* are pinned to one value. Every field a check reads keeps its full domain, and
-\* the initial-state set stays small enough for TLC under the CI heap limit.
 Init ==
   /\ id \in Ids
   /\ fsxReplica \in IF IsFsxCheck THEN {TRUE, FALSE, Missing} ELSE {FALSE}

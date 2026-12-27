@@ -1,6 +1,3 @@
-//! Validation over a temporary field index; public wire accessors still borrow
-//! the original map. Keep the role-specific omissions identical to accessors.
-
 use super::{CatalogError, CatalogKey, ValueRef, WireRole};
 use crate::catalog::views::{fields::Fields, optional_text};
 
@@ -42,7 +39,6 @@ fn validate(fields: &Fields<'_>, role: WireRole) -> Result<(), CatalogError> {
         fields.flag(key)?;
     }
     if matches!(role, WireRole::Member) {
-        // Every canonical value is an accepted default, including null.
         fields.get(CatalogKey::DefaultValue)?;
         fields.flag(CatalogKey::ClientOptional)?;
     }
@@ -73,8 +69,6 @@ fn namespace(fields: &Fields<'_>, role: WireRole) -> Result<(), CatalogError> {
         WireRole::Service => return service_namespace(fields),
         WireRole::Empty => return Ok(()),
     };
-    // The prefix is meaningful only when a URI exists. Do not strengthen the
-    // established format by rejecting an otherwise ignored prefix field.
     if fields.optional_text(uri)?.is_some() {
         fields.optional_text(prefix)?;
     }

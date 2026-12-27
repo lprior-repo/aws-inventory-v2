@@ -1,4 +1,3 @@
-//! Check bounded fleet monitor join receipts without Python.
 #![forbid(unsafe_code)]
 
 use std::{

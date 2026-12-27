@@ -1,9 +1,3 @@
-//! Catalog admission cost on an initialized PostgreSQL store. Database setup,
-//! file I/O and runtime decoding are outside the repeated-validation timer.
-//! Run through `inventory-harness postgres fixture --` in release mode.
-//! Sample zero is the first uncached check. For the pre-cache baseline, replace
-//! only the validation call with `validate_catalog(black_box(catalog.raw_bytes()))`.
-
 use inventory_core::catalog::{MAX_CATALOG_BYTES, runtime::RuntimeCatalog};
 use inventory_engine::inventory::{
     InventoryStore, SchemaRegistry,

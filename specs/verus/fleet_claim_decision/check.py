@@ -113,10 +113,10 @@ def main():
         require(Counter(row[0] for row in expected.values()) == COUNTS, "missing outcome coverage")
         print("288 exact receipt pairs in both directions; six outcomes:", sorted(COUNTS.items()))
         for key, value in {
-            (2, 1, 1, 1, 2, 2): (6, 1_000_000, 1_000_000),  # Issue both at MAX.
-            (3, 1, 1, 1, 1, 1): (3, 1_000_000, 1_000_000),  # Replay MAX.
-            (2, 1, 1, 1, 1, 2): (4, 0, 0),  # Cannot increment MAX epoch.
-            (2, 1, 1, 1, 2, 1): (5, 0, 0),  # Time overflow after valid epoch increment.
+            (2, 1, 1, 1, 2, 2): (6, 1_000_000, 1_000_000),
+            (3, 1, 1, 1, 1, 1): (3, 1_000_000, 1_000_000),
+            (2, 1, 1, 1, 1, 2): (4, 0, 0),
+            (2, 1, 1, 1, 2, 1): (5, 0, 0),
         }.items():
             require(expected[key] == value, f"boundary outcome drifted: {key}")
         print("Native and Verus receipt SHA-256:", sha256(n.encode()).hexdigest())

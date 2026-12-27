@@ -107,15 +107,12 @@ impl Fixture {
         if settings.1 != "on" || settings.2 != "on" {
             return Err("database benchmark requires fsync=on and full_page_writes=on".into());
         }
-        // Hold the explicit loaded/analyzed/vacuumed states stable for read
-        // comparisons. Writes, lifecycle and ready samples keep server defaults.
         if matches!(case, Case::Read(_) | Case::Export(_)) {
             disable_fixture_autovacuum(&self.pool, catalog).await?;
         }
         Ok(settings.0.parse::<u64>()?)
     }
 
-    /// Cluster-wide WAL, including unrelated activity. Sample outside timed work.
     pub async fn wal_position(&self) -> SuiteResult<u64> {
         let position: i64 = sqlx::query_scalar(
             "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0')::bigint",

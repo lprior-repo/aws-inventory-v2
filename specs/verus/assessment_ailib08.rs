@@ -369,4 +369,4 @@ fn production_admission_composes_kind_coverage_and_identity_checks() {
 fn main() {
 }
 
-} // verus!
+}

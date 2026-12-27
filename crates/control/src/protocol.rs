@@ -1,6 +1,3 @@
-//! A single request per connection, with length checked before allocation.
-//! Cancellation or a timeout invalidates the entire stream; frames are never
-//! resumed after a partial read/write. Reports use bounded data frames.
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{Error, MAX_FRAME_BYTES, Report, Result};

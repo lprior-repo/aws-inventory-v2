@@ -51,5 +51,5 @@ fn production_incomplete_evidence_is_unknown(amount: i128) {
     assert(classified_amount == amount);
 }
 
-} // verus!
+}
 fn main() {}

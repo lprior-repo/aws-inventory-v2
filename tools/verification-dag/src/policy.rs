@@ -124,8 +124,6 @@ impl Policy {
         }
         let mut changed = BTreeSet::new();
         scan_generated(generated, generated, &mut changed)?;
-        // Proof edits are reflected in generated Verus sources; a byte-frozen file
-        // cannot be changed relative to the policy. Always scan both full sets.
         closure.extend(changed.iter().cloned());
         let ledger: Vec<_> = self
             .trusted

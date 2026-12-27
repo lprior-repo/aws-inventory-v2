@@ -22,9 +22,6 @@ pub(super) async fn record(
     sweep: &SweepId,
     account: &AccountId,
 ) -> Result<(), StoreError> {
-    // Every canonical scope starts with this account prefix; 0xff sorts after
-    // the next length-prefixed field. The existing scope-key index serves both
-    // account bounds and the keyset cursor without scanning other accounts.
     let mut lower = Vec::with_capacity(16);
     crate::inventory::work::transitions::put_text(&mut lower, account.as_str())?;
     let mut upper = lower.clone();
@@ -43,8 +40,6 @@ pub(super) async fn record(
             break;
         }
         insert(tx, sweep, &rows).await?;
-        // Expose the seek after a full page. Short histories retain their
-        // existing generic plan; the loop still runs until an empty page.
         query = if rows.len() == PAGE_SIZE {
             CONTINUATION
         } else {

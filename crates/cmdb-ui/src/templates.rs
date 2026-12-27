@@ -4,10 +4,7 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // App palette: one role-named entry per colour the DSL uses. Change a value here and
-    // every screen that paints that role follows. Read as mod.tokens.<name>.
     mod.tokens = {
-        // surfaces
         bg: #071522
         surface: #0b1d2b
         surface_raised: #x122e3d
@@ -16,12 +13,10 @@ script_mod! {
         surface_muted: #56717d
         scrim: #0000008c
         transparent: #00000000
-        // lines
         border: #25414d
         border_strong: #315968
         border_subtle: #0b1d29
         border_hover: #9fc3cb
-        // text
         text_strong: #ffffff
         text: #eaf5f5
         text_secondary: #c1d0dc
@@ -30,7 +25,6 @@ script_mod! {
         text_faint: #78919a
         text_link: #67d7c9
         text_bright: #d8e3e8
-        // intent
         accent: #55d9cb
         accent_strong: #71dcdb
         selection: #42d6c4
@@ -38,7 +32,6 @@ script_mod! {
         info: #9acaff
         success: #a4e3dc
         danger: #ff7a90
-        // service hues
         hue_1: #55d9cb
         hue_2: #f0b429
         hue_3: #c792ea
@@ -49,8 +42,6 @@ script_mod! {
         hue_neutral: #7d8696
     }
 
-    // Inventory controls use a flat face. A single distance evaluation preserves
-    // their rounded border and animated states at desktop scale.
     let InventoryButton = ButtonFlatter{
         draw_bg +: {
             pixel: fn() {
@@ -66,7 +57,6 @@ script_mod! {
                     .mix(Pal.premul(self.color_hover), self.hover)
                     .mix(Pal.premul(self.color_down), self.down)
                     .mix(Pal.premul(self.color_disabled), self.disabled)
-                // Hover light: white at 6% alpha at the top edge, fading to nothing at 60% height.
                 let sheen = vec4(1.0) * (0.06 * self.hover * (1.0 - clamp(self.pos.y / 0.6, 0.0, 1.0)))
                 let fill = sheen + base_fill * (1.0 - sheen.w)
                 let border = Pal.premul(self.border_color)
@@ -74,7 +64,6 @@ script_mod! {
                     .mix(Pal.premul(self.border_color_hover), self.hover)
                     .mix(Pal.premul(self.border_color_down), self.down)
                     .mix(Pal.premul(self.border_color_disabled), self.disabled)
-                // Focus: a 1px brighter ring drawn inside the border, so the quad and the text never move.
                 let ring = clamp(0.5 - abs(distance + 1.5) / aa, 0.0, 1.0) * self.focus
                 let ring_colour = Pal.premul(mix(self.border_color_focus, vec4(1.0), 0.35)) * 0.7
                 let body = fill * interior + border * (coverage - interior)
@@ -99,11 +88,6 @@ script_mod! {
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
-    // Sortable column headings: the column-head type on a flat button. The active
-    // column shows its direction as a caret icon after the label (see table/sort.rs
-    // and app/actions.rs): a transparent colour hides it on inactive columns, and
-    // `rotation_angle` turns the down caret to point up. A header draws no box at all, not even the
-    // keyboard focus ring: focus shows as text.
     mod.widgets.ColumnSort = InventoryButton{
         height: Fit
         margin: 0
@@ -118,12 +102,9 @@ script_mod! {
         }
         draw_icon_end +: {
             svg: crate_resource("self:resources/icons/caret_down.svg")
-            // Hidden by a transparent colour. Opacity is not used: the button's
-            // disabled animator sets icon opacity to 1.0 at startup.
             color: mod.tokens.transparent
             rotation_angle: instance(0.0)
             transform_svg_point: fn(pos: vec2) -> vec2 {
-                // Turns the caret about its own centre, as the icon-rotated preset does.
                 let center = self.rect_size * 0.5
                 let scaled = pos - center
                 let cs = cos(self.rotation_angle)
@@ -140,9 +121,6 @@ script_mod! {
         }
     }
 
-    // App icons: 16px single-colour SVGs from resources/icons, inked in the muted
-    // token. Each named preset is an Icon, so it sizes to its walk and draws
-    // through the same SVG path as the built-in icon set.
     mod.widgets.AppIcon = mod.widgets.Icon{
         icon_walk: Walk{width: 16.0 height: 16.0}
         draw_icon +: {color: mod.tokens.text_muted}
@@ -185,9 +163,6 @@ script_mod! {
         draw_text.text_style: theme.font_code
     }
 
-    // Detail values that act as filters. Their text starts on the same column as
-    // the FieldKey/FieldValue labels (Label padding is 3) and ellipsizes inside
-    // the inspector instead of running past its edge.
     mod.widgets.DetailLink = InventoryButton{
         width: Fill height: 22
         margin: 0
@@ -231,8 +206,6 @@ script_mod! {
         draw_bg.color: mod.tokens.selection
     }
 
-    // Rail facet chips fill their row exactly (no vertical margin, which used to
-    // push the bottom border out of the 26px row) and ellipsize long values.
     mod.widgets.FilterChip = InventoryButton{
         width: Fill height: 26
         margin: 0
@@ -261,7 +234,6 @@ script_mod! {
         }
     }
 
-    // A checkbox whose mark box reads clearly on the dark rail in both states.
     mod.widgets.RailCheck = CheckBoxFlat{
         width: Fill height: 26
         padding: Inset{left: 2 right: 2 top: 0 bottom: 0}
@@ -337,7 +309,6 @@ script_mod! {
         }
     }
 
-    // The Refresh control: a flat tab that leads with the refresh arrow.
     mod.widgets.RefreshTab = mod.widgets.ViewTab{
         icon_walk: Walk{width: 12.0 height: 12.0 margin: Inset{right: 5}}
         draw_icon +: {
@@ -350,7 +321,6 @@ script_mod! {
         width: Fill height: Fit
         flow: Down spacing: theme.space_2
         padding: Inset{top: theme.space_2}
-        // The block takes the pointer so a long name can show its full text in a tip.
         detail_name_block := View{
             width: Fill height: Fit cursor: MouseCursor.Default
             detail_name := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: theme.color_white draw_text.text_style: theme.font_title_s}
@@ -397,7 +367,6 @@ script_mod! {
         View{
             width: Fill height: Fit flow: Down spacing: 1
             mod.widgets.FieldKey{text: "LAST CHANGED · UTC"}
-            // Two lines, so the relative age after the instant is not ellipsized away.
             detail_last_changed := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
         detail_hash_block := View{

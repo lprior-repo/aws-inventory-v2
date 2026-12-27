@@ -1,9 +1,3 @@
-//! Public offline portable consumer shared with the desktop binary.
-//!
-//! The reader and projection are the production sources under `worker/`; this
-//! module gives integration consumers access without importing binary-only UI
-//! or database modules.
-
 use crate::data::{Estate, Row};
 use inventory_assessment::{
     evidence::estate::{EstateDisposition, EstateRecord},
@@ -84,10 +78,6 @@ impl From<PortableError> for PortableReadError {
     }
 }
 
-/// A completely read and validated desktop publication.
-///
-/// Validation happens before the binary converts this value into its retained
-/// `Deployed` state, so external consumers exercise the same publication gate.
 pub struct PortableDeployment {
     keys: Vec<ResourceKey>,
     rows: Arc<Vec<Row>>,
@@ -114,8 +104,6 @@ impl PortableDeployment {
                 .checked_add(1)
                 .ok_or_else(|| PortableReadError::invalid("portable desktop count overflow"))?;
         }
-        // The deployed denominator comes from the actual consuming rows;
-        // every other denominator comes from the actual Estate records.
         desktop.deployed = u64::try_from(rows.len())
             .map_err(|_| PortableReadError::invalid("portable row count overflow"))?;
         match portable_publication_decision(true, cli, desktop, tags) {
@@ -171,7 +159,6 @@ impl PortableDeployment {
         }
     }
 
-    /// Splits the validated value for the binary's retained `Deployed` state.
     pub fn into_deployed_parts(self) -> DeployedParts {
         DeployedParts {
             keys: self.keys,
@@ -182,7 +169,6 @@ impl PortableDeployment {
     }
 }
 
-/// The validated publication split for the binary's retained `Deployed` state.
 pub struct DeployedParts {
     pub keys: Vec<ResourceKey>,
     pub rows: Arc<Vec<Row>>,

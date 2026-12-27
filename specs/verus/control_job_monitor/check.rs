@@ -1,4 +1,3 @@
-//! Reproduce the bounded controller-monitor receipt checks without Python.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -131,7 +130,7 @@ fn program(root: &Path, scratch: &Path) -> Result<String> {
     pin(
         scratch,
         &service.join("execution.rs"),
-        "37e3b0801453ed342b9748ae31ccee589ede89cee1612ccfd83d210213f2e724",
+        "d4e535c20ce9da061e2bda3351cbd8d5c3e3868cd491a8a826c79b9419d38a34",
     )?;
     let monitor = service.join("monitor.rs");
     pin(
@@ -143,12 +142,15 @@ fn program(root: &Path, scratch: &Path) -> Result<String> {
     let imports = "use std::future::Future;\nuse inventory_control::{Claim, ControlStore, Error, Result};\nuse tokio_util::sync::CancellationToken;\n\n";
     Ok(format!(
         "{imports}{}{}",
-        span(&source, "pub(super) async fn guarded(", "\n/// Drain")?,
+        span(
+            &source,
+            "pub(super) async fn guarded(",
+            "\npub(super) async fn join_all("
+        )?,
         span(&source, "pub(super) async fn job(", "\n#[cfg(test)]")?
     ))
 }
 
-// Parse the package identity fields of Cargo-generated lockfiles, not arbitrary TOML.
 fn lock_ids(path: &Path) -> Result<BTreeSet<LockEntry>> {
     let text = fs::read_to_string(path)?;
     let mut set = BTreeSet::new();

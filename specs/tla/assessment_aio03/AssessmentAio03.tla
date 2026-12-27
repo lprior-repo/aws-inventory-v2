@@ -19,16 +19,13 @@ DateOk(d) == d \in SupportedDates
 
 SourceLengths == {0, 1, 2, MaxSourceLength - 1, MaxSourceLength, MaxSourceLength + 1}
 
-\* The provenance byte limit exceeded by exactly one byte.
 SourceTooLongRow ==
     [runtime |-> "nodejs22.x", kind |-> "Deprecation", date |-> "2031-04-05",
      sourceLen |-> MaxSourceLength + 1]
 
-\* Known runtime milestone row that must be retained exactly.
 HappyRow ==
     [runtime |-> "python3.13", kind |-> "Deprecation", date |-> "2031-04-05", sourceLen |-> 1]
 
-\* Block milestone: its date must land in the block slot, not the deprecation one.
 BlockRow ==
     [runtime |-> "nodejs", kind |-> "Block", date |-> "2031-10-05",
      sourceLen |-> MaxSourceLength]
@@ -37,7 +34,6 @@ NearLimitRow ==
     [runtime |-> "nodejs", kind |-> "Deprecation", date |-> "2031-10-05",
      sourceLen |-> MaxSourceLength - 1]
 
-\* Real leap day accepted at the provenance limit; block date stays absent.
 BoundaryRow ==
     [runtime |-> "nodejs22.x", kind |-> "Deprecation", date |-> "2032-02-29",
      sourceLen |-> MaxSourceLength]
@@ -45,29 +41,23 @@ BoundaryRow ==
 ProvidedRow ==
     [runtime |-> "provided.al2", kind |-> "Block", date |-> "2032-03-01", sourceLen |-> 2]
 
-\* Four independent defects at once; carried only by the precedence oracle.
 UnknownAdverseRow ==
     [runtime |-> "runtime.unknown", kind |-> "ExtendedSupportEnd", date |-> "2032-02-30",
      sourceLen |-> 0]
 
-\* Adverse witness: otherwise fully valid, the runtime id alone is unsupported.
 UnknownRow ==
     [runtime |-> "runtime.unknown", kind |-> "Deprecation", date |-> "2031-04-05",
      sourceLen |-> 1]
 
-\* Case-sensitive allowlist: a case-folding regression accepts this row.
 WrongCaseRow ==
     [runtime |-> "Python3.13", kind |-> "Deprecation", date |-> "2031-04-05", sourceLen |-> 1]
 
-\* Prefix matching regression accepts this row.
 UnknownVariantRow ==
     [runtime |-> "python3.test", kind |-> "Deprecation", date |-> "2031-04-05", sourceLen |-> 1]
 
-\* The bare family name is not a runtime id.
 UnknownPythonRow ==
     [runtime |-> "python", kind |-> "Deprecation", date |-> "2031-04-05", sourceLen |-> 1]
 
-\* An empty runtime id is unsupported input, never a wildcard.
 UnknownEmptyRuntimeRow ==
     [runtime |-> "", kind |-> "Deprecation", date |-> "2031-04-05", sourceLen |-> 1]
 
@@ -82,26 +72,18 @@ DateBeforeSourceLimitRow ==
     [runtime |-> "python3.13", kind |-> "Block", date |-> "2032-02-30",
      sourceLen |-> MaxSourceLength + 1]
 
-\* Valid runtime, kind and date but no provenance: a provenance rejection that
-\* must not be reported as an unsupported runtime.
 MissingSourceRow ==
     [runtime |-> "nodejs22.x", kind |-> "Deprecation", date |-> "2031-04-05", sourceLen |-> 0]
 
-\* One day past the accepted leap-day milestone: adjacent and invalid.
 AdjacentInvalidDateRow ==
     [runtime |-> "nodejs22.x", kind |-> "Deprecation", date |-> "2032-02-30", sourceLen |-> 1]
 
-\* Out-of-range month, otherwise fully valid: parser boundary, not admission.
 InvalidMonthRow ==
     [runtime |-> "nodejs22.x", kind |-> "Deprecation", date |-> "2031-13-01", sourceLen |-> 1]
 
-\* Empty date is missing evidence, never a zero-valued milestone.
 EmptyDateRow ==
     [runtime |-> "nodejs22.x", kind |-> "Deprecation", date |-> "", sourceLen |-> 1]
 
-\* Day 31 of a thirty-day month with no provenance: both invalid date and
-\* missing source hold, and the date check must win. The success/failure boolean
-\* alone cannot distinguish the two errors here.
 DateOverlapRow ==
     [runtime |-> "python3.13", kind |-> "Deprecation", date |-> "2031-04-31",
      sourceLen |-> 0]
@@ -115,8 +97,6 @@ Rows ==
 
 NoRow == [runtime |-> "none", kind |-> "none", date |-> "none", sourceLen |-> 0]
 
-\* The transition function under test. Safety is stated independently of this
-\* definition, so a mutation here cannot satisfy both sides.
 ErrorFor(row) ==
     IF ~RuntimeOk(row.runtime) THEN "UnsupportedRuntime"
     ELSE IF ~KindOk(row.kind) THEN "UnsupportedMilestoneKind"
@@ -128,8 +108,6 @@ ErrorFor(row) ==
 OutcomeFor(row) ==
     IF ErrorFor(row) = "none" THEN "accepted" ELSE "rejected"
 
-\* Independent admission oracle, stated from raw row fields without ErrorFor or
-\* OutcomeFor.
 Admissible(row) ==
     /\ row.runtime \in SupportedRuntimes
     /\ row.kind \in SupportedKinds
@@ -216,7 +194,6 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-
 TypeOK ==
     /\ phase \in {"ready", "done"}
     /\ attemptNo \in 0..3
@@ -237,10 +214,6 @@ TypeOK ==
     /\ \A row \in Rows :
         /\ row.runtime \in RuntimeIds
         /\ row.sourceLen \in SourceLengths
-
-\* ---------- Independent admission oracles ----------
-\* Each of these is stated from raw row fields, never from ErrorFor/OutcomeFor,
-\* so a special case that only fits one concrete fixture cannot satisfy them.
 
 IndependentAdmissionGate ==
     ((outcome = "accepted") <=>
@@ -309,9 +282,6 @@ OutcomeMatchesInput ==
      THEN (outcome = "none" /\ error = "none")
      ELSE (outcome = OutcomeFor(current) /\ error = ErrorFor(current)))
 
-\* Exact error per multi-defect fixture: this is what a success/failure boolean
-\* cannot check. DateOverlapRow is the overlapping-date case where only the
-\* date-before-source precedence distinguishes the two rejections.
 ErrorPrecedence ==
     /\ (current = UnknownAdverseRow => error = "UnsupportedRuntime")
     /\ (current = WrongCaseRow => error = "UnsupportedRuntime")
@@ -327,8 +297,6 @@ ErrorPrecedence ==
     /\ (current = DateOverlapRow => error = "InvalidDate")
     /\ (current = MissingSourceRow => error = "MissingSourceId")
     /\ (current = SourceTooLongRow => error = "SourceIdTooLong")
-
-\* ---------- Visible publication: whole, exact, never a staged value ----------
 
 NoPublicationBeforeDecision ==
     ((outcome = "none") =>
@@ -366,9 +334,6 @@ PreviousPublicationExactness ==
            /\ previousDeprecation = "absent"
            /\ previousBlock = "absent"))
 
-\* The visible slot only ever holds the just-decided row or nothing: it is
-\* replaced whole, never partially rewritten (no staged or half-built value),
-\* and it never lags behind the decision it is supposed to publish.
 VisiblePublicationReplacement ==
     ((published # previousPublished) =>
         (published = NoRow \/ published = current))
@@ -384,8 +349,6 @@ NoUnsupportedPublication ==
     /\ ((published # NoRow) => published.runtime \in SupportedRuntimes)
     /\ ((previousPublished # NoRow) => previousPublished.runtime \in SupportedRuntimes)
 
-\* Both slots agree with the visible row, and each slot matches the row's kind:
-\* a block date can never surface in the deprecation slot or vice versa.
 PublicationFieldsCoherent ==
     /\ ((deprecation # "absent") =>
             (published # NoRow
@@ -403,8 +366,6 @@ PublicationFieldsCoherent ==
 DeprecationBlockExclusive ==
     ~((deprecation # "absent") /\ (block # "absent"))
 
-\* ---------- Boundary witnesses on the accepted row ----------
-
 BoundaryDeprecationNoBlock ==
     ((outcome = "accepted" /\ current \in Rows /\ current.kind = "Deprecation") =>
         (deprecation = current.date /\ block = "absent"))
@@ -412,8 +373,6 @@ BoundaryDeprecationNoBlock ==
 BoundaryBlockNoDeprecation ==
     ((outcome = "accepted" /\ current \in Rows /\ current.kind = "Block") =>
         (block = current.date /\ deprecation = "absent"))
-
-\* ---------- Repeat evidence ----------
 
 ConsecutiveSuccessExactness ==
     ((successStreak = 2) =>
@@ -434,8 +393,6 @@ PositiveStreakNeedsPublication ==
     ((successStreak > 0) =>
         (published = current /\ current # NoRow))
 
-\* ---------- Witnesses ----------
-
 ReachedHappy ==
     /\ attemptNo = 2
     /\ previousSuccessStreak = 1
@@ -452,9 +409,6 @@ ReachedHappy ==
     /\ block = "absent"
     /\ successStreak = 2
 
-\* Program order valid, repeat, then immediately rejected: attempt 3 is the
-\* otherwise-valid row whose runtime id alone is unsupported, and no prior
-\* success stays visible.
 ReachedFailure ==
     /\ attemptNo = 3
     /\ previousSuccessStreak = 2
@@ -471,9 +425,6 @@ ReachedFailure ==
     /\ deprecation = "absent"
     /\ block = "absent"
 
-\* Boundary: a real leap-day deprecation at the byte limit is retained with the
-\* block date absent, then the adjacent invalid date is rejected without
-\* reviving the publication.
 ReachedEdge ==
     /\ attemptNo = 2
     /\ previousSuccessStreak = 1
@@ -493,6 +444,5 @@ ReachedEdge ==
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
 NotReachedEdge == ~ReachedEdge
-
 
 ====

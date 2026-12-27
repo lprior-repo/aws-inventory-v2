@@ -86,7 +86,7 @@ fn claim_uses_canonical_selection_order_and_excludes_unavailable() -> TestResult
     unavailable.mark_region_unavailable();
     queue.seed(&[aa, unavailable, z, duplicate])?;
     let lease = claim_one(&mut queue, 1)?;
-    assert_eq!(lease.scope().operation().as_str(), "Z"); // MD5 priority precedes scope bytes.
+    assert_eq!(lease.scope().operation().as_str(), "Z");
     assert_eq!(lease.token(), Some([1].as_slice()));
     assert_eq!(lease.pending_work(), Some(2));
     let both = queue.claim(&queue.sweep.clone(), 21, 20, 2, false)?;
@@ -224,7 +224,7 @@ fn due_work_competes_with_ready_work_without_selecting_future_leases() -> TestRe
     let old_a = claim_one(&mut queue, 0)?;
     let b = claim_one(&mut queue, 10)?;
     check_expiry_index(&queue);
-    let a = claim_one(&mut queue, 31)?; // A and B are due, C is ready.
+    let a = claim_one(&mut queue, 31)?;
     assert_eq!(a.scope(), old_a.scope());
     assert_eq!(a.pending_work(), Some(3));
     assert!(a.generation() > old_a.generation());

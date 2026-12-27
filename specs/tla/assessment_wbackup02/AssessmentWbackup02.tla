@@ -212,8 +212,6 @@ NotReachedScopeRecovery ==
         Result(RedundantIncomplete), Result(RedundantValid),
         Result(RedundantIncomplete)>>)
 
-\* Design constant of this model, not a pricing or overflow proof: the model
-\* has no arithmetic, so every result is unpriced and carries no savings.
 UnpricedDesignHoldsByConstruction ==
     /\ current.savingsMicros = NoValue
     /\ current.economicEffect \in {"none", "hygiene-only"}
@@ -237,9 +235,6 @@ ProjectionIdentityContract ==
           history[i].evidence.subjectMatches # TRUE =>
               history[i].classification \in {"not-assessed-identity", "not-eligible"}
 
-\* Publication is not modelled as a separate state: a finding is the only
-\* classification that may be published, so the gate is checked on the
-\* classifier output for scope-incomplete evidence.
 ScopeCannotPublish ==
     /\ (current.evidence.check = RedundantCheck /\
         current.evidence.inventoryComplete # TRUE =>

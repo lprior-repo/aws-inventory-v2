@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run all bounded models, or pass one or more area directories or .cfg files.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,8 +18,6 @@ if [[ ${1:-} == --bounded ]]; then
 fi
 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:--Xmx4g -XX:+UseParallelGC}"
 workers="${TLC_WORKERS:-4}"
-# Each area keeps its own witnesses.tsv so a stale branch can only bring back
-# rows for areas it touched. A revived shared manifest means a rebase kept it.
 [[ ! -e specs/tla/witnesses.tsv ]] ||
     { echo "verify-tla: specs/tla/witnesses.tsv is retired; move its rows to specs/tla/<area>/witnesses.tsv" >&2; exit 2; }
 for manifest in specs/tla/*/witnesses.tsv; do
@@ -41,8 +38,6 @@ for manifest in specs/tla/*/witnesses.tsv; do
         { echo "verify-tla: duplicate or malformed witness in $manifest" >&2; exit 2; }
 done
 
-# A few areas predate the Module.variant.cfg convention. Resolve each of
-# these explicitly when multiple specs share a directory. Never run a TTrace.
 module_for() {
     local dir=$1 base=$2 stem=${2%%.*} file
     if [[ -f "$dir/$stem.tla" && $stem != *_TTrace_* ]]; then

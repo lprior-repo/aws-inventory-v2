@@ -29,7 +29,6 @@ pub(super) struct Held<'a> {
     pub deferred: Option<lifecycle::Deferred<'a>>,
 }
 
-/// The sole constructor takes both existing transaction-level fences in order.
 #[cfg(feature = "memory-shadow")]
 pub(super) struct ShadowFences<'t, 'c> {
     tx: &'t mut Transaction<'c, Postgres>,
@@ -69,10 +68,6 @@ impl Plan {
             .map(Group::resource)
             .collect();
         let mut held = base.clone();
-        // Child admission changes lifecycle state and must take the exclusive
-        // reference fence before any writes. Two shared child-producing
-        // commits can otherwise each hold a different lifecycle tuple and
-        // deadlock while inserting their children in opposite order.
         let child_producing = prepared.inputs.iter().any(|input| {
             input
                 .item
@@ -111,8 +106,6 @@ impl Plan {
         }
     }
 
-    /// None means the caller must roll back before retrying. Never upgrade the
-    /// shared reference gate, or acquire additional group locks out of order.
     pub(super) async fn acquire<'a>(
         &mut self,
         tx: &mut Transaction<'_, Postgres>,
@@ -149,8 +142,6 @@ impl Plan {
                 return Ok(None);
             }
         };
-        // Admission takes the lifecycle gate before coordinator rows. Match
-        // that order and never wait on a coordinator while holding work rows.
         prepared.validate_coordinators(tx).await?;
         if self.mode == Mode::Shared {
             if !self.concurrent(tx).await? {
@@ -163,8 +154,6 @@ impl Plan {
             }
             group::lock(tx, &groups).await?;
         }
-        // A same-lease advance changes the exact lease deadline. If terminal
-        // discovery raced another successful commit, this check rejects it.
         prepared.validate_leases(tx).await?;
         Ok(Some(Held { drains, deferred }))
     }
@@ -198,8 +187,6 @@ impl Plan {
             }
             group::lock(tx, &self.held).await?;
         }
-        // READ COMMITTED supplies a fresh snapshot here, after every lock wait.
-        // This reread is required even when the original set was empty.
         let Some(required) = discovery::required(tx, &request).await? else {
             self.fallback();
             return Ok(false);
@@ -209,8 +196,6 @@ impl Plan {
         Ok(complete)
     }
 
-    /// Retained lower-priority facets can activate references absent from both
-    /// the incoming page and the previous active candidate index.
     pub(super) fn covers(&mut self, states: &BTreeMap<&ResourceKey, State<'_>>) -> bool {
         if self.mode != Mode::Shared {
             return true;

@@ -1,30 +1,18 @@
 use super::*;
 
-/// PortalList items drawn for `visible_len` rows: one `Empty` item when nothing
-/// matches, otherwise one item per row.
 pub(super) fn item_count(visible_len: usize) -> usize {
     visible_len.max(1)
 }
 
-/// Longest friendly kind text, in characters, whose pill hugs it. The kind column
-/// holds about 21 characters at body size once the pill's padding is taken off, so
-/// 18 leaves a margin; longer kinds fill the column and truncate with an ellipsis.
 const KIND_HUG_MAX_CHARS: usize = 18;
 
-/// Whether a kind's pill hugs its friendly text (short kinds) rather than filling
-/// the kind column and truncating (long kinds).
 pub(super) fn kind_pill_hugs(friendly: &str) -> bool {
     friendly.chars().count() <= KIND_HUG_MAX_CHARS
 }
 
-/// Content height of the empty block: the search glyph (16), title, detail and the Clear
-/// filters button, with the 10-point gaps between them.
 const EMPTY_BLOCK_HEIGHT: f64 = 118.0;
-/// Content height of the loading line.
 const LOADING_BLOCK_HEIGHT: f64 = 20.0;
 
-/// Top margin that centres a block of `block_height` in a table of `table_height`.
-/// Never negative: a table shorter than the block puts the block at the top.
 pub(super) fn empty_block_top(table_height: f64, block_height: f64) -> f64 {
     ((table_height - block_height) / 2.0).max(0.0)
 }
@@ -36,8 +24,6 @@ pub(super) fn draw_empty(
     loading: bool,
     table_height: f64,
 ) {
-    // The list offers a slot for every visible position; only the first gets the
-    // empty block, so the message is not repeated down the page.
     let mut drawn = false;
     let block_height = if loading {
         LOADING_BLOCK_HEIGHT

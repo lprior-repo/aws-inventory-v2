@@ -12,8 +12,6 @@ pub(crate) struct Batch {
     pub items: Vec<WorkCommit>,
     pub deliveries: Vec<Delivery>,
     counts: BatchCounts,
-    // Until commit, items are append-only. Keep their indices and cached
-    // hashes here and resolve collisions against the original leases.
     scopes: HashTable<(u64, usize)>,
     hasher: RandomState,
 }

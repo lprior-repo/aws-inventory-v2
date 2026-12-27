@@ -305,8 +305,6 @@ impl RecordBuilder {
             .as_ref()
             .is_some_and(|hashes| hashes.len() >= MAX_MAP_INDEX_KEYS)
         {
-            // Keep auxiliary memory bounded. Very wide maps beyond this point
-            // retain the original equality check as their membership path.
             frame.key_hashes = None;
             frame.key_index_disabled = true;
         } else if let Some(hashes) = frame.key_hashes.as_mut() {
