@@ -341,6 +341,57 @@ pub(super) fn signed_magnitude(low: u64, middle: u64, high: u64, negative: bool)
     Some(if negative { -amount } else { amount })
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some(),
+    result.is_some() ==> (result->Some_0).0 as int == value as int % 18446744073709551616int,
+    result.is_some() ==> (result->Some_0).1 as int == value as int / 18446744073709551616int,
+    result.is_some() ==> value as int == magnitude192((result->Some_0).0, (result->Some_0).1, 0),
+))]
+#[cfg_attr(flux, flux::sig(fn(value: u128[@v]) ->
+    Option<(u64[v % 18446744073709551616], u64[v / 18446744073709551616])>[v / 18446744073709551616 <= u64::MAX]))]
+pub(super) fn split_u128(value: u128) -> Option<(u64, u64)> {
+    let middle = value / 18446744073709551616u128;
+    if middle > u64::MAX as u128 {
+        return None;
+    }
+    Some(((value % 18446744073709551616u128) as u64, middle as u64))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(overflow => ensures
+    overflow == (magnitude192(*old(low), *old(middle), *old(high)) + value as int
+        >= 6277101735386680763835789423207666416102355444464034512896int),
+    overflow ==> (*final(low) == *old(low) && *final(middle) == *old(middle) && *final(high) == *old(high)),
+    !overflow ==> magnitude192(*final(low), *final(middle), *final(high))
+        == magnitude192(*old(low), *old(middle), *old(high)) + value as int,
+))]
+#[cfg_attr(flux, flux::sig(fn(low: &strg u64[@l], middle: &strg u64[@m], high: &strg u64[@h], value: u128[@v])
+    -> bool[(v / 18446744073709551616) > u64::MAX || h + (if m + (v / 18446744073709551616) > u64::MAX || flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) > u64::MAX]
+    ensures low: u64[if (v / 18446744073709551616) > u64::MAX || h + (if m + (v / 18446744073709551616) > u64::MAX || flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) > u64::MAX { l } else { flux_core::num::wrap_once(l + (v % 18446744073709551616), 0, u64::MAX) }],
+            middle: u64[if (v / 18446744073709551616) > u64::MAX || h + (if m + (v / 18446744073709551616) > u64::MAX || flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) > u64::MAX { m } else { flux_core::num::wrap_once(flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }), 0, u64::MAX) }],
+            high: u64[if (v / 18446744073709551616) > u64::MAX || h + (if m + (v / 18446744073709551616) > u64::MAX || flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) > u64::MAX { h } else { h + (if m + (v / 18446744073709551616) > u64::MAX || flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) }]))]
+pub(super) fn add_magnitude(
+    low: &mut u64,
+    middle: &mut u64,
+    high: &mut u64,
+    value: u128,
+) -> bool {
+    let (low_part, middle_part) = match split_u128(value) {
+        Some(parts) => parts,
+        None => return true,
+    };
+    let (next_low, next_middle, next_high) =
+        match add_magnitude_limbs(*low, *middle, *high, low_part, middle_part) {
+            Some(sum) => sum,
+            None => return true,
+        };
+    *low = next_low;
+    *middle = next_middle;
+    *high = next_high;
+    false
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 struct WideSum {
@@ -383,27 +434,7 @@ impl WideSum {
                 &mut self.positive_high,
             )
         };
-        Self::add_magnitude(low, middle, high, value.unsigned_abs())
-    }
-
-    fn add_magnitude(low: &mut u64, middle: &mut u64, high: &mut u64, value: u128) -> bool {
-        let low_part = match u64::try_from(value & u128::from(u64::MAX)) {
-            Ok(part) => part,
-            Err(_) => return true,
-        };
-        let middle_part = match u64::try_from(value >> 64) {
-            Ok(part) => part,
-            Err(_) => return true,
-        };
-        let (next_low, next_middle, next_high) =
-            match add_magnitude_limbs(*low, *middle, *high, low_part, middle_part) {
-                Some(sum) => sum,
-                None => return true,
-            };
-        *low = next_low;
-        *middle = next_middle;
-        *high = next_high;
-        false
+        add_magnitude(low, middle, high, value.unsigned_abs())
     }
 
     fn compare_magnitudes(&self) -> Ordering {
