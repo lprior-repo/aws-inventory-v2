@@ -61,8 +61,6 @@ impl Fixture {
     }
 
     pub fn scope_for(&self, ordinal: u32) -> TestResult<ScopeKey> {
-        // Distinct scopes in one sweep keep the same account. Vary the parent
-        // key so the admission and lease tests still exercise independent work.
         let parent = inventory_core::inventory::ResourceKey {
             account: self.scope.account().clone(),
             region: self.scope.region().clone(),

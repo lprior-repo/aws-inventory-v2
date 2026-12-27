@@ -1,14 +1,7 @@
-//! Kani harnesses for the model invariants the pure kernels own
-//! (`specs/tla/client_report/README.md`, *Invariants*). They use only the
-//! dependency-free `decision` module, so they run in
-//! `verification/client-report-kani`.
-
 use super::*;
 
 const ITEMS: usize = 5;
 
-/// `EstateConservation`: deployed + excluded + unknown + unreadable equals
-/// the selection, and each count is exactly its disposition's resources.
 #[kani::proof]
 #[kani::unwind(7)]
 fn estate_counts_conserve_the_selection() {
@@ -25,7 +18,6 @@ fn estate_counts_conserve_the_selection() {
     assert!(counts.unknown == of(Disposition::Unknown));
     assert!(counts.unreadable == of(Disposition::Unreadable));
     assert!(counts.deployed + counts.excluded + counts.unknown + counts.unreadable == len);
-    // Unknown and unreadable never enter the view as classified.
     for item in selection {
         assert!(
             (coverage(*item) == Coverage::Unknown)
@@ -34,9 +26,6 @@ fn estate_counts_conserve_the_selection() {
     }
 }
 
-/// `CoverageHonest`, status half: complete iff every resource is classified
-/// and every scope (at least one) is complete; a gap or orphan is never
-/// complete.
 #[kani::proof]
 fn section_status_follows_the_rule() {
     let counts: Counts = kani::any();
@@ -56,8 +45,6 @@ fn section_status_follows_the_rule() {
     }
 }
 
-/// `NoTruncation`: every bound refuses one past its limit, in the model's
-/// order, and nothing over a bound is ever admitted.
 #[kani::proof]
 fn caps_refuse_never_truncate() {
     let resources: usize = kani::any();
@@ -94,9 +81,6 @@ fn caps_refuse_never_truncate() {
     }
 }
 
-/// `QueryHonest`: withheld reasons in the query command's order, an answer
-/// only after the gate, the capture and a complete run, and only the
-/// environment (time) refuses the report.
 #[kani::proof]
 fn query_withholding_follows_the_commands_order() {
     let gate: Option<Gate> = kani::any();

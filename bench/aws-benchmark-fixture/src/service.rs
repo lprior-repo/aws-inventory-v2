@@ -91,7 +91,6 @@ impl<'a> Service<'a> {
         };
         if existing.is_none() {
             self.create(name).await?;
-            // Success requires proof of ownership, not just a returned create call.
             if matches!(self.kind, Kind::Sfn | Kind::Rules)
                 && self.existing(name, false).await?.is_none()
             {
@@ -204,8 +203,6 @@ impl<'a> Service<'a> {
         )
     }
 
-    /// Re-proves ownership for one destructive attempt. It runs after pacing and
-    /// immediately before each send, so a retry never deletes on an older probe.
     async fn confirm_owned(&self, name: &str, may_be_propagating: bool) -> Result<(), CallError> {
         self.probe(name, may_be_propagating).await.map(|_| ())
     }

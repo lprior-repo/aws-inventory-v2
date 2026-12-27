@@ -19,9 +19,7 @@ impl std::error::Error for TestError {}
 
 const CATALOG: &[u8] = b"reviewed catalog bytes";
 const DIGEST: [u8; 32] = [7; 32];
-/// `{"State": {"Name": "running"}}`, as in the cmdb-ui fixture.
 const RUNNING: &str = "a1655374617465a1644e616d656772756e6e696e67";
-/// `{"State": {"Name": "stopped"}}`.
 const STOPPED: &str = "a1655374617465a1644e616d656773746f70706564";
 const ACCOUNT: &str = "111111111111";
 const OTHER: &str = "222222222222";
@@ -69,7 +67,6 @@ fn tag(observed_at_ms: i64) -> StoredTag {
     }
 }
 
-/// One resource per id in `us-east-1`, every row tagged, one complete scope.
 fn read(ids: &[&str]) -> Read {
     let mut read = Read {
         catalog: Some(CATALOG.to_vec()),
@@ -877,8 +874,6 @@ fn fold_scope_keeps_one_entry_per_tuple_and_refuses_past_the_coverage_bound() {
             Ok(())
         );
     }
-    // A repeated tuple (a parent-scoped key) folds without a new entry, at
-    // the bound too.
     assert_eq!(
         fold_scope(&mut folded, entry(0, ScopeOutcome::Failed)),
         Ok(())

@@ -199,7 +199,6 @@ async fn reject_continuation<'a, 'catalog>(
     let scenario = scenario.reopen(catalog).await?;
     assert_eq!(boundary_snapshot(&scenario).await?, before);
     assert_eq!(scenario.stored(child_kind).await?, saved);
-    // PostgreSQL uses its own clock. Reopening alone cannot expire this lease.
     scenario.store.release_lease(lease).await?;
     let retry = scenario.claim().await?;
     assert_eq!(

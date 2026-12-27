@@ -1,8 +1,4 @@
-//! Resources that are shared by a bounded fleet while cancellation and quota
-//! feedback remain local to each account.
 use super::*;
-// The sizing model exercises the optional split pools in tests. A standalone
-// sweep admits work independently of CPU, memory and descriptor estimates.
 #[cfg(test)]
 mod capacity;
 #[cfg(test)]
@@ -14,8 +10,6 @@ use std::sync::{
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-/// Collection-only account results. Global graph state belongs to the fleet
-/// coordinator and is intentionally absent from this account-local type.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccountSweepSummary {
     pub resource_writes: u64,
@@ -26,7 +20,6 @@ pub struct AccountSweepSummary {
     pub enabled_regions: std::collections::BTreeSet<String>,
     pub child_scope_census: crate::ChildScopeCensus,
     pub metrics: crate::SweepMetrics,
-    /// Observed throttling thresholds; an AWS 429 does not reveal the quota.
     pub aws_limits: Vec<inventory_engine::limiter::BucketLimit>,
 }
 
@@ -46,8 +39,6 @@ impl From<SweepSummary> for AccountSweepSummary {
     }
 }
 
-/// A resume policy is explicit because an ordinary fleet contains both new and
-/// interrupted accounts. `IfPresent` resumes only this account's pending sweep.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ResumeMode {
     Fresh,
@@ -59,20 +50,17 @@ pub enum ResumeMode {
 #[derive(Clone, Copy)]
 pub struct SweepTarget<'a> {
     pub account: &'a AccountId,
-    /// Restricts the enabled regions returned by AWS. None means all enabled.
     pub regions: Option<&'a [RegionId]>,
     pub resume: ResumeMode,
 }
 
 #[derive(Clone, Debug)]
 pub struct SharedSweepConfig {
-    /// Permits cover claim, API calls, decoding, child expansion and DB commit.
     pub page_slots: usize,
     pub response_body_limit: usize,
     pub idle_timeout: Duration,
     pub idle_per_host: usize,
     pub ca_bundle: Option<std::path::PathBuf>,
-    /// Materialize per bucket observations into each account summary.
     pub report_aws_limits: bool,
 }
 
@@ -89,9 +77,6 @@ impl Default for SharedSweepConfig {
     }
 }
 
-/// One prepared execution index, DNS resolver and TLS connection pool per
-/// fleet. A separate ApiExecutor per account prevents one account's failure or
-/// throttling feedback from cancelling or slowing unrelated account buckets.
 pub struct SharedSweep<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
     pub(super) services: Arc<inventory_wire::Services<'catalog>>,
@@ -212,8 +197,6 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             .await
     }
 
-    /// Reuse this account's pacing between jobs while creating fresh local
-    /// cancellation, operation counters and rejected-hint ownership.
     pub async fn run_with_quota<S: InventoryStore>(
         &self,
         store: &S,
@@ -227,7 +210,6 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             .await
     }
 
-    /// Account tasks that share a worker must not synchronously join page threads.
     pub async fn run_with_quota_mode<S: InventoryStore>(
         &self,
         store: &S,
@@ -390,8 +372,6 @@ impl PagePermitPools {
     }
 }
 
-/// No allocation is sized from this value. Standalone workers share
-/// a page budget only when explicitly configured.
 pub(super) fn scheduler_width(slots: Option<&PageSlots>) -> usize {
     slots.map_or(usize::MAX, |pages| pages.capacity)
 }
@@ -402,8 +382,6 @@ const CLAIM_COALESCE: Duration = Duration::from_millis(10);
 #[cfg(test)]
 mod contention;
 
-/// Reserve before claiming durable work, so a loaded fleet does not consume
-/// most of its work-lease lifetime waiting for a page-memory permit.
 pub(super) async fn reserve(
     slots: Option<&PageSlots>,
     requested: u16,
@@ -426,8 +404,6 @@ pub(super) async fn reserve(
     reserve_batch(slots, requested, executor, CLAIM_COALESCE, true).await
 }
 
-// Track only contended reservations. The guard removes cancelled callers
-// too. This count is a sizing hint and never grants a permit.
 struct Waiting<'a>(&'a AtomicUsize);
 
 impl<'a> Waiting<'a> {
@@ -456,8 +432,6 @@ async fn reserve_batch(
     share_when_queued: bool,
 ) -> Result<Reservation, SweepError> {
     let target = usize::from(requested.min(CLAIM_BATCH)).min(slots.primary_capacity);
-    // Availability is a scheduling hint only. The semaphore enforces capacity
-    // and FIFO order even if another account races this sample.
     let queued = (share_when_queued
         && (slots.primary().available_permits() == 0
             || slots.waiting.load(Ordering::Relaxed) != 0))
@@ -480,8 +454,6 @@ async fn reserve_batch(
     {
         permit.merge(more);
     }
-    // A queued worker has already waited for its first slot. Do not put a
-    // many-permit wait in front of other workers trying to make progress.
     let missing = target.saturating_sub(permit.num_permits());
     if missing != 0 && queued.is_none() && !coalesce.is_zero() {
         let missing = u32::try_from(missing)

@@ -66,8 +66,6 @@ async fn crash_preserves_checkpoint(environment: &Environment) -> Result<()> {
     )
     .await?;
     let live = interrupt(&mut proxy, environment, &database, Stop::Crash).await?;
-    // Other scopes can commit between observing the blocked page and SIGKILL.
-    // Isolate the effects of the rejected takeover using the post-crash state.
     let checkpoint = state::active_checkpoint(&database).await?;
     ensure!(
         checkpoint.sweep_id == live.sweep_id

@@ -1,7 +1,3 @@
-//! `aws-inventory snapshot` against a disposable PostgreSQL database with the
-//! production schema (`schema::create_fresh`, which works on PostgreSQL 16
-//! too), then `aws-inventory sql --local-history` over what it wrote.
-
 use super::read_support::{TestResult, catalog, record};
 use inventory_core::record::{Exclusions, Record};
 use inventory_harness::postgres::{TestDatabase, admin_url};
@@ -39,9 +35,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     for id in ["kept", "deleted"] {
         insert(pool, &table, id, &record(id, 10)?).await?;
     }
-    // More rows than one 1,000-row page, sorted after the two above, with
-    // names long enough that `page_row_slice` also cuts a page short at its
-    // 10 MiB byte budget (`truncated`, with a cursor to go on from).
     let bulk = record("z", 10)?;
     let hash = bulk.content_hash(&Exclusions::none())?;
     sqlx::query(
@@ -66,8 +59,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     .execute(pool)
     .await?;
 
-    // 1,500 more stored keys, child scopes of the same tuple: more than one
-    // 1,000-key page of the paged scope read, folded into one entry.
     let parent = format!(
         "'\\x01'::bytea||{}||{}||{}||{}",
         field("$1"),
@@ -184,7 +175,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
         "as-of rows lost the deleted resource: {earlier}"
     );
 
-    // More tags than the reader returns for one resource: refuse, not drop.
     sqlx::query(
         "INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) SELECT $1,$2,$3,'kept','k'||n,'v' FROM generate_series(1,1001) n",
     )
@@ -198,8 +188,6 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     check_eq!(String::from_utf8(tagged.stdout)?, "refused bounds\n");
     check_eq!(names(&history)?.len(), 2);
 
-    // Without the tags, more than `MAX_SWEEP_COVERAGE` (4,096) distinct
-    // (account, region, service, operation) entries refuse rather than drop.
     sqlx::query("DELETE FROM inventory.tags")
         .execute(pool)
         .await?;
@@ -213,13 +201,10 @@ async fn scenario(url: &str, pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-/// One length-prefixed scope key field, as the engine encodes it.
 fn field(text: &str) -> String {
     format!("(int4send(octet_length(({text})::text))||convert_to(({text})::text,'UTF8'))")
 }
 
-/// Inserts `count` complete scope outcomes keyed by `$1`, `$2`, service
-/// `example`, `operation` and `tail`, for each `n` in 1..=count.
 async fn insert_scopes(pool: &PgPool, operation: &str, tail: &str, count: u32) -> TestResult {
     let sql = format!(
         "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
@@ -262,7 +247,6 @@ async fn insert(pool: &PgPool, table: &str, id: &str, record: &Record) -> TestRe
     Ok(())
 }
 
-/// The stored scope key: four length-prefixed texts and a no-parent byte.
 fn scope_key(parts: &[&str]) -> Vec<u8> {
     let mut key = Vec::new();
     for part in parts {

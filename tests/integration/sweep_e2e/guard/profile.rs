@@ -12,7 +12,6 @@ pub(super) fn validate(
     let Some(credentials) = parse(credentials, name)? else {
         return Ok(false);
     };
-    // The config file need not declare a section for this profile; with no section it imposes no constraints.
     let config = parse(config, name)?.unwrap_or_default();
     let credentials_safe = credentials.keys().all(|key| {
         matches!(

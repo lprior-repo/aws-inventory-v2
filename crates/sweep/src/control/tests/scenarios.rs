@@ -373,8 +373,6 @@ fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) -> TestResult {
             summary: Box::new(summary)
         }
     );
-    // Queue snapshots can race page commits while the empty refill probe drains
-    // ready workers, so validate their phase without fixing worker order.
     assert_eq!(progress.first(), Some(&queue()));
     let complete = || ProgressEvent::Scope {
         outcome: ScopeOutcome::Complete,
@@ -409,7 +407,6 @@ fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) -> TestResult {
             complete(),
         ]
     );
-    // Check committed pages and terminal events without imposing a worker schedule.
     let mut pages = Vec::new();
     let mut scopes = 0;
     for event in progress {
@@ -491,8 +488,6 @@ async fn control_unread_capacity_one_never_blocks_collection() -> TestResult {
     .await??;
     assert_eq!(summary.rows, 2);
     assert_eq!(summary.outcomes.complete, 3);
-    // The first child can be claimed while the parent is still paging.
-    // Exactly three leases are admitted, in either two or three batches.
     let metrics = &summary.metrics;
     if (metrics.pages, metrics.store_commits, metrics.claims) != (4, 4, 3) {
         return Err("expected four durable pages across one parent and two children".into());
@@ -502,8 +497,6 @@ async fn control_unread_capacity_one_never_blocks_collection() -> TestResult {
         .checked_sub(metrics.claim_empty)
         .filter(|count| matches!(count, 2 | 3))
         .ok_or("invalid admission count for one parent and two children")?;
-    // Started occupies the only slot. Every page, scope, Finished and
-    // nonempty admission is dropped. Empty probes report at most once each.
     let mandatory = (4_u64 + 3 + 1).saturating_add(batches);
     let possible = mandatory.saturating_add(metrics.claim_empty);
     if !(mandatory..=possible).contains(&metrics.progress_dropped) {

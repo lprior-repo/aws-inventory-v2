@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-// This file also compiles inside inventory-sweep, outside the CLI test crate.
 fn check_value<T: std::fmt::Debug>(
     actual: impl PartialEq<T> + std::fmt::Debug,
     expected: T,

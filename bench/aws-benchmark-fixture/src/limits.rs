@@ -90,9 +90,6 @@ impl Retry {
     }
 }
 
-/// A request-start token bucket. Reserving the next time under the lock gives
-/// waiters FIFO slots; there is no lock or spawned task across a network call.
-/// Reservations are not refunded: cancellation ends the entire lifecycle.
 pub(crate) struct Rate {
     spacing: Duration,
     burst_window: Duration,
@@ -152,10 +149,6 @@ fn unguarded() -> std::future::Ready<Result<(), CallError>> {
     std::future::ready(Ok(()))
 }
 
-/// Runs `guard` before every attempt, after pacing and immediately before `send`,
-/// so a destructive request is never sent on an ownership read made before a
-/// retry wait. Cancellation is checked again after the guard completes. A guard
-/// error ends the call without sending and is not retried.
 pub(crate) async fn call_guarded<T, E, F, G>(
     stop: &CancellationToken,
     rate: Option<&Rate>,

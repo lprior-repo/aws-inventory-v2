@@ -105,7 +105,6 @@ impl<'catalog> Probe<'_, 'catalog> {
     }
 }
 
-/// Compares one parent/child pair over the source that `make_source` builds per branch pair.
 async fn compare_plans<'p, 'catalog, S, F>(
     catalog: &RuntimeCatalog<'catalog>,
     pair: &str,
@@ -132,8 +131,6 @@ fn branches<'a>(
         .chain(plan.branches().iter().map(Some))
 }
 
-/// Source of list pages and describe responses for one comparison branch pair.
-/// `ProbeSession` supplies them over SDK dispatch; tests supply scripted responses.
 trait ResourceSource<'catalog> {
     type Page;
 
@@ -179,8 +176,6 @@ impl<'a, 'catalog> ResourceSource<'catalog> for ProbeSession<'a, 'catalog> {
     }
 }
 
-/// Walks every parent/child branch pair in order, stopping at the first unbound child,
-/// empty branch, or difference. `make_source` builds the response source for one pair.
 async fn compare_branches<'p, 'catalog, S, F>(
     parent: &'p CallablePlan<'catalog>,
     child: &'p CallablePlan<'catalog>,

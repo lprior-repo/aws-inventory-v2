@@ -229,7 +229,6 @@ fn disposition() -> impl Strategy<Value = Disposition> {
 }
 
 proptest! {
-    /// `EstateConservation`: every resource lands in exactly its own bucket.
     #[test]
     fn estate_counts_conserve_every_resource(items in proptest::collection::vec(disposition(), 0..200)) {
         let counts = count(items.iter().copied()).ok_or_else(|| TestCaseError::fail("overflow"))?;

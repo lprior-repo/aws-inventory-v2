@@ -151,8 +151,6 @@ fn fixed_endpoint() -> Result<endpoints::VerifiedEndpoint, Failure> {
     Ok(verified)
 }
 
-/// Compiles the fixture service with `filters` and the default owner attributes into
-/// the signed runtime catalog bytes that the sweep loads.
 fn compiled(filters: FixedValue) -> Result<Vec<u8>, Failure> {
     let directory = tempfile::tempdir()?;
     let checked = check_fixed(directory.path(), filters, owner_inventory()?)?;
@@ -167,7 +165,6 @@ fn compiled(filters: FixedValue) -> Result<Vec<u8>, Failure> {
     )?)
 }
 
-/// The input value that `invoke` receives for the fixture's `ListClusters` plan.
 fn invoke_input(bytes: &[u8]) -> Result<Value, Failure> {
     let catalog = RuntimeCatalog::from_bytes(bytes)?;
     let plan = catalog
@@ -193,7 +190,6 @@ fn field_of<'a>(value: &'a Value, name: &str) -> Result<&'a Value, Failure> {
     }
 }
 
-/// Field `field` of the first `Filters` entry in the invoke input.
 fn filter_input<'a>(input: &'a Value, field: &str) -> Result<&'a Value, Failure> {
     let Value::List(filters) = field_of(input, "Filters")? else {
         return Err("Filters list absent".into());
@@ -234,7 +230,6 @@ fn reseal(root: &mut Value) -> TestResult {
     Ok(())
 }
 
-/// The fixture's `Filters` binding inside the catalog's extension tree.
 fn literal_mut<'a>(root: &'a mut Value, input_name: &str) -> ValueResult<'a> {
     let plans = field_mut(field_mut(root, 60_000)?, 2)?;
     let bindings = field_mut(first_mut(plans)?, 7)?;

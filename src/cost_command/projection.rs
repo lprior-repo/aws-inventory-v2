@@ -1,6 +1,3 @@
-//! Pure projection of CUR 2.0 Parquet rows onto `Cur2ExportRow`
-//! (`OpenPart` schema check and `ReadRow` in specs/tla/cost_command).
-
 use super::convert::{
     ConvError, Decimal, TimeUnit, cost_to_decimal, double_to_decimal, timestamp_text,
 };
@@ -13,7 +10,6 @@ use parquet::record::{Field, Row};
 use parquet::schema::types::{SchemaDescriptor, Type, TypePtr};
 use std::sync::Arc;
 
-/// The `Cur2ExportRow` field a column fills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     LineItemType,
@@ -39,7 +35,6 @@ pub enum Expected {
     Timestamp,
 }
 
-/// One projected CUR 2.0 column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Column {
     pub name: &'static str,
@@ -57,7 +52,6 @@ const fn column(name: &'static str, slot: Slot, expected: Expected, required: bo
     }
 }
 
-/// The columns `Cur2ExportRow` needs, by their CUR 2.0 table dictionary names.
 pub const COLUMNS: [Column; 14] = [
     column(
         "bill_billing_period_start_date",
@@ -130,7 +124,6 @@ pub const COLUMNS: [Column; 14] = [
     ),
 ];
 
-/// How a projected column's values are read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     String,
@@ -145,18 +138,12 @@ pub struct Projected {
     pub kind: Kind,
 }
 
-/// The projection schema handed to the Parquet row reader and how to read
-/// each of its columns, in the same order.
 #[derive(Clone, Debug)]
 pub struct Projection {
     pub schema: Type,
     pub columns: Vec<Projected>,
 }
 
-/// Checks the part's top-level columns against `COLUMNS`: a required column
-/// that is absent is `missing_column`; a projected column with another
-/// physical or logical type, a repeated or nested one, or a name that occurs
-/// twice is `bad_column_type`.
 pub fn plan_projection(schema: &SchemaDescriptor) -> Result<Projection, Refusal> {
     let fields = schema.root_schema().get_fields();
     let mut selected: Vec<TypePtr> = Vec::with_capacity(COLUMNS.len());
@@ -204,7 +191,6 @@ fn bad_type(name: &str, found: &str) -> Refusal {
     )
 }
 
-/// The reading of one field, or a description of the type it has instead.
 pub fn column_kind(field: &Type, expected: Expected) -> Result<Kind, String> {
     if !field.is_primitive() {
         return Err("a nested group".to_owned());
@@ -223,7 +209,6 @@ pub fn column_kind(field: &Type, expected: Expected) -> Result<Kind, String> {
         {
             Some(Kind::String)
         }
-        // Parquet allows no converted or logical type on DOUBLE.
         (Expected::Double, PhysicalType::DOUBLE) => Some(Kind::Double),
         (Expected::Timestamp, PhysicalType::INT64) => {
             timestamp_unit(logical, converted).map(Kind::Timestamp)
@@ -251,11 +236,9 @@ fn timestamp_unit(logical: Option<&LogicalType>, converted: ConvertedType) -> Op
     }
 }
 
-/// One projected row as owned text, ready to be viewed as a `Cur2ExportRow`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OwnedRow {
     pub row_number: usize,
-    /// The cost's shortest decimal had more than 10 fractional digits.
     pub cost_rounded: bool,
     pub line_item_type: Option<String>,
     pub reservation_arn: Option<String>,
@@ -293,8 +276,6 @@ impl OwnedRow {
         }
     }
 
-    /// The library's view of this row. The `product` map is not projected,
-    /// so `bedrock_model` is `None`.
     pub fn view(&self) -> Cur2ExportRow<'_> {
         Cur2ExportRow {
             row_number: self.row_number,
@@ -317,11 +298,6 @@ impl OwnedRow {
     }
 }
 
-/// Projects one Parquet row read with `projection` (`ReadRow`): the billing
-/// period must be `period` (`wrong_period`), then the cost goes through
-/// `Conv` (`nonfinite`, `out_of_range`) and the usage amount through the
-/// same rule without the line bound (`nonfinite`). A null stays `None` for
-/// the library to judge.
 pub fn project_row(
     row: &Row,
     projection: &Projection,
@@ -401,8 +377,6 @@ fn timestamp(value: i64, unit: TimeUnit, name: &str) -> Result<String, Refusal> 
     })
 }
 
-/// `wrong_period` when the billing period start is in another month. A null
-/// start date is left to the library (`invalid_line`).
 pub fn check_period(
     start: Option<&str>,
     period: &str,

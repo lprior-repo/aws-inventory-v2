@@ -1,11 +1,5 @@
-//! Kani harnesses for the model invariants the pure planner owns
-//! (`specs/tla/snapshot_writer/README.md`, *Invariants*). They use only the
-//! dependency-free `decision` module, so they run in
-//! `verification/snapshot-writer-kani` as well as in this crate.
-
 use super::decision::*;
 
-/// Stands for `ScopeOutcome`; `COMPLETE` and `MIXED` (Partial) are two of them.
 const COMPLETE: u8 = 0;
 const MIXED: u8 = 1;
 
@@ -15,8 +9,6 @@ fn any_outcome() -> u8 {
     outcome
 }
 
-/// `CatalogMatches`, `TimesBounded` and the bounds refusal: nothing passes
-/// `Refusal` unless every check holds, and the first failing check names it.
 #[kani::proof]
 fn refusal_admits_only_bounded_consistent_reads() {
     let checks: Checks = kani::any();
@@ -52,8 +44,6 @@ fn refusal_admits_only_bounded_consistent_reads() {
     }
 }
 
-/// Coverage folding: Complete only if every key is; the fold is commutative
-/// and associative, so PostgreSQL's row order cannot change the file.
 #[kani::proof]
 fn coverage_fold_is_honest_and_order_independent() {
     let (a, b, c) = (any_outcome(), any_outcome(), any_outcome());
@@ -64,8 +54,6 @@ fn coverage_fold_is_honest_and_order_independent() {
     assert_eq!(f(a, a), a);
 }
 
-/// `CandidateTagsAdmitted`: a scope's tags (and `SweepCompletion::Complete`)
-/// need every expected entry, all Complete.
 #[kani::proof]
 fn tag_admission_needs_the_full_complete_product() {
     let found: usize = kani::any();
@@ -78,8 +66,6 @@ fn tag_admission_needs_the_full_complete_product() {
     assert!(!scope_admitted(found, complete, None));
 }
 
-/// `SealTerminates` and `SealStable` against an adversarial encoder: at most
-/// `MAX_SEAL_ITERATIONS` encodings, and an accepted length encodes to itself.
 #[kani::proof]
 #[kani::unwind(18)]
 fn seal_terminates_and_accepts_only_a_fixed_point() {
@@ -100,8 +86,6 @@ fn seal_terminates_and_accepts_only_a_fixed_point() {
     }
 }
 
-/// The model's monotone encoder (CBOR integer widths grow with offsets) on
-/// small inputs: starting above the directory, the loop always settles.
 #[kani::proof]
 #[kani::unwind(18)]
 fn seal_settles_for_monotone_widths() {
@@ -132,8 +116,6 @@ fn seal_settles_for_monotone_widths() {
     }
 }
 
-/// `UnchangedMatchesLatest`, `NoRedundantPublish`, `AppendOnly`, `FileCount`,
-/// `DirBudget` and `DirectoryReadable` as admission decides them.
 #[kani::proof]
 fn admission_keeps_history_append_only_and_bounded() {
     let listing: Option<Listing> = kani::any();

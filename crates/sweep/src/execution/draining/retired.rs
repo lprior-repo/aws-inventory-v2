@@ -24,7 +24,6 @@ fn shutdown_overrides_published_endpoints_only_for_the_retired_service() {
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn retired_roots_stay_durable_and_only_custom_endpoints_can_claim_them() -> TestResult {
-    // Exercise the same regional routing metadata the release CLI loads.
     let bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../catalog/aws-api.catalog"
@@ -184,7 +183,6 @@ async fn supply_chain_records_all_regions_but_only_claims_supported_instance_roo
         let pool = crate::test_store::reader(&database).await?;
         let context = resources.runtime(&catalog, &store, &progress)?;
         let sweep = SweepId::new(name.to_owned())?;
-        // Re-seeding the same sweep must not duplicate or reopen exclusions.
         for _ in 0..2 {
             let counts =
                 seed_enumerations(&context, &sweep, &regions, async |_| Ok(()), drop).await?;

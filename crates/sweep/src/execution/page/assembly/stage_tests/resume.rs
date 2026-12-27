@@ -69,7 +69,6 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
     assert_eq!(summary.work_pending, 0);
     assert_eq!(summary.complete_scopes, 7);
 
-    // Verify version resources directly via projection
     let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     let versions: BTreeSet<String> = resources
         .iter()
@@ -91,7 +90,6 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
         "major latest-minor summaries are discovery context, not resource observations"
     );
 
-    // Verify parent relationships
     let edges = crate::test_store::projection_edges(&store, None, 100).await?;
     assert!(edges.next.is_none());
     let parents: Vec<_> = edges

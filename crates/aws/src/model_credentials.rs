@@ -146,16 +146,11 @@ impl ProfileCredentials {
     #[tracing::instrument(level = "debug", skip_all, name = "credentials.refresh")]
     async fn refresh(&self) -> Result<aws_credential_types::Credentials, CredentialError> {
         let Ok(_admission) = self.inner.admission.try_acquire() else {
-            // Publication can race the first cache miss. A completed refresh
-            // needs neither a waiter slot nor another provider call.
             return self.cached_raw()?.ok_or(CredentialError::Busy);
         };
         let deadline = Instant::now()
             .checked_add(self.inner.options.resolve_timeout)
             .ok_or(CredentialError::InvalidCacheOptions)?;
-        // The semaphore elects a replacement if a provider future is cancelled.
-        // On publication, all admitted followers can read the result in parallel
-        // without passing the refresh permit down the entire queue.
         let acquire = self.inner.refresh.acquire();
         tokio::pin!(acquire);
         let refresh = timeout_at(deadline, async {

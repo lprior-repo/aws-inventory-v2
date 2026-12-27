@@ -276,8 +276,6 @@ fn response_body_limit_failure_is_permanent() {
 }
 
 proptest::proptest! {
-    // Misclassifying a resource 404 as an undeployed API drops an entire scope.
-    // Only the exact one-field message envelope may identify a missing route.
     #[test]
     fn resource_context_prevents_route_inference(
         id in "[A-Za-z0-9_-]{1,64}",

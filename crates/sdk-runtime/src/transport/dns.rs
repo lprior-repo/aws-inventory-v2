@@ -227,10 +227,6 @@ where
                     let started = Instant::now();
                     let mut resolver = inner;
                     let resolved = lookup(&mut resolver, &name).await;
-                    // A single negative OS lookup can suppress every remaining
-                    // scope for this endpoint. Confirm it within the original
-                    // shared flight and setup deadline. A transient second
-                    // failure must not be reported as an absent endpoint.
                     let resolved = match resolved {
                         Err(error) if crate::error::is_name_resolution_error(&error) => {
                             super::deadline::before_confirmation(name.as_str(), recovery_at).await;

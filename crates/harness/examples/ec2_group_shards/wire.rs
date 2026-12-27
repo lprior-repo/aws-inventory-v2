@@ -89,8 +89,6 @@ async fn exact_group_shards_overlap_and_keep_empty_page_tokens_scoped() -> TestR
         }
         discovery.respond(&groups_xml(&groups, None)).await?;
 
-        // Do not release any shard until all sixteen independent requests have
-        // reached the peer. This proves the configured fanout is actually active.
         let mut first_pages = BTreeMap::new();
         for _ in 0..16 {
             let pending = peer.next().await?;
@@ -108,8 +106,6 @@ async fn exact_group_shards_overlap_and_keep_empty_page_tokens_scoped() -> TestR
                 .await?;
         }
 
-        // Each empty first rule page carries a distinct continuation. Collect all
-        // resumed requests before replying, then verify token/filter association.
         let mut second_pages = BTreeMap::new();
         for _ in 0..16 {
             let pending = peer.next().await?;

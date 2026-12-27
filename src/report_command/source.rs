@@ -1,7 +1,3 @@
-//! `OpenSource` and `ReadSource` of the model: the one database snapshot or
-//! the one `.snap` file, read whole before anything is decided. This is the
-//! I/O shell; the bounds are `decision::read_step` and `decision::over`.
-
 use super::decision::{self, MAX_SCOPES, Reason, Refusal, refuse};
 use super::render::Identity;
 use super::scopes::{Plans, ScopeRow, snapshot_rows};
@@ -27,18 +23,13 @@ use sha2::{Digest, Sha256};
 use std::{path::Path, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-/// Everything read from the one source.
 #[derive(Clone, Debug)]
 pub(crate) struct Source {
     pub identity: Identity,
     pub catalog_digest: [u8; 32],
-    /// Every record, in `ResourceKey` order.
     pub records: Vec<(ResourceKey, Record)>,
-    /// Root-scope rows of the `--account` selection.
     pub rows: Vec<ScopeRow>,
-    /// The same rows as stored, for the query capture (database only).
     pub stored: Vec<StoredScopeOutcome>,
-    /// The database contract the query capture needs (database only).
     pub contract: Option<NativeReadContract>,
 }
 
@@ -67,8 +58,6 @@ fn native_refusal(error: NativeReadError) -> Read<Source> {
     }
 }
 
-/// Opens one native snapshot and reads every record and every root-scope
-/// row of the selection through it, then finishes it.
 pub(crate) async fn read_database(
     url: &str,
     catalog: &RuntimeCatalog<'_>,
@@ -157,9 +146,6 @@ fn too_large(records: usize) -> Refusal {
     )
 }
 
-/// Every stored resource, stale rows included, in key order. The reader's
-/// page budget also counts tags, which the report's bound does not, so a
-/// page over it is read in halves; only `read_step` decides the bound.
 async fn read_records(
     snapshot: &mut NativeSnapshot,
 ) -> Result<Result<Vec<(ResourceKey, Record)>, Refusal>, NativeReadError> {
@@ -214,9 +200,6 @@ fn too_many_scopes() -> Refusal {
     )
 }
 
-/// Every page of the selection's latest root-scope outcomes, keeping the
-/// rows of root enumeration operations (as `snapshot_rows` does for a
-/// `.snap` file) and counting them against `MAX_SCOPES`.
 async fn read_rows(
     snapshot: &mut NativeSnapshot,
     plans: &Plans,
@@ -254,8 +237,6 @@ fn history_invalid(error: impl std::fmt::Display) -> Refusal {
     refuse(Reason::HistoryInvalid, error.to_string())
 }
 
-/// `HistoryIndex::build` over `dir` under `--catalog`'s identity, then the
-/// one file chosen as of `as_of_local_ms`, read once and digest-checked.
 pub(crate) fn read_history(
     dir: &Path,
     as_of_local_ms: i64,
@@ -293,8 +274,6 @@ fn snap_key(row: &q01::ResourceRow<'_>) -> Result<ResourceKey, Refusal> {
     })
 }
 
-/// Every record of the file (q01 pages) and its sweep coverage entries of
-/// root enumeration operations in the selection.
 fn read_snap(
     snapshot: &snap::Snapshot<'_>,
     bytes: &[u8],

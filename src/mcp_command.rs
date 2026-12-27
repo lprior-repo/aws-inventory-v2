@@ -139,8 +139,6 @@ async fn named_query(
     outcome_json(&query, outcome).map_err(|error| error.to_string())
 }
 
-/// A library question over stored inventory: the CLI's checks and read, the
-/// client's budget, refused rather than truncated.
 #[allow(
     clippy::too_many_arguments,
     reason = "one request's parsed parts, passed once"
@@ -963,7 +961,6 @@ mod tests {
             call(json!({"query_id": "Q205", "account_id": ""})).await,
             Err("query refused: database_required".to_owned())
         );
-        // Unknown and malformed ids keep the bundled catalog's messages.
         assert_eq!(
             call(json!({"query_id": "Q16"})).await,
             Err("unknown local query Q16".to_owned())

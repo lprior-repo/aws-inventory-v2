@@ -1,7 +1,3 @@
-//! `RunQueries` of the model: each `--query` answered from the records and
-//! root-scope rows already read from the one database snapshot, through the
-//! query branch's own capture and library run. No I/O.
-
 use super::args::QueryTarget;
 use super::decision::{self, Entry, Gate, Refusal, RunOutcome, refuse};
 use super::render::{Outcome, QueryEntry};
@@ -21,8 +17,6 @@ use inventory_core::{
 use inventory_read::{native::NativeReadContract, pg::StoredScopeOutcome};
 use tokio_util::sync::CancellationToken;
 
-/// Every subject of `targets` has a field registry in `--catalog`, checked
-/// before any read (`unsupported_schema` is an `invalid_query`).
 pub(crate) fn check_subjects(
     catalog: &RuntimeCatalog<'_>,
     targets: &[QueryTarget],
@@ -65,8 +59,6 @@ const fn run_outcome(reason: QueryReason) -> RunOutcome {
     }
 }
 
-/// The inputs every query shares: one database snapshot's contract, its
-/// root-scope rows of the selection and every record read.
 pub(crate) struct Inputs<'a> {
     pub catalog: &'a RuntimeCatalog<'a>,
     pub contract: &'a NativeReadContract,
@@ -75,9 +67,6 @@ pub(crate) struct Inputs<'a> {
     pub account: Option<&'a AccountId>,
 }
 
-/// One query: the gate over the subject's observed scopes, the capture of
-/// the subject's selected records, and the library run, decided by
-/// `decision::query_entry`. `Err` is a failure that is no refusal.
 async fn entry(
     inputs: &Inputs<'_>,
     target: QueryTarget,
@@ -149,9 +138,6 @@ async fn entry(
     })
 }
 
-/// Every query in argument order. A withheld entry is part of the report; a
-/// timeout refuses the whole report; anything else that is not an answer is
-/// a failure.
 pub(crate) async fn answer_all(
     inputs: &Inputs<'_>,
     targets: &[QueryTarget],

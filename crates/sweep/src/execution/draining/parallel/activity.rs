@@ -47,8 +47,6 @@ impl Activity {
         let changed = self.changed.notified();
         tokio::pin!(changed);
         changed.as_mut().enable();
-        // Register before the final queue lookup. Otherwise a sibling could
-        // commit children between an empty lookup and registering this waiter.
         let summary = work.await?;
         if self.leave()? {
             self.changed.notify_waiters();

@@ -161,7 +161,6 @@ async fn only_an_outermost_gzip_layer_is_decoded_and_stripped() -> TestResult {
 async fn empty_gzip_response_decodes_to_an_empty_body() -> TestResult {
     use http::header::CONTENT_ENCODING;
 
-    // HEAD, 204 and 304 replies can carry content-encoding: gzip with no body.
     let mut empty = response(SdkBody::empty())?;
     empty.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
     let capped = bounded_response(empty, 2048, SharedStatistics::default(), false, None)?;
@@ -192,7 +191,6 @@ async fn concatenated_gzip_members_are_all_decoded_and_bounded() -> TestResult {
     let mut concatenated = first.finish()?;
     concatenated.extend(second.finish()?);
 
-    // Split gzip headers and trailers across body frames to exercise streaming decode.
     let frames = futures_util::stream::iter(
         concatenated
             .clone()

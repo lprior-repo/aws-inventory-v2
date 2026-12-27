@@ -126,8 +126,6 @@ fn for_each_candidate(
             visit(child)?;
         }
     } else {
-        // Preserve the original aggregate/unknown-stage query behavior. Validated
-        // production pages resolve a stage once for the entire row batch.
         for child in context.consumers.candidates_for_branch(
             context.parent_plan.service_name(),
             context.parent_plan.operation_name(),

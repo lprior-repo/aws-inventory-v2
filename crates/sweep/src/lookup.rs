@@ -1,4 +1,3 @@
-//! Borrow the three identity components on hits. Only a new entry owns strings.
 pub(crate) type Owned = (String, String, String);
 pub(crate) type Map<T> = hashbrown::HashMap<Owned, T, std::hash::RandomState>;
 

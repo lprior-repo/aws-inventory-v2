@@ -1,6 +1,3 @@
-//! `Select` of the model: exact resolution over the bundled samples and the
-//! library, then the request checks that need no database. Pure.
-
 use super::decision::{self, Reason};
 use inventory_assessment::query::{
     library::{Question, Subject},
@@ -10,9 +7,7 @@ use inventory_core::inventory::{AccountId, Region};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Surface {
-    /// A known name first, then a `Q`-prefixed canonical id.
     Cli,
-    /// `query_id` only: a name is an invalid id.
     Mcp,
 }
 
@@ -22,7 +17,6 @@ pub(crate) enum Target {
     Library(Subject, Question),
 }
 
-/// The selectable queries, by name and id (102: 2 bundled + 100 library).
 pub(crate) struct Directory<'a> {
     names: Vec<&'a str>,
     ids: Vec<u32>,
@@ -45,7 +39,6 @@ impl<'a> Directory<'a> {
     }
 }
 
-/// The library question an id names, or `None` for any other id.
 pub(crate) fn library_target(id: u32) -> Option<(Subject, Question)> {
     let (pack, ordinal) = decision::library_coordinates(id)?;
     let subject = Subject::ALL
@@ -64,7 +57,6 @@ fn target(id: q07::QueryId) -> Target {
     }
 }
 
-/// `resolve`: exactly the query the selector names, never a fallback.
 pub(crate) fn resolve(
     surface: Surface,
     selector: &str,
@@ -93,8 +85,6 @@ pub(crate) fn resolve(
     }
 }
 
-/// The diagnostic a selection refusal prints: the words the bundled catalog
-/// has always used for the same selector.
 pub(crate) fn selection_message(reason: Reason, selector: &str) -> String {
     let detail = match reason {
         Reason::UnknownId => format!("unknown local query {selector}"),
@@ -108,7 +98,6 @@ pub(crate) fn selection_message(reason: Reason, selector: &str) -> String {
     format!("query refused: {}: {detail}", reason.as_str())
 }
 
-/// A library request that passed every check needing no database.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LibraryRequest {
     pub subject: Subject,
@@ -117,8 +106,6 @@ pub(crate) struct LibraryRequest {
     pub region: Option<Region>,
 }
 
-/// `check_request`: a database is required, and each filter given must
-/// parse (an explicitly empty value is invalid; an absent one is `None`).
 pub(crate) fn check_request(
     subject: Subject,
     question: Question,

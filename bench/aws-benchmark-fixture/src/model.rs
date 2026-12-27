@@ -1,6 +1,3 @@
-//! Fixture manifest model: plan validation and deterministic resource names.
-//! Pure and offline; no AWS access and no CloudFormation.
-
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
@@ -19,7 +16,6 @@ pub(crate) enum Kind {
 impl Kind {
     pub(crate) const ALL: [Self; 4] = [Self::Sfn, Self::Lambda, Self::Ddb, Self::Rules];
 
-    /// Lowercase key used in manifests, resource names and flags.
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Sfn => "sfn",
@@ -29,7 +25,6 @@ impl Kind {
         }
     }
 
-    /// Hard per-kind resource cap.
     pub(crate) fn cap(self) -> usize {
         match self {
             Self::Sfn | Self::Lambda => 9_000,
@@ -48,17 +43,17 @@ impl fmt::Display for Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::Args)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Counts {
-    /// Step Functions state machines (max 9000).
-    #[arg(long, default_value_t = 0)]
+    #[arg(
+        help = "Step Functions state machines (max 9000)",
+        long,
+        default_value_t = 0
+    )]
     pub(crate) sfn: usize,
-    /// Lambda functions (max 9000).
-    #[arg(long, default_value_t = 0)]
+    #[arg(help = "Lambda functions (max 9000)", long, default_value_t = 0)]
     pub(crate) lambda: usize,
-    /// DynamoDB tables (max 1000).
-    #[arg(long, default_value_t = 0)]
+    #[arg(help = "DynamoDB tables (max 1000)", long, default_value_t = 0)]
     pub(crate) ddb: usize,
-    /// EventBridge rules (max 100).
-    #[arg(long, default_value_t = 0)]
+    #[arg(help = "EventBridge rules (max 100)", long, default_value_t = 0)]
     pub(crate) rules: usize,
 }
 
@@ -81,7 +76,6 @@ pub(crate) struct Roles {
     pub(crate) lambda: Option<String>,
 }
 
-/// Keys must be present in manifests, but their values may be null.
 fn required_nullable<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<String>, D::Error> {
@@ -171,7 +165,6 @@ impl Manifest {
         Ok(())
     }
 
-    /// Execution role for a kind; only Step Functions and Lambda have one.
     pub(crate) fn role(&self, kind: Kind) -> Option<&str> {
         match kind {
             Kind::Sfn => self.roles.sfn.as_deref(),
@@ -194,7 +187,6 @@ impl Manifest {
         format!("{}-{}-{index:05}", self.id, kind.label())
     }
 
-    /// Deterministic names for every resource of a kind, in index order.
     pub(crate) fn resources(&self, kind: Kind) -> impl Iterator<Item = String> + '_ {
         (0..self.count(kind)).map(move |index| self.resource_name(kind, index))
     }
@@ -213,7 +205,6 @@ fn is_account_id(account: &str) -> bool {
     account.len() == 12 && account.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// Equivalent to `(?!cn-|us-gov-|us-iso)[a-z]{2}(?:-[a-z]+)+-[0-9]+`.
 fn is_commercial_region(region: &str) -> bool {
     if ["cn-", "us-gov-", "us-iso"]
         .iter()
@@ -245,7 +236,6 @@ fn is_role_name_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"_+=,.@-".contains(&byte)
 }
 
-/// Equivalent to `arn:aws:iam::{account}:role/[A-Za-z0-9_+=,.@/-]+` with a 256-byte cap.
 fn is_execution_role(role: &str, account: &str) -> bool {
     if role.len() > 256 {
         return false;

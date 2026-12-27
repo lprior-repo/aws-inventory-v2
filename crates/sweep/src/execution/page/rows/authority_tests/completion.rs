@@ -17,8 +17,6 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
         OperationId::parse("ListPortals")?,
         None,
     )?;
-    // A second planned listing hosts the empty context so both executions stay pending
-    // under complete roots while the positive discovery runs from the first.
     let host = ScopeKey::new(
         AccountId::parse("123456789012")?,
         Region::parse("eu-west-1")?,

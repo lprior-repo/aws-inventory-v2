@@ -109,8 +109,6 @@ pub struct SeedStep {
     pub response_checks: Vec<SeedOutputCheck>,
     pub expected_identity: Option<String>,
     pub scope: SeedScope,
-    /// Error code that means a dependency is not ready yet; the call is retried
-    /// with a bounded delay instead of being reported as rejected.
     pub retry_on: Option<String>,
 }
 

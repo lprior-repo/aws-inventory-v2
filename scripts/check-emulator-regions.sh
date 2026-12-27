@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Verify the regional isolation required by the full emulator benchmark.
 set -euo pipefail
 umask 077
 
@@ -18,7 +17,6 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# The first poll can run before the child opens its redirection.
 : >"$work/start.log"
 env -i PATH=/usr/bin:/bin HOME="$work" EMULATOR_TELEMETRY=off \
     "$INVENTORY_EMULATOR_BINARY" --port 0 --bind 127.0.0.1 --auth on \

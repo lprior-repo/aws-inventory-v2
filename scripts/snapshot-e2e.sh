@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# End-to-end check of `aws-inventory snapshot` with the real binary against a
-# disposable database on any PostgreSQL server (16 or later) loaded with the
-# cmdb-ui operations fixture (fixture.sql + topology.sql).
-#
-# Usage: PGHOST=... PGPORT=... PGUSER=... scripts/snapshot-e2e.sh [BINARY]
-# Needs psql, flock, python3 and the generated catalog/aws-api.catalog.
 set -euo pipefail
 umask 077
 
@@ -31,9 +25,6 @@ fail() {
 psql -q -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $database"
 psql -q -d "$database" -v ON_ERROR_STOP=1 -v items=1201 -v dense_map=off -f "$fixture/fixture.sql" >/dev/null
 psql -q -d "$database" -v ON_ERROR_STOP=1 -f "$fixture/topology.sql" >/dev/null
-# fixture.sql predates the tag observation columns the reader now selects
-# (crates/engine/src/inventory/postgres/schema/shared.rs), and stores a
-# minimal reviewed catalog that RuntimeCatalog rejects: use the real one.
 python3 -c 'import sys; print("\\\\x" + open(sys.argv[1], "rb").read().hex())' "$catalog" >"$work/catalog.hex"
 psql -q -d "$database" -v ON_ERROR_STOP=1 >/dev/null <<SQL
 ALTER TABLE inventory.tag_observations

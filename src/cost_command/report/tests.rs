@@ -69,7 +69,6 @@ fn owned(number: usize, line: &Line) -> OwnedRow {
     }
 }
 
-/// Runs the pure pipeline over parts of lines numbered globally.
 fn run(parts: &[Vec<Line>], stored: Option<&BTreeSet<CandidateKey>>) -> Result<Report, Refusal> {
     let mut number = 0;
     let rows: Vec<Vec<OwnedRow>> = parts
@@ -316,7 +315,6 @@ fn the_candidate_join_uses_the_one_snapshot() -> Result<(), Refusal> {
     let parts = vec![vec![stored_line, missing_line, no_resource, no_account]];
     let unrun = run(&parts, None)?;
     assert_eq!(unrun.candidate, None);
-    // The distinct keys come from the ledger.
     let mut number = 0;
     let rows: Vec<OwnedRow> = parts[0]
         .iter()
@@ -353,7 +351,6 @@ fn the_candidate_join_uses_the_one_snapshot() -> Result<(), Refusal> {
             unmatched: 4
         })
     );
-    // The totals do not depend on the join.
     assert_eq!(none.currencies, report.currencies);
     assert_eq!(
         verdicts(&keys, &stored)
@@ -523,7 +520,6 @@ proptest! {
             .map(|(_, (_, account, id))| (account.to_owned(), "us-east-1".to_owned(), id.to_owned()))
             .collect();
         let report = run(&parts, Some(&stored)).map_err(|refusal| TestCaseError::fail(refusal.to_string()))?;
-        // Conservation per currency, against the lines themselves.
         for currency in ["USD", "EUR"] {
             let expected: i128 = lines.iter().filter(|l| l.currency == currency).map(|l| units(&l.amount)).sum();
             let count = lines.iter().filter(|l| l.currency == currency).count();
@@ -544,7 +540,6 @@ proptest! {
         }
         let counts = report.candidate.unwrap_or_default();
         prop_assert_eq!(counts.matched + counts.unmatched, lines.len());
-        // Any order and any split into parts gives the same totals.
         let mut shuffled = lines.clone();
         let mut state = seed;
         for index in (1..shuffled.len()).rev() {
@@ -558,8 +553,6 @@ proptest! {
     }
 }
 
-/// `cost_report` and `lookup_keys` over an `Export` are the pipeline `run`
-/// above, and `report_value` is what `render_json` prints.
 #[test]
 fn cost_report_is_the_pipeline_over_an_export() -> Result<(), Refusal> {
     let mut stored_line = line("USD", Some(ACCOUNT_A), "us-east-1", "Usage", "1");

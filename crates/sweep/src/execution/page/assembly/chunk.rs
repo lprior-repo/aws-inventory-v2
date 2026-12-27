@@ -7,7 +7,6 @@ use inventory_engine::inventory::WorkSpec;
 #[cfg(test)]
 mod index_tags;
 
-// GetIndex returns the index's tag map; only a complete snapshot can replace a separate read.
 fn drop_redundant_index_tag_read(
     plan: &CallablePlan<'_>,
     tags: &[TagObservation],
@@ -75,7 +74,6 @@ impl page::Page<'_, '_> {
             });
         }
         let identities = self.identities(&chunk.items, &contexts)?;
-        // Only retained observations need an independent copy of the response bytes.
         let items = chunk
             .items
             .into_iter()

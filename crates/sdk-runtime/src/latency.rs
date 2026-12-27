@@ -169,7 +169,6 @@ fn bucket_index(nanos: u64) -> usize {
     }
 }
 
-/// Whole nanoseconds in `elapsed`, saturating at `u64::MAX` (~584 years).
 pub fn duration_ns(elapsed: Duration) -> u64 {
     u64::try_from(elapsed.as_nanos()).map_or(u64::MAX, preserve)
 }

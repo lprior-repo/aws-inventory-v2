@@ -18,7 +18,6 @@ pub(super) struct Resources {
     metrics: crate::metrics::Accumulators,
     dispatch: inventory_sdk_runtime::dispatch::Gate,
     resolved: resolved_endpoints::ResolvedEndpoints,
-    /// Holds the replay CA file that `config.ca_bundle` names for this value's lifetime.
     _ca_bundle: Option<tempfile::NamedTempFile>,
 }
 #[tokio::test]

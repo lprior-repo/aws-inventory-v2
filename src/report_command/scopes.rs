@@ -1,7 +1,3 @@
-//! `Select`'s section scopes (decision 2 of specs/tla/client_report): one
-//! root scope per (account, region, service, operation) of the selection,
-//! from the same rows whichever source they came from. Pure.
-
 use super::decision::{self, Reason, Refusal, refuse};
 use crate::snapshot_command::plan::fold_outcome;
 use inventory_core::{
@@ -14,8 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) type Operation = (ServiceId, OperationId);
 
-/// One stored root-scope outcome: a database row (`latest_scope_outcomes`,
-/// `roots_only`) or a `.snap` sweep coverage entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ScopeRow {
     pub account: AccountId,
@@ -25,9 +19,6 @@ pub(crate) struct ScopeRow {
     pub outcome: ScopeOutcome,
 }
 
-/// The catalog's enumeration operations per kind: the root ones (no parent
-/// binding), and for a kind with none, the operation that names its orphan
-/// scope.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Plans {
     pub roots: BTreeMap<Kind, BTreeSet<Operation>>,
@@ -35,7 +26,6 @@ pub(crate) struct Plans {
 }
 
 impl Plans {
-    /// Every root enumeration operation of any kind.
     pub(crate) fn root_operations(&self) -> BTreeSet<&Operation> {
         self.roots.values().flatten().collect()
     }
@@ -54,8 +44,6 @@ fn operation(service: &str, operation: &str) -> Result<Operation, Refusal> {
     ))
 }
 
-/// The root stages of the catalog's execution index (as the query library
-/// plans them), and every other enumeration plan as a fallback.
 pub(crate) fn plans(catalog: &RuntimeCatalog<'_>) -> Result<Plans, Refusal> {
     let broken = || refuse(Reason::Catalog, "the catalog's execution index is invalid");
     let index = ExecutionIndex::build(catalog).map_err(|_| broken())?;
@@ -105,9 +93,6 @@ fn emitted_kinds<'p>(plan: &'p CallablePlan<'_>) -> impl Iterator<Item = &'p Kin
     })
 }
 
-/// The section scope rows of a `.snap` file: its sweep coverage entries
-/// whose (service, operation) is a root enumeration operation, in the
-/// `--account` selection.
 pub(crate) fn snapshot_rows(
     entries: impl IntoIterator<Item = ScopeRow>,
     plans: &Plans,
@@ -123,20 +108,12 @@ pub(crate) fn snapshot_rows(
 
 type Pair = (AccountId, Region);
 
-/// One scope of the section and its outcome.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SectionScope {
     pub key: ScopeKey,
     pub outcome: ScopeOutcome,
 }
 
-/// `section_scopes`: per (account, region) of the selection, every root
-/// enumeration operation of every kind holding a selected resource or a
-/// stored root outcome there. Its outcome is the fold of its stored keys,
-/// or `Unobserved` for a gap (no key). A kind with a resource there and no
-/// root operation at all is an orphan: `Unobserved` under its enumeration
-/// operation, whatever else is stored for that operation. Rows of other
-/// operations are ignored. `rows` and `resources` are already the selection.
 pub(crate) fn section_scopes<'a>(
     rows: &[ScopeRow],
     resources: impl IntoIterator<Item = &'a ResourceKey>,
@@ -202,7 +179,6 @@ pub(crate) fn section_scopes<'a>(
         .collect()
 }
 
-/// The fixed explanation of a scope that is not complete (1 to 1,024 bytes).
 pub(crate) const fn explanation(outcome: ScopeOutcome) -> &'static str {
     match outcome {
         ScopeOutcome::Complete => "complete",

@@ -4,7 +4,6 @@ use super::{bounded, database, names};
 use crate::HarnessError;
 
 const PRUNE_LIMIT: usize = 256;
-/// PostgreSQL SQLSTATE `object_in_use`: the database still has live backends.
 const OBJECT_IN_USE: &str = "55006";
 
 pub async fn prune(admin_url: &str, older_than_seconds: u64) -> Result<usize, HarnessError> {
@@ -37,7 +36,6 @@ pub async fn prune(admin_url: &str, older_than_seconds: u64) -> Result<usize, Ha
     .await
 }
 
-/// A database another process still holds open is not stale; prune leaves it.
 fn in_use(error: &HarnessError) -> bool {
     let HarnessError::Sqlx(sqlx::Error::Database(error)) = error else {
         return false;

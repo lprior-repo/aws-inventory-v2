@@ -6,9 +6,6 @@ use std::{
 
 use super::read_support::{Fixture, TestResult};
 
-/// Sends each frame after the reply to the one before, then closes stdin: the
-/// server runs one request at a time, and stops at end of input without
-/// answering a request still running.
 fn invoke(url: &str, frames: &[&str]) -> TestResult<std::process::Output> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
         .args(["mcp", "--database-env", "INVENTORY_READER_DATABASE_URL"])
@@ -217,8 +214,6 @@ fn assert_path_result(path: Value) -> TestResult {
     Ok(())
 }
 
-/// Sweep `two` began after `one` and did not observe the scope `one` had
-/// completed, so both scopes on this page name `two`.
 fn assert_history_page(history: Value) -> TestResult {
     let history_ids = history
         .get("evidence_ids")

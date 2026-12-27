@@ -6,8 +6,6 @@ use crate::sdk_test_support::TestResult;
 use catalog_tool::overlay::FixedValue;
 use inventory_core::record::{Float, Key, Value};
 
-/// Compiles `literal` as the `Filters` literal under `protocol` and returns the invoke-input
-/// value of `field` on the first filter.
 fn accepted_field(protocol: &str, literal: FixedValue, field: &str) -> Result<Value, Failure> {
     let input = invoke_input(&compiled(protocol, literal)?)?;
     Ok(filter_input(&input, field)?.clone())

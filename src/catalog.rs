@@ -11,7 +11,6 @@ pub mod costs;
 
 const EMBEDDED: &[u8] = include_bytes!("../catalog/aws-api.catalog");
 
-/// The catalog compiled into this binary.
 pub fn embedded() -> &'static [u8] {
     EMBEDDED
 }

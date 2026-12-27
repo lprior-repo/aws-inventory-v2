@@ -31,14 +31,6 @@ impl TestDatabase {
         Self::create_tracked(admin_url, &CleanupFailures::default()).await
     }
 
-    /// Records the generated name before starting any database connection or
-    /// creation worker. A supervising process can preserve the pending record
-    /// if the owner process is killed during an ambiguous `CREATE DATABASE`;
-    /// only the post-CREATE confirmation is cleanup-eligible.
-    /// Registration failure creates no database and starts no cleanup worker.
-    /// Confirmation failure awaits removal of the successfully created database
-    /// and reports both failures if removal also fails. A process killed while
-    /// confirming leaves a pending record whose ownership must remain unproven.
     pub async fn create_registered<F, G>(
         admin_url: &str,
         register: impl FnOnce(String) -> F,
@@ -178,7 +170,6 @@ pub(super) fn database_url(url: &str, name: &str) -> Result<String, HarnessError
     Ok(retargeted)
 }
 
-/// Changes login credentials without round-tripping TLS and session parameters through SQLx.
 pub fn url_with_credentials(
     original: &str,
     username: &str,
@@ -259,10 +250,6 @@ pub(super) async fn bounded_ddl<T>(
     ddl_bounded(future).await
 }
 
-/// How a fixture database is dropped. `Forced` terminates live sessions and is
-/// reserved for the owning worker removing its own database; `Unused` refuses
-/// to drop a database with live backends (SQLSTATE 55006) so prune never kills
-/// another process's test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DropMode {
     Forced,

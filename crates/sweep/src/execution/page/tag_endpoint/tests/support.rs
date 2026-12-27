@@ -65,7 +65,6 @@ pub(super) async fn seeded(
     Ok((database, store, owner, sweep))
 }
 
-/// Run the parent listing of `sweep` so only its dedicated tag endpoint child stays pending.
 pub(super) async fn seed_sweep(
     store: &PgStore,
     compiled: &fixture::Compiled,

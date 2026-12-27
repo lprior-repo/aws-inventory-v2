@@ -9,7 +9,6 @@ use inventory_engine::inventory::SweepId;
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct ProbePage {
-    /// Request input without pagination token fields; each continuation merges into it.
     base: Record,
     request: Record,
     response: Record,
@@ -297,8 +296,6 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
     }
 }
 
-/// The next page's request: the page's token-free base plus only the tokens
-/// that the latest continuation carries.
 fn continuation_request(
     page: &ProbePage,
     fields: &[input::InputField],

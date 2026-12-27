@@ -34,7 +34,6 @@ type SweepRead = (
     Vec<(String, String)>,
 );
 
-/// Sorted service-qualified JSON targets, such as `Skipruntime.DescribeThing`.
 fn json_targets(requests: &[String]) -> TestResult<Vec<&str>> {
     let mut targets = requests
         .iter()

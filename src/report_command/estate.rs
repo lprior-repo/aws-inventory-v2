@@ -1,6 +1,3 @@
-//! `Select`'s estate: classify every record of the source, then keep the
-//! `--account` selection. Pure.
-
 use super::decision::{self, Counts, Disposition, Reason, Refusal, refuse};
 use aws_inventory::cost_command::report::CandidateKey;
 use inventory_assessment::evidence::estate::{
@@ -13,7 +10,6 @@ use inventory_core::{
 use inventory_deployment::Stored;
 use std::collections::BTreeSet;
 
-/// One resource of the section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Selected<'a> {
     pub key: &'a ResourceKey,
@@ -60,9 +56,6 @@ pub(crate) const fn reason_name(reason: EstateReason) -> &'static str {
     }
 }
 
-/// `classify_estate_report` over every record read (default VPC, security
-/// group, role and alias evidence is gathered across records), then the
-/// `--account` selection in `ResourceKey` order.
 pub(crate) fn classify<'a>(
     records: &'a [(ResourceKey, Record)],
     catalog: &[u8],
@@ -102,14 +95,11 @@ pub(crate) fn classify<'a>(
     Ok(selected)
 }
 
-/// `estate_counts`: deployed + excluded + unknown + unreadable = selected.
 pub(crate) fn counts(selected: &[Selected<'_>]) -> Result<Counts, Refusal> {
     decision::count(selected.iter().map(|item| item.disposition))
         .ok_or_else(|| refuse(Reason::SourceTooLarge, "estate counts overflow"))
 }
 
-/// `stored_keys`: the candidate-join keys of every record read, before the
-/// `--account` selection, so the cost section is the cost command's.
 pub(crate) fn stored_keys(records: &[(ResourceKey, Record)]) -> BTreeSet<CandidateKey> {
     records
         .iter()

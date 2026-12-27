@@ -190,9 +190,6 @@ fn source_links_are_one_byte_per_kind_of_source() {
     assert!(!decoder_budget("json_depth") && !decoder_budget("schema_version"));
 }
 
-/// 4,096 resources and 2,000 unobserved scopes decode; a full section of
-/// 4,096 unobserved scopes is over the decoder's budget: a refusal, while
-/// the CSV bundle of the same section is written.
 #[test]
 fn json_is_written_only_within_the_decoders_budget() -> TestResult {
     let keys = keys(4_096)?;
@@ -303,7 +300,6 @@ fn json_carries_the_view_and_one_client_report_extension() -> TestResult {
             .and_then(|section| section.get("observed_at_ms")),
         Some(&json!(1_735_689_600_000_i64))
     );
-    // Deterministic: the same inputs give the same bytes.
     let again = render_json(&build_view(&report, link)?, &report)?
         .map_err(|refusal| refusal.to_string())?;
     assert_eq!(again, text.into_bytes());
@@ -521,9 +517,6 @@ fn outcome() -> impl Strategy<Value = ScopeOutcome> {
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
-    /// Every section the report builds is accepted by `ViewBuilder`, its
-    /// status follows the rule, the JSON decodes with the counts conserved,
-    /// and rendering is deterministic.
     #[test]
     fn every_built_section_is_admitted_and_honest(
         dispositions in proptest::collection::vec(disposition(), 0..40),
@@ -562,8 +555,6 @@ proptest! {
     }
 }
 
-/// `QueryHonest`: every query has an entry in every format, an honest zero
-/// (answered, no rows) included.
 #[test]
 fn an_answered_query_without_rows_still_has_its_csv_row() -> TestResult {
     let mut entries = entries()?;
@@ -579,8 +570,6 @@ fn an_answered_query_without_rows_still_has_its_csv_row() -> TestResult {
     Ok(())
 }
 
-/// A stored name a spreadsheet would run as a formula is written as text in
-/// every file of the bundle, as `inventory.csv` already does.
 #[test]
 fn no_csv_field_of_the_bundle_is_a_formula() -> TestResult {
     let mut keys = keys(1)?;
@@ -612,8 +601,6 @@ fn no_csv_field_of_the_bundle_is_a_formula() -> TestResult {
     Ok(())
 }
 
-/// `CoverageHonest` in the PDF: a reader can tell which account and region
-/// an incomplete scope and an unclassified resource belong to.
 #[test]
 fn pdf_names_every_incomplete_scope_and_every_resource() -> TestResult {
     let mut keys = keys(2)?;
@@ -661,7 +648,6 @@ fn pdf_values_mark_every_space_the_wrapping_would_drop() {
     }
 }
 
-/// A field over the CSV encoder's bound refuses the bundle; it is not cut.
 #[test]
 fn a_csv_field_over_its_bound_refuses_the_bundle() -> TestResult {
     let keys = keys(1)?;
@@ -682,7 +668,6 @@ fn a_csv_field_over_its_bound_refuses_the_bundle() -> TestResult {
     Ok(())
 }
 
-/// Resource ids keep repeated spaces in the PDF: `a  b` is not `a b`.
 #[test]
 fn pdf_keeps_repeated_spaces_of_an_id() -> TestResult {
     let mut keys = keys(1)?;

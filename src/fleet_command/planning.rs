@@ -27,8 +27,6 @@ struct Organization {
     next_token: Option<String>,
 }
 
-// `aws organizations list-accounts` entries also carry Arn, Email, Name and
-// joining details; only Id and State/Status are read.
 #[derive(Deserialize)]
 struct OrganizationAccount {
     #[serde(rename = "Id")]

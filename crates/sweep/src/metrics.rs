@@ -22,7 +22,6 @@ pub struct SweepMetrics {
     pub requests_sent: Option<u64>,
     pub bytes_read: Option<u64>,
     pub request_errors: Option<u64>,
-    /// Network timeouts returned by the connector, counted per attempt.
     pub network_timeouts: Option<u64>,
     pub dns_deadlines: Option<u64>,
     pub tcp_deadlines: Option<u64>,
@@ -65,9 +64,7 @@ pub struct SweepMetrics {
     pub progress_dropped: u64,
     pub child_requests_skipped: u64,
     pub endpoint_absent_scopes: u64,
-    /// All excluded roots, including retired services, before any collection attempts.
     pub unavailable_root_scopes: u64,
-    /// Planned root scopes retained as unavailable after an AWS service shutdown.
     pub retired_service_roots: std::collections::BTreeMap<&'static str, u64>,
 
     pub phase_timing: Option<SweepPhaseTiming>,
@@ -262,7 +259,6 @@ impl Accumulators {
         });
     }
 
-    /// Diagnostic events and CLI startup share one monotonic origin.
     pub(crate) fn offset_us(&self, at: Instant) -> Option<u64> {
         let elapsed = at.checked_duration_since(self.phases.get()?.started)?;
         u64::try_from(elapsed.as_micros()).ok()
@@ -407,7 +403,6 @@ fn phase_value(value: &AtomicU64) -> Option<u64> {
     (value != PHASE_NOT_RECORDED).then_some(value)
 }
 
-/// `fetch_max` would never move a slot off its `u64::MAX` "not recorded" sentinel.
 fn record_latest(slot: &AtomicU64, value: u64) {
     let mut current = slot.load(Ordering::Relaxed);
     while current == PHASE_NOT_RECORDED || current < value {

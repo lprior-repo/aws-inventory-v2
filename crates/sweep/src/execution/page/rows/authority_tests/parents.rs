@@ -118,8 +118,6 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
         .await?
         .ok_or("independently owned child deleted")?;
     assert_eq!(first_seen(&pool).await?, original_seen);
-    // Retiring the parent detaches the link. Its child's detail scope has
-    // supplied no evidence of absence yet.
     assert_eq!(child.name.as_deref(), Some("parent-two"));
     assert_eq!(
         field(&state(&pool, &catalog).await?.0, 3)?,

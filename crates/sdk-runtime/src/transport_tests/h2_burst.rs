@@ -100,7 +100,6 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
                         let tls = match acceptor.accept(stream).await {
                             Ok(tls) => tls,
                             Err(_) => {
-                                // Hyper may cancel an unused cold speculative dial.
                                 metrics.tls_handshake_resets.fetch_add(1, Ordering::Relaxed);
                                 return Ok::<(), String>(());
                             }

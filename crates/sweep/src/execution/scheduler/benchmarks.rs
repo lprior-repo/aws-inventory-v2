@@ -59,8 +59,6 @@ async fn workload(concurrency: usize, stagger: u32) -> Result<Measurement, Sweep
 
 #[tokio::test(start_paused = true)]
 async fn ready_completion_claim_counts() -> Result<(), SweepError> {
-    // The original scheduler made 138 and 1,286 claims respectively. Keep at
-    // least a 25% burst reduction without increasing the staggered claim count.
     for (name, concurrency, stagger, maximum_claims) in
         [("burst", 256, 0, 100), ("staggered", 64, 17, 1_286)]
     {
@@ -76,8 +74,6 @@ async fn ready_completion_claim_counts() -> Result<(), SweepError> {
     Ok(())
 }
 
-/// Real wall-clock scheduler microbenchmark; this does not model AWS latency or
-/// measure PostgreSQL. The claim delay exposes avoidable refill round trips.
 #[tokio::test]
 #[ignore = "scheduler wall-clock microbenchmark"]
 async fn benchmark_ready_completion_claims() -> Result<(), SweepError> {

@@ -87,8 +87,6 @@ fn endpoint_url<'a>(
         .unwrap_or(routed_endpoint)
 }
 
-/// Move the initial value into the first invocation. Only a real retry
-/// reads the immutable bindings and cursor again.
 struct AttemptInputs<'a> {
     base: &'a Record,
     fields: &'a [InputField],
@@ -122,11 +120,6 @@ impl<'a> AttemptInputs<'a> {
     }
 }
 
-// The executor may drop an in-flight SDK future on timeout before retrying.
-// Keep that attempt in the trace without reporting a response we never saw.
-//
-// A finished attempt reports the raw SDK result and a fixed class name. The
-// class is one of a closed set of static strings, never error text.
 struct AttemptTrace<F: FnOnce(Option<(bool, &'static str)>)>(Option<F>);
 
 impl<F: FnOnce(Option<(bool, &'static str)>)> AttemptTrace<F> {
@@ -137,7 +130,6 @@ impl<F: FnOnce(Option<(bool, &'static str)>)> AttemptTrace<F> {
     }
 }
 
-/// Closed vocabulary for the timing trace. Messages, codes and hosts stay out.
 fn api_class(error: &ApiError) -> &'static str {
     match error {
         ApiError::Throttled(_) => "throttled",
@@ -291,8 +283,6 @@ impl Call<'_, '_> {
             policy,
             mut turn,
         } = schedule;
-        // Allocate an opaque process-local ID only when diagnostics are enabled.
-        // Never log account, binding, endpoint, token, payload or error text.
         let trace_id = if tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE) {
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -428,8 +418,6 @@ impl Call<'_, '_> {
                 }
             }
         };
-        // `ok` stays the raw SDK result. The class is read after absence
-        // classification, so a reviewed "not present" answer is not a failure.
         let class = match &result {
             Ok(_) if raw_ok => "ok",
             Ok(_) => "absent",

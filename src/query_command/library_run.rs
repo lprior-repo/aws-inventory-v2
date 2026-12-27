@@ -1,7 +1,3 @@
-//! `Execute` of the model: the library run over a capture the caller built
-//! (the query command and MCP read one from PostgreSQL; the client report
-//! builds its own), and the rendering of its answer. No I/O here.
-
 use super::decision::{self, Reason};
 use inventory_assessment::query::{
     library::{
@@ -16,7 +12,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
-/// A complete library answer and the (account, region) scopes it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LibraryAnswer {
     pub columns: Vec<ColumnSchema>,
@@ -25,8 +20,6 @@ pub(crate) struct LibraryAnswer {
     pub scopes: Vec<(AccountId, Region)>,
 }
 
-/// `outcome_disposition`: only `Complete` is an answer; every `Truncated`,
-/// `Rejected`, `Unavailable` and `Cancelled` refuses with no rows.
 pub(crate) fn outcome_disposition(
     outcome: QueryOutcome,
 ) -> Result<(Vec<ColumnSchema>, Vec<EvalRow>, QueryProvenance), Reason> {
@@ -57,7 +50,6 @@ const fn projection_refusal(error: &ProjectionError) -> Reason {
     }
 }
 
-/// The (account, region) scopes of the subject the selection covers.
 fn covered_scopes(
     projection: &inventory_assessment::query::library::projection::Projection,
     account: Option<&AccountId>,
@@ -75,8 +67,6 @@ fn covered_scopes(
         .collect()
 }
 
-/// Projects the capture for `subject` and runs one library question behind
-/// the library's own coverage gate. Absent filters are `None`.
 pub(crate) async fn run_library(
     capture: &CapturedInventory,
     subject: Subject,
@@ -130,8 +120,6 @@ pub(crate) fn scalar_json(scalar: &q03::Scalar) -> Value {
     }
 }
 
-/// The answer as one JSON object, the same on the CLI and MCP; MCP adds its
-/// evidence ids, the `resource_id` column of each row.
 pub(crate) fn answer_json(
     query: &q07::ValidatedNamedQuery<'_>,
     answer: &LibraryAnswer,
@@ -179,8 +167,6 @@ pub(crate) fn answer_json(
     })
 }
 
-/// What `show` adds for a library question: its inputs, and for the two
-/// questions that depend on detail evidence, that none is stored.
 pub(crate) fn library_notes(question: Question) -> Value {
     let note = match question {
         Question::MissingDetails => Some(

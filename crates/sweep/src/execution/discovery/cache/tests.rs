@@ -485,7 +485,6 @@ async fn follower_can_use_a_live_publication_even_if_the_key_has_been_evicted()
             .checked_add(Duration::from_secs(60))
             .ok_or("expiry")?,
     }));
-    // Simulate pressure between publishing and the follower's next poll.
     cache.entries.lock().map_err(|_| "cache")?.remove(&key);
     let delivered = timeout(WAIT, pending).await??;
     if !Arc::ptr_eq(&delivered, &endpoint) {

@@ -67,7 +67,6 @@ const KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
     }],
 };
 
-/// `Filters` literal with one filter selecting `engine`.
 pub(super) fn filters(engine: &str) -> Result<overlay::FixedValue, overlay::NameError> {
     Ok(overlay::FixedValue::list([overlay::FixedValue::structure(
         [
@@ -77,7 +76,6 @@ pub(super) fn filters(engine: &str) -> Result<overlay::FixedValue, overlay::Name
     )?]))
 }
 
-/// `Filters` literal with one filter that selects `neptune` and carries a named member.
 pub(super) fn with_field(
     name: &str,
     value: overlay::FixedValue,
@@ -125,13 +123,10 @@ pub(super) fn fixed_endpoint() -> Result<endpoints::VerifiedEndpoint, Failure> {
     Ok(verified)
 }
 
-/// Compiles the fixture service for `protocol` with `literal` as the `Filters` literal and
-/// the default owner attributes, returning the signed runtime catalog bytes.
 pub(super) fn compiled(protocol: &str, literal: overlay::FixedValue) -> Result<Vec<u8>, Failure> {
     compiled_inputs(protocol, literal, owner_inventory()?, fixed_endpoint()?)
 }
 
-/// Like [`compiled`], with explicit `Attributes` literal and verified endpoint.
 pub(super) fn compiled_inputs(
     protocol: &str,
     literal: overlay::FixedValue,
@@ -175,7 +170,6 @@ pub(super) fn compiled_inputs(
     )?)
 }
 
-/// The input value that `invoke` receives for the fixture's `ListClusters` plan.
 pub(super) fn invoke_input(bytes: &[u8]) -> Result<Value, Failure> {
     let catalog = RuntimeCatalog::from_bytes(bytes)?;
     let plan = catalog
@@ -185,7 +179,6 @@ pub(super) fn invoke_input(bytes: &[u8]) -> Result<Value, Failure> {
     Ok(merge_input_value(&base, &[])?)
 }
 
-/// Field `field` of the first `Filters` entry in the invoke input.
 pub(super) fn filter_input<'a>(input: &'a Value, field: &str) -> Result<&'a Value, Failure> {
     let Value::Map(root) = input else {
         return Err("map absent".into());
@@ -201,7 +194,6 @@ pub(super) fn filter_input<'a>(input: &'a Value, field: &str) -> Result<&'a Valu
         .ok_or_else(|| "filter field absent".into())
 }
 
-/// Asserts `error` is the `InvalidValue` violation from the overlay checker.
 pub(super) fn assert_invalid_value(error: &(dyn std::error::Error + 'static)) -> TestResult {
     let Some(overlay::CheckError::Violations(violations)) =
         error.downcast_ref::<overlay::CheckError>()
@@ -236,8 +228,6 @@ pub(super) fn first_mut(value: &mut Value) -> ValueResult<'_> {
     }
 }
 
-/// Recomputes the compiled-inputs digest so a forged tree passes the digest check and
-/// only the structural checks can reject it.
 pub(super) fn reseal(root: &mut Value) -> TestResult {
     let record = Record::encode(root)?;
     let extension = record
@@ -253,8 +243,6 @@ pub(super) fn reseal(root: &mut Value) -> TestResult {
     Ok(())
 }
 
-/// The fixture's `input` literal inside the catalog's extension tree (the `Filters` binding
-/// is input field 3; `Attributes` is input field 1).
 pub(super) fn literal_mut<'a>(root: &'a mut Value, input_name: &str) -> ValueResult<'a> {
     let plans = field_mut(field_mut(root, 60_000)?, 2)?;
     let bindings = field_mut(first_mut(plans)?, 7)?;
@@ -275,8 +263,6 @@ pub(super) fn literal_mut<'a>(root: &'a mut Value, input_name: &str) -> ValueRes
     field_mut(binding, 3)
 }
 
-/// Applies `change` to the decoded catalog, reseals it, and asserts the loader rejects it
-/// with `Capability`.
 pub(super) fn reject_resealed(
     bytes: &[u8],
     change: impl FnOnce(&mut Value) -> TestResult,

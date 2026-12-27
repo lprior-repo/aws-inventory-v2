@@ -16,9 +16,6 @@ use inventory_writer::{Writer, WriterOptions};
 use std::{sync::Arc, time::Duration};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-// Share the checked, borrowed catalog with the store worker without copying
-// its bytes, decoding twice, or extending any borrows past the last owner.
-
 enum SweepCredentials {
     Profile(ProfileCredentials),
     Regional(inventory_sweep::RegionalEmulators),
@@ -57,9 +54,6 @@ self_cell::self_cell! {
 
 pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let cli_started = std::time::Instant::now();
-    // The CLI drives this future on the runtime's calling thread. Run the
-    // independent I/O on workers while decoding the borrowed catalog here.
-    // An invalid catalog or selector drops the workers before any schema writes.
     let profile = options.profile.clone();
     let region = options.region.clone();
     let resume = options.resume;
@@ -72,8 +66,6 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         })
         .transpose()?;
     let regional_for_credentials = regional_emulators.clone();
-    // Defer reporting local database configuration errors until after selector
-    // validation, but never start a signed request with invalid settings.
     let probe = probe_postgres(options, cli_started);
     let profile = start_input(async move {
         let started = std::time::Instant::now();
@@ -214,8 +206,6 @@ fn start_input<T: Send + 'static>(
     AbortOnDropHandle::new(tokio::spawn(work))
 }
 
-/// A fresh run may carry a pending read-only probe into store startup.
-/// Resume requires a ready schema before even invoking a credential provider.
 #[cfg(test)]
 async fn await_inputs<P, C, T>(
     probe: Input<P>,
@@ -301,9 +291,6 @@ async fn startup<A, S: Send + 'static>(
     aws: impl Future<Output = Result<A>>,
     store: impl Future<Output = Result<S>> + Send + 'static,
 ) -> Result<(A, S)> {
-    // Registry construction and schema validation are synchronous between
-    // awaits. Run them on a separate worker so AWS can keep polling. No
-    // manifests or leases are admitted until both branches have succeeded.
     let result = tokio::select! {
         biased;
         () = cancel.cancelled() => Err(cancelled().into()),
@@ -346,8 +333,6 @@ async fn collect(
     } else {
         let writer = Writer::start(Arc::clone(store), WriterOptions::standalone())?;
         let result = prepared.run_deferred_projection(&writer.handle()).await;
-        // Even cancellation can leave accepted work behind a dropped ticket.
-        // Join both lanes before reporting the sweep or closing the pool.
         let drained = writer.drain(Duration::from_secs(30)).await?;
         let summary = result?;
         ensure!(

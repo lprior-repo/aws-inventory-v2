@@ -1,11 +1,6 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-//! Fuzzes the pure planner of `aws-inventory snapshot` with arbitrary stored
-//! data (record bodies are raw fuzz bytes, as untrusted as PostgreSQL rows),
-//! and the decode path it runs on `.snap` files already in the history
-//! directory (sealed candidates with one byte changed).
-
 #[allow(dead_code, reason = "the shell uses parts this target does not")]
 #[path = "../../src/snapshot_command"]
 mod snapshot_command {
@@ -23,7 +18,6 @@ use snapshot_command::plan::{
 
 const CATALOG: &[u8] = b"catalog";
 const DIGEST: [u8; 32] = [7; 32];
-/// `{"State": {"Name": "running"}}`.
 const RUNNING: &[u8] = b"\xa1\x65State\xa1\x64Name\x67running";
 
 struct Input<'a>(&'a [u8]);

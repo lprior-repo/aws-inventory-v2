@@ -1,7 +1,3 @@
-//! Refusal reasons of `aws-inventory cost` (`reason` in specs/tla/cost_command).
-
-/// Why a run refused. Every refusal exits non-zero and writes nothing to
-/// standard output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     NoManifest,
@@ -27,7 +23,6 @@ pub enum Reason {
 }
 
 impl Reason {
-    /// The stable reason code printed on standard error.
     pub const fn code(self) -> &'static str {
         match self {
             Self::NoManifest => "no_manifest",

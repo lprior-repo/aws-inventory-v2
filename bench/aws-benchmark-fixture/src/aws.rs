@@ -112,8 +112,6 @@ impl ProvideCredentials for VerifiedRoot {
     }
 }
 
-/// Resolves the source provider once and returns an SDK config whose only
-/// credentials provider is that exact snapshot.
 async fn pin(sdk: &SdkConfig, now: SystemTime, stop: &CancellationToken) -> Result<SdkConfig> {
     let provider = sdk
         .credentials_provider()
@@ -131,8 +129,6 @@ async fn pin(sdk: &SdkConfig, now: SystemTime, stop: &CancellationToken) -> Resu
         .build())
 }
 
-/// Only temporary credentials with a known expiry may be pinned: long-lived
-/// keys have no bounded identity, and an unknown expiry cannot be checked.
 fn check_pinnable(credentials: Credentials, now: SystemTime) -> Result<Credentials> {
     ensure!(
         credentials.session_token().is_some(),
@@ -154,8 +150,6 @@ pub(super) async fn fixture_config(region: &str, profile: &str) -> Result<SdkCon
         .connect_timeout(Duration::from_secs(5))
         .operation_timeout(Duration::from_secs(35))
         .build();
-    // Explicit file provider: unrelated environment credentials and the SDK's
-    // default credential chain do not take precedence over the named profile.
     let provider_config = ProviderConfig::without_region()
         .with_region(Some(region.clone()))
         .with_timeout_config(timeouts.clone());
@@ -185,8 +179,6 @@ pub(super) async fn fixture_config(region: &str, profile: &str) -> Result<SdkCon
     Ok(builder.build())
 }
 
-/// Checked before any credential is resolved so a too-large root smoke plan
-/// fails without touching the operator session.
 pub(crate) fn check_operator_plan(plan: &Manifest, operator: OperatorMode) -> Result<()> {
     const SMOKE_LIMIT_PER_KIND: usize = 2;
     if matches!(operator, OperatorMode::RootSmoke) {

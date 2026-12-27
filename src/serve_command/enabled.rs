@@ -136,7 +136,6 @@ fn sweep_config(options: &ServeArgs) -> SweepConfig {
             options.account_execution_workers,
             inventory_fleet_core::machine_parallelism(),
         ),
-        // Resume-versus-new is resolved per run against the store (`plan_run`).
         resume: false,
         endpoint: options.endpoint.clone(),
         ca_bundle: options.ca_bundle.clone(),
@@ -161,7 +160,6 @@ struct ServeEnv<'a, 'catalog> {
 }
 
 impl ServeEnv<'_, '_> {
-    /// Profile identity: resolved once from the credentials, then retained.
     async fn account(&self, profile: &ProfileConfig) -> Result<AccountId, SweepError> {
         let mut cached = profile.account.lock().await;
         if let Some(account) = cached.as_ref() {

@@ -1,6 +1,3 @@
-//! Pure validation, library pipeline, roll-up and rendering of the cost
-//! report (`Validate`, `Fold`, `Emit` in specs/tla/cost_command).
-
 use super::fold::{
     CATEGORY_COUNT, CandidateCounts, Sum, Verdict, add, add_category, count_verdicts,
 };
@@ -18,12 +15,8 @@ use inventory_assessment::prices::p01::Currency;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A stored-resource identity the candidate join looks for:
-/// (account, region, resource ID).
 pub type CandidateKey = (String, String, String);
 
-/// `count = rowCount` (`row_count_mismatch`), then `count > 0`
-/// (`empty_period`).
 pub fn validate_counts(read: usize, claimed: usize) -> Result<(), Refusal> {
     if read != claimed {
         return Err(refuse(
@@ -40,15 +33,12 @@ pub fn validate_counts(read: usize, claimed: usize) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// The library ledger and its account and region allocations.
 pub struct Ledger<'id, 'data> {
     pub reconciliation: BillReconciliation<'id, 'data>,
     pub accounts: AccountCategoryTotals<'data, 'id>,
     pub regions: RegionTotals<'data>,
 }
 
-/// `reconcile_bill_exports`, `allocate_accounts` and `allocate_bill_regions`.
-/// A library rejection of any line is `invalid_line`.
 pub fn reconcile<'id, 'data>(
     exports: &[BillExport<'id, '_, 'data>],
 ) -> Result<Ledger<'id, 'data>, Refusal> {
@@ -69,8 +59,6 @@ pub fn reconcile<'id, 'data>(
     })
 }
 
-/// The normalized identity of each ledger line, in ledger order, or `None`
-/// when it does not normalize (`normalize_cur_line`).
 pub fn candidate_keys(reconciliation: &BillReconciliation<'_, '_>) -> Vec<Option<CandidateKey>> {
     reconciliation
         .contributions()
@@ -88,7 +76,6 @@ pub fn candidate_keys(reconciliation: &BillReconciliation<'_, '_>) -> Vec<Option
         .collect()
 }
 
-/// The distinct keys to look up, sorted.
 pub fn distinct_keys(keys: &[Option<CandidateKey>]) -> Vec<CandidateKey> {
     keys.iter()
         .flatten()
@@ -98,7 +85,6 @@ pub fn distinct_keys(keys: &[Option<CandidateKey>]) -> Vec<CandidateKey> {
         .collect()
 }
 
-/// The verdict of each line against the one stored-key snapshot.
 pub fn verdicts(keys: &[Option<CandidateKey>], stored: &BTreeSet<CandidateKey>) -> Vec<Verdict> {
     keys.iter()
         .map(|key| match key {
@@ -109,11 +95,9 @@ pub fn verdicts(keys: &[Option<CandidateKey>], stored: &BTreeSet<CandidateKey>) 
         .collect()
 }
 
-/// Totals of one currency. No FX conversion happens anywhere.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CurrencyReport {
     pub total: Sum,
-    /// Cost lines whose shortest decimal was rounded to 10 digits.
     pub rounded_lines: usize,
     pub accounts: BTreeMap<String, Sum>,
     pub regions: BTreeMap<String, Sum>,
@@ -126,12 +110,9 @@ pub struct Report {
     pub parts: usize,
     pub lines: usize,
     pub currencies: BTreeMap<String, CurrencyReport>,
-    /// `None` without `--database-env`: the join is absent.
     pub candidate: Option<CandidateCounts>,
 }
 
-/// The library's eight charge categories by report name; the match is
-/// exhaustive, so every line has exactly one (`CategoryPartition`).
 pub const fn category_index(category: ChargeCategory) -> usize {
     match category {
         ChargeCategory::Unclassified => 0,
@@ -194,9 +175,6 @@ fn bump(
     Ok(())
 }
 
-/// Rolls the library buckets up per currency (`Fold`). `rounded` holds the
-/// global row numbers of cost lines that were rounded; `verdicts`, when the
-/// join ran, holds one verdict per ledger line.
 pub fn build_report(
     period: &str,
     parts: usize,
@@ -278,7 +256,6 @@ pub fn build_report(
     })
 }
 
-/// Decimal text of an amount in units of 10^-10, without trailing zeros.
 pub fn money_text(units: i128) -> String {
     const SCALE: u128 = 10_000_000_000;
     let magnitude = units.unsigned_abs();
@@ -307,12 +284,10 @@ fn buckets(map: &BTreeMap<String, Sum>, key: &str) -> Value {
     )
 }
 
-/// JSON rendering, ordered by currency and then bucket key, bytewise.
 pub fn render_json(report: &Report) -> String {
     format!("{:#}\n", report_value(report))
 }
 
-/// The JSON object `render_json` prints; the client report embeds it.
 pub fn report_value(report: &Report) -> Value {
     let currencies: Vec<Value> = report
         .currencies
@@ -349,7 +324,6 @@ pub fn report_value(report: &Report) -> Value {
     })
 }
 
-/// CSV rendering with the same ordering: `section,currency,key,total,lines`.
 pub fn render_csv(report: &Report) -> String {
     let mut text = String::from("section,currency,key,total,lines\n");
     let mut row = |section: &str, currency: &str, key: &str, total: &str, lines: &str| {
@@ -416,7 +390,6 @@ pub fn render_csv(report: &Report) -> String {
     text
 }
 
-/// RFC 4180 quoting when a field holds a comma, quote or line break.
 fn csv_field(field: &str) -> String {
     if field.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", field.replace('"', "\"\""))

@@ -94,8 +94,6 @@ pub struct Config {
 
     pub rate_limits: Vec<RateLimit>,
 
-    /// Optional token bucket shared by every scope. When set, this replaces
-    /// per-scope rate limits and is intended for coordinated load benchmarks.
     pub shared_rate_limit: Option<u32>,
 
     pub shared_admission: Option<SharedAdmission>,

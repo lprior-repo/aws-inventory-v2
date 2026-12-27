@@ -1,25 +1,11 @@
-//! Pure conversions of CUR 2.0 Parquet values into the decimal and timestamp
-//! text that `Cur2ExportRow` takes (`Conv` in specs/tla/cost_command).
-//!
-//! This module uses only `core` and `alloc` so the Kani harnesses and fuzz
-//! targets can check it on its own.
-
 use std::fmt::Write as _;
 
-/// Fractional digits kept (`MONEY_SCALE` in `prices::p01`).
 pub const MONEY_SCALE: usize = 10;
-/// Largest |cost| of one line in units of 10^-MONEY_SCALE: 10^15 currency units.
-///
-/// `MAX_BILL_LINES * MAX_LINE_UNITS` = 10^30 < `i128::MAX`, so no bucket sum
-/// can overflow (`OverflowUnreachable`).
 pub const MAX_LINE_UNITS: u128 = 10_000_000_000_000_000_000_000_000;
 
-/// Decimal text with at most `MONEY_SCALE` fractional digits, no exponent and
-/// no negative zero.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decimal {
     pub text: String,
-    /// The shortest decimal had more than `MONEY_SCALE` fractional digits.
     pub rounded: bool,
 }
 
@@ -29,18 +15,13 @@ pub enum ConvError {
     OutOfRange,
 }
 
-/// `Conv` without the line bound: NaN and infinity are refused; any finite
-/// double becomes its shortest round-trip decimal rounded half to even at the
-/// tenth fractional digit.
 pub fn double_to_decimal(value: f64) -> Result<Decimal, ConvError> {
     if !value.is_finite() {
         return Err(ConvError::Nonfinite);
     }
-    // `{}` prints the shortest decimal that round-trips and never an exponent.
     Ok(round_shortest(&format!("{value}")))
 }
 
-/// `Conv` for a cost: `double_to_decimal`, then |value| <= `MAX_LINE_UNITS`.
 pub fn cost_to_decimal(value: f64) -> Result<Decimal, ConvError> {
     let decimal = double_to_decimal(value)?;
     if exceeds_line_bound(&decimal.text) {
@@ -49,8 +30,6 @@ pub fn cost_to_decimal(value: f64) -> Result<Decimal, ConvError> {
     Ok(decimal)
 }
 
-/// Rounds a plain decimal (`-?digits(.digits)?`) half to even at the tenth
-/// fractional digit, as a string operation on its digits.
 pub fn round_shortest(text: &str) -> Decimal {
     let bytes = text.as_bytes();
     let (negative, body) = match bytes.split_first() {
@@ -78,10 +57,6 @@ pub fn round_shortest(text: &str) -> Decimal {
     canonical(negative, int, frac, true)
 }
 
-/// Rounds the ASCII digits `kept` half to even given the `dropped` digits
-/// that follow them: up when the dropped part is above half, or exactly half
-/// and the last kept digit is odd. Returns whether the increment carried
-/// out of the first digit (so a leading 1 is due).
 pub fn round_half_even(kept: &mut [u8], dropped: &[u8]) -> bool {
     let mut rest = dropped.iter();
     let first = rest.next().copied().unwrap_or(b'0');
@@ -94,7 +69,6 @@ pub fn round_half_even(kept: &mut [u8], dropped: &[u8]) -> bool {
     }
 }
 
-/// Adds one unit in the last place to ASCII digits; returns the carry out.
 fn increment(digits: &mut [u8]) -> bool {
     for digit in digits.iter_mut().rev() {
         if *digit == b'9' {
@@ -129,7 +103,6 @@ fn canonical(negative: bool, int: &[u8], frac: &[u8], rounded: bool) -> Decimal 
     Decimal { text, rounded }
 }
 
-/// |text| scaled by 10^MONEY_SCALE is above `MAX_LINE_UNITS`.
 pub fn exceeds_line_bound(text: &str) -> bool {
     match scaled_magnitude(text) {
         Some(units) => units > MAX_LINE_UNITS,
@@ -137,8 +110,6 @@ pub fn exceeds_line_bound(text: &str) -> bool {
     }
 }
 
-/// |text| in units of 10^-MONEY_SCALE, or `None` when it has more than
-/// `MONEY_SCALE` fractional digits or does not fit in `u128`.
 pub fn scaled_magnitude(text: &str) -> Option<u128> {
     let body = text.strip_prefix('-').unwrap_or(text);
     let (int, frac) = body.split_once('.').unwrap_or((body, ""));
@@ -167,7 +138,6 @@ fn digits_value(digits: &str) -> Option<u128> {
     })
 }
 
-/// Unit of an INT64 Parquet `TIMESTAMP` column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimeUnit {
     Millis,
@@ -190,9 +160,6 @@ impl TimeUnit {
     }
 }
 
-/// `YYYY-MM-DDTHH:MM:SS[.fraction]Z` for a UTC instant, with the exact
-/// fraction for the unit and none when it is zero. Years outside 0..=9999 are
-/// written with their sign and digits, which the library rejects.
 pub fn timestamp_text(value: i64, unit: TimeUnit) -> Option<String> {
     let per_second = unit.per_second();
     let seconds = value.checked_div_euclid(per_second)?;
@@ -216,8 +183,6 @@ pub fn timestamp_text(value: i64, unit: TimeUnit) -> Option<String> {
     Some(text)
 }
 
-/// Proleptic Gregorian (year, month, day) of a day count from 1970-01-01
-/// (H. Hinnant's `civil_from_days`).
 pub fn civil_from_days(days: i64) -> Option<(i64, i64, i64)> {
     let shifted = days.checked_add(719_468)?;
     let era = shifted.checked_div_euclid(146_097)?;
@@ -260,9 +225,6 @@ pub fn civil_from_days(days: i64) -> Option<(i64, i64, i64)> {
 mod verification {
     use super::{MAX_LINE_UNITS, round_half_even};
 
-    /// `round_half_even` is the spec's `RoundHalfEven(u, f, 10)`: with q the
-    /// value of the kept digits, r of the dropped ones and m = 10^len(dropped),
-    /// the result is q + 1 when 2r > m or (2r = m and q is odd), else q.
     fn check_round_half_even<const KEPT: usize, const DROPPED: usize>() {
         let mut kept: [u8; KEPT] = kani::any();
         let dropped: [u8; DROPPED] = kani::any();
@@ -287,7 +249,6 @@ mod verification {
             assert!(digit.is_ascii_digit());
             result = result * 10 + u64::from(digit - b'0');
         }
-        // A carry reads as 10^KEPT: the leading 1 followed by KEPT zeros.
         if carry {
             assert!(kept.iter().all(|digit| *digit == b'0'));
             let mut power = 1u64;
@@ -300,28 +261,24 @@ mod verification {
         }
     }
 
-    /// Ten kept fractional digits behind one integer digit, one dropped.
     #[kani::proof]
     #[kani::unwind(13)]
     fn rounding_one_dropped_digit_matches_round_half_even() {
         check_round_half_even::<11, 1>();
     }
 
-    /// Two dropped digits: a 5 followed by a non-zero digit is above half.
     #[kani::proof]
     #[kani::unwind(13)]
     fn rounding_two_dropped_digits_matches_round_half_even() {
         check_round_half_even::<11, 2>();
     }
 
-    /// Three dropped digits behind two integer digits.
     #[kani::proof]
     #[kani::unwind(14)]
     fn rounding_three_dropped_digits_matches_round_half_even() {
         check_round_half_even::<12, 3>();
     }
 
-    /// The per-line bound sits exactly at 10^15 currency units.
     #[kani::proof]
     #[kani::unwind(27)]
     fn line_bound_constant_is_ten_to_the_twenty_five() {
@@ -380,17 +337,12 @@ mod tests {
         assert_eq!(round_shortest("-0.00000000005").text, "0");
         assert_eq!(round_shortest("2.50000000005").text, "2.5");
         assert_eq!(round_shortest("2.50000000015").text, "2.5000000002");
-        // Beyond the half rounds up, below it rounds down.
         assert_eq!(round_shortest("0.000000000051").text, "0.0000000001");
         assert_eq!(round_shortest("0.000000000049").text, "0");
-        // Doubles whose shortest decimal is a tie: the rule reads the
-        // decimal string, so the result does not depend on whether the
-        // binary value lies just above or below the tie.
         assert_eq!(text(1.5e-10), Ok(("0.0000000002".to_owned(), true)));
         assert_eq!(text(2.5e-10), Ok(("0.0000000002".to_owned(), true)));
         assert_eq!(text(-3.5e-10), Ok(("-0.0000000004".to_owned(), true)));
         assert_eq!(text(5e-11), Ok(("0".to_owned(), true)));
-        // `{:.10}` rounds the binary value instead and disagrees on some ties.
         let disagreements = (1..2_000)
             .map(|k| f64::from(k) * 1e-10 + 5e-11)
             .filter(|value| {
@@ -525,8 +477,6 @@ mod tests {
         (year, month, left + 1)
     }
 
-    /// Ceiling-free reference: the exact value of a plain decimal scaled by
-    /// 10^scale, when it fits.
     fn scaled(text: &str, scale: usize) -> Option<i128> {
         let negative = text.starts_with('-');
         let body = text.trim_start_matches('-');
@@ -558,7 +508,6 @@ mod tests {
             prop_assert!(!frac.ends_with('0'));
             let shortest_frac = shortest.split_once('.').map_or(0, |(_, frac)| frac.len());
             prop_assert_eq!(decimal.rounded, shortest_frac > MONEY_SCALE);
-            // Exact check where the shortest decimal fits in i128 digits.
             let scale = shortest_frac.max(MONEY_SCALE);
             let unit = u32::try_from(scale - MONEY_SCALE).ok().and_then(|power| 10i128.checked_pow(power));
             if let (Some(exact), Some(rounded), Some(unit)) = (scaled(&shortest, scale), scaled(&decimal.text, scale), unit) {

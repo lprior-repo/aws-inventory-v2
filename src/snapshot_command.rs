@@ -1,8 +1,3 @@
-//! `aws-inventory snapshot`: the thin I/O shell around `plan`. It reads the
-//! stored inventory in one read transaction, reads the clock twice, and
-//! publishes through `SnapshotIdentity::publish_new`, whose admission
-//! callback lists DIR while holding its lock.
-
 use crate::{asof_sql_command, catalog, cli::SnapshotArgs};
 use anyhow::{Context, Result};
 use inventory_assessment::snapshot::{
@@ -100,9 +95,6 @@ fn now_ms() -> Result<i64> {
     Ok(i64::try_from(elapsed.as_millis())?)
 }
 
-/// `HistoryIndex::build` on the locked listing, with the reader's own file
-/// selection; `None` when the reader would reject DIR. `directory` is the
-/// path `publish_new` gives for the locked directory itself.
 fn list(
     directory: &Path,
     identity: &SnapshotIdentity<'_>,
@@ -187,8 +179,6 @@ async fn read_snapshot(snapshot: &mut Snapshot) -> Result<Result<Read, Refusal>>
                 },
             )
             .await?;
-        // `page.truncated` also means the page stopped at its byte budget,
-        // with `next` set to go on; only a resource's dropped tags lose data.
         rows_truncated |= page.rows.iter().any(|row| row.tags_truncated);
         rows.extend(page.rows.into_iter().map(|row| {
             StoredRow {
@@ -222,8 +212,6 @@ async fn read_snapshot(snapshot: &mut Snapshot) -> Result<Result<Read, Refusal>>
             _ => break,
         }
     }
-    // Every page of the scope read, folded as it arrives: memory is one
-    // page plus the folded map, which refuses past `MAX_SWEEP_COVERAGE`.
     let mut folded = std::collections::BTreeMap::new();
     let mut after: Option<Box<[u8]>> = None;
     loop {

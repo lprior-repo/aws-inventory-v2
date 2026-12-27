@@ -28,7 +28,6 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         Ok(())
     }
 
-    /// Seed under a complete full sweep plan so completed sweeps can retire misses.
     pub(super) async fn seed_planned(
         &self,
         catalog: &RuntimeCatalog<'_>,

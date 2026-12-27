@@ -8,7 +8,6 @@ use inventory_assessment::iac::{
 use serde_json::{Value, json};
 use std::{fs::File, io::Read, path::Path};
 
-/// Largest declaration file read, matching the largest Terraform state the parser admits.
 const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(super) fn run(command: &IacCommand) -> Result<String> {

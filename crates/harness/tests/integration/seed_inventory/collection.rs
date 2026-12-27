@@ -77,7 +77,6 @@ struct WriterModeResult {
     snapshot: DurableSnapshot,
 }
 
-// Both endpoint identities, followed by relation and provenance.
 type StoredEdge = (
     String,
     String,

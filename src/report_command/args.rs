@@ -1,6 +1,3 @@
-//! `Start` of the model: the argument checks that need no file, catalog or
-//! database. Pure.
-
 use super::decision::{MAX_QUERIES, Reason, Refusal, over, refuse};
 use crate::query_command::select::library_target;
 use inventory_assessment::{
@@ -20,15 +17,12 @@ pub(crate) enum Format {
     Pdf,
 }
 
-/// The source argument: `--database-env` or `--history-dir` with
-/// `--as-of-local-ms` (clap makes them exclusive and complete).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SourceArg<'a> {
     Database(&'a str),
     History(&'a Path, i64),
 }
 
-/// The command line as clap parsed it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RawRequest<'a> {
     pub format: Format,
@@ -38,7 +32,6 @@ pub(crate) struct RawRequest<'a> {
     pub queries: &'a [String],
 }
 
-/// One `--query`: its canonical id and library question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct QueryTarget {
     pub id: u32,
@@ -46,7 +39,6 @@ pub(crate) struct QueryTarget {
     pub question: Question,
 }
 
-/// `--output` split into the existing directory and the new name in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Output {
     pub parent: PathBuf,
@@ -62,13 +54,10 @@ pub(crate) struct Request {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ArgError {
-    /// A malformed argument (exit 1): not a modelled refusal.
     Usage(String),
     Refused(Refusal),
 }
 
-/// The extension `--output` must carry: `.json`, `.pdf`, none for the CSV
-/// bundle directory.
 pub(crate) const fn extension(format: Format) -> Option<&'static str> {
     match format {
         Format::Json => Some("json"),
@@ -77,7 +66,6 @@ pub(crate) const fn extension(format: Format) -> Option<&'static str> {
     }
 }
 
-/// The longest directory entry Linux file systems accept, in bytes.
 const MAX_NAME_BYTES: usize = 255;
 
 pub(crate) fn output(path: &Path, format: Format) -> Result<Output, String> {
@@ -86,7 +74,6 @@ pub(crate) fn output(path: &Path, format: Format) -> Result<Output, String> {
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())
         .ok_or_else(|| format!("--output {} names no file", path.display()))?;
-    // The publisher's own name rule, before anything is read.
     if !entry_name_valid(name) {
         return Err(format!(
             "--output {name:?} is not a portable file name: no control character, none of :<>\"|?*\\, no trailing dot or space, no device name such as CON"
@@ -126,8 +113,6 @@ pub(crate) fn output(path: &Path, format: Format) -> Result<Output, String> {
     })
 }
 
-/// A `--query` id that names a library question the report can answer:
-/// canonical (`Q11`..`Q205`), never a bundled sample, never `missing_details`.
 pub(crate) fn query_target(selector: &str) -> Result<QueryTarget, Refusal> {
     let id = q08::parse_query_id(selector)
         .map_err(|error| refuse(Reason::InvalidQuery, format!("{selector}: {error}")))?;
@@ -152,9 +137,6 @@ pub(crate) fn query_target(selector: &str) -> Result<QueryTarget, Refusal> {
     })
 }
 
-/// `check_request`: argument syntax, then the refusals in the model's
-/// order: `invalid_query`, `too_many_queries`, `query_needs_database`.
-/// Repeated ids count once and keep their first position.
 pub(crate) fn check_request(raw: &RawRequest<'_>) -> Result<Request, ArgError> {
     let output = output(raw.output, raw.format).map_err(ArgError::Usage)?;
     let account = raw

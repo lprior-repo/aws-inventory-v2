@@ -234,10 +234,6 @@ async fn assert_shared_facets(
         expected_keys.sort();
         assert_eq!(keys, expected_keys);
     }
-    // A missing user prevents its child listings from running. Under the
-    // ResourceObservation authority rule we can drop the link to a deleted
-    // user, but cannot infer a complete negative result for a child listing.
-    // Check the exact previous producer, bytes, sweep and miss count.
     let history = |owner: Option<&'static str>| {
         sqlx::query_as::<_, SourceHistory>(
             "SELECT f.account,f.region,f.kind,f.id,f.source_key,f.record,

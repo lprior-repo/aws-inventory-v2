@@ -178,11 +178,9 @@ impl BufPoolInner {
 
 #[cfg(test)]
 thread_local! {
-    /// Slabs this thread returned to the allocator.
     static SLAB_FREES: Cell<usize> = const { Cell::new(0) };
 }
 
-/// Number of slabs this thread has returned to the allocator (tests only).
 #[cfg(test)]
 pub(crate) fn slab_frees_for_test() -> usize {
     SLAB_FREES.with(Cell::get)
@@ -191,12 +189,6 @@ pub(crate) fn slab_frees_for_test() -> usize {
 impl Drop for BufPoolInner {
     fn drop(&mut self) {
         if self.registered.get() {
-            // The slab is still registered as fixed buffers with an io_uring
-            // instance (unregistration was never done or failed, e.g. -EBUSY).
-            // The kernel keeps those pages pinned and fixed-buffer operations
-            // may still target them, so handing the memory back to the
-            // allocator would let the kernel write into whatever reuses it.
-            // Leak it instead: bounded, and only on this error path.
             warn!(
                 bytes = self.layout.size(),
                 "buffer pool dropped while still registered with io_uring; leaking slab"
@@ -205,9 +197,6 @@ impl Drop for BufPoolInner {
         }
         #[cfg(test)]
         SLAB_FREES.with(|n| n.set(n.get() + 1));
-        // SAFETY: `slab_ptr` came from `alloc_zeroed(self.layout)` in
-        // `BufPool::new`, is freed only here, and no `OwnedBuf` (each holds an
-        // `Rc` to this inner) or kernel registration refers to it any more.
         unsafe {
             dealloc(self.slab_ptr.as_ptr(), self.layout);
         }
@@ -371,11 +360,6 @@ impl BufPool {
         vecs
     }
 
-    /// Registers the slab as fixed buffers with `submitter`'s ring.
-    ///
-    /// Call [`Self::unregister_from_ring`] on the same ring before the last
-    /// handle to the pool goes away: a pool dropped while still registered
-    /// leaks its slab rather than freeing memory the kernel has pinned.
     #[cfg(target_os = "linux")]
     pub fn register_with_ring(
         &self,
@@ -551,12 +535,6 @@ impl OwnedBuf {
         Ok(())
     }
 
-    /// Reset the read cursor and set the readable length to `new_len`.
-    ///
-    /// Slots are recycled without being cleared, so growing past the current
-    /// length zero-fills the newly exposed bytes rather than revealing data left
-    /// by a previous owner of the slot (e.g. another connection's response).
-    /// To expose bytes the kernel has just written, use [`Self::commit`].
     pub fn set_len(&mut self, new_len: usize) -> Result<(), BufPoolError> {
         if new_len > self.pool.buf_size {
             return Err(BufPoolError::Overflow {
@@ -566,8 +544,6 @@ impl OwnedBuf {
         }
         if new_len > self.len {
             let old_len = self.len;
-            // SAFETY: this handle owns slot `buf_index`, and
-            // `old_len < new_len <= buf_size`, so the range is in bounds.
             unsafe {
                 let base = self.pool.slot_ptr(self.buf_index);
                 std::ptr::write_bytes(base.add(old_len), 0, new_len - old_len);
@@ -712,8 +688,6 @@ mod tests {
         pool.register_with_ring(&ring.submitter())
             .expect("register buffers");
         assert!(pool.is_registered());
-        // The ring still holds the registration (and the kernel the page pins),
-        // so the slab must not go back to the allocator.
         drop(pool);
         assert_eq!(slab_frees(), before, "registered slab was deallocated");
         drop(ring);

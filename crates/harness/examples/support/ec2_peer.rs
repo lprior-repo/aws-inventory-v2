@@ -1,5 +1,3 @@
-//! A loopback EC2 Query peer. A test can hold several independent requests
-//! open before replying, proving concurrency without timing a mock service.
 use aws_config::{BehaviorVersion, Region, retry::RetryConfig};
 use aws_sdk_ec2::{Client, config::Credentials};
 use std::{io, time::Duration};
@@ -34,7 +32,6 @@ pub async fn start() -> io::Result<(Client, Peer)> {
     Ok((api, Peer(listener)))
 }
 
-// An unexpected extra request would otherwise wait forever for a response.
 pub async fn finish<T>(job: tokio::task::JoinHandle<T>) -> Result<T, Box<dyn std::error::Error>> {
     Ok(timeout(DEADLINE, job).await??)
 }

@@ -81,7 +81,6 @@ fn settled(
     metrics: &crate::metrics::Accumulators,
     result: Result<SweepSummary, SweepError>,
 ) -> Result<Paged, SweepError> {
-    // A stale lease produces a zero-scope summary and no durable write.
     if result.as_ref().is_ok_and(|summary| summary.scopes != 0) {
         metrics.durable_acknowledgement();
     }
@@ -317,10 +316,6 @@ fn request_base<'a>(
     }
 }
 
-/// The SDK prepends a modeled `hostPrefix` to the authority, so only an unprefixed operation
-/// reaches `base` exactly. A prefixed operation reaches a host this crate does not compute, so
-/// it has no identity: it is never settled by, nor recorded as, known absence. A catalog error
-/// fails open to dispatch.
 fn known_absence_identity<'a>(plan: &CallablePlan<'_>, base: &'a str) -> Option<&'a str> {
     match plan.operation().host_prefix() {
         Ok(None | Some("")) => Some(base),
@@ -728,10 +723,6 @@ async fn commit_page(
             versions.finish(&region, done && committed);
         }
     }
-    // A page that has a successor but comes back without a retained lease
-    // returns to the durable queue and waits for a later claim. Record whether
-    // this side asked to keep it, so a lost continuation can be told apart
-    // from one that was never requested.
     if let (true, Ok((committed, None))) = (traced, &result)
         && !done
     {

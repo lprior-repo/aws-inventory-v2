@@ -16,7 +16,6 @@ use inventory_core::{
 };
 use std::{borrow::Cow, fmt::Write};
 
-/// `GetSubscriptionAttributes` reports the subscription owner under this key.
 const SUBSCRIPTION_OWNER_KEY: &str = "Owner";
 
 pub(crate) fn is_identity_member(
@@ -81,12 +80,6 @@ fn selected_member(fields: &[IdentityFieldPlan]) -> Option<&[FieldId]> {
     }
 }
 
-/// Whether `row` is owned by another account while merely sitting under the
-/// scanned account's namespace (for example a subscription another account made
-/// to one of its topics). Such rows belong to their owner's inventory, so
-/// enumeration skips them instead of attributing them to the scanned account or
-/// failing the page. A row whose ARN also names a foreign account is not
-/// skipped: identity validation rejects it.
 pub(crate) fn foreign_owned(
     row: &dyn RecordRead,
     identity: &IdentityPlan,

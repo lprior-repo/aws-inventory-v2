@@ -20,7 +20,6 @@ pub(super) struct Phases {
     pub read_probe_ms: u64,
     pub time_until_sql_ready_ms: Option<u64>,
     pub export_ms: u64,
-    /// Command-body time through pool cleanup, before final report publication.
     pub total_ms: u64,
 }
 

@@ -1,5 +1,3 @@
-//! Pure, checked sizing for bounded page reservations.
-
 use tokio::sync::Semaphore;
 
 pub(in crate::execution) const DEFAULT_WORKING_FACTOR: u64 = 4;
@@ -7,16 +5,13 @@ const PAGE_OVERHEAD_BYTES: u64 = 65_536;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::execution) struct CapacityInputs {
-    /// The fleet-core host/cgroup minimum after its 3/4 headroom policy.
     pub(in crate::execution) available_memory_bytes: u64,
     pub(in crate::execution) cpu_parallelism: usize,
-    /// Physical connection capacity. HTTP/2 request concurrency is independent.
     pub(in crate::execution) connection_capacity: usize,
     pub(in crate::execution) response_limit_bytes: u64,
     pub(in crate::execution) response_working_factor: u64,
     pub(in crate::execution) writer_budget_bytes: u64,
     pub(in crate::execution) explicit_headroom_bytes: u64,
-    /// Existing fleet budget is a hard upper bound on the derived page slots.
     pub(in crate::execution) configured_slots: usize,
 }
 
@@ -40,9 +35,6 @@ pub(in crate::execution) struct CapacityPlan {
 
 impl CapacityPlan {
     pub(in crate::execution) fn partition(capacity: usize, cpu_parallelism: usize) -> Self {
-        // Keep at least half the budget available for admitting independent
-        // work. At capacity two this still preserves one successor slot for
-        // overlapping a continuation with its current page.
         let successor_slots = cpu_parallelism.min(capacity / 2);
         Self {
             available_memory_bytes: 0,
@@ -170,7 +162,6 @@ mod tests {
 
     #[test]
     fn eight_core_sixty_four_gib_host_has_bounded_admission() -> Result<(), CapacityError> {
-        // Host/cgroup memory is passed after fleet-core's 3/4 headroom policy.
         let plan = plan_capacity(inputs(48 * GIB, 8, 8 * MIB, 4_096))?;
         assert_eq!(plan.page_slots, 1_533);
         assert_eq!(plan.primary_slots, 1_525);

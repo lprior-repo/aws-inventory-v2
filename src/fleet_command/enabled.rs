@@ -117,8 +117,6 @@ async fn settle(
     grace: std::time::Duration,
     timings: &mut CollectionTimings,
 ) -> Result<inventory_fleet::FleetReport> {
-    // Accepted writes are owned obligations. Cancellation stops AWS admission,
-    // then this bounded drain settles them before closing the database pool.
     let started_drain = std::time::Instant::now();
     let drained = drain_writer(writer, grace).await;
     timings.writer_drain_ms = elapsed_ms(started_drain);
@@ -273,7 +271,6 @@ async fn collect(
             report.global_projection = projection_snapshot(
                 runner.projection(),
                 cancel,
-                // Optional reporting must not consume the writer drain grace.
                 std::time::Duration::from_millis(250),
             )
             .await;
@@ -288,10 +285,6 @@ async fn with_signal<T: Send>(
     cancel: &CancellationToken,
     work: impl std::future::Future<Output = Result<T>> + Send,
 ) -> Result<T> {
-    // run_parallel joins scoped worker threads inside block_in_place. Its
-    // cancellation observer must be independently polled by the runtime.
-    // Register Unix signals before preparation, own exactly one observer,
-    // settle accepted work, and join the observer on every result.
     crate::signal_watcher::supervise(cancel, work).await
 }
 

@@ -153,8 +153,6 @@ impl Write for Decoded {
                 limit: self.limit,
             }));
         }
-        // A partial first deflate block can otherwise double a nearly full
-        // buffer just before EOF. Keep geometric growth within the byte cap.
         let needed = self.bytes.len().saturating_add(chunk.len());
         if needed > self.bytes.capacity() {
             let capacity = needed
@@ -174,7 +172,6 @@ impl Write for Decoded {
 }
 
 fn decode_error(error: io::Error) -> BoxError {
-    // Dispatch classifies a body limit by its concrete error type.
     if let Some(BodyLimitError::TooLarge { limit }) = error
         .get_ref()
         .and_then(|cause| cause.downcast_ref::<BodyLimitError>())
@@ -199,8 +196,6 @@ async fn inflate(mut body: SdkBody, limit: usize) -> Result<Vec<u8>, BoxError> {
             tokio::task::yield_now().await;
             frames = 0;
         }
-        // Keep draining the bounded body on decode failure. A later framing
-        // error or compressed-size violation takes precedence, as with collect.
         let Ok(decoder) = &mut decoding else {
             continue;
         };
@@ -208,8 +203,6 @@ async fn inflate(mut body: SdkBody, limit: usize) -> Result<Vec<u8>, BoxError> {
             continue;
         };
         fed |= !bytes.is_empty();
-        // A small deflate block can expand by orders of magnitude. Check
-        // output progress between decoder writes, even within a single frame.
         while !bytes.is_empty() {
             let before = decoder.get_ref().bytes.len();
             let block = bytes.get(..4096).unwrap_or(&bytes);
@@ -234,8 +227,6 @@ async fn inflate(mut body: SdkBody, limit: usize) -> Result<Vec<u8>, BoxError> {
             }
         }
     }
-    // HEAD, 204 and 304 replies may advertise gzip with no body at all; an
-    // empty input is an empty body, not a truncated stream.
     if !fed {
         return Ok(Vec::new());
     }

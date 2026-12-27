@@ -1,9 +1,3 @@
-//! Dependency-free decision kernels of the named-query library
-//! (`specs/tla/query_library/QueryLibrary.tla`), so Kani can check them on
-//! their own (`verification/query-library-kani`).
-
-/// Why a library request answered nothing. Each is a reason the model names,
-/// plus the three q03 outcomes that are not answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub(crate) enum Reason {
@@ -26,7 +20,6 @@ pub(crate) enum Reason {
     Rejected,
     Unavailable,
     Cancelled,
-    /// A stored record or capture the library cannot decode.
     InvalidStoredData,
 }
 
@@ -65,32 +58,24 @@ impl std::fmt::Display for Reason {
 
 impl std::error::Error for Reason {}
 
-/// The exact position of `wanted` among `ids`, never a neighbour: an unknown
-/// id resolves to nothing (`SelectionExact`).
 pub(crate) fn position_of(ids: &[u32], wanted: u32) -> Option<usize> {
     ids.iter().position(|id| *id == wanted)
 }
 
-/// Library ids are `pack * 10 + ordinal` with packs 1..=20 and ordinals
-/// 1..=5 (`Q11`..`Q205`); anything else, the bundled `Q1`/`Q2` included, is
-/// not a library id.
 pub(crate) fn library_coordinates(id: u32) -> Option<(u8, u8)> {
     let pack = u8::try_from(id.checked_div(10)?).ok()?;
     let ordinal = u8::try_from(id.checked_rem(10)?).ok()?;
     ((1..=20).contains(&pack) && (1..=5).contains(&ordinal)).then_some((pack, ordinal))
 }
 
-/// The latest outcome class of one stored root scope key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub(crate) enum KeyOutcome {
     Complete,
     Partial,
-    /// `failed`, `inaccessible`, `unsupported` or `unobserved`.
     Other,
 }
 
-/// Captured coverage of one (account, region) of the subject.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub(crate) enum Fold {
@@ -100,8 +85,6 @@ pub(crate) enum Fold {
     Failed,
 }
 
-/// The running fold of one (account, region)'s stored root keys. Adding is
-/// a commutative, idempotent join, so row order never matters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub(crate) struct ScopeFold {
@@ -117,8 +100,6 @@ impl ScopeFold {
         }
     }
 
-    /// `captured_coverage`: a planned root key with no row is MissingScope;
-    /// else any partial is Partial; else any other non-complete is Failed.
     pub(crate) const fn finish(self, planned_key_missing: bool) -> Fold {
         if planned_key_missing {
             Fold::MissingScope
@@ -132,8 +113,6 @@ impl ScopeFold {
     }
 }
 
-/// The early gate after the scope read, over the folded observed scopes:
-/// none matching is `not_swept`, any not Complete is `coverage_incomplete`.
 pub(crate) const fn early_gate(observed_scopes: usize, all_complete: bool) -> Option<Reason> {
     if observed_scopes == 0 {
         Some(Reason::NotSwept)
@@ -144,14 +123,10 @@ pub(crate) const fn early_gate(observed_scopes: usize, all_complete: bool) -> Op
     }
 }
 
-/// Every bound refuses one past its limit and never answers a prefix.
 pub(crate) const fn over(count: usize, limit: usize) -> bool {
     count > limit
 }
 
-/// One resource of the scan: refuses `too_many_rows` at row `max_rows + 1`,
-/// then `too_large` when the charged bytes pass `max_bytes`; returns the new
-/// (rows, bytes) otherwise.
 pub(crate) const fn scan_step(
     rows: usize,
     bytes: usize,
@@ -171,8 +146,6 @@ pub(crate) const fn scan_step(
     }
 }
 
-/// `CapturedInventory::new` refused at its limit: too many captured scopes
-/// (observed plus orphans) is `too_many_scopes`, otherwise the bytes.
 pub(crate) const fn capture_limit(captured_scopes: usize, max_scopes: usize) -> Reason {
     if over(captured_scopes, max_scopes) {
         Reason::TooManyScopes
@@ -181,8 +154,6 @@ pub(crate) const fn capture_limit(captured_scopes: usize, max_scopes: usize) -> 
     }
 }
 
-/// q03 stopped early: the elapsed budget is `timeout`, any other is
-/// `result_too_large`; a library answer is never a prefix.
 pub(crate) const fn truncation(elapsed: bool) -> Reason {
     if elapsed {
         Reason::Timeout

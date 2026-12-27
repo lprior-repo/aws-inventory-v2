@@ -1,5 +1,3 @@
-//! Local recovery checkpoints. AWS, not this database, authorizes any deletion.
-
 use std::{
     collections::HashMap,
     fs::{File, OpenOptions},

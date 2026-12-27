@@ -185,8 +185,6 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             | "ListResourceSets",
             "AccessDeniedException",
         ) => Some((Absent, Rule::FirewallManager)),
-        // Disabling Macie deletes its regional resources; suspension is distinct.
-        // https://docs.aws.amazon.com/macie/latest/user/disable-macie.html
         (
             "macie2",
             "ListAllowLists"
@@ -554,11 +552,9 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         ("device-farm", "ListVPCEConfigurations", "ServiceAccountException") => {
             Some((Absent, Rule::Literal(VPCE_NOT_ALLOWLISTED)))
         }
-        // Reserved Instances Listings not opted in
         ("ec2", "DescribeReservedInstancesListings", "OptInRequired") => {
             Some((Absent, Rule::ReservedInstanceSeller))
         }
-        // Control Tower not set up
         ("controltower", "ListEnabledControls", "ResourceNotFoundException") => Some((
             Absent,
             Rule::Literal(
@@ -568,11 +564,9 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         ("controltower", "ListEnabledBaselines", "ValidationException") => {
             Some((Prerequisite, Rule::Any(CONTROL_TOWER_ADMIN_ROLE_MISSING)))
         }
-        // Direct Connect not authorized
         ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => {
             Some((Absent, Rule::DirectConnectPartner))
         }
-        // ObservabilityAdmin not enabled
         (
             "observabilityadmin",
             "ListTelemetryRules" | "ListTelemetryRulesForOrganization",
@@ -584,7 +578,6 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
                 "Telemetry evaluation is not enabled for the organization",
             ]),
         )),
-        // License Manager Linux Subscriptions not onboarded
         (
             "license-manager-linux-subscriptions",
             "ListRegisteredSubscriptionProviders"
@@ -597,12 +590,10 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
                 "Account needs to be onboarded to Linux subscriptions. Either the onboarding has not been requested or Linux subscriptions discovery is disabled.",
             ),
         )),
-        // SSM Contacts not set up
         ("ssm-contacts", "ListRotations", "ValidationException") => Some((
             Absent,
             Rule::Literal("Invalid value provided - Account not found for the request"),
         )),
-        // QuickSight not subscribed
         ("quicksight", "ListOAuthClientApplications", "ResourceNotFoundException") => Some((
             Absent,
             Rule::AccountMessage(" is not subscribed to QuickSight"),
@@ -618,23 +609,19 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
         ("quicksight", "ListCustomPermissions", "ResourceNotFoundException") => {
             Some((Absent, Rule::QuickSightDefaultNamespace))
         }
-        // Redshift Serverless not set up
         ("redshift-serverless", "ListTableRestoreStatus", "ResourceNotFoundException") => Some((
             Absent,
             Rule::Literal(
                 "Workgroup and namespace not found. Set up resources with the create-namespace and create-workgroups operations.",
             ),
         )),
-        // EFS no replications found
         ("efs", "DescribeReplicationConfigurations", "ReplicationNotFound") => {
             Some((Absent, Rule::Literal("No replications found.")))
         }
-        // SESv2 sandbox mode
         ("sesv2", "ListImportJobs", "BadRequestException") => Some((
             Absent,
             Rule::Literal("Your account is still in the sandbox."),
         )),
-        // Snowball ListClusters not available
         ("snowball", "ListClusters", "ValidationException") => Some((
             Unsupported,
             Rule::Literal("The ListClusters operation is not available for this account."),

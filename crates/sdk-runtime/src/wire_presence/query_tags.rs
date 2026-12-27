@@ -153,8 +153,6 @@ impl<'a> Scan<'a> {
         };
         match frame.element {
             Element::Field | Element::Truncated | Element::Marker if !text.is_empty() => {
-                // Smithy reads the first Text token and ignores CDATA. Do
-                // not authorize a value whose XML text it cannot preserve.
                 if cdata || std::mem::replace(&mut frame.text_seen, true) {
                     if matches!(frame.element, Element::Truncated | Element::Marker) {
                         return Err(Malformed);

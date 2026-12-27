@@ -142,8 +142,6 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
-# Optimized local builds without whole-program LTO, allowing up to 16 parallel
-# codegen units per crate. Use `release` for shipped binaries.
 [profile.fast]
 inherits = "release"
 lto = false
@@ -175,4 +173,3 @@ opt-level = 2
 
 [profile.dev.package.blake3]
 opt-level = 2
-

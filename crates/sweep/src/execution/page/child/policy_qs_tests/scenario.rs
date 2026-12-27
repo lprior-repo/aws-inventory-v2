@@ -50,7 +50,6 @@ impl<'a, 'c> Scenario<'a, 'c> {
         Ok(())
     }
 
-    /// Seed under a complete full sweep plan so completed sweeps can retire misses.
     pub(super) async fn seed_planned(&self, plan: &CallablePlan<'_>) -> TestResult {
         crate::test_store::seed_planned(&self.store, &self.root_works(plan)?).await
     }

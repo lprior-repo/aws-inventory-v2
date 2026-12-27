@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use std::time::Duration;
 
-const MAX_INTERVAL_SECONDS: u64 = 15_552_000; // 180 days
+const MAX_INTERVAL_SECONDS: u64 = 15_552_000;
 
 pub(super) fn parse_interval(input: &str) -> Result<Duration> {
     let input = input.trim();

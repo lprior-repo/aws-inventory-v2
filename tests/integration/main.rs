@@ -1,5 +1,3 @@
-// Some fixture helpers return boxed errors, others return anyhow::Result.
-// Propagate failures through both without panicking past fixture cleanup.
 macro_rules! check {
     ($condition:expr, $($message:tt)+) => {
         if !$condition {

@@ -25,8 +25,6 @@ const ACCOUNT: &str = "123456789012";
 const THROTTLE: &[u8] = br#"{"__type":"ThrottlingException","message":"Rate exceeded"}"#;
 const PAGE: &[u8] = br#"{"DeliveryStreamNames":[],"HasMoreDeliveryStreams":false}"#;
 
-/// Yields `FIRSTKEY` on the first resolution and `SECONDKEY` afterwards, so
-/// each signed attempt reveals whether the SDK re-resolved credentials.
 #[derive(Debug)]
 struct RotatingCredentials {
     resolutions: AtomicUsize,
@@ -111,8 +109,6 @@ async fn context_for(
     .await?)
 }
 
-/// Drives one `ListDeliveryStreams` invocation through the same executor path
-/// the sweep uses, so retry, cooldown and cancellation apply to the real SDK call.
 async fn list_delivery_streams(
     catalog: &RuntimeCatalog<'_>,
     context: &Context,
@@ -135,9 +131,6 @@ async fn list_delivery_streams(
         .await)
 }
 
-/// Build the real catalog-derived input before timing the executor. This keeps fixture
-/// compilation from satisfying the Retry-After assertion while the invocation still crosses
-/// the production SDK signing boundary through `invoke`.
 fn firehose_catalog() -> TestResult<Vec<u8>> {
     Ok(fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?.bytes)
 }
