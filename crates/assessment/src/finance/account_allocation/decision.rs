@@ -153,6 +153,19 @@ pub(super) fn scope_totals_conserve(attributed: i128, unallocated: i128, source:
     checked_add_matches(attributed, unallocated, source)
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (left as int >= right as int + (if borrow { 1int } else { 0int })),
+    result.is_some() ==> result->Some_0 as int
+        == left as int - right as int - (if borrow { 1int } else { 0int }),
+))]
+pub(super) fn subtract_high_with_borrow(left: u64, right: u64, borrow: bool) -> Option<u64> {
+    match left.checked_sub(right) {
+        Some(base) => base.checked_sub(if borrow { 1 } else { 0 }),
+        None => None,
+    }
+}
+
 #[cfg(not(inventory_verus))]
 pub(super) fn checked_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
     let mut total = WideSum::ZERO;
@@ -259,9 +272,7 @@ impl WideSum {
         let (low, borrow_low) = left_low.overflowing_sub(right_low);
         let (middle_base, borrow_middle) = left_middle.overflowing_sub(right_middle);
         let (middle, borrow_in) = middle_base.overflowing_sub(u64::from(borrow_low));
-        let high = left_high
-            .checked_sub(right_high)?
-            .checked_sub(u64::from(borrow_middle || borrow_in))?;
+        let high = subtract_high_with_borrow(left_high, right_high, borrow_middle || borrow_in)?;
         Some((low, middle, high))
     }
 
