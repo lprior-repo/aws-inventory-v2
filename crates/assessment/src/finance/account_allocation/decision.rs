@@ -178,6 +178,19 @@ pub(super) fn subtract_limb(left: u64, right: u64) -> (u64, bool) {
     (left.wrapping_sub(right), left < right)
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.1 == ((left as int) < (right as int) + (if incoming { 1int } else { 0int })),
+    result.0 as int == left as int - right as int - (if incoming { 1int } else { 0int })
+        + (if result.1 { 18446744073709551616int } else { 0int }),
+))]
+#[cfg_attr(flux, flux::sig(fn(left: u64, right: u64, incoming: bool) -> (u64[flux_core::num::wrap_once(flux_core::num::wrap_once(left - right, 0, u64::MAX) - (if incoming { 1 } else { 0 }), 0, u64::MAX)], bool[left < right || flux_core::num::wrap_once(left - right, 0, u64::MAX) < (if incoming { 1 } else { 0 })])))]
+pub(super) fn subtract_middle_with_borrow(left: u64, right: u64, incoming: bool) -> (u64, bool) {
+    let (base, first) = subtract_limb(left, right);
+    let (middle, second) = subtract_limb(base, if incoming { 1 } else { 0 });
+    (middle, first || second)
+}
+
 #[cfg(not(inventory_verus))]
 pub(super) fn checked_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
     let mut total = WideSum::ZERO;
@@ -282,9 +295,8 @@ impl WideSum {
         right_high: u64,
     ) -> Option<(u64, u64, u64)> {
         let (low, borrow_low) = subtract_limb(left_low, right_low);
-        let (middle_base, borrow_middle) = subtract_limb(left_middle, right_middle);
-        let (middle, borrow_in) = subtract_limb(middle_base, u64::from(borrow_low));
-        let high = subtract_high_with_borrow(left_high, right_high, borrow_middle || borrow_in)?;
+        let (middle, borrow_middle) = subtract_middle_with_borrow(left_middle, right_middle, borrow_low);
+        let high = subtract_high_with_borrow(left_high, right_high, borrow_middle)?;
         Some((low, middle, high))
     }
 
