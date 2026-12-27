@@ -167,6 +167,17 @@ pub(super) fn subtract_high_with_borrow(left: u64, right: u64, borrow: bool) -> 
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.1 == (left < right),
+    result.0 as int == left as int - right as int
+        + (if left < right { 18446744073709551616int } else { 0int }),
+))]
+#[cfg_attr(flux, flux::sig(fn(left: u64, right: u64) -> (u64[flux_core::num::wrap_once(left - right, 0, u64::MAX)], bool[left < right])))]
+pub(super) fn subtract_limb(left: u64, right: u64) -> (u64, bool) {
+    (left.wrapping_sub(right), left < right)
+}
+
 #[cfg(not(inventory_verus))]
 pub(super) fn checked_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
     let mut total = WideSum::ZERO;
@@ -270,9 +281,9 @@ impl WideSum {
         right_middle: u64,
         right_high: u64,
     ) -> Option<(u64, u64, u64)> {
-        let (low, borrow_low) = left_low.overflowing_sub(right_low);
-        let (middle_base, borrow_middle) = left_middle.overflowing_sub(right_middle);
-        let (middle, borrow_in) = middle_base.overflowing_sub(u64::from(borrow_low));
+        let (low, borrow_low) = subtract_limb(left_low, right_low);
+        let (middle_base, borrow_middle) = subtract_limb(left_middle, right_middle);
+        let (middle, borrow_in) = subtract_limb(middle_base, u64::from(borrow_low));
         let high = subtract_high_with_borrow(left_high, right_high, borrow_middle || borrow_in)?;
         Some((low, middle, high))
     }
