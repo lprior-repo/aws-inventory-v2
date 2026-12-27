@@ -1,6 +1,3 @@
-//! Opt-in cold DDL measurement. Batch time bounds the advisory lock hold
-//! from above. Registry construction, shared DDL, ingestion and ANALYZE are
-//! all outside the timer.
 use super::{KindSchema, create_batch};
 use inventory_core::inventory::{Column, Kind, ScalarType, SqlName};
 use inventory_core::record::FieldId;

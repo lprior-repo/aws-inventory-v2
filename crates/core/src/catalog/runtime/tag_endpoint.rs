@@ -11,7 +11,6 @@ pub struct TagEndpointPlan {
 pub struct TagEndpointParentPlan {
     pub operation: Box<str>,
     pub request: Option<TagEndpointRequestPlan>,
-    /// Kinds emitted by the validated parent plan, including all reviewed variants.
     pub(crate) accepted_kinds: Box<[Kind]>,
 }
 

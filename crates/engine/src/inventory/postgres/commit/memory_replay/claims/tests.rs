@@ -74,7 +74,7 @@ fn a_seed_slice_child_admission_and_repeated_scope_are_window_boundaries() -> Te
         finish(20, Some(vec![7]))?,
         finish(6, None)?,
     ];
-    assert_eq!(window_len(&work)?, 2); // includes the child-producing parent
+    assert_eq!(window_len(&work)?, 2);
     assert_eq!(window_len(work.get(..1).ok_or("seed boundary")?)?, 1);
     assert_eq!(
         window_len(work.get(2..).ok_or("remaining after parent")?)?,

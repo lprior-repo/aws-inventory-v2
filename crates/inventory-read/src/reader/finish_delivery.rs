@@ -1,5 +1,3 @@
-//! Release the pending page only on the consuming finish's successful result.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 

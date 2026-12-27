@@ -58,9 +58,7 @@ pub struct DagNode {
     id: String,
     label: String,
     kind: NodeKind,
-    /// Changed within a week when the graph was built; drawn with a teal ring.
     recently_changed: bool,
-    /// Explicit accent for this node; `None` uses the kind's accent.
     accent: Option<u32>,
 }
 
@@ -69,8 +67,6 @@ impl DagNode {
         &self.id
     }
 
-    /// Accent colour as packed `0xRRGGBB`: the explicit one when the node was
-    /// added with `add_node_styled`, otherwise the kind's.
     pub fn accent(&self) -> u32 {
         self.accent.unwrap_or_else(|| self.kind.accent())
     }
@@ -106,14 +102,11 @@ pub struct DagGraph {
     pairs: BTreeSet<(usize, usize, String, String)>,
     dropped_nodes: usize,
     dropped_edges: usize,
-    /// Place nodes in a fixed-size grid in insertion order instead of by layers.
     grid_layout: bool,
-    /// Draw edges faint unless a node or edge is hovered or selected, and label only those.
     quiet_edges: bool,
 }
 
 impl DagGraph {
-    /// Switches this graph to the grid placement; the default is the layered one.
     pub fn set_grid_layout(&mut self, grid: bool) {
         self.grid_layout = grid;
     }
@@ -122,7 +115,6 @@ impl DagGraph {
         self.grid_layout
     }
 
-    /// Switches edges to the quiet style (faint, labelled only when hovered or selected).
     pub fn set_quiet_edges(&mut self, quiet: bool) {
         self.quiet_edges = quiet;
     }
@@ -140,8 +132,6 @@ impl DagGraph {
         self.insert_node(kind, id, label, None)
     }
 
-    /// Adds a node drawn with an explicit accent (`0xRRGGBB`) instead of the
-    /// kind's. A second label line (after `\n`) is the caption under the title.
     pub fn add_node_styled(
         &mut self,
         kind: NodeKind,
@@ -240,8 +230,6 @@ impl DagGraph {
         true
     }
 
-    /// Marks a node as changed within a week; an index not in the graph is
-    /// ignored.
     pub fn mark_recently_changed(&mut self, index: usize) {
         if let Some(node) = self.nodes.get_mut(index) {
             node.recently_changed = true;

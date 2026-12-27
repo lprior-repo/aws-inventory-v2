@@ -15,8 +15,6 @@ use crate::inventory::{ChangeStats, StoreError, SweepId};
 use inventory_core::inventory::AccountId;
 use sqlx::{Postgres, Transaction};
 
-/// Called with the lifecycle lock after seeding exclusions. No scope in a
-/// never-claimed terminal queue has retirement authority.
 pub(super) async fn excluded_roots(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
@@ -56,8 +54,6 @@ pub(super) async fn drain(
     }
     let roster = authorities::stage(tx, sweep).await?;
     if !roster.permits_retirement() {
-        // The staging tables live to commit; a grouped transaction may drain
-        // another completed sweep and must be able to stage again.
         sqlx::query("DROP TABLE inventory_complete_authorities,inventory_authority_lookup")
             .execute(&mut **tx)
             .await?;
@@ -85,9 +81,6 @@ async fn scope_member_deletion(
     account: &AccountId,
     at: i64,
 ) -> Result<(), StoreError> {
-    // The DELETE and the live-member read share a snapshot. Their miss counts
-    // are disjoint, so a child with another live member keeps its resources.
-    // Only look for live alternatives among child scopes we actually removed.
     sqlx::query(
         "WITH removed AS (\
          DELETE FROM inventory.scope_members WHERE account=$3 AND missing_complete>=2 AND completed_sweep=$1 \

@@ -1,6 +1,3 @@
-//! The Ontology tab's glue: starts the schema read, applies its result, and
-//! routes the map and panel controls. The presentation lives in `crate::ontology`.
-
 use super::*;
 use crate::dag::graph::DagGraph;
 use crate::dag::widget::{DagEdgeAction, DagSelectAction, DagView};
@@ -15,7 +12,6 @@ use crate::ontology::ui::{
 use crate::table::badge_colour;
 use std::collections::BTreeMap;
 
-/// A fixed list of widget paths, for indexing the panel rows in order.
 macro_rules! paths {
     ($($id:ident),* $(,)?) => {
         [$(ids!($id)),*]
@@ -106,7 +102,6 @@ const TOP_COUNT: [&[LiveId]; RELATION_ROWS] = paths![
     ontology_top_count_11,
 ];
 
-/// Characters a top-list line may show before it is cut with an ellipsis.
 const TOP_LINE_CHARS: usize = 34;
 
 const TOP_NAME: [&[LiveId]; RELATION_ROWS] = paths![
@@ -184,7 +179,6 @@ const REL_COUNT: [&[LiveId]; RELATION_ROWS] = paths![
 ];
 
 impl App {
-    /// Starts one schema read on the worker, passing the resources per kind the table holds.
     pub(super) fn start_ontology_pass(&mut self, cx: &mut Cx) {
         let counts = self.ontology_kind_counts(cx);
         self.ontology.requested = true;
@@ -201,7 +195,6 @@ impl App {
         self.sync_ontology(cx);
     }
 
-    /// Opening the tab starts the read once; later opens show what is loaded.
     pub(super) fn activate_ontology(&mut self, cx: &mut Cx) {
         if self.ontology.requested {
             self.sync_ontology(cx);
@@ -210,7 +203,6 @@ impl App {
         }
     }
 
-    /// Refresh starts a new read only once the tab has been opened.
     pub(super) fn refresh_ontology(&mut self, _cx: &mut Cx) {
         if self.ontology.requested {
             self.ontology.refresh_pending = true;
@@ -301,7 +293,6 @@ impl App {
         self.sync_ontology_panel(cx);
     }
 
-    /// The `(from, to)` node pair of the selected relation, as the canvas indexes it.
     fn ontology_highlight_pair(&self, graph: &DagGraph) -> Option<(usize, usize)> {
         let model = self.ontology.model.as_ref()?;
         let relation = selected_relation(model, &self.ontology.selection)?;
@@ -310,8 +301,6 @@ impl App {
         Some((from, to))
     }
 
-    /// Fills the side panel: the estate summary with nothing selected; with a
-    /// kind selected, its relations and resources; with a relation selected, its pairs.
     fn sync_ontology_panel(&mut self, cx: &mut Cx) {
         self.ui
             .widget(cx, ids!(ontology_note))
@@ -396,7 +385,6 @@ impl App {
         }
     }
 
-    /// The top relation types of the estate, shown while no kind is selected.
     fn set_ontology_summary(&mut self, cx: &mut Cx, model: Option<&OntologyModel>) {
         let visible = model.is_some() && self.ontology.selection.kind.is_none();
         self.ui
@@ -440,8 +428,6 @@ impl App {
         self.set_note_label(cx, ids!(ontology_top_note), note);
     }
 
-    /// The relation rows of the selected kind: the pill, the other kind, and the count.
-    /// `context` is the model and kind; `shown` are indices into `model.relations`.
     fn set_ontology_relations(
         &mut self,
         cx: &mut Cx,
@@ -486,7 +472,6 @@ impl App {
         self.set_note_label(cx, ids!(ontology_relations_note), note);
     }
 
-    /// The loaded resources of a kind in table order, and how many the kind has in all.
     fn ontology_resources(&self, cx: &mut Cx, kind: &str) -> (Vec<Row>, usize) {
         let table = self.table(cx);
         let Some(table) = table.borrow::<ResourceTable>() else {
@@ -503,12 +488,10 @@ impl App {
         (shown, total)
     }
 
-    /// Shows `note` under the pairs or resources list; hides the label when there is none.
     fn set_list_note(&mut self, cx: &mut Cx, note: Option<String>) {
         self.set_note_label(cx, ids!(ontology_list_note), note);
     }
 
-    /// Sets a note label's text, and shows it only when there is a note.
     fn set_note_label(&mut self, cx: &mut Cx, id: &[LiveId], note: Option<String>) {
         self.ui
             .label(cx, id)
@@ -516,7 +499,6 @@ impl App {
         self.ui.widget(cx, id).set_visible(cx, note.is_some());
     }
 
-    /// Loaded rows for the endpoints of the shown pairs, so Explore can select them.
     fn ontology_pair_targets(
         &self,
         cx: &mut Cx,
@@ -536,7 +518,6 @@ impl App {
         })
     }
 
-    /// Shows `lines` in the first rows, each with an Explore button; hides the rest.
     fn set_ontology_rows(&mut self, cx: &mut Cx, lines: &[String], targets: Vec<Option<Row>>) {
         let rows = ROW_BOX.iter().zip(ROW_TEXT.iter()).zip(ROW_EXPLORE.iter());
         for (index, ((boxed, text), explore)) in rows.enumerate() {
@@ -587,8 +568,6 @@ impl App {
                 kind = Some(select.id.clone());
             }
         }
-        // The canvas edge slot is not the relation index once a relation goes undrawn,
-        // so the slot is mapped back through the same graph the canvas holds.
         if let Some(slot) = edge_slot {
             let index = self
                 .ontology
@@ -630,8 +609,6 @@ impl App {
         }
     }
 
-    /// Selects relation `index` of the model, together with the kind it starts from.
-    /// Used by the summary list and by a click on a schema edge.
     fn select_relation(&mut self, cx: &mut Cx, index: usize) {
         let Some(model) = self.ontology.model.as_ref() else {
             return;
@@ -646,7 +623,6 @@ impl App {
         self.sync_ontology(cx);
     }
 
-    /// Selects the `slot`th relation of the selected kind.
     fn select_kind_relation(&mut self, cx: &mut Cx, slot: usize) {
         let Some(model) = self.ontology.model.as_ref() else {
             return;
@@ -664,8 +640,6 @@ impl App {
         self.sync_ontology(cx);
     }
 
-    /// Selects the resource on row `slot` in the table, then opens its Relationships.
-    /// A row whose resource is not loaded opens nothing and says so in the panel.
     fn explore_row(&mut self, cx: &mut Cx, slot: usize) {
         let target = self.ontology.targets.get(slot).cloned().flatten();
         match (explore_decision(target.is_some()), target) {
@@ -692,7 +666,6 @@ impl App {
         self.sync_ontology(cx);
     }
 
-    /// Marks every kind matching `query`, centres the first, and selects it.
     fn find_ontology_kind(&mut self, cx: &mut Cx, query: &str) {
         self.ontology.find_query = query.to_owned();
         let matches = match self.ontology.model.as_ref() {
@@ -719,7 +692,6 @@ impl App {
         }
     }
 
-    /// Enter moves to the next match, centres it and selects it.
     fn cycle_ontology_match(&mut self, cx: &mut Cx) {
         let total = self.ontology.find_matches.len();
         if total == 0 {
@@ -750,7 +722,6 @@ impl App {
             .set_text(cx, text);
     }
 
-    /// Centres the canvas on one kind.
     fn focus_ontology_kind(&mut self, cx: &mut Cx, kind: &str) {
         if let Some(mut dag) = self
             .ui
@@ -771,7 +742,6 @@ impl App {
         self.open_inventory_filter(cx, filter);
     }
 
-    /// Counts of loaded deployed resources per kind, in kind order.
     fn ontology_kind_counts(&self, cx: &mut Cx) -> Vec<(String, usize)> {
         let table = self.table(cx);
         let Some(table) = table.borrow::<ResourceTable>() else {
@@ -786,9 +756,6 @@ impl App {
     }
 }
 
-/// Paints one relation row. The selected relation fills with the selection token and
-/// dark text, so its label stays readable; the other rows take the ordinary tab face.
-/// Called when the panel is filled or the selection changes, never on a draw.
 fn style_relation_row(cx: &mut Cx, mut button: ButtonRef, selected: bool) {
     if selected {
         script_apply_eval!(cx, button, {

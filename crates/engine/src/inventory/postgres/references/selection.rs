@@ -19,11 +19,6 @@ pub(super) struct Reference {
     pub grants: BTreeSet<Option<ResourceId>>,
 }
 
-// Catalog work (especially CREATE INDEX) used to run for every page
-// under the reference fence. The three relations are private to this
-// physical PostgreSQL session. All three are created in the same transaction.
-// The writer clears them between pages, including within a grouped commit.
-// Rollback discards uncommitted rows and ON COMMIT also clears all three.
 const CREATE_WORKSPACE: &str = "
     CREATE TEMP TABLE inventory_reference_sources (
         account text, region text, kind text, id text,

@@ -43,8 +43,6 @@ async fn indexed_claim(eligible_state: i64) -> TestResult {
                 )
             ) {
                 indexed = true;
-                // PostgreSQL reports averages per loop, including JSON 10.0 for
-                // an integral count. Accept its numeric representation directly.
                 let selected = node["Actual Rows"]
                     .as_f64()
                     .ok_or("index row count absent")?;

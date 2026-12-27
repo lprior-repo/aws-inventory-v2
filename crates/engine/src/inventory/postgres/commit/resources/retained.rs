@@ -51,10 +51,6 @@ async fn load_facets(
     Ok(true)
 }
 
-// Only changed existing resources need the other sources' payloads. The caller
-// has already replaced the incoming facet, so exclude that exact source here.
-// Resource-group locks remain held across both reads and aggregate rebuilding.
-// Ordinals route interleaved rows; aggregation supplies canonical facet order.
 const LOAD_OTHER: &str = "SELECT u.ordinal,f.* FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[]) WITH ORDINALITY u(account,region,kind,id,ordinal) JOIN resource_facets f USING(account,region,kind,id) WHERE NOT(f.service=$5 AND f.operation=$6 AND f.source_key=$7)";
 
 pub(in crate::inventory::postgres::commit) async fn load_changed<'a>(

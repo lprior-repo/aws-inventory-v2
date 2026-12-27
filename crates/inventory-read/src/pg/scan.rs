@@ -46,14 +46,12 @@ fn metadata_statement(table: &SqlName) -> String {
     )
 }
 
-/// One stored resource record, borrowed from the batch that read it.
 #[derive(Clone, Copy, Debug)]
 pub struct RecordRef<'a> {
     pub account: &'a str,
     pub region: &'a str,
     pub kind: &'a str,
     pub id: &'a str,
-    /// The stored CBOR record body.
     pub record: &'a [u8],
 }
 
@@ -155,23 +153,13 @@ impl RecordVisitBudget {
     }
 }
 
-/// Identifies the stored content a classification pass and its estate map read.
-///
-/// Two revisions differ when a resource, relationship, containment link or tag
-/// was added, removed or rewritten, or when the reviewed catalog was replaced:
-/// each table contributes its row count and an order-independent sum of a
-/// 60-bit MD5 prefix of every whole row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Revision {
-    /// Row counts of resources, edges, containment links and tags.
     counts: [i64; 4],
-    /// Row hash sums of the same tables, as PostgreSQL `numeric` text.
     hashes: [String; 4],
     catalog_digest: Option<Vec<u8>>,
 }
 
-/// Session-scoped proof that two repeatable-read transactions see the same
-/// committed inventory. Never persist this or use it across connections.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotGeneration(String);
 
@@ -180,15 +168,6 @@ impl Snapshot {
         self.snapshot_id
     }
 
-    /// Compare the full MVCC visibility boundary, including in-progress XIDs.
-    /// A writer either advances xmax or leaves that set on commit. This covers
-    /// direct SQL, per-kind records, tag observations, TRUNCATE and catalog DDL
-    /// without triggers or a contended generation row on the write path.
-    /// Rollbacks and unrelated writes can conservatively invalidate the cache.
-    ///
-    /// A restart, restore or reconnect cannot inherit a previous session's
-    /// cache. Standbys and dynamic row-level policies always require a fresh
-    /// read. Use [`Self::revision`] for the independent content verification scan.
     pub async fn cache_generation(&mut self) -> Result<Option<SnapshotGeneration>, StoreError> {
         let generation: Option<String> = sqlx::query_scalar(
             "SELECT CASE WHEN NOT pg_is_in_recovery()
@@ -211,7 +190,6 @@ impl Snapshot {
     }
 }
 
-/// A stored containment link: `child` was listed within `parent`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParentLink {
     pub child: GraphNode,
@@ -219,11 +197,6 @@ pub struct ParentLink {
 }
 
 impl Snapshot {
-    /// The revision of the stored resources, relationships, containment
-    /// links, tags and reviewed catalog, read with one aggregate per table.
-    ///
-    /// # Errors
-    /// Returns an error when the query fails.
     pub async fn revision(&mut self) -> Result<Revision, StoreError> {
         let row = sqlx::query(
             "WITH buckets AS (SELECT 0 AS slot,count(*) n,COALESCE(sum(('x'||left(md5(x::text),15))::bit(60)::bigint),0)::text h FROM inventory.resources x \
@@ -253,12 +226,6 @@ impl Snapshot {
         })
     }
 
-    /// Visits every distinct containment link between two different resources
-    /// in key order, reading keyset batches of `batch` links; a resource
-    /// recorded as its own parent is skipped. `visit` returns `false` to stop.
-    ///
-    /// # Errors
-    /// Returns an error for an out-of-range batch size or a failed query.
     pub async fn visit_parent_links(
         &mut self,
         batch: usize,
@@ -323,12 +290,6 @@ impl Snapshot {
         }
     }
 
-    /// Visits every stored relationship between two different resources in
-    /// key order, reading keyset batches of `batch` edges; a relationship from
-    /// a resource to itself is skipped. `visit` returns `false` to stop.
-    ///
-    /// # Errors
-    /// Returns an error for an out-of-range batch size or a failed query.
     pub async fn visit_edges(
         &mut self,
         batch: usize,
@@ -337,10 +298,6 @@ impl Snapshot {
         self.visit_edges_filtered(batch, false, visit).await
     }
 
-    /// Visits every stored relationship, including self-edges, in keyset batches.
-    /// Stops when `visit` returns `false`.
-    ///
-    /// Continuation pages explicitly collate text keys to preserve bytewise order.
     pub async fn visit_stored_edges(
         &mut self,
         batch: usize,
@@ -429,15 +386,6 @@ impl Snapshot {
         Ok(query.bind(limit).fetch_all(&mut *self.tx).await?)
     }
 
-    /// Visits every stored resource record, kind by kind, in key order.
-    ///
-    /// Records are read from each kind's record table in keyset batches of
-    /// `batch` rows, so at most one batch of bodies is held at a time.
-    /// Returns the number of records visited.
-    ///
-    /// # Errors
-    /// Returns an error for an out-of-range batch size, a kind without a
-    /// record table, or a failed query.
     pub async fn visit_records(
         &mut self,
         batch: usize,
@@ -446,7 +394,6 @@ impl Snapshot {
         self.visit_records_where(batch, |_| true, visit).await
     }
 
-    /// Visits records until the callback rejects one, bounding rows and bytes before bodies are fetched.
     pub async fn visit_records_bounded<E: std::fmt::Debug>(
         &mut self,
         batch: usize,
@@ -631,11 +578,6 @@ impl Snapshot {
         Ok(())
     }
 
-    /// [`Self::visit_records`] over only the kinds `include` accepts; other
-    /// kinds' record tables are never read.
-    ///
-    /// # Errors
-    /// As [`Self::visit_records`].
     pub async fn visit_records_where(
         &mut self,
         batch: usize,
@@ -720,7 +662,6 @@ const PARENT_LINKS_NEXT: &str = "
            parent_account,parent_region,parent_kind,parent_id) > ($1,$2,$3,$4,$5,$6,$7,$8)
     ORDER BY 1,2,3,4,5,6,7,8 LIMIT $9";
 
-/// The resource key held in four columns of a containment link row.
 fn link_node(
     row: &sqlx::postgres::PgRow,
     [account, region, kind, id]: [usize; 4],

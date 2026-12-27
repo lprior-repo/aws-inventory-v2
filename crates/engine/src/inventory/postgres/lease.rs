@@ -7,13 +7,7 @@ mod claim;
 #[cfg(test)]
 pub(in crate::inventory::postgres) use claim::STANDALONE_CLAIM;
 
-// The materialized candidate already bounds eligibility and owns the row locks.
-// An explicit primary-key lookup keeps PostgreSQL from scanning the whole
-// queue when it plans a small parameterized claim as a hash join. Larger
-// batches retain the existing plan because they can touch many queue pages.
 const INDEXED_CLAIM_LIMIT: i64 = 256;
-// The same server statement clock controls eligibility and the new deadline.
-// Row locks use SKIP LOCKED, so this snapshot cannot go stale waiting for a claimant.
 macro_rules! claim_query {
     ($filter:literal, $depth:literal) => {
         concat!(
@@ -62,9 +56,6 @@ impl PgStore {
         self.claim_batch_guarded(sweep, now_ms, lease_ms, limit, None)
             .await
     }
-    /// Report the exact ready + leased count at the claim statement snapshot.
-    /// Claims only transition within that set. Concurrent seeds/completions
-    /// committed later become visible to subsequent statements.
     pub async fn claim_batch_with_depth(
         &self,
         sweep: &SweepId,
@@ -217,7 +208,6 @@ fn finish_claim_batch(mut leases: Vec<WorkLease>, pending_depth: Option<u64>) ->
     leases
 }
 
-// Keep validation of the legacy clock argument without using it for eligibility.
 fn validate_interval(now: i64, duration: i64) -> Result<(), StoreError> {
     if now < 0 || duration < 1 {
         return Err(StoreError::Invalid("invalid lease interval"));

@@ -21,13 +21,9 @@ Evidence(id, kind, config, metric, unit, provisioned, observed, lookback, scope,
 Outcome(id, status, excess, savings, reason) ==
   [id |-> id, status |-> status, excess |-> excess, savings |-> savings, reason |-> reason]
 
-\* Savings CSV projection follows RedactionPolicy cost consent. Unknown and
-\* unpriced outcomes never become zero-cost claims.
 CSVAmount(outcome, consent) ==
   IF consent /\ outcome.status = "priced" THEN outcome.savings ELSE NULL
 
-\* observed is the maximum dimension utilization over the complete lookback.
-\* monthlyMicros is a proven total for priceQuantity, never a hygiene-flag saving.
 ValidT == Evidence(ThroughputId, "gp3", "config", "cloudwatch", "MiBs", 500, 120, 30, "known", "unprotected", "none", 375, 7500000, "vol-t", "vol-t", "known", "price-storage")
 ValidI == Evidence(IopsId, "gp3", "config", "cloudwatch", "IOPS", 5000, 2900, 30, "known", "unprotected", "none", 2000, 10000000, "vol-i", "vol-i", "known", "price-storage")
 MissingFieldT == [ValidT EXCEPT !.kind = "missing"]
@@ -61,8 +57,6 @@ Eligible(e) ==
 InvalidPrice(e) ==
   ~((e.priceQuantity = -1 /\ e.monthlyMicros = -1) \/
     (e.priceQuantity >= 0 /\ e.monthlyMicros >= 0))
-\* A quantity alone is not price evidence: the resolved component must be
-\* bound to this subject, this complete scope, and the storage price source.
 PriceBound(e) ==
   /\ e.priceSubject = e.subject
   /\ e.priceScope = e.scope

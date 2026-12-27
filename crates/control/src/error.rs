@@ -45,7 +45,6 @@ pub enum Error {
 }
 
 impl Error {
-    /// Stable public code. SQL errors and credentials never cross the socket.
     pub fn code(&self) -> &'static str {
         match self {
             Self::Invalid(_) | Self::Json(_) | Self::Cbor(_) => "invalid_request",

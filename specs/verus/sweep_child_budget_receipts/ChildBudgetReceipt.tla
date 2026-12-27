@@ -5,8 +5,6 @@ VARIABLES a, b, first, second, pc
 
 Cap == 33554432
 Inputs == 0..5
-\* Index 5 represents usize::MAX. Because used never exceeds Cap,
-\* overflow or above-Cap rejection have identical outward receipts.
 Charge(i) == CASE i = 0 -> 0 [] i = 1 -> 1 [] i = 2 -> Cap-1
                   [] i = 3 -> Cap [] OTHER -> Cap+1
 Pass(u, i) == u + Charge(i) <= Cap

@@ -42,8 +42,6 @@ impl PgStore {
         } else {
             seed::classify(&mut tx, first.scope().account()).await?
         };
-        // Completion uses this same lease fence. Once published, a sweep's
-        // work-set is immutable: allow existing-key retries, never new roots.
         if matches!(mode, seed::SeedMode::ExistingSeedRetry) {
             for batch in works.chunks(SEED_CHUNK) {
                 seed::require_existing(&mut tx, first.sweep(), batch).await?;
@@ -58,9 +56,6 @@ impl PgStore {
         for batch in works.chunks(SEED_CHUNK) {
             seed::insert_mode(&mut tx, first.sweep(), batch, observed_at, mode).await?;
         }
-        // Duplicate scopes keep their first spec. A later runnable duplicate
-        // cannot make an excluded root pending; decide completion from the
-        // persisted queue rather than from every input spec's availability.
         if works.iter().any(WorkSpec::is_region_unavailable) {
             completion::excluded_roots(
                 &mut tx,
@@ -71,11 +66,6 @@ impl PgStore {
             .await?;
         }
         tx.commit().await?;
-        // Every claim runs under the global lease lock. A freshly seeded queue
-        // has no statistics until autovacuum's next naptime (up to a minute),
-        // and claims planned without them made the lock the sweep's bottleneck.
-        // Seeding is already durable, so a failed statistics refresh only
-        // costs claim speed and must not fail the sweep.
         if works.len() >= ANALYZE_SEED_ROWS
             && let Err(error) = self
                 .statistics

@@ -9,7 +9,6 @@ pub struct Window {
     pub len: usize,
 }
 
-/// Number of chip pages for `total` services.
 pub open spec fn pages(total: nat) -> nat {
     if total == 0 {
         0
@@ -18,7 +17,6 @@ pub open spec fn pages(total: nat) -> nat {
     }
 }
 
-/// Start of the window shown for `page`, clamped to the last page.
 pub open spec fn start_of(total: nat, page: nat) -> nat {
     if total == 0 {
         0
@@ -29,7 +27,6 @@ pub open spec fn start_of(total: nat, page: nat) -> nat {
     }
 }
 
-/// Length of the window that starts at `start`.
 pub open spec fn len_of(total: nat, start: nat) -> nat {
     if total - start < 12 {
         (total - start) as nat
@@ -56,8 +53,6 @@ fn page_of(index: usize) -> (page: usize)
     index / CHIP_SLOTS
 }
 
-/// The services shown on chip page `page` out of `total`.
-/// Mirrors `chip_window` in `crates/cmdb-ui/src/dag/estate`.
 fn chip_window(total: usize, page: usize) -> (window: Window)
     ensures
         window.start + window.len <= total,
@@ -77,7 +72,6 @@ fn chip_window(total: usize, page: usize) -> (window: Window)
     Window { start, len }
 }
 
-/// Every service is on the page `page_of` names for it.
 proof fn every_service_has_a_page(total: nat, index: nat)
     requires
         index < total,
@@ -88,7 +82,6 @@ proof fn every_service_has_a_page(total: nat, index: nat)
 {
 }
 
-/// Consecutive pages meet exactly: no service is skipped or shown twice.
 proof fn pages_tile_the_list(total: nat, page: nat)
     requires
         page + 1 < pages(total),
@@ -100,7 +93,6 @@ proof fn pages_tile_the_list(total: nat, page: nat)
 {
 }
 
-/// The last page ends exactly at the end of the list.
 proof fn last_page_ends_the_list(total: nat)
     requires
         total > 0,
@@ -119,4 +111,4 @@ fn main() {
     let _ = page_of(36);
 }
 
-} // verus!
+}

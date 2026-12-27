@@ -155,8 +155,6 @@ async fn resume(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     check_manifest(store, &sweep, &account).await?;
     check_expired(store, pool, &sweep, &account).await?;
     let now = i64::try_from(std::time::UNIX_EPOCH.elapsed()?.as_millis())?;
-    // This case needs a live owner throughout several database round trips.
-    // The expiry fixture is separately and explicitly dated in PostgreSQL.
     let lease = store
         .claim(&sweep, now, 60_000)
         .await?
@@ -201,9 +199,6 @@ async fn resume_pending_claim(store: &PgStore, pool: &PgPool, url: &str) -> Test
     store.release_lease(pending).await?;
     expire_leases(pool, &sweep).await?;
 
-    // Keep the later leased row locked so the public resume operation pauses
-    // after it has acquired earlier rows in scope-key order. A concurrent
-    // unguarded claim must skip the earlier pending row locked by resume.
     let mut blocker = pool.begin().await?;
     let locked: (i64, i64) = sqlx::query_as(
         "SELECT state,lease_until FROM inventory.work_queue WHERE sweep_id=$1 ORDER BY scope_key DESC LIMIT 1 FOR UPDATE",
@@ -322,8 +317,6 @@ async fn check_expired(
             .await,
         Err(StoreError::StaleLease)
     ));
-    // The failed finish drops its SQLx transaction. Wait for its asynchronous
-    // rollback to release the row before the next SKIP LOCKED claim.
     let state: i64 =
         sqlx::query_scalar("SELECT state FROM inventory.work_queue WHERE sweep_id=$1 FOR UPDATE")
             .bind(sweep.as_str())

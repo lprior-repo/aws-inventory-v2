@@ -11,7 +11,6 @@ pub fn from_data_graph(source: &DataGraph) -> DagGraph {
     dag
 }
 
-/// Project only the resource relationships in an investigation overlay.
 pub fn from_relationship_graph(source: &DataGraph) -> DagGraph {
     let mut dag = project(source.nodes.iter().collect(), source.edges.iter(), true);
     add_tag_affiliations(&mut dag, source);
@@ -32,7 +31,6 @@ fn project<'a>(
     relationships: bool,
 ) -> DagGraph {
     let mut dag = DagGraph::default();
-    // Decided once per build: the rings do not follow the wall clock.
     let now = now_ms();
     rows.sort_by(|left, right| {
         (&left.account, &left.region, &left.kind, &left.id).cmp(&(
@@ -69,15 +67,12 @@ fn project<'a>(
 
 fn resource_card_label(row: &Row) -> String {
     let title = short_name(&row.name, &row.id).replace(['\n', '\r'], " ");
-    // A stack's title already carries its kind (`+3 more · Subnet`).
     if row.key.starts_with(crate::explore::canvas::STACK_PREFIX) {
         return format!("{title}\n");
     }
     format!("{title}\n{}", kind_label(&row.kind))
 }
 
-/// The short kind under a card: the last `::` segment, humanised (`SecurityGroup`
-/// becomes `SECURITY GROUP`).
 pub fn kind_label(kind: &str) -> String {
     let kind = kind.rsplit("::").next().unwrap_or(kind);
     let kind = kind.replace(['\n', '\r'], " ");

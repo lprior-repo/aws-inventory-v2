@@ -68,9 +68,6 @@ pub(in crate::inventory) fn owned(
         return Err(StoreError::Invalid("facet ownership exceeds bounds"));
     }
     let next = paths.iter().skip(1).map(Some).chain(std::iter::once(None));
-    // Containers are not claimed, so a tombstone leaves other facets' children
-    // alone; a current scalar is claimed even when an older owned path sat
-    // below it, or a later tombstone would leave the scalar behind.
     encode_paths(paths.iter().zip(next).filter_map(|(path, next)| {
         let scalar = current
             .get(path)
@@ -176,7 +173,6 @@ pub(in crate::inventory) fn overlay(
 }
 
 fn remove_prefix<V>(map: &mut BTreeMap<Path, V>, prefix: &[Key]) {
-    // Lexicographic path ordering keeps every descendant in one contiguous range.
     let keys = map
         .range::<[Key], _>((
             std::ops::Bound::Included(prefix),

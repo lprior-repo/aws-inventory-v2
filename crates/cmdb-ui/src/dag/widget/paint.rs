@@ -10,12 +10,9 @@ use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
 use makepad_widgets::*;
 
 const NODE_FILL: u32 = 0x1b1e27;
-/// Teal dot on an expanded node; the rail's accent.
 const EXPANDED_MARK: u32 = 0x55d9cb;
-/// Amber: pins and the selected relationship.
 const AMBER: u32 = 0xf0b429;
 
-/// The explorer marks one drawn node carries.
 #[derive(Clone, Copy, Debug, Default)]
 struct ExploreMark {
     stack: bool,
@@ -26,7 +23,6 @@ struct ExploreMark {
 const NODE_FILL_HOVER: u32 = 0x222736;
 const NODE_FILL_SELECTED: u32 = 0x2b3142;
 const FALLBACK_ACCENT: u32 = 0x8f98a8;
-/// The canvas colour, used to cut the gap inside a recent-change ring.
 const CANVAS: u32 = 0x071522;
 
 const MAX_LABELS: usize = 200;
@@ -38,14 +34,9 @@ const SMALL_OVERVIEW_NODES: usize = 80;
 const SMALL_OVERVIEW_EDGES: usize = 100;
 pub(super) const SAME_TIER_BEND: f32 = 44.0;
 pub(super) const RELATIONSHIP_SAME_TIER_BEND: f32 = 180.0;
-/// Screen gap between an arrow tip and its target node, so the tip is never
-/// drawn under the node's border.
 const ARROW_GAP: f64 = 2.5;
-/// Inner horizontal padding of node labels, each side, in screen pixels.
 const LABEL_PAD_X: f64 = 8.0;
-/// How far a node's glow reaches past its edge, in screen pixels.
 const HALO_REACH: f32 = 18.0;
-/// Glow strength of the selected node, and of a hovered node at full fade-in.
 const HALO_SELECTED: f32 = 0.9;
 const HALO_HOVER: f32 = 0.55;
 
@@ -70,7 +61,6 @@ fn as_f32(value: f64) -> f32 {
     f32_of(value)
 }
 
-/// The node's box grown by `by` on every side.
 fn grown_rect(geometry: NodeGeometry, by: f64) -> Rect {
     Rect {
         pos: dvec2(f64::from(geometry.x) - by, f64::from(geometry.y) - by),
@@ -81,7 +71,6 @@ fn grown_rect(geometry: NodeGeometry, by: f64) -> Rect {
     }
 }
 
-/// Opacity of edges that are not hovered, selected or highlighted on a quiet graph.
 const QUIET_EDGE_ALPHA: f32 = 0.25;
 
 fn label_color(selected: bool, alpha: f32) -> Vec4f {
@@ -117,8 +106,6 @@ impl DagView {
         self.paint_relation_text(cx);
     }
 
-    /// Render dense relationship maps as a lightweight overview until the
-    /// operator zooms far enough for individual edge treatment to read well.
     pub(super) fn overview_mode(&self) -> bool {
         let nodes = self.graph.nodes().len();
         let edges = self.graph.edges().len();
@@ -233,7 +220,6 @@ impl DagView {
                     + control2 * (3.0 * u * t * t)
                     + end * (t * t * t)
             };
-            // Dash placement uses the fraction of the edge's length walked so far.
             let mut length = 0.0_f64;
             let mut previous = start;
             for step in 1..=steps {
@@ -341,7 +327,6 @@ impl DagView {
         self.draw_node.end_many_instances(cx);
     }
 
-    /// The explorer marks of the node at `index`; a node with no mark gets none.
     fn explore_mark(&self, index: usize) -> ExploreMark {
         let Some(id) = self.graph.node(index).map(|node| node.id()) else {
             return ExploreMark::default();
@@ -354,8 +339,6 @@ impl DagView {
         }
     }
 
-    /// Two outline cards behind a folded stack, stepping up and right, so a
-    /// stack reads as more than one node.
     fn paint_stack_cards(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, stroke: u32) {
         let [sr, sg, sb] = rgb(stroke);
         let [fr, fg, fb] = rgb(NODE_FILL);
@@ -379,14 +362,11 @@ impl DagView {
         }
     }
 
-    /// A 5px teal dot for an expanded node and an amber pin for a pinned one, both in
-    /// the node's top-right corner.
     fn paint_explore_marks(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, mark: ExploreMark) {
         let left = f64::from(geometry.x);
         let top = f64::from(geometry.y);
         let right = left + f64::from(geometry.width);
         if mark.found {
-            // A ring just outside the node: the find box's match.
             let [r, g, b] = rgb(EXPANDED_MARK);
             let rect = Rect {
                 pos: dvec2(left - 4.0, top - 4.0),
@@ -448,8 +428,6 @@ impl DagView {
         }
     }
 
-    /// Glow strength of a node: the selection at full strength, a hovered
-    /// node as far as its fade-in has reached.
     fn halo_strength(&self, index: usize) -> f32 {
         if self.selection == Some(index) {
             HALO_SELECTED
@@ -462,9 +440,6 @@ impl DagView {
         }
     }
 
-    /// The teal ring of a node changed within a week: a teal rounded box cut
-    /// by a canvas-coloured one, leaving a ring 2px outside the border. Drawn
-    /// before the node's glow, so a selected node's halo lies over it.
     fn paint_recent_ring(&mut self, cx: &mut Cx2d, geometry: NodeGeometry) {
         let outer = RECENT_RING_GAP + RECENT_RING_WIDTH;
         let [tr, tg, tb] = rgb(RECENT_RING);
@@ -487,7 +462,6 @@ impl DagView {
         );
     }
 
-    /// Soft glow behind a node, drawn before the node itself.
     fn paint_halo(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, stroke: u32, strength: f32) {
         let [r, g, b] = rgb(stroke);
         self.draw_node.fill = vec4(r, g, b, 1.0);
@@ -545,7 +519,6 @@ impl DagView {
         Some((index, self.dag.rect(index)?))
     }
 
-    /// Expanding, fading ring around a freshly selected or focused node.
     fn paint_pulse_quad(&mut self, cx: &mut Cx2d) {
         let Some(pulse) = self.pulse else {
             return;
@@ -659,7 +632,6 @@ impl DagView {
         self.drawn_node_labels = drawn;
     }
 
-    /// Below the label threshold only the selected node and expanded nodes keep labels.
     fn label_kept_zoomed_out(&self, index: usize) -> bool {
         if self.selection == Some(index) {
             return true;
@@ -788,8 +760,6 @@ mod tests {
     }
 }
 
-/// Overview hides labels only below the label floor: at 0.6 and above a dense graph
-/// keeps its names, since the framing never goes lower.
 pub(super) fn overview_below(scale: f32, threshold: f32) -> bool {
     scale < threshold && scale < crate::dag::view::LARGE_LABEL_FIT_SCALE
 }

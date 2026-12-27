@@ -8,16 +8,9 @@ pub use work::{ScopeFinish, WorkBatchFailure, WorkCommit, WorkCommitResult};
 use super::{PageCommit, StoreError, WorkSpec};
 use inventory_core::inventory::page_charge::{LeaseCharge, PageCharge};
 
-/// Maximum independently leased pages in one atomic PostgreSQL commit.
 pub const MAX_COMMIT_BATCH_PAGES: usize = 256;
-/// Logical variable-length payload bound; excludes Rust allocator overhead.
 pub const MAX_COMMIT_BATCH_BYTES: usize = 67_108_864;
 
-/// One independently leased page and its optional continuation-lease interval.
-///
-/// `PgStore::commit_batch` returns owned inputs with semantic rejections so the
-/// caller can isolate valid pages without cloning payloads. An ambiguous
-/// acknowledgement still follows the existing work-lease recovery protocol.
 pub struct BatchCommit {
     pub page: PageCommit,
     pub keep_ms: Option<i64>,
@@ -60,10 +53,6 @@ impl PageCommit {
     }
 }
 
-/// Pure admission accounting shared by bounded producers and the store.
-///
-/// The byte count covers variable-length input data, not Rust structure or
-/// allocator overhead. A rejected addition leaves this accumulator unchanged.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct BatchCounts {
     rows: [usize; 6],
@@ -125,8 +114,6 @@ impl BatchCounts {
         Ok(())
     }
 
-    /// Accounts for either work kind. The same item and byte limits apply to
-    /// empty terminal outcomes, including their UTF-8 detail and lease payload.
     pub fn try_add_work(&mut self, item: &WorkCommit) -> Result<(), StoreError> {
         match item {
             WorkCommit::Page(item) => self.try_add(item),
@@ -141,12 +128,6 @@ impl BatchCounts {
         }
     }
 
-    /// Merges another counts accumulator into this one, validating all bounds.
-    ///
-    /// Individual items must have been validated and accounted for before being
-    /// merged. This operation checks only the cumulative batch limits; it does
-    /// not re-walk item payloads or re-validate item invariants. A rejected
-    /// merge leaves this accumulator unchanged.
     pub fn try_merge(&mut self, other: &BatchCounts) -> Result<(), StoreError> {
         let mut next = *self;
         for (count, addition) in next.rows.iter_mut().zip(other.rows) {
@@ -189,7 +170,6 @@ impl BatchCounts {
         self.pages
     }
 
-    /// Total independently leased inputs, including non-page finishes.
     pub fn items(&self) -> usize {
         self.items
     }
@@ -210,8 +190,6 @@ pub(in crate::inventory) fn validate_expected_children(
     }
     if expected_children.iter().any(|scope| {
         scope.account() != page.lease.scope().account()
-            // A child discovered from a row that emits no resource has no parent;
-            // only a present parent identity can be inconsistent with its scope.
             || scope.parent().is_some_and(|parent| {
                 parent.account != *scope.account() || parent.region != *scope.region()
             })
@@ -255,7 +233,6 @@ fn add(left: usize, right: usize) -> Result<usize, StoreError> {
         .ok_or(StoreError::Invalid("commit batch size overflow"))
 }
 
-/// Owns rejected page inputs so callers can isolate them without cloning payloads.
 pub struct BatchFailure {
     items: Vec<BatchCommit>,
     error: StoreError,

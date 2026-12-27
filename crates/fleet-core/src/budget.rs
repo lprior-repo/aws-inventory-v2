@@ -7,11 +7,9 @@ use crate::{Error, Result};
 #[serde(default, deny_unknown_fields)]
 pub struct BudgetSpec {
     pub execution_workers: u16,
-    /// Parallel collectors within one account; omission uses available CPUs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_execution_workers: Option<usize>,
     pub active_accounts: u16,
-    /// Page-reservation memory; omission uses the probed host memory.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_memory_bytes: Option<u64>,
     pub response_bytes: u64,
@@ -45,7 +43,6 @@ impl Default for BudgetSpec {
     }
 }
 
-/// Memory the page reservations draw from, and where its size came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PageMemory {
@@ -73,7 +70,6 @@ pub struct Budget {
 }
 
 impl Budget {
-    /// Validates `spec` and resolves its host-derived defaults against `host`.
     pub fn new(spec: BudgetSpec, host: &Host) -> Result<Self> {
         validate_counts(&spec)?;
         validate_durations(&spec)?;

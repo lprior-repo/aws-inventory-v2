@@ -1,6 +1,3 @@
-//! A view can include subsequent siblings and structurally valid but unselected
-//! CBOR. Prove that the selected prefix is exactly what Record::encode emits.
-//! The decoder advances once per item, including nested containers.
 use super::{KeyRef, MAX_DEPTH, MAX_RECORD_BYTES, MapRef, ValueRef, readers};
 use minicbor::{Decoder, data::Type, len};
 
@@ -26,7 +23,6 @@ fn check(d: &mut Decoder<'_>, depth: usize) -> Option<()> {
             d.array()
         }
         .ok()??;
-        // CBOR major types use the same shortest length header as unsigned integers.
         width(d, start, len(count))?;
         let mut previous = None;
         for _ in 0..count {
@@ -51,7 +47,6 @@ fn check(d: &mut Decoder<'_>, depth: usize) -> Option<()> {
         ValueRef::Null | ValueRef::Bool(_) => 1,
         ValueRef::Int(n) => len(n),
         ValueRef::Float(n) => {
-            // The reader canonicalizes all NaNs, including alternate sign bits.
             if n.to_f64().is_nan()
                 && d.input().get(start.checked_add(1)?..d.position())? != n.bits().to_be_bytes()
             {
@@ -61,12 +56,9 @@ fn check(d: &mut Decoder<'_>, depth: usize) -> Option<()> {
         }
         ValueRef::Text(text) => len(text),
         ValueRef::Bytes(bytes) => len(bytes.len()).checked_add(bytes.len())?,
-        ValueRef::Time(time) if depth < MAX_DEPTH => {
-            // Tag 1, array of two, signed seconds, unsigned nanos.
-            2_usize
-                .checked_add(len(time.seconds()))?
-                .checked_add(len(time.nanoseconds()))?
-        }
+        ValueRef::Time(time) if depth < MAX_DEPTH => 2_usize
+            .checked_add(len(time.seconds()))?
+            .checked_add(len(time.nanoseconds()))?,
         _ => return None,
     };
     width(d, start, size)

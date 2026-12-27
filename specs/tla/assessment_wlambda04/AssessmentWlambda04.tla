@@ -212,7 +212,6 @@ ModelConsumerProject(result) ==
      evidence |-> result.evidence,
      period |-> result.period]
 
-
 NoResult == [check |-> "none", classification |-> "not-eligible",
              reason |-> "none", savings |-> 0, evidence |-> "none",
              period |-> 0]
@@ -223,8 +222,6 @@ SameAssessmentKey(first, second) ==
     /\ first.check = second.check
     /\ first.resource = second.resource
 
-\* Rows that differ in any field conflict. The code keeps one representative row
-\* chosen independently of input order; the model keeps only the check.
 ConflictResult(check) == [check |-> check, classification |-> "not-assessed",
                           reason |-> "conflicting-duplicate", savings |-> 0,
                           evidence |-> "conflict", period |-> 0]
@@ -246,7 +243,6 @@ BatchResults(rows) ==
           THEN ConflictResult(subjects[i].check)
           ELSE Result(subjects[i])]
 
-\* Every row for the RetryPriced subject, including invalid bindings.
 RetryRows == {input \in AllInputs : SameAssessmentKey(input, RetryPriced)}
 
 SameBatchDedupSemantics ==

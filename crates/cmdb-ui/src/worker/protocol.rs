@@ -14,14 +14,12 @@ pub(super) enum Command {
         revision: u64,
         node: GraphNode,
         wiring: bool,
-        /// Set for an explorer request; its answer echoes this ticket.
         ticket: Option<u64>,
     },
     PageMore {
         revision: u64,
         filter: Filter,
     },
-    /// One page of a neighbour group of an expanded root; shares the expansion revision.
     Page {
         revision: u64,
         node: GraphNode,
@@ -29,7 +27,6 @@ pub(super) enum Command {
         ticket: u64,
     },
     Stop,
-    /// One bounded read of stored relationships for the ontology tab.
     Ontology {
         revision: u64,
         kind_counts: Vec<(String, usize)>,
@@ -58,7 +55,6 @@ impl Revisions {
         Ok(revision)
     }
 
-    /// A new schema read supersedes any earlier one still running.
     pub fn ontology(&self) -> Result<u64, String> {
         let revision = self.next()?;
         self.ontology.store(revision, Ordering::Release);
@@ -71,8 +67,6 @@ impl Revisions {
         Ok(revision)
     }
 
-    /// Explorer loads have their own revision: only another explorer load supersedes
-    /// them, never a refresh, a filter change or a plain selection expansion.
     pub fn explore(&self) -> Result<u64, String> {
         let revision = self.next()?;
         self.explore.store(revision, Ordering::Release);
@@ -110,7 +104,6 @@ impl Revisions {
         latest.load(Ordering::Acquire) == revision
     }
 
-    /// Whether the explorer revision is still `revision`, so a load answering it is current.
     pub fn explore_current(&self, revision: u64) -> bool {
         self.explore.load(Ordering::Acquire) == revision
     }
@@ -153,7 +146,6 @@ pub(super) fn current_events(
                 let rejected = matches!(&page, Some(WorkerEvent::PortableRejected { .. }));
                 match output.event {
                     event @ WorkerEvent::ExploreAnswer { .. } => {
-                        // Every explorer answer is owed; none may be coalesced away.
                         explore.push(event);
                         (status, graph, page, appended, estate, ontology)
                     }
@@ -170,8 +162,6 @@ pub(super) fn current_events(
                         (status, graph, Some(event), None, estate, ontology)
                     }
                     event @ WorkerEvent::PortableRejected { .. } => {
-                        // Rejection is absorbing for every page-domain success,
-                        // whether that success was queued before or after it.
                         (status, graph, Some(event), None, None, ontology)
                     }
                     WorkerEvent::PageMore { .. } if rejected => {

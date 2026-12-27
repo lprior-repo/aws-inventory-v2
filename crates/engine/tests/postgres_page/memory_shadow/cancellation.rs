@@ -31,7 +31,6 @@ async fn shadow_cancel_between_fences_allows_explicit_retry() -> TestResult {
         assert_eq!(rows, [0; 9]);
 
         let (retry, _, _) = staged(true).await?;
-        // A timeout is a terminal test failure; never retry an ambiguous COMMIT.
         let stats = tokio::time::timeout(RETRY_WAIT, store.publish_memory_shadow(retry)).await??;
         assert_eq!((stats.resources_inserted, stats.resources_changed, stats.resources_deleted), (1, 0, 0));
         let counts: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
@@ -107,8 +106,6 @@ async fn cancel_while_waiting(
         }
         Ok::<_, Box<dyn std::error::Error>>(())
     }.await;
-    // The typed return is not a server disconnect receipt. Release the holder
-    // even when verification fails; only then require the contender to finish.
     token.cancel();
     let released = tokio::time::timeout(WAIT, lifecycle.rollback()).await;
     result?;

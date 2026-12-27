@@ -316,8 +316,6 @@ impl Front {
         let collect = async {
             let started = Instant::now();
             let outcome = collector::sweep(command, log, shutdown).await;
-            // Keep observing an exceptionally fast run through the ten-second
-            // boundary. The collector has already recorded its own wall time.
             if complete_window && outcome.is_ok() {
                 tokio::select! {
                     () = shutdown.cancelled() => (),

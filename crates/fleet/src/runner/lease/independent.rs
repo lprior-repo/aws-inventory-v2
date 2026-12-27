@@ -36,8 +36,6 @@ async fn supervise<T>(
             Err(_) => Err(RunFailure::failed("shutdown_deadline_leases_may_remain")),
         },
     };
-    // Joining renewal before conditional release prevents a heartbeat from
-    // extending the coordinator again after a successful release.
     let stopped = renewal.stop().await;
     match (result, stopped) {
         (Err(error), _) if incomplete(&error) => Err(error),

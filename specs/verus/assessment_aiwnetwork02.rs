@@ -15,9 +15,6 @@ use wnetwork02::{
 
 verus! {
 
-// Kernel lemmas over the decision spec. Concrete multi-step examples live as
-// ordinary tests in crates/assessment/tests/aiwnetwork02.rs.
-
 proof fn missing_kind_is_unknown(
     id: CheckId,
     subject: Subject<'static>,
@@ -136,4 +133,4 @@ proof fn assessment_keeps_its_check_id(input: AssessmentInput<'static>)
 fn main() {
 }
 
-} // verus!
+}

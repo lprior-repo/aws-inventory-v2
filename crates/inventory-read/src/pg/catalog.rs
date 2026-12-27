@@ -2,10 +2,6 @@ use super::*;
 use inventory_core::catalog::MAX_CATALOG_BYTES;
 
 impl Snapshot {
-    /// Reads the reviewed catalog the inventory was written with, verified
-    /// against the stored SHA-256 `catalog_digest`.
-    ///
-    /// Returns `Ok(None)` when the database stores no reviewed catalog.
     pub async fn reviewed_catalog(&mut self) -> Result<Option<Vec<u8>>, StoreError> {
         let max_bytes = i64::try_from(MAX_CATALOG_BYTES)
             .map_err(|_| StoreError::ReviewedCatalog("size bound overflow"))?;

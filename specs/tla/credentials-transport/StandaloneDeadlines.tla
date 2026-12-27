@@ -1,12 +1,6 @@
 ---- MODULE StandaloneDeadlines ----
 EXTENDS Naturals
 
-\* StandaloneTransport::bind and standalone_sdk_config in collection.rs.
-\* One pending connection, no bytes sent. The first poll starts both clocks
-\* together. Smithy can start its grace later, after observing a stall.
-\* Time already spent before connector dispatch, a delayed first poll,
-\* processing after setup, shared fleet clients and retries are out of scope.
-\* One tick represents a second. The Rust tests cover subsecond boundaries.
 CONSTANTS SkipExtension, ReplaceExplicit
 ASSUME /\ SkipExtension \in BOOLEAN /\ ReplaceExplicit \in BOOLEAN
 
@@ -18,7 +12,6 @@ Outcomes == {"pending", "connected", "setup", "operation", "stall"}
 VARIABLES requested, policy, ticks, outcome
 vars == <<requested, policy, ticks, outcome>>
 
-\* Zero requested means no override. Zero grace means upload checking is off.
 Setup == IF requested = 0 THEN DefaultSetup ELSE requested
 ExplicitGrace ==
     CASE policy \in {"off", "downloadOnly"} -> 0
@@ -43,8 +36,6 @@ Tick ==
     /\ ticks' = ticks + 1
     /\ UNCHANGED outcome
 
-\* The SDK and connector poll the inner future before declaring timeout.
-\* Either a ready completion or an eligible timer may win on the last tick.
 End(result) == /\ outcome' = result /\ UNCHANGED ticks
 Next ==
     /\ UNCHANGED <<requested, policy>>

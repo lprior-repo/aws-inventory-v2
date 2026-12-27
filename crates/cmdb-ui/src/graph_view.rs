@@ -5,14 +5,10 @@ use crate::data::Graph;
 use crate::explore::canvas::Marks;
 use crate::table::ResourceTable;
 
-/// The explorer's accumulated graph and the marks the canvas paints on it.
 pub(crate) struct Explored<'a> {
     pub graph: &'a Graph,
     pub marks: &'a Marks,
-    /// Leave the camera where it is: a merge, not a new seed.
     pub keep_camera: bool,
-    /// The stack the explorer has selected; stacks are not table rows, so the table
-    /// selection would otherwise replace it on every sync.
     pub stack: Option<String>,
 }
 
@@ -137,18 +133,12 @@ pub(crate) fn click_id(ui: &WidgetRef, cx: &mut Cx, actions: &Actions) -> Option
     Some(item.cast::<DagSelectAction>().id)
 }
 
-/// The node a double-click asked to open, when the canvas reported one.
-/// Scans every action the canvas emitted this frame: a double-click also emits a
-/// select, which would hide the open from a first-match lookup.
 pub(crate) fn open_id(ui: &WidgetRef, cx: &mut Cx, actions: &Actions) -> Option<String> {
     let dag = ui.widget(cx, ids!(dag));
     dag.filter_actions(actions)
         .find_map(|item| item.cast::<DagOpenAction>().id)
 }
 
-/// A minimal widget tree for the graph pane tests: a table holding the
-/// selection and graph, the relation controls, the graph itself and its
-/// status line.
 #[cfg(test)]
 mod fixture {
     use makepad_widgets::*;
@@ -225,8 +215,6 @@ mod tests {
         }
     }
 
-    /// Borrow the real table and hand it, with `cx`, to `job`. The closure
-    /// receives `cx` as a parameter so it never captures the caller's borrow.
     fn with_table<T>(
         ui: &WidgetRef,
         cx: &mut Cx,
@@ -373,9 +361,6 @@ mod tests {
                 counts(&ui, &mut cx),
                 "PostgreSQL · Graph offline · fixture outage"
             );
-            // The selected resource stays on screen and highlighted. It is the
-            // only resource left: the graph view shows it under its account,
-            // region and kind, with no relationship to any other resource.
             let (nodes, edges, selected) = dag(&ui, &mut cx, |dag| {
                 (
                     dag.node_count(),
@@ -463,9 +448,6 @@ mod tests {
                 counts(&ui, &mut cx),
                 "PostgreSQL · 3 nodes · 2 relationships · model(2) · showing 0 matching edges"
             );
-            // No relationship matches, so none is shown. The selected resource
-            // stays, so the user can see what was filtered: it is the only
-            // resource left, under its account, region and kind.
             let (nodes, edges, selected) = dag(&ui, &mut cx, |dag| {
                 (
                     dag.node_count(),

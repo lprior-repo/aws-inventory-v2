@@ -1,5 +1,3 @@
-# Kani harnesses for the snapshot writer's dependency-free decision kernels:
-# `cargo kani` here. The same files are modules of the aws-inventory binary.
 [package]
 name = "snapshot-writer-kani"
 version = "0.0.0"

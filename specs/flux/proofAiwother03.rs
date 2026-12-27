@@ -1,4 +1,3 @@
-//! Flux checks call the same pure FSx and Kinesis core used in production.
 #[cfg(flux)]
 extern crate flux_core;
 

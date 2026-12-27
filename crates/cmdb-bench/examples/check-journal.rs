@@ -1,6 +1,3 @@
-//! Verify a suite journal against its sync receipts, manifest and report.
-//! A valid interrupted prefix is diagnostic only. Database ledger pairing
-//! cannot establish that PostgreSQL databases were actually removed.
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -32,9 +29,6 @@ fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-// A short JSON array of tiny values expands substantially when materialized.
-// Limit top-level case lists before deserialization, and allow the suite's
-// four million retained latencies plus room for other fields and containers.
 fn decode(data: &[u8], suite_file: bool) -> Result<Value> {
     let mut depth = 0_usize;
     let mut keys = 0_usize;
@@ -77,8 +71,6 @@ fn decode(data: &[u8], suite_file: bool) -> Result<Value> {
         }
     }
     let value: Value = serde_json::from_slice(data)?;
-    // JSON object keys are unique in Value. Comparing with the original
-    // separator count also catches equivalent escaped spellings of a key.
     if !value.is_object() || keys != key_count(&value) {
         return Err("expected a JSON object with unique keys".into());
     }
@@ -226,8 +218,6 @@ fn check(root: &Path, expected: &Cases) -> Result<Value> {
     let mut seen = BTreeSet::new();
     let mut passed = true;
     for raw in log.split_inclusive(|&b| b == b'\n') {
-        // Other worker diagnostics may share stderr. A torn final receipt
-        // cannot authorize another record after an abrupt interruption.
         let line = String::from_utf8_lossy(raw);
         if !line.contains("journal_sync_ns=") && !line.contains("journal_sha256=") {
             continue;

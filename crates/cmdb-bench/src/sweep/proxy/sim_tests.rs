@@ -1,6 +1,3 @@
-//! Deterministic network simulations of the sweep's TLS front: the real
-//! accept loop, TLS termination and byte relay to the fault proxy, driven
-//! over turmoil sockets with seeded latency and held links.
 use super::transport::{self, Network, Report};
 use rustls_pki_types::{CertificateDer, ServerName, pem::PemObject};
 use std::{
@@ -30,7 +27,6 @@ const MAX_HEAD_LINES: usize = 64;
 
 type SimResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-/// turmoil sockets behind the front's network seam.
 struct Turmoil;
 
 impl Network for Turmoil {
@@ -64,7 +60,6 @@ fn ensure(condition: bool, message: impl FnOnce() -> String) -> SimResult {
     }
 }
 
-/// A server identity for the front and a client that trusts only it.
 fn identities() -> SimResult<(TlsAcceptor, TlsConnector)> {
     let (config, pem) = transport::identity()?;
     let mut roots = RootCertStore::empty();
@@ -83,8 +78,6 @@ fn identities() -> SimResult<(TlsAcceptor, TlsConnector)> {
     ))
 }
 
-/// The fault proxy's place: an HTTP/1.1 origin that echoes each request body
-/// back and records every request it receives.
 fn upstream(sim: &mut turmoil::Sim<'_>) -> mpsc::UnboundedReceiver<Vec<u8>> {
     let (seen, requests) = mpsc::unbounded_channel();
     sim.host(UPSTREAM, move || {
@@ -124,8 +117,6 @@ async fn echo(socket: turmoil::net::TcpStream, seen: mpsc::UnboundedSender<Vec<u
     Ok(())
 }
 
-/// Run the real TLS front until the client cancels it, then hand back its
-/// report.
 fn front(
     sim: &mut turmoil::Sim<'_>,
     acceptor: TlsAcceptor,
@@ -210,7 +201,6 @@ async fn read_all<R: AsyncRead + Unpin>(reader: &mut R) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// One request over TLS through the front, read until the relay closes.
 async fn exchange(connector: &TlsConnector, request: &[u8]) -> io::Result<Vec<u8>> {
     let name = ServerName::try_from("127.0.0.1").map_err(io::Error::other)?;
     let mut tls = connector.connect(name, dial().await?).await?;
@@ -219,8 +209,6 @@ async fn exchange(connector: &TlsConnector, request: &[u8]) -> io::Result<Vec<u8
     let mut bytes = Vec::new();
     match tls.read_to_end(&mut bytes).await {
         Ok(_read) => Ok(bytes),
-        // The relay may drop TCP without a close_notify once the upstream
-        // has finished; what arrived before that is the whole answer.
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(bytes),
         Err(error) => Err(error),
     }
@@ -236,7 +224,6 @@ fn echoed(body: &[u8]) -> Vec<u8> {
     response
 }
 
-/// The relay ended without forwarding a single application byte.
 fn no_answer(result: &io::Result<Vec<u8>>) -> bool {
     match result {
         Ok(bytes) => bytes.is_empty(),
@@ -312,8 +299,6 @@ fn failed_handshakes_and_an_unreachable_upstream_are_counted_and_survived() -> S
         sim.client(CLIENT, async move {
             started.await?;
 
-            // Plain HTTP at the TLS port: the handshake fails, nothing is
-            // relayed.
             let mut plain = dial().await?;
             plain.write_all(&post(b"plaintext")).await?;
             let refused = read_all(&mut plain).await;
@@ -324,7 +309,6 @@ fn failed_handshakes_and_an_unreachable_upstream_are_counted_and_survived() -> S
                 || format!("seed {seed}: plaintext was relayed: {refused:?}"),
             )?;
 
-            // A client that never says hello is cut at the handshake deadline.
             let began = Instant::now();
             let mut silent = dial().await?;
             let closed = read_all(&mut silent).await;
@@ -333,8 +317,6 @@ fn failed_handshakes_and_an_unreachable_upstream_are_counted_and_survived() -> S
                 format!("seed {seed}: silent client closed after {waited:?}: {closed:?}")
             })?;
 
-            // An upstream that swallows the dial is cut at the connect
-            // deadline, after a successful handshake.
             turmoil::hold(FRONT, UPSTREAM);
             let began = Instant::now();
             let held = exchange(&connector, &post(b"held")).await;
@@ -344,7 +326,6 @@ fn failed_handshakes_and_an_unreachable_upstream_are_counted_and_survived() -> S
             })?;
             turmoil::release(FRONT, UPSTREAM);
 
-            // The front keeps serving after every failure.
             let response = exchange(&connector, &post(&body)).await?;
             ensure(response == echoed(&body), || {
                 format!("seed {seed}: no recovery: {} bytes", response.len())
@@ -376,8 +357,6 @@ fn cancellation_stops_the_front_and_releases_in_flight_relays() -> SimResult {
         let (started, outcome) = front(&mut sim, acceptor, cancel.clone());
         sim.client(CLIENT, async move {
             started.await?;
-            // Hold the upstream link once the handshake is done, so the relay
-            // is parked mid-flight dialling an upstream that never answers.
             let name = ServerName::try_from("127.0.0.1")?;
             let mut tls = connector.connect(name, dial().await?).await?;
             turmoil::hold(FRONT, UPSTREAM);
@@ -396,8 +375,6 @@ fn cancellation_stops_the_front_and_releases_in_flight_relays() -> SimResult {
         });
         sim.run()?;
 
-        // The front only reports once `serve` has returned, so a report here
-        // means cancellation stopped the accept loop and drained the relay.
         let report = outcome.blocking_recv()?;
         ensure(report.connection_failures == 0, || {
             format!("seed {seed}: a cancelled relay was counted as failed: {report:?}")

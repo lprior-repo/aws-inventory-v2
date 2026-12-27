@@ -2,11 +2,6 @@ use super::{MAX_CATALOG_BYTES, RuntimeCatalog, SchemaRegistry, StoreError, relat
 use inventory_core::inventory::{KindSchema, ScopeKey};
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 
-/// A decoded runtime catalog whose plan set is the complete reviewed catalog.
-///
-/// Only [`CompleteCatalog::from_bytes`] constructs it, so holding one proves the
-/// catalog was not narrowed by `select_services`. Only such a catalog may seed
-/// a [`SchemaRegistry`], which grants operation permissions for the whole store.
 pub struct CompleteCatalog<'a>(RuntimeCatalog<'a>);
 
 impl<'a> CompleteCatalog<'a> {
@@ -35,8 +30,6 @@ impl SchemaRegistry {
         Self::from_runtime(&catalog, schemas)
     }
 
-    /// Builds the registry from the catalog already decoded by the caller,
-    /// without decoding the bytes again.
     pub fn from_complete(catalog: &CompleteCatalog<'_>) -> Result<Self, StoreError> {
         Self::from_runtime(catalog, catalog.schemas().to_vec())
     }
@@ -112,7 +105,6 @@ impl SchemaRegistry {
     }
 
     fn matches_catalog(&self, catalog: &RuntimeCatalog<'_>) -> bool {
-        // The registry and decoded catalog each enforce unique kinds. Catalog order may differ.
         self.schemas.len() == catalog.schemas().len()
             && catalog
                 .schemas()

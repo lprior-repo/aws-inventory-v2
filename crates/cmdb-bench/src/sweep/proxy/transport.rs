@@ -7,8 +7,6 @@ use tokio::{
 use tokio_rustls::{TlsAcceptor, rustls::ServerConfig};
 use tokio_util::sync::CancellationToken;
 
-/// How the TLS front accepts clients and dials the fault proxy. Production
-/// uses kernel sockets; simulations substitute turmoil sockets.
 pub(crate) trait Network {
     type Stream: AsyncRead + AsyncWrite + Unpin + Send + 'static;
     type Listener: Send + 'static;
@@ -45,7 +43,6 @@ pub(super) async fn certificate(work: &Path) -> Result<TlsAcceptor, String> {
         .map_err(text)?;
     Ok(TlsAcceptor::from(Arc::new(config)))
 }
-/// A fresh self-signed identity for `127.0.0.1` and its PEM certificate.
 pub(super) fn identity() -> Result<(ServerConfig, String), String> {
     let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).map_err(text)?;
     let key = rustls_pki_types::PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());

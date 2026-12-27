@@ -1,6 +1,3 @@
-//! Arithmetic shared by checked retained lease transitions; database state and
-//! transaction ownership are enforced by the caller.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 

@@ -170,4 +170,4 @@ fn witness_negative_complete_days_is_invalid_quantity() -> (result: Classificati
 fn main() {
 }
 
-} // verus!
+}

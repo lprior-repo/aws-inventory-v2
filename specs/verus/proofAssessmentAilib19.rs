@@ -1,12 +1,3 @@
-//! Verus proof obligations for the endpoints query pack (`ailib19`).
-//!
-//! These exercise the production `decision_core` helpers used by the library
-//! admission and projection boundary for `Subject::Endpoints`
-//! (`crates/assessment/src/query/library.rs`), with endpoint-native fixture
-//! values. Run with:
-//! `cargo verus verify -- --no-cheating` (workspace-verified crate) or
-//! `verus --no-cheating specs/verus/proofAssessmentAilib19.rs` in the
-//! `inventory_verus` configuration.
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
@@ -262,4 +253,4 @@ fn endpoint_projection_requires_each_safety_condition() {
 pub fn main() {
 }
 
-} // verus!
+}

@@ -37,10 +37,6 @@ RequestCancel(j) ==
                 ELSE [event EXCEPT ![j] = "cancel_requested"]
     /\ UNCHANGED <<state, attempt, epoch, live, budget, poll, retired>>
 
-\* jobs.rs:253 cancel() accepts any nonterminal job: a queued job is cancelled
-\* in the same transaction (state=4, finished_ms set, error_code 'cancelled')
-\* and a cancel_requested event is recorded. Mirrors ControlJobLifecycle
-\* Cancel's queued branch.
 CancelQueued(j) ==
     /\ live /\ j \in Queued /\ ~cancelled[j]
     /\ cancelled' = [cancelled EXCEPT ![j] = TRUE]
@@ -146,9 +142,6 @@ RunningCancelHasEvent ==
 
 NoRunningCancel == \A j \in Running : ~cancelled[j]
 
-\* A job cancelled with attempt 0 was never claimed (Running requires a claim,
-\* which increments attempt), so it can only come from CancelQueued; under
-\* Fault = "none" its event must be the cancellation event.
 QueuedCancelTerminalWithEvent ==
     \A j \in Jobs :
         (state[j] = "cancelled" /\ attempt[j] = 0) => event[j] = "cancel_requested"

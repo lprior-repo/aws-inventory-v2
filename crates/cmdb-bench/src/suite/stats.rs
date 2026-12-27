@@ -60,7 +60,6 @@ pub(super) fn distribution(values: &[u64]) -> SuiteResult<Distribution> {
     })
 }
 
-/// Nearest-rank empirical quantile, no interpolation or invented tail samples.
 fn quantile(sorted: &[u64], percent: usize) -> SuiteResult<u64> {
     let rank = sorted
         .len()

@@ -1,12 +1,6 @@
 ---- MODULE AssessmentAip03 ----
 EXTENDS Integers, FiniteSets, Sequences
 
-\* Bounded refinement of rate resolution and price_tiered_usage.  input.rates
-\* and input.queries are the resolved-rate/query boundary; result, source and
-\* charges are the published TieredPrice boundary.  Recover and RepeatAfterSuccess
-\* are fresh calls, not reuse of a prior TieredPrice.  observedAmount is an
-\* independent oracle and is never used to compute a price.
-
 CONSTANT Mode
 Modes == {"all", "happy", "euro", "failure", "edge", "recovery",
           "mixed-currency", "publication-mismatch", "unmatched-dimension",
@@ -107,8 +101,6 @@ PermittedInstants ==
   IF Mode \in {"happy", "euro", "edge"} THEN {CutoverInstant}
   ELSE IF Mode = "all" THEN AtCases ELSE {EarlyInstant}
 
-\* Each rate is a typed resolved rate.  Publication and currency remain input
-\* data, rather than constants of the pricing policy.
 Rate(scenario, tier, at) ==
   [source |-> IF scenario = "publication-mismatch" /\ tier = 2
                THEN "source-b" ELSE "source-a",
@@ -127,8 +119,6 @@ Rate(scenario, tier, at) ==
    amount |-> TierRate(IF scenario = "mixed-effective" /\ tier = 2
                        THEN OppositeEffective(EffectiveAt(at)) ELSE EffectiveAt(at), tier)]
 
-\* Independent resolution queries permit the same mixed-source/mixed-currency
-\* inputs as the consumer tests; unmatched dimensions fail before selection.
 QueryFor(rate, scenario, at) ==
   [currency |-> rate.currency, unit |-> rate.unit,
    at |-> IF scenario = "mixed-effective" THEN RateInstant(rate.effective) ELSE at,
@@ -158,7 +148,6 @@ RateMatchesQuery(rate, query) ==
   /\ rate.partition = "aws"
   /\ rate.sku = Sku
 
-\* The only selection classifier used by both actions and invariants.
 SelectionError(input) ==
   LET rates == input.rates
       queries == input.queries
@@ -169,7 +158,6 @@ SelectionError(input) ==
      ELSE IF \A i \in {1, 2}: RateMatchesQuery(rates[i], queries[i]) THEN "none"
      ELSE "NoMatch"
 
-\* The only tier-consumer classifier used by publication and invariants.
 ScheduleError(input, usageUnit, quantity, at) ==
   LET first == input.rates[1]
       second == input.rates[2]
@@ -202,7 +190,6 @@ Errors == {"none", "Unpriced", "NoMatch", "UnmatchedDimension", "UnknownUnit",
            "MixedTermTypes", "MixedEffectiveIntervals", "MixedCurrencies", "InexactAmount"}
 Events == Scenarios \cup {"priced", "rejected", "recovered"}
 
-\* NextScenarios depends on the declared attempt variable.
 NextScenarios ==
   IF Mode = "all" THEN Scenarios
   ELSE IF Mode \in (RecoveryModes \cup RepeatModes)
@@ -269,7 +256,6 @@ PriceSelected ==
                          THEN {"recovered"} ELSE {})
      /\ UNCHANGED <<quantity, at, requestedUnit, attempt, observedAmount, input, scenario>>
 
-\* A fresh attempt clears every published field before resolution.
 StartAttempt(next) ==
   /\ input' = Input(next, at)
   /\ scenario' = next

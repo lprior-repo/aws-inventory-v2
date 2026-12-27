@@ -84,7 +84,6 @@ fn borrowed_text_honors_the_same_inclusive_record_limit() -> TestResult {
     use crate::record::{FieldId, Key, Record, Value};
 
     let id = FieldId::new(1)?;
-    // One-byte map, one-byte key, five-byte text header.
     let mut value = "a".repeat(MAX_RECORD_BYTES - 7);
     for _ in 0..2 {
         let borrowed = Record::encode_text_fields(&[(id, Some(&value))]);

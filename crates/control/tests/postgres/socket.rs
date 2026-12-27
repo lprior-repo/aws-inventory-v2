@@ -346,8 +346,6 @@ async fn unix_client_rejects_old_server_protocol_version() -> TestResult {
     fixture.finish().await
 }
 
-/// The socket server requires a mode-0700 directory; `tempfile` honors the
-/// ambient umask/filesystem, so state the mode instead of assuming it.
 fn private_tempdir() -> TestResult<tempfile::TempDir> {
     use std::os::unix::fs::PermissionsExt;
     let directory = tempfile::tempdir()?;

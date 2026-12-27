@@ -27,8 +27,6 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         return Ok(());
     }
     let mut tx = pool.begin().await?;
-    // CREATE TABLE IF NOT EXISTS is not concurrency-safe: two fresh openers can both
-    // pass the existence check and collide in pg_type. Serialize, then re-check.
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('inventory.schema_extension_tables',0))",
     )

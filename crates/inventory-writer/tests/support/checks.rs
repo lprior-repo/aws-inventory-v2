@@ -1,5 +1,3 @@
-// Propagate mismatches so the caller can still drain workers and clean up
-// the test database. Evaluate each operand once and borrow non-Copy inputs.
 macro_rules! check {
     ($condition:expr $(,)?) => {
         check!($condition, "check failed: {}", stringify!($condition))

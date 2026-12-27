@@ -1,5 +1,3 @@
-# Kani harnesses for the client report's dependency-free decision kernels:
-# `cargo kani` here. The same file is a module of the aws-inventory binary.
 [package]
 name = "client-report-kani"
 version = "0.0.0"

@@ -38,9 +38,6 @@ fn decode(row: PgRow) -> Result<ProjectionResource, StoreError> {
     })
 }
 
-/// The single statement observes resources, tags and both edge directions
-/// under one MVCC snapshot. WITH ORDINALITY keeps drain order independent of
-/// the planner's join strategy. Ineligible groups use normal paged delivery.
 pub(in crate::inventory::postgres) async fn isolated(
     store: &super::PgStore,
     keys: &[&ResourceKey],

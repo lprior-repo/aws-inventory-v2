@@ -1,12 +1,6 @@
 ------------------------ MODULE WriterRouting ------------------------
 EXTENDS Naturals, Sequences, FiniteSets
 
-\* Producer::lane and WriterHandle::flush_scope. The two bulk commands
-\* represent the two ordinary hash buckets. Two scopes share the third lane.
-\* Peer is an independent operation, while page, terminal and flush use
-\* one scope. Terminal represents either a final page or finish_scope.
-\* Model commands after byte admission. A lane retains its head until the
-\* backend settles it, abstracting batch size and transaction outcome.
 CONSTANTS TokenOnly, HashAll
 Bulk == {"bulk0", "bulk1"}
 Chain == {"page", "terminal"}
@@ -45,8 +39,6 @@ Settle(l) ==
 Next == (\E c \in Commands : Submit(c)) \/ (\E l \in Lanes : Settle(l))
         \/ (settled = Commands /\ UNCHANGED vars)
 
-\* Weak fairness applies to each nonempty lane independently. Admission
-\* may stop at any point, but accepted commands still have to settle.
 Spec == Init /\ [][Next]_vars /\ \A l \in Lanes : WF_vars(Settle(l))
 Settles == \A c \in Commands : (c \in submitted) ~> (c \in settled)
 FlushCoversPrior == "flush" \in settled => before \subseteq settled

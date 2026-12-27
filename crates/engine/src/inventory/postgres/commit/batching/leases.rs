@@ -2,10 +2,6 @@ use super::Prepared;
 use crate::inventory::StoreError;
 use sqlx::{Postgres, Transaction};
 
-// Ordinality comes from Prepared's canonical (sweep, encoded scope) order.
-// Do not substitute database text collation or the caller's page order here.
-// FOR UPDATE rechecks a concurrently changed row after its lock wait; missing
-// rows and every false fence are rejected before any page effect can run.
 const VALIDATE: &str = "SELECT w.state IN(1,2) AND w.generation=i.generation \
     AND w.authority_generation=w.generation AND w.lease_until>i.observed_at \
     AND w.token IS NOT DISTINCT FROM i.token \

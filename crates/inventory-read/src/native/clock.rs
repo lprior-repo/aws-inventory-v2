@@ -4,11 +4,6 @@ use tokio::time::{Instant, timeout_at};
 
 use super::NativeReadError;
 
-/// The single absolute deadline a native snapshot lives by.
-///
-/// Opening the snapshot and every later read on it share this deadline, so a
-/// sequence of reads cannot extend a snapshot past `max_snapshot_age`, and a read
-/// that never answers fails with `SnapshotExpired` instead of hanging.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SnapshotClock {
     deadline: Instant,

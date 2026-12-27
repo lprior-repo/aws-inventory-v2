@@ -1,6 +1,3 @@
-//! Reproducible, process-isolated benchmarks of production inventory code.
-//! A scenario is a workload, not a repetition or an assertion count.
-
 mod args;
 mod budget;
 mod comparison;
@@ -43,7 +40,6 @@ pub(crate) enum Profile {
     Soak,
 }
 
-/// Credentials are passed only in the process environment and never serialized.
 pub(crate) struct RunContext {
     pub seed: u64,
     pub catalog: PathBuf,
@@ -61,7 +57,6 @@ pub(crate) struct CaseMetadata {
     pub unit: String,
 }
 
-/// One complete measurement. Request latency observations are not batch averages.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Observation {

@@ -107,10 +107,6 @@ async fn run_owned_projection<S: ProjectionStore, G: GraphBackend>(
     deliver_batch(store, graph, batch_limit).await
 }
 
-/// A changed destination may only be fed by a full rebuild: deltas computed for
-/// the previous destination would leave the new graph incomplete. The check runs
-/// before any delivery regardless of the pending count, and the new identity is
-/// only recorded alongside acknowledgement after a queued rebuild was delivered.
 async fn destination_needs_rebuild<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     backend: &G,
@@ -163,8 +159,6 @@ async fn deliver_entries<S: ProjectionStore, G: GraphBackend>(
     batch_limit: u16,
     acknowledged: u64,
 ) -> Result<ProjectionReport, ProjectionError> {
-    // Preserve graph order. A failed entry and its suffix must remain replayable.
-    // A crash before the single commit replays at most one bounded drain.
     let mut sent = Vec::with_capacity(pending.len());
     let result = deliver_groups(store, client, &pending, batch_limit, &mut sent).await;
     let applied = store.ack_projection_batch(&sent).await?;
@@ -202,8 +196,6 @@ async fn deliver_groups<S: ProjectionStore, G: GraphBackend>(
     Ok(())
 }
 
-/// Fresh, unrelated nodes can be inserted together. No lookahead may cross
-/// a delete, a rebuild, a missing resource, or an entry needing reconciliation.
 async fn try_create_group<S: ProjectionStore, G: GraphBackend>(
     store: &S,
     client: &G,

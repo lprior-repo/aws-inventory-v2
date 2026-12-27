@@ -7,9 +7,6 @@ use std::time::Instant;
 
 type Versions = (Vec<String>, Vec<String>, Vec<String>, Vec<String>);
 
-// The old three-statement budget predates v3's concurrent-writer fences:
-// reference gate, terminal predicate, two dependency reads, group lock,
-// lease validation, resource/scope observation, and queue advancement.
 const MAX_UNCHANGED_STATEMENTS: i64 = 8;
 
 #[tokio::test]

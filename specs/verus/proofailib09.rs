@@ -22,7 +22,6 @@ const EAST: &'static str = "us-east-1";
 
 const WEST: &'static str = "us-west-2";
 
-/// Catalog-backed native RDS `DBInstanceStatus` lifecycle field.
 const KIND: &'static str = "AWS::RDS::DBInstance";
 
 const EC2_KIND: &'static str = "AWS::EC2::Instance";
@@ -957,4 +956,4 @@ fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture(
 fn main() {
 }
 
-} // verus!
+}

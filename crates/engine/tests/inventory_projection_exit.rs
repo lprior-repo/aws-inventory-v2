@@ -138,8 +138,6 @@ async fn failed_batch_commit_replays_all_delivered_nodes_without_duplicates() ->
         .await?;
         let before = store.drain_projection(10).await?;
         assert_eq!(before.len(), 2);
-        // Fire only for one statement deleting both rows. Two independent
-        // per-resource transactions would silently pass this trigger.
         sqlx::raw_sql(
             "CREATE FUNCTION inventory.reject_pair() RETURNS trigger LANGUAGE plpgsql AS $$
              BEGIN
@@ -219,8 +217,6 @@ async fn check_window_fanout(
     Ok(())
 }
 
-// Break the second snapshot read after a real graph write. The third entry
-// must not reach the graph before a successful retry of the second.
 async fn check_failed_prefix(
     store: &PgStore,
     pool: &sqlx::PgPool,
@@ -422,7 +418,6 @@ async fn check_isolated_scale(
         ])]))
     );
 
-    // An existing key in either position must prevent the entire CREATE.
     let old = NodeRow {
         key: key("fast-0001")?,
         name: None,
@@ -505,7 +500,6 @@ async fn batch_ack_keeps_projection_outbox_count_exact_and_repairs_missing_ledge
 }
 
 async fn check_backlog(store: &PgStore, pool: &sqlx::PgPool, expected: i64) -> TestResult {
-    // Read the ledger before projection_state can repair a missing counter.
     let (rows, ledger): (i64, Option<Vec<u8>>) = sqlx::query_as(
         "SELECT count(*), (SELECT value FROM inventory.metadata WHERE key='projection_outbox_pending_count') FROM inventory.projection_outbox"
     ).fetch_one(pool).await?;

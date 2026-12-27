@@ -91,8 +91,6 @@ async fn execute(
             cancel.clone(),
         ),
     ));
-    // Transport counters are cumulative over the daemon lifetime. Their field
-    // names explicitly identify this; account counters in the report are per-job.
     let transport_before = runner.transport();
     let writer_before = runner.writer_statistics();
     let result = crate::run_parallel(plan, shard, runner, cancel.clone()).await;

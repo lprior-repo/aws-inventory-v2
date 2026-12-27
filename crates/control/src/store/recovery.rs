@@ -1,4 +1,3 @@
-//! Classification of a previously running job after coordinator replacement.
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -57,8 +56,6 @@ mod tests {
 
     #[test]
     fn all_retry_budgets_match_control_job_lifecycle_at_the_recovery_boundary() {
-        // ControlJobLifecycle.tla, RecoveryDecision. Cancellation takes priority
-        // even when the job has used the last attempt in its budget.
         for budget in u8::MIN..=u8::MAX {
             let limit = i16::from(budget);
             for attempt in [

@@ -1,5 +1,3 @@
-//! Deterministic network simulations of the control wire: the token handshake
-//! and bounded frames, driven over turmoil sockets with seeded latency.
 use std::{net::Ipv4Addr, time::Duration};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

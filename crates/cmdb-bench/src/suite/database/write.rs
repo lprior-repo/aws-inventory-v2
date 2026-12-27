@@ -422,8 +422,6 @@ async fn rounds(
                 .decode_ns
                 .checked_add(prepared.decode_ns)
                 .ok_or("decode duration overflow")?;
-            // Concurrent calls share a wall-clock interval. Retain their
-            // individual latencies separately from the elapsed phase.
             let round_started = Instant::now();
             let calls = commit_round(case.strategy, prepared.pages, store, handle).await?;
             totals.commit_ack_ns = totals
@@ -543,7 +541,6 @@ async fn commit_round(
         } => {
             let handle = handle.ok_or("scheduled case needs a writer")?;
             let start = Instant::now();
-            // Validation ensures every future can be polled before any ack.
             let results = stream::iter(pages.into_iter().enumerate())
                 .map(|(index, page)| async move {
                     let bytes = u64::try_from(page.payload_bytes()?)?;
@@ -574,7 +571,6 @@ async fn commit_round(
             results.into_iter().collect()
         }
         Strategy::Direct { concurrency, .. } | Strategy::Buffered { concurrency, .. } => {
-            // Collect every result before propagating errors so admitted work is drained.
             let results = stream::iter(pages)
                 .map(|page| singleton(page, store, handle))
                 .buffer_unordered(usize::from(concurrency))

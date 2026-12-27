@@ -9,20 +9,12 @@ mod lookup;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// Generic proof binding for the same production `define_find_position!`
-/// macro, using identity on bare ids. Its `ensures` ties the exec projection
-/// to the spec projection. This graph proves the shared algorithm only;
-/// concrete native q08 tests bind the actual runtime id projection.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == sample_entry_id(*entry)))]
 fn sample_entry_id_of(entry: &u32) -> u32 {
     *entry
 }
 
-// Instantiate the shared lookup macro over the shell's sample entry type so
-// the resolver and run-path witnesses below exercise its real body and loop
-// invariant. The contract and prefix spec fns carry the Verus-only tokens so
-// macro expansion stays plain Rust.
 define_find_position!(
     find_id_position,
     u32,
@@ -58,12 +50,10 @@ fn flux_query_prefix_matches(first_byte: u8) -> bool {
 #[cfg(inventory_verus)]
 verus! {
 
-/// Spec-level id projection for the sample entry type (identity on bare ids).
 pub open spec fn sample_entry_id(entry: u32) -> u32 {
     entry
 }
 
-/// Contract twin for the shell's instantiation of the shared lookup.
 pub open spec fn find_id_contract(entries: &[u32], result: Option<usize>, wanted: u32) -> bool {
     match result {
         Some(position) => position < entries.len() && sample_entry_id(
@@ -76,7 +66,6 @@ pub open spec fn find_id_contract(entries: &[u32], result: Option<usize>, wanted
     }
 }
 
-/// Prefix invariant twin for the shell's instantiation of the shared lookup.
 pub open spec fn find_id_prefix(entries: &[u32], limit: usize, wanted: u32) -> bool {
     forall|index: int|
         0 <= index < limit as int ==> #[trigger] sample_entry_id(entries@[index as int]) != wanted
@@ -107,26 +96,16 @@ fn unmatched_selector_without_query_prefix_is_unknown(name_known: bool) {
     assert(name_known ==> resolvable);
 }
 
-/// Resolver outcome shape from production q08 `CatalogLookupError` /
-/// `ValidatedNamedQuery`: a known id resolves to its definition, an unknown
-/// id is rejected as `UnknownId`.
 pub enum ResolverPath {
     Found(u32),
     UnknownId(u32),
 }
 
-/// Run-path outcome shape from production q07 `NamedQueryRunError` /
-/// `QueryOutcome`: a known id runs validated, an unknown id is rejected.
 pub enum RunPath {
     RunValidated(u32),
     RunRejected(u32),
 }
 
-/// Spec twin of the q08 resolve path for ANY catalog id list. Both this and
-/// the run-path twin reference the SAME shared lookup predicate
-/// (`lookup::find_id_found_spec`, spec twin of the shared production
-/// `define_find_position!` lookup) and the SAME shared gate
-/// (`decision::id_is_unknown_spec`).
 pub open spec fn resolve_production_path_for(ids: Seq<u32>, id: u32) -> ResolverPath {
     if decision::id_is_unknown_spec(lookup::find_id_found_spec(ids, id)) {
         ResolverPath::UnknownId(id)
@@ -143,8 +122,6 @@ pub open spec fn run_production_path_for(ids: Seq<u32>, id: u32) -> RunPath {
     }
 }
 
-/// The real bundled catalog shape: q08 `LocalQueryCatalog` is
-/// `definitions: [q07::NamedQueryDefinition; 2]` with ids Q1, Q2.
 pub open spec fn bundled_ids() -> Seq<u32> {
     seq![1u32, 2u32]
 }
@@ -157,11 +134,6 @@ pub open spec fn run_named_query_production_path(id: u32) -> RunPath {
     run_production_path_for(bundled_ids(), id)
 }
 
-/// One lemma per direction tying the shared lookup's postcondition to the
-/// spec-level existence predicate both consumer path specifications use. The
-/// forward direction instantiates the contract's None branch at the witness
-/// index the existential supplies; the backward direction supplies the found
-/// position as the existential witness.
 proof fn bridge_found_spec(ids: &[u32], result: Option<usize>, id: u32)
     requires
         find_id_contract(ids, result, id),
@@ -180,10 +152,6 @@ proof fn bridge_found_spec(ids: &[u32], result: Option<usize>, id: u32)
     }
 }
 
-/// Executable twin of the q08 `LocalQueryCatalog::resolve` lookup/gate path.
-/// The lookup is the shared production `define_find_position!` expansion
-/// instantiated above from `q08/lookup.rs` via `#[path]`. Verified generically
-/// for every catalog and every id.
 fn resolve_path(ids: &[u32], id: u32) -> (result: ResolverPath)
     ensures
         result == resolve_production_path_for(ids@, id),
@@ -204,9 +172,6 @@ fn resolve_path(ids: &[u32], id: u32) -> (result: ResolverPath)
     }
 }
 
-/// Executable twin of the q07 `run_named_query` / `QueryCatalog::run`
-/// lookup/gate path, calling the same shared production lookup expansion and
-/// the same production gate as `resolve_path`.
 fn run_path(ids: &[u32], id: u32) -> (result: RunPath)
     ensures
         result == run_production_path_for(ids@, id),
@@ -227,8 +192,6 @@ fn run_path(ids: &[u32], id: u32) -> (result: RunPath)
     }
 }
 
-/// Real-input witness: the production helper runs on the real bundled catalog
-/// ids [Q1, Q2] with the real known id Q1.
 fn resolve_known_id_returns_that_definition() -> (result: ResolverPath)
     ensures
         result == resolve_production_path(1),
@@ -274,11 +237,6 @@ fn run_path_matches_resolver_path_for_unknown_id() -> (result: RunPath)
     run_path(&ids, 9)
 }
 
-/// Distinct real consumers on the SAME real bundled catalog ids for the SAME
-/// unknown id: q08 resolve's path and q07 run's path each call the shared
-/// production `define_find_position!` expansion and the production
-/// `decision::id_is_unknown` gate, and both must land on their rejected
-/// branches. Cross-consumer postconditions, not a same-expression tautology.
 fn resolver_and_run_both_reject_unknown_id() -> (result: (ResolverPath, RunPath))
     ensures
         result.0 == resolve_production_path(9),
@@ -292,8 +250,6 @@ fn resolver_and_run_both_reject_unknown_id() -> (result: (ResolverPath, RunPath)
     (resolved, ran)
 }
 
-/// Same cross-consumer linkage for a known id: both consumers must land on
-/// their accepted branches for Q2 on the real bundled catalog ids.
 fn resolver_and_run_both_accept_known_id() -> (result: (ResolverPath, RunPath))
     ensures
         result.0 == resolve_production_path(2),
@@ -307,8 +263,6 @@ fn resolver_and_run_both_accept_known_id() -> (result: (ResolverPath, RunPath))
     (resolved, ran)
 }
 
-/// The same first-match transition used by q08's borrowed catalog scan gives
-/// the earliest matching index, or None when the id does not occur.
 fn first_match_position(ids: &[u32], wanted: u32) -> (result: Option<usize>)
     ensures
         match result {
@@ -345,8 +299,6 @@ fn first_match_position(ids: &[u32], wanted: u32) -> (result: Option<usize>)
     }
 }
 
-/// Repeated and absent ids exercise first-match behavior and recovery across
-/// multiple scans sharing the same real catalog id values.
 fn selection_cases() {
     let ids = [1u32, 2u32, 2u32];
     let first = first_match_position(&ids, 2);
@@ -357,8 +309,6 @@ fn selection_cases() {
     assert(recovered == Some(0));
 }
 
-/// Independent calls over one catalog preserve valid -> unknown -> valid
-/// recovery: a missing lookup retains no state that hides the known result.
 fn valid_unknown_valid_recovery(ids: &[u32], valid_id: u32, unknown_id: u32) -> (result: (
     Option<usize>,
     Option<usize>,
@@ -382,4 +332,4 @@ fn valid_unknown_valid_recovery(ids: &[u32], valid_id: u32, unknown_id: u32) -> 
     (first, middle, last)
 }
 
-} // verus!
+}

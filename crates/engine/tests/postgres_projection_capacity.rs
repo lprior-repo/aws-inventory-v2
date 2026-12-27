@@ -34,7 +34,6 @@ async fn with_store(
 async fn single_connection_store_rejects_projection_run_without_losing_pending_work() -> TestResult
 {
     with_store(1, async |store, _pool| {
-        // One connection remains valid for ordinary storage operations.
         store.request_graph_rebuild().await?;
         let before = store.drain_projection(1).await?;
         assert_eq!(before.len(), 1);

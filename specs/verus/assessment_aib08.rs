@@ -90,4 +90,4 @@ fn metric_gate_rejects_any_oversized_input(metrics: usize) -> (allowed: bool)
 fn main() {
 }
 
-} // verus!
+}

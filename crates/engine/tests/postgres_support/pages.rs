@@ -50,8 +50,6 @@ pub fn work(sweep: &str, parent: Option<ResourceKey>) -> TestResult<WorkSpec> {
     )?)
 }
 
-/// Create the sweep manifest with a complete full-selection plan rooted at
-/// exactly `roots`; only such sweeps may count authoritative misses.
 pub async fn create_planned_manifest(store: &PgStore, roots: &[WorkSpec]) -> TestResult<SweepId> {
     let first = roots.first().ok_or("planned manifest needs a root")?;
     let account = first.scope().account().clone();
@@ -85,8 +83,6 @@ pub async fn seed(store: &PgStore, sweep: &str) -> TestResult<WorkLease> {
     claim(store, sweep, 1).await
 }
 
-/// Seed through a complete full-selection plan rooted at the fixture's work so
-/// terminal misses can count as authoritative retirement evidence.
 pub async fn planned_seed(store: &PgStore, sweep: &str) -> TestResult<WorkLease> {
     let root = work(sweep, None)?;
     create_planned_manifest(store, std::slice::from_ref(&root)).await?;

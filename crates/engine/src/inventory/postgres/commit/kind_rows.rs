@@ -38,9 +38,6 @@ async fn persist_groups(
                 == minimum
         });
         if kind_bind_count > MAX_BIND_PARAMETERS || enough_rows {
-            // The stage is transaction-private. Consume it in the same
-            // statement as the preceding bounded run of narrow kinds, with
-            // an explicit dependency on the last insert in registry order.
             staged(tx, schema, &rows, &statements).await?;
             statements.clear();
             bind_count = 0;
@@ -97,8 +94,6 @@ fn groups<'a>(
             .ok_or(StoreError::Invalid("resource was not prepared"))?;
         groups.entry(&state.key.kind).or_default().push(row);
     }
-    // Both sequences are sorted. Walk the catalog once when the combined cost
-    // of searching for each changed kind would exceed a full scan.
     let schemas = registry.schemas();
     let search_depth =
         usize::try_from(schemas.len().ilog2().saturating_add(1)).unwrap_or(usize::MAX);
@@ -273,8 +268,6 @@ fn projection(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {
     }
 }
 
-// SQLx encodes each bind synchronously. Reuse each scratch column after
-// encoding. Only one array of each type is needed.
 fn identity(query: &mut QueryBuilder<Postgres>, rows: &[&Prepared]) {
     let keys = rows.iter().map(|row| row.aggregate.observation.key());
     let mut values = Vec::with_capacity(rows.len());

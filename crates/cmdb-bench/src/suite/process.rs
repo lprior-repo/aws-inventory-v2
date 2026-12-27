@@ -150,8 +150,6 @@ async fn execute_all(
                 record.push(b'\n');
                 let checksum = base16ct::lower::encode_string(&Sha256::digest(&record));
                 journal.write_all(&record)?;
-                // Keep the durability boundary per case. Measure the sync
-                // separately from worker runtime and workload samples.
                 let sync_started = Instant::now();
                 journal.sync_data()?;
                 let journal_sync_ns = sync_started.elapsed().as_nanos();

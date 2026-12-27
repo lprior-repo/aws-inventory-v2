@@ -14,20 +14,12 @@ script_mod! {
             align: Align{y: 0.5}
             padding: Inset{left: 0 right: 8 top: 0 bottom: 0}
             draw_bg.color: mod.tokens.transparent
-            // A View reports finger/hover actions only when it has a cursor;
-            // without one, row selection and hover never fired.
             cursor: MouseCursor.Hand
-            // Connectors are shapes, not box-drawing glyphs: the bundled UI
-            // fonts lack them, so text connectors painted as tofu.
             tree_indent := SolidView{
                 width: 0 height: Fill
                 draw_bg +: {
-                    // Bit `c` of `rails` keeps a guide in column `c`; `last` ends
-                    // the row's own connector at its branch.
                     rails: instance(0.0)
                     last: instance(1.0)
-                    // Hard-edged 1px lines: an antialiased 1px SDF rect painted
-                    // at a fraction of its colour and the guides vanished.
                     pixel: fn() {
                         let p = self.pos * self.rect_size
                         let column = floor(p.x / 18.0)
@@ -116,8 +108,6 @@ script_mod! {
         flow: Down spacing: 10
         padding: Inset{left: 16 right: 16 top: 12 bottom: 0}
         draw_bg.color: mod.tokens.bg
-        // Resource header: one card with the title, the labelled fact chips and the
-        // primary action. Chips wrap onto a second line rather than run off the card.
         RoundedView{
             width: Fill height: Fit
             flow: Down spacing: 12
@@ -156,7 +146,6 @@ script_mod! {
                     width: Fit height: Fit
                     flow: Right spacing: 8
                     align: Align{y: 0.5}
-                    // Shown only while there is a status message (see set_record_status).
                     record_status_pill := RoundedView{
                         width: Fit height: 22 visible: false
                         padding: Inset{left: 9 right: 9 top: 0 bottom: 0}
@@ -190,7 +179,6 @@ script_mod! {
                 width: Fill height: Fit
                 flow: Down spacing: 8
                 visible: false
-                // Identity facts: kind, account, region and id.
                 record_identity := View{
                 width: Fill height: Fit
                 flow: Flow.Right{wrap: true}
@@ -240,7 +228,6 @@ script_mod! {
                     chip_id_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_code}
                 }
             }
-            // Lifecycle facts: first seen, last change and size.
             record_lifecycle := View{
                 width: Fill height: Fit
                 flow: Flow.Right{wrap: true}
@@ -280,8 +267,6 @@ script_mod! {
                 }
             }
             }
-            // Limits on the record (value too large, field names unavailable) or the
-            // load error when there is no record; empty otherwise.
             record_facts := Label{
                 width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
                 text: ""
@@ -289,7 +274,6 @@ script_mod! {
                 draw_text.text_style: theme.font_body_s
             }
         }
-        // Comparison: a slim card with pin, the hint, and the difference counts.
         RoundedView{
             width: Fill height: Fit
             flow: Down spacing: 8
@@ -372,7 +356,6 @@ script_mod! {
                 draw_text +: {color: mod.tokens.text_subtle color_hover: mod.tokens.text}
             }
         }
-        // Tree and detail: two cards that fill the rest of the height.
         View{
             width: Fill height: Fill
             flow: Right spacing: 12

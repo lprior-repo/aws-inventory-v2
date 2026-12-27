@@ -6,8 +6,6 @@ compile_error!("run this artifact with Verus and --cfg inventory_verus");
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-// This module is the exact file included by crates/assessment/src/waste/wother03.rs.
-// No production decision function is duplicated in this proof harness.
 #[path = "../../../crates/assessment/src/waste/wother03/core.rs"]
 mod production_core;
 

@@ -1,7 +1,6 @@
 use super::{MapRef, Record, RecordError, ValueRef, extract};
 use std::borrow::Cow;
 
-/// Read-only access to a row, independent of whether it has been persisted.
 pub trait RecordRead: Sync {
     fn root(&self) -> MapRef<'_>;
 }
@@ -12,13 +11,9 @@ impl RecordRead for Record {
     }
 }
 
-/// A bounded row borrowed from a response or owned after a transformation.
-/// Only the selected map's bytes are retained, excluding subsequent siblings.
 pub struct RecordView<'a>(Cow<'a, [u8]>);
 
 impl<'a> RecordView<'a> {
-    /// Validate even rows later dropped by a filter. Noncanonical maps use
-    /// the same conversion and errors as Record::from_map_ref.
     pub fn from_map_ref(map: MapRef<'a>) -> Result<Self, RecordError> {
         if let Some(bytes) = extract::canonical_bytes(map) {
             return Ok(Self(Cow::Borrowed(bytes)));

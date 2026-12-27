@@ -1,5 +1,3 @@
-//! Production CPU paths, with prepared fixtures and explicit batch timing.
-
 use super::{CaseMetadata, Observation, Profile, RunContext, SuiteResult};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, hint::black_box, time::Instant};

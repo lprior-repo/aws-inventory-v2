@@ -59,8 +59,6 @@ impl Owner {
         let deadline = Instant::now()
             .checked_add(grace)
             .unwrap_or_else(Instant::now);
-        // Keep abort cleanup inside the same grace period. An abort is
-        // cooperative and cannot preempt a task that is still inside poll.
         let cleanup = grace
             .checked_div(10)
             .unwrap_or_default()
@@ -98,9 +96,6 @@ impl Owner {
                 failures = failures.saturating_add(1);
             }
         }
-        // Dropping the JoinSet keeps cancellation requested. Each lane owns its
-        // Arc<B> until it actually stops, so the fleet owner's Arc::try_unwrap
-        // cannot close the pool under a still-running worker.
         let unsettled_workers = self.tasks.len();
         self.drained = unsettled_workers == 0;
         let statistics = self.producer.statistics();
@@ -139,8 +134,6 @@ mod tests {
         let (finished, stopped) = tokio::sync::oneshot::channel();
         owner.tasks.spawn(async move {
             started.send(()).map_err(|_| "start receiver dropped")?;
-            // Deliberately hold a runtime thread in one poll. A finite fallback
-            // keeps a regression from hanging the test binary.
             wait.recv_timeout(Duration::from_secs(3))
                 .map_err(|_| "release not received")?;
             drop(retained);

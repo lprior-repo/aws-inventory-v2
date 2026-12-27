@@ -1,4 +1,3 @@
-//! Run the pending-report correspondence check and all negative controls.
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,

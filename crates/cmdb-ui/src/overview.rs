@@ -1,7 +1,3 @@
-//! The Overview tab: the loaded rows counted by account, region and kind, with
-//! their tag coverage and two age histograms. Bars grow from zero when the tab
-//! opens; they snap when the rows change and under Reduce motion.
-
 pub(crate) mod model;
 mod ui;
 
@@ -18,20 +14,15 @@ use model::{
 };
 pub use ui::script_mod;
 
-/// Seconds one bar takes to grow from zero to its length.
 const GROW_SECONDS: f64 = 0.5;
-/// Seconds between one bar starting to grow and the next one starting.
 const STAGGER_SECONDS: f64 = 0.03;
-/// The accent teal, for accounts, regions and histograms.
 fn accent() -> Vec4f {
     vec4(0.259, 0.839, 0.769, 1.0)
 }
-/// The grey of the folded `Other` entry.
 fn folded() -> Vec4f {
     vec4(0.357, 0.427, 0.471, 1.0)
 }
 
-/// The drill-down the operator asked for: one value of one dimension.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OverviewAction {
     Account(String),
@@ -39,7 +30,6 @@ pub enum OverviewAction {
     Kind(String),
 }
 
-/// The widget paths of one ranked-list row.
 struct ListSlot {
     row: &'static [LiveId],
     button: &'static [LiveId],
@@ -240,7 +230,6 @@ const CHANGED_SLOTS: [(&[LiveId], &[LiveId]); 4] = [
     (ids!(overview_changed_3), ids!(overview_changed_3_count)),
 ];
 
-/// Where a bar's fill is set and how it is drawn, with its growth delay.
 struct BarPlan {
     path: &'static [LiveId],
     target: f32,
@@ -249,7 +238,6 @@ struct BarPlan {
     delay: f64,
 }
 
-/// How far the current growth has run, in seconds from its first frame.
 #[derive(Clone, Copy, Debug, Default)]
 struct Growth {
     started: Option<f64>,
@@ -263,8 +251,6 @@ impl Growth {
     }
 }
 
-/// One bar: a track with its fill drawn over it, from the left or, for a
-/// histogram column, from the bottom. The fill is set from Rust.
 #[derive(Script, ScriptHook, Widget)]
 pub struct OverviewBar {
     #[uid]
@@ -286,7 +272,6 @@ pub struct OverviewBar {
     vertical: bool,
 }
 
-/// The bar's drawing inputs, one instance per draw.
 #[derive(Script, ScriptHook, Debug)]
 #[repr(C)]
 pub struct DrawOverviewBar {
@@ -301,7 +286,6 @@ pub struct DrawOverviewBar {
 }
 
 impl OverviewBar {
-    /// Sets how much of the bar is drawn (0 to 1), its colour and orientation.
     pub(crate) fn set_shape(&mut self, cx: &mut Cx, fill: f32, tint: Vec4f, vertical: bool) {
         self.fill = fill;
         self.tint = tint;
@@ -324,7 +308,6 @@ impl Widget for OverviewBar {
     }
 }
 
-/// The tag-coverage donut: the tagged share of the rows, from the top clockwise.
 #[derive(Script, ScriptHook, Debug)]
 #[repr(C)]
 pub struct DrawCoverageRing {
@@ -334,7 +317,6 @@ pub struct DrawCoverageRing {
     pub fraction: f32,
 }
 
-/// The coverage donut. It draws the share it was last given.
 #[derive(Script, ScriptHook, Widget)]
 pub struct OverviewRing {
     #[uid]
@@ -353,7 +335,6 @@ pub struct OverviewRing {
 }
 
 impl OverviewRing {
-    /// Sets the share drawn, 0 to 1.
     pub(crate) fn set_shape(&mut self, cx: &mut Cx, fraction: f32) {
         self.fraction = fraction;
         self.redraw(cx);
@@ -378,14 +359,12 @@ pub struct OverviewPanel {
     view: View,
     #[rust]
     model: OverviewModel,
-    /// The stored-record isolated count, from the Collection status report.
     #[rust]
     isolated: Option<u64>,
     #[rust]
     bars: Vec<BarPlan>,
     #[rust]
     coverage: f32,
-    /// The growth running now; `None` once the bars sit at their targets.
     #[rust]
     growth: Option<Growth>,
     #[rust]
@@ -395,8 +374,6 @@ pub struct OverviewPanel {
 }
 
 impl OverviewPanel {
-    /// Shows `rows` as the Overview of the moment and grows the bars from zero,
-    /// or snaps them when Reduce motion is on.
     pub fn show(&mut self, cx: &mut Cx, rows: &[Row], now_ms: i64) {
         self.rebuild(cx, rows, now_ms);
         if self.reduced_motion {
@@ -410,13 +387,11 @@ impl OverviewPanel {
         }
     }
 
-    /// Takes new loaded rows. The figures update at once; no bar grows.
     pub fn set_rows(&mut self, cx: &mut Cx, rows: &[Row], now_ms: i64) {
         self.rebuild(cx, rows, now_ms);
         self.paint_bars(cx, self.growth.map(|growth| growth.elapsed));
     }
 
-    /// Sets the stored-record isolated count shown on its card, `None` for a dash.
     pub fn set_isolated(&mut self, cx: &mut Cx, isolated: Option<u64>) {
         if self.isolated == isolated {
             return;
@@ -428,13 +403,11 @@ impl OverviewPanel {
         self.view.redraw(cx);
     }
 
-    /// Read back by the integration tests to prove the toggle reached this panel.
     #[cfg(test)]
     pub fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }
 
-    /// Reduce motion snaps every bar to its target and stops the frames.
     pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
         self.reduced_motion = reduced;
         if reduced {
@@ -444,8 +417,6 @@ impl OverviewPanel {
         }
     }
 
-    /// The drill-down the operator clicked this frame, if any. The `Other`
-    /// entries have no single value to open and are not clickable.
     pub fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) -> Option<OverviewAction> {
         if let Some(name) = self.clicked(
             cx,
@@ -502,8 +473,6 @@ impl OverviewPanel {
         self.paint_text(cx);
     }
 
-    /// Ticks the growth forward to the frame at `time`. A frame is requested
-    /// only while a bar is still short of its target.
     fn tick(&mut self, cx: &mut Cx, time: f64) {
         let Some(mut growth) = self.growth else {
             return;
@@ -519,7 +488,6 @@ impl OverviewPanel {
         }
     }
 
-    /// Seconds from the first frame until the last bar reaches its target.
     fn span(&self) -> f64 {
         self.bars
             .iter()
@@ -527,8 +495,6 @@ impl OverviewPanel {
             + GROW_SECONDS
     }
 
-    /// Sets every bar and the coverage donut to their share of their targets at
-    /// `elapsed` seconds into the growth; `None` means fully grown.
     fn paint_bars(&self, cx: &mut Cx, elapsed: Option<f64>) {
         for bar in &self.bars {
             if let Some(mut widget) = self.view.widget(cx, bar.path).borrow_mut::<OverviewBar>() {
@@ -545,7 +511,6 @@ impl OverviewPanel {
         }
     }
 
-    /// Writes every figure and label from the model.
     fn paint_text(&self, cx: &mut Cx) {
         let model = &self.model;
         let total = model.total;
@@ -676,8 +641,6 @@ impl Widget for OverviewPanel {
     }
 }
 
-/// The bars of the three ranked lists and the two histograms, each scaled so
-/// its largest value is full. A list's bars stagger in order.
 fn plan_bars(model: &OverviewModel) -> Vec<BarPlan> {
     let mut bars = Vec::new();
     plan_list(
@@ -747,8 +710,6 @@ fn plan_histogram<const N: usize>(
     }
 }
 
-/// How much of a bar with `target` is drawn `elapsed` seconds in, eased out
-/// over `GROW_SECONDS` once its `delay` has passed. `None` is fully grown.
 fn grown(target: f32, delay: f64, elapsed: Option<f64>) -> f32 {
     let Some(elapsed) = elapsed else {
         return target;
@@ -765,7 +726,6 @@ fn count_text(count: usize) -> String {
     grouped(u64::try_from(count).unwrap_or(u64::MAX))
 }
 
-/// The readable kind (`EC2 · Instance`) for a raw kind, or a dash when empty.
 fn friendly_kind(kind: &str) -> String {
     let mut text = String::new();
     write_friendly_kind(kind, &mut text);

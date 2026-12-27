@@ -49,7 +49,6 @@ impl Endpoint {
         crate::pipe::validate(name)?;
         Ok(Self(Inner::Pipe(name.to_owned())))
     }
-    /// Only numeric loopback addresses. No DNS, wildcard or external interface.
     pub fn loopback(address: SocketAddr, token: AuthToken) -> Result<Self> {
         if !address.ip().is_loopback() {
             return Err(Error::Invalid("control TCP address must be loopback"));
@@ -167,7 +166,6 @@ impl Listener {
     }
 }
 
-/// Two statically dispatched transport variants; no per-frame boxed future.
 pub(crate) enum Stream {
     #[cfg(unix)]
     Unix(tokio::net::UnixStream),

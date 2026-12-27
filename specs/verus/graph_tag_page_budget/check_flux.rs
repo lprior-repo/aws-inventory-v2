@@ -1,4 +1,3 @@
-//! Check the actual engine tag-page debit with Flux, independently of TLC and Verus.
 use std::{
     env, fs, io,
     path::{Path, PathBuf},

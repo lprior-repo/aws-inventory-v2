@@ -29,7 +29,6 @@ pub struct FreshnessRow {
 pub struct FreshnessPanel {
     pub summary: String,
     pub total_scopes: u64,
-    /// Scopes matching the loaded query; `rows` lists at most the page limit.
     pub matching_scopes: u64,
     pub counts: ScopeOutcomeCounts,
     pub rows: Vec<FreshnessRow>,

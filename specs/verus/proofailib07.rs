@@ -280,4 +280,4 @@ fn witness_all_scenarios_partition_holds() {
 fn main() {
 }
 
-} // verus!
+}

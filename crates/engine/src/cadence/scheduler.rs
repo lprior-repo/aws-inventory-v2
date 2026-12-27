@@ -181,8 +181,6 @@ impl Scheduler {
         &self.deferred
     }
 
-    /// A committed ownership change permits at most one extra attempt per
-    /// deferred profile in this cadence. A due pass supersedes the hint.
     pub(super) fn wake_owner(&mut self, profile: usize, now: Millis) -> bool {
         let Phase::Idle { due } = self.phase else {
             return false;

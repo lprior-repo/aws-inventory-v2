@@ -3,8 +3,6 @@ EXTENDS Integers, TLC
 CONSTANT DropAmbiguity
 VARIABLES input, result
 vars == <<input, result>>
-\* Outcomes: Complete, Partial, Failed, Cancelled, TimedOut, Busy, ContractMismatch.
-\* Codes: success sentinel, cancelled, deadline, ambiguous cleanup, arbitrary other.
 Receipts == {<<0,0>>} \cup ((1..7) \X (1..4))
 Interrupt(cancelled, expired) ==
     CASE cancelled -> <<4,1>> [] expired -> <<5,2>> [] OTHER -> <<0,0>>

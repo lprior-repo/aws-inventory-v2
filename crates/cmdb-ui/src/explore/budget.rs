@@ -1,8 +1,5 @@
-/// Most resources one explorer holds in memory, shown or folded. A load that would
-/// go past it is refused in part, and the explorer says so.
 pub const MAX_HELD: usize = 10_000;
 
-/// How many of `incoming` new members may be stored when `held` are stored under `cap`.
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(held: usize, incoming: usize, cap: usize) -> usize{v: v <= incoming && (held <= cap => held + v <= cap) && (held >= cap => v == 0) && (held + incoming <= cap => v == incoming)}))]
 #[allow(
@@ -46,10 +43,6 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(4096))]
 
-        /// Clause 1: never grants more than asked.
-        /// Clause 2: held within cap stays within cap after the grant.
-        /// Clause 3: held at or past cap grants nothing.
-        /// Clause 4: nothing is refused while there is room for the whole load.
         #[test]
         fn given_any_inputs_when_admitted_then_all_four_contract_clauses_hold(
             held in any::<usize>(),
@@ -69,7 +62,6 @@ mod tests {
             }
         }
 
-        /// Values near the platform maximum, where the sums overflow.
         #[test]
         fn given_values_near_usize_max_when_admitted_then_all_four_contract_clauses_hold(
             held_back in 0usize..=64,
@@ -92,8 +84,6 @@ mod tests {
             }
         }
 
-        /// From zero, any sequence of admit-and-add steps stays within the cap, and once a
-        /// request is refused every later request is refused until a release.
         #[test]
         fn given_any_sequence_of_admissions_and_releases_when_run_from_zero_then_cap_holds_and_refusal_sticks(
             steps in proptest::collection::vec((0usize..=50, any::<bool>()), 0..200),

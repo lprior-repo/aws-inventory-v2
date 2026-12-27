@@ -1,4 +1,3 @@
-//! Check the sweep scheduler claim-capacity kernel with Flux, independently of TLC and Verus.
 use std::{
     env, fs, io,
     path::{Path, PathBuf},

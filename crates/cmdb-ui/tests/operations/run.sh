@@ -125,8 +125,6 @@ python3 "$fixture/verify-metric-snapshots.py" \
     "$MAKEPAD_HAL_SNAPSHOTS/excluded-compact.txt" \
     "$MAKEPAD_HAL_SNAPSHOTS/dns-compact.txt"
 
-# Text assertions alone also match offscreen labels. Check the bottom metric
-# against the captured compact viewport after toggling the age filter.
 awk '
     /static_text "1,131"/ && $4 ~ /^[0-9]+,[0-9]+$/ {
         split($4, xy, ",")

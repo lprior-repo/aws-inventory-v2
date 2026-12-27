@@ -37,10 +37,6 @@ fn report(path: &Path) -> TestResult<Value> {
 }
 
 fn run_cpu(out: &Path) -> TestResult<Output> {
-    // Select one registered case instead of coupling this integration test to
-    // a specific workload's dimensions. The subprocess validates it again.
-    // Each invocation gets a fresh listing destination so a repeated run
-    // exercises the run-directory refusal, not manifest publication refusal.
     let listing_directory = tempfile::tempdir()?;
     let listing = suite(
         &["list", "--profile", "smoke", "--family", "cpu"],

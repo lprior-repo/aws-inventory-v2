@@ -24,7 +24,6 @@ async fn enqueue(
     if event == 3 {
         handle.abort();
     }
-    // Enqueue the next task only after this task completed/cancelled.
     for _ in 0..100_000 {
         if handle.is_finished() {
             return Ok(());

@@ -115,9 +115,7 @@ async fn ordered_index(pool: &PgPool) -> TestResult<i64> {
     assert!(definition.contains(
         "(sweep_id, last_complete, early_start DESC, ((md5(scope_key))::uuid), scope_key)"
     ));
-    // Pending-work consumers deliberately retain unknown legacy states too.
     assert_eq!(predicate, "(state <> 2)");
-    // The previous binary's pending index stays so its queries keep their plan during rollout.
     let legacy_kept: bool = sqlx::query_scalar(
         "SELECT to_regclass('inventory.work_queue_pending_scope') IS NOT NULL \
             AND to_regclass('inventory.work_queue_pending_order') IS NOT NULL",
@@ -160,7 +158,6 @@ async fn upgrade(url: &str, pool: &PgPool) -> TestResult {
     Ok(())
 }
 
-/// Recreates the schema shape before the ordered index: only the legacy pending index.
 async fn install_legacy(pool: &PgPool) -> TestResult {
     let mut tx = pool.begin().await?;
     sqlx::query("DROP INDEX inventory.work_queue_pending_dispersed")
@@ -212,7 +209,6 @@ async fn release_after_both_wait(pool: &PgPool, blocker: Transaction<'_, Postgre
         }
     })
     .await;
-    // Always release the blocker, including on timeout, so join can finish.
     blocker.rollback().await?;
     waited??;
     Ok(())

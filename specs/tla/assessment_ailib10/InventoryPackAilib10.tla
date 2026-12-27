@@ -1,14 +1,6 @@
 ---- MODULE InventoryPackAilib10 ----
 EXTENDS Naturals, FiniteSets, Sequences
 
-\* ID-specific bounded model of the EKS cluster inventory question pack
-\* (aws-inventory-v2-ailib10). Production sources:
-\* crates/assessment/src/query/library/ailib10.rs — SUBJECT = Subject::Clusters,
-\* STATE_FIELD_NAME = "Status", five questions with IDs 101..105 in ailib10::new;
-\* crates/assessment/src/query/library.rs — InventoryLibrary::run admits SQL only
-\* for complete captured scopes of the exact native kind, so removed or missing
-\* coverage yields LibraryRunError::CoverageIncomplete and no rows.
-
 Accounts == {"111111111111", "222222222222"}
 Regions == {"us-east-1", "us-west-2"}
 AccountA == "111111111111"

@@ -40,9 +40,6 @@ impl AccountRunner for Fixture {
                     .await
                     .is_ok()
                 {
-                    // The coordinator cannot finish joining this thread while
-                    // this future still executes. The account timer is 90s
-                    // and no external token is cancelled in this fixture.
                     self.observed_before_return
                         .store(self.panic_triggered.load(SeqCst), SeqCst);
                     Err(RunFailure {

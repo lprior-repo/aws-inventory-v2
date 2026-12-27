@@ -63,8 +63,6 @@ impl Options {
 }
 
 impl WriterOptions {
-    /// A standalone account can drain one full lane per transaction. Keep the
-    /// same byte ceilings, flush deadline and lane count as the fleet writer.
     pub fn standalone() -> Self {
         let options = Self::default();
         Self {

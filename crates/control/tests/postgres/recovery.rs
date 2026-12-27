@@ -207,7 +207,6 @@ async fn expiry_is_rechecked_after_waiting_for_the_owner_row_lock() -> TestResul
     let store = fixture.store.clone();
     let old = lease.clone();
     tasks.spawn(async move { store.renew(&old).await });
-    // Establish a lock wait from PostgreSQL's own observable lock state.
     let timeout = tokio::time::Instant::now()
         .checked_add(std::time::Duration::from_secs(3))
         .ok_or("timer overflow")?;

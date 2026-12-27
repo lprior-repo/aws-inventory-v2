@@ -1,14 +1,4 @@
 ---- MODULE AssessmentAilib04 ----
-\* Bounded TLA+ model of the ailib04 native-EC2-VPC question pack.
-\*
-\* Production refinement surface:
-\*   crates/assessment/src/query/library.rs        registration, SQL, coverage admission
-\*   crates/assessment/src/query/library/decision.rs  coverage gates
-\*   crates/assessment/src/query/library/projection.rs identity dedupe and rows
-\*   crates/assessment/src/query/library/tests.rs  expected rows asserted independently
-\*
-\* Bounded model: two accounts, two Regions, four VPCs, one removed scope,
-\* one reordered input run, one exact identity repeat.
 EXTENDS Naturals, FiniteSets, Sequences
 
 Accounts == {"111111111111", "222222222222"}
@@ -51,8 +41,6 @@ RegistrationIsExact ==
 
 RegistrationMatchesDefinitions == Registration = ExpectedRegistration
 
-\* State is captured native Vpc.State; vpc-d has absent state and detail
-\* evidence, while vpc-b has missing detail evidence.
 ResourceIds == {"vpc-0123456789abcdef0", "vpc-0123456789abcde01",
                 "vpc-0fedcba9876543210", "vpc-0fedcba9876543211"}
 ScopeA == <<AccountA, East>>
@@ -128,8 +116,6 @@ EligibleInputIndices == {index \in 1..Len(inputOrder) :
     <<InputRows[index].account, InputRows[index].region>> \in SelectedScopes
         /\ <<InputRows[index].account, InputRows[index].region>> \in completeScopes
         /\ InputRows[index].kind = CatalogKind}
-\* One row per captured identity: an exact repeat is admitted by the production
-\* identity gate and then deduplicated instead of being aggregated twice.
 CanonicalInputIndices == SelectSeq(
     [index \in 1..Len(inputOrder) |-> index],
     LAMBDA index: index \in EligibleInputIndices
@@ -320,6 +306,3 @@ NotReachedAdverse == ~ModelWitnessAdverse
 NotReachedStableInputs == ~ModelWitnessStableInputs
 ====
 =============================================================================
-\* Modification History
-\* Last modified Sun Dec 13 02:34:20 PST 2026 by luna-ailib04
-\* Created Sun Dec 13 02:24:49 PST 2026 by luna-ailib04

@@ -2,8 +2,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Index of the most recent history entry that is drawn on the canvas, if any.
-/// Mirrors `back_index` in `crates/cmdb-ui/src/explore/history.rs`.
 fn back_index(drawn: &Vec<bool>) -> (target: Option<usize>)
     ensures
         match target {
@@ -27,9 +25,6 @@ fn back_index(drawn: &Vec<bool>) -> (target: Option<usize>)
     None
 }
 
-/// One press of Back: the entry to select, and how much history is kept.
-/// History never grows, shrinks whenever it was not empty, and a selected
-/// entry is always one that is drawn.
 fn back_step(drawn: &Vec<bool>) -> (step: (Option<usize>, usize))
     ensures
         step.1 <= drawn.len(),
@@ -43,7 +38,6 @@ fn back_step(drawn: &Vec<bool>) -> (step: (Option<usize>, usize))
     }
 }
 
-/// Start over and a re-seed keep no history.
 fn reset() -> (kept: usize)
     ensures
         kept == 0,
@@ -59,4 +53,4 @@ fn main() {
     assert(kept == 0);
 }
 
-} // verus!
+}

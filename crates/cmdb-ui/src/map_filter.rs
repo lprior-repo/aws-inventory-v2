@@ -11,8 +11,6 @@ pub(crate) enum Direction {
 }
 
 impl Direction {
-    /// The direction chosen at `index` in the direction select's options (All directions,
-    /// Incoming, Outgoing); an index past the list is `All`.
     pub(crate) fn from_index(index: usize) -> Self {
         match index {
             1 => Self::Incoming,
@@ -21,7 +19,6 @@ impl Direction {
         }
     }
 
-    /// The option the direction select shows for this direction.
     pub fn label(self) -> &'static str {
         match self {
             Self::All => "All directions",

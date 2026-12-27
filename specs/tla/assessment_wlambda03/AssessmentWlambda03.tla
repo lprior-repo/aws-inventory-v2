@@ -88,11 +88,6 @@ Savings(input) ==
     THEN IF RawSavings(input) = Missing THEN 0 ELSE RawSavings(input)
     ELSE 0
 
-
-\* TLC uses signed 32-bit model integers. Rates are stored at 1/100 of the
-\* production scaled rate; dividing the 10,000 denominator by the same factor
-\* preserves the savings quotient exactly. For example, 10,000 -> 100 and
-\* 200 * (10,240-2,560) * 100 / (10,240*100) = 150, matching production.
 Classify(input) ==
     IF input.kind # "function" \/ input.protected
        \/ input.binding # "bound"

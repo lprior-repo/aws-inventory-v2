@@ -164,7 +164,6 @@ Eligible(input) ==
             /\ ~input.fn.productionReference /\ ~input.fn.eventSourceMapping
     ELSE FALSE
 
-
 HelperClassify(input, rates) ==
     IF input.check = "arch-price-delta" THEN
         IF input.fn.arch # "x86_64"
@@ -315,14 +314,10 @@ ConsumerResult(consumerInput) ==
     IF consumerInput.check = "" THEN NoResult
     ELSE BoundResult(consumerInput)
 
-\* Merged rows retain no single input: a disputed observation is unknown.
 Merged(classification, reason) ==
     [classification |-> classification, reason |-> reason, savings |-> 0,
      input |-> NoResult.input]
 
-\* Folds one more row for a key into the retained result. Identical rows are
-\* idempotent, an unbound row never displaces or conflicts with a bound one, and
-\* any other disagreement fails closed with exclusions winning.
 MergeRow(current, new) ==
     LET currentUnbound == current.reason = "invalid-binding"
         newUnbound == new.reason = "invalid-binding"
@@ -618,20 +613,16 @@ FailureWitness ==
     /\ consumer_result = consumerHistory[2]
     /\ publication = <<>>
 
-
-\* Rows for one arch key: priced, disputed, unknown, ineligible and unbound.
 BatchRows == {ArchInput, ArchDuplicateInput, ArchDistinctDuplicateInput,
               MissingDurationInput, ArmInput, IncompatibleInput, StaleBindingInput}
 ArchBatch(rows) == BatchConsumerResult(rows, BatchKey(ArchInput))
 
-\* The two swaps generate every order of three rows.
 BatchOrderIndependent ==
     \A a, b, c \in BatchRows :
         /\ ArchBatch(<<a, b>>) = ArchBatch(<<b, a>>)
         /\ ArchBatch(<<a, b, c>>) = ArchBatch(<<b, a, c>>)
         /\ ArchBatch(<<a, b, c>>) = ArchBatch(<<a, c, b>>)
 
-\* A batch prices only when every bound row is the same row.
 BatchDisagreementNeverPrices ==
     \A a, b, c \in BatchRows :
         ArchBatch(<<a, b, c>>).classification = "priced" =>

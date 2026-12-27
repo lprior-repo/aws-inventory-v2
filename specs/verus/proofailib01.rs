@@ -9,24 +9,6 @@ mod production_query_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-// ONE PERMANENT VERUS PROOF OF RECORD for the ailib01 native-instance pack.
-//
-// The proof is anchored to the real production core (`decision_core.rs`, the
-// pure functions called by `library.rs` through `decision.rs`) and the real
-// SQL decision helpers (`q03/decision.rs`); nothing is re-declared here.
-// Fixture construction and the per-question counting machinery live in the
-// `fixture_counts` submodule, which re-uses the production module declarations
-// below through `super`; the witness functions and the single
-// proof-of-record entry point stay here.
-//
-// Contract (bounded decision functions only; this is not a proof of SQL-engine
-// execution):
-//   Happy  : Run all five questions over the two-account captured fixture
-//            => exact independent expected answers for each question.
-//   Adverse: Remove instances coverage from the East-A scope => the run is
-//            rejected with Err(CoverageIncomplete) (never Ok with zero rows),
-//            no cross-account rows, and the complete West scopes still answer
-//            exactly; recovery re-publishes the full result.
 #[cfg(inventory_verus)]
 #[path = "proofailib01/fixture_counts.rs"]
 mod fixture_counts;
@@ -443,8 +425,6 @@ fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture(
     assert(!different);
 }
 
-// Single proof of record tying the happy and adverse claims to the production
-// core and SQL decisions.
 fn five_questions_over_fixture_and_removed_scope() {
     identifiers_are_the_exact_eight_projected_rows();
     account_and_region_counts_come_from_projected_membership();
@@ -459,4 +439,4 @@ fn five_questions_over_fixture_and_removed_scope() {
 fn main() {
 }
 
-} // verus!
+}

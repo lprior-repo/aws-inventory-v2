@@ -80,9 +80,6 @@ fn large_database_case_requires_fewer_samples_even_when_sharded() -> SuiteResult
     let failure = validate(std::slice::from_ref(case), &options)
         .err()
         .ok_or("largest database case unexpectedly fit one hundred samples")?;
-    // The overlap fixture bounds resources times readers to one million, so
-    // the 512,000-row soak shape permits only one reader. At page size 16,
-    // its 32,000 calls fit at most 31 retained repetitions.
     check(
         latency_bound(&case.workload)? == 32_000,
         "largest database latency bound changed",

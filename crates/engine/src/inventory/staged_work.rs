@@ -8,7 +8,6 @@ use super::{BatchCounts, StoreError, SweepId, WorkCommit};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StageLimits {
     pub items: NonZeroUsize,
-    /// Logical variable-length payload budget; not process RSS or allocator overhead.
     pub payload_bytes: NonZeroUsize,
 }
 
@@ -36,10 +35,6 @@ struct Open {
     payload_bytes: usize,
 }
 
-/// Volatile, account-scoped work staging for a fresh, isolated sweep. This is
-/// neither a scheduler nor a store: replay must still validate leases, apply
-/// resource reconciliation, and publish the resulting inventory atomically.
-/// A crash loses the staged work; do not use it to resume durable sweeps.
 pub struct StagedWork {
     account: AccountId,
     sweep: SweepId,
@@ -57,8 +52,6 @@ impl StagedWork {
         }
     }
 
-    /// Preflight the item and reserve its slot before mutating the work queue.
-    /// Rejection drops both the incoming item and the staged prefix.
     pub fn prepare(
         &mut self,
         item: WorkCommit,
@@ -104,8 +97,6 @@ impl StagedWork {
             .ok_or(StageError::Closed)
     }
 
-    /// Consumes the stage. The caller must separately prove scheduler
-    /// completion; these items alone do not imply complete coverage.
     pub fn into_items(self, cancel: &CancellationToken) -> Result<Vec<WorkCommit>, StageError> {
         let open = self.open.ok_or(StageError::Closed)?;
         check_cancel(cancel)?;
@@ -136,8 +127,6 @@ impl StagedWork {
     }
 }
 
-/// If the matching queue transition fails, dropping this guard discards all
-/// staged work. A successful transition may commit without further allocation.
 #[must_use]
 pub struct PreparedStage<'a> {
     stage: &'a mut StagedWork,

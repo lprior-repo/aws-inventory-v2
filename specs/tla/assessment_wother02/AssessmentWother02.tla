@@ -322,7 +322,6 @@ Classify(input) ==
     ELSE IF UnusedCost(input) > 0 /\ UnusedCost(input) >= input.threshold THEN "priced"
     ELSE "below-threshold"
 
-\* Unknown evidence is explicitly unknown, never a zero savings observation.
 PricedSavings(input) ==
     IF Classify(input) = "priced" THEN UnusedCost(input)
     ELSE IF Classify(input) = "below-threshold" THEN UnusedCost(input)
@@ -451,8 +450,6 @@ TypeOK ==
     /\ \A i \in 1..Len(published) : published[i].reason \in Reasons
     /\ Len(published) <= Len(history)
 
-\* This invariant deliberately includes the evolving public result; the input
-\* domain checks alone would be constant-level and would not check a run.
 OutputTypes ==
     /\ public_result.reason \in Reasons
     /\ consumer_result.reason \in Reasons

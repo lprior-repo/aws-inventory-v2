@@ -446,4 +446,4 @@ exec fn witness_active_counterexample_and_threshold_boundary() {
 fn main() {
 }
 
-} // verus!
+}

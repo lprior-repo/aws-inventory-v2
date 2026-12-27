@@ -25,8 +25,6 @@ impl Drop for SocketGuard {
     }
 }
 
-/// Requires a private pre-existing directory; never changes a user's directory
-/// permissions. Only a same-owner, refused, unchanged stale socket is removed.
 pub(super) async fn bind(path: &Path) -> Result<(UnixListener, SocketGuard, u32)> {
     if path.as_os_str().len() > 100 {
         return Err(Error::Invalid("Unix socket path exceeds 100 bytes"));

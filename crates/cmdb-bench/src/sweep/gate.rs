@@ -1,5 +1,3 @@
-//! Opt-in end-to-end acceptance for the full, proxied emulator workload.
-//! Each cold run must pass independently. A fast median cannot hide a failure.
 use super::summary::SweepLines;
 
 pub(super) fn check(cold: &SweepLines, wall_ms: u64, admitted: Option<u64>) -> Result<(), String> {

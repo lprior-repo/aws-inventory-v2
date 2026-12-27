@@ -3,9 +3,6 @@ use sqlx::{Connection, PgConnection, PgPool};
 
 const DRAIN_INDEX_NAME: &str = "inventory.projection_drain_order";
 
-// Dedicated tag-endpoint coverage is tracked per resource so that, within one
-// sweep, a complete dedicated read outranks the owner's inline tags regardless of
-// commit order. Empty values mean no dedicated observation has been recorded.
 const TAG_SOURCE_COLUMNS: &str = "ALTER TABLE inventory.tag_observations \
      ADD COLUMN IF NOT EXISTS dedicated_sweep text NOT NULL DEFAULT '', \
      ADD COLUMN IF NOT EXISTS dedicated_coverage text NOT NULL DEFAULT '' \
@@ -39,42 +36,26 @@ pub(super) const ACCOUNT_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_ac
      ON inventory.work_queue((substring(scope_key FROM 5 FOR 12)),sweep_id) \
      WHERE state IN(0,1)";
 
-// Claim eligibility includes both ready work and expired leases. Putting state
-// before last_complete forces dense queues to sort all eligible work. This
-// index also retains the sweep prefix used by pending-work checks.
 pub(super) const PENDING_ORDER_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pending_order \
      ON inventory.work_queue(sweep_id,last_complete,scope_key) WHERE state<>2";
 
-// Within one age cohort, disperse the region-prefixed keys across claims.
-// The original key resolves hash collisions; the digest is never an identity.
 pub(super) const DISPERSED_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pending_dispersed \
      ON inventory.work_queue(sweep_id,last_complete,early_start DESC,(md5(scope_key)::uuid),scope_key) WHERE state<>2";
 
-// The previous binary's DDL-free open requires this index, so it stays through
-// the rollback window. Removing it belongs in a later migration.
 pub(super) const PENDING_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pending_scope \
      ON inventory.work_queue(sweep_id,scope_key) WHERE state<>2";
 
-// Matches the C-collated resource keyset ordering. The primary key uses the
-// database default collation and cannot satisfy this order on non-C databases.
 pub(super) const RESOURCE_CURSOR_INDEX: &str = "CREATE INDEX resources_cursor_order \
      ON inventory.resources(account COLLATE \"C\",region COLLATE \"C\",kind COLLATE \"C\",id COLLATE \"C\")";
 
-// The target prefix narrows incoming edges to one endpoint. The remaining
-// columns match the edge page's C-collated order; the complete key is the same
-// ten endpoint/relation/source values as the edges primary key.
 pub(super) const EDGE_ENDPOINT_ORDER_INDEX: &str = "CREATE INDEX edges_to_ordered_endpoint \
      ON inventory.edges(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")";
 pub(super) const UNRESOLVED_PENDING_INDEX: &str = "CREATE INDEX unresolved_refs_pending \
      ON inventory.unresolved_refs(resolution) WHERE resolution<>'resolved'";
 
-// Rebuilds first, then revision order. Keep the potentially wide key out
-// of the index. PostgreSQL incrementally sorts ties by resource_key.
 pub(super) const OUTBOX_DRAIN_INDEX: &str = "CREATE INDEX projection_drain_order \
      ON inventory.projection_outbox(full_rebuild DESC,revision)";
 
-// Inspect additive migrations in one round trip on normal opens. A missing or
-// invalid cursor index is not ready and is repaired with concurrent DDL below.
 const READY: &str = "SELECT \
     (to_regclass('inventory.work_queue_active_account') IS NOT NULL \
     AND to_regclass('inventory.fleet_accounts') IS NOT NULL \
@@ -149,9 +130,6 @@ const READY: &str = "SELECT \
     EXISTS(SELECT 1 FROM inventory.metadata WHERE key='projection_batch_accounting' \
            AND value=convert_to('1','UTF8')) AS batch_accounting_ready";
 
-/// Schema-14 additive upgrades keep established installations compatible.
-/// Kind tables only receive safe column removal for the unused, NULL-only JSONB.
-/// Existing databases install these once; later opens only inspect the catalog.
 pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
     let (
         legacy_ready,
@@ -178,8 +156,6 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         bool,
         bool,
     ) = sqlx::query_as(READY).fetch_one(pool).await?;
-    // A definition without its physical table may represent lost inventory.
-    // Never silently replace it with an empty table or publish this schema.
     if !kinds_ready {
         return Err(StoreError::Invalid("inventory kind table is missing"));
     }
@@ -191,8 +167,6 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         ensure_legacy(pool).await?;
     }
     if !authority_ready {
-        // No backfill or default. Old writers can still insert rows, which
-        // the completion compatibility path recognizes by their NULL key.
         sqlx::query(
             "ALTER TABLE inventory.work_queue ADD COLUMN IF NOT EXISTS authority_key bytea",
         )
@@ -247,11 +221,6 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Build this potentially large index without blocking inventory writes.
-/// Session-level serialization uses a dedicated advisory key, separate from
-/// schema DDL, so old blocking schema-lock waiters cannot deadlock this CIC.
-/// The dedicated connection is closed on drop so cancellation cannot return a
-/// session holding the lock to the pool.
 async fn ensure_concurrent_index(
     pool: &PgPool,
     index_name: &str,
@@ -260,9 +229,6 @@ async fn ensure_concurrent_index(
 ) -> Result<(), StoreError> {
     let mut connection = pool.acquire().await?;
     connection.close_on_drop();
-    // Never queue a blocking advisory-lock query here. A waiter would hold an
-    // open transaction snapshot while the owner runs CREATE INDEX CONCURRENTLY;
-    // PostgreSQL then makes the owner wait for that very waiter to finish.
     loop {
         let acquired: bool = sqlx::query_scalar(
             "SELECT pg_try_advisory_lock(hashtextextended('inventory.schema_index_init',0))",
@@ -283,9 +249,6 @@ async fn ensure_concurrent_index(
             .fetch_one(&mut *connection)
             .await?;
         if !ready {
-            // Recount under the same fence as writers, once per index repair.
-            // Use the existing connection so a one-slot pool cannot deadlock.
-            // Commit the repair before publishing a valid index.
             if index_name == DRAIN_INDEX_NAME {
                 reconcile_batch_accounting(&mut connection, true).await?;
             }
@@ -324,8 +287,6 @@ async fn ensure_dispersed(pool: &PgPool) -> Result<(), StoreError> {
     let (_, _, dispersed_ready, _, _, _): (bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(&mut *tx).await?;
     if !dispersed_ready {
-        // Replace the old ordering atomically. Never enqueue a blocking
-        // lock behind an active sweep. Index-only repairs still allow readers.
         let has_priority: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='inventory.work_queue'::regclass \
              AND attname='early_start' AND NOT attisdropped)",
@@ -353,7 +314,6 @@ async fn ensure_dispersed(pool: &PgPool) -> Result<(), StoreError> {
 async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
-    // Another opener may have finished the migration while this one waited.
     let (legacy_ready, _, _, _, _, _): (bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(&mut *tx).await?;
     if legacy_ready {
@@ -385,8 +345,6 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
     Ok(())
 }
 
-// Touches only inventory.tag_observations, so it never runs the kind-wide DDL.
-// ADD COLUMN IF NOT EXISTS is idempotent, so concurrent openers converge.
 async fn ensure_tag_source(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     sqlx::query(TAG_SOURCE_COLUMNS).execute(&mut *tx).await?;
@@ -403,9 +361,6 @@ async fn ensure_miss_authority(pool: &PgPool) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Before batch acknowledgements accounted for rows actually deleted, a
-/// plausible ledger value could be inflated. Recount once under the writer
-/// fence and record the upgrade marker in the same transaction.
 async fn reconcile_batch_accounting(
     connection: &mut PgConnection,
     rebuilding_index: bool,

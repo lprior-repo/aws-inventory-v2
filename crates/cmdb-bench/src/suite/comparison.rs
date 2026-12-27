@@ -114,8 +114,6 @@ fn compatible(baseline: &Report, candidate: &Report) -> SuiteResult {
     Ok(())
 }
 
-// A complete manifest exported by the baseline binary can explain drift in
-// *unselected* scenarios. Neither report may supply the measurement contract.
 fn check_catalogue(
     report: &Report,
     selected: &manifest::Manifest,

@@ -35,8 +35,6 @@ fn exercise(runtime: &tokio::runtime::Runtime, url: &str) -> TestResult {
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
     })?;
 
-    // No expired leases forces the ready branch. Other cases mix expired,
-    // active, done and ready rows with independently held row locks.
     let cases = (
         prop::collection::vec(
             (0_u8..4, any::<bool>(), any::<bool>(), any::<bool>()),

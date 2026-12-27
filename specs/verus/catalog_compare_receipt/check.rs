@@ -182,7 +182,6 @@ fn model_table(output: &str) -> Result<Rows> {
             "Written" => 2,
             _ => return Err("unknown model decision".into()),
         };
-        // TLC can emit the same projection from multiple states; compare the deduplicated domain.
         receipts.insert([writer, state(prior)?, state(current)?, decision]);
     }
     need(receipts.len() == 32, "wrong TLC cardinality")?;

@@ -15,9 +15,9 @@ ROOT = HERE.parents[2]
 FLEET = ROOT / "crates/engine/src/inventory/postgres/fleet"
 MODULE = "LeaseReceipts"
 PINS = {
-    "coordinate.rs": "ec525ff1fa7c38dfa170f46c1ba1bb356b0ab56f5fa610487a4745111d80889c",
-    "state.rs": "b294c8f3762a8ff36a4b6a18b5999b5d850f1db3c1cc1adaa490deb6e7d36ec6",
-    "types.rs": "c97f386ec8c362370b104f4395d6e4250ae84bba76143728ae40b53a51516975",
+    "coordinate.rs": "252908f82f26d9a19ead41400124ac6e492444e3b632fedf95e3969f0d2e4662",
+    "state.rs": "c8b25c22d044abfb0b78ee7078c484c279a94a9ffbcfb2ccbdc4503e730a8513",
+    "types.rs": "eeedbb335afaf1c36b373488f31d744580ba5504a22bb7d0835c69844bb334bf",
 }
 KEYS = set(product(range(2), range(6), *([("false", "true")] * 4), (69999, 110001)))
 COUNTS = {0: 370, 1: 2, 2: 8, 3: 4}
@@ -71,7 +71,7 @@ def replace(source, old, new):
 
 def production():
     co, st, ty = map(content, ("coordinate.rs", "state.rs", "types.rs"))
-    release = span(co, "    pub async fn release_fleet(", "\n}\n\n/// Owned renewal")
+    release = span(co, "    pub async fn release_fleet(", "\n}\n\npub struct PgFleetRenewal")
     renew = span(co, "\nasync fn renew(", "\nfn decide(")
     require(co.count("\nfn deadline(") == 1 and ty.count("pub(super) fn interval(") == 1,
             "deadline or interval extractor drifted")

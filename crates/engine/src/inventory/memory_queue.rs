@@ -1,5 +1,3 @@
-//! Fresh, single-account work queue. The owner serializes access and stages
-//! page effects separately. Limits bound logical payload, not allocator RSS.
 use super::work::{keep_interval, kept_until_from, transitions::encode_scope};
 use super::{MAX_TOKEN_BYTES, PageCommit, StoreError, SweepId, SweepSummary, WorkLease, WorkSpec};
 use inventory_core::inventory::sweep_cursor::SweepCursorMarker;
@@ -161,9 +159,6 @@ impl Queue {
         }
     }
 
-    // The durable queue prioritizes (last_complete, early_start DESC, md5(scope_key)::uuid,
-    // scope_key). Within each priority, expired and ready work compete by
-    // the same stable digest order. Claims return in that deterministic order.
     pub(super) fn claim(
         &mut self,
         sweep: &SweepId,
@@ -455,7 +450,6 @@ impl Queue {
             work_pending: self.pending()?,
             ..SweepSummary::default()
         };
-        // The staging owner fills resources_observed using deduplicated effects.
         for outcome in self.entries.values().filter_map(|entry| entry.outcome) {
             let count = match outcome {
                 ScopeOutcome::Complete => &mut summary.complete_scopes,
@@ -495,8 +489,6 @@ impl Queue {
         Ok((Arc::clone(key), entry))
     }
 
-    // Keep one deadline entry for each fence. Replacing a keep/reclaim
-    // cannot leave historical entries in the expiry index.
     fn set_lease(&mut self, key: &Key, deadline: i64) {
         let priority = self
             .entries

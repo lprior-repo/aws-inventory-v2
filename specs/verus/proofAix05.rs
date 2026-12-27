@@ -1,8 +1,3 @@
-//! Production-linked proofs for the portable CLI/desktop publication decision.
-//!
-//! This harness includes the real decision module, not a copy. Runtime consumer
-//! coverage lives in crates/assessment/tests/aix05.rs and the cross-consumer
-//! integration test; the desktop render path is covered by cmdb-ui's App tests.
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
@@ -87,6 +82,6 @@ fn publication_rejects_failure_mismatch_and_invalid_input() {
 fn main() {
 }
 
-} // verus!
+}
 #[cfg(not(inventory_verus))]
 fn main() {}

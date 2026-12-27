@@ -1,7 +1,3 @@
-//! PostgreSQL reference integration tests: same-batch cross-account publication
-//! and deterministic group-lock waits. Each test uses a disposable database from
-//! `inventory_harness::postgres` and runs only with `INVENTORY_POSTGRES_URL` set.
-
 #[path = "postgres_references/candidates.rs"]
 mod candidates;
 #[path = "postgres_support/catalog_store.rs"]
@@ -84,8 +80,6 @@ async fn incoming_candidate_committed_during_group_wait_forces_a_fresh_lock_plan
 async fn dependency_reread_uses_read_committed_even_when_new_connections_default_to_repeatable_read()
 -> TestResult {
     run_with(reference_registry()?, async |store, pool, url| {
-        // quote_ident comes from PostgreSQL, and this unique fixture database
-        // is dropped by run_with; no other database or role default is changed.
         let database: String = sqlx::query_scalar("SELECT quote_ident(current_database())")
             .fetch_one(pool)
             .await?;
@@ -143,9 +137,6 @@ async fn concurrent_insertion(store: &PgStore, pool: &PgPool, url: &str) -> Test
                 return Err(error);
             }
         };
-        // Queue a source-group blocker BEFORE allowing the source commit. Its
-        // lock is granted when A commits; B then must discover A in a fresh
-        // snapshot, roll back its initial B-only plan, and wait for this lock.
         let mut source_group = pool.begin().await?;
         let source_group_pid = pid(&mut source_group).await?;
         let source_guard = async {
@@ -229,7 +220,6 @@ fn work(sweep: &str, account: &str, references: &[&str]) -> TestResult<WorkSpec>
         OperationId::parse("ListThings0")?,
         None,
     )?;
-    // Relation source paths in the fixture read request fields 2 and 3.
     let fields = references
         .iter()
         .enumerate()

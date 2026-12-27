@@ -221,4 +221,4 @@ fn observed_edge_admission_matches_specs() -> (answer: bool)
     incoming && !rejected
 }
 
-} // verus!
+}

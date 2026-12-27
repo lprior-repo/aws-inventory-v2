@@ -1,12 +1,7 @@
-//! Straight line segments drawn as affine quads, clipped to a viewport.
-//! Shared by the topology DAG and the estate map.
-
 use makepad_widgets::*;
 
 use super::DrawDagLine;
 
-/// Draw `a → b` as a `width`-pixel quad in straight-alpha `color`, clipped to
-/// `rect` (DrawAffineQuad ignores the standard draw clip).
 #[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn draw_segment(
     draw_line: &mut DrawDagLine,
@@ -49,7 +44,6 @@ pub(crate) fn draw_segment(
     draw_line.draw(cx);
 }
 
-/// Liang–Barsky clip of `a → b` to `rect` shrunk by `inset` on every side.
 #[allow(clippy::arithmetic_side_effects)]
 pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option<(DVec2, DVec2)> {
     let left = rect.pos.x + inset;

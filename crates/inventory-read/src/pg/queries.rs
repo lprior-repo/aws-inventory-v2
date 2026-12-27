@@ -233,8 +233,6 @@ pub(super) async fn table_for<'a>(
     snapshot.tables.get(kind).ok_or(StoreError::StoredRow)
 }
 
-/// Discover accepted resource kinds and their validated record tables in one
-/// snapshot query. Excluded kinds do not require a valid table mapping.
 pub(super) async fn included_kind_tables(
     snapshot: &mut Snapshot,
     include: impl Fn(&str) -> bool,
@@ -361,8 +359,6 @@ pub(super) async fn record_lengths(
                 *count = count.checked_add(1).ok_or(StoreError::StoredRow)?;
             }
         }
-        // Reuse the header and metadata arrays unless SQL fan-out forces a split.
-        // Split batches bind only their own keys, keeping total input linear.
         let subset;
         let columns = if group_batch.len() == groups.len() {
             columns
@@ -592,8 +588,6 @@ async fn fetch_endpoint_edges(
     ))
 }
 
-// Limit each endpoint before combining results. The outer sort is required even
-// when the planner happens to keep nested-loop input and index order.
 pub(super) async fn fetch_frontier(
     tx: &mut Transaction<'_, Postgres>,
     nodes: &[GraphNode],

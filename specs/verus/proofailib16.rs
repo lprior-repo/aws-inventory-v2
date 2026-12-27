@@ -1073,4 +1073,4 @@ exec fn identity_repeat_and_projection_safety() {
 fn main() {
 }
 
-} // verus!
+}

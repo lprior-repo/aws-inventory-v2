@@ -50,7 +50,6 @@ StableOutputs ==
 OverrideWins ==
   hasOverride /\ (~hasTag \/ overrideRank <= tagRank)
 
-\* Internal candidate selection only: "selected" is not public Assigned.
 DirectStatus(coverage) ==
   IF OverrideWins THEN "selected"
   ELSE IF hasConflict THEN "conflicting"
@@ -58,7 +57,6 @@ DirectStatus(coverage) ==
   ELSE IF hasTag THEN "selected"
   ELSE "unowned"
 
-\* Exact input-driven counterpart of operational_owner_status_code.
 OwnerResolution(hasOwner, complete, conflictFlag, permitted) ==
   IF ~permitted THEN "not-assigned"
   ELSE IF conflictFlag THEN "conflicting"
@@ -66,7 +64,6 @@ OwnerResolution(hasOwner, complete, conflictFlag, permitted) ==
   ELSE IF complete THEN "unowned"
   ELSE "unknown"
 
-\* u03 finalizes evidence before shared suppression; OperationalOwner maps that outcome.
 OperationalStatus(coverage) ==
   LET direct == DirectStatus(coverage)
   IN IF coverage # "complete" THEN "unknown"
@@ -148,8 +145,6 @@ ResolveOwner ==
      /\ publishedOwner' = d.owner
      /\ negative' = d.negative
 
-\* The adverse read follows a valid publication on the same slot and recomputes
-\* through the same input-driven decision; it never installs a hardcoded result.
 FailTagRead ==
   LET d == Decision("failed")
   IN /\ phase = "adverse"

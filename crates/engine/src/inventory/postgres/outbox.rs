@@ -7,8 +7,6 @@ use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 use std::collections::BTreeMap;
 
-// Rebuild at the cap. The count comes from metadata in the common case; the
-// physical COUNT is reached only when metadata fails validation.
 const INSERT: &str = concat!(
     r#"
 WITH input AS MATERIALIZED (
@@ -72,8 +70,6 @@ SELECT count(*) FROM written
 "#
 );
 
-// Count only rows actually removed in this statement's snapshot. Duplicated
-// receipts and revisions superseded by another writer must not debit the ledger.
 macro_rules! ack_sql {
     ($delete:literal) => {
         concat!(
@@ -118,8 +114,6 @@ const ACK_BATCH: &str = ack_sql!(
        AND p.revision = sent.revision"
 );
 
-/// Transaction-owned latest-state invalidations. Publication takes the global
-/// revision fence only after resource and reference work has finished.
 #[derive(Default)]
 pub(super) struct Pending {
     entries: BTreeMap<ResourceKey, bool>,
@@ -206,8 +200,6 @@ fn decode(row: PgRow) -> Result<PendingProjection, StoreError> {
     })
 }
 
-/// One revision fence and durable commit per delivered prefix. A crash before
-/// commit replays the prefix. A writer that won the fence keeps its newer row.
 pub(super) async fn ack_batch(store: &PgStore, acks: &[ProjectionAck]) -> Result<u64, StoreError> {
     if acks.is_empty() {
         return Ok(0);

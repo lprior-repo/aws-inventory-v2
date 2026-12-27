@@ -1,26 +1,16 @@
-//! Relationship lineage for the graph focus mode.
-
 use std::collections::BTreeMap;
 
 use super::graph::DagGraph;
 
-/// Fewest edges sharing one end and one relation text that are named by a
-/// single bundled chip instead of one chip per edge.
 const BUNDLE_MIN: usize = 3;
 
-/// Where along its edge a label's chip belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LabelAnchor {
-    /// One edge: the chip sits on the curve's middle.
     Middle,
-    /// Names every edge converging on `to`: the chip sits by the target.
     Target,
-    /// Names every edge leaving `from`: the chip sits by the source.
     Source,
 }
 
-/// What links one focused node pair, e.g. `in-vpc · aws`, or a bundle of
-/// same-named edges sharing one end, e.g. `in-vpc · aws ×18`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EdgeLabel {
     pub from: usize,
@@ -29,11 +19,6 @@ pub struct EdgeLabel {
     pub anchor: LabelAnchor,
 }
 
-/// Labels every edge whose two ends are both `related`, so focus mode can say
-/// how resources relate, not only that they do. Parallel relations between
-/// one pair merge into a single label (`contains / in-vpc · aws`); a fan of
-/// `BUNDLE_MIN` or more same-named edges into (or out of) one node shares
-/// one counted label, so a VPC with 18 members shows one chip, not 18.
 pub fn relation_labels(graph: &DagGraph, related: &[bool]) -> Vec<EdgeLabel> {
     let marked = |index: usize| related.get(index).copied().unwrap_or(false);
     let mut pairs: BTreeMap<(usize, usize), Vec<String>> = BTreeMap::new();
@@ -63,8 +48,6 @@ pub fn relation_labels(graph: &DagGraph, related: &[bool]) -> Vec<EdgeLabel> {
     bundled(labels)
 }
 
-/// Collapses each fan of at least `BUNDLE_MIN` same-text labels sharing a
-/// target (first) or, among the rest, a source into its first label, counted.
 fn bundled(labels: Vec<EdgeLabel>) -> Vec<EdgeLabel> {
     let mut groups: Vec<Option<(LabelAnchor, usize, usize)>> = vec![None; labels.len()];
     for anchor in [LabelAnchor::Target, LabelAnchor::Source] {
@@ -114,12 +97,6 @@ fn shared_end(label: &EdgeLabel, anchor: LabelAnchor) -> usize {
     }
 }
 
-/// Marks every node on a directed path through `root`: its ancestors
-/// (containment parents, resources that point at it) and its descendants
-/// (resources it points at, tags it carries).
-///
-/// Direction matters: walking containment edges in both directions would
-/// climb to the account and back down into every sibling resource.
 pub fn lineage(graph: &DagGraph, root: usize) -> Vec<bool> {
     let count = graph.nodes().len();
     let mut marked = vec![false; count];
@@ -175,7 +152,6 @@ mod tests {
             .collect()
     }
 
-    /// account → region → kind → {vpc, a, b}; a → vpc (overlay); a → tag.
     fn sample() -> (DagGraph, usize, usize) {
         let mut graph = DagGraph::default();
         let mut add = |kind, id: &str| graph.add_node(kind, id, id).unwrap_or(usize::MAX);

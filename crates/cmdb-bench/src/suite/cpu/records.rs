@@ -113,9 +113,6 @@ fn hash(
     )
 }
 
-// Keep this oracle independent of Record::encode/content_hash.  The fixture only
-// needs the canonical CBOR primitives below, so a small hand encoder is easier
-// to audit than making the production encoder part of the expected-value path.
 fn golden_hash(value: &Value, excluded: u16) -> SuiteResult<[u8; 32]> {
     let mut bytes = vec![1];
     golden_value(&mut bytes, value, excluded, true)?;

@@ -1,7 +1,4 @@
 ---- MODULE AssessmentWs305 ----
-\* Publication of the two ws305 checks. One observation is assessed at a time:
-\* waste is recorded in the finding log first and shown in the check's section
-\* second, and the section can still reject it after the log accepted it.
 EXTENDS Integers, FiniteSets
 
 CONSTANT MaxCalls
@@ -10,8 +7,6 @@ Checks == {"transition", "replication"}
 Periods == 1..2
 Cents == {-1, 0, 1}
 
-\* excluded: protected, retained, shared or recovery bucket.
-\* contradicted: inside the lookback, no size penalty, or the replica is read.
 Observations == [check: Checks, period: Periods, complete: BOOLEAN,
                  excluded: BOOLEAN, contradicted: BOOLEAN, cents: Cents]
 None == [check |-> "none"]
@@ -34,7 +29,6 @@ SameKey(a, b) == a.check = b.check /\ a.period = b.period
 Absent == [status |-> "absent", findings |-> {}]
 Unavailable == [status |-> "unavailable", findings |-> {}]
 Cleared == [status |-> "complete", findings |-> {}]
-\* A finding without an amount makes the section partial, never complete.
 Shown(o) == [status |-> IF Finding(o).claim > 0 THEN "complete" ELSE "partial",
              findings |-> {Finding(o)}]
 
@@ -72,8 +66,6 @@ Reject ==
     /\ Finish(Unavailable)
     /\ UNCHANGED log
 
-\* A repeat is a duplicate. Different evidence for a recorded period replaces
-\* the entry when it was observed later and conflicts when it was not.
 Record ==
     /\ stage = "assess"
     /\ IsWaste(pending)
@@ -115,7 +107,6 @@ TypeOK ==
         /\ section[c].findings \subseteq Findings
         /\ last[c] \in Observations \cup {None}
 
-\* What a reader sees always comes from the newest observation of that check.
 NoStaleFinding ==
     stage = "idle" =>
         \A c \in Checks: \A f \in section[c].findings:
@@ -139,7 +130,6 @@ OneLogEntryPerPeriod ==
 ShownFindingIsRecorded ==
     stage = "idle" => \A c \in Checks: section[c].findings \subseteq log
 
-\* A rejected or contradicting observation never erases recorded history.
 HistoryKept ==
     [][\A f \in log: \E g \in log': SameKey(f, g)]_vars
 

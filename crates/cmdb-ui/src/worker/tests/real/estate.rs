@@ -159,7 +159,6 @@ fn given_kinds_the_deployment_rule_does_not_know_when_worker_starts_then_nothing
     })
 }
 
-/// Every record is deployed except one whose stored name is `hidden`.
 fn deployed_unless_hidden(
     stored: inventory_deployment::Stored<'_>,
     _catalog: inventory_core::catalog::Catalog<'_>,
@@ -983,8 +982,6 @@ fn given_default_vpc_evidence_becomes_unreadable_when_refreshed_then_estate_reje
     })
 }
 
-/// Replaces the reviewed catalog with bytes that verify against their digest
-/// but are not a catalog.
 async fn replace_catalog_with_garbage(fixture: &Fixture) -> TestResult {
     let pool = sqlx::PgPool::connect(fixture.url()).await?;
     sqlx::query(
@@ -1042,7 +1039,6 @@ fn given_an_unreadable_reviewed_catalog_when_worker_starts_then_nothing_is_liste
     })
 }
 
-/// Fails to read any record whose stored name is `broken`; deploys the rest.
 fn deployed_unless_broken(
     stored: inventory_deployment::Stored<'_>,
     _catalog: inventory_core::catalog::Catalog<'_>,
@@ -1116,12 +1112,8 @@ fn given_only_the_reviewed_catalog_changed_when_refreshed_then_the_inventory_is_
 }
 
 static SLOW_ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// How long the first classification stalls on its last record.
 const STALL: Duration = Duration::from_millis(2_500);
 
-/// Deploys every record; the first time it reads the last record (`shared`,
-/// after `b`), it stalls past the classify timeout so the refresh is abandoned
-/// after classification, while rows and the estate map are being read.
 fn deployed_after_one_stall(
     stored: inventory_deployment::Stored<'_>,
     _catalog: inventory_core::catalog::Catalog<'_>,

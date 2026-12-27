@@ -1,4 +1,3 @@
-//! Bucket cooldowns and learned concurrency targets survive a job.
 use super::*;
 use std::sync::Weak;
 use tokio::sync::OwnedSemaphorePermit;

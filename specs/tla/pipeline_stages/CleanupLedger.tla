@@ -1,31 +1,4 @@
 ---- MODULE CleanupLedger ----
-(*
-Model of cmdb-bench database-ledger cleanup: parse the per-worker db-names
-ledger, settle confirmed owners, and refuse destructive drops for unconfirmed
-names. Mirrors crates/cmdb-bench/src/suite/process/cleanup.rs.
-
-Sources (aws-inventory-v2):
-  cleanup.rs:143-218   ledger_names(): tab-separated "state\tname" records; caps
-                        at 440 events / 220 distinct names; torn UTF-8, missing
-                        tab, incomplete trailing record, unknown state, foreign
-                        owner, and Owned-without-Pending all raise an issue.
-  cleanup.rs:196-198   a later pending record overrides owned conservatively.
-  cleanup.rs:220-267   settle_registered(): remove_owned() settles creation then
-                        DROPs each confirmed owner; pending names are settled
-                        but never dropped; remaining pending databases that still
-                        exist yield "cleanup incomplete".
-  cleanup.rs:288-312   owns(): harness prefix inv_t_ plus pid/time/random gates.
-
-Modelling notes:
-  - Two candidate databases {a, b}; both pass owns(), so ownership gates reduce
-    to the ledger's pending-before-owned ordering.
-  - "st" is the parsed ownership map. An issue latches parsing early; settle
-    still runs over the partially parsed map, exactly as the source does.
-  - settle_creation success per name is nondeterministic; an owned name is
-    dropped only when its creation settle succeeds. Pending names are never
-    dropped, and a pending name whose database still exists is reported
-    incomplete rather than removed.
-*)
 EXTENDS Naturals
 
 Names == {"a", "b"}
@@ -35,15 +8,15 @@ Outcomes == {"notrun", "failed", "incomplete", "ok"}
 
 VARIABLES
     phase,
-    rec,            \* records parsed so far (0..3)
-    st,             \* [Names -> Ownership] parsed ownership map
-    issue,          \* ledger parse raised a refusal
-    hadPending,     \* at least one pending record was seen
-    settled,        \* names whose creation settle succeeded
-    dropped,        \* names actually DROPped
-    ownedFail,      \* a confirmed owner's settle or DROP failed
-    pendingFail,    \* a pending name's creation settle failed
-    remaining,      \* a pending database still exists after settlement
+    rec,
+    st,
+    issue,
+    hadPending,
+    settled,
+    dropped,
+    ownedFail,
+    pendingFail,
+    remaining,
     settleDone,
     outcome
 
@@ -64,10 +37,6 @@ Init ==
     /\ settleDone = FALSE
     /\ outcome = "notrun"
 
-\* ledger_names(): process one "state\tname" record. pending records are always
-\* accepted (and override a prior owned conservatively); owned requires a prior
-\* pending registration; unknown state, a missing tab, and torn records latch an
-\* issue and stop parsing.
 ParseStep ==
     /\ phase = "parse"
     /\ ~issue
@@ -93,8 +62,6 @@ ParseStep ==
         /\ UNCHANGED <<phase, settled, dropped, ownedFail, pendingFail,
                        remaining, settleDone, outcome>>
 
-\* Parsing ends once the record budget is exhausted or an issue latched; settle
-\* runs over whatever was confirmed.
 ToSettle ==
     /\ phase = "parse"
     /\ (issue \/ rec = 3)
@@ -102,9 +69,6 @@ ToSettle ==
     /\ UNCHANGED <<rec, st, issue, hadPending, settled, dropped, ownedFail,
                    pendingFail, remaining, settleDone, outcome>>
 
-\* settle_registered(): settle each confirmed owner's creation, DROP those that
-\* settled, settle each pending name without dropping it, and remember whether a
-\* pending database still exists.
 SettleAll ==
     /\ phase = "settle"
     /\ ~settleDone
@@ -118,8 +82,6 @@ SettleAll ==
         /\ settleDone' = TRUE
         /\ UNCHANGED <<phase, rec, st, issue, hadPending, outcome>>
 
-\* databases_owned(): an issue or any settle failure fails the case; otherwise a
-\* surviving pending database is reported incomplete and a clean ledger passes.
 FinishSettle ==
     /\ phase = "settle"
     /\ settleDone
@@ -139,8 +101,6 @@ Next ==
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
-\* ---------------------------------------------------------------- type
-
 TypeOK ==
     /\ phase \in Phases
     /\ rec \in {0, 1, 2, 3}
@@ -155,29 +115,20 @@ TypeOK ==
     /\ settleDone \in BOOLEAN
     /\ outcome \in Outcomes
 
-\* ---------------------------------------------------------------- safety
-
-\* A pending name is never dropped; only confirmed owners are.
 PendingNeverDropped ==
     \A m \in Names : st[m] = "pending" => ~(m \in dropped)
 
-\* A dropped owner must have had its creation settle succeed first.
 OwnedDropNeedsSettlement ==
     \A m \in Names : m \in dropped => m \in settled
 
-\* Only an owned name can be dropped.
 DroppedImpliesOwned ==
     \A m \in Names : m \in dropped => st[m] = "owned"
 
-\* An owned confirmation requires a prior pending registration.
 OwnedNeedsPriorPending ==
     \A m \in Names : st[m] = "owned" => hadPending
 
-\* A latched ledger issue fails the case once it is recorded.
 IssueMeansFailure ==
     phase = "done" => (issue => outcome = "failed")
-
-\* ---------------------------------------------------------------- liveness
 
 EventuallyDone == <>(phase = "done")
 

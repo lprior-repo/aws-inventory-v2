@@ -58,8 +58,6 @@ impl Database {
         Self::open_pool(target, max_connections, acquire_timeout, None).await
     }
 
-    /// A single connection for a serial topology worker. Limit the server-side
-    /// lifetime of an interrupted statement even after the caller drops its future.
     pub async fn open_topology(target: &str, timeout: Duration) -> Result<Self, StoreError> {
         Self::open_pool(target, 1, timeout, Some(timeout)).await
     }
@@ -84,7 +82,6 @@ impl Database {
                     .execute(&mut *connection)
                     .await?;
                     if let Some(limit) = statement_timeout {
-                        // Preserve a tighter timeout configured by the administrator.
                         sqlx::query(
                             "SELECT set_config('statement_timeout',$1,false)
                             FROM pg_settings WHERE name='statement_timeout'

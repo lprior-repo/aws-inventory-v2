@@ -159,4 +159,4 @@ fn witness_redshift_insufficient_evidence_not_assessed() {
 
 fn main() {}
 
-} // verus!
+}

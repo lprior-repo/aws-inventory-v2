@@ -1,5 +1,3 @@
-//! Concurrent accounts share a queue. A refresh can cover only the seeds
-//! committed before its statement started, even if more commit while it runs.
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::Mutex;
 
@@ -21,8 +19,6 @@ impl Statistics {
         }
         let covered = self.committed.load(Ordering::Relaxed);
         let result = analyze.await;
-        // A failed optional refresh should not trigger serial retries by
-        // already queued callers. A new seed can retry immediately.
         *analyzed = if result.is_ok() {
             covered
         } else {

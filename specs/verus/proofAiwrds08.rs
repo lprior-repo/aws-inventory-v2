@@ -433,5 +433,5 @@ fn protected_storage_quote_is_blocked_without_savings() {
     });
 }
 
-} // verus!
+}
 fn main() {}

@@ -200,4 +200,4 @@ fn canonical_grouping_preserves_rows_and_orders_identities() {
 fn main() {
 }
 
-} // verus!
+}

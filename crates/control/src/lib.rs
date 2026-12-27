@@ -1,7 +1,3 @@
-//! Bounded local control of a prepared inventory worker.
-//!
-//! Job admission and completion are committed in PostgreSQL before acknowledgement.
-//! This queue carries operator jobs, never one message per collected resource.
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]
 

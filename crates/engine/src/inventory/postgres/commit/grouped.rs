@@ -1,6 +1,3 @@
-//! Disjoint observations under the batch's existing group locks.
-//! Read-only eligibility checks precede every write and outbox enqueue. Any
-//! dependency on another facet, grant or reference uses the ordered path.
 use super::{
     Context, PgStore, StoreError, apply, batching, facet_write, keys::Keys, kind_rows, outbox,
     projection, queue, reconciliation, references, resource_write, resources, stats_for,
@@ -57,7 +54,6 @@ pub(super) async fn persist(
             let state = states
                 .get_mut(key)
                 .ok_or(StoreError::Invalid("missing grouped resource"))?;
-            // A different previous source would require merging retained facets.
             if state.facets.len() != 1 {
                 return Ok(None);
             }
@@ -97,7 +93,6 @@ pub(super) async fn persist(
     )
     .await?;
     facet_write::single_source(tx, &states).await?;
-    // Reviewed evidence is independent of unresolved-reference membership.
     references::persist(tx, &store.registry, &states).await?;
     pending.enqueue(&projection(&states, BTreeSet::new()));
     if inputs.iter().all(|input| input.item.done()) {
@@ -108,8 +103,6 @@ pub(super) async fn persist(
     Ok(Some(outcomes))
 }
 
-// Unchanged resources must also refresh their ownership and sweep. Keep all
-// arrays in observation order, independently of sorting by resource key.
 const OBSERVE: &str = "
 WITH input AS (
     SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[],
@@ -228,8 +221,6 @@ async fn observe(
     Ok(())
 }
 
-// Grouping must neither merge two observations for the same key nor make
-// a parent written by a later page available early.
 fn independent_states<'a>(
     observations: impl Iterator<Item = (&'a ResourceKey, i64)>,
     mut parents: impl Iterator<Item = &'a ResourceKey>,

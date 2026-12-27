@@ -1,4 +1,3 @@
-//! Native, Flux and Verus receipts for the Live export cursor-shape guard.
 use std::os::unix::fs::DirBuilderExt;
 use std::{
     error::Error,
@@ -89,8 +88,6 @@ fn bound(executable: impl AsRef<OsStr>) -> Command {
 }
 
 fn pin(work: &Path, path: &Path, digest: &str) -> Checked<()> {
-    // Hash via stdin so the path cannot be interpreted as an option or alter
-    // sha256sum's output escaping for unusual file names.
     let file = fs::File::open(path)?;
     let result = run(work, 0, "sha256sum", bound("sha256sum").stdin(file))?;
     if result.split_ascii_whitespace().next() != Some(digest) {

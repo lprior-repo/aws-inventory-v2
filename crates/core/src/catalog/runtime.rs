@@ -178,9 +178,6 @@ impl<'a> RuntimeCatalog<'a> {
         self.bytes
     }
 
-    /// SHA-256 of the immutable source bytes, computed once per runtime catalog.
-    /// Service selection retains this identity because it does not rewrite the
-    /// source catalog or the database schemas derived from those bytes.
     pub fn source_digest(&self) -> &[u8; 32] {
         self.source_digest
             .get_or_init(|| Sha256::digest(self.bytes).into())

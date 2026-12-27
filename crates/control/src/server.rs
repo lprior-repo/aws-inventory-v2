@@ -14,9 +14,7 @@ use crate::{
 
 #[derive(Clone, Default)]
 pub struct ServerSignals {
-    /// Stops new jobs and exits after the current job. Does not cancel it.
     pub draining: CancellationToken,
-    /// Stops socket tasks after the worker has finalized its current job.
     pub stop: CancellationToken,
     pub wake: Arc<Notify>,
 }
@@ -59,8 +57,6 @@ impl Server {
         self.listener.local_address()
     }
 
-    /// This task must be spawned separately from a collector using block_in_place.
-    /// Every connection is owned by this JoinSet and cancelled/drained on exit.
     pub async fn run(self) -> Result<()> {
         let mut tasks = JoinSet::new();
         let mut failure = None;
@@ -246,8 +242,6 @@ async fn dispatch(
         }),
         Request::Drain {} => {
             store.drain(lease).await?;
-            // notify after sending the acknowledgment in connection() so the
-            // idle worker cannot close this stream before the response is sent.
             Ok(Response::Draining)
         }
         Request::Report { .. } => Err(Error::Protocol("report dispatch")),

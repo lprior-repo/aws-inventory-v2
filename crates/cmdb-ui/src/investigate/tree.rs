@@ -25,7 +25,6 @@ pub struct InvestigationRecord {
     pub first_seen_ms: i64,
     pub last_changed_ms: i64,
     pub value: Option<Value>,
-    /// Resolves interned field IDs in `value` to their reviewed-catalog names.
     pub fields: FieldLabels,
 }
 
@@ -38,10 +37,7 @@ pub struct VisibleNode {
     pub depth: usize,
     pub expandable: bool,
     pub expanded: bool,
-    /// No later visible row shares this row's parent, so its connector ends here.
     pub last_sibling: bool,
-    /// Bit `c` set: the ancestor at depth `c + 1` has a later sibling, so indent
-    /// column `c` carries a vertical guide through this row.
     pub rails: u16,
 }
 
@@ -307,8 +303,6 @@ impl InvestigationRecord {
         json_value(self.value_at(path)?, &self.fields)
     }
 
-    /// Operator-facing form of a stable tree path: `$/f:12/n:a~1b/i:0`
-    /// becomes `$.fieldName["a/b"][0]`.
     pub fn display_path(&self, path: &str) -> String {
         let mut output = String::from("$");
         let Some(segments) = path.strip_prefix("$/") else {
@@ -469,14 +463,11 @@ fn search_contains(text: &str, search: &str, scratch: &mut String) -> bool {
         scratch.push_str(text);
         scratch.make_ascii_lowercase();
     } else {
-        // Full-string conversion handles context-sensitive Greek final sigma.
         *scratch = text.to_lowercase();
     }
     scratch.contains(search)
 }
 
-/// Fills `last_sibling` and `rails` from the visible rows alone, so tree guides
-/// follow what is shown (search filtering and collapsed nodes included).
 fn link_tree_rails(rows: &mut [VisibleNode]) {
     let mut later: Vec<bool> = Vec::new();
     for row in rows.iter_mut().rev() {
@@ -726,7 +717,6 @@ mod tree_tests {
         }
     }
 
-    /// An invalid id becomes a name key, which the label assertions then reject.
     fn field(id: u32) -> Key {
         FieldId::new(id).map_or_else(|_| Key::Name(format!("invalid {id}")), Key::Field)
     }

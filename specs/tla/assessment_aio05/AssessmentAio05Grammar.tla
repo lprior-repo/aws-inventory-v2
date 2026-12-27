@@ -115,8 +115,6 @@ LOCAL Decimal50 == Decimal10 \o Decimal10 \o Decimal10 \o Decimal10 \o Decimal10
 BigNum == Decimal50 \o Decimal50 \o Decimal50 \o Decimal50 \o Decimal50
 HugeNum == BigNum \o "1"
 
-\* Finite lexical classes model the grammar-relevant atoms, exact byte lengths,
-\* and decision order of grammar.rs. OTHER values fail closed.
 Part(p) ==
     CASE p \in CompactStampTexts -> CompactStampAtoms[p]
       [] p \notin CompactStampTexts /\ IsDecimalDigits(p) ->

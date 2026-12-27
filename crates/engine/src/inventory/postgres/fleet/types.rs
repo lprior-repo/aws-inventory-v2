@@ -1,8 +1,6 @@
 use crate::inventory::StoreError;
 use inventory_core::inventory::AccountId;
 
-/// A non-nil UUID identifying one coordinator acquisition attempt. Reusing it
-/// retries that attempt; a new independent run should generate a new UUID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FleetOwner(String);
 
@@ -27,8 +25,6 @@ impl FleetOwner {
     }
 }
 
-/// The immutable coordinator fence. Database time and the persisted expiry,
-/// rather than the cached expiry in this value, authorize each operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FleetLease {
     pub(super) account: AccountId,

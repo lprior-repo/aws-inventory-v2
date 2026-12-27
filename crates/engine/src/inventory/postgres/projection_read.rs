@@ -76,8 +76,6 @@ fn validate_limit(limit: u16) -> Result<(), StoreError> {
     Ok(())
 }
 
-// Query limit is one extra row. Do not decode that lookahead or derive the
-// continuation from it: the cursor names the last delivered row.
 fn page<T, C>(
     rows: Vec<PgRow>,
     limit: u16,

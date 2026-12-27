@@ -1,8 +1,5 @@
 ---- MODULE EndpointLeaseCache ----
 EXTENDS Naturals, FiniteSets
-\* A caller runs once, so its identity names the flight it can lead.
-\* EndCooldown abstracts the timer; it is independent of an enrolled waiter.
-\* Only the expired.cfg mutation allows an expired publication.
 CONSTANTS Clients, MaxClock, MaxTTL, AllowExpired, RetryFailedWaiter
 VARIABLES clock, phase, sampled, lease, returned, calls, pending, joined, cooling
 vars == <<clock, phase, sampled, lease, returned, calls, pending, joined, cooling>>

@@ -103,6 +103,6 @@ fn main() {
     assert(empty_vpc_is_observed);
 }
 
-} // verus!
+}
 #[cfg(not(inventory_verus))]
 fn main() {}

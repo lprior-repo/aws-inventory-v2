@@ -7,7 +7,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Mirrors `AssessmentAib05.Classify` outcomes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resolution {
     Matched,
@@ -26,8 +25,6 @@ pub enum ResolutionReason {
     NoResourceMatch,
 }
 
-/// One CUR line reduced to the fields the production resolution core consumes;
-/// mirrors `AssessmentAib05.Events` rows.
 #[derive(Clone, Copy)]
 pub struct AttributionInput {
     pub identity_valid: bool,
@@ -46,8 +43,6 @@ pub struct AttributionInput {
     pub amount: int,
 }
 
-/// Exact logical freshness predicate stated by the production decision
-/// function's Verus postcondition.
 spec fn inventory_current(input: AttributionInput) -> bool {
     input.inventory_finished_at >= 0 && input.usage_end >= 0 && input.report_as_of >= 0
         && input.max_age_ms >= 0 && input.inventory_finished_at >= input.usage_end
@@ -55,7 +50,6 @@ spec fn inventory_current(input: AttributionInput) -> bool {
         - input.inventory_finished_at <= input.max_age_ms
 }
 
-/// Links the abstract freshness predicate to the production executable helper.
 fn production_freshness_matches_spec(input: AttributionInput) -> (result: bool)
     ensures
         result == inventory_current(input),
@@ -68,7 +62,6 @@ fn production_freshness_matches_spec(input: AttributionInput) -> (result: bool)
     )
 }
 
-/// The production helper is the identity function on this evidence bit.
 fn production_ambiguity_matches_spec(already_matched: bool) -> (result: bool)
     ensures
         result == already_matched,
@@ -76,7 +69,6 @@ fn production_ambiguity_matches_spec(already_matched: bool) -> (result: bool)
     decision::candidate_match_is_ambiguous(already_matched)
 }
 
-/// The production relationship helper is the identity function on its bit.
 fn production_relationship_ambiguity_matches_spec(ambiguous: bool) -> (result: bool)
     ensures
         result == ambiguous,
@@ -84,7 +76,6 @@ fn production_relationship_ambiguity_matches_spec(ambiguous: bool) -> (result: b
     decision::ambiguous_relationship_takes_precedence(ambiguous)
 }
 
-/// The production evidence helper implements this exact logical condition.
 fn production_unique_evidence_matches_spec(
     valid: bool,
     ambiguous: bool,
@@ -104,8 +95,6 @@ fn production_unique_evidence_matches_spec(
     )
 }
 
-/// Mirrors the production order attribute_one -> resolve_unique_node ->
-/// validate_neighborhood over the verified decision primitives.
 spec fn classify_attribution(input: AttributionInput) -> Resolution {
     if !input.identity_valid || !input.usage_account_present {
         Resolution::Unresolved(ResolutionReason::InvalidIdentity)
@@ -157,8 +146,6 @@ pub open spec fn identity_conjunction(
     account_matches && region_matches && id_matches && kind_matches
 }
 
-/// Resolvable resource => the attributed line references the unique indexed
-/// candidate backed by complete evidence and a bounded scan.
 fn matched_line_references_unique_indexed_candidate(input: AttributionInput)
     ensures
         classify_attribution(input) == Resolution::Matched ==> input.candidates == 1
@@ -176,8 +163,6 @@ fn matched_line_references_unique_indexed_candidate(input: AttributionInput)
     let _bounded = decision::candidate_scan_is_bounded(1, _limit);
 }
 
-/// Candidate equality is the full account/region/id/kind conjunction; any
-/// mismatched field cannot match.
 fn identity_match_requires_all_fields(
     account_matches: bool,
     region_matches: bool,
@@ -202,8 +187,6 @@ fn identity_match_requires_all_fields(
     ));
 }
 
-/// No match => the unresolved line remains in the total: matched and
-/// unresolved totals always reconstitute the source amount.
 fn unresolved_line_remains_in_total(input: AttributionInput)
     ensures
         matched_total(input) + unresolved_total(input) == input.amount,
@@ -214,8 +197,6 @@ fn unresolved_line_remains_in_total(input: AttributionInput)
 {
 }
 
-/// Boundary: ambiguous relationship => unresolved-ambiguous, never an
-/// arbitrary winner.
 fn ambiguous_relationship_never_matches(input: AttributionInput)
     ensures
         input.identity_valid && input.usage_account_present && input.coverage_complete
@@ -239,8 +220,6 @@ fn multiple_candidates_never_arbitrarily_match(input: AttributionInput)
     assert(ambiguous == (input.candidates > 1));
 }
 
-/// A no-resource-match claim requires proven absence under current complete
-/// authority; stale or incomplete inventory never proves absence.
 fn absence_requires_current_complete_authority(input: AttributionInput)
     ensures
         classify_attribution(input) == Resolution::Unresolved(ResolutionReason::NoResourceMatch)
@@ -257,7 +236,6 @@ fn stale_inventory_never_proves_absence(input: AttributionInput)
 {
 }
 
-/// TLA row 11: valid identity, one fully evidenced candidate => Matched.
 pub open spec fn row_happy() -> AttributionInput {
     AttributionInput {
         identity_valid: true,
@@ -277,8 +255,6 @@ pub open spec fn row_happy() -> AttributionInput {
     }
 }
 
-/// TLA row 12: zero candidates, absence proven under current inventory =>
-/// unresolved NoResourceMatch with the negative amount retained.
 pub open spec fn row_no_match() -> AttributionInput {
     AttributionInput {
         identity_valid: true,
@@ -298,8 +274,6 @@ pub open spec fn row_no_match() -> AttributionInput {
     }
 }
 
-/// TLA row 14: ambiguous relationship with one candidate => unresolved
-/// ambiguous; incomplete scope evidence is not consulted for a winner.
 pub open spec fn row_ambiguous() -> AttributionInput {
     AttributionInput {
         identity_valid: true,
@@ -349,4 +323,4 @@ fn boundary_line_is_ambiguous_without_winner()
 fn main() {
 }
 
-} // verus!
+}

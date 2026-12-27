@@ -15,7 +15,7 @@ SpendDomain == {Missing, 0, 99, 100, 101, 12340, 50000}
 QuantityDomain == SpendDomain \union {1, 10, 12340}
 UsageDomain == {Missing, 0, 1, 42}
 LookbackDomain == {Missing, 0, 719, 720}
-Threshold == 0 \* production has no fixed dollar threshold; positive spend only
+Threshold == 0
 PeriodDomain == {202601, 202602, 202603, 202604}
 RateDomain == SpendDomain \union {1, 7, 10, 12340}
 SourceRowDomain == {Missing, 0, 1}

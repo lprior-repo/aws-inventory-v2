@@ -64,15 +64,10 @@ impl Record {
         Ok(Self(bytes))
     }
 
-    /// Copies only the selected map when its encoding is already canonical.
-    /// Other inputs use the regular conversion, including its validation errors.
     pub fn from_map_ref(map: MapRef<'_>) -> Result<Self, RecordError> {
         RecordView::from_map_ref(map).map(RecordView::into_record)
     }
 
-    /// Canonicalizes a map and adds a text field without building an owned value tree.
-    /// The field must be absent; callers that support inherited values should
-    /// validate those values before calling this method.
     pub fn from_map_ref_with_text_field(
         map: MapRef<'_>,
         field: FieldId,
@@ -108,8 +103,6 @@ fn insert_text_field(source: &[u8], field: FieldId, text: &str) -> Result<Record
     let old_header_len = decoder.position();
     let new_count = old_count.checked_add(1).ok_or(RecordError::SizeLimit)?;
 
-    // Map counts and unsigned integers have the same CBOR header length.
-    // Check the total before allocating, including 23 -> 24 field transitions.
     let capacity = source
         .len()
         .checked_sub(old_header_len)
@@ -118,8 +111,6 @@ fn insert_text_field(source: &[u8], field: FieldId, text: &str) -> Result<Record
         .and_then(|size| size.checked_add(minicbor::len(text)))
         .filter(|size| *size <= MAX_RECORD_BYTES)
         .ok_or(RecordError::SizeLimit)?;
-    // The source has already been checked for canonical ordering. Once a
-    // larger key is reached the remaining suffix can be copied verbatim.
     let mut split = old_header_len;
     for _ in 0..old_count {
         let key = readers::read_key(&mut decoder)?;

@@ -88,4 +88,4 @@ fn rejected_output_boundary_is_excluded() -> (out: bool)
 fn main() {
 }
 
-} // verus!
+}

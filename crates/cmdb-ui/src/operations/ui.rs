@@ -6,9 +6,6 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // Unselected face; `style_choice` swaps in the selected face. Focus keeps
-    // the resting face so a clicked card never falls back to the theme's grey
-    // focus fill.
     mod.widgets.OperationsMetric = ButtonFlatter{
         width: Fill height: Fill
         align: Align{x: 0.0 y: 0.5}
@@ -40,8 +37,6 @@ script_mod! {
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
     }
 
-    // An outcome tile: the whole card is the (text-less) filter button, with
-    // its count over a muted caption laid on top.
     let OperationsTile = View{width: Fill height: 56 flow: Overlay}
     let OperationsTileFace = View{
         width: Fill height: Fill
@@ -160,17 +155,12 @@ script_mod! {
         }
     }
 
-
-    // A donut: each segment's share sits on its own arc, separated from its
-    // neighbours by a 2 degree gap, with a faint track under the whole band.
     mod.draw.DrawOutcomeRing = mod.std.set_type_default() do #(DrawOutcomeRing::script_shader(vm)){
         ..mod.draw.DrawQuad
         pixel: fn(){
-            // Angles run clockwise from the top, in turns of the circle.
             let v = self.pos * self.rect_size - self.rect_size * 0.5
             let radius = length(v)
             let turn = fract(atan2(v.x, -v.y) / 6.2831853)
-            // A 9px band whose centre line is 30.5px from the middle of a 72px quad.
             let band = clamp(4.5 - abs(radius - 30.5) + 0.5, 0.0, 1.0)
             let e1 = self.fractions.x
             let e2 = e1 + self.fractions.y
@@ -178,7 +168,6 @@ script_mod! {
             let e4 = e3 + self.fractions.w
             let e5 = e4 + self.tail.x
             let e6 = e5 + self.tail.y
-            // Each segment is lit while the turn lies between its two boundaries.
             let lit1 = clamp(turn * 4096.0, 0.0, 1.0) * clamp((e1 - turn) * 4096.0, 0.0, 1.0)
             let lit2 = clamp((turn - e1) * 4096.0, 0.0, 1.0) * clamp((e2 - turn) * 4096.0, 0.0, 1.0)
             let lit3 = clamp((turn - e2) * 4096.0, 0.0, 1.0) * clamp((e3 - turn) * 4096.0, 0.0, 1.0)
@@ -187,14 +176,11 @@ script_mod! {
             let lit6 = clamp((turn - e5) * 4096.0, 0.0, 1.0) * clamp((e6 - turn) * 4096.0, 0.0, 1.0)
             let lit = lit1 + lit2 + lit3 + lit4 + lit5 + lit6
             let colour = vec3(0.333, 0.851, 0.796) * lit1 + vec3(0.941, 0.706, 0.161) * lit2 + vec3(0.780, 0.573, 0.918) * lit3 + vec3(0.490, 0.525, 0.588) * lit4 + vec3(1.0, 0.478, 0.565) * lit5 + vec3(0.306, 0.631, 1.0) * lit6
-            // Distance in turns to the nearest boundary, including the top seam.
             let gap1 = min(min(turn, 1.0 - turn), abs(turn - e1))
             let gap2 = min(abs(turn - e2), abs(turn - e3))
             let gap3 = min(abs(turn - e4), min(abs(turn - e5), abs(turn - e6)))
             let apart = min(gap1, min(gap2, gap3))
-            // Half a degree either side of each boundary is left open, antialiased.
             let seam = clamp((apart - 1.0 / 360.0) * 6.2831853 * radius + 0.5, 0.0, 1.0)
-            // The sweep draws clockwise from the top; a whole ring is never cut at the seam.
             let drawn = max(clamp((self.sweep - turn) * 6.2831853 * radius + 0.5, 0.0, 1.0), clamp((self.sweep - 0.9999) * 10000.0, 0.0, 1.0))
             let cover = seam * drawn * band
             let segment_alpha = lit * cover
@@ -236,7 +222,6 @@ script_mod! {
                     draw_text.text_style: theme.font_body_s
                 }
             }
-            // Shown while a refresh is in flight. Static on purpose: no frame requests.
             refresh_busy := RoundedView{
                 width: Fit height: 24 visible: false
                 flow: Right align: Align{y: 0.5}

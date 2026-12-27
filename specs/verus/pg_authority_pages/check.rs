@@ -78,7 +78,6 @@ fn run(cmd: &mut Command, expected: i32) -> Result<String> {
 }
 
 fn digest(path: &Path) -> Result<String> {
-    // Hash the exact bytes without letting arbitrary filenames affect the checksum output syntax.
     let mut cmd = Command::new("sha256sum");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
     let mut input = child.stdin.take().ok_or("checksum stdin unavailable")?;
@@ -389,7 +388,6 @@ fn native(repo: &Path, work: &Path, build: bool) -> Result<Option<BTreeSet<Recei
         )
     })();
     fs::write(&source, exact)?;
-    // An optionally retained target must not leave the mutant as its last built executable.
     if env::var_os("AUTHORITY_RECEIPT_TARGET_DIR").is_some() {
         build(175)?;
     }

@@ -118,4 +118,4 @@ fn proof_only_assigned_status_exposes_owner(status: u8) -> (admitted: bool)
 fn main() {
 }
 
-} // verus!
+}

@@ -15,8 +15,6 @@ use super::{
     SweepPlan, SweepSummary, WorkCommit, WorkLease, WorkSpec, work::transitions::encode_scope,
 };
 
-/// Bounds both queue state and the retained, owned publication inputs.
-/// Byte budgets count payload bytes; they do not represent process RSS.
 #[derive(Clone, Copy, Debug)]
 pub struct MemorySweepLimits {
     pub queue_scopes: NonZeroUsize,
@@ -27,8 +25,6 @@ pub struct MemorySweepLimits {
     pub seed_bytes: NonZeroUsize,
 }
 
-/// Account-local collection only. Never opens a SQL connection. The accepted
-/// inputs are not durable or externally queryable until a separate publication.
 pub struct MemorySweep {
     account: AccountId,
     registry: SchemaRegistry,
@@ -80,15 +76,11 @@ impl StagedWork {
     }
 }
 
-/// Admission can happen between work commits, not just at scan start.
-/// Replay seed input before the work item at this offset.
 pub struct MemorySeed {
     pub(in crate::inventory) before_item: usize,
     pub(in crate::inventory) work: Vec<WorkSpec>,
 }
 
-/// Non-publication result from a terminal, uncancelled collection. Its caller
-/// must still validate and atomically publish against the durable backend.
 pub struct MemoryTrace {
     pub(in crate::inventory) account: AccountId,
     pub(in crate::inventory) sweep: SweepId,
@@ -273,8 +265,6 @@ impl MemorySweep {
         }
         let sweep = page.lease.sweep().clone();
         self.active(&sweep, |active| {
-            // The scheduler treats a stale lease as a benign lost race. Do
-            // not put a sound staged prefix at risk for that rejected item.
             let (lease, fence) = active.prepare_lease(&page.lease, page.observed_at_ms)?;
             page.lease = lease;
             let item = BatchCommit { page, keep_ms };
@@ -298,8 +288,6 @@ impl MemorySweep {
             };
             let (repeated_token, kept) = active.queue.advance(&item.page, item.keep_ms)?;
             let result = CommitResult {
-                // A RAM trace has not mutated any durable resource rows. Report
-                // durable write statistics from publication, not collection.
                 stats: ChangeStats::default(),
                 next_generation: (!item.page.done && !repeated_token)
                     .then_some(item.page.lease.generation()),

@@ -22,7 +22,6 @@ spec fn encoded_byte_count_spec(raw_bytes: usize) -> int {
     })) + 63
 }
 
-/// A valid bounded request is admitted by the production dimension gate.
 fn valid_bounded_request_is_admitted(width: usize, height: usize) -> (answer: bool)
     requires
         width == 1024,
@@ -38,8 +37,6 @@ fn valid_bounded_request_is_admitted(width: usize, height: usize) -> (answer: bo
     admitted
 }
 
-/// Raw buffer sizing for the accepted bounded request stays inside the
-/// production memory limit, so the allocation the preflight admits is bounded.
 fn bounded_request_raw_bytes_stay_within_memory_limit() -> (answer: bool)
     requires
         1024usize * 1024usize == 1_048_576,
@@ -65,8 +62,6 @@ fn bounded_request_raw_bytes_stay_within_memory_limit() -> (answer: bool)
     raw <= decision::MAX_PNG_MEMORY_BYTES
 }
 
-/// The empty graph's single-cell canvas follows the same checked sizing and
-/// memory preflight before either buffer is allocated.
 fn empty_graph_dimensions_are_admitted_and_bounded() -> (answer: bool)
     ensures
         answer == true,
@@ -91,8 +86,6 @@ fn empty_graph_dimensions_are_admitted_and_bounded() -> (answer: bool)
     admitted && memory
 }
 
-/// Both single-dimension maxima and the exact pixel-budget boundary remain
-/// accepted by the production dimension gate.
 fn accepted_dimension_boundaries_are_admitted() -> (answer: bool)
     ensures
         answer == true,
@@ -108,8 +101,6 @@ fn accepted_dimension_boundaries_are_admitted() -> (answer: bool)
     max_width && max_height && exact_pixels
 }
 
-/// Encoded sizing for the accepted bounded request stays inside the
-/// production output byte limit.
 fn bounded_request_encoded_bytes_stay_within_output_limit() -> (answer: bool)
     ensures
         answer == true,
@@ -151,8 +142,6 @@ fn bounded_request_encoded_bytes_stay_within_output_limit() -> (answer: bool)
     decision::memory_admitted(raw, encoded)
 }
 
-/// An oversized request (width beyond the production width limit) is excluded:
-/// the dimension gate rejects it, so no buffer sizing and no allocation happen.
 fn oversized_width_is_excluded_before_allocation() -> (answer: bool)
     ensures
         answer == true,
@@ -170,8 +159,6 @@ fn oversized_width_is_excluded_before_allocation() -> (answer: bool)
     !admitted
 }
 
-/// A request exceeding the pixel budget (tall-but-narrow case) is also
-/// excluded by the production dimension gate before any allocation.
 fn oversized_pixel_budget_is_excluded_before_allocation() -> (answer: bool)
     ensures
         answer == true,
@@ -188,7 +175,6 @@ fn oversized_pixel_budget_is_excluded_before_allocation() -> (answer: bool)
     !admitted
 }
 
-/// A zero dimension is excluded before any allocation.
 fn zero_dimension_is_excluded_before_allocation() -> (answer: bool)
     ensures
         answer == true,
@@ -201,8 +187,6 @@ fn zero_dimension_is_excluded_before_allocation() -> (answer: bool)
     !admitted
 }
 
-/// The raw-byte sizing function is total and exact for every admitted
-/// bounded dimension pair (no overflow before allocation on admitted input).
 fn raw_byte_count_is_exact_for_admitted_dimensions(width: usize, height: usize) -> (answer: bool)
     requires
         dims_admitted_spec(width, height),
@@ -217,9 +201,6 @@ fn raw_byte_count_is_exact_for_admitted_dimensions(width: usize, height: usize) 
     raw.is_some()
 }
 
-/// Every dimension-admitted request has an exact raw size within the render
-/// memory limit; the subsequent encoded-size and combined-memory gates still
-/// run before allocation.
 fn raw_byte_count_stays_within_memory_for_admitted_dimensions(
     width: usize,
     height: usize,
@@ -265,8 +246,6 @@ fn raw_byte_count_stays_within_memory_for_admitted_dimensions(
     raw <= decision::MAX_PNG_MEMORY_BYTES
 }
 
-/// The encoded-byte sizing function is total and exact for every raw size
-/// within the production memory limit (no overflow before allocation).
 fn encoded_byte_count_is_exact_for_bounded_raw(raw_bytes: usize) -> (answer: bool)
     requires
         raw_bytes <= decision::MAX_PNG_MEMORY_BYTES,
@@ -284,4 +263,4 @@ fn encoded_byte_count_is_exact_for_bounded_raw(raw_bytes: usize) -> (answer: boo
 fn main() {
 }
 
-} // verus!
+}

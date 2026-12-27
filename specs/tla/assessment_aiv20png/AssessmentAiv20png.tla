@@ -1,12 +1,6 @@
 ---- MODULE AssessmentAiv20png ----
 EXTENDS Naturals, FiniteSets
 
-\* ID-specific bounded model for the aiv20 Render PNG map bead: the native
-\* PNG rendering adapter's preflight decision core (png/decision.rs).
-\* It shows that a valid bounded request allocates, publishes a bounded PNG,
-\* and that an oversized request is typed-rejected before any allocation with
-\* no stale publication surviving.
-
 CONSTANTS ReqW, ReqH, RejectW, RejectH, MaxW, MaxH, MaxPixels, MaxMemory, MaxBytes
 
 VARIABLES phase, width, height, rawBytes, encodedBytes,
@@ -17,14 +11,11 @@ vars == <<phase, width, height, rawBytes, encodedBytes,
 
 Phases == {"idle", "preflight", "allocating", "ready", "published", "rejected"}
 
-\* Production limits mirrored from png/decision.rs (MAX_PNG_*).
 DimsAdmitted(w, h) ==
     h > 0 /\ w > 0 /\ w <= MaxW /\ h <= MaxH /\ w <= MaxPixels \div h
 
-\* (width * 4 + 1) * height: one filter byte per RGBA row.
 RawBytes(w, h) == (w * 4 + 1) * h
 
-\* Stored-block overhead: 5 bytes per 65535-byte deflate block + 63 fixed.
 EncodedBytes(r) == r + 5 * (r \div 65535 + (IF r % 65535 > 0 THEN 1 ELSE 0)) + 63
 
 MemoryAdmitted(r, e) ==
@@ -47,7 +38,6 @@ Init ==
   /\ published = FALSE
   /\ attempts = 0
 
-\* Three bounded requests: valid, oversized rejection, then valid recovery.
 Request ==
   /\ phase \in {"idle", "published", "rejected"}
   /\ attempts < 3
@@ -60,7 +50,6 @@ Request ==
   /\ rawBytes' = 0
   /\ encodedBytes' = 0
 
-\* Bounded request passes preflight; buffers are sized before allocation.
 Admit ==
   /\ phase = "preflight"
   /\ PreflightAdmitted(width, height)
@@ -69,8 +58,6 @@ Admit ==
   /\ phase' = "allocating"
   /\ UNCHANGED <<allocated, published, attempts, width, height>>
 
-\* Oversized or invalid request is typed-rejected before any allocation and
-\* clears any earlier publication (no stale successful result).
 Reject ==
   /\ phase = "preflight"
   /\ ~PreflightAdmitted(width, height)
@@ -81,7 +68,6 @@ Reject ==
   /\ encodedBytes' = 0
   /\ UNCHANGED <<width, height, attempts>>
 
-\* Allocation happens only after preflight admitted the bounds.
 Allocate ==
   /\ phase = "allocating"
   /\ allocated' = TRUE

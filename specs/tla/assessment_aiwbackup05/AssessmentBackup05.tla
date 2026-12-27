@@ -23,7 +23,6 @@ OverflowBound == 1000000
 NoSavings == OverflowBound + 1
 PriceScale == 1000000
 
-
 Day == 1
 Lookback == 30
 Threshold == 100
@@ -48,7 +47,6 @@ ProtectionDomain == {"none", "enforced", "missing"}
 RetentionDomain == {"none", "locked", "missing"}
 AbsenceProofDomain == {"trusted", "missing"}
 ClusterOwnershipDomain == {"absent", "active", "missing"}
-
 
 Evidence(id, scope, kind, start, end, status, gib, locked, protection, retention) ==
     [id |-> id, scope |-> scope, kind |-> kind, storageClass |-> "warm",
@@ -111,9 +109,6 @@ ProductFits(gib, rate) ==
     /\ gib * RateAmount(rate) <= OverflowBound
     /\ MonthlyCost(gib, rate) <= OverflowBound
 
-\* measured is the evidence-side result of the measured-charge check: "matches" means the
-\* measured charge equals MonthlyCost at the bound rate; "mismatch", "missing" and "negative"
-\* are the rejected cases, in the order the Rust classifier applies them.
 ThresholdClass(cost, threshold) ==
     IF cost > 0 /\ cost >= threshold THEN "priced" ELSE "below-threshold"
 
@@ -310,9 +305,6 @@ RateZero == 0
 RateHundred == 100
 RateMax == 5000
 AmountDomain == {0, 1, 90, 97, 100, 500}
-
-
-
 
 Call(ev, rate, lookback, current_finding, finding_matches) ==
 

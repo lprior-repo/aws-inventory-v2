@@ -201,8 +201,6 @@ async fn check_lane_resume(pool: &PgPool) -> TestResult {
         .execute(&mut *blocker)
         .await?;
 
-    // Drop the initializer while its first lane is blocked. Partial progress
-    // must be visible from another connection without advertising readiness.
     tokio::select! {
         finished = schema::initialize(pool, &registry) => {
             finished?;

@@ -1,11 +1,7 @@
-//! Hit-testing edges: which drawn relationship curve lies under a pointer.
-
 use makepad_widgets::{DVec2, dvec2};
 
-/// Samples taken along each curve when measuring its distance to the pointer.
 const SAMPLES: u32 = 24;
 
-/// A cubic bezier in screen space, exactly as the canvas paints an edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct EdgeCurve {
     pub(crate) start: DVec2,
@@ -14,9 +10,6 @@ pub(crate) struct EdgeCurve {
     pub(crate) end: DVec2,
 }
 
-/// The curve an edge is drawn and hit along: from `start` to `end`, bent by `bend`
-/// (positive bends right, out of the source). Same-tier edges bend on both ends.
-/// The painter and the hit test both build their curves here.
 pub(crate) fn curve(start: DVec2, end: DVec2, bend: f64) -> EdgeCurve {
     let same_tier = (end.x - start.x).abs() < 1.0;
     EdgeCurve {
@@ -34,7 +27,6 @@ pub(crate) fn curve(start: DVec2, end: DVec2, bend: f64) -> EdgeCurve {
     }
 }
 
-/// What makes a relationship the same one across graph rebuilds: its endpoints and relation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct EdgeKey {
     pub(crate) from: String,
@@ -42,13 +34,10 @@ pub(crate) struct EdgeKey {
     pub(crate) relation: String,
 }
 
-/// The slot holding `key` among the drawn edges' keys (one entry per drawn edge, `None`
-/// where an edge has no key), or `None` when the relationship is no longer drawn.
 pub(crate) fn find_edge(slots: &[Option<EdgeKey>], key: &EdgeKey) -> Option<usize> {
     slots.iter().position(|slot| slot.as_ref() == Some(key))
 }
 
-/// Index of the curve nearest `point` within `tolerance` pixels; ties keep the earlier curve.
 pub(crate) fn nearest_edge(point: DVec2, edges: &[EdgeCurve], tolerance: f64) -> Option<usize> {
     let mut best: Option<(usize, f64)> = None;
     for (index, curve) in edges.iter().enumerate() {
@@ -71,8 +60,6 @@ fn curve_distance(point: DVec2, curve: &EdgeCurve) -> f64 {
     nearest
 }
 
-/// The point at parameter `t` of the cubic bezier (components in `f64`, so no
-/// operator on `DVec2` is needed for the arithmetic lint).
 fn bezier_point(curve: &EdgeCurve, t: f64) -> DVec2 {
     let u = 1.0 - t;
     let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
@@ -98,7 +85,6 @@ fn segment_distance(point: DVec2, a: DVec2, b: DVec2) -> f64 {
 mod tests {
     use super::*;
 
-    /// A straight-looking edge along the x axis from (0,0) to (100,0).
     fn flat(y: f64) -> EdgeCurve {
         EdgeCurve {
             start: dvec2(0.0, y),

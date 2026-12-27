@@ -25,7 +25,6 @@ fn rows(ids: &[&str]) -> Vec<Row> {
     ids.iter().map(|id| row(id, "AWS::EC2::VPC")).collect()
 }
 
-/// Runs `body` against the real application's table widget.
 fn with_table<T>(
     app: &App,
     cx: &mut Cx,
@@ -421,14 +420,12 @@ fn given_loaded_rows_when_reading_facets_then_options_are_ranked_and_counted() -
 const HOUR_MS: i64 = 3_600_000;
 const SIXTY_DAYS_MS: i64 = 60 * 24 * HOUR_MS;
 
-/// A VPC row changed `age_ms` before the wall clock, or never when `None`.
 fn changed_row(id: &str, age_ms: Option<i64>) -> Row {
     let mut row = row(id, "AWS::EC2::VPC");
     row.last_changed_ms = age_ms.map(|age| now_ms().saturating_sub(age));
     row
 }
 
-/// One row changed an hour ago, one sixty days ago and one never.
 fn three_changes() -> Vec<Row> {
     vec![
         changed_row("fresh", Some(HOUR_MS)),
@@ -488,7 +485,6 @@ fn given_a_changed_window_when_a_view_is_saved_then_the_file_has_no_trace_of_it_
         kind: Some("AWS::EC2::VPC".into()),
         ..Filter::default()
     };
-    // A saved view is written from the filter alone; the window is not an input.
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("views.tsv");
     let mut workspace = Workspace::default();
@@ -505,8 +501,6 @@ fn given_a_changed_window_when_a_view_is_saved_then_the_file_has_no_trace_of_it_
     for trace in ["changed", "Day", "Week", "Month"] {
         assert!(!text.contains(trace), "saved view mentions {trace}: {text}");
     }
-    // Applying a saved view (the Apply filter action) changes the filter and
-    // leaves the CHANGED window as it was.
     with_gated_worker(&mut app, |app| {
         app.open_inventory_filter(&mut cx, filter.clone());
     });
@@ -520,7 +514,6 @@ fn given_a_changed_window_when_a_page_lands_with_a_hidden_first_row_then_a_shown
 -> TestResult {
     let (mut cx, app) = app()?;
     set_window(&app, &mut cx, ChangedWithin::Day)?;
-    // The page's first row is outside the window; only `fresh` is shown.
     snapshot_rows(
         &app,
         &mut cx,

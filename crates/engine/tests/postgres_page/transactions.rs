@@ -206,8 +206,6 @@ async fn independent_partial_member_and_same_sweep_observation_protect_child() -
             "{first:?}"
         );
 
-        // A partial root blocks the whole sweep from advancing any membership
-        // retirement evidence, even when another source completed.
         member_round(store, "member-partial", 30, false, true, &["kept"]).await?;
         assert_eq!(
             member_state(pool).await?,
@@ -226,8 +224,6 @@ async fn independent_partial_member_and_same_sweep_observation_protect_child() -
             ]
         );
 
-        // Both final memberships vanish. Seed just one child directly so its
-        // new observation is independent of either source's omitted membership.
         member_round(store, "member-last-miss", 40, false, false, &["kept"]).await?;
         assert!(member_state(pool).await?.is_empty());
         assert_eq!(
@@ -282,7 +278,6 @@ async fn member_round(
         .claim_batch(&SweepId::new(sweep.to_owned())?, at, 10_000, count)
         .await?;
     assert_eq!(leases.len(), work.len());
-    // Commit the plain root first to establish and retain all parent FKs.
     leases.sort_by_key(|lease| lease.scope().parent().is_some());
     for lease in leases {
         let parent = lease.scope().parent().map(|key| key.id.as_str());
@@ -416,8 +411,6 @@ async fn copy_collision(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     store
         .commit_page(pages::page(first, vec![old()?], 1, 2))
         .await?;
-    // A sequence survives savepoint rollback. Force the first typed write
-    // to fail after resources were copied. The staged retry must succeed.
     sqlx::raw_sql(
         "CREATE SEQUENCE inventory.attempts;
         CREATE FUNCTION inventory.reject_once() RETURNS trigger LANGUAGE plpgsql AS $$

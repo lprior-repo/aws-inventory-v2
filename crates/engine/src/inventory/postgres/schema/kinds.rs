@@ -10,10 +10,6 @@ const BATCH_SIZE: usize = 500;
 const LANES: [i32; 4] = [0, 1, 2, 3];
 const LANE_BATCH: usize = BATCH_SIZE / LANES.len();
 
-/// Split each 500-kind window into four independently restartable transactions.
-/// Registry order is canonical for a catalog digest. Each kind therefore gets
-/// the same lane even when a competing installer has already created some.
-/// The database-wide lane locks bound concurrent DDL to 500 kinds in total.
 pub(super) async fn create_all(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {
     let schemas = registry.schemas();
     let batches = schemas.chunks(BATCH_SIZE);
@@ -84,9 +80,6 @@ async fn create_batch(
         sqlx::raw_sql(ddl).execute(&mut *tx).await?;
     }
     if !kinds.is_empty() {
-        // Both catalogs consume exactly the same bounded batch. Keep kind
-        // membership as the dependency of the schema insert and bind the
-        // strings once. DDL and metadata still roll back together.
         sqlx::query(
             "WITH input AS MATERIALIZED (
                 SELECT * FROM UNNEST($1::text[],$2::text[],$3::bytea[]) i(kind,table_name,definition)
@@ -105,8 +98,6 @@ async fn create_batch(
     Ok(())
 }
 
-/// Exclusive for serial installers, shared DDL setup, upgrades and publication.
-/// Each parallel batch takes the shared form first, then exactly one lane lock.
 pub(super) async fn lock(tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('inventory.schema_init',0))")
         .execute(&mut **tx)

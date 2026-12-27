@@ -46,9 +46,7 @@ pub struct StoredResource {
     pub name: Option<String>,
     pub content_hash: ContentHash,
     pub record: inventory_core::record::Record,
-    /// Epoch milliseconds when this inventory resource was first observed.
     pub first_seen_ms: i64,
-    /// Epoch milliseconds when its persisted content last changed.
     pub last_changed_ms: i64,
     pub tags: Vec<ResourceTag>,
     pub tags_truncated: bool,
@@ -61,9 +59,7 @@ pub struct ResourceRow {
     pub name: Option<String>,
     pub content_hash: ContentHash,
     pub record_bytes: usize,
-    /// Epoch milliseconds when this inventory resource was first observed.
     pub first_seen_ms: i64,
-    /// Epoch milliseconds when its persisted content last changed.
     pub last_changed_ms: i64,
     pub tags: Vec<ResourceTag>,
     pub tags_truncated: bool,
@@ -99,7 +95,6 @@ pub struct ResourceRowPage {
     pub truncated: bool,
 }
 
-/// A bounded keyset slice without a matching-set count.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceRowSlice {
     pub rows: Vec<ResourceRow>,
@@ -141,7 +136,6 @@ pub struct LodSummary {
     pub isolated_resources: u64,
 }
 
-/// Reviewed operator hints. Never include free-form provider messages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScopeIssue {
     ServiceError,
@@ -218,7 +212,6 @@ pub struct ScopeFreshness {
     pub sweep_id: String,
     #[serde(serialize_with = "serialize_outcome")]
     pub outcome: inventory_core::inventory::ScopeOutcome,
-    /// Local display only. Keep the exported history format stable.
     #[serde(skip)]
     pub issue: Option<ScopeIssue>,
     pub failure_reason: Option<ScopeFailureReason>,
@@ -246,26 +239,19 @@ pub struct ScopeOutcomeCounts {
     pub unobserved: u64,
 }
 
-/// Which latest scope outcomes a freshness query lists.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ScopeOutcomeSelection {
     #[default]
     All,
-    /// A collection attempt failed or completed only partially.
     FailedOrPartial,
-    /// Unobserved because the service has no reviewed regional endpoint.
     Excluded,
-    /// Unobserved after a direct or cached DNS lookup failure.
     DnsFailure,
     Only(inventory_core::inventory::ScopeOutcome),
 }
 
-/// Filters applied to every stored scope before the freshness page is cut.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScopeFreshnessQuery {
     pub outcomes: ScopeOutcomeSelection,
-    /// Case-insensitive substring of `account/region service:operation sweep`;
-    /// blank matches every scope.
     pub search: String,
 }
 
@@ -274,21 +260,16 @@ pub struct ScopeFreshnessReport {
     pub now_ms: i64,
     pub scopes: Vec<ScopeFreshness>,
     pub total_scopes: u64,
-    /// Scopes matching the query; `scopes` holds at most the page limit of them.
     pub matching_scopes: u64,
     pub counts: ScopeOutcomeCounts,
 }
 
-/// Persisted work that still needs to settle, including work seeded before a
-/// sweep manifest exists. A leased scope can still need to be reclaimed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct PendingScopeCounts {
     pub queued: u64,
     pub leased: u64,
 }
 
-/// Active work and stored observations from the same database snapshot.
-/// A scope can appear in both sections; these counts are not additive.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ScopeCoverageReport {
     pub observation_history: ScopeFreshnessReport,
@@ -380,7 +361,6 @@ pub struct GraphEdge {
     pub provenance: String,
 }
 
-/// Maximum endpoints read together by a topology search.
 pub const FRONTIER_BATCH: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,6 +1,3 @@
-//! The pre-index scanner is an independent lookup/ordering oracle. These tests
-//! compare exact error text as well as acceptance, including ignored metadata.
-
 mod generated;
 mod mutations;
 mod opaque;

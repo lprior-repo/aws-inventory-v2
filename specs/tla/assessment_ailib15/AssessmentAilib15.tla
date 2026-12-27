@@ -8,7 +8,6 @@ ScopeA == <<"111111111111", "us-east-1", NativeKind>>
 ScopeB == <<"222222222222", "us-west-2", NativeKind>>
 Scopes == {ScopeA, ScopeB}
 ResourceIds == {"alpha", "beta", "gamma", "delta", "epsilon"}
-\* SqlNull is a distinct model value for SQL NULL, not the text "NULL".
 SqlNull == "SQL_NULL"
 Statuses == {"ACTIVE", "PROVISIONING", SqlNull}
 
@@ -30,8 +29,6 @@ Fixture == [id \in ResourceIds |->
                              state_observed |-> TRUE, detail |-> "complete"]]
 ConflictingAlpha == [Fixture["alpha"] EXCEPT !.state = "PROVISIONING"]
 FixtureOrder == <<"alpha", "beta", "gamma", "delta", "epsilon">>
-\* Count maps are functions even when empty; bare {} would make TLC compare
-\* incompatible empty-set and empty-function values in TypeOK.
 EmptyResult == [identifiers |-> {},
                 count_by_account |-> [account \in {} |-> 0],
                 count_by_region |-> [region \in {} |-> 0],

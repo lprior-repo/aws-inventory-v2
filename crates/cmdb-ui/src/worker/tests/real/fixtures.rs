@@ -88,8 +88,6 @@ pub(crate) fn ui_edge(edge: &inventory_read::model::GraphEdge) -> TestResult<cra
     })
 }
 
-/// A deployment rule for fixtures whose example kinds the real rule does not
-/// know: every stored record is a deployed resource.
 pub(crate) fn everything_deployed(
     _stored: inventory_deployment::Stored<'_>,
     _catalog: inventory_core::catalog::Catalog<'_>,

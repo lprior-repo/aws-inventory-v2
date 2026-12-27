@@ -159,4 +159,4 @@ fn main() {
     assert(conserved == grouped_projection_conserves_members_spec(0, 320, 320));
 }
 
-} // verus!
+}

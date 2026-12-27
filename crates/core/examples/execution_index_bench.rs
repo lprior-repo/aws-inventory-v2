@@ -1,5 +1,3 @@
-//! Catalog preparation and consumer-lookup microbenchmark; no AWS or database I/O.
-
 #[path = "execution_index_bench/legacy.rs"]
 mod legacy;
 

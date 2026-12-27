@@ -1,4 +1,3 @@
-//! Standalone Moon proof runner, not an inventory runtime dependency.
 #![forbid(unsafe_code)]
 #[path = "../../../crates/engine/src/inventory/work/continuation_deadline.rs"]
 mod decision;

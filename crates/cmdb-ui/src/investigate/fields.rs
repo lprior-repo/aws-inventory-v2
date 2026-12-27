@@ -3,11 +3,6 @@ use inventory_core::record::FieldId;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-/// Compact copy of the reviewed catalog's global field registry.
-///
-/// Field IDs are dense and 1-based; `ends[id - 1]` is the end offset of that
-/// field's name inside `text`. Only the names are retained, never the full
-/// catalog bytes.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct FieldNames {
     text: String,
@@ -23,7 +18,6 @@ impl FieldNames {
         Self::from_names(names).ok_or_else(|| "field registry exceeds 4 GiB".to_owned())
     }
 
-    /// Builds the table from names in field-ID order (the first name is ID 1).
     pub fn from_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<Self> {
         let mut table = Self::default();
         for name in names {
@@ -44,11 +38,9 @@ impl FieldNames {
     }
 }
 
-/// How interned record field IDs are presented to the operator.
 #[derive(Clone, Debug)]
 pub enum FieldLabels {
     Resolved(Arc<FieldNames>),
-    /// The reviewed catalog could not be loaded; the reason is shown to the operator.
     Unavailable(Arc<str>),
 }
 

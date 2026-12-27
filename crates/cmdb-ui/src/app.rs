@@ -42,13 +42,10 @@ pub struct App {
     ui: WidgetRef,
     #[rust]
     view_mode: ViewMode,
-    /// The window's width in points at the last geometry change; 0 until one arrives.
     #[rust]
     window_width: f64,
-    /// The window's height in points at the last geometry change; 0 until one arrives.
     #[rust]
     window_height: f64,
-    /// Whether the canvas gesture hint has moved to the footer for a compact window.
     #[rust]
     hint_in_footer: bool,
     #[rust]
@@ -59,18 +56,14 @@ pub struct App {
     compact_inspector_open: bool,
     #[rust]
     map_focus: bool,
-    /// The explorer panel's open state; `None` follows the window width.
     #[rust]
     explore_panel_pref: Option<bool>,
-    /// The find box's text and the match Enter last landed on.
     #[rust]
     explore_find_query: String,
     #[rust]
     explore_find_at: Option<usize>,
-    /// The last explorer request ticket handed out.
     #[rust]
     explore_ticket: u64,
-    /// Whether the panel's Neighbours and Legend bodies are collapsed.
     #[rust]
     explore_neighbours_closed: bool,
     #[rust]
@@ -99,8 +92,6 @@ pub struct App {
     topology_impact: crate::topology_impact::TopologyImpact,
     #[rust]
     comparison_path_queued: bool,
-    /// Explicit neighborhood exploration temporarily hides path/impact overlays
-    /// without discarding their endpoints or pending state.
     #[rust]
     topology_overlay_hidden: bool,
     #[rust]
@@ -125,47 +116,34 @@ pub struct App {
     frame_time_recorder: Option<FrameTimeRecorder>,
     #[rust]
     frame_harness: Option<crate::frame_harness::FrameHarness>,
-    /// The text the palette last matched, so matches are computed only on change.
     #[rust]
     palette_query: String,
     #[rust]
     palette_items: Vec<crate::palette::PaletteItem>,
-    /// The highlighted result row.
     #[rust]
     palette_cursor: usize,
-    /// Whether the palette's open and close fade snaps, as Reduce motion sets
-    /// it. Off until the toggle is turned on, when the palette fades for 120ms.
     #[rust]
     palette_fade_snaps: bool,
-    /// Draws left to give the palette's input the keyboard after it opens.
     #[rust]
     focus_palette_attempts: u8,
-    /// The explorer's accumulated graph for the Relationships canvas.
     #[rust]
     explore: crate::explore::ExploreGraph,
-    /// The loads the explorer waits for, routed by root and generation.
     #[rust]
     explore_pending: crate::explore::pending::Pendings,
     #[rust]
     explore_outbox: crate::explore::pending::Outbox<exploration::Load>,
-    /// The stack the explorer has selected, by its stable id.
     #[rust]
     explore_stack: Option<String>,
-    /// The first answer the explorer was seeded with; Start over returns to it.
     #[rust]
     explore_seed: Option<crate::explore::Hood>,
     #[rust]
     explore_seed_rows: std::collections::BTreeMap<String, crate::data::Row>,
-    /// Rows the explorer has seen, by key, for selection and expansion.
     #[rust]
     explore_rows: std::collections::BTreeMap<String, crate::data::Row>,
-    /// Set by a seed so the next draw reframes the graph instead of keeping the camera.
     #[rust]
     explore_reframe: bool,
-    /// The row of a seed that did not load; the Retry control seeds it again.
     #[rust]
     explore_failed: Option<crate::data::Row>,
-    /// The Ontology tab's schema read and its selection.
     #[rust]
     ontology: crate::ontology::ui::OntologyScreen,
 }
@@ -309,7 +287,6 @@ impl App {
         self.set_changed_within(cx, ChangedWithin::Any);
     }
 
-    /// Applies a CHANGED rail window to the loaded rows and redraws the rail.
     fn set_changed_within(&mut self, cx: &mut Cx, window: ChangedWithin) {
         if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
             table.set_changed_within(cx, window);
@@ -508,7 +485,6 @@ impl App {
         }
     }
 
-    /// Shows or hides the one shared hover tip.
     pub(crate) fn apply_tip(&mut self, cx: &mut Cx, request: TipRequest) {
         if let Some(mut tip) = self
             .ui

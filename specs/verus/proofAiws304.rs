@@ -195,7 +195,6 @@ fn witness_retention_blocks_economic_claim_and_remediation() {
     assert(result.remediation.is_none());
 }
 
-/// Universal obligations for the production evaluators' checked price paths.
 fn witness_real_core_pricing_contract(check: CheckId, evidence: ObjectEvidence) {
     let result = evaluate_check(check, evidence);
     match result.economic_effect {

@@ -1,4 +1,3 @@
-//! Check the RDS managed-DB proration decision with Flux, independently of TLC and Verus.
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -36,9 +35,6 @@ fn output(result: &Output) -> String {
     )
 }
 
-/// Strip only the driver's two exact SGR tags: bold-on `\x1b[1m` and reset
-/// `\x1b[0m`. Any other escape sequence is left in place, so a malformed or
-/// spliced escape cannot smuggle text past the anchored parser.
 fn strip_ansi_sgr(text: &str) -> String {
     if !text.contains('\u{1b}') {
         return text.to_string();
@@ -46,10 +42,6 @@ fn strip_ansi_sgr(text: &str) -> String {
     text.replace("\u{1b}[1m", "").replace("\u{1b}[0m", "")
 }
 
-/// One anchored summary candidate: `summary. N functions processed: N checked;
-/// 0 trusted; 0 ignored. M constraints solved. Finished in Tms`, where the
-/// colored driver wraps `summary.` in bold SGR and the trailing time in a
-/// final reset.
 fn parse_summary(line: &str) -> bool {
     let line = strip_ansi_sgr(line);
     let line = line.trim();
@@ -99,8 +91,6 @@ fn valid_milliseconds(value: &str) -> bool {
 }
 
 fn exact_positive_receipt(stdout: &[u8], stderr: &[u8]) -> bool {
-    // Exactly one recognized summary prefix, with its entire pinned receipt
-    // and numeric duration validated below.
     let stdout = String::from_utf8_lossy(stdout);
     let stderr = String::from_utf8_lossy(stderr);
     let mut summaries = stdout
@@ -299,16 +289,6 @@ fn main() -> io::Result<()> {
     )?;
 
     let bytes = fs::read_to_string(&source)?;
-    // Discriminating mutant: the instance quotient must actually be divided by
-    // 3_600 on the production arithmetic. A division-only mutant is NOT
-    // discriminating: the removed division also changes the recomposition
-    // guards, so the mutant returns `None` for every nonzero input and
-    // `Some(0)` only at `seconds == 0` — every value it can return still
-    // satisfies the refined `Option` postcondition, which constrains only the
-    // `Some` payload. Flux correctly accepted it. Instead, the mutant removes
-    // the division AND the recomposition guards, so the undivided
-    // `scaled_seconds` escapes through `Some` and only the production
-    // postcondition `v * 3600 == seconds * 10000000000` can reject it.
     let original = concat!(
         "\n    let quotient = scaled_seconds / 3_600;\n",
         "    let recomposed = checked_product(quotient, 3_600)?;\n",
@@ -384,7 +364,6 @@ mod tests {
     use super::{CONSTRAINT_COUNT, FUNCTION_COUNT, POSITIVE_SUMMARY, exact_positive_receipt};
 
     fn colored_summary() -> String {
-        // Match the pinned driver's colored `summary.` prefix and trailing stats.
         format!("\u{1b}[1msummary.\u{1b}[0m {POSITIVE_SUMMARY} Finished in 229.46ms\u{1b}[0m")
     }
 

@@ -1,10 +1,3 @@
-//! Production-linked Flux wrapper for the H05 history decision core.
-//!
-//! Import-only shim in the `proofaih04.rs` style: every function below calls a
-//! `pub(super)` production function from the history decision or selector
-//! module under a Flux refinement signature, so `flux` checks the real
-//! implementation, not a copy.
-
 #[path = "../../crates/assessment/src/history/h05/decision.rs"]
 mod decision;
 

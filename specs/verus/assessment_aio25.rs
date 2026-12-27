@@ -106,4 +106,4 @@ fn representability_matches_checked_subtraction(as_of: i64, deadline: i64) {
 fn main() {
 }
 
-} // verus!
+}

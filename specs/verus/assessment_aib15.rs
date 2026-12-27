@@ -90,4 +90,4 @@ fn production_aggregation_sums_same_bucket(a: i64, b: i64) -> (total: Option<i64
     decision::checked_add_cents(a, b)
 }
 
-} // verus!
+}

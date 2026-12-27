@@ -84,9 +84,6 @@ impl InvestigationReader {
         }));
     }
 
-    /// Events published since the last drain and whether the reader thread has
-    /// exited. A live reader still holds the event sender, so a disconnected
-    /// receiver means the thread is gone even if it never reported `Stopped`.
     pub fn drain(&self) -> (Vec<ReaderEvent>, bool) {
         drain_events(&self.events)
     }
@@ -121,8 +118,6 @@ impl Drop for InvestigationReader {
     }
 }
 
-/// One open database plus its field-name registry, loaded once in the
-/// background so the first record read is not serialized behind it.
 struct Session {
     url: String,
     database: Arc<Database>,
@@ -137,7 +132,6 @@ struct PortableSession {
 enum FieldLoad {
     Pending(TaskHandle<Result<FieldLabels, FieldLabels>>),
     Ready(FieldLabels),
-    /// The last load failed on a database error; the next request retries it.
     Retry,
 }
 
@@ -170,8 +164,6 @@ impl Drop for Session {
     }
 }
 
-/// `Ok` is final for this database (resolved, absent or malformed catalog);
-/// `Err` is a transient read failure worth retrying.
 async fn load_field_labels(database: &Database) -> Result<FieldLabels, FieldLabels> {
     let unavailable = |reason: String| FieldLabels::Unavailable(Arc::from(reason));
     match database.reviewed_catalog().await {
@@ -228,9 +220,6 @@ fn run(
                         });
                         break 'request;
                     }
-                    // A detail read is a new evidence decision. Re-reading the
-                    // bounded export prevents a cached valid record from
-                    // surviving a failed refresh of the same path.
                     let open = match portable::read(&config) {
                         Ok(snapshot) => {
                             let fields = FieldNames::from_catalog(&snapshot.catalog).map_or_else(

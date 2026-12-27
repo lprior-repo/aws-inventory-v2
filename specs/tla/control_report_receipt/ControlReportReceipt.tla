@@ -5,8 +5,6 @@ CONSTANT Mode
 VARIABLES stage, read, written, verified, flushed
 vars == <<stage, read, written, verified, flushed>>
 
-\* Two declared bytes, one byte per abstract frame. Written counts bytes
-\* accepted by the caller-owned sink; it makes no filesystem durability claim.
 Init == /\ stage = "header"
         /\ read = 0 /\ written = 0
         /\ verified = FALSE /\ flushed = FALSE
@@ -35,8 +33,6 @@ AcceptFlush == /\ stage = "flush"
                /\ stage' = "success" /\ flushed' = TRUE
                /\ UNCHANGED <<read, written, verified>>
 
-\* Invalid header/data/terminator, digest or I/O failure, interruption and
-\* deadline all collapse to failure. In-flight write may leave its byte.
 Fail == /\ stage \notin {"success", "failure"}
         /\ stage' = "failure"
         /\ (written' = written \/ (stage = "write" /\ written' = written + 1))

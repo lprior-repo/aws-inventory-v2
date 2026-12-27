@@ -2,7 +2,6 @@ use sqlx::{Row, postgres::PgRow};
 
 use crate::{Error, Id, Job, JobState, Result};
 
-// Deliberately excludes report bytea from ordinary status/page queries.
 macro_rules! job_sql {
     ($before:literal, $after:literal) => {
         concat!($before, "id,sequence,idempotency_key,label,state,attempt,cancellation_requested,submitted_ms,started_ms,finished_ms,error_code,report_bytes", $after)

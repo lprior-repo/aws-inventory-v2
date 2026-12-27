@@ -1,6 +1,3 @@
--- A separate post-baseline fixture for the relationship map. The first three
--- HAL scenarios keep using fixture.sql alone, so their resource-count checks
--- remain stable.
 INSERT INTO inventory.kinds(kind,table_name) VALUES
     ('AWS::EC2::NetworkInterface','kind_1'),
     ('AWS::EC2::Subnet','kind_2'),

@@ -20,19 +20,13 @@ pub(super) fn apply_filter_enqueue_result(
     }
 }
 
-/// What happens to the selection when the rows the table shows change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DisplayChange {
     Keep,
-    /// The displayed rows are now empty, so nothing stays selected.
     Clear,
-    /// Rows came back after an empty display, so the first one is selected,
-    /// as a search that finds rows again selects its first row.
     SelectFirst,
 }
 
-/// Decides the selection change for a display that was `was_empty` and is now
-/// `now_empty`, given whether a row is currently `selected`.
 pub(super) fn display_change(was_empty: bool, now_empty: bool, selected: bool) -> DisplayChange {
     match (now_empty, was_empty, selected) {
         (true, _, _) => DisplayChange::Clear,
@@ -75,9 +69,6 @@ pub(super) fn apply_snapshot_data(
     data.set_error(error);
 }
 
-/// Empty input leaves the current view untouched apart from its visible error.
-/// Failed evidence, malformed input, or mismatched counts clear the previous
-/// successful page and every denominator so stale evidence cannot look verified.
 pub(super) fn apply_portable_error_data(data: &mut Data, error: String, preserve_view: bool) {
     data.set_loading(false);
     if !preserve_view {

@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-// Link the actual AIP03 numeric implementation; this file does not define a
-// second rate, currency, publication-date, dimension, or unit classifier.
 #[path = "../../../crates/assessment/src/prices/p03/decision/numeric.rs"]
 mod p03_numeric;
 use vstd::prelude::*;
@@ -37,9 +35,6 @@ proof fn exact_weighted_amount(amount: Option<(i128, i128)>, expected_amount: i1
     assert(amount == Some((expected_amount, 0)));
 }
 
-// Consuming boundary: an absent or inexact production result can never
-// publish a total or source.  Selection errors remain inputs to TLC; this
-// function only enforces the publication boundary.
 fn publish_amount(amount: Option<(i128, i128)>, currency: u8, source: u8) -> (r: Receipt)
     requires
         currency <= 1,
@@ -69,7 +64,6 @@ fn publish_amount(amount: Option<(i128, i128)>, currency: u8, source: u8) -> (r:
     }
 }
 
-// Verified production-linked exact path.
 fn exact_weighted_amount_is_publishable() {
     let amount = p03_numeric::weighted_amount(1_000_000_000i128, 10_000_000_000i128);
     assert(p03_numeric::weighted_amount_fits(1_000_000_000i128, 10_000_000_000i128)) by (compute);
@@ -92,7 +86,6 @@ fn exact_weighted_amount_is_publishable() {
     assert(receipt.source == 0);
 }
 
-// Verified production-linked fail-closed path.
 fn negative_weighted_amount_is_rejected() {
     let amount = p03_numeric::weighted_amount(-1i128, 1i128);
     assert(amount is None);
@@ -103,11 +96,7 @@ fn negative_weighted_amount_is_rejected() {
     assert(receipt.source == 2);
 }
 
-} // verus!
-// Native-only output adapter, separate from the verified proof above; the
-// verified functions have no calls into it. It executes the same production
-// weighted_amount and the same verified publication boundary, so the runtime
-// receipt cannot diverge from the proved decision.
+}
 fn main() {
     let cases = [
         ("exact-usd", 1_000_000_000i128, 10_000_000_000i128, 0u8, 0u8),

@@ -230,15 +230,11 @@ pub(super) async fn persist<'a>(
             .then_some(tag)
         })
         .collect::<Vec<_>>();
-    // Only complete, unshadowed observations can enter the selected set.
-    // The same locked read also tells us when there is nothing to delete.
     let existing = compared.iter().any(|state| state.count != 0);
     storage::replace(tx, &selected, existing).await?;
     Ok(selected.into_iter().map(TagObservation::resource).collect())
 }
 
-// Terminal work can settle after a newer tag read. Retain that newer observation,
-// and leave last_complete_at and tag rows untouched on every non-complete finish.
 const FINISH: &str = "
     INSERT INTO inventory.tag_observations AS old
     (account,region,kind,id,coverage,observed_at,dedicated_sweep,dedicated_coverage,selected_source,selected_observed_at,last_complete_at,selected_sweep,observation_scope,dedicated_scope,observation_sweep)

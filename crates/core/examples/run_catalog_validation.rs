@@ -1,5 +1,3 @@
-//! Run alternating, fresh-process catalog-validation probes with child CPU receipts.
-
 #[cfg(unix)]
 #[path = "catalog_validation/runner.rs"]
 mod runner;

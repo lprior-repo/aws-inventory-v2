@@ -1,6 +1,3 @@
-//! The deployment rule table: which resource kinds are deployed outright,
-//! excluded outright, or decided from fields of their stored record.
-
 use crate::Deployment;
 use crate::evidence::{AWS_ALIAS_PREFIX, QUICK_SETUP_ROLES};
 
@@ -8,7 +5,6 @@ use crate::evidence::{AWS_ALIAS_PREFIX, QUICK_SETUP_ROLES};
 pub(crate) enum Test {
     In(&'static [&'static str]),
     Prefix(&'static [&'static str]),
-    /// The last `/`-separated segment starts with `prefix` and ends with `suffix`.
     Segment {
         prefix: &'static str,
         suffix: &'static str,
@@ -30,7 +26,6 @@ impl Test {
     }
 }
 
-/// The engine whose kind owns a group the shared RDS API lists for every engine.
 #[derive(Clone, Copy)]
 pub(crate) enum Engine {
     Rds,
@@ -39,7 +34,6 @@ pub(crate) enum Engine {
 }
 
 impl Engine {
-    /// Whether a group of parameter group `family` belongs to this engine's kind.
     pub(crate) fn owns(self, family: &str) -> bool {
         let neptune = family.starts_with("neptune");
         let docdb = family.starts_with("docdb");
@@ -56,7 +50,6 @@ pub(crate) enum Rule {
     Always(Deployment),
     NetworkInterface,
     Vpc,
-    /// A boolean field decides; a missing field leaves the record unclassified.
     Flag {
         field: &'static str,
         when_true: Deployment,
@@ -78,30 +71,21 @@ pub(crate) enum Rule {
         owner_path: Option<&'static [&'static str]>,
     },
     DhcpOptions,
-    /// Whether a field is present decides: AWS services stamp `ManagedBy` or
-    /// `CreatedBy` on the rules they create.
     Present {
         field: &'static str,
         present: Deployment,
         absent: Deployment,
     },
-    /// A member account of the caller's organization: deployed while open,
-    /// excluded once closed and for the caller's own account.
     OrganizationAccount,
-    /// A parameter group the shared RDS API lists under every engine's kind:
-    /// excluded under another engine's kind and when AWS created it
-    /// (`default.` names); deployed otherwise.
     EngineGroup {
         engine: Engine,
         name: &'static str,
     },
-    /// An IAM role: excluded when AWS created it (reserved paths, Quick Setup).
     Role,
     RolePolicy,
     KmsKey,
 }
 
-/// AWS-owned managed policies live under the `aws` account of every partition.
 const AWS_MANAGED_POLICY_PREFIXES: &[&str] = &[
     "arn:aws:iam::aws:",
     "arn:aws-cn:iam::aws:",
@@ -252,7 +236,6 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::SecurityHubAccountFreeTrialStatus"
         | "AWS::ApiOnly::ServiceQuotaChangeRequest"
         | "AWS::ApiGateway::Account"
-        // CloudWatch Logs creates streams as services write; their group is the deployed resource.
         | "AWS::Logs::LogStream"
         | "AWS::EC2::VPCBlockPublicAccessOptions"
         | "AWS::ApiOnly::BedrockTrustedAccessProgram"
@@ -291,9 +274,10 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         "AWS::IAM::InstanceProfile" => {
             aws_default(&["InstanceProfileName"], Test::In(QUICK_SETUP_ROLES))
         }
-        "AWS::SSM::Association" => {
-            aws_default(&["AssociationName"], Test::Prefix(&["SystemAssociationFor"]))
-        }
+        "AWS::SSM::Association" => aws_default(
+            &["AssociationName"],
+            Test::Prefix(&["SystemAssociationFor"]),
+        ),
         "AWS::IAM::SAMLProvider" => aws_default(
             &["Arn"],
             Test::Segment {
@@ -305,7 +289,9 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             aws_default(&["logGroupName"], Test::In(&["/aws/apigateway/welcome"]))
         }
         "AWS::IAM::RolePolicy" => Rule::RolePolicy,
-        "AWS::IAM::ManagedPolicy" => aws_default(&["Arn"], Test::Prefix(AWS_MANAGED_POLICY_PREFIXES)),
+        "AWS::IAM::ManagedPolicy" => {
+            aws_default(&["Arn"], Test::Prefix(AWS_MANAGED_POLICY_PREFIXES))
+        }
         "AWS::SSM::Document" => Rule::Text {
             path: &["Owner"],
             test: Test::Account,
@@ -357,11 +343,12 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             unmatched: Excluded,
         },
         "AWS::Lambda::Version" => aws_default(&["Version"], Test::In(&["$LATEST"])),
-        "AWS::Logs::ResourcePolicy" => aws_default(
-            &["policyName"],
-            Test::Prefix(&["AWSLogDeliveryWrite"]),
-        ),
-        "AWS::ApiOnly::BCMDashboardsDashboard" => aws_default(&["type"], Test::In(&["AWS_MANAGED"])),
+        "AWS::Logs::ResourcePolicy" => {
+            aws_default(&["policyName"], Test::Prefix(&["AWSLogDeliveryWrite"]))
+        }
+        "AWS::ApiOnly::BCMDashboardsDashboard" => {
+            aws_default(&["type"], Test::In(&["AWS_MANAGED"]))
+        }
         "AWS::Billing::BillingView" => aws_default(&["billingViewType"], Test::In(&["PRIMARY"])),
         "AWS::ApiOnly::IoTManagedIntegrationsCloudConnector" => {
             aws_default(&["Type"], Test::In(&["LISTED"]))
@@ -448,9 +435,7 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         }
         "AWS::Athena::DataCatalog" => aws_default(&["CatalogName"], Test::In(&["AwsDataCatalog"])),
         "AWS::Athena::WorkGroup" => aws_default(&["Name"], Test::In(&["primary"])),
-        "AWS::Events::EventBus" => {
-            aws_default(&["Name"], Test::In(&["default"]))
-        }
+        "AWS::Events::EventBus" => aws_default(&["Name"], Test::In(&["default"])),
         "AWS::Scheduler::ScheduleGroup" => aws_default(&["Name"], Test::In(&["default"])),
         "AWS::XRay::SamplingRule" => {
             aws_default(&["SamplingRule", "RuleName"], Test::In(&["Default"]))

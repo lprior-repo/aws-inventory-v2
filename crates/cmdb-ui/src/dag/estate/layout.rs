@@ -1,43 +1,24 @@
-//! Deterministic whole-estate dot layout.
-//!
-//! Every resource is a dot. Connected groups are relaxed with a seeded
-//! force-directed pass (hub at the centre of its group), packed outward from
-//! the largest group, and resources without any relationship are gathered
-//! into one sunflower cluster per service at the periphery. The layout runs
-//! once per estate change; drawing only reads it.
-
 use std::collections::{BTreeMap, HashMap};
 
-/// Base dot radius in world units; hubs grow up to `HUB_GROWTH` beyond it.
 pub const DOT_RADIUS: f32 = 6.0;
 const HUB_GROWTH: f64 = 5.0;
-/// Minimum world gap between the edges of two dots.
 pub const DOT_GAP: f32 = 8.0;
-/// Upper bound on laid-out resources; any beyond it are reported as dropped.
 pub const MAX_ESTATE_NODES: usize = 5_000;
-/// World margin around the laid-out estate.
 pub const PADDING: f32 = 36.0;
-/// Room below each standalone service cluster for its caption.
 pub const CAPTION_ROOM: f32 = 22.0;
-/// Ideal relationship length in world units.
 const LINK: f64 = 54.0;
-/// World gap between packed groups.
 const PACK_GAP: f64 = 34.0;
 const PACK_GRID_THRESHOLD: usize = 32;
-/// Pair evaluations one connected group may spend relaxing.
 const PAIR_BUDGET: usize = 6_000_000;
 const MIN_ITERATIONS: usize = 24;
 const MAX_ITERATIONS: usize = 240;
 const SEPARATION_PASSES: usize = 48;
-/// Repulsion ignores dots further apart than this (world units).
 const REPEL_REACH: f64 = LINK * 2.0;
-/// Upper bound on spatial-grid cells per dot.
 const GRID_CELLS_PER_POINT: usize = 4;
 const MAX_RINGS: u32 = 20_000;
 const MAX_SAMPLES: u32 = 4_096;
 const HIT_CELL_SIZE: f64 = 32.0;
 const MAX_HIT_QUERY_CELLS: usize = 4_096;
-/// Packing spirals are this much wider than tall, matching a landscape canvas.
 const ASPECT: f64 = 1.55;
 const GRAVITY: f64 = 0.012;
 const GOLDEN_ANGLE: f64 = 2.399_963_229_728_653;
@@ -49,8 +30,6 @@ pub struct EstateEdge {
     pub to: usize,
 }
 
-/// A packed group: a connected component, or the standalone resources of one
-/// service (`service` is set only for those).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub centre: [f32; 2],
@@ -159,14 +138,11 @@ fn hit_cell_bounds(x: f32, y: f32, reach: f64) -> Option<(i32, i32, i32, i32)> {
     (width.saturating_mul(height) <= MAX_HIT_QUERY_CELLS).then_some((min_x, max_x, min_y, max_y))
 }
 
-/// One group before packing: members with their positions around the group
-/// centre, and the radius enclosing every dot.
 struct Item {
     members: Vec<usize>,
     local: Vec<[f64; 2]>,
     radius: f64,
     service: Option<usize>,
-    /// Dot-pair distances evaluated while laying the group out.
     checks: usize,
 }
 
@@ -178,7 +154,6 @@ fn to_f32(value: f64) -> f32 {
     crate::dag::view::f32_of(value)
 }
 
-/// FNV-1a: a stable, platform-independent hash for seeding.
 pub(super) fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
@@ -191,13 +166,10 @@ fn unit(key: &str) -> f64 {
 }
 
 impl EstateLayout {
-    /// Lay out `keys.len()` resources. `service_of[i]` groups standalone
-    /// resources; `edges` are pairs of resource indexes, in either order.
     pub fn compute(keys: &[&str], service_of: &[usize], edges: &[(usize, usize)]) -> Self {
         Self::compute_bounded(keys, keys.len(), service_of, edges)
     }
 
-    /// Lay out a bounded prefix while retaining the full input's dropped count.
     pub(super) fn compute_bounded(
         keys: &[&str],
         total_nodes: usize,
@@ -276,7 +248,6 @@ impl EstateLayout {
         connected
     }
 
-    /// Breadth-first members of `start`'s component with their hop depth.
     fn component(&self, start: usize, visited: &mut [bool]) -> (Vec<usize>, Vec<usize>) {
         let mut members = vec![start];
         let mut depth = vec![0_usize];
@@ -300,8 +271,6 @@ impl EstateLayout {
         (members, depth)
     }
 
-    /// Relax one component. Members are put in `(hop depth, key)` order and
-    /// links sorted first, so the result never depends on input row order.
     fn relax_component(
         &self,
         members: Vec<usize>,
@@ -424,7 +393,6 @@ impl EstateLayout {
         self.neighbours_of(node).len()
     }
 
-    /// Undirected neighbours of `node`, each once.
     pub fn neighbours_of(&self, node: usize) -> &[usize] {
         let start = self.offsets.get(node).copied().unwrap_or(0);
         let end = self
@@ -475,8 +443,6 @@ impl EstateLayout {
         self.dropped_edges
     }
 
-    /// Dot-pair distances the layout evaluated: a cost measure that grows
-    /// with crowding, not with the square of the estate.
     pub fn pair_checks(&self) -> usize {
         self.pair_checks
     }
@@ -489,8 +455,6 @@ impl EstateLayout {
         self.height
     }
 
-    /// The dot under world point `(x, y)`, allowing `slop` world units of
-    /// tolerance; the nearest centre wins when dots are within reach.
     pub fn hit_test(&self, x: f32, y: f32, slop: f32) -> Option<usize> {
         if !self.hit_grid.valid {
             return self.hit_test_linear(x, y, slop);
@@ -502,7 +466,6 @@ impl EstateLayout {
         if !reach.is_finite() {
             return self.hit_test_linear(x, y, slop);
         }
-        // Pad for the f32 subtraction and hypot used by the exact predicate.
         let scale = f64::from(x.abs().max(y.abs()).max(reach.abs()).max(1.0));
         let margin = f64::from(f32::EPSILON) * scale * 4.0;
         let Some((min_x, max_x, min_y, max_y)) = hit_cell_bounds(x, y, f64::from(reach) + margin)
@@ -551,7 +514,6 @@ fn first_key<'a>(item: &Item, keys: &[&'a str]) -> Option<&'a str> {
         .and_then(|&node| keys.get(node).copied())
 }
 
-/// One line per visible resource pair; the Estate canvas doesn't draw arrows.
 fn visual_edges(edges: &[(usize, usize)], count: usize) -> Vec<EstateEdge> {
     let mut kept: Vec<EstateEdge> = edges
         .iter()
@@ -566,7 +528,6 @@ fn visual_edges(edges: &[(usize, usize)], count: usize) -> Vec<EstateEdge> {
     kept
 }
 
-/// Compressed undirected adjacency: `neighbours[offsets[i]..offsets[i + 1]]`.
 fn adjacency(edges: &[EstateEdge], count: usize) -> (Vec<usize>, Vec<usize>) {
     let mut pairs: Vec<(usize, usize)> = edges
         .iter()
@@ -587,8 +548,6 @@ fn adjacency(edges: &[EstateEdge], count: usize) -> (Vec<usize>, Vec<usize>) {
     (offsets, pairs.into_iter().map(|(_, to)| to).collect())
 }
 
-/// Rings by hop distance from the hub, each ring evenly spread and turned by
-/// a per-key jitter so equal-depth groups do not start collinear.
 fn seed(members: &[usize], depth: &[usize], keys: &[&str]) -> Vec<[f64; 2]> {
     let deepest = depth.iter().copied().max().unwrap_or(0);
     let mut ring_size = vec![0_usize; deepest.saturating_add(1)];
@@ -616,10 +575,6 @@ fn seed(members: &[usize], depth: &[usize], keys: &[&str]) -> Vec<[f64; 2]> {
         .collect()
 }
 
-/// Fruchterman-Reingold with linear cooling and a weak pull to the centre.
-/// Repulsion is cut off at `REPEL_REACH`, so a pass costs about the number of
-/// dots times their local crowd instead of every pair. Returns the pair
-/// distances evaluated.
 fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) -> usize {
     let count = points.len();
     let pairs = count.saturating_mul(count).max(1);
@@ -699,9 +654,6 @@ fn attract(points: &[[f64; 2]], displacement: &mut [[f64; 2]], links: &[(usize, 
     }
 }
 
-/// Push overlapping dots apart until every pair keeps `DOT_GAP` (bounded).
-/// Only dots in neighbouring grid cells can overlap, so each pass checks
-/// each dot's few neighbours. Returns the pair distances evaluated.
 fn separate(points: &mut [[f64; 2]], radii: &[f64]) -> usize {
     let gap = f64::from(DOT_GAP);
     let widest = radii.iter().copied().fold(0.0_f64, f64::max);
@@ -758,16 +710,12 @@ fn separate(points: &mut [[f64; 2]], radii: &[f64]) -> usize {
     checks
 }
 
-/// Uniform buckets over a point set. Every point sits in one square cell at
-/// least `reach` wide, so all points within `reach` of a point lie in the
-/// 3 × 3 block of cells around it. Buffers are reused across rebuilds.
 #[derive(Default)]
 struct Grid {
     cell: f64,
     origin: [f64; 2],
     columns: usize,
     rows: usize,
-    /// `members[starts[c]..starts[c + 1]]` are the points in cell `c`.
     starts: Vec<usize>,
     members: Vec<usize>,
     cells: Vec<usize>,
@@ -836,7 +784,6 @@ impl Grid {
         row.saturating_mul(self.columns).saturating_add(column)
     }
 
-    /// Call `visit` with every point in the 3 × 3 cells around `point`.
     fn near(&self, point: [f64; 2], mut visit: impl FnMut(usize)) {
         let (column, row) = self.column_row(point);
         let columns =
@@ -855,8 +802,6 @@ impl Grid {
     }
 }
 
-/// The whole part of a non-negative value, saturating; NaN and negatives
-/// give 0. Decoded from the IEEE-754 bits, so no lossy cast is involved.
 fn whole(value: f64) -> usize {
     if value.is_nan() || value < 1.0 {
         return 0;
@@ -876,7 +821,6 @@ fn whole(value: f64) -> usize {
     .unwrap_or(usize::MAX)
 }
 
-/// Centre the group on its bounding-box middle; return its enclosing radius.
 fn recentre(points: &mut [[f64; 2]], radii: &[f64]) -> f64 {
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for point in points.iter() {
@@ -898,9 +842,6 @@ fn recentre(points: &mut [[f64; 2]], radii: &[f64]) -> f64 {
     radius
 }
 
-/// Place circles of the given radii without overlap: the first at the
-/// origin, each next one at the first free spot on a widening elliptical
-/// spiral, so large groups sit central and small ones ring the outside.
 fn pack(radii: impl ExactSizeIterator<Item = f64>) -> Vec<[f64; 2]> {
     if radii.len() <= PACK_GRID_THRESHOLD {
         return pack_linear(radii);
@@ -996,8 +937,6 @@ fn spatial_clear(
             (candidate[0] - centre[0]).hypot(candidate[1] - centre[1]) >= radius + other + PACK_GAP
         });
     };
-    // Two cells cover the radius bound plus cell-boundary rounding; the exact
-    // circle test below rejects any extra candidates.
     for dx in -2..=2 {
         let Some(x) = cell_x.checked_add(dx) else {
             continue;
@@ -1047,7 +986,6 @@ fn free_spot(placed: &[([f64; 2], f64)], first: f64, radius: f64) -> Option<[f64
     None
 }
 
-/// Fallback beyond every placed circle (only if the spiral budget ran out).
 fn beyond(placed: &[([f64; 2], f64)], radius: f64) -> [f64; 2] {
     let right = placed
         .iter()

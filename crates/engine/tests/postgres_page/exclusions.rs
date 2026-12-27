@@ -18,7 +18,6 @@ async fn complete_with_excluded_child(store: &PgStore, pool: &PgPool, _: &str) -
     let child = work(sweep.as_str(), Some(key("parent")?))?;
     let mut excluded = child.clone();
     excluded.mark_region_unavailable();
-    // The second spec conflicts with the first; it cannot introduce work.
     page.children = vec![excluded, child];
     store.commit_page(page).await?;
 
@@ -192,8 +191,6 @@ async fn completed_root_admission(
     let mut initial = work(name, None)?;
     let sweep = initial.sweep().clone();
     let account = initial.scope().account().clone();
-    // Use a distinct, registered root; the availability of the initial root
-    // must not influence whether that root can reopen a completed sweep ID.
     let [_, west] = unavailable_roots(name)?;
     let distinct = WorkSpec::new(sweep.clone(), west.scope().clone(), None, Vec::new())?;
     assert_ne!(initial.scope(), distinct.scope());
@@ -219,8 +216,6 @@ async fn completed_root_admission(
     assert_eq!(root_admission_rows(pool, &sweep).await?, before);
 
     let rejected = store.seed_works(&[initial.clone(), distinct.clone()]).await;
-    // Snapshot before asserting the error, so the unfixed implementation
-    // reports the offending mutation as well as the unexpected success.
     let after = root_admission_rows(pool, &sweep).await?;
     assert!(
         matches!(
@@ -337,7 +332,6 @@ async fn complete_with_excluded_roots(store: &PgStore, pool: &PgPool, _: &str) -
         store.seed_works(&[first, second]).await?;
 
         let summary = store.sweep_summary(&sweep).await?;
-        // Region exclusions are durable outcomes, not summary failures.
         assert_eq!((summary.work_pending, summary.unobserved_scopes), (0, 0));
         assert!(store.claim(&sweep, 200, 20).await?.is_none());
         let (completed, ended_at) = freshness(pool, &sweep).await?;

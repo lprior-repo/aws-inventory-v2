@@ -1,6 +1,3 @@
-//! A registry built from an already decoded complete catalog matches one built by
-//! `SchemaRegistry::new` over the same bytes, and a caller-selected subset keeps the
-//! source digest without widening the complete catalog.
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{CompleteCatalog, SchemaRegistry};
 use postgres_support::{TestResult, registry};

@@ -15,8 +15,6 @@ CREATE TABLE inventory.tag_observations(account text NOT NULL,region text NOT NU
 CREATE TABLE inventory.edges(from_account text NOT NULL,from_region text NOT NULL,from_kind text NOT NULL,from_id text NOT NULL,to_account text NOT NULL,to_region text NOT NULL,to_kind text NOT NULL,to_id text NOT NULL,relation text NOT NULL,source text NOT NULL,PRIMARY KEY(from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source),FOREIGN KEY(from_account,from_region,from_kind,from_id) REFERENCES inventory.resources(account,region,kind,id) ON DELETE CASCADE,FOREIGN KEY(to_account,to_region,to_kind,to_id) REFERENCES inventory.resources(account,region,kind,id) ON DELETE CASCADE);
 CREATE TABLE inventory.resource_parents(parent_account text NOT NULL,parent_region text NOT NULL,parent_kind text NOT NULL,parent_id text NOT NULL,child_account text NOT NULL,child_region text NOT NULL,child_kind text NOT NULL,child_id text NOT NULL,scope_key bytea NOT NULL,PRIMARY KEY(parent_account,parent_region,parent_kind,parent_id,child_account,child_region,child_kind,child_id,scope_key),FOREIGN KEY(parent_account,parent_region,parent_kind,parent_id) REFERENCES inventory.resources(account,region,kind,id) ON DELETE CASCADE,FOREIGN KEY(child_account,child_region,child_kind,child_id) REFERENCES inventory.resources(account,region,kind,id) ON DELETE CASCADE);
 INSERT INTO inventory.metadata VALUES ('schema_version', convert_to('14', 'UTF8'));
--- A minimal reviewed catalog (format 4, no services, empty field registry):
--- the deployment rule needs one to tell deployed resources from AWS records.
 INSERT INTO inventory.metadata VALUES ('reviewed_catalog', decode('a501040267666978747572650380184840184940','hex'));
 INSERT INTO inventory.metadata SELECT 'catalog_digest', sha256(value) FROM inventory.metadata WHERE key='reviewed_catalog';
 INSERT INTO inventory.kinds VALUES ('AWS::EC2::Instance','kind_0');
@@ -78,11 +76,9 @@ FROM inventory.resources a CROSS JOIN inventory.resources b
 WHERE a.id='i-000003' AND b.id='i-000004';
 \if :dense_map
 \else
--- Alternate evidence for the same relationship must not inflate reachability.
 INSERT INTO inventory.edges
 SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,'fixture-secondary'
 FROM inventory.edges WHERE from_id='i-000003' AND to_id='i-000004';
--- One more edge than the incoming per-node budget exercises lower-bound messaging.
 INSERT INTO inventory.edges
 SELECT a.account,a.region,a.kind,a.id,b.account,b.region,b.kind,b.id,'connects_to','fixture'
 FROM inventory.resources a CROSS JOIN inventory.resources b

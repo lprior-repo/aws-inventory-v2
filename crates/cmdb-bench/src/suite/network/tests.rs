@@ -200,9 +200,6 @@ async fn http2_origin_pool_rotation_preserves_requests_under_socket_pressure() -
         postgres_admin: None,
         scratch: directory.path().into(),
     };
-    // These exact full-matrix cases exposed a stale shared HTTP/2 sender
-    // after idle eviction. Repeat the real workload to vary task interleaving;
-    // each execution still requires all 256 distinct responses without retry.
     for concurrency in [32, 64] {
         let case = Case {
             protocol: Protocol::Https2,

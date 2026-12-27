@@ -1,8 +1,3 @@
-//! The deployed estate: the stored records the shared deployment rule calls
-//! deployed resources. The table, its counts and the estate map show only
-//! these; AWS-provided catalog entries, settings and unrecognised records are
-//! counted but never listed.
-
 use super::{PortableDeployment, projection::row_from_row};
 use crate::dag::estate::layout::MAX_ESTATE_NODES;
 use crate::data::{Counts, Edge, Estate, Filter, Row};
@@ -19,18 +14,12 @@ use inventory_read::model::{GraphNode, MAX_PAGE_LIMIT, resource_key};
 use inventory_read::pg::{RecordRef, RecordVisitError, SnapshotGeneration};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// Decides whether one stored record is deployed, given the evidence other
-/// records of the whole snapshot hold.
 pub type DeploymentRule =
     fn(Stored<'_>, Catalog<'_>, &Evidence) -> Result<Deployment, ClassifyError>;
 
-/// Records read per batch while classifying; bounds the bodies held at once.
 const RECORD_BATCH: usize = 500;
-/// Upper bound on distinct pairs drawn on the estate map.
 const MAX_ESTATE_EDGES: usize = 20_000;
-/// Label of a containment link: the child was listed within its parent.
 const CONTAINED_IN: &str = "IN";
-/// Provenance of containment links, which the sweep records as it lists children.
 const CONTAINMENT_PROVENANCE: &str = "listed-within";
 
 pub(super) const NO_CATALOG: &str =
@@ -38,28 +27,20 @@ pub(super) const NO_CATALOG: &str =
 pub(super) const UNREADABLE_CATALOG: &str =
     "Can't tell which resources are deployed · This database's AWS service catalog can't be read.";
 
-/// The result of the last classification pass.
 #[derive(Default)]
 pub(super) struct Deployed {
-    /// Stored content the pass read; any other revision triggers a new pass.
     generation: Option<SnapshotGeneration>,
     counts: Counts,
     keys: Vec<ResourceKey>,
     excluded: u64,
     unclassified: u64,
-    /// Records whose body or evidence the rule could not read; never deployed.
     unreadable: u64,
-    /// Per-record scope, reason and source-evidence links used by this denominator.
     records: std::sync::Arc<Vec<inventory_assessment::evidence::estate::EstateRecord>>,
-    /// Set when the rule cannot run at all, so nothing is shown (fail closed).
     unavailable: Option<&'static str>,
-    /// Deployed rows as of the last refresh, in table order.
     rows: std::sync::Arc<Vec<Row>>,
 }
 
 impl Deployed {
-    /// Retains a publication already validated by the public portable reader.
-    /// No database generation is invented for file input.
     pub(super) fn from_portable(portable: PortableDeployment) -> Self {
         let DeployedParts {
             keys,
@@ -80,7 +61,6 @@ impl Deployed {
         pass
     }
 
-    /// Whether the stored content at `generation` needs a new pass before listing rows.
     pub(super) fn is_stale(&self, generation: &Option<SnapshotGeneration>) -> bool {
         generation.is_none() || &self.generation != generation
     }
@@ -110,11 +90,6 @@ impl Deployed {
         }
     }
 
-    /// Classifies every stored record of the snapshot with `rule`.
-    ///
-    /// Three bounded passes observe evidence, verify the exact input, then
-    /// classify. Bounds cap both row count and bytes; any scan or input failure
-    /// aborts before publishing a partial estate.
     pub(super) async fn classify(
         snapshot: &mut DatabaseSnapshot,
         rule: DeploymentRule,
@@ -209,7 +184,6 @@ impl Deployed {
         Ok(())
     }
 
-    /// Reads the metadata of every deployed resource, in table order.
     pub(super) async fn read_rows(
         &self,
         snapshot: &mut DatabaseSnapshot,
@@ -250,8 +224,6 @@ impl Deployed {
         self.counts = self.compute_counts();
     }
 
-    /// The deployed resources and the recorded connections between drawn dots.
-    /// Relationship direction and provenance remain available in Relationships.
     pub(super) async fn estate(&self, snapshot: &mut DatabaseSnapshot) -> (Estate, Option<String>) {
         if let Some(reason) = self.unavailable {
             return (Estate::default(), Some(reason.to_owned()));
@@ -298,7 +270,6 @@ impl Deployed {
         connections.error.map_or(Ok(()), Err)
     }
 
-    /// Deployed rows matching `filter`, in table order.
     #[cfg(test)]
     pub(super) fn matching<'a>(&'a self, filter: &'a Filter) -> impl Iterator<Item = &'a Row> {
         let mut text = String::new();
@@ -309,7 +280,6 @@ impl Deployed {
             .filter(move |row| matches(row, filter, &query, &mut text))
     }
 
-    /// Matching rows and their original source positions, starting at `start`.
     pub(super) fn matching_indexed<'a>(
         &'a self,
         filter: &'a Filter,
@@ -367,8 +337,6 @@ impl<'a> Connections<'a> {
     }
 
     fn record(&mut self, from: &GraphNode, to: &GraphNode, label: &str, provenance: &str) -> bool {
-        // Validate both identities before checking visibility so malformed
-        // undrawn endpoints keep producing the same error.
         if let Err(error) = from.resource_key().map_err(|error| error.to_string()) {
             self.error = Some(error);
             return false;
@@ -440,9 +408,6 @@ fn record_visit_error(error: RecordVisitError<String>) -> String {
     }
 }
 
-/// The table filter: exact account, Region and kind; ASCII case-insensitive
-/// text anywhere in `name id kind`, as the stored-row search matched; exact
-/// tag key with an optional exact value. `text` and `query` are lowercase ASCII.
 fn matches(row: &Row, filter: &Filter, query: &str, text: &mut String) -> bool {
     filter
         .account

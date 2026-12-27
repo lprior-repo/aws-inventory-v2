@@ -1,10 +1,5 @@
-//! Rules decided by who created a record: AWS services, the account owner, or
-//! another engine's listing of the same object. Records mirror the shapes the
-//! saved sweep stored.
-
 use super::*;
 
-/// A composite stored id: each component length-prefixed, joined by `|`.
 fn composite(parts: &[&str]) -> String {
     parts
         .iter()

@@ -11,11 +11,8 @@ pub const MAX_SCALE: f32 = 4.0;
 pub const FIT_MARGIN: f32 = 24.0;
 
 pub const LABEL_MIN_SCALE: f32 = 0.45;
-/// Lowest zoom a small relationship graph is framed at, so every label stays readable.
 pub const LABEL_FIT_SCALE: f32 = 0.7;
-/// Fit floor for relationship graphs too large for [`LABEL_FIT_SCALE`]; labels still draw here.
 pub const LARGE_LABEL_FIT_SCALE: f32 = 0.6;
-/// Closest a schema grid is fitted, so its names stay readable without filling the window edge to edge.
 pub const GRID_FIT_MAX_SCALE: f32 = 1.25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,8 +53,6 @@ impl ViewTransform {
         Self::fit_within(rect, width, height, MIN_SCALE)
     }
 
-    /// The scale that frames a `width × height` world box inside `rect`
-    /// with the fit margin, unclamped; `None` for an empty box or viewport.
     pub fn fit_scale(rect: Rect, width: f32, height: f32) -> Option<f32> {
         if width <= 0.0 || height <= 0.0 || rect.size.x <= 1.0 || rect.size.y <= 1.0 {
             return None;
@@ -70,7 +65,6 @@ impl ViewTransform {
         ))
     }
 
-    /// [`Self::fit`] with a caller-chosen floor instead of [`MIN_SCALE`].
     pub fn fit_within(rect: Rect, width: f32, height: f32, min_scale: f32) -> Self {
         let Some(fit) = Self::fit_scale(rect, width, height) else {
             return Self::default();
@@ -87,7 +81,6 @@ impl ViewTransform {
         }
     }
 
-    /// [`Self::fit_within`] that zooms in no further than `max_scale`, centred on both axes.
     pub fn fit_capped(rect: Rect, width: f32, height: f32, max_scale: f32) -> Self {
         let Some(fit) = Self::fit_scale(rect, width, height) else {
             return Self::default();
@@ -103,13 +96,10 @@ impl ViewTransform {
         }
     }
 
-    /// [`Self::fit_within`] at no less than [`LABEL_FIT_SCALE`]. When the content then
-    /// overflows an axis, that axis is centred on `focus` (a world point) instead.
     pub fn label_fit(rect: Rect, width: f32, height: f32, focus: Option<(f32, f32)>) -> Self {
         Self::label_fit_at(rect, width, height, focus, LABEL_FIT_SCALE)
     }
 
-    /// [`Self::label_fit`] with a caller-chosen label floor.
     pub fn label_fit_at(
         rect: Rect,
         width: f32,
@@ -120,8 +110,6 @@ impl ViewTransform {
         Self::label_fit_extent(rect, width, height, [0.0, 0.0, width, height], focus, floor)
     }
 
-    /// [`Self::label_fit_at`] whose overflow pan pins the drawn `extent`
-    /// (`min x, min y, max x, max y`) rather than the layout box.
     pub fn label_fit_extent(
         rect: Rect,
         width: f32,
@@ -159,10 +147,6 @@ impl ViewTransform {
         view
     }
 
-    /// Centre the world box `(x, y, width, height)` in `rect`, scaled to fit
-    /// but never closer than `max_scale`.
-    /// [`Self::frame`] that never zooms below `floor`, so a framed box keeps its labels.
-    /// A box too large for the floor is centred on its middle instead.
     pub fn frame_floored(rect: Rect, bounds: [f32; 4], max_scale: f32, floor: f32) -> Self {
         let framed = Self::frame(rect, bounds, max_scale);
         if framed.scale >= floor || bounds[2] <= 0.0 || bounds[3] <= 0.0 {
@@ -206,7 +190,6 @@ impl ViewTransform {
         self.zoomed_within(factor, anchor, rect, MIN_SCALE)
     }
 
-    /// [`Self::zoomed`] with a caller-chosen floor instead of [`MIN_SCALE`].
     pub fn zoomed_within(self, factor: f32, anchor: DVec2, rect: Rect, min_scale: f32) -> Self {
         let scale = (self.scale * factor).clamp(min_scale.min(MAX_SCALE), MAX_SCALE);
         let (world_x, world_y) = self.to_world(rect, anchor);
@@ -227,9 +210,6 @@ impl ViewTransform {
         }
     }
 
-    /// Keep at least `keep` screen pixels of the laid-out graph (the world box
-    /// `width × height` at the origin) inside `rect` on each axis, so a drag
-    /// or fling can never strand the canvas empty.
     pub fn kept_in_view(self, rect: Rect, width: f32, height: f32, keep: f64) -> Self {
         let scale = f64::from(self.scale);
         let content_x = f64::from(width) * scale;
@@ -251,7 +231,6 @@ impl ViewTransform {
         }
     }
 
-    /// Resize the viewport while keeping the same world point under its centre.
     pub fn resized(self, old_rect: Rect, new_rect: Rect) -> Self {
         let old_centre = dvec2(
             old_rect.pos.x + old_rect.size.x * 0.5,
@@ -269,10 +248,6 @@ impl ViewTransform {
     }
 }
 
-/// Offset of an overflowing axis: the graph's edge nearest the focus is pinned to
-/// the canvas edge with `inset` margin, so the focus stays visible and the rest of
-/// the graph fills the canvas. `low` and `high` are the drawn extent and `focus` the
-/// focus, all in screen pixels from the layout's origin.
 pub fn overflow_pan(canvas: f64, low: f64, high: f64, focus: f64, inset: f64) -> f64 {
     if focus < (low + high) * 0.5 {
         inset - low
@@ -301,7 +276,6 @@ mod tests {
 
     #[test]
     fn given_root_on_right_half_when_overflowing_then_right_edge_pins_to_canvas() {
-        // Content 1400px on a 930px canvas; focus at 1200px is on the right half.
         let offset = super::overflow_pan(930.0, 0.0, 1_400.0, 1_200.0, 24.0);
         assert!((offset - (930.0 - 1_400.0 - 24.0)).abs() < 1e-9);
     }
@@ -321,7 +295,6 @@ mod tests {
 
     #[test]
     fn given_drawn_extent_inside_layout_when_root_on_right_then_drawn_edge_meets_canvas() {
-        // Layout 2000 wide but drawn only to 1500: the drawn right edge, not the layout, pins.
         let offset = super::overflow_pan(930.0, 100.0, 1_050.0, 900.0, 24.0);
         assert!((offset - (930.0 - 1_050.0 - 24.0)).abs() < 1e-9);
     }

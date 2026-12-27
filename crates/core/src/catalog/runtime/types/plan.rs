@@ -237,13 +237,10 @@ pub struct CallablePlan<'a> {
 }
 
 impl<'a> CallablePlan<'a> {
-    /// The admission group authored in the catalog, before any runtime fallback.
     pub fn explicit_quota_group(&self) -> Option<&str> {
         self.parts.quota_group.as_deref()
     }
 
-    /// Reviewed, service-local admission group; legacy catalogs use the service name.
-    /// Callers must retain the service namespace when constructing limiter keys.
     pub fn quota_group(&self) -> &str {
         self.parts
             .quota_group

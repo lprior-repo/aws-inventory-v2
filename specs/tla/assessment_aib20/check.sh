@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Verifies the aib20 aggregate cost-trend TLA+ model with TLC, then reproduces the
-# documented witness violations so a vacuous invariant set cannot pass.
-#
-#   TLC_JAR=/path/to/tla2tools.jar specs/tla/assessment_aib20/check.sh
 set -euo pipefail
 : "${TLC_JAR:?Point TLC_JAR at tla2tools.jar}"
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

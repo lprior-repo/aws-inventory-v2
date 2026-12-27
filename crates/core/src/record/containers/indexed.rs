@@ -1,12 +1,7 @@
-//! Crate-private positional access for validation indexes. Indexing skips the
-//! value exactly like `get_field`: unknown or unused values remain opaque.
-
 use super::{KeyRef, MapRef, RecordError, ValueRef, iter, readers, skip};
 use minicbor::Decoder;
 
 impl<'a> MapRef<'a> {
-    /// Borrow the start of each field value without decoding it. Map views can
-    /// contain generic values that are legal to skip but unsupported to read.
     pub(crate) fn field_positions(
         self,
     ) -> Result<impl Iterator<Item = Result<(KeyRef<'a>, usize), RecordError>>, RecordError> {
@@ -20,8 +15,6 @@ impl<'a> MapRef<'a> {
         }))
     }
 
-    /// Read a position supplied by `field_positions`. Keeping the original
-    /// decoder input preserves exact error offsets and borrowed container tails.
     pub(crate) fn indexed_value(self, position: usize) -> Result<ValueRef<'a>, RecordError> {
         self.bytes
             .get(position..)

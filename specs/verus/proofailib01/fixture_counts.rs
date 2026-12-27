@@ -1,14 +1,5 @@
 #![forbid(unsafe_code)]
 
-// Fixture and counting infrastructure for the ailib01 native-instance pack's
-// permanent proof of record, factored out of the pack's proof file so each
-// file stays under the 1,000-line policy. Every item here is anchored to the
-// real production core (`decision_core.rs`, the pure functions called by
-// `library.rs` through `decision.rs`) and the real SQL decision helpers
-// (`q03/decision.rs`); nothing is re-declared. The production modules stay
-// declared once in the parent proof file; this module reaches them through
-// `super`. The parent file owns the witness functions and the single
-// proof-of-record entry point.
 use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
@@ -54,8 +45,6 @@ pub(crate) const ACCOUNT_B_BYTES: [u8; 12] = [50u8, 50, 50, 50, 50, 50, 50, 50, 
 pub(crate) const EAST_BYTES: [u8; 9] = [117u8, 115, 45, 101, 97, 115, 116, 45, 49];
 pub(crate) const WEST_BYTES: [u8; 9] = [117u8, 115, 45, 119, 101, 115, 116, 45, 50];
 
-// Four real captured account/region/kind identities, not precomputed match
-// flags. Every decision uses the production report's match-and-fold step.
 #[derive(Clone, Copy)]
 pub(crate) enum FixtureScope {
     AEast,
@@ -925,4 +914,4 @@ pub(crate) fn count_state(rows: &Fixture, key: &StateKey<'_>) -> (result: Result
     )
 }
 
-} // verus!
+}

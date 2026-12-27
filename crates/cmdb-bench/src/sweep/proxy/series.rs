@@ -97,8 +97,6 @@ pub(super) fn measurements(
         ("proxy.ms_to_90_percent_of_limit", ramp),
     ])
 }
-// Count only complete sample intervals inside a trailing ten-second window.
-// Never interpolate a burst across the boundary to manufacture a pass.
 fn peak_admissions(samples: &[Sample]) -> Option<u64> {
     if samples.last()?.0 < 10_000 {
         return None;
@@ -106,8 +104,6 @@ fn peak_admissions(samples: &[Sample]) -> Option<u64> {
     samples
         .iter()
         .filter_map(|&end| {
-            // Include the measured initial prefix when a delayed tick crosses
-            // the boundary. It gives a lower bound for the complete window.
             let lower = end.0.saturating_sub(10_000);
             let index = samples.partition_point(|sample| sample.0 < lower);
             samples.get(index).map(|&start| admitted(end, start))

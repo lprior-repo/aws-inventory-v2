@@ -1,18 +1,6 @@
 ------------------------- MODULE BatchAccounting -------------------------
 EXTENDS Naturals, FiniteSets, Sequences
 
-(*
-  Bounded projection_outbox accounting model.
-
-  Every row mutation represents one transaction under projection revision
-  advisory lock (14,1). Upgrade is likewise one transaction: acquire that
-  fence, count physical rows, write the exact ledger and migration marker,
-  commit. Thus the actions serialize at transaction boundaries. The legacy
-  batch ACK models binaries that delete rows without debiting the ledger.
-  Production cutover requires those writers stopped; no legacy ACK is allowed
-  after Upgrade in the main configuration.
-*)
-
 CONSTANTS Keys, MaxRevision, AllowLegacyAfterUpgrade
 ASSUME /\ IsFiniteSet(Keys) /\ Cardinality(Keys) > 0
        /\ MaxRevision = 2

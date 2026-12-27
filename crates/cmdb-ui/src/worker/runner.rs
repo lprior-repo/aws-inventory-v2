@@ -74,7 +74,6 @@ impl WorkerContext {
                 return Err(());
             }
             if !self.revisions.accepts_command(&command) {
-                // A superseded explorer request still owes its one answer.
                 if let Some(ticket) = explore_ticket(&command) {
                     self.publish(Output {
                         revision: None,
@@ -115,9 +114,6 @@ impl WorkerContext {
                     return true;
                 }
                 if state.portable_rejection.is_some() {
-                    // The rejection event already clears failed evidence or
-                    // preserves the current view for empty input. A following
-                    // graph error must not clear an otherwise preserved view.
                     return true;
                 }
                 let status =
@@ -161,7 +157,6 @@ impl WorkerContext {
                 self.answer_explore(ticket, revision, event)
             }
             Command::PageMore { revision, filter } => {
-                // Refresh and append share a page revision, independent of graph selection.
                 let event = load_more(state, filter);
                 self.emit(revision, event)
             }
@@ -179,9 +174,6 @@ impl WorkerContext {
         }
     }
 
-    /// Publishes the one answer an explorer request owes. It carries the graph only
-    /// while the request's revision is still current; otherwise it is superseded.
-    /// A cancelled query is superseded too, unless the worker is stopping.
     fn answer_explore(&self, ticket: u64, revision: u64, event: Option<WorkerEvent>) -> bool {
         let outcome = match event {
             Some(WorkerEvent::Graph { graph, error })
@@ -211,8 +203,6 @@ impl WorkerContext {
             return true;
         }
         let (snapshot, estate) = apply_refresh(state, filter, refresh);
-        // An accepted estate belongs to the database session, not the filter.
-        // Deliver it even if the user changes filters before draining the queue.
         self.emit(revision, snapshot)
             && estate.is_none_or(|event| {
                 self.publish(Output {
@@ -222,7 +212,6 @@ impl WorkerContext {
             })
     }
 
-    /// The first table page (and estate map) for a database session.
     fn initial_refresh(
         &mut self,
         runtime: &tokio::runtime::Runtime,
@@ -262,7 +251,6 @@ pub(super) fn run_worker(config: WorkerConfig, mut context: WorkerContext) {
     runtime.shutdown_timeout(Duration::from_millis(100));
 }
 
-/// The ticket of an explorer command, which owes exactly one answer.
 fn explore_ticket(command: &Command) -> Option<u64> {
     match command {
         Command::Expand { ticket, .. } => *ticket,

@@ -35,8 +35,6 @@ impl ApiExecutor {
         })
     }
 
-    /// One snapshot for root prioritization, without adding buckets or holding
-    /// locks while building work. Actual requests always recheck admission.
     pub fn cooling_buckets(&self) -> Result<std::collections::HashSet<String>, ApiError> {
         let registry = self
             .registry

@@ -9,9 +9,6 @@ use std::collections::BTreeMap;
 
 type Edge<'a> = (&'a UnresolvedReference, &'a ResourceKey);
 
-// Reconcile the exact edge set and stage distinct changed endpoints in
-// the same statement. RETURNING is the only source of outbox candidates.
-// Count only inserts, as required by ChangeStats::edges_changed.
 const CHANGES: &str = "
     WITH deleted AS (
         DELETE FROM edges e USING pg_temp.inventory_reference_sources s

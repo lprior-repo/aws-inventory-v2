@@ -39,10 +39,6 @@ impl GraphConnection<FalkorDb> {
         ))
     }
 
-    /// Read the neighborhood and root tag affiliations together.
-    ///
-    /// # Errors
-    /// Returns a view error for invalid input or a failed graph read.
     pub async fn neighbors_with_tags(
         &self,
         node: &GraphNode,

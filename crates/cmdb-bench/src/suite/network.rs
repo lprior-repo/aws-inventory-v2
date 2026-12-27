@@ -1,10 +1,3 @@
-//! Real loopback requests through the production Tokio/Hyper/Rustls transport.
-//!
-//! This is a finite, closed-loop workload. Per-request latency starts when a
-//! concurrency slot admits the request; batch wall time includes all waiting.
-//! The peer shares the worker process and CPU budget with the client. The suite
-//! does not claim to compare runtimes, emulate WAN RTT, or exercise SDK retries.
-
 mod client;
 mod server;
 #[cfg(test)]
@@ -432,9 +425,6 @@ fn validate_connection_mode(
             "fresh connection scenario did not establish exactly one connection per request".into(),
         );
     }
-    // With spare socket capacity Hyper may race a fresh connection against an
-    // asynchronous pool return. Warm means preflight completed, not that such
-    // expansion is forbidden. A one-socket sequential pool must reuse it.
     if case.pool == Pool::Warm
         && case.concurrency == 1
         && case.origins == 1

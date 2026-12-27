@@ -5,11 +5,8 @@ use sqlx::PgPool;
 
 const BATCHES: [usize; 6] = [1, 8, 32, 64, 128, 256];
 const MAX_BATCH_STATEMENTS: i64 = 32;
-// Includes lock discovery, completion, COPY setup and outbox flushing.
 const MAX_RESOURCE_STATEMENTS: i64 = 52;
 
-// The page-only terminal fast path applies one array-backed SQL statement to
-// all compatible pages. Its query count must be independent of batch length.
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL and preloaded pg_stat_statements"]
 async fn compatible_empty_terminal_pages_share_bounded_persistence_round_trips() -> TestResult {
@@ -502,7 +499,6 @@ async fn late_outbox_failure_rolls_back_group_and_retry_matches_binary_copy() ->
             )?;
             Ok(pages::terminal_page(page.lease.clone(), vec![row], page.observed_at_ms))
         }).collect::<TestResult<Vec<_>>>()?;
-        // Fail only at publication, after resource and terminal queue writes.
         sqlx::query("ALTER TABLE inventory.projection_outbox ADD CONSTRAINT block_publication CHECK (false) NOT VALID")
             .execute(pool).await?;
         let result = store.commit_pages(batch).await;
@@ -666,7 +662,6 @@ async fn check_continuations(store: &PgStore, pool: &PgPool, _: &str) -> TestRes
             })
             .collect()
     };
-    // A failure after token insertion must not consume either new cursor.
     sqlx::query("ALTER TABLE inventory.work_queue ADD CONSTRAINT block_update CHECK (token IS DISTINCT FROM decode('05','hex'))")
             .execute(pool).await?;
     super::verify(
@@ -719,8 +714,6 @@ async fn claim_snapshot_counts_pending_across_concurrent_seed_completion_and_rec
         );
         seed?;
         completion?;
-        // Either concurrent transaction may have committed before the claim
-        // snapshot, but at least one original scope is always pending.
         let concurrent = claim?.ok_or("missing concurrent claim")?;
         super::verify(matches!(concurrent.pending_work(), Some(1..=3)), true)?;
         let next = store
@@ -765,8 +758,6 @@ async fn check_child_admission(store: &PgStore, pool: &PgPool, _: &str) -> TestR
     let sweep = SweepId::new("child-collision".into())?;
     let leases = store.claim_batch(&sweep, 1, 60_000, 6).await?;
     super::verify(leases.len(), 6)?;
-    // Both producers must see the child before advancing. Adjacent
-    // continuation groups on either side may not span these barriers.
     sqlx::raw_sql(
         "CREATE FUNCTION inventory.check_child() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN

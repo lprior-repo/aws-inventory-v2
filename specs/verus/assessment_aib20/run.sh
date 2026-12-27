@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Verify the production-linked aggregate cost-trend decision in Verus.
-#
-#   VERUS_BIN=/path/to/verus specs/verus/assessment_aib20/run.sh
 set -euo pipefail
 : "${VERUS_BIN:?Point VERUS_BIN at the verus binary}"
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

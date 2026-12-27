@@ -1,13 +1,9 @@
-//! The command palette: one overlay that runs an app action or selects a
-//! loaded resource. Matching lives in `matcher`; the overlay's DSL in `ui`.
-
 mod matcher;
 mod ui;
 
 pub(crate) use matcher::{MAX_ITEMS, palette_matches};
 pub use ui::script_mod;
 
-/// An action the palette can run, in the order an empty query lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PaletteAction {
     GoInventory,
@@ -38,7 +34,6 @@ impl PaletteAction {
         PaletteAction::FitMap,
     ];
 
-    /// The word a row shows at its right: a view for the Go actions, otherwise an action.
     pub(crate) fn category(self) -> &'static str {
         match self {
             PaletteAction::GoInventory
@@ -82,7 +77,6 @@ pub(crate) enum PaletteItem {
 }
 
 impl PaletteItem {
-    /// The word the result row shows at its right.
     pub(crate) fn category(&self) -> &'static str {
         match self {
             PaletteItem::Action(action) => action.category(),
@@ -90,7 +84,6 @@ impl PaletteItem {
         }
     }
 
-    /// The text the result row shows.
     pub(crate) fn label(&self) -> String {
         match self {
             PaletteItem::Action(action) => action.label().to_owned(),
@@ -107,15 +100,10 @@ impl PaletteItem {
     }
 }
 
-/// Whether the app, rather than the palette's input, applies typed text and
-/// Backspace: the palette is open and its input does not hold the keyboard yet.
-/// Once the input has focus it receives the keys itself, so each is applied once.
 pub(crate) fn app_applies_typing(open: bool, input_focused: bool) -> bool {
     open && !input_focused
 }
 
-/// Whether the palette should give its input the keyboard again. Only while it
-/// is open, the input lacks focus and attempts remain.
 pub(crate) fn retake_palette_focus(open: bool, attempts: u8, input_focused: bool) -> bool {
     open && attempts > 0 && !input_focused
 }

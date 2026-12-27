@@ -1,17 +1,10 @@
-//! Kind-level fold of stored relationships: one node per resource kind, one
-//! edge per relation type between two kinds, with counts.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// Most stored edges one schema pass reads before it stops and says so.
 pub(crate) const MAX_EDGES_SCANNED: usize = 200_000;
 
-/// Wall-clock budget for one schema pass. The pass stops at the first edge that
-/// arrives after the budget is spent, and says so.
 pub(crate) const SCAN_BUDGET: Duration = Duration::from_secs(20);
 
-/// One resource kind on the schema map.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct KindNode {
     pub kind: String,
@@ -19,31 +12,24 @@ pub(crate) struct KindNode {
     pub resources: usize,
 }
 
-/// One relation type between two kinds, with how many edges carry it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct KindRelation {
     pub from_kind: String,
     pub relation: String,
     pub to_kind: String,
     pub count: usize,
-    /// Counts per edge source, most common first.
     pub by_source: Vec<(String, usize)>,
 }
 
-/// The folded schema: every kind, every relation type, and whether the scan
-/// stopped before the end of the edges.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct OntologyModel {
     pub kinds: Vec<KindNode>,
     pub relations: Vec<KindRelation>,
     pub edges_scanned: usize,
     pub truncated: bool,
-    /// Whole seconds the pass ran before the time budget stopped it; `None` when
-    /// the edge cap, or the end of the edges, ended the pass.
     pub stopped_after_secs: Option<u64>,
 }
 
-/// A few real endpoint pairs of one relation type, for the side panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RelationSample {
     pub from_kind: String,
@@ -55,13 +41,9 @@ pub(crate) struct RelationSample {
     )>,
 }
 
-/// A relation type: `(from_kind, relation, to_kind)`.
 type RelationKey = (String, String, String);
-/// Edges carrying one relation type: their total, and their count per source.
 type SourceCounts = (usize, BTreeMap<String, usize>);
 
-/// Kind-level counts built one edge at a time, so a pass never holds its edges.
-/// Memory grows with the kinds and relation types seen, not with the edges read.
 #[derive(Debug, Default)]
 pub(crate) struct SchemaFold {
     kinds: BTreeMap<String, usize>,
@@ -70,8 +52,6 @@ pub(crate) struct SchemaFold {
 }
 
 impl SchemaFold {
-    /// Starts a fold with resources per kind; a kind with resources or in a
-    /// relation appears once.
     pub(crate) fn new(kind_counts: &[(String, usize)]) -> Self {
         let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
         for (kind, resources) in kind_counts {
@@ -85,12 +65,10 @@ impl SchemaFold {
         }
     }
 
-    /// Edges folded so far.
     pub(crate) fn edges_scanned(&self) -> usize {
         self.edges_scanned
     }
 
-    /// Counts one stored edge.
     pub(crate) fn add(&mut self, from: &str, relation: &str, to: &str, source: &str) {
         self.edges_scanned = self.edges_scanned.saturating_add(1);
         for kind in [from, to] {
@@ -105,8 +83,6 @@ impl SchemaFold {
         *by_source = by_source.saturating_add(1);
     }
 
-    /// The finished model. `truncated` says the pass stopped before the last edge;
-    /// `stopped_after_secs` is set when the time budget was the reason.
     pub(crate) fn finish(self, truncated: bool, stopped_after_secs: Option<u64>) -> OntologyModel {
         let mut relations: Vec<KindRelation> = self
             .triples
@@ -151,8 +127,6 @@ impl SchemaFold {
     }
 }
 
-/// Folds `(from_kind, relation, to_kind, source)` edges into kind-level counts.
-/// The scan stops after `cap` edges and sets `truncated` when more edges followed.
 pub(crate) fn fold_ontology(
     edges: impl Iterator<Item = (String, String, String, String)>,
     kind_counts: &[(String, usize)],
@@ -170,9 +144,6 @@ pub(crate) fn fold_ontology(
     fold.finish(truncated, None)
 }
 
-/// The service part of an `AWS::<Service>::<Type>` kind, or of an
-/// `AWS::ApiOnly::<Service>::<Type>` kind as the estate map reads it; empty for any
-/// other shape.
 fn service_of(kind: &str) -> &str {
     match kind.strip_prefix("AWS::ApiOnly::") {
         Some(rest) => rest.split("::").next().unwrap_or(""),

@@ -70,7 +70,6 @@ fn run(cmd: &mut Command, expected: i32) -> Result<String> {
 }
 
 fn digest(path: &Path) -> Result<String> {
-    // Hash the exact bytes without letting arbitrary filenames affect the checksum output syntax.
     let mut cmd = Command::new("sha256sum");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
     let mut input = child.stdin.take().ok_or("checksum stdin unavailable")?;

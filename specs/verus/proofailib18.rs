@@ -189,4 +189,4 @@ fn projection_requires_each_safety_condition() {
 fn main() {
 }
 
-} // verus!
+}

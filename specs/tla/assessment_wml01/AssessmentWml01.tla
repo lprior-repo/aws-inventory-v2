@@ -19,13 +19,8 @@ AllThree == [day \in ZeroDays |-> 3]
 MissingLast == [day \in 0..28 |-> 0]
 MixedP95Two == [day \in ZeroDays |-> IF day = 29 THEN 3 ELSE 2]
 MixedP95Three == [day \in ZeroDays |-> IF day = 0 THEN 2 ELSE 3]
-\* Two days at 2 and 28 at zero: the 29th smallest of 30 samples is 2.
 SparseTwo == [day \in ZeroDays |-> IF day >= 28 THEN 2 ELSE 0]
 
-\* production: "true" or "false" when the endpoint's production-or-scheduled
-\* status is known, "missing" when it is not. Only the idle check consults it.
-\* quoted: a paired rate quote was priced. bound: the quote binding matches the
-\* deployed endpoint and finding (the publication gate).
 Base(check, invocation_days, p95_days, standby, configured, quoted, baseline, alternative) ==
     [check |-> check, kind |-> EndpointKind, invocation_days |-> invocation_days,
      p95_days |-> p95_days, standby |-> standby, production |-> "false",
@@ -51,8 +46,6 @@ WrongKind == [IdleOK EXCEPT !.kind = "other"]
 NoQuote == [MinimumP95Two EXCEPT !.quoted = FALSE]
 PublicationUnbound == [MinimumP95Two EXCEPT !.bound = FALSE]
 
-\* The inputs a scenario may evaluate. publication-safe evaluates a bound and an
-\* unbound quote, so the publication gate is exercised on the safe path.
 InputChoices == CASE Scenario = "failure" -> {IdleMissingDay}
                   [] Scenario = "edge" -> {MinimumP95Three}
                   [] Scenario = "rejected" -> {IdleProduction}
@@ -71,7 +64,6 @@ DailyInvocations(samples) ==
     IF ~CompleteDaily(samples) THEN "not-assessed"
     ELSE IF {samples[day] : day \in DOMAIN samples} = {0} THEN "eligible" ELSE "not-eligible"
 
-\* The 29th smallest of 30 daily samples, the nearest-rank 95th percentile.
 P95Value(samples) ==
     IF Cardinality({day \in DOMAIN samples : samples[day] >= 3}) >= 2 THEN 3
     ELSE IF Cardinality({day \in DOMAIN samples : samples[day] >= 2}) >= 2 THEN 2
@@ -91,8 +83,6 @@ SignalResult(input) ==
         ELSE "not-eligible"
     ELSE "not-eligible"
 
-\* A paired delta needs a quote and a non-negative difference. Only a positive
-\* delta is priced: equal quotes save nothing and are not eligible in Rust.
 PairedDelta(input) ==
     IF input.quoted /\ input.baseline >= input.alternative
     THEN input.baseline - input.alternative ELSE Missing
@@ -104,8 +94,6 @@ Result(input) == [signal |-> SignalResult(input), delta |-> PairedDelta(input), 
 VARIABLES chosen, phase, result, publication
 vars == <<chosen, phase, result, publication>>
 
-\* The publication-violation scenario models a publisher that skips the binding
-\* gate; the safe scenario publishes only bound evidence.
 Publishes ==
     /\ Scenario \in {"publication-safe", "publication-violation"}
     /\ Priced(chosen)
@@ -185,8 +173,6 @@ ContractExamples ==
     /\ Priced(MinimumOneMicros)
     /\ PairedDelta(NoQuote) = Missing
 
-\* Publication requires bound evidence. A publication, if any, is the single
-\* evaluated input and must carry a matching quote binding.
 NoUnverifiedPublication ==
     publication = <<>> \/ (Len(publication) = 1 /\ publication[1].input.bound)
 

@@ -129,8 +129,6 @@ const VACUUM_TIMEOUT: &str = "autovacuum did not finish within sixty seconds";
 async fn wait_for_quiet(
     mut activity: impl AsyncFnMut() -> Result<(i64, i64), String>,
 ) -> Result<(), String> {
-    // Counter snapshots are outside the collector timer. Wait for a quiet database
-    // even when an automatic vacuum starts just after the collector exits.
     let start = Instant::now();
     let clients = start
         .checked_add(Duration::from_secs(5))

@@ -145,7 +145,6 @@ pub fn authorities(file: &Path, tool_pins: &BTreeMap<String, String>) -> Result<
     })
 }
 
-/// Resolve `ssh-keygen` once and refuse it unless it matches the reviewed pin.
 pub(crate) fn pinned_ssh_keygen(tool_pins: &BTreeMap<String, String>) -> Result<PathBuf> {
     let pin = tool_pins
         .get("ssh-keygen")

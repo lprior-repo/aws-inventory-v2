@@ -1,16 +1,4 @@
-//! Relation chips: each edge inside the focused lineage (or every edge of a
-//! relationship map) is named on its curve, so a double-click shows how
-//! resources relate.
-//!
-//! Chips are placed once per frame into a reused buffer: each tries a few
-//! positions along its curve, midpoint first, and takes the first one that
-//! overlaps neither a node nor an earlier chip. A chip with no free spot is
-//! left out until zooming in makes room, so fan-ins never stack illegible
-//! chips on top of each other.
-
-/// Above this many edge labels a relationship view labels only the hovered node's edges.
 const DENSE_EDGES: usize = 40;
-/// The selected node's edges are labelled in a dense view only when it has this many or fewer.
 const SELECTED_LABEL_EDGES: usize = 12;
 
 use makepad_widgets::*;
@@ -24,23 +12,17 @@ use crate::dag::relations::{EdgeLabel, LabelAnchor};
 use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
 
 const MAX_EDGE_LABELS: usize = 80;
-/// Widest relation text, at the full 9px font, before it is ellipsized.
 const MAX_TEXT_WIDTH: f64 = 210.0;
 const CHIP_FILL: u32 = 0x12141a;
 const CHIP_STROKE: u32 = 0xe8edf7;
 const PAD_X: f64 = 5.0;
 const PAD_Y: f64 = 3.0;
 const VIEWPORT_PADDING: f64 = 4.0;
-/// Clear space kept between a chip and any node or other chip.
 const CHIP_GAP: f64 = 2.0;
-/// Curve parameters tried in turn until a chip finds free space: a single
-/// edge's chip prefers its midpoint, a bundle's the shared end its edges
-/// converge on.
 const MIDDLE_PLACEMENTS: [f64; 5] = [0.5, 0.3, 0.7, 0.18, 0.82];
 const TARGET_PLACEMENTS: [f64; 4] = [0.8, 0.7, 0.88, 0.6];
 const SOURCE_PLACEMENTS: [f64; 4] = [0.2, 0.3, 0.12, 0.4];
 
-/// An axis-aligned box in screen space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ScreenBox {
     x: f64,
@@ -59,7 +41,6 @@ impl ScreenBox {
         }
     }
 
-    /// Whether the boxes come closer than `gap`.
     fn crowds(self, other: Self, gap: f64) -> bool {
         self.x < other.x + other.width + gap
             && other.x < self.x + self.width + gap
@@ -68,7 +49,6 @@ impl ScreenBox {
     }
 }
 
-/// One relation chip placed for this frame.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct PlacedChip {
     label: usize,
@@ -77,8 +57,6 @@ pub(super) struct PlacedChip {
 }
 
 impl DagView {
-    /// Places this frame's chips and paints their backings, batched as
-    /// native rounded quads beneath the text.
     pub(super) fn paint_relation_chips(&mut self, cx: &mut Cx2d) {
         self.relation_chips.clear();
         let alpha = self.relation_alpha();
@@ -109,7 +87,6 @@ impl DagView {
         self.draw_node.end_many_instances(cx);
     }
 
-    /// Relation text, drawn above the chip backings placed this frame.
     pub(super) fn paint_relation_text(&mut self, cx: &mut Cx2d) {
         let alpha = self.relation_alpha();
         if alpha <= 0.0 || self.relation_chips.is_empty() {
@@ -136,13 +113,10 @@ impl DagView {
         }
     }
 
-    /// Chip opacity: follows the focus fade, hidden while zoomed too far out
-    /// for text to be legible.
     fn relation_alpha(&self) -> f32 {
         if self.view.scale < LABEL_MIN_SCALE {
             return 0.0;
         }
-        // A quiet graph labels only its selected edges, which are drawn at full strength.
         if self.presentation.relationships() || self.graph.quiet_edges() {
             1.0
         } else {
@@ -154,8 +128,6 @@ impl DagView {
         (9.0 * self.view.scale).clamp(6.5, 9.0)
     }
 
-    /// Fills `relation_chips` with every on-screen relation label that finds
-    /// free space. The buffer keeps its capacity across frames.
     fn place_relations(&mut self, cx: &mut Cx2d) {
         let font = self.relation_font();
         self.draw_text.text_style.font_size = font;
@@ -169,7 +141,6 @@ impl DagView {
             &self.relationship_labels,
             self.presentation.relationships(),
         );
-        // A dense graph labels only what the pointer or a small selection points at.
         let dense = self.presentation.relationships() && labels.len() > DENSE_EDGES;
         let selected_small = self.selection.is_some_and(|selected| {
             labels
@@ -183,7 +154,6 @@ impl DagView {
             if chips.len() >= MAX_EDGE_LABELS {
                 break;
             }
-            // A schema grid names only the highlighted relation and the hovered node's edges.
             if grid {
                 let on_pair = self.highlight_pair == Some((label.from, label.to));
                 let on_hover = self
@@ -193,7 +163,6 @@ impl DagView {
                     continue;
                 }
             }
-            // On a quiet graph only the hovered, selected or highlighted edges are labelled.
             if self.graph.quiet_edges()
                 && !self.edge_selected_or_hovered(label.from, label.to)
                 && self.highlight_pair != Some((label.from, label.to))
@@ -237,7 +206,6 @@ impl DagView {
                 continue;
             }
             let (start, end, _, bend) = self.edge_anchors(from, to);
-            // Grid gaps are too narrow for a chip, so a selected grid map's chips may sit over nodes.
             let over_nodes_ok = self.graph.grid_layout() && self.selection.is_some();
             let spot = placements(label.anchor).iter().find_map(|&t| {
                 let centre = self.inside_viewport(curve_point(start, end, bend, t), width, height);
@@ -259,7 +227,6 @@ impl DagView {
         self.relation_chips = chips;
     }
 
-    /// Moves a chip centre so the whole chip stays inside the canvas.
     fn inside_viewport(&self, centre: DVec2, width: f64, height: f64) -> DVec2 {
         let inset_x = width * 0.5 + VIEWPORT_PADDING;
         let inset_y = height * 0.5 + VIEWPORT_PADDING;
@@ -275,7 +242,6 @@ impl DagView {
         )
     }
 
-    /// Whether a chip would cover, or come within `CHIP_GAP` of, any node.
     fn crowds_node(&self, chip: ScreenBox) -> bool {
         let scale = f64::from(self.view.scale);
         let (left, top) = self
@@ -299,14 +265,10 @@ impl DagView {
     }
 }
 
-/// The focus whose lineage labels the canvas shows. A schema grid never shows
-/// lineage labels, so it always uses its own relation list.
 fn label_focus(focus: Option<&Focus>, grid: bool) -> Option<&Focus> {
     if grid { None } else { focus }
 }
 
-/// The relation labels on screen: the focused lineage's, else a relationship
-/// map's own.
 fn active_labels<'a>(
     focus: Option<&'a Focus>,
     stored: &'a [EdgeLabel],
@@ -327,7 +289,6 @@ fn placements(anchor: LabelAnchor) -> &'static [f64] {
     }
 }
 
-/// Point at `t` on the cubic Bézier `paint_edge_quads` draws.
 fn curve_point(start: DVec2, end: DVec2, bend: f64, t: f64) -> DVec2 {
     let same_tier = (end.x - start.x).abs() < 1.0;
     let first = start.x + bend;

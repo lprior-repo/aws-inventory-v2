@@ -90,8 +90,6 @@ pub open spec fn cluster_ev() -> ContainersEvidence {
     }
 }
 
-/// Deployed ECS example: 100 MiB requested, 25 MiB p95 use; 75 MiB reclaimable.
-/// At rate 1/MiB-mo, the memory classification is priced at 75.
 proof fn witness_memory_priced() {
     assert(classify_model(
         CheckId::UnderutilizedEcsMemory,
@@ -109,8 +107,6 @@ proof fn witness_memory_priced() {
     ));
 }
 
-/// Deployed ECS example: desired 3, running peak 1, rate 10/task-mo =>
-/// 20 >= 20 threshold => Priced(20), the excess-desired ID only.
 proof fn witness_desired_priced() {
     let ev = svc_ev(true, 100, 100, true, 3, 1, 1, 0, 45);
     assert(classify_model(
@@ -129,8 +125,6 @@ proof fn witness_desired_priced() {
     ));
 }
 
-/// Removing the memory observation interval makes the memory check
-/// NotAssessed with MissingObservation — no savings claimed.
 proof fn witness_missing_memory_observation() {
     assert(classify_model(
         CheckId::UnderutilizedEcsMemory,
@@ -141,8 +135,6 @@ proof fn witness_missing_memory_observation() {
     ));
 }
 
-/// Removing the running-task observation interval makes the desired check
-/// NotAssessed with MissingObservation — no savings claimed.
 proof fn witness_missing_task_observation() {
     assert(classify_model(
         CheckId::ExcessDesiredMinimum,
@@ -153,8 +145,6 @@ proof fn witness_missing_task_observation() {
     ));
 }
 
-/// Removing the resolved rate makes a proven quantity NotAssessed with
-/// MissingRate — the hygiene flag alone never books savings.
 proof fn witness_missing_rate_not_assessed() {
     let rates = rates_unresolved();
     assert(classify_model(
@@ -173,8 +163,6 @@ proof fn witness_missing_rate_not_assessed() {
     ));
 }
 
-/// Active counterexamples: a cluster subject and a protected service are
-/// NotEligible, so no savings is fabricated outside the deployed slice.
 proof fn witness_counterexamples_not_eligible() {
     assert(classify_model(
         CheckId::UnderutilizedEcsMemory,
@@ -194,8 +182,6 @@ proof fn witness_counterexamples_not_eligible() {
     ));
 }
 
-/// With protected service evidence, protection wins before missing-observation
-/// classification, matching the Rust and TLA eligibility precedence.
 proof fn witness_protected_missing_observation_priority() {
     let mut protected = svc_ev(false, 100, 90, true, 1, 1, 1, 0, 45);
     protected.protected = true;
@@ -208,20 +194,16 @@ proof fn witness_protected_missing_observation_priority() {
     ));
 }
 
-/// Core either-side decision is exact across symbolic integer costs.
 proof fn witness_threshold_either_side_symbolic() {
     assert(forall|cost: int, threshold: int| #[trigger] either_side(cost, threshold));
 }
 
-/// Boundary exactness on concrete values: == flags, one below does not.
 proof fn witness_threshold_boundary() {
     assert(threshold_model(10, 10, Classification::Priced { monthly_savings: 10 }));
     assert(threshold_model(9, 10, Classification::BelowThreshold { monthly_cost: 9 }));
     assert(threshold_model(11, 10, Classification::Priced { monthly_savings: 11 }));
 }
 
-/// Retention lookback: age below the lookback is NotEligible even with a
-/// proven quantity; the adjacent day becomes priced.
 proof fn witness_retention_boundary() {
     assert(classify_model(
         CheckId::UnderutilizedEcsMemory,
@@ -239,7 +221,6 @@ proof fn witness_retention_boundary() {
     ));
 }
 
-/// A non-positive threshold never turns a zero quantity into savings.
 proof fn witness_zero_delta_zero_threshold() {
     let zero_cost: i128 = 0;
     let zero_threshold: i128 = 0;
@@ -260,4 +241,4 @@ proof fn witness_zero_delta_zero_threshold() {
 fn main() {
 }
 
-} // verus!
+}

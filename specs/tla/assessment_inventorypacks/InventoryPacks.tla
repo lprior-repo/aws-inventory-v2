@@ -24,9 +24,6 @@ StateB == "captured-state-b"
 ScopeKeys == {<<"acct-a", "us-east-1", NativeKind>>, <<"acct-a", "us-west-2", NativeKind>>,
               <<"acct-b", "us-east-1", NativeKind>>, <<"acct-b", "eu-west-1", NativeKind>>}
 
-\* StateA/StateB abstract distinct observed text values from the selected, catalog-validated field.
-\* A state-unknown resource has no ByState row, though its identity/detail evidence remains available.
-\* Resource identity is the full ResourceKey tuple, not resource_id alone.
 RowById == [key \in {"a-1", "a-2", "b-1", "b-2"} |->
     CASE key = "a-1" -> [account |-> "acct-a", region |-> "us-east-1", kind |-> NativeKind,
                          id |-> "a-1", state |-> StateA, state_observed |-> TRUE, detail |-> "complete"]
@@ -37,7 +34,6 @@ RowById == [key \in {"a-1", "a-2", "b-1", "b-2"} |->
       [] key = "b-2" -> [account |-> "acct-b", region |-> "eu-west-1", kind |-> NativeKind,
                          id |-> "b-2", state |-> StateB, state_observed |-> TRUE, detail |-> "complete"]]
 FixtureOrder == <<"a-1", "a-2", "b-1", "b-2">>
-\* Query keys are generated in production as `ailibNN.<Question::slug>` with ID `NN * 10 + ordinal`.
 
 VARIABLES coverage, accountFilter, regionFilter, order, identityConsistent,
           execution, results, reordered, repeated, adverseSeen,

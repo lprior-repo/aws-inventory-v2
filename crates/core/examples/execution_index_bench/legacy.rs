@@ -1,4 +1,3 @@
-// Frozen consumer-index baseline from main 96f081bb; benchmark/test oracle only.
 #[path = "legacy/candidates.rs"]
 mod candidates;
 #[path = "legacy/dependency.rs"]

@@ -1,6 +1,5 @@
 use tokio_util::sync::CancellationToken;
 
-/// Daemon-scope cancellation: one signal stops profile admission and cancels active work.
 #[derive(Clone, Debug, Default)]
 pub struct Shutdown {
     token: CancellationToken,
@@ -21,7 +20,6 @@ impl Shutdown {
         self.token.is_cancelled()
     }
 
-    /// Token handed to in-flight collection so the same signal drains it.
     #[must_use]
     pub fn token(&self) -> CancellationToken {
         self.token.clone()

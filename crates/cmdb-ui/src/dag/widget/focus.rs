@@ -6,15 +6,10 @@ use crate::dag::motion::Fade;
 use crate::dag::relations::{EdgeLabel, lineage, relation_labels};
 use crate::dag::view::{LABEL_FIT_SCALE, LARGE_LABEL_FIT_SCALE, MIN_SCALE, ViewTransform};
 
-/// Relationship graphs up to this many nodes fit with labels readable.
 const LABEL_FIT_NODES: usize = 40;
-/// Closest zoom a focus glide will use, so one isolated node is not blown up.
 const FOCUS_MAX_SCALE: f32 = 1.6;
-/// Opacity unrelated nodes and edges fade down to while focused.
 const DIM_FLOOR: f32 = 0.45;
 
-/// Relationship focus: the node it centres on, its directed lineage and the
-/// relation text of every edge inside that lineage.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Focus {
     id: String,
@@ -46,14 +41,11 @@ impl DagView {
         self.glide_home(cx);
     }
 
-    /// Frames the whole graph as Fit does, centred on `id` when it overflows.
     pub fn fit_around(&mut self, cx: &mut Cx, id: &str) {
         self.framing_anchor = self.graph.index_of(id);
         self.fit_graph(cx);
     }
 
-    /// Focus the relationships of the node with `id`. Returns `false` when
-    /// the node is not in the current graph.
     pub fn focus_id(&mut self, cx: &mut Cx, id: &str) -> bool {
         let Some(node) = self.graph.index_of(id) else {
             return false;
@@ -66,8 +58,6 @@ impl DagView {
         true
     }
 
-    /// Snaps the camera so the node with `id` sits at the centre of the canvas, keeping
-    /// the zoom. Returns `false` when the node is not in the graph or nothing is drawn.
     pub fn centre_id(&mut self, cx: &mut Cx, id: &str) -> bool {
         let Some(index) = self.graph.index_of(id) else {
             return false;
@@ -104,7 +94,6 @@ impl DagView {
         self.glide_home(cx);
     }
 
-    /// The focused node id; `None` while unfocused or fading out.
     pub fn focused_id(&self) -> Option<&str> {
         self.focus
             .as_ref()
@@ -112,8 +101,6 @@ impl DagView {
             .map(|focus| focus.id.as_str())
     }
 
-    /// Double-click: focus a node, or leave focus when it is already focused
-    /// or the click landed on empty canvas.
     pub(super) fn toggle_focus(&mut self, cx: &mut Cx, id: Option<String>) {
         match id {
             Some(id) if self.focused_id() != Some(id.as_str()) => {
@@ -123,8 +110,6 @@ impl DagView {
         }
     }
 
-    /// Re-resolve focus after the graph was replaced; drop it when its node
-    /// left the graph.
     pub(super) fn resolve_focus(&mut self) {
         let Some(focus) = self.focus.take() else {
             return;
@@ -141,7 +126,6 @@ impl DagView {
             .map(|focus| focus.node)
     }
 
-    /// Opacity multiplier for a node: 1 when unfocused or related.
     pub(super) fn emphasis(&self, index: usize) -> f32 {
         if self.is_related(index) {
             return 1.0;
@@ -150,7 +134,6 @@ impl DagView {
         1.0 - (1.0 - DIM_FLOOR) * crate::dag::view::f32_of(mix)
     }
 
-    /// Opacity multiplier and focus membership for an edge.
     pub(super) fn edge_emphasis(&self, from: usize, to: usize) -> (f32, bool) {
         let on_path = self.focus.is_some() && self.is_related(from) && self.is_related(to);
         if on_path || self.focus.is_none() {
@@ -165,7 +148,6 @@ impl DagView {
             .is_none_or(|focus| focus.related.get(index).copied().unwrap_or(false))
     }
 
-    /// Where the camera rests: the focused lineage, else the whole graph.
     pub(super) fn home_view(&self) -> ViewTransform {
         let bounds = self
             .focused_id()
@@ -203,14 +185,10 @@ impl DagView {
         }
     }
 
-    /// Framing of the whole graph. Relationship graphs never frame below a label-fit
-    /// zoom (0.7 when small, 0.6 when large); when they overflow, the view centres on
-    /// the selected node.
     fn fit_home(&self, edge_room: f32) -> ViewTransform {
         let width = self.dag.width() + edge_room;
         let height = self.dag.height();
         if self.graph.grid_layout() {
-            // A grid has no edge loops to leave room for, so it fits its own extent.
             return ViewTransform::fit_capped(
                 self.rect,
                 self.dag.width(),
@@ -231,7 +209,6 @@ impl DagView {
         ViewTransform::label_fit_extent(self.rect, width, height, extent, focus, floor)
     }
 
-    /// The lowest zoom a relationship framing uses: labels stay readable.
     fn label_floor(&self) -> f32 {
         if self.node_count() <= LABEL_FIT_NODES {
             LABEL_FIT_SCALE
@@ -240,7 +217,6 @@ impl DagView {
         }
     }
 
-    /// `[min x, min y, max x, max y]` over the drawn node boxes, in layout space.
     fn drawn_extent(&self) -> Option<[f32; 4]> {
         self.dag
             .order()

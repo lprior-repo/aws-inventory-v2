@@ -93,8 +93,6 @@ async fn baseline(store: &PgStore) -> TestResult {
     Ok(())
 }
 
-// Commits one sweep's inline (owner resource page) and dedicated (child tag fetch)
-// observations in the requested arrival order. Both use the same sweep id.
 async fn sweep(
     store: &PgStore,
     name: &str,

@@ -1,9 +1,3 @@
-//! Account identity is already the first field of a canonical scope key.
-//!
-//! The four-byte big-endian length and twelve ASCII digits are stable parts of
-//! that encoding. Queries use the same expression as the partial account index;
-//! they never decode every queued scope into Rust just to discover its owner.
-
 use crate::inventory::{StoreError, SweepId};
 use inventory_core::inventory::AccountId;
 use sqlx::{Postgres, Row, Transaction};
@@ -47,8 +41,6 @@ pub(super) fn unique_active_sweep(
     Ok(active)
 }
 
-/// A sweep identifier is permanently associated with its first admitted account,
-/// including queues written before a manifest was published.
 pub(super) async fn validate(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
@@ -59,8 +51,6 @@ pub(super) async fn validate(
     Ok(())
 }
 
-/// Ownership can change only when a missing manifest is supplied for an
-/// already queued sweep. Normal creation needs no extra query or notification.
 pub(super) async fn awaiting_manifest(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
@@ -110,9 +100,6 @@ struct Identity {
     completed: bool,
 }
 
-/// The first and last scope delimit all account prefixes in a canonical sweep.
-/// Two primary-key seeks detect mixed legacy accounts without rescanning every
-/// work row on every claim. Both boundary scopes are fully decoded and checked.
 async fn identity(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,

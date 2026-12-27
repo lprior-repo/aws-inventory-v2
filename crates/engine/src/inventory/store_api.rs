@@ -12,8 +12,6 @@ pub trait InventoryStore: Send + Sync {
         &self,
         catalog: &[u8],
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
-    /// Validate a parsed immutable catalog. Stores may reuse its source digest;
-    /// the default preserves any additional checks in their byte validator.
     fn validate_runtime_catalog(
         &self,
         catalog: &RuntimeCatalog<'_>,
@@ -122,9 +120,6 @@ pub trait InventoryStore: Send + Sync {
     fn discover_active_sweep(
         &self,
     ) -> impl Future<Output = Result<Option<SweepId>, StoreError>> + Send;
-    /// Discover unfinished work for one account. Single-traversal stores retain
-    /// their global discovery behavior; their `resume_sweep` validates ownership.
-    /// Stores supporting concurrent accounts override this method.
     fn discover_active_sweep_for(
         &self,
         _account: &AccountId,
@@ -176,9 +171,6 @@ pub trait ProjectionStore: Send + Sync {
         &self,
         limit: u16,
     ) -> impl Future<Output = Result<Vec<PendingProjection>, StoreError>> + Send;
-    /// Return the full input in order only when one snapshot proves all
-    /// resources exist and have neither tags nor incident edges. Otherwise
-    /// return an empty vector to request the ordinary per-entry path.
     fn isolated_resources(
         &self,
         _keys: &[&ResourceKey],
@@ -189,14 +181,10 @@ pub trait ProjectionStore: Send + Sync {
         &self,
         ack: ProjectionAck,
     ) -> impl Future<Output = Result<u64, StoreError>> + Send;
-    /// Retire a delivered prefix in one transaction. Match each key and revision
-    /// together, leaving any newer writes pending. Rebuild markers are forbidden.
     fn ack_projection_batch(
         &self,
         acks: &[ProjectionAck],
     ) -> impl Future<Output = Result<u64, StoreError>> + Send;
-    /// Acknowledge an exact rebuild revision and persist its destination atomically.
-    /// An obsolete revision does not change the stored destination.
     fn ack_projection_rebuild(
         &self,
         revision: i64,

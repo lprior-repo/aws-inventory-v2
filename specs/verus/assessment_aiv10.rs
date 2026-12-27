@@ -110,4 +110,4 @@ fn no_observed_lines_are_unknown(unresolved: usize) -> (state: AttributionCovera
 fn main() {
 }
 
-} // verus!
+}

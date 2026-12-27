@@ -1,12 +1,10 @@
 ---- MODULE ProxyLifecycle ----
-(* Refines crates/harness/src/proxy/owner.rs (run/drive/event/admit/spawn/
-   command/rebind/stop/drain), lifecycle.rs (Control), session.rs (Outcome). *)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS MaxConn,        \* MAX_CONNECTIONS / permit count
-          MaxAccepts,     \* bound on connections accepted in the model
-          BUG_BIASED,     \* TRUE: accept may win over a pending cancel
-          BUG_NO_ABORT    \* TRUE: drain timeout never aborts sessions
+CONSTANTS MaxConn,
+          MaxAccepts,
+          BUG_BIASED,
+          BUG_NO_ABORT
 
 ASSUME MaxConn \in Nat \ {0} /\ MaxAccepts \in Nat
 
@@ -15,14 +13,14 @@ SessStates == {"idle", "running", "done", "aborted"}
 Intake == {"accepting", "refuse_manual", "refuse_timed"}
 Phases == {"serving", "draining", "done"}
 
-VARIABLES intake,      \* ListenerState / ResumePolicy
-          phase,       \* owner run/stop phase
-          cancelled,   \* context.cancel token
-          sess,        \* per-session lifecycle (idle = not spawned)
-          hung,        \* session ignores cancel until aborted (peer stall)
-          accepts,     \* sessions spawned so far (sessions are numbered in order)
-          timedOut,    \* DRAIN_TIMEOUT elapsed
-          lateSpawn    \* history: a session was spawned after cancel
+VARIABLES intake,
+          phase,
+          cancelled,
+          sess,
+          hung,
+          accepts,
+          timedOut,
+          lateSpawn
 
 vars == <<intake, phase, cancelled, sess, hung, accepts, timedOut, lateSpawn>>
 
@@ -48,8 +46,6 @@ Init ==
     /\ timedOut = FALSE
     /\ lateSpawn = FALSE
 
-(* admit() acquires a permit and accept(); the spawn happens in the same
-   owner event. biased select: a pending cancel wins unless BUG_BIASED. *)
 Accept ==
     /\ intake = "accepting" /\ phase = "serving" /\ accepts < MaxAccepts
     /\ ((~cancelled) \/ BUG_BIASED)
@@ -59,8 +55,6 @@ Accept ==
     /\ lateSpawn' = (lateSpawn \/ cancelled)
     /\ UNCHANGED <<intake, phase, cancelled, hung, timedOut>>
 
-(* Session task completes: Completed, Failed or Cancelled outcome. A hung
-   session only ends through abort. *)
 Finish(s) ==
     /\ sess[s] = "running" /\ ~hung[s]
     /\ sess' = [sess EXCEPT ![s] = "done"]
@@ -71,7 +65,6 @@ Cancel ==
     /\ cancelled' = TRUE
     /\ UNCHANGED <<intake, phase, sess, hung, accepts, timedOut, lateSpawn>>
 
-(* Control::Refuse / Control::RefuseFor (command()). *)
 Refuse ==
     /\ intake = "accepting" /\ phase = "serving"
     /\ intake' = "refuse_manual"
@@ -82,7 +75,6 @@ RefuseFor ==
     /\ intake' = "refuse_timed"
     /\ UNCHANGED <<phase, cancelled, sess, hung, accepts, timedOut, lateSpawn>>
 
-(* Control::Resume -> rebind() succeeds; Until deadline elapses -> resume_timer. *)
 Resume ==
     /\ intake \in {"refuse_manual", "refuse_timed"} /\ phase = "serving"
     /\ intake' = "accepting"
@@ -93,15 +85,11 @@ Timer ==
     /\ intake' = "accepting"
     /\ UNCHANGED <<phase, cancelled, sess, hung, accepts, timedOut, lateSpawn>>
 
-(* An owner-fatal error (rebind EADDRINUSE, accept io error) returns from
-   drive(); stop() runs anyway. *)
 Fault ==
     /\ phase = "serving"
     /\ phase' = "draining" /\ intake' = "refuse_manual"
     /\ UNCHANGED <<cancelled, sess, hung, accepts, timedOut, lateSpawn>>
 
-(* Event::Cancel returns Ok from drive(); stop(): Refusing(Manual),
-   cancel, then drain. *)
 StopOnCancel ==
     /\ phase = "serving" /\ cancelled
     /\ phase' = "draining" /\ intake' = "refuse_manual"
@@ -112,14 +100,12 @@ Tick ==
     /\ timedOut' = TRUE
     /\ UNCHANGED <<intake, phase, cancelled, sess, hung, accepts, lateSpawn>>
 
-(* tasks.abort_all() after DRAIN_TIMEOUT. *)
 Abort ==
     /\ phase = "draining" /\ timedOut /\ ~BUG_NO_ABORT
     /\ Running # {}
     /\ sess' = [s \in Sessions |-> IF sess[s] = "running" THEN "aborted" ELSE sess[s]]
     /\ UNCHANGED <<intake, phase, cancelled, hung, accepts, timedOut, lateSpawn>>
 
-(* drain(): join_next returns None once every task has been joined. *)
 Complete ==
     /\ phase = "draining" /\ Running = {}
     /\ phase' = "done"
@@ -139,13 +125,11 @@ Spec ==
     /\ WF_vars(StopOnCancel) /\ WF_vars(Tick) /\ WF_vars(Abort) /\ WF_vars(Complete)
     /\ \A s \in Sessions : WF_vars(Finish(s))
 
-\* Safety
 NoLateSpawn == ~lateSpawn
 PermitsBounded == Cardinality(Running) <= MaxConn
 ClosedWhenDone == phase = "done" => Running = {}
 Conservation == accepts = Cardinality({s \in Sessions : sess[s] # "idle"})
 AbortOnlyAfterTimeout == (\E s \in Sessions : sess[s] = "aborted") => timedOut
 
-\* Liveness: once shutdown is requested it completes.
 ShutdownCompletes == [](cancelled => <>(phase = "done"))
 ====

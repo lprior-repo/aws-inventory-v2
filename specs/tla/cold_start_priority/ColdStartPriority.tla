@@ -1,18 +1,6 @@
 ----------------------- MODULE ColdStartPriority -----------------------
 EXTENDS Naturals, FiniteSets
 
-(*
-  Single fresh seed and first uncontended claim, with a reduced batch size.
-  seeding.rs chooses early_start after excluding unavailable and cooling
-  roots from promotion. postgres/lease/claim.rs orders claimable rows by
-  last_complete before early_start. Numeric IDs stand in for the final
-  deterministic tie-break. Locks, retries and elapsed time are out of scope.
-
-  Root 1 is an ordinary leaf. Root 2 produces a multi-hop chain. Root 3
-  is a paged producer. Root 4 is a paged leaf. The mode, unavailable and
-  cooling sets, and completion histories vary independently. The historical seed query clears
-  hints on previously completed rows. Recent abstracts one common timestamp.
-*)
 CONSTANTS IgnoreHistory, SkipFocus
 Roots == 1..4
 Long == {3, 4}

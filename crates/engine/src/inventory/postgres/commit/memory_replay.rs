@@ -16,7 +16,6 @@ use tokio_util::sync::CancellationToken;
 const TRACE_ITEMS: usize = 100_000;
 const TRACE_BYTES: usize = 536_870_912;
 const SEED_CHUNK: usize = 512;
-// Keep each alternative independently indexable, including orphaned work.
 const FRESH: &str = "SELECT NOT (\
     EXISTS(SELECT 1 FROM inventory.sweeps WHERE account=$1) OR \
     EXISTS(SELECT 1 FROM inventory.sweeps WHERE sweep_id=$2) OR \
@@ -42,8 +41,6 @@ enum PublishConnectionResult {
 }
 
 impl PgStore {
-    /// Reject persisted account history before an expensive volatile scan.
-    /// `publish_memory_shadow` rechecks this admission under its transaction locks.
     pub async fn validate_memory_shadow_account(
         &self,
         account: &AccountId,
@@ -67,12 +64,6 @@ impl PgStore {
         Ok(())
     }
 
-    /// Experimental complete-only shadow publication for an account with no
-    /// persisted inventory history. The normal durable writer is unchanged.
-    /// This replays existing per-page COPY/merge effects, not a bulk loader.
-    /// Manifest start and explicit regional exclusions use the captured
-    /// volatile sweep start timestamp.
-    /// A transport failure at COMMIT is ambiguous; do not auto-replay.
     pub async fn publish_memory_shadow(
         &self,
         trace: MemoryTrace,
@@ -81,9 +72,6 @@ impl PgStore {
             .await
     }
 
-    /// Replay a complete volatile trace. Cancellation is honored until the
-    /// final COMMIT starts; once COMMIT is in flight, await it and report its
-    /// outcome because dropping that future would make the result ambiguous.
     pub async fn publish_memory_shadow_with_cancel(
         &self,
         mut trace: MemoryTrace,
@@ -100,8 +88,6 @@ impl PgStore {
             .await
         {
             PublishConnectionResult::Cancelled => {
-                // The helper has dropped its borrowed transaction before
-                // returning, so this detaches only the interrupted socket.
                 drop(connection.detach());
                 Err(StoreError::Cancelled)
             }
@@ -142,8 +128,6 @@ impl PgStore {
             biased;
             () = cancellation.cancelled() => Err(StoreError::Cancelled),
             result = async {
-                // Same lock order as the normal commit plan. Its account-wide
-                // retirement is safe only under the exclusive reference fence.
                 let mut fences = locking::ShadowFences::acquire(&mut tx).await?;
                 sqlx::query("SET LOCAL synchronous_commit=on")
                     .execute(&mut **fences.tx())
@@ -197,8 +181,6 @@ impl PgStore {
             drop(tx);
             return PublishConnectionResult::Cancelled;
         }
-        // Never race cancellation with COMMIT: cancellation during COMMIT
-        // cannot establish whether PostgreSQL committed. Await its result.
         match tx.commit().await {
             Ok(()) => PublishConnectionResult::Finished(Ok(stats)),
             Err(error) => PublishConnectionResult::Finished(Err(error.into())),
@@ -356,9 +338,6 @@ impl PgStore {
                 matches!(work, WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. }
                     if !item.page.done && item.page.children.is_empty())
             });
-            // Keep page persistence and advances in trace order. Populated
-            // terminal pages share lease checks and lock planning, not writes:
-            // different scopes can still update the same resource or facet.
             for group in window.chunk_by(|left, right| {
                 continuing_window
                     || (is_empty_terminal(left) && is_empty_terminal(right))
@@ -371,8 +350,6 @@ impl PgStore {
                         "memory shadow exclusive lock plan failed",
                     ));
                 };
-                // Future seed events are not admitted yet. Queue emptiness at
-                // this point does not permit completion or an outbox flush.
                 let Some(results) = persist_and_drain(
                     self,
                     fences.tx(),

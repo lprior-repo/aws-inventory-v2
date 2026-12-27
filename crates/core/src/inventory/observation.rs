@@ -19,8 +19,6 @@ impl Observation {
         exclusions: &Exclusions,
         name: Option<Arc<str>>,
     ) -> Result<Self, InventoryError> {
-        // PostgreSQL text cannot hold NUL, so such a name would fail the
-        // whole page commit later.
         if name
             .as_ref()
             .is_some_and(|name| name.len() > 4096 || name.contains('\0'))

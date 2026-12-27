@@ -97,6 +97,6 @@ fn rejected_replacement_clears_actual_publication() -> (published: bool)
     current.is_some()
 }
 
-} // verus!
+}
 
 fn main() {}

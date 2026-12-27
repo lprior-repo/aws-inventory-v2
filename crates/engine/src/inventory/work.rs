@@ -81,8 +81,6 @@ impl WorkSpec {
         })
     }
 
-    /// Schedule a serial root before ordinary roots only when it has no
-    /// completion history. The hint never changes a scope key or its inputs.
     pub fn prioritize_cold_start(&mut self) {
         self.early_start = true;
     }
@@ -107,8 +105,6 @@ impl WorkSpec {
         self.with_shared_context(context.into())
     }
 
-    /// Children may share one immutable encoding. Every child is still charged
-    /// its full logical length for admission and persistence.
     pub fn with_shared_context(mut self, context: bytes::Bytes) -> Result<Self, StoreError> {
         if context.len() > 1_048_576 {
             return Err(StoreError::Invalid("work discovery context exceeds bounds"));
@@ -154,9 +150,6 @@ impl WorkSpec {
     }
 }
 
-// Scope, bindings and discovery context have the same lifetime, even across
-// cursor changes. Move the decoded Vecs here, including allocation-free empty
-// contexts. Only a continuation token has independent shared ownership.
 #[derive(Debug)]
 pub(crate) struct LeasePayload {
     scope: ScopeKey,
@@ -215,9 +208,6 @@ impl WorkLease {
     pub fn pending_work(&self) -> Option<u64> {
         self.pending_work
     }
-    /// Builds a cursor-only lease for speculative reads. This value is not
-    /// authoritative for persistence or renewal; use the lease returned by the
-    /// preceding successful commit for either operation.
     pub fn provisional_continuation(&self, token: Vec<u8>) -> Self {
         Self {
             token: Some(token.into()),

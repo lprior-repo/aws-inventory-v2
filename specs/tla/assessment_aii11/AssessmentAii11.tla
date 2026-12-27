@@ -1,28 +1,9 @@
 ---- MODULE AssessmentAii11 ----
 EXTENDS Naturals, Sequences, FiniteSets
 
-(* aii11: Git source provenance records.
-   Refinement target: crates/assessment/src/iac/git_source.rs::parse_source_provenance
-   and its consumer crates/assessment/src/iac/source_association.rs::associate_declaration.
-
-     seed    ~ caller-supplied metadata fixture (repository, revision, path, kind)
-     phase   ~ program order of the real parser: repository, then revision, then path,
-               then "admitted"; "published" ~ Ok(SourceProvenance); "rejected" ~ Err
-     visible ~ the current call's returned record; NoSource ~ SourceUnknown,
-               i.e. nothing published and no key available to reuse
-     reason  ~ first ProvenanceError class: repository | revision | path
-
-   Admission classifies caller metadata only. It never claims the Git object exists
-   or is authentic, and nothing is cloned, fetched, or executed.
-
-   The rejection axes below model the production lexical rules: credential-free
-   https/ssh repositories with clean locations, lowercase non-null 40/64-byte object
-   IDs, and clean relative artifact paths. *)
-
 VARIABLES seed, input, attempt, phase, visible, history, reason, comparison
 vars == <<seed, input, attempt, phase, visible, history, reason, comparison>>
 
-\* Revision literals: lowercase hexadecimal, 40 or 64 digits, never all-zero.
 Sha40 == "abcdef0123456789abcdef0123456789abcdef01"
 Sha64 == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 Neighbor64 == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdee"
@@ -35,8 +16,6 @@ Sha64Upper == "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"
 Null40 == "0000000000000000000000000000000000000000"
 Null64 == "0000000000000000000000000000000000000000000000000000000000000000"
 
-\* Verbatim identity oracles. These spellings are distinct strings and must never be
-\* decoded, case-folded, normalized, or conflated on the way into a published key.
 PrecomposedRepo == "https://h/café"
 AsciiLookalikeRepo == "https://h/cafe"
 EncodedRepo == "https://h/caf%C3%A9"
@@ -67,8 +46,6 @@ RepoBadAxes ==
                   "https://h/org/repo bad", EncodedRepo},
     segment  |-> {"https://h/a//b", "https://h/a/../b"} ]
 
-\* Revision grammar axes: empty, symbolic form, adjacent lengths, unsupported
-\* symbol, and the all-zero null object identifiers.
 RevBadAxes ==
   [ empty   |-> {""},
     form    |-> {"HEAD", "main"},
@@ -115,13 +92,10 @@ DiffCount(s, t) == (IF s.repo # t.repo THEN 1 ELSE 0)
                  + (IF s.path # t.path THEN 1 ELSE 0)
                  + (IF s.kind # t.kind THEN 1 ELSE 0)
 
-\* Exactly one axis is perturbed per adverse attempt.
 Failures(s) == {[s EXCEPT !.repo = r] : r \in BadRepo}
            \cup {[s EXCEPT !.rev = v] : v \in BadRev}
            \cup {[s EXCEPT !.path = p] : p \in BadPath}
 
-\* Boundary witnesses: URI-forbidden and unsupported revision symbols, adjacent
-\* revision lengths, and the null object identifiers.
 RepoSymbolWitnesses == RepoBadAxes["symbol"]
 RevSymbolWitnesses == RevBadAxes["symbol"]
 ShapeWitnesses == RevBadAxes["length"] \cup RevBadAxes["nullid"]
@@ -137,8 +111,6 @@ Init == /\ seed \in Valid /\ input = seed /\ attempt = 1 /\ phase = "repository"
         /\ visible = NoSource /\ history = <<>> /\ reason = "none"
         /\ comparison = <<>>
 
-\* One gate at a time, in program order. A gate retires any prior key and publishes
-\* nothing: `visible` can only leave NoSource through Publish.
 Check(stage, ok, next) ==
   /\ phase = stage
   /\ visible = NoSource
@@ -162,9 +134,6 @@ Compare ==
       /\ comparison' = <<expected, Associate(expected, input)>>
   /\ UNCHANGED <<seed, input, attempt, phase, visible, history, reason>>
 
-\* Re-enter the pipeline. The prior key is retired before the next attempt runs, so
-\* no stale successful value survives into the following gates. Program order: the
-\* first attempt repeats the accepted input, the final attempt is adverse.
 Retry ==
   /\ phase = "published"
   /\ attempt < 3
@@ -187,9 +156,6 @@ Next == Advancing \/ (Rejected /\ UNCHANGED vars)
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Advancing)
 
-\* Every rejection axis is disjoint from the admissible values and contained in the
-\* declared grammar domain, so an adverse value is never mistaken for a valid one and
-\* a valid value is never silently classified as adverse.
 AxisCoverage ==
   /\ \A f \in DOMAIN RepoBadAxes : RepoBadAxes[f] \cap Repositories = {}
   /\ \A f \in DOMAIN RepoBadAxes : RepoBadAxes[f] \subseteq Repositories \cup BadRepo
@@ -198,9 +164,6 @@ AxisCoverage ==
   /\ \A f \in DOMAIN PathBadAxes : PathBadAxes[f] \cap Paths = {}
   /\ \A f \in DOMAIN PathBadAxes : PathBadAxes[f] \subseteq Paths \cup BadPath
 
-\* No canonicalization: the repository, revision and path spellings survive into the
-\* key one for one, so the key space is exactly the product of the declared
-\* admissible spellings and no two spellings collapse onto one key.
 DistinctKeys ==
   /\ Cardinality({s.repo : s \in Valid}) = Cardinality(Repositories)
   /\ Cardinality({s.rev : s \in Valid}) = Cardinality(Revisions)
@@ -242,8 +205,6 @@ VerbatimIdentity ==
        (history[i] = SuccessOutcome(seed) =>
           history[i].association.source[1] # EncodedRepo)
 
-\* A rejection names the single axis that failed and leaves the other axes of the
-\* accepted seed untouched.
 RejectionNamesAxis ==
   /\ (Rejected /\ reason = "repository") =>
        (input.repo \in BadRepo /\ input.rev = seed.rev /\ input.path = seed.path)
@@ -252,8 +213,6 @@ RejectionNamesAxis ==
   /\ (Rejected /\ reason = "path") =>
        (input.path \in BadPath /\ input.repo = seed.repo /\ input.rev = seed.rev)
 
-\* Valid source metadata => provenance keyed by repository, revision and path.
-\* Invalid or incomplete metadata => rejected as untrusted, with nothing published.
 UnknownAt(result, path) ==
   /\ result.status = "unknown"
   /\ result.source = <<"", "", path>>
@@ -281,8 +240,6 @@ ProvenanceSafety ==
   /\ (Rejected => history[attempt] = FailureOutcome(reason)
                   /\ UnknownAt(history[attempt].association, seed.path))
 
-\* Publication is immutable and complete: a visible record is never staging, never a
-\* superseded key, and never observable outside an accepted state.
 NoStalePublication ==
   /\ (Accepted <=> (visible # NoSource))
   /\ ((visible = NoSource) \/ (visible = Linked(input)))
@@ -295,8 +252,6 @@ NoStalePublication ==
                            FailureOutcome("revision"),
                            FailureOutcome("path")}
 
-\* Valid, then the same valid input again, then immediate rejection: neither
-\* completed publication is disturbed, and the rejection publishes nothing.
 RepeatPreserved ==
   (attempt = 2 /\ Accepted) =>
      (input = seed /\ Len(history) = 2

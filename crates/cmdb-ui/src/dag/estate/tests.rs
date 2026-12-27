@@ -27,7 +27,6 @@ fn edge(from: &Row, to: &Row) -> Edge {
     }
 }
 
-/// Two VPC neighbourhoods, a lambda/role pair and standalone buckets/topics.
 fn estate() -> Estate {
     let vpc_a = row("AWS::EC2::VPC", "vpc-a");
     let vpc_b = row("AWS::EC2::VPC", "vpc-b");
@@ -336,7 +335,6 @@ fn estates_past_the_cap_draw_the_first_rows_and_count_the_rest() {
     assert_eq!(model.fingerprint(), fingerprint(&estate));
 }
 
-/// A ternary tree of `count` nodes: one big connected neighbourhood.
 fn tree_layout(count: usize) -> EstateLayout {
     let keys: Vec<String> = (0..count).map(|n| format!("node-{n}")).collect();
     let keys: Vec<&str> = keys.iter().map(String::as_str).collect();

@@ -235,7 +235,6 @@ const CLEARED_ENVIRONMENT: [&str; 2] = [
 const RECORDED_ENVIRONMENT: [(&str, &str); 1] =
     [("postgres_copy_min_rows", "INVENTORY_POSTGRES_COPY_MIN_ROWS")];
 
-// Keep ordinary diagnostics deterministic; strict acceptance covers all enabled regions.
 pub(crate) fn region_filter(args: &SweepArgs) -> Option<&'static str> {
     (args.require_under_ms.is_none() && !args.performance_gate).then_some("us-east-1")
 }

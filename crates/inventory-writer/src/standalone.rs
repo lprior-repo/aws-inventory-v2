@@ -1,6 +1,3 @@
-//! Standalone sweeps use the same durable acknowledgements as fleet workers.
-//! The underlying store still owns claims, lease authority and projection.
-//! Fleet sweeps must use WriterHandle::fleet_store for coordinator fencing.
 use crate::WriterHandle;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};

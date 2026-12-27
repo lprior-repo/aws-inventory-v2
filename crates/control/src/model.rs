@@ -41,7 +41,6 @@ impl From<ServiceName> for String {
     }
 }
 
-/// Canonical UUID; the same type is used for job and idempotency identities.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Id(String);
@@ -190,7 +189,6 @@ pub struct Event {
     pub sequence: i64,
     pub job: Id,
     pub at_ms: i64,
-    /// Fixed codes, not per-resource log messages or external errors.
     pub kind: String,
     pub attempt: u8,
 }

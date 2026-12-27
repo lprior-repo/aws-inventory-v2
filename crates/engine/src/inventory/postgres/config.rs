@@ -1,8 +1,6 @@
 use crate::inventory::StoreError;
 use std::num::NonZeroUsize;
 
-/// Changed rows per page at which writes switch from UNNEST binds to COPY staging.
-/// Smaller pages skip the per-commit temporary-table setup COPY staging needs.
 const DEFAULT_COPY_MIN_ROWS: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,10 +19,6 @@ impl Default for PgWriteConfig {
 }
 
 impl PgWriteConfig {
-    /// Configure a pool of 1..=64 connections.
-    ///
-    /// Graph projection requires at least two connections: delivery ownership
-    /// retains one while projection work uses the other.
     pub fn new(max_connections: u32) -> Result<Self, StoreError> {
         if !(1..=64).contains(&max_connections) {
             return Err(StoreError::Invalid("PostgreSQL pool size must be 1..=64"));

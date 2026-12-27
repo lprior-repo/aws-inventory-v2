@@ -9,8 +9,6 @@ mod contracts {
     const FULL_PRICED: i128 = 1_000_000;
     const HALF_PRICED: i128 = 500_000;
 
-    // decision::billed_hours_for_pricing: production fn, flux refines the Result
-    // discriminant and payload from the scalar params production consumes.
     #[cfg_attr(flux, flux::sig(fn(
         digest_matches: bool,
         has_billed: bool,
@@ -59,8 +57,6 @@ mod contracts {
         billed_hours_contract(true, false, 0)
     }
 
-    // decision::priced_amount_from_hours: production fn called directly; flux proves the
-    // concrete product resolves to Some without a payload refinement.
     #[cfg_attr(flux, flux::sig(fn() -> Option<i128>))]
     fn full_quantity_priced_at_production_rate() -> Option<i128> {
         decision::priced_amount_from_hours(FULL_HOURS * HOURLY_RATE)
@@ -71,8 +67,6 @@ mod contracts {
         decision::priced_amount_from_hours((FULL_HOURS / 2) * HOURLY_RATE)
     }
 
-    // decision::monthly_rate_from_scaled_amount: production fn called directly on the
-    // priced micros; flux evaluates the exact division.
     #[cfg_attr(flux, flux::sig(fn() -> Option<i128[FULL_PRICED / 10_000]>))]
     fn full_quantity_chain_resolves_production_monthly_rate() -> Option<i128> {
         decision::monthly_rate_from_scaled_amount(FULL_PRICED)
@@ -83,7 +77,6 @@ mod contracts {
         decision::monthly_rate_from_scaled_amount(HALF_PRICED)
     }
 
-    // decision::threshold_classification: production fn, flux refines the classification.
     #[cfg_attr(flux, flux::sig(fn(savings: i128[@s], threshold: i128[@t]) -> decision::Classification[if s > 0 && s >= t { 0 } else { 1 }, s]))]
     fn threshold_contract(savings: i128, threshold: i128) -> decision::Classification {
         decision::threshold_classification(savings, threshold)

@@ -108,9 +108,6 @@ spec fn expected_row(
     )
 }
 
-// Queue rows never use `absent_groupable`: an absent or unrecognized FIFO
-// attribute with complete detail stays unobserved, so it cannot enter a
-// by_state group even though its detail capture was complete.
 spec fn fixture_expected(fixture: &Fixture) -> bool {
     expected_row(
         fixture.a_standard,
@@ -538,10 +535,6 @@ fn count_state(rows: &Fixture, key: &StateKey<'_>) -> (result: Result<i64, ()>)
     )
 }
 
-// Question::id_value(Subject::Queues) maps ordinal 1..=5 to ids 131..=135. The
-// real typed enum is matched by value here because `ordinal` is an ordinary
-// Rust function outside the verus! macro, so proving on the constructors
-// keeps the link to the production enum without trusting an external call.
 fn queue_pack_id_ordinal_is_bound() {
     let read_class = Question::Identifiers;
     let missing_class = Question::MissingDetails;
@@ -606,10 +599,6 @@ fn account_and_region_counts_come_from_projected_membership() {
     assert(region_missing == Ok(0i64));
 }
 
-// The unavailable FIFO rows (`b_unrecognized` with unrecognized text and
-// `b_absent` with an absent attribute) are unobserved, so by_state excludes
-// them before grouping: no observed NULL identity is created in any account
-// or region, and cross-scope NULL merging is impossible.
 fn by_state_counts_exclude_unobserved_without_null_identity() {
     let rows = fixture();
     let a_standard = StateKey { account: ACCOUNT_A, region: EAST, state: Some("standard") };
@@ -806,9 +795,6 @@ fn fold_coverage_flags(flags: (bool, bool, bool, bool, bool, bool)) -> (result: 
     (unfiltered, filtered_a, filtered_b)
 }
 
-// Removing queue coverage from one scope leaves `CoverageIncomplete` (an
-// error, not `Ok(0)`), never recovers via a cross-account scope, and the
-// surviving scope publishes only its own exact rows.
 fn removed_account_scope_rejects_without_cross_account_recovery() {
     let flags = coverage_scope_flags();
     let (unfiltered, filtered_a, filtered_b) = fold_coverage_flags(flags);
@@ -869,10 +855,6 @@ fn removed_account_scope_rejects_without_cross_account_recovery() {
     assert(present_scope == Ok(0usize));
 }
 
-// Reordered scope fold: B first then A yields the same admission decisions as
-// A first then B, because the coverage conjunction is order-independent. With
-// A's queue coverage partial, both fold orders reject; neither recovers by
-// reordering, and the rejection is `CoverageIncomplete`, not `Ok(0)`.
 fn reordered_scope_fold_is_deterministic() {
     let flags = coverage_scope_flags();
     let (a_unfiltered, b_unfiltered, a_for_a, b_for_a, a_for_b, b_for_b) = flags;
@@ -914,8 +896,6 @@ fn identity_repeat_classification_preserves_dedup_actions() {
     assert(conflict == production_query_core::IdentityRepeat::Conflict);
 }
 
-// The queue kind identity is exact byte equality: the lowercase catalog kind
-// never matches, so foreign subject rows cannot slip into queue questions.
 fn queue_kind_identity_is_exact() {
     let same_kind = production_query_core::native_kind_equality(
         QUEUE_KIND_BYTES.as_slice(),
@@ -944,4 +924,4 @@ fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture(
 fn main() {
 }
 
-} // verus!
+}

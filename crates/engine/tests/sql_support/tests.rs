@@ -190,8 +190,6 @@ async fn panic_cleanup(admin: &PgPool) -> TestResult {
     Ok(())
 }
 
-// Setup can fail before the closure records a role. Keep its original
-// error so a database failure is distinguishable from a skipped check.
 fn missing_check(result: TestResult) -> TestResult {
     result?;
     Err("fixture check did not run".into())

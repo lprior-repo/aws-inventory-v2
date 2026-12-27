@@ -43,8 +43,6 @@ pub struct DiscoveryProjection {
 }
 
 impl DiscoveryFrame {
-    /// Projects a page's first row and returns request/response projections reusable
-    /// for subsequent rows from this response.
     pub fn project_first(
         source: (ServiceId, OperationId, Option<&str>),
         ordinal: u32,
@@ -53,8 +51,6 @@ impl DiscoveryFrame {
         response: &Record,
         request: &Record,
     ) -> Result<(Self, DiscoveryProjection), ContextError> {
-        // Keep the original per-row error order: row zero's selected projection ran
-        // before its response and request projections.
         let frame = Self {
             service: source.0,
             operation: source.1,
@@ -177,7 +173,6 @@ impl DiscoveryContext {
         self.push_checked(frame).map(|(context, _)| context)
     }
 
-    /// Adds a frame and returns its already validated serialized length.
     pub fn push_checked(&self, frame: DiscoveryFrame) -> Result<(Self, usize), ContextError> {
         let encoded_len = self.pushed_encoded_len(&frame)?;
         let depth = self.depth.checked_add(1).ok_or(ContextError::Bounds)?;

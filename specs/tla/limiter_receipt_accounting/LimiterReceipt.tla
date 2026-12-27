@@ -1,9 +1,4 @@
 ---- MODULE LimiterReceipt ----
-\* Bounded abstraction of one-shot admission in engine limiter admission.rs and retry.rs.
-\* Local acquisition plus start is collapsed into Admit; there is one shared service.
-\* Cooldown transition is abstract, not a clock or throttle feedback model.
-\* Invocation is polling the submitted operation, not a request sent on the wire.
-\* No retries, liveness claim, or independent service modeling.
 
 EXTENDS Naturals, FiniteSets
 

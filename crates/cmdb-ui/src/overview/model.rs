@@ -1,53 +1,37 @@
-//! The Overview's numbers: one pass over the loaded rows that counts them by
-//! account, region and kind, counts their tags and buckets their first-seen and
-//! last-changed ages. Rebuilt when the rows change, never per frame.
-
 use std::collections::HashMap;
 
 use crate::data::Row;
 use crate::table::{AgeBucket, row_bucket};
 
-/// Entries shown in one ranked list; a longer list folds its rest into `OTHER`.
 pub(crate) const LIST_SLOTS: usize = 8;
-/// Label of the folded remainder of a ranked list.
 pub(crate) const OTHER: &str = "Other";
-/// Buckets of the first-seen histogram.
 pub(crate) const FIRST_SEEN_BUCKETS: usize = 5;
-/// Buckets of the last-changed histogram.
 pub(crate) const CHANGED_BUCKETS: usize = 4;
 
-/// Shown in place of a figure that cannot be computed.
 pub(crate) const NO_FIGURE: &str = "—";
 
 const DAY_MS: i64 = 86_400_000;
-/// Upper bounds in days of the first-seen buckets 7d, 30d, 90d and 365d; the
-/// fifth bucket takes everything older.
 const FIRST_SEEN_LIMIT_DAYS: [i64; FIRST_SEEN_BUCKETS - 1] = [7, 30, 90, 365];
 
-/// What the Overview shows for a set of loaded rows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct OverviewModel {
     pub total: usize,
     pub accounts: Vec<(String, usize)>,
     pub regions: Vec<(String, usize)>,
     pub kinds: Vec<(String, usize)>,
-    /// Distinct accounts, regions and kinds before the lists fold their rest.
     pub accounts_seen: usize,
     pub regions_seen: usize,
     pub kinds_seen: usize,
-    /// Whether each list's last entry is the folded `OTHER` remainder.
     pub accounts_folded: bool,
     pub regions_folded: bool,
     pub kinds_folded: bool,
     pub untagged: usize,
     pub unknown_tags: usize,
-    /// Share of rows that carry at least one tag, 0 to 1; 0 with no rows.
     pub tagged_fraction: f32,
     pub first_seen: [usize; FIRST_SEEN_BUCKETS],
     pub changed: [usize; CHANGED_BUCKETS],
 }
 
-/// Counts `rows` for the Overview as of `now_ms`.
 pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
     let (accounts, accounts_seen, accounts_folded) =
         ranked(rows.iter().map(|row| row.account.as_str()));
@@ -106,9 +90,6 @@ fn confirmed_untagged(row: &Row) -> bool {
     })
 }
 
-/// The values ranked by how many rows carry them (most first, then by name),
-/// with the list folded to `LIST_SLOTS` entries, and how many distinct values
-/// there were before folding.
 fn ranked<'a>(values: impl Iterator<Item = &'a str>) -> (Vec<(String, usize)>, usize, bool) {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for value in values {
@@ -132,20 +113,14 @@ fn ranked<'a>(values: impl Iterator<Item = &'a str>) -> (Vec<(String, usize)>, u
     (list, seen, folded)
 }
 
-/// Whether entry `index` of a list of `len` entries is the folded remainder.
-/// Only the last entry of a folded list is; a real value named `OTHER` is not.
 pub(crate) fn is_folded_entry(list_folded: bool, index: usize, len: usize) -> bool {
     list_folded && index.saturating_add(1) == len
 }
 
-/// Whether a bar row can drill down. The folded `Other` entry has no single
-/// value, and an empty value would filter on `""`, so neither may open the table.
 pub(crate) fn can_drill(value: &str, folded: bool) -> bool {
     !folded && !value.is_empty()
 }
 
-/// The tagged share as the Overview's coverage label. It is truncated, never
-/// rounded, to one decimal, so only exact 0 and 100 read as `0%` and `100%`.
 pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
     if total == 0 {
         return NO_FIGURE.to_owned();
@@ -156,7 +131,6 @@ pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
     if tagged == 0 {
         return "0%".to_owned();
     }
-    // Tenths of a percent, rounded down with integers only.
     let tenths = tagged.saturating_mul(1000).checked_div(total).unwrap_or(0);
     if tenths == 0 {
         return "<0.1%".to_owned();
@@ -164,8 +138,6 @@ pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
     format!("{}.{}%", tenths / 10, tenths % 10)
 }
 
-/// The first-seen bucket of a row first seen at `first_ms`. A timestamp in the
-/// future reads as seen today.
 fn first_seen_bucket(now_ms: i64, first_ms: i64) -> usize {
     let age = now_ms.saturating_sub(first_ms);
     FIRST_SEEN_LIMIT_DAYS
@@ -174,7 +146,6 @@ fn first_seen_bucket(now_ms: i64, first_ms: i64) -> usize {
         .unwrap_or(FIRST_SEEN_LIMIT_DAYS.len())
 }
 
-/// Where an age bucket sits in the last-changed histogram, newest first.
 fn changed_index(bucket: AgeBucket) -> usize {
     match bucket {
         AgeBucket::Day => 0,
@@ -184,7 +155,6 @@ fn changed_index(bucket: AgeBucket) -> usize {
     }
 }
 
-/// `part / whole` as a fraction, 0 when there is nothing to divide by.
 pub(crate) fn share(part: usize, whole: usize) -> f32 {
     if whole == 0 {
         return 0.0;

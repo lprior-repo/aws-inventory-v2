@@ -15,7 +15,6 @@ Missing == -1
 NoValue == "missing"
 NoScope == [account |-> -1, region |-> -1]
 NoSeries == [i \in 1..30 |-> [day |-> i - 1, tunnels_up |-> -1, traffic_bytes |-> -1, present |-> FALSE]]
-\* Time values are in seconds (Rust uses milliseconds) so 30 days fits TLC's 32-bit integers.
 Day == 86400
 VpnThreshold == 0
 Scope == [account |-> 42, region |-> 7]
@@ -438,7 +437,6 @@ IsolationAndAdverseControls ==
     /\ Result(VpnNegativeTunnelCount).evidence = NoEvidence
     /\ Result(VpnActive).decision = "no-match"
     /\ Result(VpnAbove).decision = "no-match"
-
 
 CurrencyAndArithmeticControls ==
     /\ Result(TgwWrongCurrency).savings = [status |-> "priced", amount |-> 50, currency |-> Eur]

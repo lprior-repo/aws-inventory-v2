@@ -115,11 +115,6 @@ async fn statement_budget(store: &PgStore, pool: &PgPool, _: &str) -> TestResult
         .ok_or("calls underflow")?;
     assert_eq!(result.stats.resources_changed, u64::try_from(ROWS)?);
     assert_eq!(result.stats.edges_changed, 0);
-    // Includes every lifecycle/reference/lease fence and the durable write path.
-    // The warmed old path recorded 22 calls, but executed 26 SQL commands: repeated
-    // prepared utility commands were undercounted by pg_stat_statements on PG18.
-    // Also assert the absence of staging so that undercount cannot mask a return
-    // of the temporary-table path.
     assert!(
         statements <= 17,
         "reference-free commit recorded {statements} statements"

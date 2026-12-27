@@ -7,8 +7,6 @@ use wbackup02::*;
 
 verus! {
 
-// Verus stand-ins for `inventory_core::inventory`. Production identities are
-// strings; only their equality matters to the classifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Structural)]
 pub struct AccountId(pub i128);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Structural)]

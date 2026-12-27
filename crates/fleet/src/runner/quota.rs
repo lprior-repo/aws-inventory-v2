@@ -6,8 +6,6 @@ use tokio::sync::OnceCell;
 
 use crate::{QuotaReport, RunFailure};
 
-/// Dense target slots are cheap and bounded by the validated fleet plan. The
-/// shared key budget bounds populated limiter state across all of those slots.
 pub(super) struct States {
     entries: Vec<OnceCell<AccountQuotaState>>,
     budget: QuotaBudget,

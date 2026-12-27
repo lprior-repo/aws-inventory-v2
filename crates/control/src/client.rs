@@ -93,9 +93,6 @@ impl Client {
             .map_err(|_| Error::Deadline)?
     }
 
-    /// Caller owns publication: on any failure the destination may contain a
-    /// prefix and must not be exposed as a complete report. No whole-report Vec.
-    /// The timeout applies separately to handshake, frames, and sink operations.
     pub async fn report_to(
         &self,
         id: &Id,

@@ -20,8 +20,6 @@ async fn complete_sweep(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         .finish_scope(lease, ScopeOutcome::Complete, 101, None)
         .await?;
     assert_eq!(freshness(pool, "s").await?, (1, 101));
-    // The completion fence admits idempotent retries only. Neither replay
-    // nor a rejected new scope may move the published freshness timestamp.
     store.seed_works(&[work("s", "us-east-1")?]).await?;
     assert!(matches!(
         store.seed_works(&[work("s", "us-west-2")?]).await,

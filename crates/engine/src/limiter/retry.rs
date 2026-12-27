@@ -66,9 +66,6 @@ impl ApiExecutor {
                 pressure?;
             }
         }
-        // A throttled hedge, or one carrying a server retry directive, still
-        // tells the send gate that AWS pushed back, so its pressure is not
-        // hidden behind a primary that happened to succeed.
         if let Some((hedge_result, hedge_permit)) = hedge
             && hedge_result.as_ref().err().is_some_and(carries_pressure)
         {
@@ -86,10 +83,6 @@ impl ApiExecutor {
         result
     }
 
-    /// Runs the primary attempt and, once it outlives the hedge delay, races
-    /// one hedged duplicate admitted through the same send gate. Hedges are
-    /// skipped while the bucket is throttled or cooling down, and are capped at
-    /// one percent of all attempts.
     async fn raced<'a, T, F, Fut>(
         &'a self,
         bucket: &'a Bucket,
@@ -125,8 +118,6 @@ impl ApiExecutor {
             admitted = self.admit(bucket, policy) => match admitted {
                 Ok(permit) => permit,
                 Err(_) => {
-                    // The send gate refused a duplicate; the primary still owns
-                    // the outcome.
                     drop(reservation);
                     let result = primary.await;
                     self.observe_attempt(started.elapsed(), &result);
@@ -175,8 +166,6 @@ impl ApiExecutor {
         p99.saturating_add(p99.checked_div(2).unwrap_or_default())
     }
 
-    /// Tracks a rough p99 of successful attempt latency: each slower success
-    /// moves it up by about 99/6400 of itself, each faster one down by 1/6400.
     fn observe_attempt<T>(&self, elapsed: Duration, result: &Result<T, ApiError>) {
         if result.is_err() {
             return;
@@ -552,9 +541,6 @@ pub(super) fn retryable(error: &ApiError) -> bool {
     retry_kind(error).is_some()
 }
 
-/// Errors whose feedback must reach the send gate even when another racer of
-/// the same attempt succeeded: throttles (plain or with a retry directive) and
-/// any server retry directive, whose cooldown must not be lost.
 fn carries_pressure(error: &ApiError) -> bool {
     retry_kind(error) == Some(RetryKind::Throttled) || matches!(error, ApiError::RetryAfter { .. })
 }

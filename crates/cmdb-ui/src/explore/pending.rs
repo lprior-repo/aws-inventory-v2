@@ -1,25 +1,13 @@
-//! Routing of the graph loads the explorer asked for. Every request carries a ticket
-//! that the worker echoes in its one answer, so an answer is matched by its request and
-//! never by the node it concerns: a plain graph load of the same node cannot take it.
-//! A seed or Start over starts a new generation and drops every earlier request, so a
-//! late answer cannot merge into the wrong graph. The outbox sends one load at a time
-//! and releases the next only on the answer of the load in flight.
-
 use crate::data::Row;
 use std::collections::VecDeque;
 
-/// What the explorer does with the answer to a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Purpose {
-    /// Opening Relationships: the answer replaces the explorer.
     Seed,
-    /// An explicit expand: the answer merges into the explorer.
     Expand,
-    /// A page of the named stack: the answer joins its folded members, then unfolds.
     Page(String),
 }
 
-/// One load the explorer is waiting for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {
     pub ticket: u64,
@@ -29,9 +17,6 @@ pub struct Pending {
     pub row: Row,
 }
 
-/// Explorer loads sent one at a time. A load offered while another is in flight waits
-/// in order, so no request supersedes another in the worker. Only the answer to the
-/// load in flight releases the next one; an answer for any other ticket changes nothing.
 #[derive(Debug)]
 pub struct Outbox<T> {
     in_flight: Option<u64>,
@@ -48,7 +33,6 @@ impl<T> Default for Outbox<T> {
 }
 
 impl<T> Outbox<T> {
-    /// The item to send now, or `None` when it waits behind the load in flight.
     pub fn offer(&mut self, ticket: u64, item: T) -> Option<T> {
         if self.in_flight.is_some() {
             self.waiting.push_back((ticket, item));
@@ -59,9 +43,6 @@ impl<T> Outbox<T> {
         }
     }
 
-    /// The answer for `ticket` arrived, whether loaded, failed or superseded. When it is
-    /// the load in flight, returns the next waiting item, which becomes the one in flight;
-    /// with nothing waiting the outbox goes idle. Any other ticket changes nothing.
     pub fn settled(&mut self, ticket: u64) -> Option<T> {
         if self.in_flight != Some(ticket) {
             return None;
@@ -78,12 +59,10 @@ impl<T> Outbox<T> {
         }
     }
 
-    /// Whether nothing is in flight and nothing waits.
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_none() && self.waiting.is_empty()
     }
 
-    /// Forgets the load in flight and everything waiting.
     pub fn clear(&mut self) {
         self.in_flight = None;
         self.waiting.clear();
@@ -97,14 +76,11 @@ pub struct Pendings {
 }
 
 impl Pendings {
-    /// Starts a new generation and drops every request waiting in the old one.
     pub fn restart(&mut self) {
         self.generation = self.generation.saturating_add(1);
         self.waiting.clear();
     }
 
-    /// Records a request for `row`'s neighbourhood under `ticket`. A newer request for the
-    /// same root and purpose replaces the older one, whose answer then finds nothing.
     pub fn request(&mut self, purpose: Purpose, row: Row, ticket: u64) {
         let root = row.key.clone();
         self.waiting
@@ -118,15 +94,12 @@ impl Pendings {
         });
     }
 
-    /// Whether a request for `root` with `purpose` is still waiting for its answer.
     pub fn contains(&self, root: &str, purpose: &Purpose) -> bool {
         self.waiting
             .iter()
             .any(|pending| pending.root == root && &pending.purpose == purpose)
     }
 
-    /// Takes the request `ticket` answers. Returns it only when it belongs to the current
-    /// generation; a second answer for the same ticket finds nothing.
     pub fn take(&mut self, ticket: u64) -> Option<Pending> {
         let index = self
             .waiting
@@ -136,12 +109,10 @@ impl Pendings {
         (pending.generation == self.generation).then_some(pending)
     }
 
-    /// Drops the request `ticket` without an answer, e.g. when it failed to send.
     pub fn cancel(&mut self, ticket: u64) {
         self.waiting.retain(|pending| pending.ticket != ticket);
     }
 
-    /// The row of the seed still waiting in the current generation, if any.
     pub fn waiting_seed(&self) -> Option<Row> {
         self.waiting
             .iter()
@@ -151,13 +122,10 @@ impl Pendings {
             .map(|pending| pending.row.clone())
     }
 
-    /// Whether an explicit expand of `root` may be sent: not while one is queued or in flight.
     pub fn expand_is_new(&self, root: &str) -> bool {
         !self.contains(root, &Purpose::Expand)
     }
 
-    /// The row a failed or cut-short load leaves for Retry. Only a seed is retried; a
-    /// failed expansion leaves the explorer as it was.
     pub fn retry_target(purpose: &Purpose, row: &Row) -> Option<Row> {
         (purpose == &Purpose::Seed).then(|| row.clone())
     }
@@ -314,7 +282,6 @@ mod tests {
         let mut outbox = Outbox::default();
         outbox.offer(1, "failed load");
         outbox.offer(2, "next");
-        // An error answer carries the same ticket as a loaded one, so it releases the next.
         if outbox.settled(1) != Some("next") {
             return Err("an error answer must release the waiting load".to_owned());
         }

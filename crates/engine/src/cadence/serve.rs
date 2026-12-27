@@ -14,13 +14,9 @@ pub trait Environment {
     fn stop_requested(&self) -> bool;
     fn sleep_until(&self, until: Millis) -> impl Future<Output = Wake>;
     fn run_profile(&self, profile: usize) -> impl Future<Output = RunOutcome>;
-    /// Revalidate the notified owner before resuming. A stale notification
-    /// must not start a fresh collection before the next scheduled pass.
     fn retry_profile(&self, profile: usize) -> impl Future<Output = RunOutcome> {
         self.run_profile(profile)
     }
-    /// Only called while idle with deferred profiles. Implementations must be
-    /// cancellation-safe. None disables early wake for the current wait.
     fn wait_for_owner(&self, _deferred: &[usize]) -> impl Future<Output = Option<usize>> {
         std::future::pending()
     }

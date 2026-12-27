@@ -1,10 +1,8 @@
-//! Independently polled coordinator renewal for borrowed scoped collectors.
 use crate::RunFailure;
 use inventory_engine::inventory::{PgFleetRenewal, StoreError};
 use std::{future::Future, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-/// A private test seam; production owns only the pool and immutable lease fence.
 pub(super) trait Renew: Send + Sync + 'static {
     fn renew(&self, lease_ms: i64) -> impl Future<Output = Result<(), StoreError>> + Send;
 }
@@ -86,7 +84,6 @@ impl Drop for Renewal {
     fn drop(&mut self) {
         self.signals.stop.cancel();
         if let Some(task) = &self.task {
-            // This also covers an owner dropped before its task's first poll.
             self.signals.work.cancel();
             self.signals.failed.cancel();
             task.abort();

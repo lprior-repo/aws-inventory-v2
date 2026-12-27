@@ -140,4 +140,4 @@ fn asymmetric_u64_factors_widen_exactly_in_both_directions() {
 fn main() {
 }
 
-} // verus!
+}

@@ -1,5 +1,4 @@
 ---- MODULE ApplicationGrouping ----
-\* Abstract policy model only: bounded examples, not a refinement or proof of the Rust consumer.
 EXTENDS FiniteSets
 
 CONSTANTS Aws, Azure, Gcp, AppKey, AppValue, RawKey, ExtendedKey, ExtendedValue
@@ -169,7 +168,6 @@ AzureExtendedLocationWatchList ==
     phase = "rejected" =>
         /\ <<ExtendedKey, ExtendedValue>> \in native["azure-one"]
         /\ "azure-one" \notin published
-
 
 AllProvidersGroupOnSuccess ==
     phase \in {"projected", "recovered"} => ResourceIds \subseteq published

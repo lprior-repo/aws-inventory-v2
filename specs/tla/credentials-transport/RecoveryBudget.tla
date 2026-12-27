@@ -1,9 +1,6 @@
 ---- MODULE RecoveryBudget ----
 EXTENDS Naturals, FiniteSets
 
-\* Abstracts deadline::connect/before_retry, SharedResolver's negative
-\* confirmation, and LimitedTcpConnector's NetworkUnreachable retry. The
-\* second TCP dial performs DNS again, all inside the original deadline scope.
 CONSTANTS Budget, RecoveryDelay, MinimumSetup, NamedApiAws, RespectSuffix,
           ReserveMinimum, AllowRepeat
 ASSUME /\ Budget \in Nat /\ Budget > 0
@@ -24,9 +21,6 @@ Init ==
     /\ delayCount = 0
     /\ reserveAtDecision = FALSE
 
-\* The suffix check gates one optional sleep. At the decision, the original
-\* deadline must leave the sleep plus a minimum ordinary setup allowance.
-\* Constants toggle two bug witnesses: ignoring the suffix or repeating sleep.
 HostEligible == NamedApiAws \/ ~RespectSuffix
 HasReservedBudget ==
     IF ReserveMinimum
@@ -45,9 +39,6 @@ DnsPositive ==
     /\ pc' = IF pc \in {"dns1", "dns1_confirm"} THEN "tcp1" ELSE "tcp2"
     /\ UNCHANGED <<elapsed, delayCount, reserveAtDecision>>
 
-\* A negative first DNS lookup gets one confirmation. A negative lookup on
-\* the second TCP dial also gets its confirmation, sharing the same delay
-\* budget. A negative confirmation itself is surfaced without another retry.
 DnsNegativeDelayed ==
     /\ pc \in {"dns1", "dns2"}
     /\ MayDelay
@@ -70,8 +61,6 @@ TcpSuccess ==
     /\ pc' = "success"
     /\ UNCHANGED <<elapsed, delayCount, reserveAtDecision>>
 
-\* NetworkUnreachable on the first TCP dial may delay once, then retries the
-\* whole connection setup (DNS2 plus TCP2) under the unchanged deadline.
 TcpUnreachableDelayed ==
     /\ pc = "tcp1"
     /\ MayDelay
@@ -112,7 +101,5 @@ AtMostOneRecoveryDelay == delayCount <= 1
 ReservePreserved == delayCount > 0 => reserveAtDecision
 OutOfScopeImmediate == NamedApiAws \/ delayCount = 0
 
-\* One elapsed clock is carried across both TCP dials and all DNS work; no
-\* retry action resets it or creates a fresh deadline.
 Spec == Init /\ [][Next]_vars
 ====

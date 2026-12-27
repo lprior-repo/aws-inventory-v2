@@ -1,6 +1,3 @@
-//! The batch validator already locked distinct (sweep, scope) rows. Every
-//! effect below is local to one such row. A collision with an earlier token
-//! ends just that scope and suppresses its retained lease.
 use super::super::batching::{Input, Item, Outcome};
 use crate::inventory::{StoreError, work::kept_until};
 use sqlx::{Postgres, Transaction};

@@ -7,11 +7,6 @@ use crate::inventory::{
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 
-/// An account coordinator capability over an existing PostgreSQL pool.
-///
-/// Admission and persistence check the same live coordinator fence.
-/// Already-accepted transactions retain their row locks through settlement;
-/// work queued behind a takeover cannot write using the prior coordinator.
 #[derive(Clone)]
 pub struct PgFleetStore<'a> {
     pub(super) store: &'a PgStore,
@@ -19,8 +14,6 @@ pub struct PgFleetStore<'a> {
 }
 
 impl PgFleetStore<'_> {
-    /// Check that a buffered or direct item was issued by this coordinator.
-    /// The commit transaction separately locks and validates the persisted fence.
     pub fn require_work_coordinator(&self, work: &WorkLease) -> Result<(), StoreError> {
         super::same_account(&self.lease, work.scope().account())?;
         if !work

@@ -1,6 +1,3 @@
-//! PostgreSQL samples use the production store, writer, reader and exporter.
-//! Each sample owns a disposable database; fixture setup is timed only by Ready.
-
 mod fixture;
 mod grouped;
 mod matrix;

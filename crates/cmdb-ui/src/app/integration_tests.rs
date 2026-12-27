@@ -144,8 +144,6 @@ fn shutdown(app: &mut App, cx: &mut Cx) {
 }
 
 fn with_gated_worker(app: &mut App, action: impl FnOnce(&mut App)) {
-    // The test worker requires a snapshot to be consumed before each subsequent refresh.
-    // Isolate each action so the worker can accept a command without starting any backend.
     let QueuedWorker { worker, start } = support::queued(WorkerConfig::default(), 1, 64);
     app.worker = Some(worker);
     action(app);
