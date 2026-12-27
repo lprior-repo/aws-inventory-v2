@@ -2,11 +2,12 @@ use super::{
     AuthorityWriter, Error, MembershipInterval, ResourceScope, RetirementIndex, SweepIndex,
     encode_error,
 };
+use crate::snapshot::codec::resource_key_valid;
 use crate::snapshot::s06::{
     AuthorityScope, AuthoritySnapshot, MAX_SCOPE_BYTES, MAX_SCOPES, ScopeKeyCursor,
     cbor_array_size, cbor_text_size, cbor_uint_size, checked_size_add,
 };
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::ResourceKey;
 use minicbor::{Decoder, Encoder};
 
 const INVALID_RESOURCE_EVIDENCE: Error = Error::Invalid("invalid resource scope evidence");
@@ -22,11 +23,7 @@ pub struct ParentResourceIdentity<'a> {
 
 impl<'a> ParentResourceIdentity<'a> {
     pub(super) fn wire_size(&self) -> Result<usize, Error> {
-        if !AccountId::is_valid(self.account)
-            || !Region::is_valid(self.region)
-            || !Kind::is_valid(self.kind)
-            || !ResourceId::is_valid(self.id)
-        {
+        if !resource_key_valid(self.account, self.region, self.kind, self.id) {
             return Err(INVALID_RESOURCE_EVIDENCE);
         }
         self.fields()

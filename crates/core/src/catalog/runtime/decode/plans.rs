@@ -254,12 +254,14 @@ fn identity_for(
 }
 
 fn scope(value: i64) -> Result<PlanScope, RuntimeCatalogError> {
-    match value {
-        0 => Ok(PlanScope::Region),
-        1 => Ok(PlanScope::Account),
-        2 => Ok(PlanScope::HomeRegion),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    metadata::choose(
+        value,
+        &[
+            (0, PlanScope::Region),
+            (1, PlanScope::Account),
+            (2, PlanScope::HomeRegion),
+        ],
+    )
 }
 
 fn item_plan(

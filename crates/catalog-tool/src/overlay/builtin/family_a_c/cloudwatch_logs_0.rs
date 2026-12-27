@@ -22,16 +22,8 @@ plans! { part_2 {
     arn_listing("DescribeLookupTables", "lookupTables", "lookupTableArn", "nextToken")?,
     ("DescribeMetricFilters", project!(
             read("metricFilters", Identity::Key(vec![path("logGroupName")?, path("filterName")?]), Scope::Region, same_token("nextToken")?)?, ["logGroupName", "filterName"])),
-    ("DescribeResourcePolicies", OperationOverlay {
-            branches: branches(&["ACCOUNT", "RESOURCE"], |scope| {
-                fixed_string("policyScope", scope)
-            })?,
-            queryable: vec![
-                path("policyName")?,
-                path("policyScope")?,
-                path("resourceArn")?,
-            ],
-            ..read(
+    ("DescribeResourcePolicies", project!(
+            read(
                 "resourcePolicies",
                 Identity::Choice(IdentityChoice::Discriminated(vec![
                     IdentityBranch::new(
@@ -51,8 +43,10 @@ plans! { part_2 {
                 ])),
                 Scope::Region,
                 same_token("nextToken")?,
-            )?
-        }),
+            )?, ["policyName", "policyScope", "resourceArn"],
+            branches: branches(&["ACCOUNT", "RESOURCE"], |scope| {
+                fixed_string("policyScope", scope)
+            })?)),
     ("DescribeSubscriptionFilters", OperationOverlay {
             class: Some(OverlayClass::Expand),
             scope: Some(Scope::Region),

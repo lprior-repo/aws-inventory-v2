@@ -30,14 +30,10 @@ pub(super) const RESOURCES: &[Resource] = &[
         &["Arn", "EventType", "GroupId", "Id", "Name"], tags: "Tags"),
     inventory!(Region "ListEventBridgeRuleTemplateGroups", "EventBridgeRuleTemplateGroups", Id::Arn("Arn"), Next,
         &["Arn", "Id", "Name"], tags: "Tags"),
-    Resource {
-        bindings: &[("ClusterId", "ListClusters", "Id")],
-        ..inventory!(Region "ListChannelPlacementGroups", "ChannelPlacementGroups", Id::Arn("Arn"), Next,
-            &["Arn", "Id", "ClusterId", "Name", "State"])
-    },
-    Resource {
-        bindings: &[("ClusterId", "ListClusters", "Id")],
-        ..inventory!(Region "ListNodes", "Nodes", Id::Arn("Arn"), Next,
-            &["Arn", "Id", "ClusterId", "Name", "State"])
-    },
+    inventory!(Region "ListChannelPlacementGroups", "ChannelPlacementGroups", Id::Arn("Arn"), Next,
+        &["Arn", "Id", "ClusterId", "Name", "State"],
+        bindings: &[("ClusterId", "ListClusters", "Id")]),
+    inventory!(Region "ListNodes", "Nodes", Id::Arn("Arn"), Next,
+        &["Arn", "Id", "ClusterId", "Name", "State"],
+        bindings: &[("ClusterId", "ListClusters", "Id")]),
 ];

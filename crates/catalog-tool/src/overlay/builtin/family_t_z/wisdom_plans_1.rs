@@ -1,101 +1,43 @@
-use super::rows::{NEXT_LOWER, Row};
+use super::rows::{BindingSpec, NEXT_LOWER, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_arn(
-        "GetAssistant",
-        "assistant",
-        "assistantArn",
-        &[
-            "assistantId",
-            "assistantArn",
-            "name",
-            "type",
-            "status",
-            "description",
-        ],
-    )
-    .tags("tags")
-    .same("assistantId", "ListAssistants"),
-    Row::get_arn(
-        "GetAssistantAssociation",
-        "assistantAssociation",
-        "assistantAssociationArn",
-        &[
-            "assistantAssociationId",
-            "assistantAssociationArn",
-            "assistantId",
-            "assistantArn",
-            "associationType",
-            "associationData.knowledgeBaseAssociation.knowledgeBaseArn",
-        ],
-    )
-    .tags("tags")
-    .same2(
-        ("assistantAssociationId", "ListAssistantAssociations"),
-        ("assistantId", "ListAssistantAssociations"),
-    ),
-    Row::get_arn(
-        "GetKnowledgeBase",
-        "knowledgeBase",
-        "knowledgeBaseArn",
-        &[
-            "knowledgeBaseId",
-            "knowledgeBaseArn",
-            "name",
-            "knowledgeBaseType",
-            "status",
-            "description",
-        ],
-    )
-    .tags("tags")
-    .same("knowledgeBaseId", "ListKnowledgeBases"),
-    Row::list_arn(
-        "ListAssistantAssociations",
-        "assistantAssociationSummaries",
-        "assistantAssociationArn",
-        NEXT_LOWER,
-        100,
-        &[
-            "assistantAssociationId",
-            "assistantAssociationArn",
-            "assistantId",
-            "assistantArn",
-            "associationType",
-            "associationData.knowledgeBaseAssociation.knowledgeBaseArn",
-        ],
-    )
-    .tags("tags")
-    .same("assistantId", "ListAssistants"),
-    Row::list_arn(
-        "ListAssistants",
-        "assistantSummaries",
-        "assistantArn",
-        NEXT_LOWER,
-        100,
-        &[
-            "assistantId",
-            "assistantArn",
-            "name",
-            "type",
-            "status",
-            "description",
-        ],
-    )
-    .tags("tags"),
-    Row::list_arn(
-        "ListKnowledgeBases",
-        "knowledgeBaseSummaries",
-        "knowledgeBaseArn",
-        NEXT_LOWER,
-        100,
-        &[
-            "knowledgeBaseId",
-            "knowledgeBaseArn",
-            "name",
-            "knowledgeBaseType",
-            "status",
-            "description",
-        ],
-    )
-    .tags("tags"),
+pub(super) const ROWS: &[Row] = plans! {
+    GetAssistant => "assistant", Arn("assistantArn"), ASSISTANT_FIELDS, tags: Some("tags"),
+        bindings: &[BindingSpec::same("assistantId", "ListAssistants")];
+    GetAssistantAssociation => "assistantAssociation", Arn("assistantAssociationArn"),
+        ASSISTANT_ASSOCIATION_FIELDS, tags: Some("tags"),
+        bindings: &[BindingSpec::same("assistantAssociationId", "ListAssistantAssociations"), BindingSpec::same("assistantId", "ListAssistantAssociations")];
+    GetKnowledgeBase => "knowledgeBase", Arn("knowledgeBaseArn"), KNOWLEDGE_BASE_FIELDS,
+        tags: Some("tags"), bindings: &[BindingSpec::same("knowledgeBaseId", "ListKnowledgeBases")];
+    ListAssistantAssociations => "assistantAssociationSummaries", Arn("assistantAssociationArn"),
+        ASSISTANT_ASSOCIATION_FIELDS, tokens: NEXT_LOWER, page_size: Some(100), tags: Some("tags"),
+        bindings: &[BindingSpec::same("assistantId", "ListAssistants")];
+    ListAssistants => "assistantSummaries", Arn("assistantArn"), ASSISTANT_FIELDS, tokens: NEXT_LOWER,
+        page_size: Some(100), tags: Some("tags");
+    ListKnowledgeBases => "knowledgeBaseSummaries", Arn("knowledgeBaseArn"), KNOWLEDGE_BASE_FIELDS,
+        tokens: NEXT_LOWER, page_size: Some(100), tags: Some("tags");
+};
+
+const ASSISTANT_FIELDS: &[&str] = &[
+    "assistantId",
+    "assistantArn",
+    "name",
+    "type",
+    "status",
+    "description",
+];
+const ASSISTANT_ASSOCIATION_FIELDS: &[&str] = &[
+    "assistantAssociationId",
+    "assistantAssociationArn",
+    "assistantId",
+    "assistantArn",
+    "associationType",
+    "associationData.knowledgeBaseAssociation.knowledgeBaseArn",
+];
+const KNOWLEDGE_BASE_FIELDS: &[&str] = &[
+    "knowledgeBaseId",
+    "knowledgeBaseArn",
+    "name",
+    "knowledgeBaseType",
+    "status",
+    "description",
 ];

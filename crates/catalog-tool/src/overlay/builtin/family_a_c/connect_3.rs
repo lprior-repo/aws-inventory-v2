@@ -8,18 +8,10 @@ plans! { part_0 {
 
 plans! { part_1 {
     ("GetMetricData", denied(DenyReason::Paid)),
-    ("ListAgentStatuses", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("InstanceId", "ListInstances", "Id")?,
+    ("ListAgentStatuses", project!(
+            read("AgentStatusSummaryList", Identity::Arn(path("Arn")?), Scope::Region, same_token("NextToken")?)?, ["Arn"],
             fixed: fixed_list("AgentStatusTypes", &["CUSTOM"])?,
-            queryable: vec![path("Arn")?],
-            ..read(
-                "AgentStatusSummaryList",
-                Identity::Arn(path("Arn")?),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+            expand: from_binding("InstanceId", "ListInstances", "Id")?)),
 }}
 
 reviewed_deferrals! {

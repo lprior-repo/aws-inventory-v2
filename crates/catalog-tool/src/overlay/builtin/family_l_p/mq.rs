@@ -6,14 +6,11 @@ define_overlay! { "mq", &[
         &["BrokerArn", "BrokerId", "BrokerName", "BrokerState", "EngineType", "HostInstanceType"]),
     inventory!(Region "ListConfigurations", "Configurations", Id::Arn("Arn"), Next,
         &["Arn", "EngineType", "Id", "Name"], tags: "Tags"),
-    Resource {
-        bindings: &[("BrokerId", "ListBrokers", "BrokerId")],
-        ..inventory!(Region "DescribeBroker", "$", Id::Arn("BrokerArn"), None,
-            &[
-                "BrokerArn", "BrokerId", "BrokerName", "BrokerState", "EngineType",
-                "HostInstanceType", "PendingHostInstanceType", "StorageType",
-            ], tags: "Tags")
-    },
+    inventory!(Region "DescribeBroker", "$", Id::Arn("BrokerArn"), None,
+        &[
+            "BrokerArn", "BrokerId", "BrokerName", "BrokerState", "EngineType",
+            "HostInstanceType", "PendingHostInstanceType", "StorageType",
+        ], tags: "Tags", bindings: &[("BrokerId", "ListBrokers", "BrokerId")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateBroker, CreateConfiguration, CreateTags, CreateUser, DeleteBroker,

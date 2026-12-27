@@ -1,18 +1,17 @@
-use super::support::{inventory_rows, kkey, reviewed_with_model_deferrals, tok2};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{Review, inventory_rows, kkey, tok2};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "elastic-load-balancing",
-        inventory_rows! {
-            "DescribeLoadBalancers" => listed("LoadBalancerDescriptions", kkey(&["LoadBalancerName"]),
-                tok2("Marker", "NextMarker"),
-                &["LoadBalancerName", "DNSName", "CanonicalHostedZoneName", "CanonicalHostedZoneNameID", "VPCId"]),
-        }?,
-        &[super::s_elastic_load_balancing_decisions_0::ENTRIES],
-        &[],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "elastic-load-balancing", inventory_rows! {
+        "DescribeLoadBalancers" => listed("LoadBalancerDescriptions", kkey(&["LoadBalancerName"]),
+            tok2("Marker", "NextMarker"),
+            &["LoadBalancerName", "DNSName", "CanonicalHostedZoneName", "CanonicalHostedZoneNameID", "VPCId"]),
+    }?;
+    defer {
+        DescribeAccountLimits => Review::Summary("Describes the current Elastic Load Balancing resource limits for your AWS account."),
+        DescribeLoadBalancerPolicies => Review::Summary("Describes the specified policies."),
+        DescribeLoadBalancerPolicyTypes => Review::Summary("Describes the specified load balancer policy types or all load balancer policy types."),
+    }
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

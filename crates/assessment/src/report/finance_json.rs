@@ -1,9 +1,9 @@
+use serde::{Serialize, Serializer, ser::SerializeMap};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::io::{self, Write};
 
 use super::finance::{FinanceAttributionKey, FinanceAttributionReport, FinanceAttributionSource};
-use super::json::JsonError;
+use super::json::{JsonError, Rows};
 use crate::finance::annualized_cost::{
     Annualization, AnnualizationUnavailable, FX_SCALE, ObservationWindow, SeriesAnnualization,
     SeriesUnavailable, recompute_annualized_units,
@@ -17,76 +17,39 @@ use crate::finance::gpu_sagemaker_spend::{
 };
 use crate::maps::graph::SnapshotCoverage;
 
-pub(super) fn encode(report: &FinanceAttributionReport<'_>) -> Value {
-    let compute = is_compute_report(report);
-    let mut encoded = json!({
-        "state": coverage_state(report.state),
-        "evidence": {
-            "observed_lines": report.observed_lines(),
-            "matched_lines": report.matched_lines(),
-            "unresolved_lines": report.unresolved_lines(),
-        },
-        "graph_coverage": report.graph_coverage().map(graph_coverage),
-        "complete_attribution": report.complete_attribution(),
-        "keys": report.keys().iter().map(key_json).collect::<Vec<_>>(),
-        "source": source_json(report.source()),
-    });
-    if !compute && let Some(object) = encoded.as_object_mut() {
-        object.insert(
-            "totals".to_owned(),
-            Value::Array(report.totals().iter().map(total_json).collect()),
-        );
-    }
-    if compute && let Some(object) = encoded.as_object_mut() {
-        object.insert(
-            "totals".to_owned(),
-            Value::Array(
-                report
-                    .compute_totals
-                    .iter()
-                    .map(compute_total_json)
-                    .collect(),
-            ),
-        );
-    }
+pub(super) fn serialize_report<S: Serializer>(
+    report: &FinanceAttributionReport<'_>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut map = serializer.serialize_map(None)?;
     if let Some(annualization) = report
         .annualization()
-        .filter(|annualization| self_evidencing_annualization(annualization))
-        && let Some(object) = encoded.as_object_mut()
+        .filter(|value| self_evidencing_annualization(value))
     {
-        object.insert(
-            "annualization".to_owned(),
-            annualization_json(annualization),
-        );
+        map.serialize_entry("annualization", &AnnualizationJson(annualization))?;
     }
-    encoded
-}
-
-pub(super) fn encoded_size(
-    report: &FinanceAttributionReport<'_>,
-    limit: usize,
-) -> Result<usize, JsonError> {
-    encoded_size_for_field(report, limit, "finance_attribution")
-}
-
-pub(super) fn encoded_compute_size(
-    report: &FinanceAttributionReport<'_>,
-    limit: usize,
-) -> Result<usize, JsonError> {
-    encoded_size_for_field(report, limit, "compute_finance_attribution")
-}
-
-fn encoded_size_for_field(
-    report: &FinanceAttributionReport<'_>,
-    limit: usize,
-    field: &str,
-) -> Result<usize, JsonError> {
-    let mut writer = SizeWriter { bytes: 0, limit };
-    write_bytes(&mut writer, b",\"")?;
-    write_bytes(&mut writer, field.as_bytes())?;
-    write_bytes(&mut writer, b"\":")?;
-    write_report(&mut writer, report)?;
-    Ok(writer.bytes)
+    map.serialize_entry("complete_attribution", &report.complete_attribution())?;
+    map.serialize_entry(
+        "evidence",
+        &json!({
+            "matched_lines": report.matched_lines(),
+            "observed_lines": report.observed_lines(),
+            "unresolved_lines": report.unresolved_lines(),
+        }),
+    )?;
+    map.serialize_entry(
+        "graph_coverage",
+        &report.graph_coverage().map(graph_coverage),
+    )?;
+    map.serialize_entry("keys", &Rows(report.keys(), key_json))?;
+    map.serialize_entry("source", &SourceJson(report.source()))?;
+    map.serialize_entry("state", coverage_state(report.state))?;
+    if is_compute_report(report) {
+        map.serialize_entry("totals", &Rows(&report.compute_totals, compute_total_json))?;
+    } else {
+        map.serialize_entry("totals", &Rows(report.totals(), total_json))?;
+    }
+    map.end()
 }
 
 pub(super) fn validate_compute(value: &Value) -> Result<(), JsonError> {
@@ -655,27 +618,33 @@ fn key_json(key: &FinanceAttributionKey<'_>) -> Value {
     encoded
 }
 
-fn source_json(source: &FinanceAttributionSource) -> Value {
-    match source {
-        FinanceAttributionSource::Reconciled {
-            status,
-            qualification,
-            graph_coverage: graph,
-            provisional,
-            files,
-        } => json!({
-            "kind": "reconciled",
-            "status": calculation_status(*status),
-            "qualification": qualification_status(*qualification),
-            "graph_coverage": graph_coverage(*graph),
-            "provisional": provisional,
-            "files": files.iter().map(source_file_json).collect::<Vec<_>>(),
-        }),
-        FinanceAttributionSource::ObservedEmpty { file_id, checksum } => json!({
-            "kind": "observed_empty",
-            "file_id": file_id,
-            "checksum": checksum,
-        }),
+struct SourceJson<'a>(&'a FinanceAttributionSource);
+
+impl Serialize for SourceJson<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        match self.0 {
+            FinanceAttributionSource::Reconciled {
+                status,
+                qualification,
+                graph_coverage: graph,
+                provisional,
+                files,
+            } => {
+                map.serialize_entry("files", &Rows(files, source_file_json))?;
+                map.serialize_entry("graph_coverage", graph_coverage(*graph))?;
+                map.serialize_entry("kind", "reconciled")?;
+                map.serialize_entry("provisional", provisional)?;
+                map.serialize_entry("qualification", qualification_status(*qualification))?;
+                map.serialize_entry("status", calculation_status(*status))?;
+            }
+            FinanceAttributionSource::ObservedEmpty { file_id, checksum } => {
+                map.serialize_entry("checksum", checksum)?;
+                map.serialize_entry("file_id", file_id)?;
+                map.serialize_entry("kind", "observed_empty")?;
+            }
+        }
+        map.end()
     }
 }
 
@@ -736,16 +705,22 @@ fn self_evidencing_annualization(annualization: &Annualization<'_>) -> bool {
     })
 }
 
-fn annualization_json(annualization: &Annualization<'_>) -> Value {
-    match annualization {
-        Annualization::Unavailable(reason) => json!({
-            "kind": "unavailable",
-            "reason": annualization_unavailable(*reason),
-        }),
-        Annualization::Series(series) => json!({
-            "kind": "series",
-            "series": series.iter().map(series_annualization_json).collect::<Vec<_>>(),
-        }),
+struct AnnualizationJson<'a, 'data>(&'a Annualization<'data>);
+
+impl Serialize for AnnualizationJson<'_, '_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        match self.0 {
+            Annualization::Unavailable(reason) => {
+                map.serialize_entry("kind", "unavailable")?;
+                map.serialize_entry("reason", annualization_unavailable(*reason))?;
+            }
+            Annualization::Series(series) => {
+                map.serialize_entry("kind", "series")?;
+                map.serialize_entry("series", &Rows(series, series_annualization_json))?;
+            }
+        }
+        map.end()
     }
 }
 
@@ -1076,131 +1051,4 @@ fn key_scope_matches(key: &Value, scope: &Map<String, Value>) -> bool {
     ]
     .iter()
     .all(|field| key.get(*field) == scope.get(*field))
-}
-
-fn write_report(
-    writer: &mut SizeWriter,
-    report: &FinanceAttributionReport<'_>,
-) -> Result<(), JsonError> {
-    write_bytes(writer, b"{")?;
-    write_field(
-        writer,
-        "complete_attribution",
-        &json!(report.complete_attribution()),
-        false,
-    )?;
-    write_field(
-        writer,
-        "evidence",
-        &json!({
-            "observed_lines": report.observed_lines(),
-            "matched_lines": report.matched_lines(),
-            "unresolved_lines": report.unresolved_lines(),
-        }),
-        true,
-    )?;
-    write_field(
-        writer,
-        "graph_coverage",
-        &json!(report.graph_coverage().map(graph_coverage)),
-        true,
-    )?;
-    write_array(writer, "keys", report.keys(), key_json)?;
-    if is_compute_report(report) {
-        write_field(
-            writer,
-            "totals",
-            &json!(
-                report
-                    .compute_totals
-                    .iter()
-                    .map(compute_total_json)
-                    .collect::<Vec<_>>()
-            ),
-            true,
-        )?;
-    } else {
-        write_array(writer, "totals", report.totals(), total_json)?;
-    }
-    write_field(writer, "source", &source_json(report.source()), true)?;
-    write_field(writer, "state", &json!(coverage_state(report.state)), true)?;
-    if let Some(annualization) = report
-        .annualization()
-        .filter(|annualization| self_evidencing_annualization(annualization))
-    {
-        write_field(
-            writer,
-            "annualization",
-            &annualization_json(annualization),
-            true,
-        )?;
-    }
-    write_bytes(writer, b"}")
-}
-
-fn write_array<T>(
-    writer: &mut SizeWriter,
-    key: &str,
-    items: &[T],
-    mut encode: impl FnMut(&T) -> Value,
-) -> Result<(), JsonError> {
-    write_bytes(writer, b",\"")?;
-    write_value(writer, key)?;
-    write_bytes(writer, b":[")?;
-    for (index, item) in items.iter().enumerate() {
-        if index > 0 {
-            write_bytes(writer, b",")?;
-        }
-        write_value(writer, &encode(item))?;
-    }
-    write_bytes(writer, b"]")
-}
-
-fn write_field(
-    writer: &mut SizeWriter,
-    key: &str,
-    value: &Value,
-    comma: bool,
-) -> Result<(), JsonError> {
-    if comma {
-        write_bytes(writer, b",")?;
-    }
-    write_value(writer, key)?;
-    write_bytes(writer, b":")?;
-    write_value(writer, value)
-}
-
-fn write_value<T: serde::Serialize + ?Sized>(
-    writer: &mut SizeWriter,
-    value: &T,
-) -> Result<(), JsonError> {
-    serde_json::to_writer(writer, value).map_err(|_| JsonError::InvalidField("json_bytes"))
-}
-
-fn write_bytes(writer: &mut SizeWriter, bytes: &[u8]) -> Result<(), JsonError> {
-    writer
-        .write_all(bytes)
-        .map_err(|_| JsonError::InvalidField("json_bytes"))
-}
-
-struct SizeWriter {
-    bytes: usize,
-    limit: usize,
-}
-
-impl Write for SizeWriter {
-    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        let Some(next) = self.bytes.checked_add(buffer.len()) else {
-            return Err(io::Error::other("JSON size overflow"));
-        };
-        if next > self.limit {
-            return Err(io::Error::other("JSON size limit exceeded"));
-        }
-        self.bytes = next;
-        Ok(buffer.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
 }

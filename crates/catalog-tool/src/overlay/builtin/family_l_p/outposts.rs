@@ -9,19 +9,14 @@ define_overlay! { "outposts", &[
         ], tags: "Tags"),
     inventory!(Region "ListSites", "Sites", Id::Arn("SiteArn"), Next,
         &["SiteArn", "SiteId", "AccountId", "Name", "OperatingAddressStateOrRegion"], tags: "Tags"),
-    Resource {
-        bindings: &[("OutpostId", "ListOutposts", "OutpostId")],
-        ..inventory!(Region "GetOutpost", "Outpost", Id::Arn("OutpostArn"), None,
-            &[
-                "OutpostArn", "OutpostId", "OwnerId", "SiteId", "Name", "LifeCycleStatus",
-                "AvailabilityZoneId", "SiteArn", "SupportedHardwareType", "RackScalingType",
-            ], tags: "Tags")
-    },
-    Resource {
-        bindings: &[("SiteId", "ListSites", "SiteId")],
-        ..inventory!(Region "GetSite", "Site", Id::Arn("SiteArn"), None,
-            &["SiteArn", "SiteId", "AccountId", "Name", "OperatingAddressStateOrRegion"], tags: "Tags")
-    },
+    inventory!(Region "GetOutpost", "Outpost", Id::Arn("OutpostArn"), None,
+        &[
+            "OutpostArn", "OutpostId", "OwnerId", "SiteId", "Name", "LifeCycleStatus",
+            "AvailabilityZoneId", "SiteArn", "SupportedHardwareType", "RackScalingType",
+        ], tags: "Tags", bindings: &[("OutpostId", "ListOutposts", "OutpostId")]),
+    inventory!(Region "GetSite", "Site", Id::Arn("SiteArn"), None,
+        &["SiteArn", "SiteId", "AccountId", "Name", "OperatingAddressStateOrRegion"], tags: "Tags",
+        bindings: &[("SiteId", "ListSites", "SiteId")]),
 ];
     deny(DenyReason::Mutating) => [
         CancelCapacityTask, CancelOrder, CreateOrder, CreateOutpost,

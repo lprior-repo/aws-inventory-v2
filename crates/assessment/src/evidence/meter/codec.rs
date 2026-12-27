@@ -22,165 +22,22 @@ impl minicbor::encode::Write for FrameBytes {
     }
 }
 
-fn encode_text(encoder: &mut minicbor::Encoder<FrameBytes>, text: &str) -> Result<(), MeterError> {
-    encoder.str(text).map_err(|_| MeterError::Encode)?;
-    Ok(())
-}
-
-fn cbor_header_size(value: u64) -> usize {
-    match value {
-        0..=23 => 1,
-        24..=255 => 2,
-        256..=65_535 => 3,
-        65_536..=4_294_967_295 => 5,
-        _ => 9,
-    }
-}
-
-fn cbor_integer_size(value: i64) -> usize {
-    let argument = if value < 0 {
-        (!value).unsigned_abs()
-    } else {
-        value.unsigned_abs()
-    };
-    cbor_header_size(argument)
-}
-
-fn encoded_array_size(len: usize) -> Result<usize, MeterError> {
-    let len = u64::try_from(len).map_err(|_| MeterError::Encode)?;
-    Ok(cbor_header_size(len))
-}
-
-fn add_encoded_size(total: usize, additional: usize) -> Result<usize, MeterError> {
-    total.checked_add(additional).ok_or(MeterError::Encode)
-}
-
-fn encoded_text_size(text: &str) -> Result<usize, MeterError> {
-    let len = u64::try_from(text.len()).map_err(|_| MeterError::Encode)?;
-    add_encoded_size(cbor_header_size(len), text.len())
-}
-
-fn add_text_size(total: usize, text: &str) -> Result<usize, MeterError> {
-    add_encoded_size(total, encoded_text_size(text)?)
-}
-
-fn encoded_origin_size(origin: SampleOrigin) -> Result<usize, MeterError> {
-    match origin {
-        SampleOrigin::Observed | SampleOrigin::Derived | SampleOrigin::Unknown => Ok(2),
-        SampleOrigin::CloudWatchMetric {
-            requested_start_ms,
-            requested_at_ms,
-        } => {
-            let size = add_encoded_size(2, cbor_integer_size(requested_start_ms))?;
-            add_encoded_size(size, cbor_integer_size(requested_at_ms))
-        }
-    }
-}
-
-fn encoded_provenance_size(provenance: &SeriesProvenance) -> Result<usize, MeterError> {
-    let mut total = encoded_array_size(7)?;
-    total = add_text_size(total, &provenance.source_id)?;
-    total = add_text_size(total, &provenance.source_evidence_id)?;
-    total = add_encoded_size(total, encoded_origin_size(provenance.origin)?)?;
-    total = add_encoded_size(
-        total,
-        cbor_header_size(u64::from(provenance.metric_unit.code())),
-    )?;
-    total = match &provenance.scope {
-        ResourceScope::Known { id } => {
-            let size = add_encoded_size(encoded_array_size(2)?, 1)?;
-            add_text_size(add_encoded_size(total, size)?, id)?
-        }
-        ResourceScope::Unknown {
-            explanation,
-            evidence_id,
-        } => {
-            let size = add_encoded_size(encoded_array_size(3)?, 1)?;
-            let size = add_text_size(size, explanation)?;
-            add_text_size(add_encoded_size(total, size)?, evidence_id)?
-        }
-    };
-    total = match &provenance.eligibility {
-        ResourceEligibility::Eligible | ResourceEligibility::Default => {
-            add_encoded_size(total, add_encoded_size(encoded_array_size(1)?, 1)?)?
-        }
-        ResourceEligibility::Ineligible {
-            explanation,
-            evidence_id,
-        }
-        | ResourceEligibility::Unknown {
-            explanation,
-            evidence_id,
-        } => {
-            let size = add_encoded_size(encoded_array_size(3)?, 1)?;
-            let size = add_text_size(size, explanation)?;
-            add_text_size(add_encoded_size(total, size)?, evidence_id)?
-        }
-    };
-    match &provenance.completeness {
-        SourceCompleteness::Complete => {
-            add_encoded_size(total, add_encoded_size(encoded_array_size(1)?, 1)?)
-        }
-        SourceCompleteness::Partial {
-            explanation,
-            evidence_id,
-        }
-        | SourceCompleteness::Unknown {
-            explanation,
-            evidence_id,
-        } => {
-            let size = add_encoded_size(encoded_array_size(3)?, 1)?;
-            let size = add_text_size(size, explanation)?;
-            add_text_size(add_encoded_size(total, size)?, evidence_id)
-        }
-    }
-}
-
-fn encoded_capacity(frame: &MeterFrame, clock: &Clock) -> Result<usize, MeterError> {
-    let mut total = encoded_array_size(5)?;
-    total = add_encoded_size(total, 1)?;
-    total = add_encoded_size(total, encoded_array_size(3)?)?;
-    total = add_encoded_size(total, cbor_integer_size(frame.window.start_ms()))?;
-    total = add_encoded_size(total, cbor_integer_size(frame.window.end_ms()))?;
-    total = add_encoded_size(total, cbor_integer_size(frame.window.bucket_ms()))?;
-    total = add_encoded_size(total, cbor_integer_size(frame.watermark_ms))?;
-    total = add_encoded_size(total, cbor_integer_size(frame.lag_bound_ms))?;
-    total = add_encoded_size(total, encoded_array_size(frame.series.len())?)?;
-    for series in &frame.series {
-        if series.samples.len() > MAX_POINTS {
-            return Err(MeterError::PointCount(series.samples.len()));
-        }
-        validate_provenance(&series.provenance)?;
-        validate_source_window(
-            &frame.window,
-            &series.provenance.source_id,
-            series.provenance.origin,
-        )?;
-        total = add_encoded_size(total, encoded_array_size(3)?)?;
-        total = add_encoded_size(total, 1)?;
-        total = add_encoded_size(total, encoded_array_size(series.samples.len())?)?;
-        for sample in &series.samples {
-            validated_value_bits(sample.value)?;
-            align_timestamp(TimestampUnit::Millis, sample.timestamp_ms)?;
-            validate_timestamp_unit(series.unit, sample.timestamp_ms)?;
-            validate_sample_timestamp(&frame.window, sample.timestamp_ms, clock)?;
-            let wire_ts = encode_timestamp(series.unit, sample.timestamp_ms);
-            total = add_encoded_size(total, encoded_array_size(2)?)?;
-            total = add_encoded_size(total, cbor_integer_size(wire_ts))?;
-            total = add_encoded_size(total, 9)?;
-        }
-        total = add_encoded_size(total, encoded_provenance_size(&series.provenance)?)?;
-    }
-    if total > MAX_ENCODED_BYTES {
-        return Err(MeterError::Encode);
-    }
-    Ok(total)
-}
-
 fn encode_timestamp(unit: TimestampUnit, timestamp_ms: i64) -> i64 {
     match unit {
         TimestampUnit::Seconds => timestamp_ms / 1_000,
         TimestampUnit::Millis => timestamp_ms,
+    }
+}
+
+#[derive(Default)]
+struct FrameLength(usize);
+
+impl minicbor::encode::Write for FrameLength {
+    type Error = ();
+
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.0 = self.0.checked_add(bytes.len()).ok_or(())?;
+        Ok(())
     }
 }
 
@@ -189,156 +46,141 @@ pub fn encode_meter(frame: &MeterFrame) -> Result<Vec<u8>, MeterError> {
         return Err(MeterError::SeriesCount(frame.series.len()));
     }
     let clock = validate_clock(frame.watermark_ms, frame.lag_bound_ms)?;
-    let reserve = encoded_capacity(frame, &clock)?;
-    let output = crate::try_vec_exact(reserve, MeterError::Allocation)?;
-    let mut encoder = minicbor::Encoder::new(FrameBytes(output, reserve));
-    encoder.array(5).map_err(|_| MeterError::Encode)?;
-    encoder.u8(CBOR_VERSION).map_err(|_| MeterError::Encode)?;
-    encoder.array(3).map_err(|_| MeterError::Encode)?;
-    encoder
-        .i64(frame.window.start_ms())
-        .map_err(|_| MeterError::Encode)?;
-    encoder
-        .i64(frame.window.end_ms())
-        .map_err(|_| MeterError::Encode)?;
-    encoder
-        .i64(frame.window.bucket_ms())
-        .map_err(|_| MeterError::Encode)?;
-    encoder
-        .i64(frame.watermark_ms)
-        .map_err(|_| MeterError::Encode)?;
-    encoder
-        .i64(frame.lag_bound_ms)
-        .map_err(|_| MeterError::Encode)?;
-    encoder
-        .array(u64::try_from(frame.series.len()).map_err(|_| MeterError::Encode)?)
-        .map_err(|_| MeterError::Encode)?;
-    for series in &frame.series {
-        encoder.array(3).map_err(|_| MeterError::Encode)?;
-        encoder
-            .u8(unit_code(series.unit))
-            .map_err(|_| MeterError::Encode)?;
-        encoder
-            .array(u64::try_from(series.samples.len()).map_err(|_| MeterError::Encode)?)
-            .map_err(|_| MeterError::Encode)?;
-        for sample in &series.samples {
-            let wire_ts = encode_timestamp(series.unit, sample.timestamp_ms);
-            encoder.array(2).map_err(|_| MeterError::Encode)?;
-            encoder.i64(wire_ts).map_err(|_| MeterError::Encode)?;
-            encoder.f64(sample.value).map_err(|_| MeterError::Encode)?;
-        }
-        encode_provenance(&mut encoder, &series.provenance)?;
+    let FrameLength(size) = write_frame(frame, FrameLength::default(), Some(&clock))?;
+    if size > MAX_ENCODED_BYTES {
+        return Err(MeterError::Encode);
     }
-    Ok(encoder.into_writer().0)
+    let output = crate::try_vec_exact(size, MeterError::Allocation)?;
+    write_frame(frame, FrameBytes(output, size), None).map(|bytes| bytes.0)
 }
 
-fn encode_origin(
-    encoder: &mut minicbor::Encoder<FrameBytes>,
-    origin: SampleOrigin,
-) -> Result<(), MeterError> {
-    let (tag, request) = match origin {
-        SampleOrigin::Observed => (0, None),
-        SampleOrigin::Derived => (1, None),
-        SampleOrigin::Unknown => (2, None),
+fn write_frame<W: minicbor::encode::Write>(
+    frame: &MeterFrame,
+    writer: W,
+    clock: Option<&Clock>,
+) -> Result<W, MeterError> {
+    let mut encoder = minicbor::Encoder::new(writer);
+    let count = u64::try_from(frame.series.len()).map_err(|_| MeterError::Encode)?;
+    encoder
+        .array(5)
+        .and_then(|e| e.u8(CBOR_VERSION))
+        .and_then(|e| e.array(3))
+        .and_then(|e| e.i64(frame.window.start_ms()))
+        .and_then(|e| e.i64(frame.window.end_ms()))
+        .and_then(|e| e.i64(frame.window.bucket_ms()))
+        .and_then(|e| e.i64(frame.watermark_ms))
+        .and_then(|e| e.i64(frame.lag_bound_ms))
+        .and_then(|e| e.array(count))
+        .map_err(|_| MeterError::Encode)?;
+    for series in &frame.series {
+        if clock.is_some() {
+            if series.samples.len() > MAX_POINTS {
+                return Err(MeterError::PointCount(series.samples.len()));
+            }
+            validate_provenance(&series.provenance)?;
+            validate_source_window(
+                &frame.window,
+                &series.provenance.source_id,
+                series.provenance.origin,
+            )?;
+        }
+        let points = u64::try_from(series.samples.len()).map_err(|_| MeterError::Encode)?;
+        encoder
+            .array(3)
+            .and_then(|e| e.u8(unit_code(series.unit)))
+            .and_then(|e| e.array(points))
+            .map_err(|_| MeterError::Encode)?;
+        for sample in &series.samples {
+            if let Some(clock) = clock {
+                validated_value_bits(sample.value)?;
+                align_timestamp(TimestampUnit::Millis, sample.timestamp_ms)?;
+                validate_timestamp_unit(series.unit, sample.timestamp_ms)?;
+                validate_sample_timestamp(&frame.window, sample.timestamp_ms, clock)?;
+            }
+            let wire_ts = encode_timestamp(series.unit, sample.timestamp_ms);
+            encoder
+                .array(2)
+                .and_then(|e| e.i64(wire_ts))
+                .and_then(|e| e.f64(sample.value))
+                .map_err(|_| MeterError::Encode)?;
+        }
+        encode_provenance(&mut encoder, &series.provenance).map_err(|_| MeterError::Encode)?;
+    }
+    Ok(encoder.into_writer())
+}
+
+fn encode_provenance<W: minicbor::encode::Write>(
+    encoder: &mut minicbor::Encoder<W>,
+    provenance: &SeriesProvenance,
+) -> Result<(), minicbor::encode::Error<W::Error>> {
+    encoder
+        .array(7)?
+        .str(&provenance.source_id)?
+        .str(&provenance.source_evidence_id)?;
+    match provenance.origin {
+        SampleOrigin::Observed => encoder.array(1)?.u8(0)?,
+        SampleOrigin::Derived => encoder.array(1)?.u8(1)?,
+        SampleOrigin::Unknown => encoder.array(1)?.u8(2)?,
         SampleOrigin::CloudWatchMetric {
             requested_start_ms,
             requested_at_ms,
-        } => (3, Some((requested_start_ms, requested_at_ms))),
+        } => encoder
+            .array(3)?
+            .u8(3)?
+            .i64(requested_start_ms)?
+            .i64(requested_at_ms)?,
     };
-    encoder
-        .array(if request.is_some() { 3 } else { 1 })
-        .map_err(|_| MeterError::Encode)?;
-    encoder.u8(tag).map_err(|_| MeterError::Encode)?;
-    if let Some((requested_start_ms, requested_at_ms)) = request {
-        encoder
-            .i64(requested_start_ms)
-            .map_err(|_| MeterError::Encode)?;
-        encoder
-            .i64(requested_at_ms)
-            .map_err(|_| MeterError::Encode)?;
-    }
-    Ok(())
-}
-
-fn encode_provenance(
-    encoder: &mut minicbor::Encoder<FrameBytes>,
-    provenance: &SeriesProvenance,
-) -> Result<(), MeterError> {
-    encoder.array(7).map_err(|_| MeterError::Encode)?;
-    encode_text(encoder, &provenance.source_id)?;
-    encode_text(encoder, &provenance.source_evidence_id)?;
-    encode_origin(encoder, provenance.origin)?;
-    encoder
-        .u8(provenance.metric_unit.code())
-        .map_err(|_| MeterError::Encode)?;
+    encoder.u8(provenance.metric_unit.code())?;
     match &provenance.scope {
-        ResourceScope::Known { id } => {
-            encoder.array(2).map_err(|_| MeterError::Encode)?;
-            encoder.u8(0).map_err(|_| MeterError::Encode)?;
-            encode_text(encoder, id)?;
-        }
+        ResourceScope::Known { id } => encoder.array(2)?.u8(0)?.str(id)?,
         ResourceScope::Unknown {
             explanation,
             evidence_id,
-        } => {
-            encoder.array(3).map_err(|_| MeterError::Encode)?;
-            encoder.u8(1).map_err(|_| MeterError::Encode)?;
-            encode_text(encoder, explanation)?;
-            encode_text(encoder, evidence_id)?;
-        }
-    }
+        } => encoder
+            .array(3)?
+            .u8(1)?
+            .str(explanation)?
+            .str(evidence_id)?,
+    };
     match &provenance.eligibility {
-        ResourceEligibility::Eligible => {
-            encoder.array(1).map_err(|_| MeterError::Encode)?;
-            encoder.u8(0).map_err(|_| MeterError::Encode)?;
-        }
-        ResourceEligibility::Default => {
-            encoder.array(1).map_err(|_| MeterError::Encode)?;
-            encoder.u8(1).map_err(|_| MeterError::Encode)?;
-        }
+        ResourceEligibility::Eligible => encoder.array(1)?.u8(0)?,
+        ResourceEligibility::Default => encoder.array(1)?.u8(1)?,
         ResourceEligibility::Ineligible {
             explanation,
             evidence_id,
-        } => {
-            encoder.array(3).map_err(|_| MeterError::Encode)?;
-            encoder.u8(2).map_err(|_| MeterError::Encode)?;
-            encode_text(encoder, explanation)?;
-            encode_text(encoder, evidence_id)?;
-        }
+        } => encoder
+            .array(3)?
+            .u8(2)?
+            .str(explanation)?
+            .str(evidence_id)?,
         ResourceEligibility::Unknown {
             explanation,
             evidence_id,
-        } => {
-            encoder.array(3).map_err(|_| MeterError::Encode)?;
-            encoder.u8(3).map_err(|_| MeterError::Encode)?;
-            encode_text(encoder, explanation)?;
-            encode_text(encoder, evidence_id)?;
-        }
-    }
+        } => encoder
+            .array(3)?
+            .u8(3)?
+            .str(explanation)?
+            .str(evidence_id)?,
+    };
     match &provenance.completeness {
-        SourceCompleteness::Complete => {
-            encoder.array(1).map_err(|_| MeterError::Encode)?;
-            encoder.u8(0).map_err(|_| MeterError::Encode)?;
-        }
+        SourceCompleteness::Complete => encoder.array(1)?.u8(0)?,
         SourceCompleteness::Partial {
             explanation,
             evidence_id,
-        } => {
-            encoder.array(3).map_err(|_| MeterError::Encode)?;
-            encoder.u8(1).map_err(|_| MeterError::Encode)?;
-            encode_text(encoder, explanation)?;
-            encode_text(encoder, evidence_id)?;
-        }
+        } => encoder
+            .array(3)?
+            .u8(1)?
+            .str(explanation)?
+            .str(evidence_id)?,
         SourceCompleteness::Unknown {
             explanation,
             evidence_id,
-        } => {
-            encoder.array(3).map_err(|_| MeterError::Encode)?;
-            encoder.u8(2).map_err(|_| MeterError::Encode)?;
-            encode_text(encoder, explanation)?;
-            encode_text(encoder, evidence_id)?;
-        }
-    }
+        } => encoder
+            .array(3)?
+            .u8(2)?
+            .str(explanation)?
+            .str(evidence_id)?,
+    };
     Ok(())
 }
 

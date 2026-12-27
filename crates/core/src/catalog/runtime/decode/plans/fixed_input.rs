@@ -236,9 +236,7 @@ fn validate_node<'a>(
         BindingValue::Strings(values) if kind == "list" => strings(service, node, values, state),
         BindingValue::List(values) if kind == "list" => {
             collection(values.len())?;
-            let target = tags::shape(service, node.target)?
-                .element()?
-                .ok_or(RuntimeCatalogError::Capability)?;
+            let target = tags::list_element(service, node.target)?;
             state.pending.extend(values.iter().rev().map(|value| Node {
                 target,
                 value,
@@ -287,9 +285,7 @@ fn strings(
     state: &mut Validation<'_>,
 ) -> Result<(), RuntimeCatalogError> {
     collection(values.len())?;
-    let element = tags::shape(service, node.target)?
-        .element()?
-        .ok_or(RuntimeCatalogError::Capability)?;
+    let element = tags::list_element(service, node.target)?;
     if (!values.is_empty() && !matches!(tags::target_kind(service, element)?, "string" | "enum"))
         || (node.depth >= BindingValue::MAX_DEPTH && !values.is_empty())
     {

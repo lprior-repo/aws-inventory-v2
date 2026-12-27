@@ -1,21 +1,13 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("ListBlueprints", OperationOverlay {
-            fixed: fixed_string("resourceOwner", "ACCOUNT")?,
-            queryable: vec![path("blueprintArn")?],
-            ..super::regional_arn(
-                "blueprints",
-                "blueprintArn",
-                NEXT_TOKEN,
-            )?
-        }),
+    ("ListBlueprints", project!(
+            super::regional_arn("blueprints", "blueprintArn", NEXT_TOKEN)?, ["blueprintArn"],
+            fixed: fixed_string("resourceOwner", "ACCOUNT")?)),
     arn_listing("ListDataAutomationLibraries", "libraries", "libraryArn", "nextToken")?,
-    ("ListDataAutomationProjects", OperationOverlay {
-            fixed: fixed_string("resourceOwner", "ACCOUNT")?,
-            queryable: vec![path("projectArn")?],
-            ..super::regional_arn("projects", "projectArn", NEXT_TOKEN)?
-        }),
+    ("ListDataAutomationProjects", project!(
+            super::regional_arn("projects", "projectArn", NEXT_TOKEN)?, ["projectArn"],
+            fixed: fixed_string("resourceOwner", "ACCOUNT")?)),
 }}
 
 model_deferrals! { pub(super),

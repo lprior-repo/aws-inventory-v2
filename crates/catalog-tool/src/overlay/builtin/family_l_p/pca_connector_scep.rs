@@ -4,11 +4,8 @@ use crate::classes::DenyReason;
 define_overlay! { "pca-connector-scep", &[
     inventory!(Region "ListConnectors", "Connectors", Id::Arn("Arn"), Next,
         &["Arn", "CertificateAuthorityArn", "Type", "Status"]),
-    Resource {
-        bindings: &[("ConnectorArn", "ListConnectors", "Arn")],
-        ..inventory!(Region "ListChallengeMetadata", "Challenges", Id::Arn("Arn"), Next,
-            &["Arn", "ConnectorArn"])
-    },
+    inventory!(Region "ListChallengeMetadata", "Challenges", Id::Arn("Arn"), Next,
+        &["Arn", "ConnectorArn"], bindings: &[("ConnectorArn", "ListConnectors", "Arn")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateChallenge, CreateConnector, DeleteChallenge, DeleteConnector, TagResource,

@@ -2,16 +2,12 @@ use super::support::*;
 
 plans! { part_0 {
     key_listing("ListControlOperations", "controlOperations", "operationIdentifier", "nextToken")?,
-    ("ListEnabledBaselines", OperationOverlay {
-            fixed: fixed_flag("includeChildren", true)?,
-            queryable: vec![path("arn")?],
-            ..super::regional_arn("enabledBaselines", "arn", NEXT_TOKEN)?
-        }),
-    ("ListEnabledControls", OperationOverlay {
-            fixed: fixed_flag("includeChildren", true)?,
-            queryable: vec![path("arn")?],
-            ..super::regional_arn("enabledControls", "arn", NEXT_TOKEN)?
-        }),
+    ("ListEnabledBaselines", project!(
+            super::regional_arn("enabledBaselines", "arn", NEXT_TOKEN)?, ["arn"],
+            fixed: fixed_flag("includeChildren", true)?)),
+    ("ListEnabledControls", project!(
+            super::regional_arn("enabledControls", "arn", NEXT_TOKEN)?, ["arn"],
+            fixed: fixed_flag("includeChildren", true)?)),
     key_listing("ListLandingZoneOperations", "landingZoneOperations", "operationIdentifier", "nextToken")?,
     arn_listing("ListLandingZones", "landingZones", "arn", "nextToken")?,
 }}

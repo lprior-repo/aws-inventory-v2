@@ -1,39 +1,20 @@
-use super::rows::{NEXT_LOWER, Row};
+use super::rows::{BindingSpec, NEXT_LOWER, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_arn(
-        "GetNetwork",
-        "$",
-        "networkArn",
-        &[
-            "networkId",
-            "networkName",
-            "accessLevel",
-            "awsAccountId",
-            "networkArn",
-            "standing",
-            "freeTrialExpiration",
-            "migrationState",
-            "encryptionKeyArn",
-        ],
-    )
-    .same("networkId", "ListNetworks"),
-    Row::list_arn(
-        "ListNetworks",
-        "networks",
-        "networkArn",
-        NEXT_LOWER,
-        100,
-        &[
-            "networkId",
-            "networkName",
-            "accessLevel",
-            "awsAccountId",
-            "networkArn",
-            "standing",
-            "freeTrialExpiration",
-            "migrationState",
-            "encryptionKeyArn",
-        ],
-    ),
+pub(super) const ROWS: &[Row] = plans! {
+    GetNetwork => "$", Arn("networkArn"), NETWORK_FIELDS,
+        bindings: &[BindingSpec::same("networkId", "ListNetworks")];
+    ListNetworks => "networks", Arn("networkArn"), NETWORK_FIELDS, tokens: NEXT_LOWER,
+        page_size: Some(100);
+};
+
+const NETWORK_FIELDS: &[&str] = &[
+    "networkId",
+    "networkName",
+    "accessLevel",
+    "awsAccountId",
+    "networkArn",
+    "standing",
+    "freeTrialExpiration",
+    "migrationState",
+    "encryptionKeyArn",
 ];

@@ -61,7 +61,7 @@ impl ShareRedactionManifest {
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.account_identifier && !self.resource_identifier && !self.contact_information
+        self.categories().next().is_none()
     }
 
     pub fn category_mask(&self) -> u8 {

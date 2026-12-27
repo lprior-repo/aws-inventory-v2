@@ -14,18 +14,10 @@ plans! { part_1 {
 }}
 
 fn get_contact_redacted(key: &str, parent: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: from_binding(key, parent, key)?,
-        queryable: vec![path(key)?],
-        exclude_response_members: paths(&["email", "phone"])?,
-        ..read(
-            "$",
-            Identity::Key(vec![path(key)?]),
-            Scope::Region,
-            Paginator::None,
-        )?
-    })
+    Ok(project!(
+            read("$", Identity::Key(vec![path(key)?]), Scope::Region, Paginator::None)?, [key],
+            exclude: paths(&["email", "phone"])?,
+            expand: from_binding(key, parent, key)?))
 }
 
 reviewed_deferrals! {

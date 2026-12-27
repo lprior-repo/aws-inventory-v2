@@ -9,58 +9,24 @@ macro_rules! services {
     };
 }
 
-mod s_database_migration_service_decisions_0;
-mod s_database_migration_service_decisions_1;
-mod s_database_migration_service_decisions_2;
-mod s_database_migration_service_decisions_3;
-mod s_databrew_decisions_0;
-mod s_datasync_decisions_0;
-mod s_datasync_decisions_1;
-mod s_dax_decisions_0;
-mod s_deadline_decisions_2;
-mod s_detective_decisions_0;
-mod s_device_farm_decisions_0;
-mod s_device_farm_decisions_1;
-mod s_devops_agent_decisions_0;
-mod s_devops_guru_decisions_0;
-mod s_direct_connect_decisions_0;
-mod s_direct_connect_decisions_1;
-mod s_directory_service_data_decisions_0;
-mod s_directory_service_decisions_1;
-mod s_dlm_decisions_0;
-mod s_docdb_decisions_0;
-mod s_drs_decisions_0;
-mod s_drs_decisions_1;
-mod s_dsql_decisions_0;
-mod s_dynamodb_streams_decisions_0;
-mod s_ecr_decisions_0;
-mod s_ecr_decisions_1;
-mod s_ecr_public_decisions_0;
-mod s_efs_decisions_0;
-mod s_elastic_beanstalk_decisions_0;
-mod s_elastic_beanstalk_decisions_1;
-mod s_elastic_load_balancing_decisions_0;
-mod s_elasticache_decisions_0;
-mod s_elasticache_decisions_1;
-mod s_elasticsearch_service_decisions_0;
-mod s_elementalinference_decisions_0;
-mod s_emr_decisions_0;
-mod s_emr_decisions_1;
-mod s_emr_serverless_decisions_0;
-mod s_entityresolution_decisions_0;
-mod s_eventbridge_decisions_0;
-mod s_eventbridge_decisions_1;
-mod s_evs_decisions_0;
-mod s_firehose_decisions_0;
-mod s_fis_decisions_0;
-mod s_fms_decisions_0;
-mod s_forecast_decisions_0;
-mod s_forecast_decisions_1;
-mod s_frauddetector_decisions_0;
-mod s_frauddetector_decisions_1;
-mod s_freetier_decisions_0;
-mod s_fsx_decisions_0;
-mod s_fsx_decisions_1;
+macro_rules! service_policy {
+    ($name:literal, $approved:expr;
+        $(defer { $($operation:ident => $review:expr,)+ })?
+        $(deny { $($denied:ident => $reason:ident,)+ })?
+        $(model: $model:expr;)?
+    ) => {
+        pub(super) fn overlay() -> Result<$crate::overlay::ServiceOverlay, $crate::overlay::NameError> {
+            super::support::reviewed(
+                $name, $approved, &[$($( (stringify!($operation), $review), )+)?],
+                &[$($( (stringify!($denied), $crate::classes::DenyReason::$reason), )+)?],
+                service_policy!(@model $($model)?),
+            )
+        }
+    };
+    (@model $value:expr) => { $value };
+    (@model) => { &[] };
+}
+
 mod support;
 
 services![

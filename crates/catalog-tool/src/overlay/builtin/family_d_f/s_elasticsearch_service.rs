@@ -1,30 +1,30 @@
-use super::support::{inventory_rows, kkey, next_token, page, reviewed_with_model_deferrals};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{Review, inventory_rows, kkey, next_token, page};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "elasticsearch-service",
-        inventory_rows! {
-            "ListDomainNames" => listed("DomainNames", kkey(&["DomainName"]), page(),
-                &["DomainName", "EngineType"]).string("EngineType", "Elasticsearch"),
-            "ListVpcEndpoints" => listed("VpcEndpointSummaryList", kkey(&["VpcEndpointId"]),
-                next_token(), &["VpcEndpointId", "Status"]),
-            "DescribeInboundCrossClusterSearchConnections" => listed("CrossClusterSearchConnections",
-                kkey(&["CrossClusterSearchConnectionId"]), next_token(),
-                &["CrossClusterSearchConnectionId"]),
-            "DescribeOutboundCrossClusterSearchConnections" => listed("CrossClusterSearchConnections",
-                kkey(&["CrossClusterSearchConnectionId"]), next_token(),
-                &["CrossClusterSearchConnectionId"]),
-            "DescribePackages" => listed("PackageDetailsList", kkey(&["PackageID"]),
-                next_token(), &["PackageID", "PackageName", "PackageType", "PackageStatus"]),
-            "DescribeReservedElasticsearchInstances" => listed("ReservedElasticsearchInstances",
-                kkey(&["ReservedElasticsearchInstanceId"]), next_token(),
-                &["ReservedElasticsearchInstanceId", "ReservationName", "State"]),
-        }?,
-        &[super::s_elasticsearch_service_decisions_0::ENTRIES],
-        &[],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "elasticsearch-service", inventory_rows! {
+        "ListDomainNames" => listed("DomainNames", kkey(&["DomainName"]), page(),
+            &["DomainName", "EngineType"]).string("EngineType", "Elasticsearch"),
+        "ListVpcEndpoints" => listed("VpcEndpointSummaryList", kkey(&["VpcEndpointId"]),
+            next_token(), &["VpcEndpointId", "Status"]),
+        "DescribeInboundCrossClusterSearchConnections" => listed("CrossClusterSearchConnections",
+            kkey(&["CrossClusterSearchConnectionId"]), next_token(),
+            &["CrossClusterSearchConnectionId"]),
+        "DescribeOutboundCrossClusterSearchConnections" => listed("CrossClusterSearchConnections",
+            kkey(&["CrossClusterSearchConnectionId"]), next_token(),
+            &["CrossClusterSearchConnectionId"]),
+        "DescribePackages" => listed("PackageDetailsList", kkey(&["PackageID"]),
+            next_token(), &["PackageID", "PackageName", "PackageType", "PackageStatus"]),
+        "DescribeReservedElasticsearchInstances" => listed("ReservedElasticsearchInstances",
+            kkey(&["ReservedElasticsearchInstanceId"]), next_token(),
+            &["ReservedElasticsearchInstanceId", "ReservationName", "State"]),
+    }?;
+    defer {
+        DeleteElasticsearchServiceRole => Review::Summary("Deletes the service-linked role that Elasticsearch Service uses to manage and maintain VPC domains."),
+        DescribeReservedElasticsearchInstanceOfferings => Review::Summary("Lists available reserved Elasticsearch instance offerings."),
+        GetCompatibleElasticsearchVersions => Review::Summary("Returns a list of upgrade compatible Elastisearch versions."),
+        ListElasticsearchVersions => Review::Summary("List all supported Elasticsearch versions"),
+    }
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

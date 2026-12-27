@@ -21,29 +21,21 @@ plans! { part_2 {
 }}
 
 fn list_items_by_id() -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path("Id")?],
-        ..read(
+    Ok(project!(
+        read(
             "Items",
             Identity::Key(vec![path("Id")?]),
             Scope::Region,
-            same_token("NextToken")?,
-        )?
-    })
+            same_token("NextToken")?
+        )?,
+        ["Id"]
+    ))
 }
 
 fn list_application_items() -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: from_binding("ApplicationId", "ListApplications", "Id")?,
-        queryable: vec![path("ApplicationId")?, path("Id")?],
-        ..read(
-            "Items",
-            Identity::Key(vec![path("ApplicationId")?, path("Id")?]),
-            Scope::Region,
-            same_token("NextToken")?,
-        )?
-    })
+    Ok(project!(
+            read("Items", Identity::Key(vec![path("ApplicationId")?, path("Id")?]), Scope::Region, same_token("NextToken")?)?, ["ApplicationId", "Id"],
+            expand: from_binding("ApplicationId", "ListApplications", "Id")?))
 }
 
 model_deferrals! { pub(super),

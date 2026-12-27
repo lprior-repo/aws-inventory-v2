@@ -3,9 +3,8 @@ mod decision;
 #[cfg(kani)]
 mod proofs;
 
-use inventory_core::inventory::{
-    AccountId, Kind, Region, ResourceId, ResourceKey, Tag, TagCoverage, TagObservation, TagSource,
-};
+use super::codec::{parse_resource_key, resource_key_valid};
+use inventory_core::inventory::{ResourceKey, Tag, TagCoverage, TagObservation, TagSource};
 use minicbor::{Decoder, Encoder, encode::Write};
 
 pub const MAX_TAG_CODEC_BYTES: usize = 1_048_576;
@@ -151,12 +150,8 @@ impl<'a> TagHistory<'a> {
         let decoded = Self::decode_fields(input)?;
         let [account, region, kind, id] = decoded.resource;
         Ok(Self {
-            resource: ResourceKey {
-                account: AccountId::parse(account).map_err(|_| TagCodecError::InvalidResource)?,
-                region: Region::parse(region).map_err(|_| TagCodecError::InvalidResource)?,
-                kind: Kind::parse(kind).map_err(|_| TagCodecError::InvalidResource)?,
-                id: ResourceId::parse(id).map_err(|_| TagCodecError::InvalidResource)?,
-            },
+            resource: parse_resource_key(account, region, kind, id)
+                .ok_or(TagCodecError::InvalidResource)?,
             coverage: decoded.coverage,
             source: decoded.source,
             observed_at_ms: decoded.observed_at_ms,
@@ -167,11 +162,7 @@ impl<'a> TagHistory<'a> {
 
     pub(super) fn validated_key(input: &'a [u8]) -> Result<[&'a str; 4], TagCodecError> {
         let key @ [account, region, kind, id] = Self::decode_fields(input)?.resource;
-        if AccountId::is_valid(account)
-            && Region::is_valid(region)
-            && Kind::is_valid(kind)
-            && ResourceId::is_valid(id)
-        {
+        if resource_key_valid(account, region, kind, id) {
             Ok(key)
         } else {
             Err(TagCodecError::InvalidResource)

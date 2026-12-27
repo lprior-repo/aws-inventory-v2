@@ -226,10 +226,6 @@ pub struct EvidenceSectionCoverage {
 }
 
 impl EvidenceSectionCoverage {
-    pub const fn status(self) -> SectionStatus {
-        self.status
-    }
-
     pub const fn is_complete(self) -> bool {
         self.complete
     }
@@ -239,6 +235,7 @@ impl EvidenceSectionCoverage {
     }
 
     read_fields! {
+        const_take status: SectionStatus;
         const_take eligible_known: bool;
         const_take defaults_known: bool;
         const_take scopes_known: bool;

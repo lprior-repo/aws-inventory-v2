@@ -1,67 +1,24 @@
-use super::rows::{NEXT_LOWER, Row};
+use super::rows::{BindingSpec, NEXT_LOWER, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_arn(
-        "GetDevice",
-        "device",
-        "arn",
+pub(super) const ROWS: &[Row] = plans! {
+    GetDevice => "device", Arn("arn"),
         &[
-            "id",
-            "serialNumber",
-            "name",
-            "model",
-            "environmentId",
-            "status",
-            "currentSoftwareSetId",
-            "currentSoftwareSetVersion",
-            "desiredSoftwareSetId",
-            "pendingSoftwareSetId",
-            "pendingSoftwareSetVersion",
-            "softwareSetUpdateSchedule",
-            "softwareSetComplianceStatus",
-            "softwareSetUpdateStatus",
-            "arn",
-            "kmsKeyArn",
-            "lastUserId",
-        ],
-    )
-    .same("id", "ListDevices"),
-    Row::get_arn(
-        "GetEnvironment",
-        "environment",
-        "arn",
-        &["id", "name", "desktopArn", "desktopType", "arn"],
-    )
-    .same("id", "ListEnvironments")
-    .exclude(&["environment.activationCode"]),
-    Row::list_arn(
-        "ListDevices",
-        "devices",
-        "arn",
-        NEXT_LOWER,
-        50,
+            "id", "serialNumber", "name", "model", "environmentId", "status", "currentSoftwareSetId",
+            "currentSoftwareSetVersion", "desiredSoftwareSetId", "pendingSoftwareSetId",
+            "pendingSoftwareSetVersion", "softwareSetUpdateSchedule", "softwareSetComplianceStatus",
+            "softwareSetUpdateStatus", "arn", "kmsKeyArn", "lastUserId",
+        ], bindings: &[BindingSpec::same("id", "ListDevices")];
+    GetEnvironment => "environment", Arn("arn"), ENVIRONMENT_FIELDS,
+        bindings: &[BindingSpec::same("id", "ListEnvironments")],
+        excluded: &["environment.activationCode"];
+    ListDevices => "devices", Arn("arn"),
         &[
-            "id",
-            "serialNumber",
-            "name",
-            "model",
-            "environmentId",
-            "status",
-            "currentSoftwareSetId",
-            "desiredSoftwareSetId",
-            "pendingSoftwareSetId",
-            "softwareSetUpdateSchedule",
-            "arn",
+            "id", "serialNumber", "name", "model", "environmentId", "status", "currentSoftwareSetId",
+            "desiredSoftwareSetId", "pendingSoftwareSetId", "softwareSetUpdateSchedule", "arn",
             "lastUserId",
-        ],
-    ),
-    Row::list_arn(
-        "ListEnvironments",
-        "environments",
-        "arn",
-        NEXT_LOWER,
-        50,
-        &["id", "name", "desktopArn", "desktopType", "arn"],
-    )
-    .exclude(&["environments.activationCode"]),
-];
+        ], tokens: NEXT_LOWER, page_size: Some(50);
+    ListEnvironments => "environments", Arn("arn"), ENVIRONMENT_FIELDS, tokens: NEXT_LOWER,
+        page_size: Some(50), excluded: &["environments.activationCode"];
+};
+
+const ENVIRONMENT_FIELDS: &[&str] = &["id", "name", "desktopArn", "desktopType", "arn"];

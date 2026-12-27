@@ -4,16 +4,11 @@ use crate::classes::DenyReason;
 define_overlay! { "lex-models-v2", &[
     inventory!(Region "ListBots", "botSummaries", Id::Key(&["botId"]), LowerNext,
         &["botId", "botName", "botStatus", "botType"]),
-    Resource {
-        bindings: &[("botId", "ListBots", "botId")],
-        ..inventory!(Region "ListBotAliases", "botAliasSummaries", Id::Correlated(&["botId"], &["botAliasId"]), LowerNext,
-            &["botAliasId", "botAliasName", "botVersion", "botAliasStatus"])
-    },
-    Resource {
-        bindings: &[("botId", "ListBots", "botId")],
-        ..inventory!(Region "ListBotVersions", "botVersionSummaries", Id::Correlated(&["botId"], &["botVersion"]), LowerNext,
-            &["botVersion", "botName", "botStatus"])
-    },
+    inventory!(Region "ListBotAliases", "botAliasSummaries", Id::Correlated(&["botId"], &["botAliasId"]), LowerNext,
+        &["botAliasId", "botAliasName", "botVersion", "botAliasStatus"],
+        bindings: &[("botId", "ListBots", "botId")]),
+    inventory!(Region "ListBotVersions", "botVersionSummaries", Id::Correlated(&["botId"], &["botVersion"]), LowerNext,
+        &["botVersion", "botName", "botStatus"], bindings: &[("botId", "ListBots", "botId")]),
 ];
     deny(DenyReason::Mutating) => [
         BatchCreateCustomVocabularyItem, BatchDeleteCustomVocabularyItem,

@@ -36,14 +36,7 @@ pub(super) fn validate(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError>
             match &binding.source {
                 BindingSource::Account | BindingSource::Region => text(parts.service, target),
                 BindingSource::AccountList | BindingSource::RegionList => {
-                    let list = tags::shape(parts.service, target)?;
-                    if list.kind()? != "list" {
-                        return Err(RuntimeCatalogError::Capability);
-                    }
-                    text(
-                        parts.service,
-                        list.element()?.ok_or(RuntimeCatalogError::Capability)?,
-                    )
+                    text(parts.service, tags::list_element(parts.service, target)?)
                 }
                 BindingSource::Fixed(value) => fixed(parts.service, target, value),
                 BindingSource::Transformed { transform, .. } => {
@@ -114,22 +107,13 @@ fn transformed(
             if list.kind()? != "list" {
                 return Err(RuntimeCatalogError::Capability);
             }
-            let element = tags::shape(
-                service,
-                list.element()?.ok_or(RuntimeCatalogError::Capability)?,
-            )?;
+            let element = tags::shape(service, tags::element_of(list)?)?;
             if element.kind()? != "structure" {
                 return Err(RuntimeCatalogError::Capability);
             }
             text(service, tags::member(element, *name_field)?.target)?;
-            let values = tags::shape(service, tags::member(element, *values_field)?.target)?;
-            if values.kind()? != "list" {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            text(
-                service,
-                values.element()?.ok_or(RuntimeCatalogError::Capability)?,
-            )
+            let values = tags::member(element, *values_field)?.target;
+            text(service, tags::list_element(service, values)?)
         }
     }
 }
@@ -212,9 +196,7 @@ fn pagination(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
                 {
                     return Err(RuntimeCatalogError::Capability);
                 }
-                let element = tags::shape(parts.service, response.target)?
-                    .element()?
-                    .ok_or(RuntimeCatalogError::Capability)?;
+                let element = tags::element_of(tags::shape(parts.service, response.target)?)?;
                 token_kind(parts.service, element, TokenType::String)?;
             }
         }
@@ -371,14 +353,8 @@ fn purpose(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
             region_name_path,
             opt_in_status_path,
         } => {
-            let list = tags::shape(
-                parts.service,
-                tags::resolve(parts.service, parts.operation.output()?, regions_path)?,
-            )?;
-            if list.kind()? != "list" {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            let item = list.element()?.ok_or(RuntimeCatalogError::Capability)?;
+            let regions = tags::resolve(parts.service, parts.operation.output()?, regions_path)?;
+            let item = tags::list_element(parts.service, regions)?;
             text(
                 parts.service,
                 tags::resolve(parts.service, item, region_name_path)?,

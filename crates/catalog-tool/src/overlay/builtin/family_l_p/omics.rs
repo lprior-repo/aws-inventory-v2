@@ -10,31 +10,22 @@ define_overlay! { "omics", &[
         &["arn", "id", "name", "status"]),
     inventory!(Region "ListVariantStores", "variantStores", Id::Arn("storeArn"), LowerNext,
         &["storeArn", "id", "status", "name"]),
-    Resource {
-        fixed: &[Input::String("type", "PRIVATE")],
-        ..inventory!(Region "ListWorkflows", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
-            &["arn", "id", "name", "status", "type"])
-    },
+    inventory!(Region "ListWorkflows", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
+        &["arn", "id", "name", "status", "type"], fixed: &[Input::String("type", "PRIVATE")]),
     inventory!(Region "ListRunGroups", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
         &["arn", "id", "name"]),
     inventory!(Region "ListRunCaches", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
         &["arn", "id", "name", "status"]),
-    Resource {
-        bindings: &[("name", "ListAnnotationStores", "name")],
-        ..inventory!(Region "ListAnnotationStoreVersions", "annotationStoreVersions", Id::Arn("versionArn"), LowerNext,
-            &["versionArn", "id", "name", "versionName", "status"])
-    },
-    Resource {
-        bindings: &[("referenceStoreId", "ListReferenceStores", "id")],
-        ..inventory!(Region "ListReferences", "references", Id::Arn("arn"), LowerNext,
-            &["arn", "id", "referenceStoreId", "status"])
-    },
-    Resource {
+    inventory!(Region "ListAnnotationStoreVersions", "annotationStoreVersions", Id::Arn("versionArn"), LowerNext,
+        &["versionArn", "id", "name", "versionName", "status"],
+        bindings: &[("name", "ListAnnotationStores", "name")]),
+    inventory!(Region "ListReferences", "references", Id::Arn("arn"), LowerNext,
+        &["arn", "id", "referenceStoreId", "status"],
+        bindings: &[("referenceStoreId", "ListReferenceStores", "id")]),
+    inventory!(Region "ListWorkflowVersions", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
+        &["arn", "workflowId", "versionName", "status"],
         bindings: &[("workflowId", "ListWorkflows", "id")],
-        fixed: &[Input::String("type", "PRIVATE")],
-        ..inventory!(Region "ListWorkflowVersions", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
-            &["arn", "workflowId", "versionName", "status"])
-    },
+        fixed: &[Input::String("type", "PRIVATE")]),
     inventory!(Region "ListConfigurations", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
         &["arn", "name", "status"]),
 ];

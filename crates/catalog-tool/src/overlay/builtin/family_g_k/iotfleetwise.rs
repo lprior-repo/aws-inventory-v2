@@ -1,23 +1,32 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
+use crate::overlay::NameError;
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
+reviewed_service! {
+    "iotfleetwise", vec![
         ("ListFleets", metadata("fleetSummaries")?),
-        policy::regional_arn_query("ListSignalCatalogs", "summaries", "arn", policy::NEXT_LOWER)?,
+        regional!(ListSignalCatalogs => "summaries", arn("arn"), policy::NEXT_LOWER)?,
         ("ListModelManifests", metadata("summaries")?),
         ("ListDecoderManifests", metadata("summaries")?),
         ("ListVehicles", metadata("vehicleSummaries")?),
         ("ListCampaigns", metadata("campaignSummaries")?),
         ("ListStateTemplates", metadata("summaries")?),
     ];
-    policy::finish(
-        "iotfleetwise",
-        approved,
-        DEFERRED,
-        "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved.",
-        &[(policy::DenyReason::Mutating, MUTATING)],
-    )
+    defer "Approved lists expose fleet, manifest, vehicle, campaign, signal-catalog and state-template metadata. Feature/region gates can still reject calls; signal values and detailed decoder/model content are not approved." => [
+        GetCampaign GetDecoderManifest GetEncryptionConfiguration GetFleet GetLoggingOptions
+        GetModelManifest GetRegisterAccountStatus GetSignalCatalog GetStateTemplate GetVehicle
+        GetVehicleStatus ListDecoderManifestNetworkInterfaces ListDecoderManifestSignals
+        ListFleetsForVehicle ListModelManifestNodes ListSignalCatalogNodes ListTagsForResource
+        ListVehiclesInFleet
+    ];
+    Mutating => [
+        AssociateVehicleFleet BatchCreateVehicle BatchUpdateVehicle CreateCampaign CreateDecoderManifest
+        CreateFleet CreateModelManifest CreateSignalCatalog CreateStateTemplate CreateVehicle
+        DeleteCampaign DeleteDecoderManifest DeleteFleet DeleteModelManifest DeleteSignalCatalog
+        DeleteStateTemplate DeleteVehicle DisassociateVehicleFleet ImportDecoderManifest
+        ImportSignalCatalog PutEncryptionConfiguration PutLoggingOptions RegisterAccount TagResource
+        UntagResource UpdateCampaign UpdateDecoderManifest UpdateFleet UpdateModelManifest
+        UpdateSignalCatalog UpdateStateTemplate UpdateVehicle
+    ];
 }
 
 fn metadata(items: &str) -> Result<crate::overlay::OperationOverlay, NameError> {
@@ -27,18 +36,3 @@ fn metadata(items: &str) -> Result<crate::overlay::OperationOverlay, NameError> 
         "METADATA_ONLY",
     )
 }
-
-const DEFERRED: &[&str] = ops![
-    GetCampaign GetDecoderManifest GetEncryptionConfiguration GetFleet GetLoggingOptions GetModelManifest
-    GetRegisterAccountStatus GetSignalCatalog GetStateTemplate GetVehicle GetVehicleStatus ListDecoderManifestNetworkInterfaces
-    ListDecoderManifestSignals ListFleetsForVehicle ListModelManifestNodes ListSignalCatalogNodes ListTagsForResource ListVehiclesInFleet
-];
-
-const MUTATING: &[&str] = ops![
-    AssociateVehicleFleet BatchCreateVehicle BatchUpdateVehicle CreateCampaign CreateDecoderManifest CreateFleet
-    CreateModelManifest CreateSignalCatalog CreateStateTemplate CreateVehicle DeleteCampaign DeleteDecoderManifest
-    DeleteFleet DeleteModelManifest DeleteSignalCatalog DeleteStateTemplate DeleteVehicle DisassociateVehicleFleet
-    ImportDecoderManifest ImportSignalCatalog PutEncryptionConfiguration PutLoggingOptions RegisterAccount TagResource
-    UntagResource UpdateCampaign UpdateDecoderManifest UpdateFleet UpdateModelManifest UpdateSignalCatalog
-    UpdateStateTemplate UpdateVehicle
-];

@@ -6,25 +6,15 @@ define_overlay! { "pca-connector-ad", &[
         &["Arn", "CertificateAuthorityArn", "DirectoryId", "Status"]),
     inventory!(Region "ListDirectoryRegistrations", "DirectoryRegistrations", Id::Arn("Arn"), Next,
         &["Arn", "DirectoryId", "Status"]),
-    Resource {
-        bindings: &[("ConnectorArn", "ListConnectors", "Arn")],
-        ..inventory!(Region "ListTemplates", "Templates", Id::Arn("Arn"), Next,
-            &["Arn", "ConnectorArn", "Name", "Status"])
-    },
-    Resource {
-        bindings: &[("TemplateArn", "ListTemplates", "Arn")],
-        ..inventory!(Region "ListTemplateGroupAccessControlEntries", "AccessControlEntries", Id::Correlated(&["TemplateArn"], &["GroupSecurityIdentifier"]), Next,
-            &["TemplateArn", "GroupSecurityIdentifier", "GroupDisplayName"])
-    },
-    Resource {
-        bindings: &[(
-            "DirectoryRegistrationArn",
-            "ListDirectoryRegistrations",
-            "Arn",
-        )],
-        ..inventory!(Region "ListServicePrincipalNames", "ServicePrincipalNames", Id::Correlated(&["DirectoryRegistrationArn"], &["ConnectorArn"]), Next,
-            &["DirectoryRegistrationArn", "ConnectorArn", "Status"])
-    },
+    inventory!(Region "ListTemplates", "Templates", Id::Arn("Arn"), Next,
+        &["Arn", "ConnectorArn", "Name", "Status"],
+        bindings: &[("ConnectorArn", "ListConnectors", "Arn")]),
+    inventory!(Region "ListTemplateGroupAccessControlEntries", "AccessControlEntries", Id::Correlated(&["TemplateArn"], &["GroupSecurityIdentifier"]), Next,
+        &["TemplateArn", "GroupSecurityIdentifier", "GroupDisplayName"],
+        bindings: &[("TemplateArn", "ListTemplates", "Arn")]),
+    inventory!(Region "ListServicePrincipalNames", "ServicePrincipalNames", Id::Correlated(&["DirectoryRegistrationArn"], &["ConnectorArn"]), Next,
+        &["DirectoryRegistrationArn", "ConnectorArn", "Status"],
+        bindings: &[("DirectoryRegistrationArn", "ListDirectoryRegistrations", "Arn")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateConnector, CreateDirectoryRegistration, CreateServicePrincipalName, CreateTemplate,

@@ -3,34 +3,19 @@ use super::support::*;
 plans! { part_1 {
     key_listing("ListCapacityReservations", "CapacityReservations", "Name", "NextToken")?,
     key_listing("ListDataCatalogs", "DataCatalogsSummary", "CatalogName", "NextToken")?,
-    ("ListDatabases", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("CatalogName", "ListDataCatalogs", "CatalogName")?,
-            exclude_response_members: paths(&["DatabaseList.Parameters"])?,
-            ..read(
-                "DatabaseList",
-                correlated(&["CatalogName"], &["Name"])?,
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("ListDatabases", project!(
+            read("DatabaseList", correlated(&["CatalogName"], &["Name"])?, Scope::Region, same_token("NextToken")?)?, [],
+            exclude: paths(&["DatabaseList.Parameters"])?,
+            expand: from_binding("CatalogName", "ListDataCatalogs", "CatalogName")?)),
     ("ListNamedQueries", list_work_group_items("$", "NamedQueryIds")?),
     ("ListPreparedStatements", list_work_group_items("StatementName", "PreparedStatements")?),
     key_listing("ListWorkGroups", "WorkGroups", "Name", "NextToken")?,
 }}
 
 fn list_work_group_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: from_binding("WorkGroup", "ListWorkGroups", "Name")?,
-        queryable: vec![path(key)?],
-        ..read(
-            items,
-            correlated(&["WorkGroup"], &[key])?,
-            Scope::Region,
-            same_token("NextToken")?,
-        )?
-    })
+    Ok(project!(
+            read(items, correlated(&["WorkGroup"], &[key])?, Scope::Region, same_token("NextToken")?)?, [key],
+            expand: from_binding("WorkGroup", "ListWorkGroups", "Name")?))
 }
 
 model_deferrals! { pub(super),

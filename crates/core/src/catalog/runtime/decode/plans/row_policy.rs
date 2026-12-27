@@ -76,11 +76,13 @@ fn predicate(value: ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogErro
                 selected: metadata::selected_path(metadata::list(fields, 2)?)?,
                 request: metadata::selected_path(metadata::list(fields, 3)?)?,
                 value_type,
-                missing: match metadata::integer(fields, 5)? {
-                    0 => MissingSelected::Reject,
-                    1 => MissingSelected::AllowAbsent,
-                    _ => return Err(RuntimeCatalogError::Capability),
-                },
+                missing: metadata::choose(
+                    metadata::integer(fields, 5)?,
+                    &[
+                        (0, MissingSelected::Reject),
+                        (1, MissingSelected::AllowAbsent),
+                    ],
+                )?,
             })
         }
         3 => {
@@ -148,12 +150,14 @@ fn operand(value: ValueRef<'_>) -> Result<RowOperandPlan, RuntimeCatalogError> {
 }
 
 fn value_type(value: i64) -> Result<RowValueType, RuntimeCatalogError> {
-    match value {
-        0 => Ok(RowValueType::String),
-        1 => Ok(RowValueType::Boolean),
-        2 => Ok(RowValueType::Structure),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    metadata::choose(
+        value,
+        &[
+            (0, RowValueType::String),
+            (1, RowValueType::Boolean),
+            (2, RowValueType::Structure),
+        ],
+    )
 }
 
 pub(super) fn validate(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {

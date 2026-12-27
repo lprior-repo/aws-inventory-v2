@@ -1,26 +1,12 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_arn_query(
-            "ListConnectors",
-            "connectors",
-            "connectorArn",
-            policy::NEXT_LOWER,
-        )?,
-        policy::regional_arn_query(
-            "ListCustomPlugins",
-            "customPlugins",
-            "customPluginArn",
-            policy::NEXT_LOWER,
-        )?,
-        policy::regional_arn_query(
-            "ListWorkerConfigurations",
-            "workerConfigurations",
-            "workerConfigurationArn",
-            policy::NEXT_LOWER,
-        )?,
+reviewed_service! {
+    "kafkaconnect", vec![
+        regional!(ListConnectors => "connectors", arn("connectorArn"), policy::NEXT_LOWER)?,
+        regional!(ListCustomPlugins => "customPlugins", arn("customPluginArn"), policy::NEXT_LOWER)?,
+        regional!(ListWorkerConfigurations => "workerConfigurations", arn(
+            "workerConfigurationArn"
+        ), policy::NEXT_LOWER)?,
         (
             "DescribeCustomPlugin",
             policy::bound_listing(
@@ -46,25 +32,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
     ];
-    policy::finish(
-        "kafkaconnect",
-        approved,
-        DEFERRED,
-        "Connector/plugin/worker-configuration summaries and plugin metadata detail are approved. Worker detail returns sensitive propertiesFileContent and is denied, not projected away. Other detail/operation paths remain unapproved.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Secret, SECRET),
-        ],
-    )
+    defer "Connector/plugin/worker-configuration summaries and plugin metadata detail are approved. Worker detail returns sensitive propertiesFileContent and is denied, not projected away. Other detail/operation paths remain unapproved." => [DescribeConnector DescribeConnectorOperation ListTagsForResource];
+    Mutating => [
+        CreateConnector CreateCustomPlugin CreateWorkerConfiguration DeleteConnector DeleteCustomPlugin
+        DeleteWorkerConfiguration PauseConnector RestartConnector ResumeConnector TagResource
+        UntagResource UpdateConnector
+    ];
+    Secret => [DescribeWorkerConfiguration];
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeConnector DescribeConnectorOperation ListTagsForResource
-];
-
-const MUTATING: &[&str] = ops![
-    CreateConnector CreateCustomPlugin CreateWorkerConfiguration DeleteConnector DeleteCustomPlugin DeleteWorkerConfiguration
-    PauseConnector RestartConnector ResumeConnector TagResource UntagResource UpdateConnector
-];
-
-const SECRET: &[&str] = ops![DescribeWorkerConfiguration];

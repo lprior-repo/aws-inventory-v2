@@ -1,34 +1,25 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("GetApp", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("appId", "ListApps", "appId")?,
-            queryable: vec![path("appId")?],
-            exclude_response_members: paths(&["app.basicAuthCredentials", "app.buildSpec", "app.autoBranchCreationConfig.basicAuthCredentials", "app.autoBranchCreationConfig.buildSpec", "app.environmentVariables", "app.autoBranchCreationConfig.environmentVariables"])?,
-            ..super::regional_arn("app", "appArn", None)?
-        }),
-    ("GetBranch", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: bindings(&[
+    ("GetApp", project!(
+            super::regional_arn("app", "appArn", None)?, ["appId"],
+            exclude: paths(&["app.basicAuthCredentials", "app.buildSpec", "app.autoBranchCreationConfig.basicAuthCredentials", "app.autoBranchCreationConfig.buildSpec", "app.environmentVariables", "app.autoBranchCreationConfig.environmentVariables"])?,
+            expand: from_binding("appId", "ListApps", "appId")?)),
+    ("GetBranch", project!(
+            super::regional_arn("branch", "branchArn", None)?, [],
+            exclude: paths(&["branch.basicAuthCredentials", "branch.buildSpec", "branch.environmentVariables"])?,
+            expand: bindings(&[
                 ("appId", "ListApps", "appId"),
                 ("branchName", "ListBranches", "branchName"),
-            ])?,
-            exclude_response_members: paths(&["branch.basicAuthCredentials", "branch.buildSpec", "branch.environmentVariables"])?,
-            ..super::regional_arn("branch", "branchArn", None)?
-        }),
-    ("ListApps", OperationOverlay {
-            exclude_response_members: paths(&["apps.basicAuthCredentials", "apps.buildSpec", "apps.autoBranchCreationConfig.basicAuthCredentials", "apps.autoBranchCreationConfig.buildSpec", "apps.environmentVariables", "apps.autoBranchCreationConfig.environmentVariables"])?,
-            ..super::regional_arn("apps", "appArn", NEXT_TOKEN)?
-        }),
-    ("ListBranches", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("appId", "ListApps", "appId")?,
-            tags: Some(path("tags")?),
-            exclude_response_members: paths(&["branches.basicAuthCredentials", "branches.buildSpec", "branches.environmentVariables"])?,
-            queryable: vec![path("branchArn")?, path("branchName")?],
-            ..super::regional_arn("branches", "branchArn", NEXT_TOKEN)?
-        }),
+            ])?)),
+    ("ListApps", project!(
+            super::regional_arn("apps", "appArn", NEXT_TOKEN)?, [],
+            exclude: paths(&["apps.basicAuthCredentials", "apps.buildSpec", "apps.autoBranchCreationConfig.basicAuthCredentials", "apps.autoBranchCreationConfig.buildSpec", "apps.environmentVariables", "apps.autoBranchCreationConfig.environmentVariables"])?)),
+    ("ListBranches", project!(
+            super::regional_arn("branches", "branchArn", NEXT_TOKEN)?, ["branchArn", "branchName"],
+            exclude: paths(&["branches.basicAuthCredentials", "branches.buildSpec", "branches.environmentVariables"])?,
+            expand: from_binding("appId", "ListApps", "appId")?,
+            tags: Some(path("tags")?))),
     ("ListDomainAssociations", arn_expanded("domainAssociations", "domainAssociationArn", NEXT_TOKEN, &["domainAssociationArn", "domainName"], ("appId", "ListApps", "appId"))?),
     ("ListWebhooks", denied(DenyReason::Secret)),
 }}

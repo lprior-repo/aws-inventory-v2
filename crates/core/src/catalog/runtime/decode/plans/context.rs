@@ -29,12 +29,7 @@ pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogE
     let mut pending = Vec::new();
     for (child_index, child) in plans.iter().enumerate() {
         validate_alternative_sets(child)?;
-        for binding in child.bindings().iter().chain(
-            child
-                .branches()
-                .iter()
-                .flat_map(|branch| branch.bindings.iter()),
-        ) {
+        for binding in child.all_bindings() {
             if let BindingSource::Alternatives(alternatives) = base(&binding.source) {
                 validate_alternatives(
                     plans,
@@ -192,12 +187,10 @@ fn mark_ancestors(
     pending.push(child);
     while let Some(next) = pending.pop() {
         let plan = plans.get(next).ok_or(RuntimeCatalogError::Bounds)?;
-        let bindings = plan.bindings().iter().chain(
-            plan.branches()
-                .iter()
-                .flat_map(|branch| branch.bindings.iter()),
-        );
-        for (service, operation) in bindings.flat_map(|binding| producers(&binding.source)) {
+        for (service, operation) in plan
+            .all_bindings()
+            .flat_map(|binding| producers(&binding.source))
+        {
             let parent = lookup(service, operation)?;
             let seen = visited.get_mut(parent).ok_or(RuntimeCatalogError::Bounds)?;
             if *seen != child {

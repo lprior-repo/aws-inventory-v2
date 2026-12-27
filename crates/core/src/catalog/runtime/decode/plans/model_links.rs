@@ -371,14 +371,7 @@ fn optional_target(
         }
         let shape = tags::shape(service, target)?;
         let id = remaining.next().ok_or(RuntimeCatalogError::Bounds)?;
-        let mut member = None;
-        for candidate in shape.members()? {
-            let candidate = candidate?;
-            if candidate.id == *id && member.replace(candidate.target).is_some() {
-                return Err(RuntimeCatalogError::Capability);
-            }
-        }
-        let Some(next) = member else {
+        let Some(next) = tags::optional_member(shape, *id)?.map(|member| member.target) else {
             return Ok(None);
         };
         target = next;

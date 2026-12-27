@@ -265,6 +265,14 @@ impl<'a> CallablePlan<'a> {
             .chain(self.branches().is_empty().then_some(None))
     }
 
+    pub(in crate::catalog::runtime) fn all_bindings(&self) -> impl Iterator<Item = &BindingPlan> {
+        self.bindings().iter().chain(
+            self.branches()
+                .iter()
+                .flat_map(|branch| branch.bindings.iter()),
+        )
+    }
+
     pub fn effective_bindings<'p>(
         &'p self,
         branch: Option<&'p ExecutionBranch>,

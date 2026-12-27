@@ -1,12 +1,11 @@
+use super::super::codec::parse_resource_key;
 use super::{
     ChildReadiness, MAX_ACCEPTED_PAGES, MAX_CONTINUATION_BYTES, MAX_EXPECTED_CHILDREN,
     MAX_PAGE_RETRIES, Progress, RequestTokenPlan, RequestTokenPlans, SnapshotCheckpoint,
     SnapshotError, SourceObservationKey,
 };
 use inventory_core::catalog::runtime::TokenType;
-use inventory_core::inventory::{
-    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId,
-};
+use inventory_core::inventory::{AccountId, OperationId, Region, ResourceKey, ScopeKey, ServiceId};
 use inventory_core::record::ContentHash;
 use minicbor::{Decoder, Encoder, data::Type};
 use sha2::{Digest, Sha256};
@@ -295,16 +294,11 @@ fn decode_source(
 
 fn decode_resource(decoder: &mut Decoder<'_>) -> Result<ResourceKey, SnapshotCheckpointCodecError> {
     read_array(decoder, RESOURCE_FIELDS)?;
-    let account = AccountId::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
-    let region = Region::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
-    let kind = Kind::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
-    let id = ResourceId::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
-    Ok(ResourceKey {
-        account,
-        region,
-        kind,
-        id,
-    })
+    let account = decoder.str().map_err(|_| invalid())?;
+    let region = decoder.str().map_err(|_| invalid())?;
+    let kind = decoder.str().map_err(|_| invalid())?;
+    let id = decoder.str().map_err(|_| invalid())?;
+    parse_resource_key(account, region, kind, id).ok_or_else(invalid)
 }
 
 fn decode_children(

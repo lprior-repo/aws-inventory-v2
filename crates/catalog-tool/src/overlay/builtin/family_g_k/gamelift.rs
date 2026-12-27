@@ -1,38 +1,17 @@
 use super::policy;
 use crate::overlay::{
-    FixedValue, Identity, IdentityField, MemberPath, NameError, OperationOverlay, ServiceOverlay,
+    FixedValue, Identity, IdentityField, MemberPath, NameError, OperationOverlay,
 };
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_query(
-            "ListAliases",
-            "Aliases",
-            policy::arn("AliasArn")?,
-            policy::NEXT,
-            &["AliasArn", "RoutingStrategy.FleetId"],
-        )?,
-        policy::regional_arn_query("ListBuilds", "Builds", "BuildArn", policy::NEXT)?,
-        policy::regional_query(
-            "ListScripts",
-            "Scripts",
-            policy::arn("ScriptArn")?,
-            policy::NEXT,
-            &["ScriptArn", "ScriptId", "StorageLocation"],
-        )?,
-        policy::regional_query(
-            "ListContainerFleets",
-            "ContainerFleets",
-            policy::arn("FleetArn")?,
-            policy::NEXT,
-            &[
-                "FleetArn",
-                "FleetId",
-                "FleetRoleArn",
-                "GameServerContainerGroupDefinitionArn",
-                "PerInstanceContainerGroupDefinitionArn",
-            ],
-        )?,
+reviewed_service! {
+    "gamelift", vec![
+        regional!(ListAliases => "Aliases", arn("AliasArn", "RoutingStrategy.FleetId"), policy::NEXT)?,
+        regional!(ListBuilds => "Builds", arn("BuildArn"), policy::NEXT)?,
+        regional!(ListScripts => "Scripts", arn("ScriptArn", "ScriptId", "StorageLocation"), policy::NEXT)?,
+        regional!(ListContainerFleets => "ContainerFleets", arn(
+            "FleetArn", "FleetId", "FleetRoleArn", "GameServerContainerGroupDefinitionArn",
+            "PerInstanceContainerGroupDefinitionArn"
+        ), policy::NEXT)?,
         (
             "ListLocations",
             OperationOverlay {
@@ -50,20 +29,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 )?
             },
         ),
-        policy::regional_query(
-            "DescribeFleetAttributes",
-            "FleetAttributes",
-            policy::arn("FleetArn")?,
-            policy::NEXT,
-            &["FleetArn", "FleetId", "BuildArn"],
-        )?,
-        policy::regional_query(
-            "ListGameServerGroups",
-            "GameServerGroups",
-            policy::arn("GameServerGroupArn")?,
-            policy::NEXT,
-            &["GameServerGroupArn", "GameServerGroupName"],
-        )?,
+        regional!(DescribeFleetAttributes => "FleetAttributes", arn(
+            "FleetArn", "FleetId", "BuildArn"
+        ), policy::NEXT)?,
+        regional!(ListGameServerGroups => "GameServerGroups", arn(
+            "GameServerGroupArn", "GameServerGroupName"
+        ), policy::NEXT)?,
         (
             "DescribeAlias",
             policy::bound_listing(
@@ -88,12 +59,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["BuildArn"],
             )?,
         ),
-        policy::regional_arn_query(
-            "DescribeMatchmakingRuleSets",
-            "RuleSets",
-            "RuleSetArn",
-            policy::NEXT,
-        )?,
+        regional!(DescribeMatchmakingRuleSets => "RuleSets", arn("RuleSetArn"), policy::NEXT)?,
         (
             "DescribeGameServerInstances",
             policy::bound_listing(
@@ -204,18 +170,46 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
     ];
-    policy::finish(
-        "gamelift",
-        approved,
-        DEFERRED,
-        "Resource deferrals: DescribeFleetCapacity and DescribeFleetUtilization are metrics rather than resource records; ListContainerGroupDefinitionVersions requires Name but has no callable ListContainerGroupDefinitions parent; ListFleetDeployments is deployment history/status; ListFleets returns bare fleet IDs whose key identity would conflict with the ARN identity that DescribeFleetAttributes already owns for AWS::GameLift::Fleet; SearchGameSessions returns transient session data. Provider AWS locations, credentials and log URLs are not collected.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-            (policy::DenyReason::Secret, SECRET),
-        ],
-    )
+    defer "Resource deferrals: DescribeFleetCapacity and DescribeFleetUtilization are metrics rather than resource records; ListContainerGroupDefinitionVersions requires Name but has no callable ListContainerGroupDefinitions parent; ListFleetDeployments is deployment history/status; ListFleets returns bare fleet IDs whose key identity would conflict with the ARN identity that DescribeFleetAttributes already owns for AWS::GameLift::Fleet; SearchGameSessions returns transient session data. Provider AWS locations, credentials and log URLs are not collected." => [
+        DescribeCompute DescribeContainerFleet DescribeContainerGroupDefinition
+        DescribeContainerGroupPortMappings DescribeEC2InstanceLimits DescribeFleetCapacity
+        DescribeFleetDeployment DescribeFleetLocationAttributes DescribeFleetLocationCapacity
+        DescribeFleetLocationUtilization DescribeFleetPortSettings DescribeFleetUtilization
+        DescribeGameServer DescribeGameServerGroup DescribeGameSessionPlacement
+        DescribeRuntimeConfiguration DescribeScript DescribeVpcPeeringAuthorizations
+        DescribeVpcPeeringConnections GetPlayerConnectionDetails ListContainerGroupDefinitionVersions
+        ListFleetDeployments ListFleets ListTagsForResource ResolveAlias SearchGameSessions
+        ValidateMatchmakingRuleSet
+    ];
+    Mutating => [
+        AcceptMatch ClaimGameServer CreateAlias CreateBuild CreateContainerFleet
+        CreateContainerGroupDefinition CreateFleet CreateFleetLocations CreateGameServerGroup
+        CreateGameSession CreateGameSessionQueue CreateLocation CreateMatchmakingConfiguration
+        CreateMatchmakingRuleSet CreatePlayerSession CreatePlayerSessions CreateScript
+        CreateVpcPeeringAuthorization CreateVpcPeeringConnection DeleteAlias DeleteBuild
+        DeleteContainerFleet DeleteContainerGroupDefinition DeleteFleet DeleteFleetLocations
+        DeleteGameServerGroup DeleteGameSessionQueue DeleteLocation DeleteMatchmakingConfiguration
+        DeleteMatchmakingRuleSet DeleteScalingPolicy DeleteScript DeleteVpcPeeringAuthorization
+        DeleteVpcPeeringConnection DeregisterCompute DeregisterGameServer PutScalingPolicy
+        RegisterCompute RegisterGameServer ResumeGameServerGroup StartFleetActions
+        StartGameSessionPlacement StartMatchBackfill StartMatchmaking StopFleetActions
+        StopGameSessionPlacement StopMatchmaking SuspendGameServerGroup TagResource TerminateGameSession
+        UntagResource UpdateAlias UpdateBuild UpdateContainerFleet UpdateContainerGroupDefinition
+        UpdateFleetAttributes UpdateFleetCapacity UpdateFleetPortSettings UpdateGameServer
+        UpdateGameServerGroup UpdateGameSession UpdateGameSessionQueue UpdateMatchmakingConfiguration
+        UpdateRuntimeConfiguration UpdateScript
+    ];
+    Content => [
+        DescribeFleetEvents DescribeGameSessionDetails DescribeGameSessionQueues DescribeGameSessions
+        DescribeMatchmaking DescribeMatchmakingConfigurations DescribePlayerSessions
+        GetGameSessionLogUrl
+    ];
+    Secret => [
+        ListContainerGroupDefinitions GetComputeAccess GetComputeAuthToken GetInstanceAccess
+        RequestUploadCredentials
+    ];
 }
+
 fn scaling_policy_identity() -> Result<Identity, NameError> {
     Ok(Identity::CorrelatedKey(vec![
         IdentityField::Request(MemberPath::new("FleetId")?),
@@ -229,34 +223,3 @@ fn game_server_identity() -> Result<Identity, NameError> {
         IdentityField::Selected(MemberPath::new("GameServerId")?),
     ]))
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeCompute DescribeContainerFleet DescribeContainerGroupDefinition DescribeContainerGroupPortMappings DescribeEC2InstanceLimits DescribeFleetCapacity
-    DescribeFleetDeployment DescribeFleetLocationAttributes DescribeFleetLocationCapacity DescribeFleetLocationUtilization DescribeFleetPortSettings DescribeFleetUtilization
-    DescribeGameServer DescribeGameServerGroup DescribeGameSessionPlacement DescribeRuntimeConfiguration DescribeScript DescribeVpcPeeringAuthorizations
-    DescribeVpcPeeringConnections GetPlayerConnectionDetails ListContainerGroupDefinitionVersions ListFleetDeployments ListFleets ListTagsForResource
-    ResolveAlias SearchGameSessions ValidateMatchmakingRuleSet
-];
-
-const MUTATING: &[&str] = ops![
-    AcceptMatch ClaimGameServer CreateAlias CreateBuild CreateContainerFleet CreateContainerGroupDefinition
-    CreateFleet CreateFleetLocations CreateGameServerGroup CreateGameSession CreateGameSessionQueue CreateLocation
-    CreateMatchmakingConfiguration CreateMatchmakingRuleSet CreatePlayerSession CreatePlayerSessions CreateScript CreateVpcPeeringAuthorization
-    CreateVpcPeeringConnection DeleteAlias DeleteBuild DeleteContainerFleet DeleteContainerGroupDefinition DeleteFleet
-    DeleteFleetLocations DeleteGameServerGroup DeleteGameSessionQueue DeleteLocation DeleteMatchmakingConfiguration DeleteMatchmakingRuleSet
-    DeleteScalingPolicy DeleteScript DeleteVpcPeeringAuthorization DeleteVpcPeeringConnection DeregisterCompute DeregisterGameServer
-    PutScalingPolicy RegisterCompute RegisterGameServer ResumeGameServerGroup StartFleetActions StartGameSessionPlacement
-    StartMatchBackfill StartMatchmaking StopFleetActions StopGameSessionPlacement StopMatchmaking SuspendGameServerGroup
-    TagResource TerminateGameSession UntagResource UpdateAlias UpdateBuild UpdateContainerFleet
-    UpdateContainerGroupDefinition UpdateFleetAttributes UpdateFleetCapacity UpdateFleetPortSettings UpdateGameServer UpdateGameServerGroup
-    UpdateGameSession UpdateGameSessionQueue UpdateMatchmakingConfiguration UpdateRuntimeConfiguration UpdateScript
-];
-
-const CONTENT: &[&str] = ops![
-    DescribeFleetEvents DescribeGameSessionDetails DescribeGameSessionQueues DescribeGameSessions DescribeMatchmaking DescribeMatchmakingConfigurations
-    DescribePlayerSessions GetGameSessionLogUrl
-];
-
-const SECRET: &[&str] = ops![
-    ListContainerGroupDefinitions GetComputeAccess GetComputeAuthToken GetInstanceAccess RequestUploadCredentials
-];

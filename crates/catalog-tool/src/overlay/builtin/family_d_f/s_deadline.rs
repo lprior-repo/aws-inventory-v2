@@ -1,48 +1,46 @@
-use super::support::{corr, inventory_rows, kkey, next, reviewed_with_model_deferrals};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{Review, corr, inventory_rows, kkey, next};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "deadline",
-        inventory_rows! {
-            "ListFarms" => listed("farms", kkey(&["farmId"]), next(),
-                &["farmId", "kmsKeyArn", "displayName"]),
-            "ListLicenseEndpoints" => listed("licenseEndpoints", kkey(&["licenseEndpointId"]), next(),
-                &["licenseEndpointId", "status", "statusMessage", "vpcId"]),
-            "ListMonitors" => listed("monitors", kkey(&["monitorId"]), next(),
-                &["monitorId", "roleArn", "displayName"]),
-            "ListFleets" => bound("fleets", corr(&["farmId"], &["fleetId"]), next(),
-                &[("farmId", "ListFarms", "farmId")],
-                &["farmId", "fleetId", "displayName", "status", "statusMessage", "autoScalingStatus"]),
-            "ListQueues" => bound("queues", corr(&["farmId"], &["queueId"]), next(),
-                &[("farmId", "ListFarms", "farmId")], &["farmId", "queueId", "displayName", "status"]),
-            "ListLimits" => bound("limits", corr(&["farmId"], &["limitId"]), next(),
-                &[("farmId", "ListFarms", "farmId")],
-                &["farmId", "limitId", "displayName", "amountRequirementName"]),
-            "ListBudgets" => bound("budgets", corr(&["farmId"], &["budgetId"]), next(),
-                &[("farmId", "ListFarms", "farmId")], &["budgetId", "displayName", "status"]),
-            "ListStorageProfiles" => bound("storageProfiles", corr(&["farmId"], &["storageProfileId"]),
-                next(), &[("farmId", "ListFarms", "farmId")],
-                &["storageProfileId", "displayName", "osFamily"]),
-            "ListQueueEnvironments" => bound("environments",
-                corr(&["farmId", "queueId"], &["queueEnvironmentId"]), next(),
-                &[("queueId", "ListQueues", "queueId")], &["queueEnvironmentId", "name", "priority"])
-                .inherit(&[("farmId", "ListQueues", "farmId")]),
-            "ListQueueFleetAssociations" => bound("queueFleetAssociations",
-                corr(&["farmId"], &["queueId", "fleetId"]), next(),
-                &[("farmId", "ListFarms", "farmId")], &["queueId", "fleetId", "status"]),
-            "ListQueueLimitAssociations" => bound("queueLimitAssociations",
-                corr(&["farmId"], &["queueId", "limitId"]), next(),
-                &[("farmId", "ListFarms", "farmId")], &["queueId", "limitId", "status"]),
-            "ListVolumes" => bound("volumes", corr(&["farmId", "fleetId"], &["volumeId"]), next(),
-                &[("fleetId", "ListFleets", "fleetId")],
-                &["farmId", "fleetId", "volumeId", "state", "availabilityZoneId", "attachedWorkerId"])
-                .inherit(&[("farmId", "ListFleets", "farmId")]),
-        }?,
-        &[super::s_deadline_decisions_2::ENTRIES],
-        &[],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "deadline", inventory_rows! {
+        "ListFarms" => listed("farms", kkey(&["farmId"]), next(),
+            &["farmId", "kmsKeyArn", "displayName"]),
+        "ListLicenseEndpoints" => listed("licenseEndpoints", kkey(&["licenseEndpointId"]), next(),
+            &["licenseEndpointId", "status", "statusMessage", "vpcId"]),
+        "ListMonitors" => listed("monitors", kkey(&["monitorId"]), next(),
+            &["monitorId", "roleArn", "displayName"]),
+        "ListFleets" => bound("fleets", corr(&["farmId"], &["fleetId"]), next(),
+            &[("farmId", "ListFarms", "farmId")],
+            &["farmId", "fleetId", "displayName", "status", "statusMessage", "autoScalingStatus"]),
+        "ListQueues" => bound("queues", corr(&["farmId"], &["queueId"]), next(),
+            &[("farmId", "ListFarms", "farmId")], &["farmId", "queueId", "displayName", "status"]),
+        "ListLimits" => bound("limits", corr(&["farmId"], &["limitId"]), next(),
+            &[("farmId", "ListFarms", "farmId")],
+            &["farmId", "limitId", "displayName", "amountRequirementName"]),
+        "ListBudgets" => bound("budgets", corr(&["farmId"], &["budgetId"]), next(),
+            &[("farmId", "ListFarms", "farmId")], &["budgetId", "displayName", "status"]),
+        "ListStorageProfiles" => bound("storageProfiles", corr(&["farmId"], &["storageProfileId"]),
+            next(), &[("farmId", "ListFarms", "farmId")],
+            &["storageProfileId", "displayName", "osFamily"]),
+        "ListQueueEnvironments" => bound("environments",
+            corr(&["farmId", "queueId"], &["queueEnvironmentId"]), next(),
+            &[("queueId", "ListQueues", "queueId")], &["queueEnvironmentId", "name", "priority"])
+            .inherit(&[("farmId", "ListQueues", "farmId")]),
+        "ListQueueFleetAssociations" => bound("queueFleetAssociations",
+            corr(&["farmId"], &["queueId", "fleetId"]), next(),
+            &[("farmId", "ListFarms", "farmId")], &["queueId", "fleetId", "status"]),
+        "ListQueueLimitAssociations" => bound("queueLimitAssociations",
+            corr(&["farmId"], &["queueId", "limitId"]), next(),
+            &[("farmId", "ListFarms", "farmId")], &["queueId", "limitId", "status"]),
+        "ListVolumes" => bound("volumes", corr(&["farmId", "fleetId"], &["volumeId"]), next(),
+            &[("fleetId", "ListFleets", "fleetId")],
+            &["farmId", "fleetId", "volumeId", "state", "availabilityZoneId", "attachedWorkerId"])
+            .inherit(&[("farmId", "ListFleets", "farmId")]),
+    }?;
+    defer {
+        ListAvailableMeteredProducts => Review::Summary("A list of the available metered products."),
+        ListWorkers => Review::Exact("Unresolved whole-response safety: WorkerSummary.log includes LogConfiguration.options and parameters (unconstrained string maps) and error text. The pinned model does not guarantee these values exclude credentials. Selecting worker IDs cannot prevent receiving those fields; remain noncallable until the entire response is metadata-safe."),
+    }
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

@@ -8,31 +8,23 @@ plans! { part_0 {
 plans! { part_1 {
     ("ListApplications", list_string_items("applications")?),
     ("ListDeploymentConfigs", list_string_items("deploymentConfigsList")?),
-    ("ListDeploymentGroups", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("applicationName", "ListApplications", "$")?,
-            queryable: vec![path("$")?],
-            ..read(
-                "deploymentGroups",
-                correlated(&["applicationName"], &["$"])?,
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("ListDeploymentGroups", project!(
+            read("deploymentGroups", correlated(&["applicationName"], &["$"])?, Scope::Region, same_token("nextToken")?)?, ["$"],
+            expand: from_binding("applicationName", "ListApplications", "$")?)),
     ("ListDeployments", list_string_items("deployments")?),
     ("ListOnPremisesInstances", list_string_items("instanceNames")?),
 }}
 
 fn list_string_items(items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path("$")?],
-        ..read(
+    Ok(project!(
+        read(
             items,
             Identity::Key(vec![path("$")?]),
             Scope::Region,
-            same_token("nextToken")?,
-        )?
-    })
+            same_token("nextToken")?
+        )?,
+        ["$"]
+    ))
 }
 
 model_deferrals! { pub(super),

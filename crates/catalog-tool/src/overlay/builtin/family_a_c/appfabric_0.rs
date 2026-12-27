@@ -5,9 +5,9 @@ plans! { part_0 {
     ("GetAppBundle", arn_expanded("appBundle", "arn", None, &["arn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
     ("ListAppAuthorizations", arn_expanded("appAuthorizationSummaryList", "appAuthorizationArn", NEXT_TOKEN, &["appAuthorizationArn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
     arn_listing("ListAppBundles", "appBundleSummaryList", "arn", "nextToken")?,
-    ("ListIngestionDestinations", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: [
+    ("ListIngestionDestinations", project!(
+            super::regional_arn("ingestionDestinations", "arn", NEXT_TOKEN)?, ["arn"],
+            expand: [
                 (
                     path("ingestionIdentifier")?,
                     Binding::From {
@@ -25,14 +25,7 @@ plans! { part_0 {
                 ),
             ]
             .into_iter()
-            .collect(),
-            queryable: vec![path("arn")?],
-            ..super::regional_arn(
-                "ingestionDestinations",
-                "arn",
-                NEXT_TOKEN,
-            )?
-        }),
+            .collect())),
     ("ListIngestions", arn_expanded("ingestions", "arn", NEXT_TOKEN, &["arn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
 }}
 

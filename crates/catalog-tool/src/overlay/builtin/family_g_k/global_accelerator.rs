@@ -1,22 +1,37 @@
 use super::policy;
 use crate::overlay::{
     Identity, IdentityField, MemberPath, NameError, OperationName, Paginator, RequestRouting,
-    Scope, ServiceOverlay, TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndpointSelector,
+    Scope, TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndpointSelector,
 };
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut approved = Vec::new();
-    approved.extend(accelerator_rows()?);
-    approved.extend(detail_rows()?);
-    approved.extend(tag_byoip_rows()?);
-    set_routing(&mut approved);
-    policy::finish(
-        "global-accelerator",
-        approved,
-        DEFERRED,
-        "Cross-account resource listings describe other accounts' resources and remain deferred. ListCustomRoutingPortMappingsByDestination requires EndpointId and DestinationAddress; callable endpoint-group parents expose endpoint IDs but no destination-address value to bind. Account-scoped accelerator/listener/endpoint-group configuration remains approved through exact parent bindings.",
-        &[(policy::DenyReason::Mutating, MUTATING)],
-    )
+reviewed_service! {
+    "global-accelerator", {
+        let mut approved = Vec::new();
+        approved.extend(accelerator_rows()?);
+        approved.extend(detail_rows()?);
+        approved.extend(tag_byoip_rows()?);
+        set_routing(&mut approved);
+        approved
+    };
+    defer "Cross-account resource listings describe other accounts' resources and remain deferred. ListCustomRoutingPortMappingsByDestination requires EndpointId and DestinationAddress; callable endpoint-group parents expose endpoint IDs but no destination-address value to bind. Account-scoped accelerator/listener/endpoint-group configuration remains approved through exact parent bindings." => [
+        DescribeAcceleratorAttributes DescribeCrossAccountAttachment DescribeCustomRoutingAccelerator
+        DescribeCustomRoutingAcceleratorAttributes DescribeCustomRoutingEndpointGroup
+        DescribeCustomRoutingListener DescribeEndpointGroup DescribeListener
+        ListCrossAccountResourceAccounts ListCrossAccountResources
+        ListCustomRoutingPortMappingsByDestination
+    ];
+    Mutating => [
+        AddCustomRoutingEndpoints AddEndpoints AdvertiseByoipCidr AllowCustomRoutingTraffic
+        CreateAccelerator CreateCrossAccountAttachment CreateCustomRoutingAccelerator
+        CreateCustomRoutingEndpointGroup CreateCustomRoutingListener CreateEndpointGroup CreateListener
+        DeleteAccelerator DeleteCrossAccountAttachment DeleteCustomRoutingAccelerator
+        DeleteCustomRoutingEndpointGroup DeleteCustomRoutingListener DeleteEndpointGroup DeleteListener
+        DenyCustomRoutingTraffic DeprovisionByoipCidr ProvisionByoipCidr RemoveCustomRoutingEndpoints
+        RemoveEndpoints TagResource UntagResource UpdateAccelerator UpdateAcceleratorAttributes
+        UpdateCrossAccountAttachment UpdateCustomRoutingAccelerator
+        UpdateCustomRoutingAcceleratorAttributes UpdateCustomRoutingListener UpdateEndpointGroup
+        UpdateListener WithdrawByoipCidr
+    ];
 }
 
 fn accelerator_rows() -> Result<Vec<(&'static str, crate::overlay::OperationOverlay)>, NameError> {
@@ -199,17 +214,3 @@ fn port_mapping_identity() -> Result<Identity, NameError> {
         IdentityField::Selected(MemberPath::new("DestinationSocketAddress.Port")?),
     ]))
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeAcceleratorAttributes DescribeCrossAccountAttachment DescribeCustomRoutingAccelerator DescribeCustomRoutingAcceleratorAttributes DescribeCustomRoutingEndpointGroup DescribeCustomRoutingListener
-    DescribeEndpointGroup DescribeListener ListCrossAccountResourceAccounts ListCrossAccountResources ListCustomRoutingPortMappingsByDestination
-];
-
-const MUTATING: &[&str] = ops![
-    AddCustomRoutingEndpoints AddEndpoints AdvertiseByoipCidr AllowCustomRoutingTraffic CreateAccelerator CreateCrossAccountAttachment
-    CreateCustomRoutingAccelerator CreateCustomRoutingEndpointGroup CreateCustomRoutingListener CreateEndpointGroup CreateListener DeleteAccelerator
-    DeleteCrossAccountAttachment DeleteCustomRoutingAccelerator DeleteCustomRoutingEndpointGroup DeleteCustomRoutingListener DeleteEndpointGroup DeleteListener
-    DenyCustomRoutingTraffic DeprovisionByoipCidr ProvisionByoipCidr RemoveCustomRoutingEndpoints RemoveEndpoints TagResource
-    UntagResource UpdateAccelerator UpdateAcceleratorAttributes UpdateCrossAccountAttachment UpdateCustomRoutingAccelerator UpdateCustomRoutingAcceleratorAttributes
-    UpdateCustomRoutingListener UpdateEndpointGroup UpdateListener WithdrawByoipCidr
-];

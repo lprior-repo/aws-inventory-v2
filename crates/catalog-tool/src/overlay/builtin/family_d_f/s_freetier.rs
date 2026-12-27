@@ -1,6 +1,12 @@
-use super::support::deferred_only;
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::Review;
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    deferred_only("freetier", &[super::s_freetier_decisions_0::ENTRIES])
+service_policy! {
+    "freetier", Vec::new();
+    defer {
+        GetAccountActivity => Review::FreeTier("Returns a specific activity record that is available to the customer."),
+        GetAccountPlanState => Review::FreeTier("This returns all of the information related to the state of the account plan related to Free Tier."),
+        GetFreeTierUsage => Review::FreeTier("Returns a list of all Free Tier usage objects that match your filters."),
+        ListAccountActivities => Review::FreeTier("Returns a list of activities that are available."),
+        UpgradeAccountPlan => Review::FreeTier("The account plan type for the Amazon Web Services account."),
+    }
 }

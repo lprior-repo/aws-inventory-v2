@@ -2,22 +2,10 @@ use super::support::*;
 plans! { part_1 {
     key_listing("ListGeneratedTemplates", "Summaries", "GeneratedTemplateId", "NextToken")?,
     key_listing("ListResourceScans", "ResourceScanSummaries", "ResourceScanId", "NextToken")?,
-    ("ListStackResources", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("StackName", "ListStacks", "StackName")?,
-            exclude_response_members: paths(&["StackResourceSummaries.ResourceStatusReason"])?,
-            queryable: vec![
-                path("LogicalResourceId")?,
-                path("PhysicalResourceId")?,
-                path("ResourceType")?,
-            ],
-            ..read(
-                "StackResourceSummaries",
-                correlated(&["StackName"], &["LogicalResourceId"])?,
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("ListStackResources", project!(
+            read("StackResourceSummaries", correlated(&["StackName"], &["LogicalResourceId"])?, Scope::Region, same_token("NextToken")?)?, ["LogicalResourceId", "PhysicalResourceId", "ResourceType"],
+            exclude: paths(&["StackResourceSummaries.ResourceStatusReason"])?,
+            expand: from_binding("StackName", "ListStacks", "StackName")?)),
     key_listing("ListStackSets", "Summaries", "StackSetId", "NextToken")?,
 }}
 

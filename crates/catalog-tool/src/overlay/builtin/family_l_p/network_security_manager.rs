@@ -10,26 +10,18 @@ define_overlay! { "network-security-manager", &[
         &["ruleArn", "ruleId", "ruleName", "firewallType", "ruleType", "status"]),
     inventory!(Region "ListDeployments", "deployments", Id::Arn("deploymentArn"), LowerNext,
         &["deploymentArn", "deploymentId", "deploymentName", "status"]),
-    Resource {
-        bindings: &[("deploymentIdentifier", "ListDeployments", "deploymentArn")],
-        ..inventory!(Region "GetDeployment", "$", Id::Arn("deploymentArn"), None,
-            &["deploymentArn", "deploymentId", "deploymentName", "status"])
-    },
-    Resource {
-        bindings: &[("policyIdentifier", "ListPolicies", "policyArn")],
-        ..inventory!(Region "GetPolicy", "$", Id::Arn("policyArn"), None,
-            &["policyArn", "policyId", "policyName", "status", "firewallType"])
-    },
-    Resource {
-        bindings: &[("ruleIdentifier", "ListRules", "ruleArn")],
-        ..inventory!(Region "GetRule", "$", Id::Arn("ruleArn"), None,
-            &["ruleArn", "ruleId", "ruleName", "firewallType", "ruleType", "status"])
-    },
-    Resource {
-        bindings: &[("scopeIdentifier", "ListScopes", "scopeArn")],
-        ..inventory!(Region "GetScope", "$", Id::Arn("scopeArn"), None,
-            &["scopeArn", "scopeId", "scopeName", "status"])
-    },
+    inventory!(Region "GetDeployment", "$", Id::Arn("deploymentArn"), None,
+        &["deploymentArn", "deploymentId", "deploymentName", "status"],
+        bindings: &[("deploymentIdentifier", "ListDeployments", "deploymentArn")]),
+    inventory!(Region "GetPolicy", "$", Id::Arn("policyArn"), None,
+        &["policyArn", "policyId", "policyName", "status", "firewallType"],
+        bindings: &[("policyIdentifier", "ListPolicies", "policyArn")]),
+    inventory!(Region "GetRule", "$", Id::Arn("ruleArn"), None,
+        &["ruleArn", "ruleId", "ruleName", "firewallType", "ruleType", "status"],
+        bindings: &[("ruleIdentifier", "ListRules", "ruleArn")]),
+    inventory!(Region "GetScope", "$", Id::Arn("scopeArn"), None,
+        &["scopeArn", "scopeId", "scopeName", "status"],
+        bindings: &[("scopeIdentifier", "ListScopes", "scopeArn")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateDeployment, CreateDeploymentSnapshot, CreatePolicy, CreatePolicySnapshot, CreateRule,

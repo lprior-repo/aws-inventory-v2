@@ -9,14 +9,11 @@ define_overlay! { "m2", &[
     ]),
     inventory!(Region "ListEnvironments", "environments", Id::Arn("environmentArn"), LowerNext,
         &["environmentArn", "name", "environmentId", "instanceType", "status", "engineType", "networkType"]),
-    Resource {
-        bindings: &[("environmentId", "ListEnvironments", "environmentId")],
-        ..inventory!(Region "GetEnvironment", "$", Id::Arn("environmentArn"), None,
-            &[
-                "environmentArn", "name", "environmentId", "instanceType", "status", "engineType",
-                "vpcId", "loadBalancerArn", "kmsKeyId", "networkType",
-            ], tags: "tags")
-    },
+    inventory!(Region "GetEnvironment", "$", Id::Arn("environmentArn"), None,
+        &[
+            "environmentArn", "name", "environmentId", "instanceType", "status", "engineType",
+            "vpcId", "loadBalancerArn", "kmsKeyId", "networkType",
+        ], tags: "tags", bindings: &[("environmentId", "ListEnvironments", "environmentId")]),
 ];
     deny(DenyReason::Mutating) => [
         CancelBatchJobExecution, CreateApplication, CreateDataSetExportTask,

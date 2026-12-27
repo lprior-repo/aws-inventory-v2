@@ -3,17 +3,10 @@ use super::support::*;
 plans! { part_1 {
     ("GetAccount", project!(
             read("$", Identity::Template("apigateway-account:{partition}:{account}:{region}".to_owned()), Scope::Region, Paginator::None)?, [])),
-    ("GetApiKeys", OperationOverlay {
+    ("GetApiKeys", project!(
+            read("items", Identity::Key(vec![path("id")?]), Scope::Region, token("position", "position")?)?, ["id"],
             fixed: fixed_flag("includeValues", false)?,
-            tags: Some(path("tags")?),
-            queryable: vec![path("id")?],
-            ..read(
-                "items",
-                Identity::Key(vec![path("id")?]),
-                Scope::Region,
-                token("position", "position")?,
-            )?
-        }),
+            tags: Some(path("tags")?))),
     ("GetAuthorizers", expanded_correlated("items", "restApiId", "GetRestApis", "id", "id", &[], token("position", "position")?)?),
     ("GetClientCertificates", key_query_cursor("items", &["clientCertificateId"], token("position", "position")?, &["clientCertificateId"], Some("tags"), None)?),
     ("GetBasePathMappings", deferred("GetDomainNames includes PRIVATE endpoint domains, but GetBasePathMappings is supported only for public custom domains and this binding cannot filter by endpoint type.")),

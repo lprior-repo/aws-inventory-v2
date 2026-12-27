@@ -2,6 +2,7 @@
 
 #[path = "s02/decision.rs"]
 mod decision;
+use super::codec::{outcome_code, outcome_from_code};
 pub use decision::SweepMode;
 #[cfg(kani)]
 mod proofs;
@@ -432,7 +433,8 @@ fn decode_coverage(decoder: &mut Decoder<'_>) -> Result<ScopeCoverage, SweepCode
         decode_region(decoder)?,
         decode_service(decoder)?,
         decode_operation(decoder)?,
-        decode_outcome(decoder.u8().map_err(|_| SweepCodecError::Invalid)?)?,
+        outcome_from_code(decoder.u8().map_err(|_| SweepCodecError::Invalid)?)
+            .ok_or(SweepCodecError::Invalid)?,
     ))
 }
 
@@ -457,17 +459,6 @@ fn decode_completion(value: u8) -> Result<SweepCompletion, SweepCodecError> {
         _ => Err(SweepCodecError::Invalid),
     }
 }
-fn decode_outcome(value: u8) -> Result<ScopeOutcome, SweepCodecError> {
-    match value {
-        0 => Ok(ScopeOutcome::Complete),
-        1 => Ok(ScopeOutcome::Partial),
-        2 => Ok(ScopeOutcome::Inaccessible),
-        3 => Ok(ScopeOutcome::Unsupported),
-        4 => Ok(ScopeOutcome::Failed),
-        5 => Ok(ScopeOutcome::Unobserved),
-        _ => Err(SweepCodecError::Invalid),
-    }
-}
 fn partition_code(value: Partition) -> u8 {
     match value {
         Partition::Aws => 0,
@@ -482,17 +473,6 @@ fn completion_code(value: SweepCompletion) -> u8 {
         SweepCompletion::Incomplete => 1,
     }
 }
-fn outcome_code(value: ScopeOutcome) -> u8 {
-    match value {
-        ScopeOutcome::Complete => 0,
-        ScopeOutcome::Partial => 1,
-        ScopeOutcome::Inaccessible => 2,
-        ScopeOutcome::Unsupported => 3,
-        ScopeOutcome::Failed => 4,
-        ScopeOutcome::Unobserved => 5,
-    }
-}
-
 fn encoded_size_upper_bound(snapshot: &SweepSnapshot) -> Result<usize, SweepCodecError> {
     let text_bytes = snapshot
         .identity

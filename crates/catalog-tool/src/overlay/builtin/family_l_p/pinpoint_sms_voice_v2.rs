@@ -1,11 +1,37 @@
-use super::super::exclude_members;
-use super::policy::{Group, Id, Input, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Id, Input, Resource};
+use crate::classes::DenyReason;
 
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "pinpoint-sms-voice-v2", &[
+    inventory!(Region "DescribeConfigurationSets", "ConfigurationSets", Id::Arn("ConfigurationSetArn"), Next,
+    &[
+        "ConfigurationSetArn", "ConfigurationSetName", "DefaultMessageType", "DefaultSenderId",
+        "ProtectConfigurationId",
+    ]),
+    inventory!(Region "DescribeNotifyConfigurations", "NotifyConfigurations", Id::Arn("NotifyConfigurationArn"), Next,
+        &["NotifyConfigurationArn", "NotifyConfigurationId", "DisplayName", "UseCase", "Status", "PoolId"]),
+    inventory!(Region "DescribeOptOutLists", "OptOutLists", Id::Arn("OptOutListArn"), Next,
+        &["OptOutListArn", "OptOutListName"], fixed: &[Input::String("Owner", "SELF")]),
+    inventory!(Region "DescribePhoneNumbers", "PhoneNumbers", Id::Arn("PhoneNumberArn"), Next,
+    &[
+        "PhoneNumberArn", "PhoneNumberId", "Status", "MessageType", "NumberType",
+        "TwoWayChannelArn", "OptOutListName", "PoolId", "RegistrationId",
+    ], fixed: &[Input::String("Owner", "SELF")], exclude: &["PhoneNumbers.PhoneNumber"]),
+    inventory!(Region "DescribePools", "Pools", Id::Arn("PoolArn"), Next,
+        &["PoolArn", "PoolId", "Status", "MessageType", "TwoWayChannelArn", "OptOutListName"],
+        fixed: &[Input::String("Owner", "SELF")]),
+    inventory!(Region "DescribeProtectConfigurations", "ProtectConfigurations", Id::Arn("ProtectConfigurationArn"), Next,
+        &["ProtectConfigurationArn", "ProtectConfigurationId"]),
+    inventory!(Region "DescribeRcsAgents", "RcsAgents", Id::Arn("RcsAgentArn"), Next,
+        &["RcsAgentArn", "RcsAgentId", "Status", "PoolId", "OptOutListName"],
+        fixed: &[Input::String("Owner", "SELF")]),
+    inventory!(Region "DescribeRegistrations", "Registrations", Id::Arn("RegistrationArn"), Next,
+        &["RegistrationArn", "RegistrationId", "RegistrationType", "RegistrationStatus"]),
+    inventory!(Region "DescribeSenderIds", "SenderIds", Id::Arn("SenderIdArn"), Next,
+        &["SenderIdArn", "SenderId", "RegistrationId"], fixed: &[Input::String("Owner", "SELF")]),
+    inventory!(Region "DescribeVerifiedDestinationNumbers", "VerifiedDestinationNumbers", Id::Arn("VerifiedDestinationNumberArn"), Next,
+        &["VerifiedDestinationNumberArn", "VerifiedDestinationNumberId", "Status", "RcsAgentId"],
+        exclude: &["VerifiedDestinationNumbers.DestinationPhoneNumber"]),
+];
     deny(DenyReason::Mutating) => [
         AssociateOriginationIdentity, AssociateProtectConfiguration, CreateConfigurationSet,
         CreateEventDestination, CreateNotifyConfiguration, CreateOptOutList, CreatePool,
@@ -55,63 +81,4 @@ const GROUPS: &[Group] = decision_groups! {
     context("PoolId") => [ListPoolOriginationIdentities],
     context("ProtectConfigurationId") => [ListProtectConfigurationRuleSetNumberOverrides],
     context("VerifiedDestinationNumberId, VerificationCode") => [VerifyDestinationNumber],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "DescribeConfigurationSets", "ConfigurationSets", Id::Arn("ConfigurationSetArn"), Next,
-    &[
-        "ConfigurationSetArn", "ConfigurationSetName", "DefaultMessageType", "DefaultSenderId",
-        "ProtectConfigurationId",
-    ]),
-    inventory!(Region "DescribeNotifyConfigurations", "NotifyConfigurations", Id::Arn("NotifyConfigurationArn"), Next,
-        &["NotifyConfigurationArn", "NotifyConfigurationId", "DisplayName", "UseCase", "Status", "PoolId"]),
-    Resource {
-        fixed: &[Input::String("Owner", "SELF")],
-        ..inventory!(Region "DescribeOptOutLists", "OptOutLists", Id::Arn("OptOutListArn"), Next,
-            &["OptOutListArn", "OptOutListName"])
-    },
-    Resource {
-        fixed: &[Input::String("Owner", "SELF")],
-        ..inventory!(Region "DescribePhoneNumbers", "PhoneNumbers", Id::Arn("PhoneNumberArn"), Next,
-        &[
-            "PhoneNumberArn", "PhoneNumberId", "Status", "MessageType", "NumberType",
-            "TwoWayChannelArn", "OptOutListName", "PoolId", "RegistrationId",
-        ])
-    },
-    Resource {
-        fixed: &[Input::String("Owner", "SELF")],
-        ..inventory!(Region "DescribePools", "Pools", Id::Arn("PoolArn"), Next,
-            &["PoolArn", "PoolId", "Status", "MessageType", "TwoWayChannelArn", "OptOutListName"])
-    },
-    inventory!(Region "DescribeProtectConfigurations", "ProtectConfigurations", Id::Arn("ProtectConfigurationArn"), Next,
-        &["ProtectConfigurationArn", "ProtectConfigurationId"]),
-    Resource {
-        fixed: &[Input::String("Owner", "SELF")],
-        ..inventory!(Region "DescribeRcsAgents", "RcsAgents", Id::Arn("RcsAgentArn"), Next,
-            &["RcsAgentArn", "RcsAgentId", "Status", "PoolId", "OptOutListName"])
-    },
-    inventory!(Region "DescribeRegistrations", "Registrations", Id::Arn("RegistrationArn"), Next,
-        &["RegistrationArn", "RegistrationId", "RegistrationType", "RegistrationStatus"]),
-    Resource {
-        fixed: &[Input::String("Owner", "SELF")],
-        ..inventory!(Region "DescribeSenderIds", "SenderIds", Id::Arn("SenderIdArn"), Next,
-            &["SenderIdArn", "SenderId", "RegistrationId"])
-    },
-    inventory!(Region "DescribeVerifiedDestinationNumbers", "VerifiedDestinationNumbers", Id::Arn("VerifiedDestinationNumberArn"), Next,
-        &["VerifiedDestinationNumberArn", "VerifiedDestinationNumberId", "Status", "RcsAgentId"]),
-];
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut service = compile("pinpoint-sms-voice-v2", GROUPS, RESOURCES)?;
-    exclude_members(
-        &mut service,
-        "DescribePhoneNumbers",
-        &["PhoneNumbers.PhoneNumber"],
-    )?;
-    exclude_members(
-        &mut service,
-        "DescribeVerifiedDestinationNumbers",
-        &["VerifiedDestinationNumbers.DestinationPhoneNumber"],
-    )?;
-    Ok(service)
 }

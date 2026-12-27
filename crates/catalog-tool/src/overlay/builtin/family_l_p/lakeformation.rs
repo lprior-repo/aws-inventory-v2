@@ -8,11 +8,9 @@ define_overlay! { "lakeformation", &[
         &["CatalogId", "TagKey"]),
     inventory!(Region "ListLFTagExpressions", "LFTagExpressions", Id::Key(&["CatalogId", "Name"]), Next,
         &["CatalogId", "Name"]),
-    Resource {
-        bindings: &[("ResourceArn", "ListResources", "ResourceArn")],
-        ..inventory!(Region "DescribeResource", "ResourceInfo", Id::Arn("ResourceArn"), None,
-            &["ResourceArn", "RoleArn", "VerificationStatus"])
-    },
+    inventory!(Region "DescribeResource", "ResourceInfo", Id::Arn("ResourceArn"), None,
+        &["ResourceArn", "RoleArn", "VerificationStatus"],
+        bindings: &[("ResourceArn", "ListResources", "ResourceArn")]),
 ];
     deny(DenyReason::Mutating) => [
         AddLFTagsToResource, AttachRLSPolicy, BatchGrantPermissions, BatchRevokePermissions,

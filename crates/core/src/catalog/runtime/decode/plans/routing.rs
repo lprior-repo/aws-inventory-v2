@@ -246,11 +246,7 @@ pub(super) fn validate_plans(plans: &[super::CallablePlan<'_>]) -> Result<(), Ru
         let service = discovery.service();
         let target =
             super::tags::resolve(service, discovery.operation().output()?, endpoints_path)?;
-        let list = super::tags::shape(service, target)?;
-        if list.kind()? != "list" {
-            return Err(RuntimeCatalogError::Capability);
-        }
-        let item = list.element()?.ok_or(RuntimeCatalogError::Capability)?;
+        let item = super::tags::list_element(service, target)?;
         let address = super::tags::resolve(service, item, address_path)?;
         let cache = super::tags::resolve(service, item, cache_minutes_path)?;
         if !validation::text_kind(super::tags::target_kind(service, address)?)

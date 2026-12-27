@@ -37,79 +37,49 @@ pub(super) const RESOURCES: &[Resource] = &[
         ], tags: "tags"),
     inventory!(Region "GetBuckets", "buckets", Id::Arn("arn"), Page,
         &["arn", "resourceType", "bundleId", "name"], tags: "tags"),
-    Resource {
-        fixed: &[Input::Boolean("includeCertificateDetails", false)],
-        ..inventory!(Region "GetCertificates", "certificates", Id::Arn("certificateArn"), Page,
-            &["certificateArn", "certificateName", "domainName"], tags: "tags")
-    },
+    inventory!(Region "GetCertificates", "certificates", Id::Arn("certificateArn"), Page,
+        &["certificateArn", "certificateName", "domainName"], tags: "tags",
+        fixed: &[Input::Boolean("includeCertificateDetails", false)]),
     inventory!(Region "GetAlarms", "alarms", Id::Arn("arn"), Page,
         &["arn", "name", "resourceType", "metricName", "state"], tags: "tags"),
-    Resource {
-        bindings: &[("diskName", "GetDisks", "name")],
-        ..inventory!(Region "GetDisk", "disk", Id::Arn("arn"), None,
-            &["arn", "name", "resourceType", "state", "attachmentState", "autoMountStatus"], tags: "tags")
-    },
-    Resource {
-        bindings: &[("diskSnapshotName", "GetDiskSnapshots", "name")],
-        ..inventory!(Region "GetDiskSnapshot", "diskSnapshot", Id::Arn("arn"), None,
-            &[
-                "arn", "name", "resourceType", "state", "fromDiskName", "fromDiskArn",
-                "fromInstanceName", "fromInstanceArn",
-            ], tags: "tags")
-    },
-    Resource {
-        bindings: &[("domainName", "GetDomains", "name")],
-        ..inventory!(Account "GetDomain", "domain", Id::Arn("arn"), None,
-            &["arn", "name", "resourceType"], tags: "tags")
-    },
-    Resource {
-        bindings: &[("instanceName", "GetInstances", "name")],
-        ..inventory!(Region "GetInstance", "instance", Id::Arn("arn"), None,
-            &[
-                "arn", "name", "resourceType", "blueprintId", "blueprintName", "bundleId",
-                "ipAddressType", "username", "sshKeyName",
-            ], tags: "tags")
-    },
-    Resource {
-        bindings: &[("instanceSnapshotName", "GetInstanceSnapshots", "name")],
-        ..inventory!(Region "GetInstanceSnapshot", "instanceSnapshot", Id::Arn("arn"), None,
-            &[
-                "arn", "name", "resourceType", "state", "fromInstanceName", "fromInstanceArn",
-                "fromBlueprintId", "fromBundleId",
-            ], tags: "tags")
-    },
-    Resource {
-        bindings: &[("loadBalancerName", "GetLoadBalancers", "name")],
-        ..inventory!(Region "GetLoadBalancer", "loadBalancer", Id::Arn("arn"), None,
-            &["arn", "name", "resourceType", "dnsName", "state", "ipAddressType", "tlsPolicyName"], tags: "tags")
-    },
-    Resource {
-        bindings: &[(
-            "relationalDatabaseSnapshotName",
-            "GetRelationalDatabaseSnapshots",
-            "name",
-        )],
-        ..inventory!(Region "GetRelationalDatabaseSnapshot", "relationalDatabaseSnapshot", Id::Arn("arn"), None,
-            &[
-                "arn", "name", "resourceType", "state", "fromRelationalDatabaseName",
-                "fromRelationalDatabaseArn", "fromRelationalDatabaseBundleId",
-                "fromRelationalDatabaseBlueprintId",
-            ], tags: "tags")
-    },
-    Resource {
-        bindings: &[("staticIpName", "GetStaticIps", "name")],
-        ..inventory!(Region "GetStaticIp", "staticIp", Id::Arn("arn"), None,
-            &["arn", "name", "resourceType"])
-    },
+    inventory!(Region "GetDisk", "disk", Id::Arn("arn"), None,
+        &["arn", "name", "resourceType", "state", "attachmentState", "autoMountStatus"], tags: "tags",
+        bindings: &[("diskName", "GetDisks", "name")]),
+    inventory!(Region "GetDiskSnapshot", "diskSnapshot", Id::Arn("arn"), None,
+        &[
+            "arn", "name", "resourceType", "state", "fromDiskName", "fromDiskArn",
+            "fromInstanceName", "fromInstanceArn",
+        ], tags: "tags", bindings: &[("diskSnapshotName", "GetDiskSnapshots", "name")]),
+    inventory!(Account "GetDomain", "domain", Id::Arn("arn"), None,
+        &["arn", "name", "resourceType"], tags: "tags",
+        bindings: &[("domainName", "GetDomains", "name")]),
+    inventory!(Region "GetInstance", "instance", Id::Arn("arn"), None,
+        &[
+            "arn", "name", "resourceType", "blueprintId", "blueprintName", "bundleId",
+            "ipAddressType", "username", "sshKeyName",
+        ], tags: "tags", bindings: &[("instanceName", "GetInstances", "name")]),
+    inventory!(Region "GetInstanceSnapshot", "instanceSnapshot", Id::Arn("arn"), None,
+        &[
+            "arn", "name", "resourceType", "state", "fromInstanceName", "fromInstanceArn",
+            "fromBlueprintId", "fromBundleId",
+        ], tags: "tags", bindings: &[("instanceSnapshotName", "GetInstanceSnapshots", "name")]),
+    inventory!(Region "GetLoadBalancer", "loadBalancer", Id::Arn("arn"), None,
+        &["arn", "name", "resourceType", "dnsName", "state", "ipAddressType", "tlsPolicyName"], tags: "tags",
+        bindings: &[("loadBalancerName", "GetLoadBalancers", "name")]),
+    inventory!(Region "GetRelationalDatabaseSnapshot", "relationalDatabaseSnapshot", Id::Arn("arn"), None,
+        &[
+            "arn", "name", "resourceType", "state", "fromRelationalDatabaseName",
+            "fromRelationalDatabaseArn", "fromRelationalDatabaseBundleId",
+            "fromRelationalDatabaseBlueprintId",
+        ], tags: "tags",
+        bindings: &[("relationalDatabaseSnapshotName", "GetRelationalDatabaseSnapshots", "name")]),
+    inventory!(Region "GetStaticIp", "staticIp", Id::Arn("arn"), None,
+        &["arn", "name", "resourceType"], bindings: &[("staticIpName", "GetStaticIps", "name")]),
     inventory!(Region "GetContainerServices", "containerServices", Id::Arn("arn"), None,
-        &["containerServiceName", "state", "power", "scale", "url", "createdAt"], tags: "tags"),
-    Resource {
-        bindings: &[(
-            "serviceName",
-            "GetContainerServices",
-            "containerServiceName",
-        )],
-        ..inventory!(Region "GetContainerServiceDeployments", "deployments", Id::Correlated(&["serviceName"], &["version"]), None,
-            &["version", "state", "createdAt"])
-    },
+        &["containerServiceName", "state", "power", "scale", "url", "createdAt"], tags: "tags",
+        exclude: &["containerServices.currentDeployment.containers", "containerServices.nextDeployment.containers"]),
+    inventory!(Region "GetContainerServiceDeployments", "deployments", Id::Correlated(&["serviceName"], &["version"]), None,
+        &["version", "state", "createdAt"],
+        bindings: &[("serviceName", "GetContainerServices", "containerServiceName")],
+        exclude: &["deployments.containers"]),
 ];

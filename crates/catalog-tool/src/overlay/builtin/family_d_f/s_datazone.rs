@@ -1,32 +1,26 @@
-use super::support::{arn, corr, inventory_rows, kkey, next, reviewed_with_model_deferrals};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{arn, corr, inventory_rows, kkey, next};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "datazone",
-        inventory_rows! {
-            "ListDomains" => listed("items", arn(), next(),
-                &["arn", "id", "name", "managedAccountId", "status"]),
-            "ListProjects" => bound("items", kkey(&["domainId", "id"]), next(),
-                &[("domainIdentifier", "ListDomains", "id")],
-                &["domainId", "id", "name", "projectStatus", "domainUnitId"]),
-            "ListEnvironments" => bound("items", kkey(&["domainId", "id"]), next(),
-                &[("domainIdentifier", "ListProjects", "domainId"), ("projectIdentifier", "ListProjects", "id")],
-                &["domainId", "id", "projectId", "name", "environmentProfileId", "awsAccountId", "status", "environmentConfigurationId", "environmentConfigurationName"]),
-            "ListEnvironmentProfiles" => bound("items", kkey(&["domainId", "id"]), next(),
-                &[("domainIdentifier", "ListDomains", "id")],
-                &["domainId", "id", "awsAccountId", "name", "environmentBlueprintId", "projectId"]),
-            "ListProjectProfiles" => bound("items", corr(&["domainIdentifier"], &["id"]), next(),
-                &[("domainIdentifier", "ListDomains", "id")],
-                &["domainId", "id", "name", "status", "domainUnitId"]),
-            "ListDataSources" => bound("items", kkey(&["domainId", "dataSourceId"]), next(),
-                &[("domainIdentifier", "ListProjects", "domainId"), ("projectIdentifier", "ListProjects", "id")],
-                &["domainId", "dataSourceId", "environmentId", "connectionId", "name", "type", "status", "lastRunStatus"]),
-        }?,
-        &[],
-        &[],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "datazone", inventory_rows! {
+        "ListDomains" => listed("items", arn(), next(),
+            &["arn", "id", "name", "managedAccountId", "status"]),
+        "ListProjects" => bound("items", kkey(&["domainId", "id"]), next(),
+            &[("domainIdentifier", "ListDomains", "id")],
+            &["domainId", "id", "name", "projectStatus", "domainUnitId"]),
+        "ListEnvironments" => bound("items", kkey(&["domainId", "id"]), next(),
+            &[("domainIdentifier", "ListProjects", "domainId"), ("projectIdentifier", "ListProjects", "id")],
+            &["domainId", "id", "projectId", "name", "environmentProfileId", "awsAccountId", "status", "environmentConfigurationId", "environmentConfigurationName"]),
+        "ListEnvironmentProfiles" => bound("items", kkey(&["domainId", "id"]), next(),
+            &[("domainIdentifier", "ListDomains", "id")],
+            &["domainId", "id", "awsAccountId", "name", "environmentBlueprintId", "projectId"]),
+        "ListProjectProfiles" => bound("items", corr(&["domainIdentifier"], &["id"]), next(),
+            &[("domainIdentifier", "ListDomains", "id")],
+            &["domainId", "id", "name", "status", "domainUnitId"]),
+        "ListDataSources" => bound("items", kkey(&["domainId", "dataSourceId"]), next(),
+            &[("domainIdentifier", "ListProjects", "domainId"), ("projectIdentifier", "ListProjects", "id")],
+            &["domainId", "dataSourceId", "environmentId", "connectionId", "name", "type", "status", "lastRunStatus"]),
+    }?;
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

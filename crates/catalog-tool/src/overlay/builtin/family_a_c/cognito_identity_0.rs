@@ -3,16 +3,9 @@ use super::support::*;
 plans! { part_0 {
     ("DescribeIdentityPool", key_query_cursor("$", &["IdentityPoolId"], Paginator::None, &["IdentityPoolId"], Some("IdentityPoolTags"), Some(("IdentityPoolId", "ListIdentityPools", "IdentityPoolId")))?),
     ("GetId", denied(DenyReason::Mutating)),
-    ("ListIdentityPools", OperationOverlay {
-            fixed: fixed_integer("MaxResults", 60)?,
-            queryable: vec![path("IdentityPoolId")?],
-            ..read(
-                "IdentityPools",
-                Identity::Key(vec![path("IdentityPoolId")?]),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("ListIdentityPools", project!(
+            read("IdentityPools", Identity::Key(vec![path("IdentityPoolId")?]), Scope::Region, same_token("NextToken")?)?, ["IdentityPoolId"],
+            fixed: fixed_integer("MaxResults", 60)?)),
 }}
 
 reviewed_deferrals! {

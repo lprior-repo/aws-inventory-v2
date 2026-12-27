@@ -1,190 +1,51 @@
-use super::rows::{NEXT, Row};
+use super::rows::{BindingSpec, FixedSpec, NEXT, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::list_key(
-        "DescribeApplications",
-        "Applications",
-        &["ApplicationId"],
-        NEXT,
-        25,
+pub(super) const ROWS: &[Row] = plans! {
+    DescribeApplications => "Applications", Key(&["ApplicationId"]),
+        &["ApplicationId", "Description", "LicenseType", "Name", "Owner", "State"], tokens: NEXT,
+        page_size: Some(25), bindings: &[BindingSpec::Account("Owner")];
+    DescribeConnectionAliases => "ConnectionAliases", Key(&["AliasId"]),
+        &["ConnectionString", "AliasId", "State", "OwnerAccountId"], tokens: NEXT;
+    DescribeIpGroups => "Result", Key(&["groupId"]), &["groupId", "groupName", "groupDesc"], tokens: NEXT;
+    DescribeWorkspaceBundles => "Bundles", Key(&["BundleId"]),
+        &["BundleId", "Name", "Owner", "Description", "ImageId", "State", "BundleType"], tokens: NEXT;
+    DescribeWorkspaceDirectories => "Directories", Key(&["DirectoryId"]),
         &[
-            "ApplicationId",
-            "Description",
-            "LicenseType",
-            "Name",
-            "Owner",
-            "State",
-        ],
-    )
-    .account("Owner"),
-    Row::key(
-        "DescribeConnectionAliases",
-        "ConnectionAliases",
-        &["AliasId"],
-        NEXT,
-        &["ConnectionString", "AliasId", "State", "OwnerAccountId"],
-    ),
-    Row::key(
-        "DescribeIpGroups",
-        "Result",
-        &["groupId"],
-        NEXT,
-        &["groupId", "groupName", "groupDesc"],
-    ),
-    Row::key(
-        "DescribeWorkspaceBundles",
-        "Bundles",
-        &["BundleId"],
-        NEXT,
+            "DirectoryId", "Alias", "DirectoryName", "RegistrationCode", "CustomerUserName",
+            "IamRoleId", "DirectoryType", "WorkspaceSecurityGroupId", "State", "Tenancy",
+            "EndpointEncryptionMode", "WorkspaceDirectoryName", "WorkspaceDirectoryDescription",
+            "UserIdentityType", "WorkspaceType", "ErrorMessage",
+        ], tokens: NEXT;
+    DescribeWorkspaceImages => "Images", Key(&["ImageId"]),
         &[
-            "BundleId",
-            "Name",
-            "Owner",
-            "Description",
-            "ImageId",
-            "State",
-            "BundleType",
-        ],
-    ),
-    Row::key(
-        "DescribeWorkspaceDirectories",
-        "Directories",
-        &["DirectoryId"],
-        NEXT,
-        &[
-            "DirectoryId",
-            "Alias",
-            "DirectoryName",
-            "RegistrationCode",
-            "CustomerUserName",
-            "IamRoleId",
-            "DirectoryType",
-            "WorkspaceSecurityGroupId",
-            "State",
-            "Tenancy",
-            "EndpointEncryptionMode",
-            "WorkspaceDirectoryName",
-            "WorkspaceDirectoryDescription",
-            "UserIdentityType",
-            "WorkspaceType",
-            "ErrorMessage",
-        ],
-    ),
-    Row::key(
-        "DescribeWorkspaceImages",
-        "Images",
-        &["ImageId"],
-        NEXT,
-        &[
-            "ImageId",
-            "Name",
-            "Description",
-            "State",
-            "RequiredTenancy",
-            "ErrorCode",
-            "ErrorMessage",
+            "ImageId", "Name", "Description", "State", "RequiredTenancy", "ErrorCode", "ErrorMessage",
             "OwnerAccountId",
-        ],
-    )
-    .fixed_string("ImageType", "OWNED"),
-    Row::list_key(
-        "DescribeWorkspaces",
-        "Workspaces",
-        &["WorkspaceId"],
-        NEXT,
-        25,
+        ], tokens: NEXT, fixed: Some(FixedSpec::String("ImageType", "OWNED"));
+    DescribeWorkspaces => "Workspaces", Key(&["WorkspaceId"]),
         &[
-            "WorkspaceId",
-            "DirectoryId",
-            "UserName",
-            "IpAddress",
-            "Ipv6Address",
-            "State",
-            "BundleId",
-            "SubnetId",
-            "ErrorMessage",
-            "ErrorCode",
-            "ComputerName",
-            "VolumeEncryptionKey",
-            "UserVolumeEncryptionEnabled",
-            "RootVolumeEncryptionEnabled",
-            "WorkspaceName",
-        ],
-    ),
-    Row::arn(
-        "DescribeWorkspacesPools",
-        "WorkspacesPools",
-        "PoolArn",
-        NEXT,
-        &[
-            "PoolId",
-            "PoolArn",
-            "PoolName",
-            "Description",
-            "State",
-            "BundleId",
-            "DirectoryId",
-            "RunningMode",
-        ],
-    ),
-    Row::get_key(
-        "GetAccountLink",
-        "AccountLink",
-        &["AccountLinkId"],
-        &[
-            "AccountLinkId",
-            "AccountLinkStatus",
-            "SourceAccountId",
-            "TargetAccountId",
-        ],
-    )
-    .from("LinkId", "ListAccountLinks", "AccountLinkId"),
-    Row::list_key(
-        "ListAccountLinks",
-        "AccountLinks",
-        &["AccountLinkId"],
-        NEXT,
-        25,
-        &[
-            "AccountLinkId",
-            "AccountLinkStatus",
-            "SourceAccountId",
-            "TargetAccountId",
-        ],
-    ),
-    Row::key(
-        "ListAccountModels",
-        "Models",
-        &["ModelId"],
-        NEXT,
-        &["ModelId", "Name", "Status"],
-    ),
-    Row::key(
-        "ListAgenticConnectors",
-        "AgenticConnectorSummaries",
-        &["Id"],
-        NEXT,
-        &[
-            "Id",
-            "Name",
-            "Description",
-            "ServerType",
-            "AuthType",
-            "ActivationStatus",
-        ],
-    ),
-    Row::key(
-        "ListAgenticContexts",
-        "AgenticContextSummaries",
-        &["Id"],
-        NEXT,
-        &["Id", "Name", "Description", "ContextType"],
-    ),
-    Row::key(
-        "ListAgenticPersonaConfigurations",
-        "AgenticPersonaConfigurationSummaries",
-        &["Id"],
-        NEXT,
-        &["Id", "Name", "Description"],
-    ),
+            "WorkspaceId", "DirectoryId", "UserName", "IpAddress", "Ipv6Address", "State", "BundleId",
+            "SubnetId", "ErrorMessage", "ErrorCode", "ComputerName", "VolumeEncryptionKey",
+            "UserVolumeEncryptionEnabled", "RootVolumeEncryptionEnabled", "WorkspaceName",
+        ], tokens: NEXT, page_size: Some(25);
+    DescribeWorkspacesPools => "WorkspacesPools", Arn("PoolArn"),
+        &["PoolId", "PoolArn", "PoolName", "Description", "State", "BundleId", "DirectoryId", "RunningMode"],
+        tokens: NEXT;
+    GetAccountLink => "AccountLink", Key(&["AccountLinkId"]), ACCOUNT_LINK_FIELDS,
+        bindings: &[BindingSpec::From("LinkId", "ListAccountLinks", "AccountLinkId")];
+    ListAccountLinks => "AccountLinks", Key(&["AccountLinkId"]), ACCOUNT_LINK_FIELDS, tokens: NEXT,
+        page_size: Some(25);
+    ListAccountModels => "Models", Key(&["ModelId"]), &["ModelId", "Name", "Status"], tokens: NEXT;
+    ListAgenticConnectors => "AgenticConnectorSummaries", Key(&["Id"]),
+        &["Id", "Name", "Description", "ServerType", "AuthType", "ActivationStatus"], tokens: NEXT;
+    ListAgenticContexts => "AgenticContextSummaries", Key(&["Id"]),
+        &["Id", "Name", "Description", "ContextType"], tokens: NEXT;
+    ListAgenticPersonaConfigurations => "AgenticPersonaConfigurationSummaries", Key(&["Id"]),
+        &["Id", "Name", "Description"], tokens: NEXT;
+};
+
+const ACCOUNT_LINK_FIELDS: &[&str] = &[
+    "AccountLinkId",
+    "AccountLinkStatus",
+    "SourceAccountId",
+    "TargetAccountId",
 ];

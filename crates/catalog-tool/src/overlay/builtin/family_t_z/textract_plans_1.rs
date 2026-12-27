@@ -1,52 +1,14 @@
-use super::rows::{NEXT, Row};
+use super::rows::{BindingSpec, NEXT, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_key(
-        "GetAdapter",
-        "$",
-        &["AdapterId"],
-        &["AdapterId", "AdapterName", "Description", "AutoUpdate"],
-    )
-    .tags("Tags")
-    .same("AdapterId", "ListAdapters"),
-    Row::get_key(
-        "GetAdapterVersion",
-        "$",
-        &["AdapterId", "AdapterVersion"],
-        &[
-            "AdapterId",
-            "AdapterVersion",
-            "Status",
-            "StatusMessage",
-            "KMSKeyId",
-        ],
-    )
-    .tags("Tags")
-    .same2(
-        ("AdapterId", "ListAdapterVersions"),
-        ("AdapterVersion", "ListAdapterVersions"),
-    ),
-    Row::list_key(
-        "ListAdapterVersions",
-        "AdapterVersions",
-        &["AdapterId", "AdapterVersion"],
-        NEXT,
-        100,
-        &["AdapterId", "AdapterVersion", "Status", "StatusMessage"],
-    ),
-    Row::list_key(
-        "ListAdapters",
-        "Adapters",
-        &["AdapterId"],
-        NEXT,
-        100,
-        &["AdapterId", "AdapterName"],
-    ),
-    Row::arn(
-        "ListProjects",
-        "Projects",
-        "ProjectArn",
-        NEXT,
-        &["ProjectArn", "ProjectName"],
-    ),
-];
+pub(super) const ROWS: &[Row] = plans! {
+    GetAdapter => "$", Key(&["AdapterId"]), &["AdapterId", "AdapterName", "Description", "AutoUpdate"],
+        tags: Some("Tags"), bindings: &[BindingSpec::same("AdapterId", "ListAdapters")];
+    GetAdapterVersion => "$", Key(&["AdapterId", "AdapterVersion"]),
+        &["AdapterId", "AdapterVersion", "Status", "StatusMessage", "KMSKeyId"], tags: Some("Tags"),
+        bindings: &[BindingSpec::same("AdapterId", "ListAdapterVersions"), BindingSpec::same("AdapterVersion", "ListAdapterVersions")];
+    ListAdapterVersions => "AdapterVersions", Key(&["AdapterId", "AdapterVersion"]),
+        &["AdapterId", "AdapterVersion", "Status", "StatusMessage"], tokens: NEXT, page_size: Some(100);
+    ListAdapters => "Adapters", Key(&["AdapterId"]), &["AdapterId", "AdapterName"], tokens: NEXT,
+        page_size: Some(100);
+    ListProjects => "Projects", Arn("ProjectArn"), &["ProjectArn", "ProjectName"], tokens: NEXT;
+};

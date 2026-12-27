@@ -260,11 +260,9 @@ pub(super) async fn ack(
         .await?;
     let affected = acknowledged(&row)?;
     if affected == 1 && ack.key.is_none() {
-        sqlx::query("INSERT INTO metadata(key,value) VALUES('projection_rebuild',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
-            .bind(b"\x00".as_slice()).execute(&mut *tx).await?;
+        put_metadata(&mut tx, "projection_rebuild", b"\x00").await?;
         if let Some(identity) = identity {
-            sqlx::query("INSERT INTO metadata(key,value) VALUES('projection_identity',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
-                .bind(identity.encode()?).execute(&mut *tx).await?;
+            put_metadata(&mut tx, "projection_identity", &identity.encode()?).await?;
         }
     }
     tx.commit().await?;
@@ -276,6 +274,19 @@ pub(super) async fn request_rebuild(store: &PgStore) -> Result<(), StoreError> {
     lock_revision(&mut tx).await?;
     reset_outbox(&mut tx).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn put_metadata(
+    tx: &mut Transaction<'_, Postgres>,
+    key: &str,
+    value: &[u8],
+) -> Result<(), StoreError> {
+    sqlx::query("INSERT INTO metadata(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
+        .bind(key)
+        .bind(value)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 

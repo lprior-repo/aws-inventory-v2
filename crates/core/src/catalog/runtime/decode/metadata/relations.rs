@@ -1,6 +1,6 @@
 use super::{
-    MAX_ITEMS, RuntimeCatalogError, bounded, integer, list, map, only_fields, relation_modes,
-    selected_path, text, text_value,
+    MAX_ITEMS, RuntimeCatalogError, bounded, choose, integer, list, map, only_fields,
+    optional_choose, relation_modes, selected_path, text, text_value,
 };
 use crate::{
     catalog::runtime::{RelationScope, RelationSource, RelationshipPlan},
@@ -62,31 +62,39 @@ fn target_kinds(fields: MapRef<'_>, target: &Kind) -> Result<Vec<Kind>, RuntimeC
 }
 
 fn source(fields: MapRef<'_>) -> Result<RelationSource, RuntimeCatalogError> {
-    match fields.get_field(FieldId::new(10)?)? {
-        None | Some(ValueRef::Int(0)) => Ok(RelationSource::SelectedOutput),
-        Some(ValueRef::Int(1)) => Ok(RelationSource::Request),
-        Some(ValueRef::Int(2)) => Ok(RelationSource::Parent),
-        Some(_) => Err(RuntimeCatalogError::Capability),
-    }
+    optional_choose(
+        fields,
+        10,
+        RelationSource::SelectedOutput,
+        &[
+            (0, RelationSource::SelectedOutput),
+            (1, RelationSource::Request),
+            (2, RelationSource::Parent),
+        ],
+    )
 }
 
 fn edge_source(fields: MapRef<'_>) -> Result<crate::inventory::EdgeSource, RuntimeCatalogError> {
     use crate::inventory::EdgeSource;
     match fields.get_field(FieldId::new(7)?)? {
-        Some(ValueRef::Int(1)) => Ok(EdgeSource::ReviewedRule),
-        Some(ValueRef::Int(0)) => Ok(EdgeSource::Model),
+        Some(ValueRef::Int(value)) => choose(
+            value,
+            &[(0, EdgeSource::Model), (1, EdgeSource::ReviewedRule)],
+        ),
         None | Some(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 
 fn scope(fields: MapRef<'_>) -> Result<RelationScope, RuntimeCatalogError> {
-    match integer(fields, 6)? {
-        0 => Ok(RelationScope::AccountRegion),
-        1 => Ok(RelationScope::Account),
-        2 => Ok(RelationScope::HomeRegion),
-        3 => Ok(RelationScope::ArnRegion),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    choose(
+        integer(fields, 6)?,
+        &[
+            (0, RelationScope::AccountRegion),
+            (1, RelationScope::Account),
+            (2, RelationScope::HomeRegion),
+            (3, RelationScope::ArnRegion),
+        ],
+    )
 }
 
 #[cfg(test)]

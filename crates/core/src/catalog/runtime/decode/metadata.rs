@@ -138,6 +138,45 @@ pub(super) fn field(map_value: MapRef<'_>, key: u32) -> Result<ValueRef<'_>, Run
     lookup(map_value, key)
 }
 
+pub(super) fn choose<T: Copy>(value: i64, choices: &[(i64, T)]) -> Result<T, RuntimeCatalogError> {
+    choices
+        .iter()
+        .find(|(tag, _)| *tag == value)
+        .map(|(_, chosen)| *chosen)
+        .ok_or(RuntimeCatalogError::Capability)
+}
+
+pub(super) fn optional_bool(map_value: MapRef<'_>, key: u32) -> Result<bool, RuntimeCatalogError> {
+    match map_value.get_field(FieldId::new(key)?)? {
+        None => Ok(false),
+        Some(ValueRef::Bool(value)) => Ok(value),
+        _ => Err(RuntimeCatalogError::Capability),
+    }
+}
+
+pub(super) fn optional_choose<T: Copy>(
+    map_value: MapRef<'_>,
+    key: u32,
+    default: T,
+    choices: &[(i64, T)],
+) -> Result<T, RuntimeCatalogError> {
+    match map_value.get_field(FieldId::new(key)?)? {
+        None => Ok(default),
+        Some(ValueRef::Int(value)) => choose(value, choices),
+        _ => Err(RuntimeCatalogError::Capability),
+    }
+}
+
+pub(super) fn optional_id_list(
+    map_value: MapRef<'_>,
+    key: u32,
+) -> Result<Option<Box<[FieldId]>>, RuntimeCatalogError> {
+    match map_value.get_field(FieldId::new(key)?)? {
+        Some(ValueRef::List(path)) => Ok(Some(id_path(path)?)),
+        Some(ValueRef::Null) | None => Ok(None),
+        _ => Err(RuntimeCatalogError::Capability),
+    }
+}
 pub(super) fn bounded<T>(
     list: ListRef<'_>,
     mut parse: impl FnMut(ValueRef<'_>) -> Result<T, RuntimeCatalogError>,

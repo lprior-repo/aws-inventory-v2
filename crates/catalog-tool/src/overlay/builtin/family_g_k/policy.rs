@@ -1,5 +1,5 @@
 use super::super::{lowering, path, service};
-pub(super) use crate::classes::DenyReason;
+use crate::classes::DenyReason;
 use crate::overlay::{
     FixedValue, Identity, MemberPath, NameError, OperationOverlay, OverlayClass, Scope,
     ServiceOverlay,
@@ -15,25 +15,24 @@ pub(super) const MARKER: Option<(&str, &str)> = Some(("marker", "nextMarker"));
 
 pub(super) fn finish(
     service_name: &str,
-    approved: Vec<NamedOperation>,
+    mut approved: Vec<NamedOperation>,
     deferred: &[&'static str],
     reason: &str,
     denied: &[Denial],
 ) -> Result<ServiceOverlay, NameError> {
-    let decisions = approved
-        .into_iter()
-        .chain(
-            deferred
-                .iter()
-                .map(|&operation| (operation, lowering::deferred(reason))),
-        )
-        .chain(denied.iter().flat_map(|(reason, operations)| {
+    approved.extend(
+        deferred
+            .iter()
+            .map(|&operation| (operation, lowering::deferred(reason))),
+    );
+    for (reason, operations) in denied {
+        approved.extend(
             operations
                 .iter()
-                .map(|&operation| (operation, lowering::denied(*reason)))
-        }))
-        .collect();
-    service(service_name, decisions)
+                .map(|&operation| (operation, lowering::denied(*reason))),
+        );
+    }
+    service(service_name, approved)
 }
 
 pub(super) fn arn(member: &str) -> Result<Identity, NameError> {
@@ -164,24 +163,6 @@ pub(super) fn scoped_listing(
         scope(enumerate(items, identity, token)?, target_scope),
         members,
     )
-}
-
-pub(super) fn finish_empty(
-    service_name: &str,
-    deferred: &[&'static str],
-    reason: &str,
-    denied: &[Denial],
-) -> Result<ServiceOverlay, NameError> {
-    finish(service_name, Vec::new(), deferred, reason, denied)
-}
-
-pub(super) fn regional_arn_query(
-    operation: &'static str,
-    items: &str,
-    arn_member: &str,
-    token: Option<(&str, &str)>,
-) -> Result<NamedOperation, NameError> {
-    regional_query(operation, items, arn(arn_member)?, token, &[arn_member])
 }
 
 pub(super) fn bind(

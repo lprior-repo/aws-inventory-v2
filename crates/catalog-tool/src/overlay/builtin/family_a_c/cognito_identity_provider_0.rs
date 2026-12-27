@@ -40,71 +40,29 @@ plans! { part_2 {
     ("ListTerms", list_pool_correlated_items("TermsId", "Terms")?),
     ("ListUserImportJobs", denied(DenyReason::Secret)),
     ("ListUserPoolClients", list_pool_keyed_items("ClientId", "UserPoolClients")?),
-    ("ListUserPools", OperationOverlay {
-            fixed: fixed_integer("MaxResults", 60)?,
-            queryable: vec![path("Id")?],
-            ..read(
-                "UserPools",
-                Identity::Key(vec![path("Id")?]),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("ListUserPools", project!(
+            read("UserPools", Identity::Key(vec![path("Id")?]), Scope::Region, same_token("NextToken")?)?, ["Id"],
+            fixed: fixed_integer("MaxResults", 60)?)),
     ("GetDerivedToken", denied(DenyReason::Secret)),
-    ("ListCIMDPolicies", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("UserPoolId", "ListUserPools", "Id")?,
-            queryable: vec![path("CIMDPolicyId")?, path("PolicyName")?],
-            ..read(
-                "CIMDPolicies",
-                correlated(&["UserPoolId"], &["CIMDPolicyId"])?,
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
-    ("ListClientMetadataURLs", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: bindings(&[
-                ("UserPoolId", "ListUserPools", "Id"),
-                ("CIMDPolicyId", "ListCIMDPolicies", "CIMDPolicyId"),
-            ])?,
-            queryable: vec![path("URL")?],
-            ..read(
-                "ClientMetadataURLs",
-                correlated(&["UserPoolId", "CIMDPolicyId"], &["URL"])?,
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("ListCIMDPolicies", project!(
+            read("CIMDPolicies", correlated(&["UserPoolId"], &["CIMDPolicyId"])?, Scope::Region, same_token("NextToken")?)?, ["CIMDPolicyId", "PolicyName"],
+            expand: from_binding("UserPoolId", "ListUserPools", "Id")?)),
+    ("ListClientMetadataURLs", project!(
+            read("ClientMetadataURLs", correlated(&["UserPoolId", "CIMDPolicyId"], &["URL"])?, Scope::Region, same_token("NextToken")?)?, ["URL"],
+            expand: bindings(&[("UserPoolId", "ListUserPools", "Id"), ("CIMDPolicyId", "ListCIMDPolicies", "CIMDPolicyId")])?)),
     ("ListPointInTimeRecoveries", list_pool_correlated_items("RestoreId", "Restorations")?),
 }}
 
 fn list_pool_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: from_binding("UserPoolId", "ListUserPools", "Id")?,
-        queryable: vec![path("UserPoolId")?, path(key)?],
-        ..read(
-            items,
-            Identity::Key(vec![path("UserPoolId")?, path(key)?]),
-            Scope::Region,
-            same_token("NextToken")?,
-        )?
-    })
+    Ok(project!(
+            read(items, Identity::Key(vec![path("UserPoolId")?, path(key)?]), Scope::Region, same_token("NextToken")?)?, ["UserPoolId", key],
+            expand: from_binding("UserPoolId", "ListUserPools", "Id")?))
 }
 
 fn list_pool_correlated_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: from_binding("UserPoolId", "ListUserPools", "Id")?,
-        queryable: vec![path(key)?],
-        ..read(
-            items,
-            correlated(&["UserPoolId"], &[key])?,
-            Scope::Region,
-            same_token("NextToken")?,
-        )?
-    })
+    Ok(project!(
+            read(items, correlated(&["UserPoolId"], &[key])?, Scope::Region, same_token("NextToken")?)?, [key],
+            expand: from_binding("UserPoolId", "ListUserPools", "Id")?))
 }
 
 model_deferrals! { pub(super),

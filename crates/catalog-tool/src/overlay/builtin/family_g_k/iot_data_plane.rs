@@ -1,29 +1,9 @@
-use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    policy::finish_empty(
-        "iot-data-plane",
-        DEFERRED,
-        "Shadow/retained-message payloads are content and retained-message enumeration documents messaging charges. Connection/subscription/shadow-name APIs need explicit device endpoint and identity review; none is approved.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-            (policy::DenyReason::Paid, PAID),
-        ],
-    )
+reviewed_service! {
+    "iot-data-plane", vec![];
+    defer "Shadow/retained-message payloads are content and retained-message enumeration documents messaging charges. Connection/subscription/shadow-name APIs need explicit device endpoint and identity review; none is approved." => [GetConnection ListNamedShadowsForThing ListSubscriptions];
+    Mutating => [
+        DeleteConnection DeleteThingShadow Publish SendDirectMessage UpdateThingShadow
+    ];
+    Content => [GetRetainedMessage GetThingShadow];
+    Paid => [ListRetainedMessages];
 }
-
-const DEFERRED: &[&str] = ops![
-    GetConnection ListNamedShadowsForThing ListSubscriptions
-];
-
-const MUTATING: &[&str] = ops![
-    DeleteConnection DeleteThingShadow Publish SendDirectMessage UpdateThingShadow
-];
-
-const CONTENT: &[&str] = ops![
-    GetRetainedMessage GetThingShadow
-];
-
-const PAID: &[&str] = ops![ListRetainedMessages];

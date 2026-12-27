@@ -12,15 +12,15 @@ plans! { part_1 {
 }}
 
 fn list_pricing_items() -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path("id")?],
-        ..read(
+    Ok(project!(
+        read(
             "items",
             Identity::Key(vec![path("id")?]),
             Scope::Account,
-            same_token("nextToken")?,
-        )?
-    })
+            same_token("nextToken")?
+        )?,
+        ["id"]
+    ))
 }
 
 model_deferrals! { pub(super),

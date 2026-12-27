@@ -1,32 +1,11 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![policy::regional_query(
-        "ListRescoreExecutionPlans",
-        "SummaryItems",
-        policy::key("Id")?,
-        policy::NEXT,
-        &["Id"],
-    )?];
-    policy::finish(
-        "kendra-ranking",
-        approved,
-        DEFERRED,
-        "Execution-plan identifiers/status summaries are metadata. Rescore is billed semantic ranking and denied. Remaining detail/tag expansion needs separate review.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Paid, PAID),
-        ],
-    )
+reviewed_service! {
+    "kendra-ranking", vec![regional!(ListRescoreExecutionPlans => "SummaryItems", key("Id"), policy::NEXT)?];
+    defer "Execution-plan identifiers/status summaries are metadata. Rescore is billed semantic ranking and denied. Remaining detail/tag expansion needs separate review." => [DescribeRescoreExecutionPlan ListTagsForResource];
+    Mutating => [
+        CreateRescoreExecutionPlan DeleteRescoreExecutionPlan TagResource UntagResource
+        UpdateRescoreExecutionPlan
+    ];
+    Paid => [Rescore];
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeRescoreExecutionPlan ListTagsForResource
-];
-
-const MUTATING: &[&str] = ops![
-    CreateRescoreExecutionPlan DeleteRescoreExecutionPlan TagResource UntagResource UpdateRescoreExecutionPlan
-];
-
-const PAID: &[&str] = ops![Rescore];

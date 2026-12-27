@@ -60,7 +60,6 @@ pub(super) async fn drain(
         return Ok(ChangeStats::default());
     }
     authorities::misses(tx, &roster, sweep).await?;
-    authorities::member_misses(tx, &roster, sweep).await?;
     scope_member_deletion(tx, sweep, account, at).await?;
     if !deletion::stage(tx, sweep, account, &roster).await? {
         sqlx::query("DROP TABLE inventory_complete_authorities,inventory_authority_lookup,inventory_retire_keys,inventory_retire_sources")

@@ -6,12 +6,9 @@ define_overlay! { "managedblockchain", &[
         &["Arn", "Id", "Type", "Status", "NetworkType"]),
     inventory!(Region "ListNetworks", "Networks", Id::Arn("Arn"), Next,
         &["Arn", "Id", "Name", "Status"]),
-    Resource {
-        bindings: &[("NetworkId", "ListNetworks", "Id")],
-        fixed: &[Input::Boolean("IsOwned", true)],
-        ..inventory!(Region "ListMembers", "Members", Id::Arn("Arn"), Next,
-            &["Arn", "Id", "Name", "Status"])
-    },
+    inventory!(Region "ListMembers", "Members", Id::Arn("Arn"), Next,
+        &["Arn", "Id", "Name", "Status"], bindings: &[("NetworkId", "ListNetworks", "Id")],
+        fixed: &[Input::Boolean("IsOwned", true)]),
 ];
     deny(DenyReason::Mutating) => [
         CreateAccessor, CreateMember, CreateNetwork, CreateNode, CreateProposal, DeleteAccessor,

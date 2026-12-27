@@ -22,25 +22,13 @@ plans! { part_2 {
 }}
 
 plans! { part_3 {
-    ("ListBrowsers", OperationOverlay {
-            queryable: vec![path("browserArn")?],
-            fixed: fixed_string("type", "CUSTOM")?,
-            ..super::regional_arn(
-                "browserSummaries",
-                "browserArn",
-                NEXT_TOKEN,
-            )?
-        }),
+    ("ListBrowsers", project!(
+            super::regional_arn("browserSummaries", "browserArn", NEXT_TOKEN)?, ["browserArn"],
+            fixed: fixed_string("type", "CUSTOM")?)),
     arn_listing("ListCapacityProviders", "capacityProviders", "capacityProviderArn", "nextToken")?,
-    ("ListCodeInterpreters", OperationOverlay {
-            queryable: vec![path("codeInterpreterArn")?],
-            fixed: fixed_string("type", "CUSTOM")?,
-            ..super::regional_arn(
-                "codeInterpreterSummaries",
-                "codeInterpreterArn",
-                NEXT_TOKEN,
-            )?
-        }),
+    ("ListCodeInterpreters", project!(
+            super::regional_arn("codeInterpreterSummaries", "codeInterpreterArn", NEXT_TOKEN)?, ["codeInterpreterArn"],
+            fixed: fixed_string("type", "CUSTOM")?)),
     ("ListConfigurationBundleVersions", deferred("Lists immutable configuration bundle versions rather than current bundle resource inventory.")),
     arn_listing("ListConfigurationBundles", "bundles", "bundleArn", "nextToken")?,
     arn_listing("ListConsentPortals", "consentPortals", "consentPortalArn", "nextToken")?,

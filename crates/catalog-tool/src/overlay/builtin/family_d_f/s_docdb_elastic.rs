@@ -1,21 +1,15 @@
-use super::support::{inventory_rows, karn, kkey, next, reviewed_with_model_deferrals};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{inventory_rows, karn, kkey, next};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "docdb-elastic",
-        inventory_rows! {
-            "ListClusters" => listed("clusters", karn("clusterArn"), next(),
-                &["clusterArn", "clusterName", "status"]),
-            "ListClusterSnapshots" => bound("snapshots", karn("snapshotArn"), next(),
-                &[("clusterArn", "ListClusters", "clusterArn")], &["snapshotArn", "snapshotName", "status"]),
-            "ListPendingMaintenanceActions" => listed("resourcePendingMaintenanceActions",
-                kkey(&["resourceArn"]), next(), &["resourceArn"]),
-        }?,
-        &[],
-        &[],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "docdb-elastic", inventory_rows! {
+        "ListClusters" => listed("clusters", karn("clusterArn"), next(),
+            &["clusterArn", "clusterName", "status"]),
+        "ListClusterSnapshots" => bound("snapshots", karn("snapshotArn"), next(),
+            &[("clusterArn", "ListClusters", "clusterArn")], &["snapshotArn", "snapshotName", "status"]),
+        "ListPendingMaintenanceActions" => listed("resourcePendingMaintenanceActions",
+            kkey(&["resourceArn"]), next(), &["resourceArn"]),
+    }?;
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

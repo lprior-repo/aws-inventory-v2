@@ -5,62 +5,26 @@ plans! { part_0 {
 }}
 plans! { part_4 {
     key_listing("ListGateways", "items", "gatewayId", "nextToken")?,
-    ("ListGatewayRateLimits", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("gatewayIdentifier", "ListGateways", "gatewayId")?,
-            queryable: vec![path("rateLimitId")?],
-            ..read(
-                "rateLimits",
-                correlated(&["gatewayIdentifier"], &["rateLimitId"])?,
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("ListGatewayRateLimits", project!(
+            read("rateLimits", correlated(&["gatewayIdentifier"], &["rateLimitId"])?, Scope::Region, same_token("nextToken")?)?, ["rateLimitId"],
+            expand: from_binding("gatewayIdentifier", "ListGateways", "gatewayId")?)),
     ("ListGatewayRules", deferred("The gateway rule collection includes system-managed entries and has no request filter to exclude them from customer-owned rule inventory.")),
-    ("ListGatewayTargets", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("gatewayIdentifier", "ListGateways", "gatewayId")?,
-            exclude_response_members: paths(&["items.authorizationData"])?,
-            queryable: vec![path("targetId")?],
-            ..read(
-                "items",
-                correlated(&["gatewayIdentifier"], &["targetId"])?,
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
-    ("ListHarnessEndpoints", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("harnessId", "ListHarnesses", "harnessId")?,
-            exclude_response_members: paths(&["endpoints.failureReason"])?,
-            queryable: vec![path("arn")?],
-            ..read(
-                "endpoints",
-                Identity::Arn(path("arn")?),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("ListGatewayTargets", project!(
+            read("items", correlated(&["gatewayIdentifier"], &["targetId"])?, Scope::Region, same_token("nextToken")?)?, ["targetId"],
+            exclude: paths(&["items.authorizationData"])?,
+            expand: from_binding("gatewayIdentifier", "ListGateways", "gatewayId")?)),
+    ("ListHarnessEndpoints", project!(
+            read("endpoints", Identity::Arn(path("arn")?), Scope::Region, same_token("nextToken")?)?, ["arn"],
+            exclude: paths(&["endpoints.failureReason"])?,
+            expand: from_binding("harnessId", "ListHarnesses", "harnessId")?)),
     ("ListHarnessVersions", deferred("Lists immutable harness version history rather than current harness endpoint inventory.")),
     ("ListHarnesses", list_arn_and_id_items("arn", "harnessId", "harnesses")?),
     ("ListMemories", list_arn_items("arn", "memories")?),
     ("ListOauth2CredentialProviders", list_arn_items("credentialProviderArn", "credentialProviders")?),
     ("ListOnlineEvaluationConfigs", list_arn_items("onlineEvaluationConfigArn", "onlineEvaluationConfigs")?),
-    ("ListPaymentConnectors", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding(
-                "paymentManagerId",
-                "ListPaymentManagers",
-                "paymentManagerId",
-            )?,
-            queryable: vec![path("paymentConnectorId")?],
-            ..read(
-                "paymentConnectors",
-                correlated(&["paymentManagerId"], &["paymentConnectorId"])?,
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("ListPaymentConnectors", project!(
+            read("paymentConnectors", correlated(&["paymentManagerId"], &["paymentConnectorId"])?, Scope::Region, same_token("nextToken")?)?, ["paymentConnectorId"],
+            expand: from_binding("paymentManagerId", "ListPaymentManagers", "paymentManagerId")?)),
     ("ListPaymentCredentialProviders", list_arn_items("credentialProviderArn", "credentialProviders")?),
     ("ListPaymentManagers", list_arn_and_id_items("paymentManagerArn", "paymentManagerId", "paymentManagers")?),
     ("ListPolicies", deferred("Returns customer policy definitions and policy content; ListPolicySummaries provides inventory metadata without the policy body.")),
@@ -76,27 +40,27 @@ plans! { part_4 {
 }}
 
 fn list_arn_items(arn: &str, items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path(arn)?],
-        ..read(
+    Ok(project!(
+        read(
             items,
             Identity::Arn(path(arn)?),
             Scope::Region,
-            same_token("nextToken")?,
-        )?
-    })
+            same_token("nextToken")?
+        )?,
+        [arn]
+    ))
 }
 
 fn list_arn_and_id_items(arn: &str, id: &str, items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path(arn)?, path(id)?],
-        ..read(
+    Ok(project!(
+        read(
             items,
             Identity::Arn(path(arn)?),
             Scope::Region,
-            same_token("nextToken")?,
-        )?
-    })
+            same_token("nextToken")?
+        )?,
+        [arn, id]
+    ))
 }
 
 reviewed_deferrals! {

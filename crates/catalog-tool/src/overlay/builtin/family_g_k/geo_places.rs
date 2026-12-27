@@ -1,18 +1,7 @@
-use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    policy::finish_empty(
-        "geo-places",
-        DEFERRED,
-        "Place lookup, geocoding, autocomplete and search are billed data-plane products, not account resource enumeration; none is callable.",
-        &[(policy::DenyReason::Paid, PAID)],
-    )
+reviewed_service! {
+    "geo-places", vec![];
+    defer "Place lookup, geocoding, autocomplete and search are billed data-plane products, not account resource enumeration; none is callable." => [];
+    Paid => [
+        Autocomplete Geocode GetPlace ReverseGeocode SearchNearby SearchText Suggest
+    ];
 }
-
-const DEFERRED: &[&str] = &[];
-
-const PAID: &[&str] = ops![
-    Autocomplete Geocode GetPlace ReverseGeocode SearchNearby SearchText
-    Suggest
-];

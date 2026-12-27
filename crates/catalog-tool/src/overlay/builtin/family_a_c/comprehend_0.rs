@@ -1,16 +1,9 @@
 use super::support::*;
 
 plans! { part_1 {
-    ("ListDatasets", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("FlywheelArn", "ListFlywheels", "FlywheelArn")?,
-            queryable: vec![path("DatasetArn")?],
-            ..super::regional_arn(
-                "DatasetPropertiesList",
-                "DatasetArn",
-                NEXT_TOKEN_UPPER,
-            )?
-        }),
+    ("ListDatasets", project!(
+            super::regional_arn("DatasetPropertiesList", "DatasetArn", NEXT_TOKEN_UPPER)?, ["DatasetArn"],
+            expand: from_binding("FlywheelArn", "ListFlywheels", "FlywheelArn")?)),
     arn_listing("ListDocumentClassificationJobs", "DocumentClassificationJobPropertiesList", "JobArn", "NextToken")?,
     arn_listing("ListDocumentClassifiers", "DocumentClassifierPropertiesList", "DocumentClassifierArn", "NextToken")?,
     arn_listing("ListDominantLanguageDetectionJobs", "DominantLanguageDetectionJobPropertiesList", "JobArn", "NextToken")?,

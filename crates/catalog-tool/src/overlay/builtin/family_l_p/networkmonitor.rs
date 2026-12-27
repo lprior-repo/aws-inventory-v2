@@ -4,11 +4,9 @@ use crate::classes::DenyReason;
 define_overlay! { "networkmonitor", &[
     inventory!(Region "ListMonitors", "monitors", Id::Arn("monitorArn"), LowerNext,
         &["monitorArn", "monitorName", "state"], tags: "tags"),
-    Resource {
-        bindings: &[("monitorName", "ListMonitors", "monitorName")],
-        ..inventory!(Region "GetMonitor", "probes", Id::Arn("probeArn"), None,
-            &["probeArn", "probeId", "sourceArn", "state"], tags: "tags")
-    },
+    inventory!(Region "GetMonitor", "probes", Id::Arn("probeArn"), None,
+        &["probeArn", "probeId", "sourceArn", "state"], tags: "tags",
+        bindings: &[("monitorName", "ListMonitors", "monitorName")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateMonitor, CreateProbe, DeleteMonitor, DeleteProbe, TagResource, UntagResource,

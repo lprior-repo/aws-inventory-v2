@@ -1,15 +1,10 @@
 use super::policy;
-use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
+use crate::overlay::{Identity, IdentityField, MemberPath, NameError};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_arn_query("ListStreams", "StreamInfoList", "StreamARN", policy::NEXT)?,
-        policy::regional_arn_query(
-            "ListSignalingChannels",
-            "ChannelInfoList",
-            "ChannelARN",
-            policy::NEXT,
-        )?,
+reviewed_service! {
+    "kinesis-video", vec![
+        regional!(ListStreams => "StreamInfoList", arn("StreamARN"), policy::NEXT)?,
+        regional!(ListSignalingChannels => "ChannelInfoList", arn("ChannelARN"), policy::NEXT)?,
         (
             "DescribeMappedResourceConfiguration",
             policy::bind(
@@ -25,13 +20,19 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
     ];
-    policy::finish(
-        "kinesis-video",
-        approved,
-        DEFERRED,
-        "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected.",
-        &[(policy::DenyReason::Mutating, MUTATING)],
-    )
+    defer "Stream and signaling-channel metadata are approved with NextToken. Media/edge configuration, endpoint/capability discovery and tags need separate scoped review; video contents are not collected." => [
+        DescribeEdgeConfiguration DescribeImageGenerationConfiguration DescribeMediaStorageConfiguration
+        DescribeNotificationConfiguration DescribeSignalingChannel DescribeStream
+        DescribeStreamStorageConfiguration GetDataEndpoint GetSignalingChannelEndpoint
+        ListEdgeAgentConfigurations ListTagsForResource ListTagsForStream
+    ];
+    Mutating => [
+        CreateSignalingChannel CreateStream DeleteEdgeConfiguration DeleteSignalingChannel DeleteStream
+        StartEdgeConfigurationUpdate TagResource TagStream UntagResource UntagStream UpdateDataRetention
+        UpdateImageGenerationConfiguration UpdateMediaStorageConfiguration
+        UpdateNotificationConfiguration UpdateSignalingChannel UpdateStream
+        UpdateStreamStorageConfiguration
+    ];
 }
 
 fn mapped_identity() -> Result<Identity, NameError> {
@@ -41,14 +42,3 @@ fn mapped_identity() -> Result<Identity, NameError> {
         IdentityField::Selected(MemberPath::new("ARN")?),
     ]))
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeEdgeConfiguration DescribeImageGenerationConfiguration DescribeMediaStorageConfiguration DescribeNotificationConfiguration DescribeSignalingChannel DescribeStream
-    DescribeStreamStorageConfiguration GetDataEndpoint GetSignalingChannelEndpoint ListEdgeAgentConfigurations ListTagsForResource ListTagsForStream
-];
-
-const MUTATING: &[&str] = ops![
-    CreateSignalingChannel CreateStream DeleteEdgeConfiguration DeleteSignalingChannel DeleteStream StartEdgeConfigurationUpdate
-    TagResource TagStream UntagResource UntagStream UpdateDataRetention UpdateImageGenerationConfiguration
-    UpdateMediaStorageConfiguration UpdateNotificationConfiguration UpdateSignalingChannel UpdateStream UpdateStreamStorageConfiguration
-];
