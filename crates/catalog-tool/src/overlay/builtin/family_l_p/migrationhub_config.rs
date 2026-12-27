@@ -1,15 +1,13 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &["CreateHomeRegionControl", "DeleteHomeRegionControl"],
+        ops![CreateHomeRegionControl, DeleteHomeRegionControl],
         DenyReason::Mutating,
     ),
-    Group::summary(&["GetHomeRegion"]),
+    Group::summary(ops![GetHomeRegion]),
 ];
 
 const RESOURCES: &[Resource] = &[Resource::home_region_inventory(
@@ -21,6 +19,4 @@ const RESOURCES: &[Resource] = &[Resource::home_region_inventory(
     None,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("migrationhub-config", GROUPS, RESOURCES)
-}
+define_overlay!("migrationhub-config", GROUPS, RESOURCES);

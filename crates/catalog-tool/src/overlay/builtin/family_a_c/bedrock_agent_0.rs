@@ -1,242 +1,132 @@
 use super::support::*;
 use crate::overlay::IdentityField;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("GetAgent", denied(DenyReason::Content)),
-        ("GetFlow", denied(DenyReason::Content)),
-    ])
-}
+plans! { part_0 {
+    ("GetAgent", denied(DenyReason::Content)),
+    ("GetFlow", denied(DenyReason::Content)),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetKnowledgeBase",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?,
-                queryable: vec![path("knowledgeBaseId")?],
-                ..read(
-                    "knowledgeBase",
-                    Identity::Key(vec![path("knowledgeBaseId")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        ("GetPrompt", denied(DenyReason::Content)),
-        (
-            "ListAgentActionGroups",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("agentId", "ListAgents", "agentId")?,
-                fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("actionGroupId")?],
-                ..read(
-                    "actionGroupSummaries",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("agentId")?),
-                        IdentityField::Selected(path("actionGroupId")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListAgentAliases",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("agentId", "ListAgents", "agentId")?,
-                queryable: vec![path("agentAliasId")?],
-                ..read(
-                    "agentAliasSummaries",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("agentId")?),
-                        IdentityField::Selected(path("agentAliasId")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListAgentCollaborators",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("agentId", "ListAgents", "agentId")?,
-                fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
-                    .into_iter()
-                    .collect(),
-                exclude_response_members: vec![path(
-                    "agentCollaboratorSummaries.collaborationInstruction",
-                )?],
-                queryable: vec![path("collaboratorId")?],
-                ..read(
-                    "agentCollaboratorSummaries",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("agentId")?),
-                        IdentityField::Selected(path("collaboratorId")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListAgentKnowledgeBases",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("agentId", "ListAgents", "agentId")?,
-                fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("knowledgeBaseId")?],
-                ..read(
-                    "agentKnowledgeBaseSummaries",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("agentId")?),
-                        IdentityField::Selected(path("knowledgeBaseId")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        key_listing("ListAgents", "agentSummaries", "agentId", "nextToken")?,
-        (
-            "ListDataSources",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?,
-                queryable: vec![path("knowledgeBaseId")?, path("dataSourceId")?],
-                ..read(
-                    "dataSourceSummaries",
-                    Identity::Key(vec![path("knowledgeBaseId")?, path("dataSourceId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListFlowAliases",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("flowIdentifier", "ListFlows", "arn")?,
-                queryable: vec![path("id")?],
-                ..super::regional_arn(
-                    "flowAliasSummaries",
-                    "arn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        arn_listing("ListFlows", "flowSummaries", "arn", "nextToken")?,
-        key_listing(
-            "ListKnowledgeBases",
-            "knowledgeBaseSummaries",
-            "knowledgeBaseId",
-            "nextToken",
-        )?,
-    ])
-}
+plans! { part_1 {
+    ("GetKnowledgeBase", project!(
+            read("knowledgeBase", keys(&["knowledgeBaseId"])?, Scope::Region, Paginator::None)?, ["knowledgeBaseId"],
+            expand: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?)),
+    ("GetPrompt", denied(DenyReason::Content)),
+    ("ListAgentActionGroups", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("agentId", "ListAgents", "agentId")?,
+            fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
+                .into_iter()
+                .collect(),
+            queryable: vec![path("actionGroupId")?],
+            ..read(
+                "actionGroupSummaries",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("agentId")?),
+                    IdentityField::Selected(path("actionGroupId")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("ListAgentAliases", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("agentId", "ListAgents", "agentId")?,
+            queryable: vec![path("agentAliasId")?],
+            ..read(
+                "agentAliasSummaries",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("agentId")?),
+                    IdentityField::Selected(path("agentAliasId")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("ListAgentCollaborators", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("agentId", "ListAgents", "agentId")?,
+            fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
+                .into_iter()
+                .collect(),
+            exclude_response_members: vec![path(
+                "agentCollaboratorSummaries.collaborationInstruction",
+            )?],
+            queryable: vec![path("collaboratorId")?],
+            ..read(
+                "agentCollaboratorSummaries",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("agentId")?),
+                    IdentityField::Selected(path("collaboratorId")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("ListAgentKnowledgeBases", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("agentId", "ListAgents", "agentId")?,
+            fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
+                .into_iter()
+                .collect(),
+            queryable: vec![path("knowledgeBaseId")?],
+            ..read(
+                "agentKnowledgeBaseSummaries",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("agentId")?),
+                    IdentityField::Selected(path("knowledgeBaseId")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    key_listing("ListAgents", "agentSummaries", "agentId", "nextToken")?,
+    ("ListDataSources", project!(
+            read("dataSourceSummaries", Identity::Key(vec![path("knowledgeBaseId")?, path("dataSourceId")?]), Scope::Region, token("nextToken", "nextToken")?)?, ["knowledgeBaseId", "dataSourceId"],
+            expand: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?)),
+    ("ListFlowAliases", project!(
+            super::regional_arn("flowAliasSummaries", "arn", Some(("nextToken", "nextToken")))?, ["id"],
+            expand: from_binding("flowIdentifier", "ListFlows", "arn")?)),
+    arn_listing("ListFlows", "flowSummaries", "arn", "nextToken")?,
+    key_listing("ListKnowledgeBases", "knowledgeBaseSummaries", "knowledgeBaseId", "nextToken")?,
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing("ListPrompts", "promptSummaries", "arn", "nextToken")?,
-        arn_listing(
-            "ListRetrievalInstructions",
-            "retrievalInstructionSummaries",
-            "retrievalInstructionArn",
-            "nextToken",
-        )?,
-        (
-            "ListVpcConfigurations",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?,
-                queryable: vec![path("vpcConfigurationId")?, path("vpcId")?, path("name")?],
-                ..read(
-                    "items",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("knowledgeBaseId")?),
-                        IdentityField::Selected(path("vpcConfigurationId")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_2 {
+    arn_listing("ListPrompts", "promptSummaries", "arn", "nextToken")?,
+    arn_listing("ListRetrievalInstructions", "retrievalInstructionSummaries", "retrievalInstructionArn", "nextToken")?,
+    ("ListVpcConfigurations", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?,
+            queryable: vec![path("vpcConfigurationId")?, path("vpcId")?, path("name")?],
+            ..read(
+                "items",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("knowledgeBaseId")?),
+                    IdentityField::Selected(path("vpcConfigurationId")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateAgentCollaborator",
-    "CreateAgent",
-    "CreateAgentActionGroup",
-    "CreateAgentAlias",
-    "CreateDataSource",
-    "CreateFlow",
-    "CreateFlowAlias",
-    "CreateFlowVersion",
-    "CreateKnowledgeBase",
-    "CreatePromptVersion",
-    "CreateRetrievalInstruction",
-    "CreateRetrievalInstructionVersion",
-    "DeleteAgent",
-    "DeleteAgentActionGroup",
-    "DeleteAgentAlias",
-    "DeleteAgentVersion",
-    "DeleteDataSource",
-    "DeleteFlow",
-    "DeleteFlowAlias",
-    "DeleteFlowVersion",
-    "DeleteKnowledgeBase",
-    "DeleteKnowledgeBaseDocuments",
-    "DeletePrompt",
-    "DeleteResourcePolicy",
-    "DeleteRetrievalInstruction",
-    "DisassociateAgentCollaborator",
-    "DisassociateAgentKnowledgeBase",
-    "GetAgentActionGroup",
-    "GetAgentAlias",
-    "GetAgentCollaborator",
-    "GetAgentKnowledgeBase",
-    "GetAgentVersion",
-    "GetDataSource",
-    "GetFlowAlias",
-    "GetFlowVersion",
-    "GetIngestionJob",
-    "GetKnowledgeBaseDocuments",
-    "GetRetrievalInstruction",
-    "GetVpcConfiguration",
-    "IngestKnowledgeBaseDocuments",
-    "ListAgentVersions",
-    "ListFlowVersions",
-    "ListIngestionJobs",
-    "ListKnowledgeBaseDocuments",
-    "ListRetrievalInstructionVersions",
-    "PrepareAgent",
-    "PrepareFlow",
-    "StartIngestionJob",
-    "StopIngestionJob",
-    "TagResource",
-    "UntagResource",
-    "UpdateAgent",
-    "UpdateAgentActionGroup",
-    "UpdateAgentAlias",
-    "UpdateAgentCollaborator",
-    "UpdateAgentKnowledgeBase",
-    "UpdateFlow",
-    "UpdateFlowAlias",
-    "UpdateKnowledgeBase",
-    "UpdatePrompt",
-    "UpdateRetrievalInstruction",
-    "ValidateFlowDefinition",
-];
+model_deferrals! { pub(super),
+    AssociateAgentCollaborator, CreateAgent, CreateAgentActionGroup, CreateAgentAlias,
+    CreateDataSource, CreateFlow, CreateFlowAlias, CreateFlowVersion, CreateKnowledgeBase,
+    CreatePromptVersion, CreateRetrievalInstruction, CreateRetrievalInstructionVersion, DeleteAgent,
+    DeleteAgentActionGroup, DeleteAgentAlias, DeleteAgentVersion, DeleteDataSource, DeleteFlow,
+    DeleteFlowAlias, DeleteFlowVersion, DeleteKnowledgeBase, DeleteKnowledgeBaseDocuments,
+    DeletePrompt, DeleteResourcePolicy, DeleteRetrievalInstruction, DisassociateAgentCollaborator,
+    DisassociateAgentKnowledgeBase, GetAgentActionGroup, GetAgentAlias, GetAgentCollaborator,
+    GetAgentKnowledgeBase, GetAgentVersion, GetDataSource, GetFlowAlias, GetFlowVersion,
+    GetIngestionJob, GetKnowledgeBaseDocuments, GetRetrievalInstruction, GetVpcConfiguration,
+    IngestKnowledgeBaseDocuments, ListAgentVersions, ListFlowVersions, ListIngestionJobs,
+    ListKnowledgeBaseDocuments, ListRetrievalInstructionVersions, PrepareAgent, PrepareFlow,
+    StartIngestionJob, StopIngestionJob, TagResource, UntagResource, UpdateAgent,
+    UpdateAgentActionGroup, UpdateAgentAlias, UpdateAgentCollaborator, UpdateAgentKnowledgeBase,
+    UpdateFlow, UpdateFlowAlias, UpdateKnowledgeBase, UpdatePrompt, UpdateRetrievalInstruction,
+    ValidateFlowDefinition,
+}
 
 reviewed_deferrals! {
     "AssociateAgentKnowledgeBase" => Requires(&["agentId", "agentVersion", "knowledgeBaseId", "description"], "Associates a knowledge base with an agent. If a knowledge base is associated and its indexState is set to Enabled , the agent queries the knowledge base for information to augment its response to the user."),

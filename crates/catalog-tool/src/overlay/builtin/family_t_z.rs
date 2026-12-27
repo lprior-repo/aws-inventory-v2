@@ -4,7 +4,7 @@ mod tests;
 mod completion;
 mod context_plans;
 mod endpoint_plans;
-mod extra_plans;
+mod rows;
 mod tag_plans;
 mod taxsettings;
 mod textract;
@@ -45,6 +45,7 @@ mod workspaces_plans_1;
 mod workspaces_thin_client;
 mod workspaces_thin_client_plans_1;
 mod workspaces_web;
+mod workspaces_web_plans_1;
 mod xray;
 mod xray_plans_1;
 
@@ -106,30 +107,6 @@ fn inventory(
     scope: Scope,
 ) -> Result<OperationOverlay, NameError> {
     lowering::operation(OverlayClass::Enumerate, scope, items, identity, paginator)
-}
-
-fn keyed_listing(
-    items: &str,
-    key: &str,
-    queryable: &[&str],
-) -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        items,
-        Identity::Key(paths(&[key])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(queryable)?;
-    Ok(operation)
-}
-
-pub(super) fn regional_arn(items: &str, arn: &str) -> Result<OperationOverlay, NameError> {
-    inventory(
-        items,
-        Identity::Arn(path(arn)?),
-        Paginator::None,
-        Scope::Region,
-    )
 }
 
 pub(super) fn bind(

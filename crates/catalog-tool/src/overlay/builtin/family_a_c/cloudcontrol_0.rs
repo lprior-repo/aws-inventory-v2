@@ -1,13 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "ListResources",
-        deferred(
-            "Requires TypeName: complete collection needs a CloudFormation resource-type discovery stream and cross-service binding. No reviewed same-service parent supplies TypeName; a single fixed type would silently narrow inventory.",
-        ),
-    )])
-}
+plans! { part_0 {
+    ("ListResources", deferred("Requires TypeName: complete collection needs a CloudFormation resource-type discovery stream and cross-service binding. No reviewed same-service parent supplies TypeName; a single fixed type would silently narrow inventory.")),
+}}
 
 reviewed_deferrals! {
     "CancelResourceRequest" => Requires(&["RequestToken"], "Cancels the specified resource operation request. For more information, see Canceling resource operation requests in the Amazon Web Services Cloud Control API User Guide . Only resource operations requests with a status of…"),

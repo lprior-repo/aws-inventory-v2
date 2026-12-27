@@ -1,25 +1,23 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateChallenge",
-            "CreateConnector",
-            "DeleteChallenge",
-            "DeleteConnector",
-            "TagResource",
-            "UntagResource",
+        ops![
+            CreateChallenge,
+            CreateConnector,
+            DeleteChallenge,
+            DeleteConnector,
+            TagResource,
+            UntagResource
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetChallengeMetadata"], "ChallengeArn"),
-    Group::deny(&["GetChallengePassword"], DenyReason::Secret),
-    Group::context(&["GetConnector"], "ConnectorArn"),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![GetChallengeMetadata], "ChallengeArn"),
+    Group::deny(ops![GetChallengePassword], DenyReason::Secret),
+    Group::context(ops![GetConnector], "ConnectorArn"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -44,6 +42,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("pca-connector-scep", GROUPS, RESOURCES)
-}
+define_overlay!("pca-connector-scep", GROUPS, RESOURCES);

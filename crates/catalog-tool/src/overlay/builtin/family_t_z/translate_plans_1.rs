@@ -1,87 +1,82 @@
-use super::{bind, inventory, path, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn describe_text_translation_job() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+const ROWS: &[Row] = &[
+    Row::key(
+        "DescribeTextTranslationJob",
         "TextTranslationJobProperties",
-        Identity::Key(paths(&["JobId"])?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
+        &["JobId"],
+        None,
+        &[
+            "JobId",
+            "JobName",
+            "JobStatus",
+            "SourceLanguageCode",
+            "Message",
+            "DataAccessRoleArn",
+        ],
+    )
+    .bind(&[BindingSpec::From(
         "JobId",
-        "JobName",
-        "JobStatus",
-        "SourceLanguageCode",
-        "Message",
-        "DataAccessRoleArn",
-    ])?;
-    bind(&mut operation, "JobId", "ListTextTranslationJobs", "JobId")?;
-    Ok(operation)
-}
-
-pub(super) fn list_parallel_data() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        "ListTextTranslationJobs",
+        "JobId",
+    )]),
+    Row::arn(
+        "ListParallelData",
         "ParallelDataPropertiesList",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "Name",
         "Arn",
-        "Description",
-        "Status",
-        "SourceLanguageCode",
-        "Message",
-        "ImportedDataSize",
-        "ImportedRecordCount",
-        "FailedRecordCount",
-        "SkippedRecordCount",
-        "LatestUpdateAttemptStatus",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_terminologies() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        Some(("NextToken", "NextToken")),
+        &[
+            "Name",
+            "Arn",
+            "Description",
+            "Status",
+            "SourceLanguageCode",
+            "Message",
+            "ImportedDataSize",
+            "ImportedRecordCount",
+            "FailedRecordCount",
+            "SkippedRecordCount",
+            "LatestUpdateAttemptStatus",
+        ],
+    )
+    .page(100),
+    Row::arn(
+        "ListTerminologies",
         "TerminologyPropertiesList",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "Name",
-        "Description",
         "Arn",
-        "SourceLanguageCode",
-        "SizeBytes",
-        "TermCount",
-        "Directionality",
-        "Message",
-        "SkippedTermCount",
-        "Format",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_text_translation_jobs() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        Some(("NextToken", "NextToken")),
+        &[
+            "Name",
+            "Description",
+            "Arn",
+            "SourceLanguageCode",
+            "SizeBytes",
+            "TermCount",
+            "Directionality",
+            "Message",
+            "SkippedTermCount",
+            "Format",
+        ],
+    )
+    .page(100),
+    Row::key(
+        "ListTextTranslationJobs",
         "TextTranslationJobPropertiesList",
-        Identity::Key(paths(&["JobId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "JobId",
-        "JobName",
-        "JobStatus",
-        "SourceLanguageCode",
-        "Message",
-        "DataAccessRoleArn",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        &["JobId"],
+        Some(("NextToken", "NextToken")),
+        &[
+            "JobId",
+            "JobName",
+            "JobStatus",
+            "SourceLanguageCode",
+            "Message",
+            "DataAccessRoleArn",
+        ],
+    )
+    .page(100),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

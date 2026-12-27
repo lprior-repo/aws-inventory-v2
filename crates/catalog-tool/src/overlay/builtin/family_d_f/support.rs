@@ -65,6 +65,30 @@ pub(super) const fn op(
         timestamp: None,
     }
 }
+
+pub(super) const fn listed(
+    operation: &'static str,
+    items: &'static str,
+    identity: K,
+    paginator: P,
+    query: Query,
+) -> Op {
+    op(operation, items, identity, paginator).query(query)
+}
+
+pub(super) const fn bound(
+    operation: &'static str,
+    items: &'static str,
+    identity: K,
+    paginator: P,
+    bind: Bindings,
+    query: Query,
+) -> Op {
+    op(operation, items, identity, paginator)
+        .bind(bind)
+        .query(query)
+}
+
 pub(super) const fn karn(member: &'static str) -> K {
     K::Arn(member)
 }
@@ -210,6 +234,16 @@ impl Op {
     }
 }
 
+macro_rules! inventory_rows {
+    ($($operation:literal => $build:ident($($arg:expr),+) $(.$method:ident($($value:expr),*))*,)+) => {
+        super::support::entries(&[$(
+            super::support::$build($operation, $($arg),+)$(.$method($($value),*))*
+        ),+])
+    };
+}
+
+pub(super) use inventory_rows;
+
 pub(super) fn entries(values: &[Op]) -> Result<Vec<Entry>, NameError> {
     values.iter().map(|value| value.entry()).collect()
 }
@@ -243,6 +277,20 @@ pub(super) fn deferred(operation: &'static str, reason: &str) -> Entry {
 
 pub(super) fn denied(operation: &'static str, reason: DenyReason) -> Entry {
     (operation, lowering::denied(reason))
+}
+
+pub(super) fn denied_only(
+    service_name: &'static str,
+    denials: &'static [(&'static str, DenyReason)],
+) -> Result<ServiceOverlay, NameError> {
+    reviewed(service_name, Vec::new(), &[], denials)
+}
+
+pub(super) fn deferred_only(
+    service_name: &'static str,
+    dispositions: &'static [&'static [(&'static str, &'static str)]],
+) -> Result<ServiceOverlay, NameError> {
+    reviewed(service_name, Vec::new(), dispositions, &[])
 }
 
 pub(super) fn reviewed(

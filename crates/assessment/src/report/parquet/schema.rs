@@ -490,26 +490,14 @@ impl<'a> ParquetFindingSummaryRow<'a> {
         }
     }
 
-    pub const fn section_id(&self) -> &'a str {
-        self.section_id
-    }
-    pub const fn count(&self) -> Option<u32> {
-        self.count
-    }
-    pub const fn fresh_count(&self) -> Option<u32> {
-        self.fresh_count
-    }
-    pub const fn partial_count(&self) -> Option<u32> {
-        self.partial_count
-    }
-    pub const fn stale_count(&self) -> Option<u32> {
-        self.stale_count
-    }
-    pub const fn no_coverage_count(&self) -> Option<u32> {
-        self.no_coverage_count
-    }
-    pub const fn unreadable_count(&self) -> Option<u32> {
-        self.unreadable_count
+    read_fields! {
+        const_value section_id: &'a str;
+        const_value count: Option<u32>;
+        const_value fresh_count: Option<u32>;
+        const_value partial_count: Option<u32>;
+        const_value stale_count: Option<u32>;
+        const_value no_coverage_count: Option<u32>;
+        const_value unreadable_count: Option<u32>;
     }
 }
 
@@ -559,47 +547,21 @@ impl<'a> ParquetCoverageRow<'a> {
         }
     }
 
-    pub const fn section_id(&self) -> &'a str {
-        self.section_id
-    }
-    pub const fn eligible_resources(&self) -> Option<u32> {
-        self.eligible_resources
-    }
-    pub const fn observed_resources(&self) -> Option<u32> {
-        self.observed_resources
-    }
-    pub const fn default_resources(&self) -> Option<u32> {
-        self.default_resources
-    }
-    pub const fn observed_default_resources(&self) -> Option<u32> {
-        self.observed_default_resources
-    }
-    pub const fn unknown_resources(&self) -> u32 {
-        self.unknown_resources
-    }
-    pub const fn expected_scopes(&self) -> Option<u32> {
-        self.expected_scopes
-    }
-    pub const fn complete_scopes(&self) -> u32 {
-        self.complete_scopes
-    }
-    pub const fn partial_scopes(&self) -> u32 {
-        self.partial_scopes
-    }
-    pub const fn unavailable_scopes(&self) -> u32 {
-        self.unavailable_scopes
-    }
-    pub const fn unknown_scopes(&self) -> u32 {
-        self.unknown_scopes
-    }
-    pub const fn observed_at_ms(&self) -> u64 {
-        self.observed_at_ms
-    }
-    pub const fn complete(&self) -> Option<bool> {
-        self.complete
-    }
-    pub const fn status(&self) -> Option<&'static str> {
-        self.status
+    read_fields! {
+        const_value section_id: &'a str;
+        const_value eligible_resources: Option<u32>;
+        const_value observed_resources: Option<u32>;
+        const_value default_resources: Option<u32>;
+        const_value observed_default_resources: Option<u32>;
+        const_value unknown_resources: u32;
+        const_value expected_scopes: Option<u32>;
+        const_value complete_scopes: u32;
+        const_value partial_scopes: u32;
+        const_value unavailable_scopes: u32;
+        const_value unknown_scopes: u32;
+        const_value observed_at_ms: u64;
+        const_value complete: Option<bool>;
+        const_value status: Option<&'static str>;
     }
 }
 
@@ -755,41 +717,19 @@ pub struct ParquetResourceRow<'a> {
 }
 
 impl<'a> ParquetResourceRow<'a> {
-    pub const fn section_id(&self) -> &'a str {
-        self.section_id
-    }
-    pub const fn resource(&self) -> &'a ResourceKey {
-        self.resource
-    }
-    pub const fn account_id(&self) -> &'a str {
-        self.account_id
-    }
-    pub const fn region(&self) -> &'a str {
-        self.region
-    }
-    pub const fn kind(&self) -> &'a str {
-        self.kind
-    }
-    pub const fn id(&self) -> &'a str {
-        self.id
-    }
-    pub const fn owner(&self) -> Option<&'a str> {
-        self.owner
-    }
-    pub const fn ownership_status(&self) -> Option<&'a str> {
-        self.ownership_status
-    }
-    pub const fn lifecycle_status(&self) -> Option<&'a str> {
-        self.lifecycle_status
-    }
-    pub const fn lifecycle_observed_at_ms(&self) -> Option<u64> {
-        self.lifecycle_observed_at_ms
-    }
-    pub const fn eligibility(&self) -> Option<Eligibility> {
-        self.eligibility
-    }
-    pub const fn observed(&self) -> bool {
-        self.observed
+    read_fields! {
+        const_value section_id: &'a str;
+        const_value resource: &'a ResourceKey;
+        const_value account_id: &'a str;
+        const_value region: &'a str;
+        const_value kind: &'a str;
+        const_value id: &'a str;
+        const_value owner: Option<&'a str>;
+        const_value ownership_status: Option<&'a str>;
+        const_value lifecycle_status: Option<&'a str>;
+        const_value lifecycle_observed_at_ms: Option<u64>;
+        const_value eligibility: Option<Eligibility>;
+        const_value observed: bool;
     }
 }
 

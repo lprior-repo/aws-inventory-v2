@@ -1,45 +1,12 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetAccountInformation",
-            OperationOverlay {
-                queryable: vec![path("AccountId")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("AccountId")?]),
-                    Scope::Account,
-                    Paginator::None,
-                )?
-            },
-        ),
-        (
-            "GetGovCloudAccountInformation",
-            OperationOverlay {
-                queryable: vec![path("GovCloudAccountId")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("GovCloudAccountId")?]),
-                    Scope::Account,
-                    Paginator::None,
-                )?
-            },
-        ),
-        (
-            "ListRegions",
-            OperationOverlay {
-                queryable: vec![path("RegionName")?],
-                ..read(
-                    "Regions",
-                    Identity::Key(vec![path("RegionName")?]),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("GetAccountInformation", project!(read("$", keys(&["AccountId"])?, Scope::Account, Paginator::None)?, ["AccountId"])),
+    ("GetGovCloudAccountInformation", project!(
+            read("$", keys(&["GovCloudAccountId"])?, Scope::Account, Paginator::None)?, ["GovCloudAccountId"])),
+    ("ListRegions", project!(
+            read("Regions", keys(&["RegionName"])?, Scope::Account, token("NextToken", "NextToken")?)?, ["RegionName"])),
+}}
 
 reviewed_deferrals! {
     "AcceptPrimaryEmailUpdate" => Requires(&["AccountId", "PrimaryEmail", "Otp"], "Accepts the request that originated from StartPrimaryEmailUpdate to update the primary email address (also known as the root user email address) for the specified account."),

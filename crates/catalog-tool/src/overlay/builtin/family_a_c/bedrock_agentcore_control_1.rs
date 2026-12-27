@@ -1,179 +1,89 @@
 use super::support::*;
 use crate::overlay::IdentityField;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "ListWorkloadIdentities",
-        list_arn_items("workloadIdentityArn", "workloadIdentities")?,
-    )])
-}
-pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        key_listing("ListGateways", "items", "gatewayId", "nextToken")?,
-        (
-            "ListGatewayRateLimits",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("gatewayIdentifier", "ListGateways", "gatewayId")?,
-                queryable: vec![path("rateLimitId")?],
-                ..read(
-                    "rateLimits",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("gatewayIdentifier")?),
-                        IdentityField::Selected(path("rateLimitId")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListGatewayRules",
-            deferred(
-                "The gateway rule collection includes system-managed entries and has no request filter to exclude them from customer-owned rule inventory.",
-            ),
-        ),
-        (
-            "ListGatewayTargets",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("gatewayIdentifier", "ListGateways", "gatewayId")?,
-                exclude_response_members: vec![path("items.authorizationData")?],
-                queryable: vec![path("targetId")?],
-                ..read(
-                    "items",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("gatewayIdentifier")?),
-                        IdentityField::Selected(path("targetId")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListHarnessEndpoints",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("harnessId", "ListHarnesses", "harnessId")?,
-                exclude_response_members: vec![path("endpoints.failureReason")?],
-                queryable: vec![path("arn")?],
-                ..read(
-                    "endpoints",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListHarnessVersions",
-            deferred(
-                "Lists immutable harness version history rather than current harness endpoint inventory.",
-            ),
-        ),
-        (
-            "ListHarnesses",
-            list_arn_and_id_items("arn", "harnessId", "harnesses")?,
-        ),
-        ("ListMemories", list_arn_items("arn", "memories")?),
-        (
-            "ListOauth2CredentialProviders",
-            list_arn_items("credentialProviderArn", "credentialProviders")?,
-        ),
-        (
-            "ListOnlineEvaluationConfigs",
-            list_arn_items("onlineEvaluationConfigArn", "onlineEvaluationConfigs")?,
-        ),
-        (
-            "ListPaymentConnectors",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "paymentManagerId",
-                    "ListPaymentManagers",
-                    "paymentManagerId",
-                )?,
-                queryable: vec![path("paymentConnectorId")?],
-                ..read(
-                    "paymentConnectors",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("paymentManagerId")?),
-                        IdentityField::Selected(path("paymentConnectorId")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListPaymentCredentialProviders",
-            list_arn_items("credentialProviderArn", "credentialProviders")?,
-        ),
-        (
-            "ListPaymentManagers",
-            list_arn_and_id_items("paymentManagerArn", "paymentManagerId", "paymentManagers")?,
-        ),
-        (
-            "ListPolicies",
-            deferred(
-                "Returns customer policy definitions and policy content; ListPolicySummaries provides inventory metadata without the policy body.",
-            ),
-        ),
-        (
-            "ListPolicyEngineSummaries",
-            list_arn_and_id_items("policyEngineArn", "policyEngineId", "policyEngines")?,
-        ),
-        (
-            "ListPolicyEngines",
-            deferred(
-                "ListPolicyEngineSummaries already enumerates these policy-engine resources under the same ARN identity; this list would duplicate the existing inventory collection.",
-            ),
-        ),
-        (
-            "ListPolicyGenerationAssets",
-            deferred(
-                "Returns generated policy assets and policy text rather than control-plane resource metadata.",
-            ),
-        ),
-        (
-            "ListPolicyGenerationSummaries",
-            deferred(
-                "Lists policy-generation run summaries with execution status and findings, not persistent policy resources.",
-            ),
-        ),
-        (
-            "ListPolicyGenerations",
-            deferred(
-                "Lists policy-generation request and execution records rather than persistent policy resources.",
-            ),
-        ),
-        (
-            "ListPolicySummaries",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "policyEngineId",
-                    "ListPolicyEngineSummaries",
-                    "policyEngineId",
-                )?,
-                queryable: vec![path("policyArn")?],
-                ..read(
-                    "policies",
-                    Identity::Arn(path("policyArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListRegistries",
-            deferred(
-                "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: the bedrock-agentcore namespace for AWS Agent Registry shut down on October 30, 2026; enumerate registries with agent-registry-control ListRegistries.",
-            ),
-        ),
-    ])
-}
+plans! { part_0 {
+    ("ListWorkloadIdentities", list_arn_items("workloadIdentityArn", "workloadIdentities")?),
+}}
+plans! { part_4 {
+    key_listing("ListGateways", "items", "gatewayId", "nextToken")?,
+    ("ListGatewayRateLimits", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("gatewayIdentifier", "ListGateways", "gatewayId")?,
+            queryable: vec![path("rateLimitId")?],
+            ..read(
+                "rateLimits",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("gatewayIdentifier")?),
+                    IdentityField::Selected(path("rateLimitId")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("ListGatewayRules", deferred("The gateway rule collection includes system-managed entries and has no request filter to exclude them from customer-owned rule inventory.")),
+    ("ListGatewayTargets", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("gatewayIdentifier", "ListGateways", "gatewayId")?,
+            exclude_response_members: vec![path("items.authorizationData")?],
+            queryable: vec![path("targetId")?],
+            ..read(
+                "items",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("gatewayIdentifier")?),
+                    IdentityField::Selected(path("targetId")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("ListHarnessEndpoints", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("harnessId", "ListHarnesses", "harnessId")?,
+            exclude_response_members: vec![path("endpoints.failureReason")?],
+            queryable: vec![path("arn")?],
+            ..read(
+                "endpoints",
+                Identity::Arn(path("arn")?),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("ListHarnessVersions", deferred("Lists immutable harness version history rather than current harness endpoint inventory.")),
+    ("ListHarnesses", list_arn_and_id_items("arn", "harnessId", "harnesses")?),
+    ("ListMemories", list_arn_items("arn", "memories")?),
+    ("ListOauth2CredentialProviders", list_arn_items("credentialProviderArn", "credentialProviders")?),
+    ("ListOnlineEvaluationConfigs", list_arn_items("onlineEvaluationConfigArn", "onlineEvaluationConfigs")?),
+    ("ListPaymentConnectors", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding(
+                "paymentManagerId",
+                "ListPaymentManagers",
+                "paymentManagerId",
+            )?,
+            queryable: vec![path("paymentConnectorId")?],
+            ..read(
+                "paymentConnectors",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("paymentManagerId")?),
+                    IdentityField::Selected(path("paymentConnectorId")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("ListPaymentCredentialProviders", list_arn_items("credentialProviderArn", "credentialProviders")?),
+    ("ListPaymentManagers", list_arn_and_id_items("paymentManagerArn", "paymentManagerId", "paymentManagers")?),
+    ("ListPolicies", deferred("Returns customer policy definitions and policy content; ListPolicySummaries provides inventory metadata without the policy body.")),
+    ("ListPolicyEngineSummaries", list_arn_and_id_items("policyEngineArn", "policyEngineId", "policyEngines")?),
+    ("ListPolicyEngines", deferred("ListPolicyEngineSummaries already enumerates these policy-engine resources under the same ARN identity; this list would duplicate the existing inventory collection.")),
+    ("ListPolicyGenerationAssets", deferred("Returns generated policy assets and policy text rather than control-plane resource metadata.")),
+    ("ListPolicyGenerationSummaries", deferred("Lists policy-generation run summaries with execution status and findings, not persistent policy resources.")),
+    ("ListPolicyGenerations", deferred("Lists policy-generation request and execution records rather than persistent policy resources.")),
+    ("ListPolicySummaries", project!(
+            read("policies", arn("policyArn")?, Scope::Region, token("nextToken", "nextToken")?)?, ["policyArn"],
+            expand: from_binding( "policyEngineId", "ListPolicyEngineSummaries", "policyEngineId", )?)),
+    ("ListRegistries", deferred("Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: the bedrock-agentcore namespace for AWS Agent Registry shut down on October 30, 2026; enumerate registries with agent-registry-control ListRegistries.")),
+}}
 
 fn list_arn_items(arn: &str, items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {

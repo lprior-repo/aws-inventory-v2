@@ -1,46 +1,23 @@
-use super::support::{corr, entries, karn, op, reviewed_with_model_deferrals, tok};
+use super::support::{corr, inventory_rows, karn, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "elementalinference",
-        entries(&[
-            op(
-                "ListDictionaries",
-                "dictionaries",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .query(&["arn", "id", "name", "status"]),
-            op("ListFeeds", "feeds", karn("arn"), tok("nextToken"))
-                .query(&["arn", "id", "name", "status"]),
-            op("ListFunctions", "functions", karn("arn"), tok("nextToken"))
-                .query(&["arn", "id", "name", "status"]),
-            op(
-                "ListQuestionSets",
-                "questionSets",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .query(&["arn", "id", "name", "latestVersion"]),
-            op(
-                "ListQuestionSetVersions",
-                "versions",
-                corr(&["id"], &["version"]),
-                tok("nextToken"),
-            )
-            .bind(&[("id", "ListQuestionSets", "id")])
-            .query(&["version", "description", "sha256", "lastModifiedAt"]),
-            op(
-                "ListScheduleActions",
-                "scheduleActions",
-                corr(&["id"], &["actionName"]),
-                tok("nextToken"),
-            )
-            .bind(&[("id", "ListFeeds", "id")])
-            .query(&["actionName", "status"]),
-        ])?,
+        inventory_rows! {
+            "ListDictionaries" => listed("dictionaries", karn("arn"), tok("nextToken"),
+                &["arn", "id", "name", "status"]),
+            "ListFeeds" => listed("feeds", karn("arn"), tok("nextToken"), &["arn", "id", "name", "status"]),
+            "ListFunctions" => listed("functions", karn("arn"), tok("nextToken"),
+                &["arn", "id", "name", "status"]),
+            "ListQuestionSets" => listed("questionSets", karn("arn"), tok("nextToken"),
+                &["arn", "id", "name", "latestVersion"]),
+            "ListQuestionSetVersions" => bound("versions", corr(&["id"], &["version"]), tok("nextToken"),
+                &[("id", "ListQuestionSets", "id")], &["version", "description", "sha256", "lastModifiedAt"]),
+            "ListScheduleActions" => bound("scheduleActions", corr(&["id"], &["actionName"]), tok("nextToken"),
+                &[("id", "ListFeeds", "id")], &["actionName", "status"]),
+        }?,
         &[super::s_elementalinference_decisions_0::ENTRIES],
         &[("GetDictionary", DenyReason::Content)],
         MODEL_DEFERRALS,
@@ -48,25 +25,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 // Explicit deferrals; use the pinned model only to render their diagnostics.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateFeed",
-    "CreateDictionary",
-    "CreateFeed",
-    "CreateScheduleAction",
-    "DeleteDictionary",
-    "DeleteFeed",
-    "DeleteFeedPolicy",
-    "DeleteScheduleAction",
-    "DisassociateFeed",
-    "ExportDictionaryEntries",
-    "GetFeed",
-    "GetFeedPolicy",
-    "GetFixture",
-    "ListTagsForResource",
-    "PutFeedPolicy",
-    "SearchFixtures",
-    "TagResource",
-    "UntagResource",
-    "UpdateDictionary",
-    "UpdateFeed",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    AssociateFeed, CreateDictionary, CreateFeed, CreateScheduleAction, DeleteDictionary, DeleteFeed,
+    DeleteFeedPolicy, DeleteScheduleAction, DisassociateFeed, ExportDictionaryEntries, GetFeed,
+    GetFeedPolicy, GetFixture, ListTagsForResource, PutFeedPolicy, SearchFixtures, TagResource,
+    UntagResource, UpdateDictionary, UpdateFeed,
+}

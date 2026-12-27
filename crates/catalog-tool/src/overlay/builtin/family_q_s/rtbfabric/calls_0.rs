@@ -1,16 +1,16 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListRequesterGateways",
-        items: "gatewayIds",
-        identity: ResourceIdentity::Key(&["$"]),
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListResponderGateways",
-        items: "gatewayIds",
-        identity: ResourceIdentity::Key(&["$"]),
-        ..Inventory::LOWER_NEXT_REGION
-    },
+    Inventory::key(
+        "ListRequesterGateways",
+        "gatewayIds",
+        &["$"],
+        Inventory::LOWER_NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListResponderGateways",
+        "gatewayIds",
+        &["$"],
+        Inventory::LOWER_NEXT_REGION,
+    ),
 ];

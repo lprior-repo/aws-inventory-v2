@@ -1,38 +1,30 @@
 use super::support::*;
 use crate::overlay::IdentityField;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("GetRegistry", denied(DenyReason::Content)),
-        (
-            "GetPublisher",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("publisherArn", "ListPublishers", "publisherArn")?,
-                queryable: vec![path("publisherArn")?],
-                exclude_response_members: vec![path("domainChallenge.recordValue")?],
-                ..super::regional_arn("$", "publisherArn", None)?
-            },
-        ),
-        arn_listing("ListRegistries", "registries", "registryArn", "nextToken")?,
-        arn_listing("ListPublishers", "items", "publisherArn", "nextToken")?,
-        (
-            "ListPublisherAssociations",
-            OperationOverlay {
-                queryable: vec![path("recordArn")?],
-                ..read(
-                    "items",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Selected(path("recordArn")?),
-                        IdentityField::Selected(path("publisher")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("GetRegistry", denied(DenyReason::Content)),
+    ("GetPublisher", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("publisherArn", "ListPublishers", "publisherArn")?,
+            queryable: vec![path("publisherArn")?],
+            exclude_response_members: vec![path("domainChallenge.recordValue")?],
+            ..super::regional_arn("$", "publisherArn", None)?
+        }),
+    arn_listing("ListRegistries", "registries", "registryArn", "nextToken")?,
+    arn_listing("ListPublishers", "items", "publisherArn", "nextToken")?,
+    ("ListPublisherAssociations", OperationOverlay {
+            queryable: vec![path("recordArn")?],
+            ..read(
+                "items",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Selected(path("recordArn")?),
+                    IdentityField::Selected(path("publisher")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+}}
 
 reviewed_deferrals! {
     "CreateRegistry" => Requires(&["name"], "Creates a new registry, a catalog that organizes registry records and defines their discovery authorization and record approval behavior. Creation is asynchronous: the registry begins in the CREATING status and becomes usable…"),

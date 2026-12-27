@@ -2,22 +2,17 @@ use super::support::*;
 
 const CLOUDHSM_CLASSIC_RETIRED: &str = "AWS CloudHSM Classic reached end of support on April 1, 2020; use CloudHSM v2 for current inventory.";
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("DescribeHapg", deferred(CLOUDHSM_CLASSIC_RETIRED)),
-        ("DescribeHsm", deferred(CLOUDHSM_CLASSIC_RETIRED)),
-        ("DescribeLunaClient", denied(DenyReason::Content)),
-        ("ListHapgs", deferred(CLOUDHSM_CLASSIC_RETIRED)),
-        ("ListHsms", deferred(CLOUDHSM_CLASSIC_RETIRED)),
-    ])
-}
+plans! { part_0 {
+    ("DescribeHapg", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+    ("DescribeHsm", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+    ("DescribeLunaClient", denied(DenyReason::Content)),
+    ("ListHapgs", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+    ("ListHsms", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "ListLunaClients",
-        deferred(CLOUDHSM_CLASSIC_RETIRED),
-    )])
-}
+plans! { part_1 {
+    ("ListLunaClients", deferred(CLOUDHSM_CLASSIC_RETIRED)),
+}}
 
 reviewed_deferrals! {
     "AddTagsToResource" => Requires(&["ResourceArn", "TagList"], "This is documentation for AWS CloudHSM Classic . For more information, see AWS CloudHSM Classic FAQs , the AWS CloudHSM Classic User Guide , and the AWS CloudHSM Classic API Reference . For information about the current version…"),

@@ -81,16 +81,10 @@ pub struct ImportSuggestion {
 }
 
 impl ImportSuggestion {
-    pub fn format(&self) -> DeclaredConfigSource {
-        self.format
-    }
-
-    pub fn target(&self) -> &str {
-        &self.target
-    }
-
-    pub fn native_id(&self) -> &str {
-        &self.native_id
+    read_fields! {
+        value format: DeclaredConfigSource;
+        borrow target: &str;
+        borrow native_id: &str;
     }
 
     pub fn command(&self) -> Option<&ImportCommand> {

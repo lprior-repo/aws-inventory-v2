@@ -134,16 +134,10 @@ impl<'a> CeDimension<'a> {
         })
     }
 
-    pub const fn kind(self) -> DimensionKind {
-        self.kind
-    }
-
-    pub const fn name(self) -> &'a str {
-        self.name
-    }
-
-    pub const fn key(self) -> Option<&'a str> {
-        self.key
+    read_fields! {
+        const_take kind: DimensionKind;
+        const_take name: &'a str;
+        const_take key: Option<&'a str>;
     }
 }
 
@@ -225,16 +219,10 @@ pub struct CeProvenance<'a> {
 }
 
 impl<'a> CeProvenance<'a> {
-    pub const fn source_id(self) -> &'a str {
-        self.source_id
-    }
-
-    pub const fn period_index(self) -> usize {
-        self.period_index
-    }
-
-    pub const fn group_index(self) -> usize {
-        self.group_index
+    read_fields! {
+        const_take source_id: &'a str;
+        const_take period_index: usize;
+        const_take group_index: usize;
     }
 }
 
@@ -272,28 +260,13 @@ pub struct CostPoint<'a> {
 }
 
 impl<'a> CostPoint<'a> {
-    pub const fn period(self) -> CePeriod {
-        self.period
-    }
-
-    pub const fn key(&self) -> CeGroupKey<'a> {
-        self.key
-    }
-
-    pub const fn metric(self) -> CeMetric {
-        self.metric
-    }
-
-    pub const fn amount(self) -> Money {
-        self.amount
-    }
-
-    pub const fn estimated(self) -> bool {
-        self.estimated
-    }
-
-    pub const fn provenance(self) -> CeProvenance<'a> {
-        self.provenance
+    read_fields! {
+        const_take period: CePeriod;
+        const_value key: CeGroupKey<'a>;
+        const_take metric: CeMetric;
+        const_take amount: Money;
+        const_take estimated: bool;
+        const_take provenance: CeProvenance<'a>;
     }
 }
 
@@ -306,20 +279,11 @@ pub struct CeCoverage {
 }
 
 impl CeCoverage {
-    pub const fn status(self) -> CoverageStatus {
-        self.status
-    }
-
-    pub const fn periods_observed(self) -> usize {
-        self.periods_observed
-    }
-
-    pub const fn groups_observed(self) -> usize {
-        self.groups_observed
-    }
-
-    pub const fn estimated_periods(self) -> usize {
-        self.estimated_periods
+    read_fields! {
+        const_take status: CoverageStatus;
+        const_take periods_observed: usize;
+        const_take groups_observed: usize;
+        const_take estimated_periods: usize;
     }
 }
 
@@ -331,16 +295,10 @@ pub struct CeObservation<'a> {
 }
 
 impl<'a> CeObservation<'a> {
-    pub const fn source_id(&self) -> &'a str {
-        self.source_id
-    }
-
-    pub fn points(&self) -> &[CostPoint<'a>] {
-        &self.points
-    }
-
-    pub const fn coverage(&self) -> CeCoverage {
-        self.coverage
+    read_fields! {
+        const_value source_id: &'a str;
+        borrow points: &[CostPoint<'a>];
+        const_value coverage: CeCoverage;
     }
 }
 

@@ -1,28 +1,28 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListReputationEntities",
-        items: "ReputationEntities",
-        identity: ResourceIdentity::Key(&["ReputationEntityReference", "ReputationEntityType"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListCustomVerificationEmailTemplates",
-        items: "CustomVerificationEmailTemplates",
-        identity: ResourceIdentity::Key(&["TemplateName"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListDeliverabilityTestReports",
-        items: "DeliverabilityTestReports",
-        identity: ResourceIdentity::Key(&["ReportId"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListRecommendations",
-        items: "Recommendations",
-        identity: ResourceIdentity::Key(&["ResourceArn", "Type"]),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::key(
+        "ListReputationEntities",
+        "ReputationEntities",
+        &["ReputationEntityReference", "ReputationEntityType"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListCustomVerificationEmailTemplates",
+        "CustomVerificationEmailTemplates",
+        &["TemplateName"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListDeliverabilityTestReports",
+        "DeliverabilityTestReports",
+        &["ReportId"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListRecommendations",
+        "Recommendations",
+        &["ResourceArn", "Type"],
+        Inventory::NEXT_REGION,
+    ),
 ];

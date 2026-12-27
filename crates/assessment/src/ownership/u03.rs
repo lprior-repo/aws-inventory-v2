@@ -154,23 +154,13 @@ impl ServiceOwnerDirectoryFact {
         )
     }
 
-    pub fn service(&self) -> &ResourceKey {
-        &self.service
-    }
-    pub fn owner_resource(&self) -> &ResourceKey {
-        &self.owner_resource
-    }
-    pub fn owner(&self) -> &OwnerId {
-        &self.owner
-    }
-    pub fn source_ref(&self) -> &SourceRef {
-        &self.source_ref
-    }
-    pub const fn source(&self) -> EdgeSource {
-        self.source
-    }
-    pub const fn coverage(&self) -> ScopeOutcome {
-        self.coverage
+    read_fields! {
+        borrow service: &ResourceKey;
+        borrow owner_resource: &ResourceKey;
+        borrow owner: &OwnerId;
+        borrow source_ref: &SourceRef;
+        const_value source: EdgeSource;
+        const_value coverage: ScopeOutcome;
     }
 }
 
@@ -237,17 +227,11 @@ pub struct InheritanceCandidate {
 }
 
 impl InheritanceCandidate {
-    pub fn owner(&self) -> &OwnerId {
-        &self.owner
-    }
-    pub const fn source_strategy(&self) -> OwnershipStrategy {
-        self.source_strategy
-    }
-    pub const fn priority(&self) -> u8 {
-        self.priority
-    }
-    pub fn source_ref(&self) -> &SourceRef {
-        &self.source_ref
+    read_fields! {
+        borrow owner: &OwnerId;
+        const_value source_strategy: OwnershipStrategy;
+        const_value priority: u8;
+        borrow source_ref: &SourceRef;
     }
     pub fn direct_candidate(&self) -> Option<&DirectCandidate> {
         self.direct_candidate.as_ref()

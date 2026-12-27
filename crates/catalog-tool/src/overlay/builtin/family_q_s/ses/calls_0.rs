@@ -1,49 +1,43 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListConfigurationSets",
-        items: "ConfigurationSets",
-        identity: ResourceIdentity::Template(
-            "arn:{partition}:ses:{region}:{account}:configuration-set/{Name}",
-            &["Name"],
-        ),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListIdentities",
-        items: "Identities",
-        identity: ResourceIdentity::Template(
-            "arn:{partition}:ses:{region}:{account}:identity/{$}",
-            &["$"],
-        ),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListReceiptRuleSets",
-        items: "RuleSets",
-        identity: ResourceIdentity::Key(&["Name"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListTemplates",
-        items: "TemplatesMetadata",
-        identity: ResourceIdentity::Template(
-            "arn:{partition}:ses:{region}:{account}:template/{Name}",
-            &["Name"],
-        ),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListReceiptFilters",
-        items: "Filters",
-        identity: ResourceIdentity::Key(&["Name"]),
-        ..Inventory::NONE_REGION
-    },
-    Inventory {
-        operation: "ListCustomVerificationEmailTemplates",
-        items: "CustomVerificationEmailTemplates",
-        identity: ResourceIdentity::Key(&["TemplateName"]),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::template(
+        "ListConfigurationSets",
+        "ConfigurationSets",
+        "arn:{partition}:ses:{region}:{account}:configuration-set/{Name}",
+        &["Name"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::template(
+        "ListIdentities",
+        "Identities",
+        "arn:{partition}:ses:{region}:{account}:identity/{$}",
+        &["$"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListReceiptRuleSets",
+        "RuleSets",
+        &["Name"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::template(
+        "ListTemplates",
+        "TemplatesMetadata",
+        "arn:{partition}:ses:{region}:{account}:template/{Name}",
+        &["Name"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListReceiptFilters",
+        "Filters",
+        &["Name"],
+        Inventory::NONE_REGION,
+    ),
+    Inventory::key(
+        "ListCustomVerificationEmailTemplates",
+        "CustomVerificationEmailTemplates",
+        &["TemplateName"],
+        Inventory::NEXT_REGION,
+    ),
 ];

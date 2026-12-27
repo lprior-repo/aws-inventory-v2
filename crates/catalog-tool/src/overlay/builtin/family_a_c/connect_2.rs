@@ -1,14 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "UpdateViewContent",
-        deferred_missing_binding(
-            &["InstanceId", "ViewId", "Status", "Content"],
-            "Updates the view content of the given view identifier in the specified Connect Customer instance. It performs content validation if Status is set to SAVED and performs full content validation if Status is PUBLISHED . Note that…",
-        ),
-    )])
-}
+plans! { part_1 {
+    ("UpdateViewContent", deferred_missing_binding(&["InstanceId", "ViewId", "Status", "Content"], "Updates the view content of the given view identifier in the specified Connect Customer instance. It performs content validation if Status is set to SAVED and performs full content validation if Status is PUBLISHED . Note that…")),
+}}
 
 reviewed_deferrals! {
     "UpdateParticipantAuthentication" => Requires(&["State", "InstanceId"], "Instructs Connect Customer to resume the authentication process. The subsequent actions depend on the request body contents: If a code is provided : Connect retrieves the identity information from Amazon Cognito and imports it…"),

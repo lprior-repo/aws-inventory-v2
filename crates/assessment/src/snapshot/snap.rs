@@ -73,16 +73,10 @@ impl<'a> Snapshot<'a> {
         }
     }
 
-    pub fn identity(&self) -> &SnapshotIdentity<'a> {
-        &self.identity
-    }
-
-    pub fn finished_at_ms(&self) -> i64 {
-        self.finished_at_ms
-    }
-
-    pub const fn generation(&self) -> [u8; 32] {
-        self.generation
+    read_fields! {
+        borrow identity: &SnapshotIdentity<'a>;
+        value finished_at_ms: i64;
+        const_value generation: [u8; 32];
     }
 
     pub fn section(&self, kind: s01::SectionKind) -> Option<VerifiedSection<'a>> {

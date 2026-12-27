@@ -1,17 +1,13 @@
-use super::support::{entries, kkey, op, page, reviewed_with_model_deferrals};
+use super::support::{inventory_rows, kkey, page, reviewed_with_model_deferrals};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "dlm",
-        entries(&[op(
-            "GetLifecyclePolicies",
-            "Policies",
-            kkey(&["PolicyId"]),
-            page(),
-        )
-        .tags("Tags")
-        .query(&["PolicyId", "State", "PolicyType"])])?,
+        inventory_rows! {
+            "GetLifecyclePolicies" => listed("Policies", kkey(&["PolicyId"]), page(),
+                &["PolicyId", "State", "PolicyType"]).tags("Tags"),
+        }?,
         &[super::s_dlm_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,
@@ -19,11 +15,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 // Explicit deferrals; use the pinned model only to render their diagnostics.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CreateLifecyclePolicy",
-    "DeleteLifecyclePolicy",
-    "ListTagsForResource",
-    "TagResource",
-    "UntagResource",
-    "UpdateLifecyclePolicy",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    CreateLifecyclePolicy, DeleteLifecyclePolicy, ListTagsForResource, TagResource, UntagResource,
+    UpdateLifecyclePolicy,
+}

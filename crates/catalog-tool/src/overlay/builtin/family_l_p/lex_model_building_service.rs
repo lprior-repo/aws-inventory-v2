@@ -1,65 +1,61 @@
-use super::policy::{Group, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::Group;
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateBotVersion",
-            "CreateIntentVersion",
-            "CreateSlotTypeVersion",
-            "DeleteBot",
-            "DeleteBotAlias",
-            "DeleteBotChannelAssociation",
-            "DeleteBotVersion",
-            "DeleteIntent",
-            "DeleteIntentVersion",
-            "DeleteSlotType",
-            "DeleteSlotTypeVersion",
-            "DeleteUtterances",
-            "PutBot",
-            "PutBotAlias",
-            "PutIntent",
-            "PutSlotType",
-            "StartImport",
-            "StartMigration",
-            "TagResource",
-            "UntagResource",
+        ops![
+            CreateBotVersion,
+            CreateIntentVersion,
+            CreateSlotTypeVersion,
+            DeleteBot,
+            DeleteBotAlias,
+            DeleteBotChannelAssociation,
+            DeleteBotVersion,
+            DeleteIntent,
+            DeleteIntentVersion,
+            DeleteSlotType,
+            DeleteSlotTypeVersion,
+            DeleteUtterances,
+            PutBot,
+            PutBotAlias,
+            PutIntent,
+            PutSlotType,
+            StartImport,
+            StartMigration,
+            TagResource,
+            UntagResource
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetBot"], "name, versionOrAlias"),
-    Group::context(&["GetBotAlias"], "name, botName"),
-    Group::context(&["GetBotAliases"], "botName"),
-    Group::context(&["GetBotChannelAssociation"], "name, botName, botAlias"),
-    Group::context(&["GetBotChannelAssociations"], "botName, botAlias"),
+    Group::context(ops![GetBot], "name, versionOrAlias"),
+    Group::context(ops![GetBotAlias], "name, botName"),
+    Group::context(ops![GetBotAliases], "botName"),
+    Group::context(ops![GetBotChannelAssociation], "name, botName, botAlias"),
+    Group::context(ops![GetBotChannelAssociations], "botName, botAlias"),
     Group::context(
-        &["GetBotVersions", "GetIntentVersions", "GetSlotTypeVersions"],
+        ops![GetBotVersions, GetIntentVersions, GetSlotTypeVersions],
         "name",
     ),
-    Group::context(&["GetBuiltinIntent"], "signature"),
-    Group::summary(&[
-        "GetBuiltinIntents",
-        "GetBuiltinSlotTypes",
-        "GetIntents",
-        "GetMigrations",
-        "GetSlotTypes",
+    Group::context(ops![GetBuiltinIntent], "signature"),
+    Group::summary(ops![
+        GetBuiltinIntents,
+        GetBuiltinSlotTypes,
+        GetIntents,
+        GetMigrations,
+        GetSlotTypes
     ]),
     Group::deny(
-        &["GetExport", "GetIntent", "GetSlotType", "GetUtterancesView"],
+        ops![GetExport, GetIntent, GetSlotType, GetUtterancesView],
         DenyReason::Content,
     ),
-    Group::context(&["GetImport"], "importId"),
-    Group::context(&["GetMigration"], "migrationId"),
+    Group::context(ops![GetImport], "importId"),
+    Group::context(ops![GetMigration], "migrationId"),
     Group::defer(
-        &["GetBots"],
+        ops![GetBots],
         "Amazon Lex V1 was retired on September 15, 2025; GetBots lists retired bots, so the operation remains noncallable.",
     ),
-    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::context(ops![ListTagsForResource], "resourceArn"),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("lex-model-building-service", GROUPS, &[])
-}
+define_overlay!("lex-model-building-service", GROUPS, &[]);

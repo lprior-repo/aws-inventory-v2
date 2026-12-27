@@ -1,40 +1,38 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "AddTags",
-            "CreateBatchPrediction",
-            "CreateDataSourceFromRDS",
-            "CreateDataSourceFromRedshift",
-            "CreateDataSourceFromS3",
-            "CreateEvaluation",
-            "CreateMLModel",
-            "CreateRealtimeEndpoint",
-            "DeleteBatchPrediction",
-            "DeleteDataSource",
-            "DeleteEvaluation",
-            "DeleteMLModel",
-            "DeleteRealtimeEndpoint",
-            "DeleteTags",
-            "UpdateBatchPrediction",
-            "UpdateDataSource",
-            "UpdateEvaluation",
-            "UpdateMLModel",
+        ops![
+            AddTags,
+            CreateBatchPrediction,
+            CreateDataSourceFromRDS,
+            CreateDataSourceFromRedshift,
+            CreateDataSourceFromS3,
+            CreateEvaluation,
+            CreateMLModel,
+            CreateRealtimeEndpoint,
+            DeleteBatchPrediction,
+            DeleteDataSource,
+            DeleteEvaluation,
+            DeleteMLModel,
+            DeleteRealtimeEndpoint,
+            DeleteTags,
+            UpdateBatchPrediction,
+            UpdateDataSource,
+            UpdateEvaluation,
+            UpdateMLModel
         ],
         DenyReason::Mutating,
     ),
-    Group::summary(&["DescribeDataSources"]),
-    Group::context(&["DescribeTags"], "ResourceId, ResourceType"),
-    Group::context(&["GetBatchPrediction"], "BatchPredictionId"),
-    Group::context(&["GetDataSource"], "DataSourceId"),
-    Group::context(&["GetEvaluation"], "EvaluationId"),
-    Group::context(&["GetMLModel"], "MLModelId"),
-    Group::deny(&["Predict"], DenyReason::Paid),
+    Group::summary(ops![DescribeDataSources]),
+    Group::context(ops![DescribeTags], "ResourceId, ResourceType"),
+    Group::context(ops![GetBatchPrediction], "BatchPredictionId"),
+    Group::context(ops![GetDataSource], "DataSourceId"),
+    Group::context(ops![GetEvaluation], "EvaluationId"),
+    Group::context(ops![GetMLModel], "MLModelId"),
+    Group::deny(ops![Predict], DenyReason::Paid),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -82,6 +80,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("machine-learning", GROUPS, RESOURCES)
-}
+define_overlay!("machine-learning", GROUPS, RESOURCES);

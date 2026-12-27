@@ -1,34 +1,32 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "ConfigureLogs",
-            "CreateAsset",
-            "CreatePackagingConfiguration",
-            "CreatePackagingGroup",
-            "DeleteAsset",
-            "DeletePackagingConfiguration",
-            "DeletePackagingGroup",
-            "TagResource",
-            "UntagResource",
-            "UpdatePackagingGroup",
+        ops![
+            ConfigureLogs,
+            CreateAsset,
+            CreatePackagingConfiguration,
+            CreatePackagingGroup,
+            DeleteAsset,
+            DeletePackagingConfiguration,
+            DeletePackagingGroup,
+            TagResource,
+            UntagResource,
+            UpdatePackagingGroup
         ],
         DenyReason::Mutating,
     ),
     Group::context(
-        &[
-            "DescribeAsset",
-            "DescribePackagingConfiguration",
-            "DescribePackagingGroup",
+        ops![
+            DescribeAsset,
+            DescribePackagingConfiguration,
+            DescribePackagingGroup
         ],
         "Id",
     ),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -58,6 +56,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mediapackage-vod", GROUPS, RESOURCES)
-}
+define_overlay!("mediapackage-vod", GROUPS, RESOURCES);

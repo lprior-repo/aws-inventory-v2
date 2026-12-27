@@ -1,9 +1,7 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "DescribeStacks",
-        OperationOverlay {
+plans! { part_0 {
+    ("DescribeStacks", OperationOverlay {
             exclude_response_members: vec![
                 path("Stacks.Parameters.ParameterValue")?,
                 path("Stacks.Outputs.OutputValue")?,
@@ -14,63 +12,25 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 Scope::Region,
                 token("NextToken", "NextToken")?,
             )?
-        },
-    )])
-}
+        }),
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "BatchDescribeTypeConfigurations",
-    "CancelUpdateStack",
-    "ContinueUpdateRollback",
-    "CreateChangeSet",
-    "CreateGeneratedTemplate",
-    "CreateStack",
-    "CreateStackInstances",
-    "CreateStackRefactor",
-    "CreateStackSet",
-    "DeleteChangeSet",
-    "DeleteGeneratedTemplate",
-    "DeleteStack",
-    "DeleteStackInstances",
-    "DescribeChangeSetHooks",
-    "DescribeGeneratedTemplate",
-    "DescribeResourceScan",
-    "DescribeStackInstance",
-    "DescribeStackRefactor",
-    "DescribeStackResource",
-    "DescribeStackResourceDrifts",
-    "DescribeStackSet",
-    "DescribeStackSetOperation",
-    "DetectStackSetDrift",
-    "ExecuteChangeSet",
-    "ExecuteStackRefactor",
-    "GetGeneratedTemplate",
-    "GetStackPolicy",
-    "ImportStacksToStackSet",
-    "ListChangeSets",
-    "ListImports",
-    "ListResourceScanRelatedResources",
-    "ListResourceScanResources",
-    "ListStackInstanceResourceDrifts",
-    "ListStackInstances",
-    "ListStackRefactorActions",
-    "ListStackSetAutoDeploymentTargets",
-    "ListStackSetOperationResults",
-    "ListStackSetOperations",
-    "RegisterType",
-    "RemoveAlias",
-    "SetAlias",
-    "SetStackPolicy",
-    "SetTypeConfiguration",
-    "SignalResource",
-    "StopStackSetOperation",
-    "UpdateGeneratedTemplate",
-    "UpdateStack",
-    "UpdateStackInstances",
-    "UpdateStackSet",
-    "UpdateTerminationProtection",
-];
+model_deferrals! { pub(super),
+    BatchDescribeTypeConfigurations, CancelUpdateStack, ContinueUpdateRollback, CreateChangeSet,
+    CreateGeneratedTemplate, CreateStack, CreateStackInstances, CreateStackRefactor, CreateStackSet,
+    DeleteChangeSet, DeleteGeneratedTemplate, DeleteStack, DeleteStackInstances,
+    DescribeChangeSetHooks, DescribeGeneratedTemplate, DescribeResourceScan, DescribeStackInstance,
+    DescribeStackRefactor, DescribeStackResource, DescribeStackResourceDrifts, DescribeStackSet,
+    DescribeStackSetOperation, DetectStackSetDrift, ExecuteChangeSet, ExecuteStackRefactor,
+    GetGeneratedTemplate, GetStackPolicy, ImportStacksToStackSet, ListChangeSets, ListImports,
+    ListResourceScanRelatedResources, ListResourceScanResources, ListStackInstanceResourceDrifts,
+    ListStackInstances, ListStackRefactorActions, ListStackSetAutoDeploymentTargets,
+    ListStackSetOperationResults, ListStackSetOperations, RegisterType, RemoveAlias, SetAlias,
+    SetStackPolicy, SetTypeConfiguration, SignalResource, StopStackSetOperation,
+    UpdateGeneratedTemplate, UpdateStack, UpdateStackInstances, UpdateStackSet,
+    UpdateTerminationProtection,
+}
 
 reviewed_deferrals! {
     "ActivateOrganizationsAccess" => Output("not an inventory record", "Activate trusted access with Organizations. With trusted access between StackSets and Organizations activated, the management account has permissions to create and manage StackSets for your organization."),

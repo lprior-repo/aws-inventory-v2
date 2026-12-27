@@ -1,85 +1,72 @@
-use super::{bind, inventory, path, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn list_profiles() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+const ROWS: &[Row] = &[
+    Row::arn(
+        "ListProfiles",
         "Profiles",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["Arn", "ProfileId", "As2Id", "ProfileType"])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_servers() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        "Arn",
+        Some(("NextToken", "NextToken")),
+        &["Arn", "ProfileId", "As2Id", "ProfileType"],
+    )
+    .page(100),
+    Row::arn(
+        "ListServers",
         "Servers",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "Arn",
-        "Domain",
-        "IdentityProviderType",
-        "EndpointType",
-        "LoggingRole",
-        "ServerId",
-        "State",
-        "UserCount",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_users() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        Some(("NextToken", "NextToken")),
+        &[
+            "Arn",
+            "Domain",
+            "IdentityProviderType",
+            "EndpointType",
+            "LoggingRole",
+            "ServerId",
+            "State",
+            "UserCount",
+        ],
+    )
+    .page(100),
+    Row::arn(
+        "ListUsers",
         "Users",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "Arn",
-        "HomeDirectory",
-        "HomeDirectoryType",
-        "Role",
-        "SshPublicKeyCount",
-        "UserName",
-    ])?;
-    operation.page_size = Some(100);
-    bind(&mut operation, "ServerId", "ListServers", "ServerId")?;
-    Ok(operation)
-}
-
-pub(super) fn list_web_apps() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        Some(("NextToken", "NextToken")),
+        &[
+            "Arn",
+            "HomeDirectory",
+            "HomeDirectoryType",
+            "Role",
+            "SshPublicKeyCount",
+            "UserName",
+        ],
+    )
+    .bind(&[BindingSpec::From("ServerId", "ListServers", "ServerId")])
+    .page(100),
+    Row::arn(
+        "ListWebApps",
         "WebApps",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "Arn",
-        "WebAppId",
-        "AccessEndpoint",
-        "WebAppEndpoint",
-        "EndpointType",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_workflows() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        Some(("NextToken", "NextToken")),
+        &[
+            "Arn",
+            "WebAppId",
+            "AccessEndpoint",
+            "WebAppEndpoint",
+            "EndpointType",
+        ],
+    )
+    .page(100),
+    Row::arn(
+        "ListWorkflows",
         "Workflows",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["WorkflowId", "Description", "Arn"])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        "Arn",
+        Some(("NextToken", "NextToken")),
+        &["WorkflowId", "Description", "Arn"],
+    )
+    .page(100),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

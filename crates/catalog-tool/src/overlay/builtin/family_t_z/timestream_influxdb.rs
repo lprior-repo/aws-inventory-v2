@@ -1,61 +1,11 @@
-use super::{Policy, bind, inventory, path, paths, reviewed, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope, ServiceOverlay};
+use super::rows::{BindingSpec, Row};
+use super::{Policy, reviewed};
+use crate::overlay::{NameError, OperationOverlay, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "timestream-influxdb",
-        vec![
-            (
-                "GetDbBackup",
-                get_db(
-                    arn_identity()?,
-                    "identifier",
-                    "ListDbBackups",
-                    BACKUP_GET_FIELDS,
-                )?,
-            ),
-            (
-                "GetDbCluster",
-                get_db(
-                    arn_identity()?,
-                    "dbClusterId",
-                    "ListDbClusters",
-                    CLUSTER_GET_FIELDS,
-                )?,
-            ),
-            (
-                "GetDbInstance",
-                get_db(
-                    arn_identity()?,
-                    "identifier",
-                    "ListDbInstances",
-                    INSTANCE_GET_FIELDS,
-                )?,
-            ),
-            (
-                "GetDbParameterGroup",
-                get_db(
-                    parameter_group_identity()?,
-                    "identifier",
-                    "ListDbParameterGroups",
-                    PARAMETER_GROUP_FIELDS,
-                )?,
-            ),
-            ("ListDbBackups", list_db(arn_identity()?, BACKUPS_FIELDS)?),
-            ("ListDbClusters", list_db(arn_identity()?, CLUSTERS_FIELDS)?),
-            (
-                "ListDbInstances",
-                list_db(arn_identity()?, INSTANCES_FIELDS)?,
-            ),
-            (
-                "ListDbInstancesForCluster",
-                list_cluster_instances(CLUSTER_INSTANCES_FIELDS)?,
-            ),
-            (
-                "ListDbParameterGroups",
-                list_db(parameter_group_identity()?, PARAMETER_GROUP_FIELDS)?,
-            ),
-        ],
+        plans()?,
         &[
             (
                 "CreateDbBackup CreateDbCluster CreateDbInstance CreateDbParameterGroup DeleteDbBackup DeleteDbCluster DeleteDbInstance RebootDbCluster RebootDbInstance RestoreFromDbBackup TagResource UntagResource UpdateDbCluster UpdateDbInstance",
@@ -66,45 +16,77 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
+fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(&[
+        Row::arn("GetDbBackup", "$", "arn", None, BACKUP_GET_FIELDS).bind(&[BindingSpec::From(
+            "identifier",
+            "ListDbBackups",
+            "id",
+        )]),
+        Row::arn("GetDbCluster", "$", "arn", None, CLUSTER_GET_FIELDS).bind(&[BindingSpec::From(
+            "dbClusterId",
+            "ListDbClusters",
+            "id",
+        )]),
+        Row::arn("GetDbInstance", "$", "arn", None, INSTANCE_GET_FIELDS)
+            .bind(&[BindingSpec::From("identifier", "ListDbInstances", "id")]),
+        Row::key(
+            "GetDbParameterGroup",
+            "$",
+            &["id"],
+            None,
+            PARAMETER_GROUP_FIELDS,
+        )
+        .bind(&[BindingSpec::From(
+            "identifier",
+            "ListDbParameterGroups",
+            "id",
+        )]),
+        Row::arn(
+            "ListDbBackups",
+            "items",
+            "arn",
+            Some(("nextToken", "nextToken")),
+            BACKUPS_FIELDS,
+        )
+        .page(100),
+        Row::arn(
+            "ListDbClusters",
+            "items",
+            "arn",
+            Some(("nextToken", "nextToken")),
+            CLUSTERS_FIELDS,
+        )
+        .page(100),
+        Row::arn(
+            "ListDbInstances",
+            "items",
+            "arn",
+            Some(("nextToken", "nextToken")),
+            INSTANCES_FIELDS,
+        )
+        .page(100),
+        Row::arn(
+            "ListDbInstancesForCluster",
+            "items",
+            "arn",
+            Some(("nextToken", "nextToken")),
+            CLUSTER_INSTANCES_FIELDS,
+        )
+        .bind(&[BindingSpec::From("dbClusterId", "ListDbClusters", "id")])
+        .page(100),
+        Row::key(
+            "ListDbParameterGroups",
+            "items",
+            &["id"],
+            Some(("nextToken", "nextToken")),
+            PARAMETER_GROUP_FIELDS,
+        )
+        .page(100),
+    ])
+}
+
 const PARAMETER_GROUP_FIELDS: &[&str] = &["id", "name", "arn", "description"];
-
-fn arn_identity() -> Result<Identity, NameError> {
-    Ok(Identity::Arn(path("arn")?))
-}
-
-fn parameter_group_identity() -> Result<Identity, NameError> {
-    Ok(Identity::Key(vec![path("id")?]))
-}
-
-fn get_db(
-    identity: Identity,
-    input: &str,
-    parent: &str,
-    fields: &[&str],
-) -> Result<OperationOverlay, NameError> {
-    let mut op = inventory("$", identity, Paginator::None, Scope::Region)?;
-    op.queryable = paths(fields)?;
-    bind(&mut op, input, parent, "id")?;
-    Ok(op)
-}
-
-fn list_db(identity: Identity, fields: &[&str]) -> Result<OperationOverlay, NameError> {
-    let mut op = inventory(
-        "items",
-        identity,
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    op.queryable = paths(fields)?;
-    op.page_size = Some(100);
-    Ok(op)
-}
-
-fn list_cluster_instances(fields: &[&str]) -> Result<OperationOverlay, NameError> {
-    let mut op = list_db(arn_identity()?, fields)?;
-    bind(&mut op, "dbClusterId", "ListDbClusters", "id")?;
-    Ok(op)
-}
 
 const BACKUP_GET_FIELDS: &[&str] = &[
     "id",

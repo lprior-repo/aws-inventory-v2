@@ -1,27 +1,10 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeScalableTargets",
-            deferred(
-                "Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources.",
-            ),
-        ),
-        (
-            "DescribeScalingPolicies",
-            deferred(
-                "Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources.",
-            ),
-        ),
-        (
-            "DescribeScheduledActions",
-            deferred(
-                "Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources.",
-            ),
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeScalableTargets", deferred("Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources.")),
+    ("DescribeScalingPolicies", deferred("Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources.")),
+    ("DescribeScheduledActions", deferred("Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources.")),
+}}
 
 reviewed_deferrals! {
     "DeleteScalingPolicy" => Requires(&["PolicyName", "ServiceNamespace", "ResourceId", "ScalableDimension"], "Deletes the specified scaling policy for an Application Auto Scaling scalable target. Deleting a step scaling policy deletes the underlying alarm action, but does not delete the CloudWatch alarm associated with the scaling…"),

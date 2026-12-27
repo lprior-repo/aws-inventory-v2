@@ -1,11 +1,9 @@
-use super::policy::{Group, compile};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::policy::Group;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[Group::defer(
-    &["GetBuyerDashboard"],
+    ops![GetBuyerDashboard],
     "Buyer dashboard is an embedded commerce-report URL, not resource inventory.",
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("marketplace-reporting", GROUPS, &[])
-}
+define_overlay!("marketplace-reporting", GROUPS, &[]);

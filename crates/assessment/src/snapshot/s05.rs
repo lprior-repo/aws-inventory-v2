@@ -114,17 +114,11 @@ impl<'a> Endpoint<'a> {
         })
     }
 
-    pub fn account(&self) -> &'a str {
-        self.account
-    }
-    pub fn region(&self) -> &'a str {
-        self.region
-    }
-    pub fn kind(&self) -> &'a str {
-        self.kind
-    }
-    pub fn id(&self) -> &'a str {
-        self.id
+    read_fields! {
+        value account: &'a str;
+        value region: &'a str;
+        value kind: &'a str;
+        value id: &'a str;
     }
 
     pub(super) fn from_key(key: &'a ResourceKey) -> Self {
@@ -358,18 +352,11 @@ impl<'a> Reference<'a> {
         Ok(self)
     }
 
-    pub fn components(&self) -> &[ReferenceTerm<'a>] {
-        &self.components
-    }
-
-    pub fn account(&self) -> &'a str {
-        self.account
-    }
-    pub fn region(&self) -> &'a str {
-        self.region
-    }
-    pub fn kind(&self) -> &'a str {
-        self.kind
+    read_fields! {
+        borrow components: &[ReferenceTerm<'a>];
+        value account: &'a str;
+        value region: &'a str;
+        value kind: &'a str;
     }
     pub fn mode(&self) -> RelationTargetMode {
         self.primary.mode()
@@ -781,17 +768,11 @@ impl<'a> ReferenceOutcome<'a> {
         )
     }
 
-    pub fn from(&self) -> Endpoint<'a> {
-        self.from
-    }
-    pub fn relation(&self) -> &'a str {
-        self.relation
-    }
-    pub fn provenance(&self) -> EdgeSource {
-        self.provenance
-    }
-    pub fn target(&self) -> &Reference<'a> {
-        &self.target
+    read_fields! {
+        value from: Endpoint<'a>;
+        value relation: &'a str;
+        value provenance: EdgeSource;
+        borrow target: &Reference<'a>;
     }
     pub fn resolution(&self) -> ResolutionStatus {
         match (&self.resolution, &self.verified) {

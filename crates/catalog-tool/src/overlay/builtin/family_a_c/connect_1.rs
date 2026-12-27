@@ -1,113 +1,57 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListContactFlowModules",
-            list_instance_items("ContactFlowModulesSummaryList")?,
-        ),
-        (
-            "ListContactFlows",
-            list_instance_items("ContactFlowSummaryList")?,
-        ),
-        ("ListDataTablePrimaryValues", denied(DenyReason::Content)),
-        ("ListDataTableValues", denied(DenyReason::Content)),
-        (
-            "ListHoursOfOperations",
-            list_instance_items("HoursOfOperationSummaryList")?,
-        ),
-    ])
-}
+plans! { part_0 {
+    ("ListContactFlowModules", list_instance_items("ContactFlowModulesSummaryList")?),
+    ("ListContactFlows", list_instance_items("ContactFlowSummaryList")?),
+    ("ListDataTablePrimaryValues", denied(DenyReason::Content)),
+    ("ListDataTableValues", denied(DenyReason::Content)),
+    ("ListHoursOfOperations", list_instance_items("HoursOfOperationSummaryList")?),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListInstances",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "InstanceSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListPhoneNumbersV2",
-            OperationOverlay {
-                queryable: vec![path("PhoneNumberArn")?],
-                exclude_response_members: vec![path("ListPhoneNumbersSummaryList.PhoneNumber")?],
-                ..read(
-                    "ListPhoneNumbersSummaryList",
-                    Identity::Arn(path("PhoneNumberArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        ("ListPrompts", list_instance_items("PromptSummaryList")?),
-        ("ListQueues", list_instance_items("QueueSummaryList")?),
-        (
-            "ListQuickConnects",
-            list_instance_items("QuickConnectSummaryList")?,
-        ),
-        (
-            "ListRealtimeContactAnalysisSegmentsV2",
-            denied(DenyReason::Content),
-        ),
-    ])
-}
+plans! { part_1 {
+    ("ListInstances", project!(
+            read("InstanceSummaryList", arn("Arn")?, Scope::Region, token("NextToken", "NextToken")?)?, ["Arn"])),
+    ("ListPhoneNumbersV2", OperationOverlay {
+            queryable: vec![path("PhoneNumberArn")?],
+            exclude_response_members: vec![path("ListPhoneNumbersSummaryList.PhoneNumber")?],
+            ..read(
+                "ListPhoneNumbersSummaryList",
+                Identity::Arn(path("PhoneNumberArn")?),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+    ("ListPrompts", list_instance_items("PromptSummaryList")?),
+    ("ListQueues", list_instance_items("QueueSummaryList")?),
+    ("ListQuickConnects", list_instance_items("QuickConnectSummaryList")?),
+    ("ListRealtimeContactAnalysisSegmentsV2", denied(DenyReason::Content)),
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListRoutingProfiles",
-            list_instance_items("RoutingProfileSummaryList")?,
-        ),
-        (
-            "ListSecurityProfiles",
-            list_instance_items("SecurityProfileSummaryList")?,
-        ),
-        (
-            "ListTrafficDistributionGroups",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "TrafficDistributionGroupSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListUserHierarchyGroups",
-            list_instance_items("UserHierarchyGroupSummaryList")?,
-        ),
-        ("ListUsers", list_instance_items("UserSummaryList")?),
-        (
-            "ListViews",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("InstanceId", "ListInstances", "Id")?,
-                fixed: [(
-                    path("Type")?,
-                    FixedValue::String("CUSTOMER_MANAGED".to_owned()),
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "ViewsSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_2 {
+    ("ListRoutingProfiles", list_instance_items("RoutingProfileSummaryList")?),
+    ("ListSecurityProfiles", list_instance_items("SecurityProfileSummaryList")?),
+    ("ListTrafficDistributionGroups", project!(
+            read("TrafficDistributionGroupSummaryList", arn("Arn")?, Scope::Region, token("NextToken", "NextToken")?)?, ["Arn"])),
+    ("ListUserHierarchyGroups", list_instance_items("UserHierarchyGroupSummaryList")?),
+    ("ListUsers", list_instance_items("UserSummaryList")?),
+    ("ListViews", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("InstanceId", "ListInstances", "Id")?,
+            fixed: [(
+                path("Type")?,
+                FixedValue::String("CUSTOMER_MANAGED".to_owned()),
+            )]
+            .into_iter()
+            .collect(),
+            queryable: vec![path("Arn")?],
+            ..read(
+                "ViewsSummaryList",
+                Identity::Arn(path("Arn")?),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+}}
 
 fn list_instance_items(items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {

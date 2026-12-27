@@ -57,16 +57,10 @@ pub struct DeclaredConfigPreview {
 }
 
 impl DeclaredConfigPreview {
-    pub fn declaration_id(&self) -> &str {
-        &self.declaration_id
-    }
-
-    pub fn configuration(&self) -> &DeclaredConfiguration {
-        &self.configuration
-    }
-
-    pub fn source(&self) -> DeclaredConfigSource {
-        self.source
+    read_fields! {
+        borrow declaration_id: &str;
+        borrow configuration: &DeclaredConfiguration;
+        value source: DeclaredConfigSource;
     }
 
     pub fn identity(&self) -> DeclaredIdentity<'_> {

@@ -171,20 +171,11 @@ pub struct CapacityScopeCoverage {
 }
 
 impl CapacityScopeCoverage {
-    pub fn account(&self) -> &AccountId {
-        &self.account
-    }
-
-    pub fn region(&self) -> &Region {
-        &self.region
-    }
-
-    pub const fn unit(&self) -> CapacityUnit {
-        self.unit
-    }
-
-    pub const fn state(&self) -> CapacityCoverageState {
-        self.state
+    read_fields! {
+        borrow account: &AccountId;
+        borrow region: &Region;
+        const_value unit: CapacityUnit;
+        const_value state: CapacityCoverageState;
     }
 }
 
@@ -200,32 +191,14 @@ pub struct CapacityTotal {
 }
 
 impl CapacityTotal {
-    pub fn account(&self) -> &AccountId {
-        &self.account
-    }
-
-    pub fn region(&self) -> &Region {
-        &self.region
-    }
-
-    pub const fn unit(&self) -> CapacityUnit {
-        self.unit
-    }
-
-    pub const fn measure(&self) -> CapacityMeasure {
-        self.measure
-    }
-
-    pub const fn observed(&self) -> Option<u64> {
-        self.observed
-    }
-
-    pub const fn known_resources(&self) -> usize {
-        self.known_resources
-    }
-
-    pub const fn state(&self) -> CapacityTotalState {
-        self.state
+    read_fields! {
+        borrow account: &AccountId;
+        borrow region: &Region;
+        const_value unit: CapacityUnit;
+        const_value measure: CapacityMeasure;
+        const_value observed: Option<u64>;
+        const_value known_resources: usize;
+        const_value state: CapacityTotalState;
     }
 }
 
@@ -291,28 +264,13 @@ pub struct CapacityInventory {
 }
 
 impl CapacityInventory {
-    pub fn coverage(&self) -> &[CapacityScopeCoverage] {
-        &self.coverage
-    }
-
-    pub fn relationship_coverage(&self) -> &[CapacityRelationshipCoverage] {
-        &self.relationship_coverage
-    }
-
-    pub fn resources(&self) -> &[CapacityResource] {
-        &self.resources
-    }
-
-    pub fn totals(&self) -> &[CapacityTotal] {
-        &self.totals
-    }
-
-    pub fn relationships(&self) -> &[CapacityRelationshipTotal] {
-        &self.relationships
-    }
-
-    pub fn unresolved(&self) -> &[UnresolvedCapacity] {
-        &self.unresolved
+    read_fields! {
+        borrow coverage: &[CapacityScopeCoverage];
+        borrow relationship_coverage: &[CapacityRelationshipCoverage];
+        borrow resources: &[CapacityResource];
+        borrow totals: &[CapacityTotal];
+        borrow relationships: &[CapacityRelationshipTotal];
+        borrow unresolved: &[UnresolvedCapacity];
     }
 
     pub const fn is_complete(&self) -> bool {

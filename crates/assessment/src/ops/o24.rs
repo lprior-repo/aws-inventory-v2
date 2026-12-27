@@ -74,23 +74,13 @@ pub struct SupportTierWindow<'a> {
 }
 
 impl SupportTierWindow<'_> {
-    pub const fn item(&self) -> SupportRateItem<'_> {
-        self.item
-    }
-    pub const fn tier(&self) -> ExtendedSupportTier {
-        self.tier
-    }
-    pub const fn start(&self) -> PriceInstant {
-        self.start
-    }
-    pub const fn end(&self) -> PriceInstant {
-        self.end
-    }
-    pub const fn usage_type(&self) -> &str {
-        self.usage_type
-    }
-    pub const fn source_id(&self) -> &str {
-        self.source_id
+    read_fields! {
+        const_value item: SupportRateItem<'_>;
+        const_value tier: ExtendedSupportTier;
+        const_value start: PriceInstant;
+        const_value end: PriceInstant;
+        const_value usage_type: &str;
+        const_value source_id: &str;
     }
 }
 

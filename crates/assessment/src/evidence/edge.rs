@@ -139,17 +139,11 @@ impl<'a> NeighborhoodIdentity<'a> {
         }
     }
 
-    pub fn account(&self) -> &'a str {
-        self.account
-    }
-    pub fn region(&self) -> &'a str {
-        self.region
-    }
-    pub fn kind(&self) -> &'a str {
-        self.kind
-    }
-    pub fn id(&self) -> &'a str {
-        self.id
+    read_fields! {
+        value account: &'a str;
+        value region: &'a str;
+        value kind: &'a str;
+        value id: &'a str;
     }
 }
 
@@ -356,24 +350,12 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
             .is_some_and(|source| std::ptr::eq(source, outcome))
     }
 
-    pub fn source(&self) -> Option<&'scope ReferenceOutcome<'data>> {
-        self.source
-    }
-
-    pub fn target(&self) -> Endpoint<'data> {
-        self.target
-    }
-
-    pub fn expected_count(&self) -> usize {
-        self.expected_count
-    }
-
-    pub fn outcomes(&self) -> &'scope [ScopeOutcome] {
-        self.outcomes
-    }
-
-    pub fn state(&self) -> ScopeState {
-        self.state
+    read_fields! {
+        value source: Option<&'scope ReferenceOutcome<'data>>;
+        value target: Endpoint<'data>;
+        value expected_count: usize;
+        value outcomes: &'scope [ScopeOutcome];
+        value state: ScopeState;
     }
 
     pub fn completeness(&self) -> ScopeCompleteness {
@@ -550,28 +532,13 @@ pub struct Neighborhood<'query, 'index, 'data, 'scope> {
 }
 
 impl<'query, 'index, 'data, 'scope> Neighborhood<'query, 'index, 'data, 'scope> {
-    pub fn forward(&self) -> &'query [&'index ReferenceOutcome<'data>] {
-        self.forward
-    }
-
-    pub fn reverse(&self) -> &'query [ReverseReference<'index, 'data>] {
-        self.reverse
-    }
-
-    pub fn reference_state(&self) -> ReferenceState {
-        self.reference_state
-    }
-
-    pub fn scope_outcomes(&self) -> Option<&'scope [ScopeOutcome]> {
-        self.scope_outcomes
-    }
-
-    pub fn scope_source(&self) -> Option<&'scope ReferenceOutcome<'data>> {
-        self.scope_source
-    }
-
-    pub fn expected_scope_count(&self) -> Option<usize> {
-        self.expected_scope_count
+    read_fields! {
+        value forward: &'query [&'index ReferenceOutcome<'data>];
+        value reverse: &'query [ReverseReference<'index, 'data>];
+        value reference_state: ReferenceState;
+        value scope_outcomes: Option<&'scope [ScopeOutcome]>;
+        value scope_source: Option<&'scope ReferenceOutcome<'data>>;
+        value expected_scope_count: Option<usize>;
     }
 
     pub fn authority_snapshot(&self) -> Option<&'scope AuthoritySnapshot<'data>> {

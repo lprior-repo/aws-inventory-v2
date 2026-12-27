@@ -1,14 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "DescribeDomains",
-        OperationOverlay {
-            queryable: vec![path("ARN")?],
-            ..super::regional_arn("DomainStatusList", "ARN", None)?
-        },
-    )])
-}
+plans! { part_0 {
+    ("DescribeDomains", project!(super::regional_arn("DomainStatusList", "ARN", None)?, ["ARN"])),
+}}
 
 reviewed_deferrals! {
     "BuildSuggesters" => Requires(&["DomainName"], "Indexes the search suggestions. For more information, see Configuring Suggesters in the Amazon CloudSearch Developer Guide ."),

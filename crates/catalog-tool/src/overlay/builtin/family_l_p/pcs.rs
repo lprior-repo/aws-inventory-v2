@@ -1,34 +1,32 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateCluster",
-            "CreateComputeNodeGroup",
-            "CreateQueue",
-            "DeleteCluster",
-            "DeleteComputeNodeGroup",
-            "DeleteQueue",
-            "RegisterComputeNodeGroupInstance",
-            "TagResource",
-            "UntagResource",
-            "UpdateCluster",
-            "UpdateComputeNodeGroup",
-            "UpdateQueue",
+        ops![
+            CreateCluster,
+            CreateComputeNodeGroup,
+            CreateQueue,
+            DeleteCluster,
+            DeleteComputeNodeGroup,
+            DeleteQueue,
+            RegisterComputeNodeGroupInstance,
+            TagResource,
+            UntagResource,
+            UpdateCluster,
+            UpdateComputeNodeGroup,
+            UpdateQueue
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetCluster"], "clusterIdentifier"),
+    Group::context(ops![GetCluster], "clusterIdentifier"),
     Group::context(
-        &["GetComputeNodeGroup"],
+        ops![GetComputeNodeGroup],
         "clusterIdentifier, computeNodeGroupIdentifier",
     ),
-    Group::context(&["GetQueue"], "clusterIdentifier, queueIdentifier"),
-    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::context(ops![GetQueue], "clusterIdentifier, queueIdentifier"),
+    Group::context(ops![ListTagsForResource], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -64,6 +62,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("pcs", GROUPS, RESOURCES)
-}
+define_overlay!("pcs", GROUPS, RESOURCES);

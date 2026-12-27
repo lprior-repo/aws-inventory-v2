@@ -1,137 +1,102 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeDomain",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [
-                    (
-                        path("domain")?,
-                        Binding::From {
-                            operation: name("ListDomains")?,
-                            path: path("name")?,
-                        },
-                    ),
-                    (
-                        path("domainOwner")?,
-                        Binding::From {
-                            operation: name("ListDomains")?,
-                            path: path("owner")?,
-                        },
-                    ),
-                ]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("domain", "arn", None)?
-            },
-        ),
-        (
-            "DescribeRepository",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [
-                    (
-                        path("domain")?,
-                        Binding::From {
-                            operation: name("ListRepositories")?,
-                            path: path("domainName")?,
-                        },
-                    ),
-                    (
-                        path("repository")?,
-                        Binding::From {
-                            operation: name("ListRepositories")?,
-                            path: path("name")?,
-                        },
-                    ),
-                    (
-                        path("domainOwner")?,
-                        Binding::From {
-                            operation: name("ListRepositories")?,
-                            path: path("domainOwner")?,
-                        },
-                    ),
-                ]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("repository", "arn", None)?
-            },
-        ),
-        ("GetAuthorizationToken", denied(DenyReason::Secret)),
-    ])
-}
+plans! { part_0 {
+    ("DescribeDomain", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: [
+                (
+                    path("domain")?,
+                    Binding::From {
+                        operation: name("ListDomains")?,
+                        path: path("name")?,
+                    },
+                ),
+                (
+                    path("domainOwner")?,
+                    Binding::From {
+                        operation: name("ListDomains")?,
+                        path: path("owner")?,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            queryable: vec![path("arn")?],
+            ..super::regional_arn("domain", "arn", None)?
+        }),
+    ("DescribeRepository", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: [
+                (
+                    path("domain")?,
+                    Binding::From {
+                        operation: name("ListRepositories")?,
+                        path: path("domainName")?,
+                    },
+                ),
+                (
+                    path("repository")?,
+                    Binding::From {
+                        operation: name("ListRepositories")?,
+                        path: path("name")?,
+                    },
+                ),
+                (
+                    path("domainOwner")?,
+                    Binding::From {
+                        operation: name("ListRepositories")?,
+                        path: path("domainOwner")?,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            queryable: vec![path("arn")?],
+            ..super::regional_arn("repository", "arn", None)?
+        }),
+    ("GetAuthorizationToken", denied(DenyReason::Secret)),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing("ListDomains", "domains", "arn", "nextToken")?,
-        (
-            "ListPackageGroups",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [
-                    (
-                        path("domain")?,
-                        Binding::From {
-                            operation: name("ListDomains")?,
-                            path: path("name")?,
-                        },
-                    ),
-                    (
-                        path("domainOwner")?,
-                        Binding::From {
-                            operation: name("ListDomains")?,
-                            path: path("owner")?,
-                        },
-                    ),
-                ]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("packageGroups", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        arn_listing("ListRepositories", "repositories", "arn", "nextToken")?,
-    ])
-}
+plans! { part_1 {
+    arn_listing("ListDomains", "domains", "arn", "nextToken")?,
+    ("ListPackageGroups", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: [
+                (
+                    path("domain")?,
+                    Binding::From {
+                        operation: name("ListDomains")?,
+                        path: path("name")?,
+                    },
+                ),
+                (
+                    path("domainOwner")?,
+                    Binding::From {
+                        operation: name("ListDomains")?,
+                        path: path("owner")?,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            queryable: vec![path("arn")?],
+            ..super::regional_arn("packageGroups", "arn", Some(("nextToken", "nextToken")))?
+        }),
+    arn_listing("ListRepositories", "repositories", "arn", "nextToken")?,
+}}
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateExternalConnection",
-    "CreateDomain",
-    "CreateRepository",
-    "DeleteDomain",
-    "DeleteDomainPermissionsPolicy",
-    "DeletePackage",
-    "DeletePackageGroup",
-    "DeleteRepository",
-    "DeleteRepositoryPermissionsPolicy",
-    "DescribePackage",
-    "DescribePackageGroup",
-    "DescribePackageVersion",
-    "DisassociateExternalConnection",
-    "GetAssociatedPackageGroup",
-    "GetDomainPermissionsPolicy",
-    "GetPackageVersionAsset",
-    "GetPackageVersionReadme",
-    "GetRepositoryEndpoint",
-    "GetRepositoryPermissionsPolicy",
-    "ListAllowedRepositoriesForGroup",
-    "ListPackageVersionAssets",
-    "ListPackageVersionDependencies",
-    "ListPackageVersions",
-    "ListPackages",
-    "ListRepositoriesInDomain",
-    "ListTagsForResource",
-    "PublishPackageVersion",
-    "PutPackageOriginConfiguration",
-    "TagResource",
-    "UntagResource",
-    "UpdatePackageGroupOriginConfiguration",
-    "UpdateRepository",
-];
+model_deferrals! { pub(super),
+    AssociateExternalConnection, CreateDomain, CreateRepository, DeleteDomain,
+    DeleteDomainPermissionsPolicy, DeletePackage, DeletePackageGroup, DeleteRepository,
+    DeleteRepositoryPermissionsPolicy, DescribePackage, DescribePackageGroup,
+    DescribePackageVersion, DisassociateExternalConnection, GetAssociatedPackageGroup,
+    GetDomainPermissionsPolicy, GetPackageVersionAsset, GetPackageVersionReadme,
+    GetRepositoryEndpoint, GetRepositoryPermissionsPolicy, ListAllowedRepositoriesForGroup,
+    ListPackageVersionAssets, ListPackageVersionDependencies, ListPackageVersions, ListPackages,
+    ListRepositoriesInDomain, ListTagsForResource, PublishPackageVersion,
+    PutPackageOriginConfiguration, TagResource, UntagResource,
+    UpdatePackageGroupOriginConfiguration, UpdateRepository,
+}
 
 reviewed_deferrals! {
     "CopyPackageVersions" => Requires(&["domain", "sourceRepository", "destinationRepository", "format", "package"], "Copies package versions from one repository to another repository in the same domain. You must specify versions or versionRevisions . You cannot specify both."),

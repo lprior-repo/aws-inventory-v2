@@ -10,25 +10,25 @@ use crate::{
 
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CopyImageSet",
-            "CreateDatastore",
-            "DeleteDatastore",
-            "DeleteImageSet",
-            "StartDICOMImportJob",
-            "TagResource",
-            "UntagResource",
-            "UpdateImageSetMetadata",
+        ops![
+            CopyImageSet,
+            CreateDatastore,
+            DeleteDatastore,
+            DeleteImageSet,
+            StartDICOMImportJob,
+            TagResource,
+            UntagResource,
+            UpdateImageSetMetadata
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetDICOMImportJob"], "datastoreId, jobId"),
-    Group::context(&["ListDICOMImportJobs", "SearchImageSets"], "datastoreId"),
+    Group::context(ops![GetDICOMImportJob], "datastoreId, jobId"),
+    Group::context(ops![ListDICOMImportJobs, SearchImageSets], "datastoreId"),
     Group::deny(
-        &["GetImageFrame", "GetImageSet", "GetImageSetMetadata"],
+        ops![GetImageFrame, GetImageSet, GetImageSetMetadata],
         DenyReason::Content,
     ),
-    Group::context(&["ListImageSetVersions"], "datastoreId, imageSetId"),
+    Group::context(ops![ListImageSetVersions], "datastoreId, imageSetId"),
 ];
 
 const RESOURCES: &[Resource] = &[

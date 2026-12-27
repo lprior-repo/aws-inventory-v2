@@ -97,24 +97,12 @@ impl<'a> ComparisonScope<'a> {
         })
     }
 
-    pub const fn payer_account(self) -> &'a str {
-        self.payer_account
-    }
-
-    pub const fn usage_account(self) -> &'a str {
-        self.usage_account
-    }
-
-    pub const fn period(self) -> ComparisonPeriod {
-        self.period
-    }
-
-    pub const fn metric(self) -> CeMetric {
-        self.metric
-    }
-
-    pub const fn currency(self) -> Currency {
-        self.currency
+    read_fields! {
+        const_take payer_account: &'a str;
+        const_take usage_account: &'a str;
+        const_take period: ComparisonPeriod;
+        const_take metric: CeMetric;
+        const_take currency: Currency;
     }
 }
 
@@ -213,16 +201,10 @@ impl<'a> CurTotal<'a> {
         })
     }
 
-    pub const fn amount(self) -> Option<Money> {
-        self.amount
-    }
-
-    pub const fn coverage(self) -> SourceCoverage {
-        self.coverage
-    }
-
-    pub const fn precision(self) -> SourcePrecision {
-        self.precision
+    read_fields! {
+        const_take amount: Option<Money>;
+        const_take coverage: SourceCoverage;
+        const_take precision: SourcePrecision;
     }
 }
 
@@ -327,20 +309,11 @@ impl<'a> CeTotal<'a> {
         Ok(total)
     }
 
-    pub const fn amount(self) -> Option<Money> {
-        self.amount
-    }
-
-    pub const fn coverage(self) -> SourceCoverage {
-        self.coverage
-    }
-
-    pub const fn estimated(self) -> bool {
-        self.estimated
-    }
-
-    pub const fn precision(self) -> SourcePrecision {
-        self.precision
+    read_fields! {
+        const_take amount: Option<Money>;
+        const_take coverage: SourceCoverage;
+        const_take estimated: bool;
+        const_take precision: SourcePrecision;
     }
 }
 

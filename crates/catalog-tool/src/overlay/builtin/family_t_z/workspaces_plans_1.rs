@@ -1,10 +1,12 @@
-use super::{inventory, keyed_listing, path, paths, token};
-use crate::overlay::{Binding, FixedValue, Identity, NameError, OperationOverlay, Scope};
+use super::rows::{BindingSpec, FixedSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn describe_applications() -> Result<OperationOverlay, NameError> {
-    let mut operation = keyed_listing(
+const ROWS: &[Row] = &[
+    Row::key(
+        "DescribeApplications",
         "Applications",
-        "ApplicationId",
+        &["ApplicationId"],
+        Some(("NextToken", "NextToken")),
         &[
             "ApplicationId",
             "Description",
@@ -13,28 +15,28 @@ pub(super) fn describe_applications() -> Result<OperationOverlay, NameError> {
             "Owner",
             "State",
         ],
-    )?;
-    operation.page_size = Some(25);
-    operation.bind.insert(path("Owner")?, Binding::Account);
-    Ok(operation)
-}
-
-pub(super) fn describe_connection_aliases() -> Result<OperationOverlay, NameError> {
-    keyed_listing(
-        "ConnectionAliases",
-        "AliasId",
-        &["ConnectionString", "AliasId", "State", "OwnerAccountId"],
     )
-}
-
-pub(super) fn describe_ip_groups() -> Result<OperationOverlay, NameError> {
-    keyed_listing("Result", "groupId", &["groupId", "groupName", "groupDesc"])
-}
-
-pub(super) fn describe_workspace_bundles() -> Result<OperationOverlay, NameError> {
-    keyed_listing(
+    .bind(&[BindingSpec::Account("Owner")])
+    .page(25),
+    Row::key(
+        "DescribeConnectionAliases",
+        "ConnectionAliases",
+        &["AliasId"],
+        Some(("NextToken", "NextToken")),
+        &["ConnectionString", "AliasId", "State", "OwnerAccountId"],
+    ),
+    Row::key(
+        "DescribeIpGroups",
+        "Result",
+        &["groupId"],
+        Some(("NextToken", "NextToken")),
+        &["groupId", "groupName", "groupDesc"],
+    ),
+    Row::key(
+        "DescribeWorkspaceBundles",
         "Bundles",
-        "BundleId",
+        &["BundleId"],
+        Some(("NextToken", "NextToken")),
         &[
             "BundleId",
             "Name",
@@ -44,13 +46,12 @@ pub(super) fn describe_workspace_bundles() -> Result<OperationOverlay, NameError
             "State",
             "BundleType",
         ],
-    )
-}
-
-pub(super) fn describe_workspace_directories() -> Result<OperationOverlay, NameError> {
-    keyed_listing(
+    ),
+    Row::key(
+        "DescribeWorkspaceDirectories",
         "Directories",
-        "DirectoryId",
+        &["DirectoryId"],
+        Some(("NextToken", "NextToken")),
         &[
             "DirectoryId",
             "Alias",
@@ -69,13 +70,12 @@ pub(super) fn describe_workspace_directories() -> Result<OperationOverlay, NameE
             "WorkspaceType",
             "ErrorMessage",
         ],
-    )
-}
-
-pub(super) fn describe_workspace_images() -> Result<OperationOverlay, NameError> {
-    let mut operation = keyed_listing(
+    ),
+    Row::key(
+        "DescribeWorkspaceImages",
         "Images",
-        "ImageId",
+        &["ImageId"],
+        Some(("NextToken", "NextToken")),
         &[
             "ImageId",
             "Name",
@@ -86,17 +86,13 @@ pub(super) fn describe_workspace_images() -> Result<OperationOverlay, NameError>
             "ErrorMessage",
             "OwnerAccountId",
         ],
-    )?;
-    operation
-        .fixed
-        .insert(path("ImageType")?, FixedValue::String("OWNED".to_owned()));
-    Ok(operation)
-}
-
-pub(super) fn describe_workspaces() -> Result<OperationOverlay, NameError> {
-    let mut operation = keyed_listing(
+    )
+    .fixed(&[FixedSpec::String("ImageType", "OWNED")]),
+    Row::key(
+        "DescribeWorkspaces",
         "Workspaces",
-        "WorkspaceId",
+        &["WorkspaceId"],
+        Some(("NextToken", "NextToken")),
         &[
             "WorkspaceId",
             "DirectoryId",
@@ -114,54 +110,66 @@ pub(super) fn describe_workspaces() -> Result<OperationOverlay, NameError> {
             "RootVolumeEncryptionEnabled",
             "WorkspaceName",
         ],
-    )?;
-    operation.page_size = Some(25);
-    Ok(operation)
-}
-
-pub(super) fn describe_workspaces_pools() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    )
+    .page(25),
+    Row::arn(
+        "DescribeWorkspacesPools",
         "WorkspacesPools",
-        Identity::Arn(path("PoolArn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "PoolId",
         "PoolArn",
-        "PoolName",
-        "Description",
-        "State",
-        "BundleId",
-        "DirectoryId",
-        "RunningMode",
-    ])?;
-    Ok(operation)
-}
-
-pub(super) fn list_account_links() -> Result<OperationOverlay, NameError> {
-    let mut operation = keyed_listing(
-        "AccountLinks",
-        "AccountLinkId",
+        Some(("NextToken", "NextToken")),
+        &[
+            "PoolId",
+            "PoolArn",
+            "PoolName",
+            "Description",
+            "State",
+            "BundleId",
+            "DirectoryId",
+            "RunningMode",
+        ],
+    ),
+    Row::key(
+        "GetAccountLink",
+        "AccountLink",
+        &["AccountLinkId"],
+        None,
         &[
             "AccountLinkId",
             "AccountLinkStatus",
             "SourceAccountId",
             "TargetAccountId",
         ],
-    )?;
-    operation.page_size = Some(25);
-    Ok(operation)
-}
-
-pub(super) fn list_account_models() -> Result<OperationOverlay, NameError> {
-    keyed_listing("Models", "ModelId", &["ModelId", "Name", "Status"])
-}
-
-pub(super) fn list_agentic_connectors() -> Result<OperationOverlay, NameError> {
-    keyed_listing(
+    )
+    .bind(&[BindingSpec::From(
+        "LinkId",
+        "ListAccountLinks",
+        "AccountLinkId",
+    )]),
+    Row::key(
+        "ListAccountLinks",
+        "AccountLinks",
+        &["AccountLinkId"],
+        Some(("NextToken", "NextToken")),
+        &[
+            "AccountLinkId",
+            "AccountLinkStatus",
+            "SourceAccountId",
+            "TargetAccountId",
+        ],
+    )
+    .page(25),
+    Row::key(
+        "ListAccountModels",
+        "Models",
+        &["ModelId"],
+        Some(("NextToken", "NextToken")),
+        &["ModelId", "Name", "Status"],
+    ),
+    Row::key(
+        "ListAgenticConnectors",
         "AgenticConnectorSummaries",
-        "Id",
+        &["Id"],
+        Some(("NextToken", "NextToken")),
         &[
             "Id",
             "Name",
@@ -170,21 +178,23 @@ pub(super) fn list_agentic_connectors() -> Result<OperationOverlay, NameError> {
             "AuthType",
             "ActivationStatus",
         ],
-    )
-}
-
-pub(super) fn list_agentic_contexts() -> Result<OperationOverlay, NameError> {
-    keyed_listing(
+    ),
+    Row::key(
+        "ListAgenticContexts",
         "AgenticContextSummaries",
-        "Id",
+        &["Id"],
+        Some(("NextToken", "NextToken")),
         &["Id", "Name", "Description", "ContextType"],
-    )
-}
-
-pub(super) fn list_agentic_persona_configurations() -> Result<OperationOverlay, NameError> {
-    keyed_listing(
+    ),
+    Row::key(
+        "ListAgenticPersonaConfigurations",
         "AgenticPersonaConfigurationSummaries",
-        "Id",
+        &["Id"],
+        Some(("NextToken", "NextToken")),
         &["Id", "Name", "Description"],
-    )
+    ),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

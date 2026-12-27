@@ -1,17 +1,13 @@
-use super::policy::{Group, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::Group;
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
-    Group::deny(&["DeleteObject", "PutObject"], DenyReason::Mutating),
+    Group::deny(ops![DeleteObject, PutObject], DenyReason::Mutating),
     Group::deny(
-        &["DescribeObject", "GetObject", "ListItems"],
+        ops![DescribeObject, GetObject, ListItems],
         DenyReason::Content,
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mediastore-data", GROUPS, &[])
-}
+define_overlay!("mediastore-data", GROUPS, &[]);

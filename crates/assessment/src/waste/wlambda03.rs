@@ -807,20 +807,7 @@ pub struct LambdaBinding {
 }
 
 #[cfg(not(inventory_verus))]
-impl LambdaBinding {
-    fn matches_identity(&self, finding: &FindingView<'_>) -> bool {
-        live_consumer::binding_matches_identity(
-            &self.resource,
-            &self.source,
-            self.stable_id,
-            finding,
-        )
-    }
-
-    fn matches_observation(&self, finding: &FindingView<'_>) -> bool {
-        live_consumer::binding_matches_observation(self.evidence_reference, self.period, finding)
-    }
-}
+live_consumer::impl_binding_matches!(LambdaBinding);
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1214,29 +1201,12 @@ pub struct SavingsRecommendation<'view> {
 }
 
 #[cfg(not(inventory_verus))]
+live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
+
+#[cfg(not(inventory_verus))]
 impl SavingsRecommendation<'_> {
     pub fn resource_key(&self) -> &ResourceKey {
         self.finding.resource()
-    }
-
-    pub fn subject_id(&self) -> &str {
-        live_consumer::subject_id(&self.finding)
-    }
-
-    pub fn check_id(&self) -> &'static str {
-        self.check.as_str()
-    }
-
-    pub fn evidence_reference(&self) -> EvidenceReference {
-        live_consumer::evidence_reference(&self.finding)
-    }
-
-    pub fn evidence_period(&self) -> u64 {
-        live_consumer::evidence_period(&self.finding)
-    }
-
-    pub fn rule_id(&self) -> &[u8] {
-        live_consumer::rule_id(&self.finding)
     }
 
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {

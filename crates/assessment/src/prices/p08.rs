@@ -126,20 +126,11 @@ pub struct ProvisionedCapacityPrice<'rates, 'input> {
 }
 
 impl<'rates, 'input> ProvisionedCapacityPrice<'rates, 'input> {
-    pub const fn source(&self) -> &'rates PriceIndex {
-        self.source
-    }
-
-    pub const fn dimension(&self) -> CapacityDimension {
-        self.dimension
-    }
-
-    pub const fn total(&self) -> Money {
-        self.total
-    }
-
-    pub fn charges(&self) -> &[CapacityCharge<'rates, 'input>] {
-        &self.charges
+    read_fields! {
+        const_value source: &'rates PriceIndex;
+        const_value dimension: CapacityDimension;
+        const_value total: Money;
+        borrow charges: &[CapacityCharge<'rates, 'input>];
     }
 }
 

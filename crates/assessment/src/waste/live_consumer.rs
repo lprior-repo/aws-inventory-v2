@@ -168,6 +168,76 @@ pub(crate) fn priced_micros<Reason>(outcome: &SavingsOutcome<Reason>) -> Option<
     }
 }
 
+macro_rules! impl_savings_recommendation_accessors {
+    ($name:ident) => {
+        impl<'view> $name<'view> {
+            pub fn subject_id(&self) -> &str {
+                $crate::waste::live_consumer::subject_id(&self.finding)
+            }
+
+            pub fn check_id(&self) -> &'static str {
+                self.check.as_str()
+            }
+
+            pub fn evidence_reference(&self) -> $crate::evidence::fact::EvidenceReference {
+                $crate::waste::live_consumer::evidence_reference(&self.finding)
+            }
+
+            pub fn evidence_period(&self) -> u64 {
+                $crate::waste::live_consumer::evidence_period(&self.finding)
+            }
+
+            pub fn rule_id(&self) -> &[u8] {
+                $crate::waste::live_consumer::rule_id(&self.finding)
+            }
+        }
+    };
+}
+
+pub(crate) use impl_savings_recommendation_accessors;
+
+macro_rules! impl_binding_matches {
+    ($name:ident) => {
+        impl $name {
+            fn matches_identity(&self, finding: &FindingView<'_>) -> bool {
+                $crate::waste::live_consumer::binding_matches_identity(
+                    &self.resource,
+                    &self.source,
+                    self.stable_id,
+                    finding,
+                )
+            }
+
+            fn matches_observation(&self, finding: &FindingView<'_>) -> bool {
+                $crate::waste::live_consumer::binding_matches_observation(
+                    self.evidence_reference,
+                    self.period,
+                    finding,
+                )
+            }
+        }
+    };
+}
+
+pub(crate) use impl_binding_matches;
+
+macro_rules! impl_outcome_from_classification {
+    ($classification:ident, $outcome:ident) => {
+        fn outcome_from_classification(classification: $classification) -> $outcome {
+            match classification {
+                $classification::Priced { monthly_savings } => $outcome::Priced {
+                    monthly_savings_micros: monthly_savings,
+                },
+                $classification::BelowThreshold { .. } => $outcome::BelowThreshold,
+                $classification::NotAssessed(reason) => $outcome::NotPriced { reason },
+                $classification::NotEligible => $outcome::NotEligible,
+            }
+        }
+    };
+}
+
+pub(crate) use impl_outcome_from_classification;
+
 pub(crate) fn project_recommendations<'view, 'data, R, S>(
     view: &'view AssessmentView<'data>,
     items: &[R],

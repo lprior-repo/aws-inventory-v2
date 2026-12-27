@@ -1,25 +1,16 @@
-use super::super::service;
-use super::deny;
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::{Policy, reviewed};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    service(
+    reviewed(
         "transcribe-streaming",
-        vec![
-            ("GetMedicalScribeStream", deny(DenyReason::Content)),
+        Vec::new(),
+        &[
+            ("GetMedicalScribeStream", Policy::Content),
             (
-                "StartCallAnalyticsStreamTranscription",
-                deny(DenyReason::Mutating),
+                "StartCallAnalyticsStreamTranscription StartMedicalScribeStream StartMedicalStreamTranscription StartStreamTranscription",
+                Policy::Mutating,
             ),
-            ("StartMedicalScribeStream", deny(DenyReason::Mutating)),
-            (
-                "StartMedicalStreamTranscription",
-                deny(DenyReason::Mutating),
-            ),
-            ("StartStreamTranscription", deny(DenyReason::Mutating)),
         ],
     )
 }

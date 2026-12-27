@@ -1019,20 +1019,11 @@ pub struct QualifiedLeaseIdentity {
 }
 
 impl QualifiedLeaseIdentity {
-    pub fn source(&self) -> &super::s15::SourceObservationKey {
-        &self.source
-    }
-
-    pub fn generation(&self) -> i64 {
-        self.generation
-    }
-
-    pub fn sweep(&self) -> &[u8] {
-        &self.sweep
-    }
-
-    pub fn scope(&self) -> &[u8] {
-        &self.scope
+    read_fields! {
+        borrow source: &super::s15::SourceObservationKey;
+        value generation: i64;
+        borrow sweep: &[u8];
+        borrow scope: &[u8];
     }
 
     pub fn lease(&self) -> LeaseIdentity<'_> {
@@ -1224,40 +1215,22 @@ impl ScopeState {
         .try_fold(total, |bytes, len| add_bytes(bytes, len, limit))
     }
 
-    pub fn bindings(&self) -> &[u8] {
-        &self.bindings
-    }
-
-    pub fn context(&self) -> &[u8] {
-        &self.context
-    }
-
-    pub fn history(&self) -> &[[u8; 32]] {
-        &self.history
-    }
-
-    pub fn generation(&self) -> i64 {
-        self.generation
+    read_fields! {
+        borrow bindings: &[u8];
+        borrow context: &[u8];
+        borrow history: &[[u8; 32]];
+        value generation: i64;
     }
 
     pub fn token(&self) -> Option<&[u8]> {
         self.token.as_deref()
     }
 
-    pub fn claimed_at_ms(&self) -> Option<i64> {
-        self.claimed_at_ms
-    }
-
-    pub fn until_ms(&self) -> Option<i64> {
-        self.until_ms
-    }
-
-    pub fn outcome(&self) -> Option<Outcome> {
-        self.outcome
-    }
-
-    pub fn prefix_complete(&self) -> bool {
-        self.prefix_complete
+    read_fields! {
+        value claimed_at_ms: Option<i64>;
+        value until_ms: Option<i64>;
+        value outcome: Option<Outcome>;
+        value prefix_complete: bool;
     }
 
     pub fn is_unavailable(&self) -> bool {

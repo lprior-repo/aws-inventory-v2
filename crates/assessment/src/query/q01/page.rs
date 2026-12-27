@@ -25,16 +25,10 @@ pub struct InventoryPageCursor<'a> {
 }
 
 impl InventoryPageCursor<'_> {
-    pub fn identity(&self) -> ResourceIdentity<'_> {
-        self.identity
-    }
-
-    pub fn scope(&self) -> Scope<'_> {
-        self.scope
-    }
-
-    pub fn as_of_ms(&self) -> i64 {
-        self.as_of_ms
+    read_fields! {
+        value identity: ResourceIdentity<'_>;
+        value scope: Scope<'_>;
+        value as_of_ms: i64;
     }
 }
 

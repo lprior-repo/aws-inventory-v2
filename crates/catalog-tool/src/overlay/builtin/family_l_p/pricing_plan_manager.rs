@@ -1,23 +1,20 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
-
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
-    Group::context(&["ApprovePaidSubscription"], "arn, ifMatch"),
+    Group::context(ops![ApprovePaidSubscription], "arn, ifMatch"),
     Group::deny(
-        &[
-            "AssociateResourcesToSubscription",
-            "CancelSubscription",
-            "CancelSubscriptionChange",
-            "CreateSubscription",
-            "DisassociateResourcesFromSubscription",
-            "UpdateSubscription",
+        ops![
+            AssociateResourcesToSubscription,
+            CancelSubscription,
+            CancelSubscriptionChange,
+            CreateSubscription,
+            DisassociateResourcesFromSubscription,
+            UpdateSubscription
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetSubscription"], "arn"),
+    Group::context(ops![GetSubscription], "arn"),
 ];
 
 const RESOURCES: &[Resource] = &[Resource::account_inventory(
@@ -29,6 +26,4 @@ const RESOURCES: &[Resource] = &[Resource::account_inventory(
     None,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("pricing-plan-manager", GROUPS, RESOURCES)
-}
+define_overlay!("pricing-plan-manager", GROUPS, RESOURCES);

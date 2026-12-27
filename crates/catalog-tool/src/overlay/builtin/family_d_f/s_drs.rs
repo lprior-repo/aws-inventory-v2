@@ -1,133 +1,40 @@
-use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok};
+use super::support::{inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "drs",
-        entries(&[
-            op("DescribeJobs", "items", karn("arn"), tok("nextToken"))
-                .tags("tags")
-                .query(&["arn", "jobID", "type", "status"]),
-            op(
-                "DescribeLaunchConfigurationTemplates",
-                "items",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .tags("tags")
-            .query(&[
-                "arn",
-                "launchConfigurationTemplateID",
-                "targetInstanceTypeRightSizingMethod",
-            ]),
-            op(
-                "DescribeRecoveryInstances",
-                "items",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .tags("tags")
-            .query(&[
-                "arn",
-                "ec2InstanceID",
-                "ec2InstanceState",
-                "jobID",
-                "recoveryInstanceID",
-                "sourceServerID",
-            ]),
-            op(
-                "DescribeReplicationConfigurationTemplates",
-                "items",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .tags("tags")
-            .query(&[
-                "arn",
-                "ebsEncryptionKeyArn",
-                "replicationConfigurationTemplateID",
-                "stagingAreaSubnetId",
-                "replicationServerInstanceType",
-                "defaultLargeStagingDiskType",
-            ]),
-            op(
-                "DescribeSourceNetworks",
-                "items",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .tags("tags")
-            .query(&[
-                "arn",
-                "sourceNetworkID",
-                "sourceVpcID",
-                "replicationStatus",
-                "replicationStatusDetails",
-                "cfnStackName",
-                "sourceAccountID",
-                "launchedVpcID",
-            ]),
-            op(
-                "DescribeSourceServers",
-                "items",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .tags("tags")
-            .query(&[
-                "arn",
-                "sourceServerID",
-                "recoveryInstanceId",
-                "sourceNetworkID",
-            ]),
-            op(
-                "DescribeRecoverySnapshots",
-                "items",
-                kkey(&["snapshotID"]),
-                tok("nextToken"),
-            )
-            .bind(&[("sourceServerID", "DescribeSourceServers", "sourceServerID")])
-            .query(&[
-                "snapshotID",
-                "sourceServerID",
-                "timestamp",
-                "expectedTimestamp",
-            ]),
-            op(
-                "ListRecoveryPlans",
-                "recoveryPlans",
-                karn("recoveryPlanArn"),
-                tok("nextToken"),
-            )
-            .query(&["recoveryPlanArn", "name", "status"]),
-            op(
-                "ListRecoveryPlanExecutions",
-                "recoveryPlanExecutions",
-                karn("recoveryPlanExecutionArn"),
-                tok("nextToken"),
-            )
-            .query(&["recoveryPlanExecutionArn", "status"]),
-            op(
-                "ListRecoveryPlanSteps",
-                "recoveryPlanSteps",
-                karn("recoveryPlanStepArn"),
-                tok("nextToken"),
-            )
-            .bind(&[("recoveryPlanArn", "ListRecoveryPlans", "recoveryPlanArn")])
-            .query(&["recoveryPlanStepArn", "stepName"]),
-            op(
-                "ListRecoveryPlanExecutionSteps",
-                "recoveryPlanExecutionSteps",
-                karn("recoveryPlanExecutionStepArn"),
-                tok("nextToken"),
-            )
-            .bind(&[(
-                "recoveryPlanExecutionArn",
-                "ListRecoveryPlanExecutions",
-                "recoveryPlanExecutionArn",
-            )])
-            .query(&["recoveryPlanExecutionStepArn", "stepName", "status"]),
-        ])?,
+        inventory_rows! {
+            "DescribeJobs" => listed("items", karn("arn"), tok("nextToken"), &["arn", "jobID", "type", "status"])
+                .tags("tags"),
+            "DescribeLaunchConfigurationTemplates" => listed("items", karn("arn"), tok("nextToken"),
+                &["arn", "launchConfigurationTemplateID", "targetInstanceTypeRightSizingMethod"]).tags("tags"),
+            "DescribeRecoveryInstances" => listed("items", karn("arn"), tok("nextToken"),
+                &["arn", "ec2InstanceID", "ec2InstanceState", "jobID", "recoveryInstanceID", "sourceServerID"])
+                .tags("tags"),
+            "DescribeReplicationConfigurationTemplates" => listed("items", karn("arn"), tok("nextToken"),
+                &["arn", "ebsEncryptionKeyArn", "replicationConfigurationTemplateID", "stagingAreaSubnetId", "replicationServerInstanceType", "defaultLargeStagingDiskType"])
+                .tags("tags"),
+            "DescribeSourceNetworks" => listed("items", karn("arn"), tok("nextToken"),
+                &["arn", "sourceNetworkID", "sourceVpcID", "replicationStatus", "replicationStatusDetails", "cfnStackName", "sourceAccountID", "launchedVpcID"])
+                .tags("tags"),
+            "DescribeSourceServers" => listed("items", karn("arn"), tok("nextToken"),
+                &["arn", "sourceServerID", "recoveryInstanceId", "sourceNetworkID"]).tags("tags"),
+            "DescribeRecoverySnapshots" => bound("items", kkey(&["snapshotID"]), tok("nextToken"),
+                &[("sourceServerID", "DescribeSourceServers", "sourceServerID")],
+                &["snapshotID", "sourceServerID", "timestamp", "expectedTimestamp"]),
+            "ListRecoveryPlans" => listed("recoveryPlans", karn("recoveryPlanArn"), tok("nextToken"),
+                &["recoveryPlanArn", "name", "status"]),
+            "ListRecoveryPlanExecutions" => listed("recoveryPlanExecutions", karn("recoveryPlanExecutionArn"),
+                tok("nextToken"), &["recoveryPlanExecutionArn", "status"]),
+            "ListRecoveryPlanSteps" => bound("recoveryPlanSteps", karn("recoveryPlanStepArn"), tok("nextToken"),
+                &[("recoveryPlanArn", "ListRecoveryPlans", "recoveryPlanArn")],
+                &["recoveryPlanStepArn", "stepName"]),
+            "ListRecoveryPlanExecutionSteps" => bound("recoveryPlanExecutionSteps",
+                karn("recoveryPlanExecutionStepArn"), tok("nextToken"),
+                &[("recoveryPlanExecutionArn", "ListRecoveryPlanExecutions", "recoveryPlanExecutionArn")],
+                &["recoveryPlanExecutionStepArn", "stepName", "status"]),
+        }?,
         &[
             super::s_drs_decisions_0::ENTRIES,
             super::s_drs_decisions_1::ENTRIES,
@@ -137,61 +44,22 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateSourceNetworkStack",
-    "CancelRecoveryPlanExecution",
-    "CreateExtendedSourceServer",
-    "CreateRecoveryPlan",
-    "CreateRecoveryPlanStep",
-    "CreateReplicationConfigurationTemplate",
-    "CreateSourceNetwork",
-    "DeleteJob",
-    "DeleteLaunchAction",
-    "DeleteLaunchConfigurationTemplate",
-    "DeleteRecoveryInstance",
-    "DeleteRecoveryPlan",
-    "DeleteRecoveryPlanExecution",
-    "DeleteRecoveryPlanStep",
-    "DeleteReplicationConfigurationTemplate",
-    "DeleteSourceNetwork",
-    "DeleteSourceServer",
-    "DescribeJobLogItems",
-    "DisconnectRecoveryInstance",
-    "DisconnectSourceServer",
-    "ExportSourceNetworkCfnTemplate",
-    "GetFailbackReplicationConfiguration",
-    "GetLaunchConfiguration",
-    "GetRecoveryPlan",
-    "GetRecoveryPlanExecution",
-    "GetRecoveryPlanExecutionStep",
-    "GetRecoveryPlanStep",
-    "GetReplicationConfiguration",
-    "ListExtensibleSourceServers",
-    "ListLaunchActions",
-    "ListTagsForResource",
-    "PutLaunchAction",
-    "ReorderRecoveryPlanSteps",
-    "RetryDataReplication",
-    "RetryRecoveryPlanExecutionStep",
-    "ReverseReplication",
-    "StartFailbackLaunch",
-    "StartRecovery",
-    "StartRecoveryPlanExecution",
-    "StartReplication",
-    "StartSourceNetworkRecovery",
-    "StartSourceNetworkReplication",
-    "StopFailback",
-    "StopReplication",
-    "StopSourceNetworkReplication",
-    "TagResource",
-    "TerminateRecoveryInstances",
-    "UntagResource",
-    "UpdateFailbackReplicationConfiguration",
-    "UpdateLaunchConfiguration",
-    "UpdateLaunchConfigurationTemplate",
-    "UpdateRecoveryPlan",
-    "UpdateRecoveryPlanExecutionStep",
-    "UpdateRecoveryPlanStep",
-    "UpdateReplicationConfiguration",
-    "UpdateReplicationConfigurationTemplate",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    AssociateSourceNetworkStack, CancelRecoveryPlanExecution, CreateExtendedSourceServer,
+    CreateRecoveryPlan, CreateRecoveryPlanStep, CreateReplicationConfigurationTemplate,
+    CreateSourceNetwork, DeleteJob, DeleteLaunchAction, DeleteLaunchConfigurationTemplate,
+    DeleteRecoveryInstance, DeleteRecoveryPlan, DeleteRecoveryPlanExecution, DeleteRecoveryPlanStep,
+    DeleteReplicationConfigurationTemplate, DeleteSourceNetwork, DeleteSourceServer,
+    DescribeJobLogItems, DisconnectRecoveryInstance, DisconnectSourceServer,
+    ExportSourceNetworkCfnTemplate, GetFailbackReplicationConfiguration, GetLaunchConfiguration,
+    GetRecoveryPlan, GetRecoveryPlanExecution, GetRecoveryPlanExecutionStep, GetRecoveryPlanStep,
+    GetReplicationConfiguration, ListExtensibleSourceServers, ListLaunchActions,
+    ListTagsForResource, PutLaunchAction, ReorderRecoveryPlanSteps, RetryDataReplication,
+    RetryRecoveryPlanExecutionStep, ReverseReplication, StartFailbackLaunch, StartRecovery,
+    StartRecoveryPlanExecution, StartReplication, StartSourceNetworkRecovery,
+    StartSourceNetworkReplication, StopFailback, StopReplication, StopSourceNetworkReplication,
+    TagResource, TerminateRecoveryInstances, UntagResource, UpdateFailbackReplicationConfiguration,
+    UpdateLaunchConfiguration, UpdateLaunchConfigurationTemplate, UpdateRecoveryPlan,
+    UpdateRecoveryPlanExecutionStep, UpdateRecoveryPlanStep, UpdateReplicationConfiguration,
+    UpdateReplicationConfigurationTemplate,
+}

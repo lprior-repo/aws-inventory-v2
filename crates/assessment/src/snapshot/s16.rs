@@ -154,16 +154,10 @@ pub struct MergedRecord {
 }
 
 impl MergedRecord {
-    pub fn observation(&self) -> &Observation {
-        &self.observation
-    }
-
-    pub fn provenance(&self) -> &[FacetProvenance] {
-        &self.provenance
-    }
-
-    pub fn field_owners(&self) -> &[FacetFieldOwner] {
-        &self.field_owners
+    read_fields! {
+        borrow observation: &Observation;
+        borrow provenance: &[FacetProvenance];
+        borrow field_owners: &[FacetFieldOwner];
     }
 }
 

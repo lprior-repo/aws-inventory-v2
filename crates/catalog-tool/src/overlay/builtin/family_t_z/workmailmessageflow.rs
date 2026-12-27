@@ -1,16 +1,13 @@
-use super::super::service;
-use super::deny;
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::{Policy, reviewed};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    service(
+    reviewed(
         "workmailmessageflow",
-        vec![
-            ("GetRawMessageContent", deny(DenyReason::Content)),
-            ("PutRawMessageContent", deny(DenyReason::Mutating)),
+        Vec::new(),
+        &[
+            ("GetRawMessageContent", Policy::Content),
+            ("PutRawMessageContent", Policy::Mutating),
         ],
     )
 }

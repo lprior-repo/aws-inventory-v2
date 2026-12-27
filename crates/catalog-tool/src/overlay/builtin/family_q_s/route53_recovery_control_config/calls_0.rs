@@ -1,31 +1,31 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListClusters",
-        items: "Clusters",
-        identity: ResourceIdentity::Arn("ClusterArn"),
-        scope: Scope::Account,
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListControlPanels",
-        items: "ControlPanels",
-        identity: ResourceIdentity::Arn("ControlPanelArn"),
-        scope: Scope::Account,
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListRoutingControls",
-        items: "RoutingControls",
-        identity: ResourceIdentity::Arn("RoutingControlArn"),
-        scope: Scope::Account,
-        input: &[Input::Parent(
-            "ControlPanelArn",
-            "ListControlPanels",
-            "ControlPanelArn",
-        )],
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "ListClusters",
+        "Clusters",
+        "ClusterArn",
+        Inventory::NEXT_REGION,
+    )
+    .scope(Scope::Account),
+    Inventory::arn(
+        "ListControlPanels",
+        "ControlPanels",
+        "ControlPanelArn",
+        Inventory::NEXT_REGION,
+    )
+    .scope(Scope::Account),
+    Inventory::arn(
+        "ListRoutingControls",
+        "RoutingControls",
+        "RoutingControlArn",
+        Inventory::NEXT_REGION,
+    )
+    .input(&[Input::Parent(
+        "ControlPanelArn",
+        "ListControlPanels",
+        "ControlPanelArn",
+    )])
+    .scope(Scope::Account),
 ];

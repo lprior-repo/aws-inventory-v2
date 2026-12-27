@@ -1,72 +1,27 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![arn_listing(
-        "ListDevelopmentSchemaArns",
-        "SchemaArns",
-        "$",
-        "NextToken",
-    )?])
-}
+plans! { part_0 {
+    arn_listing("ListDevelopmentSchemaArns", "SchemaArns", "$", "NextToken")?,
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "ListDirectories",
-            "Directories",
-            "DirectoryArn",
-            "NextToken",
-        )?,
-        ("ListObjectAttributes", denied(DenyReason::Content)),
-        arn_listing("ListPublishedSchemaArns", "SchemaArns", "$", "NextToken")?,
-    ])
-}
+plans! { part_1 {
+    arn_listing("ListDirectories", "Directories", "DirectoryArn", "NextToken")?,
+    ("ListObjectAttributes", denied(DenyReason::Content)),
+    arn_listing("ListPublishedSchemaArns", "SchemaArns", "$", "NextToken")?,
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AddFacetToObject",
-    "ApplySchema",
-    "AttachObject",
-    "AttachPolicy",
-    "AttachToIndex",
-    "BatchRead",
-    "BatchWrite",
-    "CreateFacet",
-    "CreateIndex",
-    "CreateSchema",
-    "DeleteDirectory",
-    "DeleteObject",
-    "DeleteSchema",
-    "DetachFromIndex",
-    "DetachObject",
-    "DetachPolicy",
-    "DisableDirectory",
-    "EnableDirectory",
-    "GetAppliedSchemaVersion",
-    "GetDirectory",
-    "GetLinkAttributes",
-    "GetObjectAttributes",
-    "GetObjectInformation",
-    "GetSchemaAsJson",
-    "ListAppliedSchemaArns",
-    "ListAttachedIndices",
-    "ListFacetAttributes",
-    "ListFacetNames",
-    "ListIndex",
-    "ListObjectChildren",
-    "ListObjectParents",
-    "ListObjectPolicies",
-    "ListPolicyAttachments",
-    "ListTagsForResource",
-    "LookupPolicy",
-    "PublishSchema",
-    "PutSchemaFromJson",
-    "RemoveFacetFromObject",
-    "TagResource",
-    "UntagResource",
-    "UpdateObjectAttributes",
-    "UpdateSchema",
-];
+model_deferrals! { pub(super),
+    AddFacetToObject, ApplySchema, AttachObject, AttachPolicy, AttachToIndex, BatchRead, BatchWrite,
+    CreateFacet, CreateIndex, CreateSchema, DeleteDirectory, DeleteObject, DeleteSchema,
+    DetachFromIndex, DetachObject, DetachPolicy, DisableDirectory, EnableDirectory,
+    GetAppliedSchemaVersion, GetDirectory, GetLinkAttributes, GetObjectAttributes,
+    GetObjectInformation, GetSchemaAsJson, ListAppliedSchemaArns, ListAttachedIndices,
+    ListFacetAttributes, ListFacetNames, ListIndex, ListObjectChildren, ListObjectParents,
+    ListObjectPolicies, ListPolicyAttachments, ListTagsForResource, LookupPolicy, PublishSchema,
+    PutSchemaFromJson, RemoveFacetFromObject, TagResource, UntagResource, UpdateObjectAttributes,
+    UpdateSchema,
+}
 
 reviewed_deferrals! {
     "AttachTypedLink" => Requires(&["DirectoryArn", "SourceObjectReference", "TargetObjectReference", "TypedLinkFacet", "Attributes"], "Attaches a typed link to a specified source and target object. For more information, see Typed Links ."),

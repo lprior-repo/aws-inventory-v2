@@ -32,48 +32,24 @@ pub struct CapacityReportRow<'a> {
 }
 
 impl<'a> CapacityReportRow<'a> {
-    pub fn account(&self) -> &'a AccountId {
-        self.account
-    }
-
-    pub fn region(&self) -> &'a Region {
-        self.region
-    }
-
-    pub const fn unit(&self) -> CapacityUnit {
-        self.unit
-    }
-
-    pub const fn measure(&self) -> CapacityMeasure {
-        self.measure
+    read_fields! {
+        value account: &'a AccountId;
+        value region: &'a Region;
+        const_value unit: CapacityUnit;
+        const_value measure: CapacityMeasure;
     }
 
     pub const fn semantics(&self) -> &'static str {
         self.unit.semantics()
     }
 
-    pub const fn state(&self) -> CapacityReportState {
-        self.state
-    }
-
-    pub const fn observed(&self) -> Option<u64> {
-        self.observed
-    }
-
-    pub const fn known_resources(&self) -> usize {
-        self.known_resources
-    }
-
-    pub const fn scope(&self) -> CapacityCoverageState {
-        self.scope
-    }
-
-    pub const fn resource_count(&self) -> usize {
-        self.resource_count
-    }
-
-    pub const fn unresolved_count(&self) -> usize {
-        self.unresolved_count
+    read_fields! {
+        const_value state: CapacityReportState;
+        const_value observed: Option<u64>;
+        const_value known_resources: usize;
+        const_value scope: CapacityCoverageState;
+        const_value resource_count: usize;
+        const_value unresolved_count: usize;
     }
 }
 
@@ -89,20 +65,11 @@ pub struct CapacityInventoryReport<'a> {
 }
 
 impl<'a> CapacityInventoryReport<'a> {
-    pub fn rows(&self) -> &[CapacityReportRow<'a>] {
-        &self.rows
-    }
-
-    pub fn resources(&self) -> &'a [CapacityResource] {
-        self.resources
-    }
-
-    pub fn relationships(&self) -> &'a [CapacityRelationshipTotal] {
-        self.relationships
-    }
-
-    pub fn unresolved(&self) -> &'a [UnresolvedCapacity] {
-        self.unresolved
+    read_fields! {
+        borrow rows: &[CapacityReportRow<'a>];
+        value resources: &'a [CapacityResource];
+        value relationships: &'a [CapacityRelationshipTotal];
+        value unresolved: &'a [UnresolvedCapacity];
     }
 
     pub const fn is_complete(&self) -> bool {

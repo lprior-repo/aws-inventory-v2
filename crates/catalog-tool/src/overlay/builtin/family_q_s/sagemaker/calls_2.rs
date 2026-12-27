@@ -1,46 +1,41 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListAutoMLJobs",
-        items: "AutoMLJobSummaries",
-        identity: ResourceIdentity::Arn("AutoMLJobArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListClusterSchedulerConfigs",
-        items: "ClusterSchedulerConfigSummaries",
-        identity: ResourceIdentity::Arn("ClusterSchedulerConfigArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListCompilationJobs",
-        items: "CompilationJobSummaries",
-        identity: ResourceIdentity::Arn("CompilationJobArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListComputeQuotas",
-        items: "ComputeQuotaSummaries",
-        identity: ResourceIdentity::Arn("ComputeQuotaArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListDataQualityJobDefinitions",
-        items: "JobDefinitionSummaries",
-        identity: ResourceIdentity::Arn("MonitoringJobDefinitionArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListFlowDefinitions",
-        items: "FlowDefinitionSummaries",
-        identity: ResourceIdentity::Arn("FlowDefinitionArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListHubs",
-        items: "HubSummaries",
-        identity: ResourceIdentity::Arn("HubArn"),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "ListAutoMLJobs",
+        "AutoMLJobSummaries",
+        "AutoMLJobArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListClusterSchedulerConfigs",
+        "ClusterSchedulerConfigSummaries",
+        "ClusterSchedulerConfigArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListCompilationJobs",
+        "CompilationJobSummaries",
+        "CompilationJobArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListComputeQuotas",
+        "ComputeQuotaSummaries",
+        "ComputeQuotaArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListDataQualityJobDefinitions",
+        "JobDefinitionSummaries",
+        "MonitoringJobDefinitionArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListFlowDefinitions",
+        "FlowDefinitionSummaries",
+        "FlowDefinitionArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn("ListHubs", "HubSummaries", "HubArn", Inventory::NEXT_REGION),
 ];

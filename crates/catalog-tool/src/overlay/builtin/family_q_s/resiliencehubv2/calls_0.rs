@@ -1,44 +1,46 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListSystems",
-        items: "systemSummaries",
-        identity: ResourceIdentity::Key(&["systemId"]),
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListServices",
-        items: "serviceSummaries",
-        identity: ResourceIdentity::Arn("serviceArn"),
-        input: &[Input::Account("accountId")],
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListPolicies",
-        items: "policySummaries",
-        identity: ResourceIdentity::Arn("policyArn"),
-        input: &[Input::Account("accountId")],
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListDependencies",
-        items: "dependencySummaries",
-        identity: ResourceIdentity::Key(&["serviceArn", "dependencyId"]),
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListTests",
-        items: "tests",
-        identity: ResourceIdentity::Correlated("serviceArn", &["testId"]),
-        input: &[Input::Parent("serviceArn", "ListServices", "serviceArn")],
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListInputSources",
-        items: "inputSourceSummaries",
-        identity: ResourceIdentity::Correlated("serviceArn", &["inputSourceId"]),
-        input: &[Input::Parent("serviceArn", "ListServices", "serviceArn")],
-        ..Inventory::LOWER_NEXT_REGION
-    },
+    Inventory::key(
+        "ListSystems",
+        "systemSummaries",
+        &["systemId"],
+        Inventory::LOWER_NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListServices",
+        "serviceSummaries",
+        "serviceArn",
+        Inventory::LOWER_NEXT_REGION,
+    )
+    .input(&[Input::Account("accountId")]),
+    Inventory::arn(
+        "ListPolicies",
+        "policySummaries",
+        "policyArn",
+        Inventory::LOWER_NEXT_REGION,
+    )
+    .input(&[Input::Account("accountId")]),
+    Inventory::key(
+        "ListDependencies",
+        "dependencySummaries",
+        &["serviceArn", "dependencyId"],
+        Inventory::LOWER_NEXT_REGION,
+    ),
+    Inventory::correlated(
+        "ListTests",
+        "tests",
+        "serviceArn",
+        &["testId"],
+        Inventory::LOWER_NEXT_REGION,
+    )
+    .input(&[Input::Parent("serviceArn", "ListServices", "serviceArn")]),
+    Inventory::correlated(
+        "ListInputSources",
+        "inputSourceSummaries",
+        "serviceArn",
+        &["inputSourceId"],
+        Inventory::LOWER_NEXT_REGION,
+    )
+    .input(&[Input::Parent("serviceArn", "ListServices", "serviceArn")]),
 ];

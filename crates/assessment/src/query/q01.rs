@@ -97,16 +97,10 @@ pub struct Relation<'a> {
 }
 
 impl<'a> Relation<'a> {
-    pub fn coverage(&self) -> ScopeCoverageState {
-        self.coverage
-    }
-
-    pub fn resources(&self) -> &[ResourceRow<'a>] {
-        &self.resources
-    }
-
-    pub fn tags(&self) -> &[Tag<'a>] {
-        &self.tags
+    read_fields! {
+        value coverage: ScopeCoverageState;
+        borrow resources: &[ResourceRow<'a>];
+        borrow tags: &[Tag<'a>];
     }
 
     pub(super) fn page_tags(&self, range: Range<usize>) -> Option<&[Tag<'a>]> {

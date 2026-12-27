@@ -1,64 +1,10 @@
-use super::{Policy, extra_plans, reviewed, workspaces_plans_1};
+use super::{Policy, reviewed, workspaces_plans_1};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "workspaces",
-        vec![
-            (
-                "DescribeApplications",
-                workspaces_plans_1::describe_applications()?,
-            ),
-            (
-                "DescribeConnectionAliases",
-                workspaces_plans_1::describe_connection_aliases()?,
-            ),
-            (
-                "DescribeIpGroups",
-                workspaces_plans_1::describe_ip_groups()?,
-            ),
-            (
-                "DescribeWorkspaceBundles",
-                workspaces_plans_1::describe_workspace_bundles()?,
-            ),
-            (
-                "DescribeWorkspaceDirectories",
-                workspaces_plans_1::describe_workspace_directories()?,
-            ),
-            (
-                "DescribeWorkspaceImages",
-                workspaces_plans_1::describe_workspace_images()?,
-            ),
-            (
-                "DescribeWorkspaces",
-                workspaces_plans_1::describe_workspaces()?,
-            ),
-            (
-                "DescribeWorkspacesPools",
-                workspaces_plans_1::describe_workspaces_pools()?,
-            ),
-            ("GetAccountLink", extra_plans::get_account_link()?),
-            (
-                "ListAccountLinks",
-                workspaces_plans_1::list_account_links()?,
-            ),
-            (
-                "ListAccountModels",
-                workspaces_plans_1::list_account_models()?,
-            ),
-            (
-                "ListAgenticConnectors",
-                workspaces_plans_1::list_agentic_connectors()?,
-            ),
-            (
-                "ListAgenticContexts",
-                workspaces_plans_1::list_agentic_contexts()?,
-            ),
-            (
-                "ListAgenticPersonaConfigurations",
-                workspaces_plans_1::list_agentic_persona_configurations()?,
-            ),
-        ],
+        workspaces_plans_1::plans()?,
         &[
             (
                 "AcceptAccountLinkInvitation AssociateAccountModels AssociateAgentEnforcedPolicy AssociateConnectionAlias AssociateIpGroups AssociateWorkspaceAgenticConnectors AssociateWorkspaceAgenticContexts AssociateWorkspaceApplication AssociateWorkspaceEnforcedPolicy AssociateWorkspaceModels AuthorizeIpRules CreateAccountLinkInvitation CreateAgentEnforcedPolicy CreateAgenticContext CreateAgenticPersonaConfiguration CreateConnectClientAddIn CreateConnectionAlias CreateIpGroup CreateStandbyWorkspaces CreateTags CreateUpdatedWorkspaceImage CreateWorkspaceBundle CreateWorkspaceEnforcedPolicy CreateWorkspaceImage CreateWorkspaces CreateWorkspacesPool DeleteAccountLinkInvitation DeleteAgentEnforcedPolicy DeleteAgenticContext DeleteAgenticPersonaConfiguration DeleteClientBranding DeleteConnectClientAddIn DeleteConnectionAlias DeleteIpGroup DeleteTags DeleteWorkspaceBundle DeleteWorkspaceEnforcedPolicy DeleteWorkspaceImage DeployWorkspaceApplications DeregisterWorkspaceDirectory DisassociateAccountModels DisassociateConnectionAlias DisassociateIpGroups DisassociateWorkspaceAgenticConnectors DisassociateWorkspaceAgenticContexts DisassociateWorkspaceApplication DisassociateWorkspaceModels ImportClientBranding ImportCustomWorkspaceImage ImportWorkspaceImage MigrateWorkspace ModifyAccount ModifyCertificateBasedAuthProperties ModifyClientProperties ModifyEndpointEncryptionMode ModifySamlProperties ModifySelfservicePermissions ModifyStreamingProperties ModifyWorkspaceAccessProperties ModifyWorkspaceCreationProperties ModifyWorkspaceProperties ModifyWorkspaceState RebootWorkspaces RebuildWorkspaces RegisterWorkspaceDirectory RejectAccountLinkInvitation RestoreWorkspace RevokeIpRules StartAgenticAccountSetup StartWorkspaces StartWorkspacesPool StopWorkspaces StopWorkspacesPool TerminateWorkspaces TerminateWorkspacesPool TerminateWorkspacesPoolSession UpdateAgenticConnectorActivationStatus UpdateConnectClientAddIn UpdateConnectionAliasPermission UpdateRulesOfIpGroup UpdateWorkspaceBundle UpdateWorkspaceImagePermission UpdateWorkspacesPool",

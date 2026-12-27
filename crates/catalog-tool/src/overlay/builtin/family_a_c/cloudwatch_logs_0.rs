@@ -5,252 +5,118 @@ use crate::overlay::{
     IdentityPredicate, ItemSelector,
 };
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "DescribeDeliveries",
-        OperationOverlay {
-            tags: Some(path("tags")?),
-            queryable: vec![path("arn")?],
-            ..super::regional_arn("deliveries", "arn", Some(("nextToken", "nextToken")))?
-        },
-    )])
-}
+plans! { part_0 {
+    ("DescribeDeliveries", project!(
+            super::regional_arn("deliveries", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeDeliveryDestinations",
-            OperationOverlay {
-                tags: Some(path("tags")?),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn(
-                    "deliveryDestinations",
-                    "arn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        (
-            "DescribeDeliverySources",
-            OperationOverlay {
-                tags: Some(path("tags")?),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("deliverySources", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        arn_listing("DescribeDestinations", "destinations", "arn", "nextToken")?,
-        key_listing("DescribeExportTasks", "exportTasks", "taskId", "nextToken")?,
-        key_listing("DescribeImportTasks", "imports", "importId", "nextToken")?,
-        arn_listing("DescribeLogGroups", "logGroups", "logGroupArn", "nextToken")?,
-        (
-            "DescribeLogStreams",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("logGroupName", "DescribeLogGroups", "logGroupName")?,
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("logStreams", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-    ])
-}
+plans! { part_1 {
+    ("DescribeDeliveryDestinations", project!(
+            super::regional_arn("deliveryDestinations", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
+    ("DescribeDeliverySources", project!(
+            super::regional_arn("deliverySources", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
+    arn_listing("DescribeDestinations", "destinations", "arn", "nextToken")?,
+    key_listing("DescribeExportTasks", "exportTasks", "taskId", "nextToken")?,
+    key_listing("DescribeImportTasks", "imports", "importId", "nextToken")?,
+    arn_listing("DescribeLogGroups", "logGroups", "logGroupArn", "nextToken")?,
+    ("DescribeLogStreams", project!(
+            super::regional_arn("logStreams", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
+            expand: from_binding("logGroupName", "DescribeLogGroups", "logGroupName")?)),
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "DescribeLookupTables",
-            "lookupTables",
-            "lookupTableArn",
-            "nextToken",
-        )?,
-        (
-            "DescribeMetricFilters",
-            OperationOverlay {
-                queryable: vec![path("logGroupName")?, path("filterName")?],
-                ..read(
-                    "metricFilters",
-                    Identity::Key(vec![path("logGroupName")?, path("filterName")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "DescribeResourcePolicies",
-            OperationOverlay {
-                branches: ["ACCOUNT", "RESOURCE"]
-                    .into_iter()
-                    .map(|scope| {
-                        Ok(ExecutionBranch {
-                            discriminator: scope.to_owned(),
-                            fixed: [(path("policyScope")?, FixedValue::String(scope.to_owned()))]
-                                .into_iter()
-                                .collect(),
-                            scope: Scope::Region,
-                            request_region: None,
-                            bind: Default::default(),
-                            emission: None,
-                            row_policy: None,
-                        })
+plans! { part_2 {
+    arn_listing("DescribeLookupTables", "lookupTables", "lookupTableArn", "nextToken")?,
+    ("DescribeMetricFilters", project!(
+            read("metricFilters", Identity::Key(vec![path("logGroupName")?, path("filterName")?]), Scope::Region, token("nextToken", "nextToken")?)?, ["logGroupName", "filterName"])),
+    ("DescribeResourcePolicies", OperationOverlay {
+            branches: ["ACCOUNT", "RESOURCE"]
+                .into_iter()
+                .map(|scope| {
+                    Ok(ExecutionBranch {
+                        discriminator: scope.to_owned(),
+                        fixed: [(path("policyScope")?, FixedValue::String(scope.to_owned()))]
+                            .into_iter()
+                            .collect(),
+                        scope: Scope::Region,
+                        request_region: None,
+                        bind: Default::default(),
+                        emission: None,
+                        row_policy: None,
                     })
-                    .collect::<Result<Vec<_>, NameError>>()?,
-                queryable: vec![
-                    path("policyName")?,
-                    path("policyScope")?,
-                    path("resourceArn")?,
-                ],
-                ..read(
-                    "resourcePolicies",
-                    Identity::Choice(IdentityChoice::Discriminated(vec![
-                        IdentityBranch::new(
-                            IdentityPredicate::RequestTextEquals {
-                                path: path("policyScope")?,
-                                value: "ACCOUNT".to_owned(),
-                            },
-                            IdentityLeaf::Template("ACCOUNT:{policyName}".to_owned()),
-                        )?,
-                        IdentityBranch::new(
-                            IdentityPredicate::RequestTextEquals {
-                                path: path("policyScope")?,
-                                value: "RESOURCE".to_owned(),
-                            },
-                            IdentityLeaf::Key(vec![path("resourceArn")?, path("policyName")?]),
-                        )?,
-                    ])),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "DescribeSubscriptionFilters",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                scope: Some(Scope::Region),
-                items: Some(ItemSelector::parse("subscriptionFilters")?),
-                bind: from_binding("logGroupName", "ListLogGroups", "logGroupName")?,
-                identity: Some(Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("logGroupName")?),
-                    IdentityField::Selected(path("filterName")?),
+                })
+                .collect::<Result<Vec<_>, NameError>>()?,
+            queryable: vec![
+                path("policyName")?,
+                path("policyScope")?,
+                path("resourceArn")?,
+            ],
+            ..read(
+                "resourcePolicies",
+                Identity::Choice(IdentityChoice::Discriminated(vec![
+                    IdentityBranch::new(
+                        IdentityPredicate::RequestTextEquals {
+                            path: path("policyScope")?,
+                            value: "ACCOUNT".to_owned(),
+                        },
+                        IdentityLeaf::Template("ACCOUNT:{policyName}".to_owned()),
+                    )?,
+                    IdentityBranch::new(
+                        IdentityPredicate::RequestTextEquals {
+                            path: path("policyScope")?,
+                            value: "RESOURCE".to_owned(),
+                        },
+                        IdentityLeaf::Key(vec![path("resourceArn")?, path("policyName")?]),
+                    )?,
                 ])),
-                paginator: Some(token("nextToken", "nextToken")?),
-                ..empty()
-            },
-        ),
-        ("GetLogEvents", denied(DenyReason::Content)),
-    ])
-}
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("DescribeSubscriptionFilters", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            scope: Some(Scope::Region),
+            items: Some(ItemSelector::parse("subscriptionFilters")?),
+            bind: from_binding("logGroupName", "ListLogGroups", "logGroupName")?,
+            identity: Some(Identity::CorrelatedKey(vec![
+                IdentityField::Request(path("logGroupName")?),
+                IdentityField::Selected(path("filterName")?),
+            ])),
+            paginator: Some(token("nextToken", "nextToken")?),
+            ..empty()
+        }),
+    ("GetLogEvents", denied(DenyReason::Content)),
+}}
 
-pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("ListAnomalies", denied(DenyReason::Content)),
-        (
-            "ListIntegrations",
-            OperationOverlay {
-                queryable: vec![path("integrationName")?],
-                ..read(
-                    "integrationSummaries",
-                    Identity::Key(vec![path("integrationName")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        arn_listing(
-            "ListLogAnomalyDetectors",
-            "anomalyDetectors",
-            "anomalyDetectorArn",
-            "nextToken",
-        )?,
-        arn_listing("ListLogGroups", "logGroups", "logGroupArn", "nextToken")?,
-        arn_listing(
-            "ListScheduledQueries",
-            "scheduledQueries",
-            "scheduledQueryArn",
-            "nextToken",
-        )?,
-        (
-            "ListSyslogConfigurations",
-            deferred(
-                "Selected syslog configuration records have logGroupArn, sourceType, and optional vpcEndpointId but no configuration ARN. Without an optional-key identity encoding, omitting VPC endpoint context can collapse distinct configurations and requiring it can reject valid records.",
-            ),
-        ),
-    ])
-}
+plans! { part_3 {
+    ("ListAnomalies", denied(DenyReason::Content)),
+    ("ListIntegrations", project!(
+            read("integrationSummaries", keys(&["integrationName"])?, Scope::Region, Paginator::None)?, ["integrationName"])),
+    arn_listing("ListLogAnomalyDetectors", "anomalyDetectors", "anomalyDetectorArn", "nextToken")?,
+    arn_listing("ListLogGroups", "logGroups", "logGroupArn", "nextToken")?,
+    arn_listing("ListScheduledQueries", "scheduledQueries", "scheduledQueryArn", "nextToken")?,
+    ("ListSyslogConfigurations", deferred("Selected syslog configuration records have logGroupArn, sourceType, and optional vpcEndpointId but no configuration ARN. Without an optional-key identity encoding, omitting VPC endpoint context can collapse distinct configurations and requiring it can reject valid records.")),
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateSourceToS3TableIntegration",
-    "CancelExportTask",
-    "CancelImportTask",
-    "CreateExportTask",
-    "CreateImportTask",
-    "CreateLogAnomalyDetector",
-    "CreateLogGroup",
-    "CreateLogStream",
-    "CreateLookupTable",
-    "CreateScheduledQuery",
-    "DeleteAccountPolicy",
-    "DeleteDestination",
-    "DeleteIndexPolicy",
-    "DeleteIntegration",
-    "DeleteLogAnomalyDetector",
-    "DeleteLogGroup",
-    "DeleteLogStream",
-    "DeleteLookupTable",
-    "DeleteMetricFilter",
-    "DeleteQueryDefinition",
-    "DeleteRetentionPolicy",
-    "DeleteScheduledQuery",
-    "DeleteSubscriptionFilter",
-    "DeleteSyslogConfiguration",
-    "DeleteTransformer",
-    "DescribeAccountPolicies",
-    "DescribeImportTaskBatches",
-    "DisassociateSourceFromS3TableIntegration",
-    "GetDataProtectionPolicy",
-    "GetDeliveryDestination",
-    "GetDeliverySource",
-    "GetIntegration",
-    "GetLogAnomalyDetector",
-    "GetLogFields",
-    "GetLogObject",
-    "GetLogRecord",
-    "GetLookupTable",
-    "GetQueryResults",
-    "GetScheduledQuery",
-    "GetScheduledQueryHistory",
-    "GetTransformer",
-    "ListAggregateLogGroupSummaries",
-    "ListLogGroupsForQuery",
-    "ListSourcesForS3TableIntegration",
-    "ListTagsForResource",
-    "ListTagsLogGroup",
-    "PutAccountPolicy",
-    "PutBearerTokenAuthentication",
-    "PutDataProtectionPolicy",
-    "PutDeliveryDestinationPolicy",
-    "PutDestination",
-    "PutDestinationPolicy",
-    "PutIntegration",
-    "PutLogEvents",
-    "PutLogGroupDeletionProtection",
-    "PutRetentionPolicy",
-    "PutSubscriptionFilter",
-    "PutSyslogConfiguration",
-    "PutTransformer",
-    "StartLiveTail",
-    "StartQuery",
-    "StopQuery",
-    "TagResource",
-    "TestMetricFilter",
-    "TestTransformer",
-    "UntagResource",
-    "UpdateAnomaly",
-    "UpdateDeliveryConfiguration",
-    "UpdateLogAnomalyDetector",
-    "UpdateLookupTable",
-    "UpdateScheduledQuery",
-];
+model_deferrals! { pub(super),
+    AssociateSourceToS3TableIntegration, CancelExportTask, CancelImportTask, CreateExportTask,
+    CreateImportTask, CreateLogAnomalyDetector, CreateLogGroup, CreateLogStream, CreateLookupTable,
+    CreateScheduledQuery, DeleteAccountPolicy, DeleteDestination, DeleteIndexPolicy,
+    DeleteIntegration, DeleteLogAnomalyDetector, DeleteLogGroup, DeleteLogStream, DeleteLookupTable,
+    DeleteMetricFilter, DeleteQueryDefinition, DeleteRetentionPolicy, DeleteScheduledQuery,
+    DeleteSubscriptionFilter, DeleteSyslogConfiguration, DeleteTransformer, DescribeAccountPolicies,
+    DescribeImportTaskBatches, DisassociateSourceFromS3TableIntegration, GetDataProtectionPolicy,
+    GetDeliveryDestination, GetDeliverySource, GetIntegration, GetLogAnomalyDetector, GetLogFields,
+    GetLogObject, GetLogRecord, GetLookupTable, GetQueryResults, GetScheduledQuery,
+    GetScheduledQueryHistory, GetTransformer, ListAggregateLogGroupSummaries, ListLogGroupsForQuery,
+    ListSourcesForS3TableIntegration, ListTagsForResource, ListTagsLogGroup, PutAccountPolicy,
+    PutBearerTokenAuthentication, PutDataProtectionPolicy, PutDeliveryDestinationPolicy,
+    PutDestination, PutDestinationPolicy, PutIntegration, PutLogEvents,
+    PutLogGroupDeletionProtection, PutRetentionPolicy, PutSubscriptionFilter,
+    PutSyslogConfiguration, PutTransformer, StartLiveTail, StartQuery, StopQuery, TagResource,
+    TestMetricFilter, TestTransformer, UntagResource, UpdateAnomaly, UpdateDeliveryConfiguration,
+    UpdateLogAnomalyDetector, UpdateLookupTable, UpdateScheduledQuery,
+}
 
 reviewed_deferrals! {
     "AssociateKmsKey" => Requires(&["kmsKeyId"], "Associates the specified KMS key with either one log group in the account, or with all stored CloudWatch Logs query insights results in the account. When you use AssociateKmsKey , you specify either the logGroupName parameter or…"),

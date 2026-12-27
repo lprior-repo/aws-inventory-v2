@@ -132,20 +132,11 @@ impl<'resource, 'source, 'state> LifecycleObservation<'resource, 'source, 'state
         })
     }
 
-    pub fn source_as_of_ms(&self) -> u64 {
-        self.source_as_of_ms
-    }
-
-    pub fn resource(&self) -> &'resource ResourceKey {
-        self.resource
-    }
-
-    pub fn state(&self) -> Option<LifecycleState<'state>> {
-        self.state
-    }
-
-    pub fn observed_at(&self) -> Option<EpochMillis> {
-        self.observed_at
+    read_fields! {
+        value source_as_of_ms: u64;
+        value resource: &'resource ResourceKey;
+        value state: Option<LifecycleState<'state>>;
+        value observed_at: Option<EpochMillis>;
     }
 }
 

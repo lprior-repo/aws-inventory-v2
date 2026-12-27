@@ -1,122 +1,53 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeTrails",
-            OperationOverlay {
-                fixed: [(path("includeShadowTrails")?, FixedValue::Boolean(false))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("TrailARN")?],
-                ..super::regional_arn("trailList", "TrailARN", None)?
-            },
-        ),
-        (
-            "GetChannel",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("Channel", "ListChannels", "ChannelArn")?,
-                queryable: vec![path("ChannelArn")?],
-                ..super::regional_arn("$", "ChannelArn", None)?
-            },
-        ),
-        (
-            "GetEventDataStore",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("EventDataStore", "ListEventDataStores", "EventDataStoreArn")?,
-                queryable: vec![path("EventDataStoreArn")?],
-                ..super::regional_arn("$", "EventDataStoreArn", None)?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeTrails", OperationOverlay {
+            fixed: [(path("includeShadowTrails")?, FixedValue::Boolean(false))]
+                .into_iter()
+                .collect(),
+            queryable: vec![path("TrailARN")?],
+            ..super::regional_arn("trailList", "TrailARN", None)?
+        }),
+    ("GetChannel", project!(
+            super::regional_arn("$", "ChannelArn", None)?, ["ChannelArn"],
+            expand: from_binding("Channel", "ListChannels", "ChannelArn")?)),
+    ("GetEventDataStore", project!(
+            super::regional_arn("$", "EventDataStoreArn", None)?, ["EventDataStoreArn"],
+            expand: from_binding("EventDataStore", "ListEventDataStores", "EventDataStoreArn")?)),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetTrail",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("Name", "DescribeTrails", "TrailARN")?,
-                queryable: vec![path("TrailARN")?],
-                ..super::regional_arn("Trail", "TrailARN", None)?
-            },
-        ),
-        arn_listing("ListChannels", "Channels", "ChannelArn", "NextToken")?,
-        (
-            "ListDashboards",
-            OperationOverlay {
-                queryable: vec![path("DashboardArn")?],
-                fixed: [(path("Type")?, FixedValue::String("CUSTOM".to_owned()))]
-                    .into_iter()
-                    .collect(),
-                ..super::regional_arn(
-                    "Dashboards",
-                    "DashboardArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        arn_listing(
-            "ListEventDataStores",
-            "EventDataStores",
-            "EventDataStoreArn",
-            "NextToken",
-        )?,
-        key_listing("ListImports", "Imports", "ImportId", "NextToken")?,
-        (
-            "ListTrails",
-            deferred(
-                "ListTrails returns only trail name, ARN, and home Region and can include a multi-Region trail's shadow in every Region. DescribeTrails already enumerates full trail records with includeShadowTrails=false, so it is the nonduplicating regional trail source; keep this alias deferred.",
-            ),
-        ),
-    ])
-}
+plans! { part_1 {
+    ("GetTrail", project!(
+            super::regional_arn("Trail", "TrailARN", None)?, ["TrailARN"],
+            expand: from_binding("Name", "DescribeTrails", "TrailARN")?)),
+    arn_listing("ListChannels", "Channels", "ChannelArn", "NextToken")?,
+    ("ListDashboards", OperationOverlay {
+            queryable: vec![path("DashboardArn")?],
+            fixed: [(path("Type")?, FixedValue::String("CUSTOM".to_owned()))]
+                .into_iter()
+                .collect(),
+            ..super::regional_arn(
+                "Dashboards",
+                "DashboardArn",
+                Some(("NextToken", "NextToken")),
+            )?
+        }),
+    arn_listing("ListEventDataStores", "EventDataStores", "EventDataStoreArn", "NextToken")?,
+    key_listing("ListImports", "Imports", "ImportId", "NextToken")?,
+    ("ListTrails", deferred("ListTrails returns only trail name, ARN, and home Region and can include a multi-Region trail's shadow in every Region. DescribeTrails already enumerates full trail records with includeShadowTrails=false, so it is the nonduplicating regional trail source; keep this alias deferred.")),
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AddTags",
-    "CancelQuery",
-    "CreateChannel",
-    "CreateDashboard",
-    "CreateEventDataStore",
-    "CreateTrail",
-    "DeleteChannel",
-    "DeleteDashboard",
-    "DeleteEventDataStore",
-    "DeleteResourcePolicy",
-    "DeleteTrail",
-    "DeregisterOrganizationDelegatedAdmin",
-    "DisableFederation",
-    "EnableFederation",
-    "GenerateQuery",
-    "GetDashboard",
-    "GetEventSelectors",
-    "GetImport",
-    "GetQueryResults",
-    "GetResourcePolicy",
-    "GetTrailStatus",
-    "ListImportFailures",
-    "ListInsightsData",
-    "ListQueries",
-    "ListTags",
-    "PutInsightSelectors",
-    "RemoveTags",
-    "RestoreEventDataStore",
-    "SearchSampleQueries",
-    "StartDashboardRefresh",
-    "StartEventDataStoreIngestion",
-    "StartLogging",
-    "StopEventDataStoreIngestion",
-    "StopImport",
-    "StopLogging",
-    "UpdateChannel",
-    "UpdateDashboard",
-    "UpdateEventDataStore",
-    "UpdateTrail",
-];
+model_deferrals! { pub(super),
+    AddTags, CancelQuery, CreateChannel, CreateDashboard, CreateEventDataStore, CreateTrail,
+    DeleteChannel, DeleteDashboard, DeleteEventDataStore, DeleteResourcePolicy, DeleteTrail,
+    DeregisterOrganizationDelegatedAdmin, DisableFederation, EnableFederation, GenerateQuery,
+    GetDashboard, GetEventSelectors, GetImport, GetQueryResults, GetResourcePolicy, GetTrailStatus,
+    ListImportFailures, ListInsightsData, ListQueries, ListTags, PutInsightSelectors, RemoveTags,
+    RestoreEventDataStore, SearchSampleQueries, StartDashboardRefresh, StartEventDataStoreIngestion,
+    StartLogging, StopEventDataStoreIngestion, StopImport, StopLogging, UpdateChannel,
+    UpdateDashboard, UpdateEventDataStore, UpdateTrail,
+}
 
 reviewed_deferrals! {
     "DescribeQuery" => Output("QueryId, QueryString, QueryStatus, QueryStatistics, ErrorMessage, DeliveryS3Uri, DeliveryStatus, Prompt, EventDataStoreOwnerAccountId", "CloudTrail Lake will no longer be open to new customers starting May 31, 2026. If you would like to use CloudTrail Lake, sign up prior to that date. Existing customers can continue to use the service as normal. For more…"),

@@ -12,6 +12,7 @@ use crate::evidence::view::{
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
+use crate::waste::priced_consumer::priced_amount_micros;
 use crate::waste::wcloudwatch03::{
     CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy, NotAssessedReason, classify,
 };
@@ -524,23 +525,6 @@ where
 pub fn observation_amount(observation: &CloudWatchObservation<'_>) -> Option<u64> {
     match classified_amount_basis(observation) {
         Ok(AmountBasis::Gross { usd_micros }) => Some(usd_micros),
-        _ => None,
-    }
-}
-
-fn priced_amount_micros(finding: &Finding) -> Option<u64> {
-    let envelope = finding.envelope();
-    let eligible = envelope.context().eligibility() == Eligibility::Eligible;
-    let known_scope = matches!(envelope.context().scope(), ResourceScope::Known(_));
-    if envelope.coverage_class() != CoverageClass::Fresh
-        || envelope.reason_code() != ReasonCode::None
-        || !eligible
-        || !known_scope
-    {
-        return None;
-    }
-    match envelope.amount_basis() {
-        AmountBasis::Gross { usd_micros } => Some(usd_micros),
         _ => None,
     }
 }

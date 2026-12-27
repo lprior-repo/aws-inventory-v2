@@ -1,43 +1,15 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "ListMediaCapturePipelines",
-            "MediaCapturePipelines",
-            "MediaPipelineArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListMediaInsightsPipelineConfigurations",
-            "MediaInsightsPipelineConfigurations",
-            "MediaInsightsPipelineConfigurationArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListMediaPipelineKinesisVideoStreamPools",
-            "KinesisVideoStreamPools",
-            "PoolArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListMediaPipelines",
-            "MediaPipelines",
-            "MediaPipelineArn",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_0 {
+    arn_listing("ListMediaCapturePipelines", "MediaCapturePipelines", "MediaPipelineArn", "NextToken")?,
+    arn_listing("ListMediaInsightsPipelineConfigurations", "MediaInsightsPipelineConfigurations", "MediaInsightsPipelineConfigurationArn", "NextToken")?,
+    arn_listing("ListMediaPipelineKinesisVideoStreamPools", "KinesisVideoStreamPools", "PoolArn", "NextToken")?,
+    arn_listing("ListMediaPipelines", "MediaPipelines", "MediaPipelineArn", "NextToken")?,
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "UpdateMediaPipelineKinesisVideoStreamPool",
-        deferred_missing_binding(
-            &["Identifier"],
-            "Updates an Amazon Kinesis Video Stream pool in a media pipeline.",
-        ),
-    )])
-}
+plans! { part_1 {
+    ("UpdateMediaPipelineKinesisVideoStreamPool", deferred_missing_binding(&["Identifier"], "Updates an Amazon Kinesis Video Stream pool in a media pipeline.")),
+}}
 
 reviewed_deferrals! {
     "CreateMediaCapturePipeline" => Requires(&["SourceType", "SourceArn", "SinkType", "SinkArn"], "Creates a media pipeline."),

@@ -1,81 +1,26 @@
-use super::support::{corr, entries, karn, op, page, reviewed_with_model_deferrals, tok2};
+use super::support::{corr, inventory_rows, karn, page, reviewed_with_model_deferrals, tok2};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "eventbridgev2",
-        entries(&[
-            op(
-                "ListEventBuses",
-                "EventBuses",
-                karn("EventBusArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "EventBusArn",
-                "Name",
-                "State",
-                "StateReason",
-                "EventBusAccountId",
-            ]),
-            op(
-                "ListEventSources",
-                "EventSources",
-                karn("EventSourceArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "EventSourceArn",
-                "EventBusArn",
-                "Name",
-                "Type",
-                "State",
-                "EventSourceAccountId",
-            ]),
-            op(
-                "ListSubscribers",
-                "Subscribers",
-                karn("SubscriberArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "SubscriberArn",
-                "EventBusArn",
-                "Name",
-                "Type",
-                "State",
-                "SubscriberAccountId",
-            ]),
-            op(
-                "ListResourcePolicies",
-                "PolicySummaries",
-                corr(&["ResourceArn"], &["PolicyName"]),
-                tok2("NextToken", "NextToken"),
-            )
-            .bind(&[("ResourceArn", "ListEventBuses", "EventBusArn")])
-            .query(&["PolicyName", "RevisionId"]),
-            op("DescribeEventBus", "$", karn("EventBusArn"), page())
-                .bind(&[("EventBusArn", "ListEventBuses", "EventBusArn")])
-                .query(&[
-                    "EventBusArn",
-                    "Name",
-                    "Description",
-                    "State",
-                    "CreationTime",
-                    "LastModifiedTime",
-                ]),
-            op("DescribeEventSource", "$", karn("EventSourceArn"), page())
-                .bind(&[("EventSourceArn", "ListEventSources", "EventSourceArn")])
-                .query(&[
-                    "EventSourceArn",
-                    "EventBusArn",
-                    "Name",
-                    "Description",
-                    "State",
-                    "CreationTime",
-                    "LastModifiedTime",
-                ]),
-        ])?,
+        inventory_rows! {
+            "ListEventBuses" => listed("EventBuses", karn("EventBusArn"), tok2("NextToken", "NextToken"),
+                &["EventBusArn", "Name", "State", "StateReason", "EventBusAccountId"]),
+            "ListEventSources" => listed("EventSources", karn("EventSourceArn"), tok2("NextToken", "NextToken"),
+                &["EventSourceArn", "EventBusArn", "Name", "Type", "State", "EventSourceAccountId"]),
+            "ListSubscribers" => listed("Subscribers", karn("SubscriberArn"), tok2("NextToken", "NextToken"),
+                &["SubscriberArn", "EventBusArn", "Name", "Type", "State", "SubscriberAccountId"]),
+            "ListResourcePolicies" => bound("PolicySummaries", corr(&["ResourceArn"], &["PolicyName"]),
+                tok2("NextToken", "NextToken"), &[("ResourceArn", "ListEventBuses", "EventBusArn")],
+                &["PolicyName", "RevisionId"]),
+            "DescribeEventBus" => bound("$", karn("EventBusArn"), page(),
+                &[("EventBusArn", "ListEventBuses", "EventBusArn")],
+                &["EventBusArn", "Name", "Description", "State", "CreationTime", "LastModifiedTime"]),
+            "DescribeEventSource" => bound("$", karn("EventSourceArn"), page(),
+                &[("EventSourceArn", "ListEventSources", "EventSourceArn")],
+                &["EventSourceArn", "EventBusArn", "Name", "Description", "State", "CreationTime", "LastModifiedTime"]),
+        }?,
         &[],
         &[("DescribeSubscriber", crate::classes::DenyReason::Secret)],
         MODEL_DEFERRALS,
@@ -83,23 +28,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 // Explicit deferrals; use the pinned model only to render their diagnostics.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CreateEventBus",
-    "CreateEventSource",
-    "CreateSubscriber",
-    "DeleteEventBus",
-    "DeleteEventSource",
-    "DeleteResourcePolicy",
-    "DeleteSubscriber",
-    "GetResourcePolicy",
-    "ListTagsForResource",
-    "PutEvents",
-    "PutRawEvents",
-    "PutResourcePolicy",
-    "RevokeResource",
-    "TagResource",
-    "UntagResource",
-    "UpdateEventBus",
-    "UpdateEventSource",
-    "UpdateSubscriber",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    CreateEventBus, CreateEventSource, CreateSubscriber, DeleteEventBus, DeleteEventSource,
+    DeleteResourcePolicy, DeleteSubscriber, GetResourcePolicy, ListTagsForResource, PutEvents,
+    PutRawEvents, PutResourcePolicy, RevokeResource, TagResource, UntagResource, UpdateEventBus,
+    UpdateEventSource, UpdateSubscriber,
+}

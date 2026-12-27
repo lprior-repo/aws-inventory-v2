@@ -191,17 +191,11 @@ pub struct ReasonCount<'a> {
 }
 
 impl<'a> IntakePlan<'a> {
-    pub fn findings(&self) -> &[Finding<'a>] {
-        &self.findings
-    }
-    pub fn exclusions(&self) -> &[ExclusionFinding<'a>] {
-        &self.exclusions
-    }
-    pub fn scopes(&self) -> &[ScopeFinding<'a>] {
-        &self.scopes
-    }
-    pub fn reason_counts(&self) -> &[ReasonCount<'a>] {
-        &self.reason_counts
+    read_fields! {
+        borrow findings: &[Finding<'a>];
+        borrow exclusions: &[ExclusionFinding<'a>];
+        borrow scopes: &[ScopeFinding<'a>];
+        borrow reason_counts: &[ReasonCount<'a>];
     }
     pub fn reason_count(&self, reason: &str) -> Option<usize> {
         self.reason_counts

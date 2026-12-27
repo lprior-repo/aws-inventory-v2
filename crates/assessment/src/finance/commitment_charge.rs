@@ -23,16 +23,10 @@ pub struct UnclassifiedCommitmentCharge<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a> UnclassifiedCommitmentCharge<'a> {
-    pub const fn row_number(self) -> usize {
-        self.row_number
-    }
-
-    pub const fn line_item_type(self) -> &'a str {
-        self.line_item_type
-    }
-
-    pub const fn amount(self) -> Money {
-        self.amount
+    read_fields! {
+        const_take row_number: usize;
+        const_take line_item_type: &'a str;
+        const_take amount: Money;
     }
 }
 
@@ -60,16 +54,10 @@ pub struct CommitmentChargeAssessment {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl CommitmentChargeAssessment {
-    pub const fn component(self) -> CommitmentComponent {
-        self.component
-    }
-
-    pub const fn amount(self) -> Money {
-        self.amount
-    }
-
-    pub const fn utilization(self) -> UtilizationEvidence {
-        self.utilization
+    read_fields! {
+        const_take component: CommitmentComponent;
+        const_take amount: Money;
+        const_take utilization: UtilizationEvidence;
     }
 }
 

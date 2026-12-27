@@ -94,16 +94,10 @@ impl<'a> ResourceMetadata<'a> {
         }
     }
 
-    pub fn resource(&self) -> &'a ResourceKey {
-        self.resource
-    }
-
-    pub fn service(&self) -> Option<&'a ServiceId> {
-        self.service
-    }
-
-    pub fn lifecycle(&self) -> Option<LifecycleState<'a>> {
-        self.lifecycle
+    read_fields! {
+        value resource: &'a ResourceKey;
+        value service: Option<&'a ServiceId>;
+        value lifecycle: Option<LifecycleState<'a>>;
     }
 }
 
@@ -152,20 +146,11 @@ impl<'a> ReportFilter<'a> {
             && self.lifecycle.is_none()
     }
 
-    pub fn account(&self) -> Option<&'a str> {
-        self.account
-    }
-
-    pub fn region(&self) -> Option<&'a str> {
-        self.region
-    }
-
-    pub fn service(&self) -> Option<&'a str> {
-        self.service
-    }
-
-    pub fn lifecycle(&self) -> Option<LifecycleState<'a>> {
-        self.lifecycle
+    read_fields! {
+        value account: Option<&'a str>;
+        value region: Option<&'a str>;
+        value service: Option<&'a str>;
+        value lifecycle: Option<LifecycleState<'a>>;
     }
 
     pub fn project<'view, 'data>(
@@ -323,16 +308,10 @@ pub struct UnknownResource<'a> {
 }
 
 impl<'a> UnknownResource<'a> {
-    pub fn section_id(self) -> &'a str {
-        self.section_id
-    }
-
-    pub fn resource(self) -> &'a ResourceKey {
-        self.resource
-    }
-
-    pub fn dimensions(self) -> UnknownDimensions {
-        self.dimensions
+    read_fields! {
+        take section_id: &'a str;
+        take resource: &'a ResourceKey;
+        take dimensions: UnknownDimensions;
     }
 }
 
@@ -344,16 +323,10 @@ pub struct UnknownScope<'a> {
 }
 
 impl<'a> UnknownScope<'a> {
-    pub fn section_id(self) -> &'a str {
-        self.section_id
-    }
-
-    pub fn scope(self) -> &'a ScopeKey {
-        self.scope
-    }
-
-    pub fn dimensions(self) -> UnknownDimensions {
-        self.dimensions
+    read_fields! {
+        take section_id: &'a str;
+        take scope: &'a ScopeKey;
+        take dimensions: UnknownDimensions;
     }
 }
 
@@ -405,24 +378,12 @@ impl<'view, 'data> FilteredSection<'view, 'data> {
         self.source.observed_at_ms()
     }
 
-    pub fn findings(&self) -> &[FindingView<'data>] {
-        &self.findings
-    }
-
-    pub fn resource_coverage(&self) -> &[ResourceCoverageEvidence<'data>] {
-        &self.resource_coverage
-    }
-
-    pub fn scope_outcomes(&self) -> &[ScopeOutcomeEvidence<'data>] {
-        &self.scope_outcomes
-    }
-
-    pub fn scope_explanations(&self) -> &[ScopeExplanation<'data>] {
-        &self.scope_explanations
-    }
-
-    pub fn source_links(&self) -> &[&'view SourceLink<'data>] {
-        &self.source_links
+    read_fields! {
+        borrow findings: &[FindingView<'data>];
+        borrow resource_coverage: &[ResourceCoverageEvidence<'data>];
+        borrow scope_outcomes: &[ScopeOutcomeEvidence<'data>];
+        borrow scope_explanations: &[ScopeExplanation<'data>];
+        borrow source_links: &[&'view SourceLink<'data>];
     }
 
     pub const fn coverage_is_recomputed(&self) -> bool {
@@ -445,28 +406,13 @@ pub struct FilteredReport<'view, 'data> {
 }
 
 impl<'view, 'data> FilteredReport<'view, 'data> {
-    pub fn sections(&self) -> &[FilteredSection<'view, 'data>] {
-        &self.sections
-    }
-
-    pub fn historical_sections(&self) -> &[FilteredSection<'view, 'data>] {
-        &self.historical_sections
-    }
-
-    pub fn source_was_green(&self) -> bool {
-        self.source_was_green
-    }
-
-    pub fn had_rejected_sections(&self) -> bool {
-        self.had_rejected_sections
-    }
-
-    pub fn unknown_resources(&self) -> &[UnknownResource<'data>] {
-        &self.unknown_resources
-    }
-
-    pub fn unknown_scopes(&self) -> &[UnknownScope<'data>] {
-        &self.unknown_scopes
+    read_fields! {
+        borrow sections: &[FilteredSection<'view, 'data>];
+        borrow historical_sections: &[FilteredSection<'view, 'data>];
+        value source_was_green: bool;
+        value had_rejected_sections: bool;
+        borrow unknown_resources: &[UnknownResource<'data>];
+        borrow unknown_scopes: &[UnknownScope<'data>];
     }
 
     pub const fn coverage_is_recomputed(&self) -> bool {

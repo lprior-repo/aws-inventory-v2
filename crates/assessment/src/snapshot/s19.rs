@@ -222,16 +222,10 @@ impl MissTracker {
         })
     }
 
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub fn scope(&self) -> &ScopeKey {
-        &self.scope
-    }
-
-    pub fn state(&self) -> MissState {
-        self.state
+    read_fields! {
+        borrow resource: &ResourceKey;
+        borrow scope: &ScopeKey;
+        value state: MissState;
     }
 
     pub fn completed_sweeps(&self) -> usize {

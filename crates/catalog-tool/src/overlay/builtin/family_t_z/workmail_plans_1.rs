@@ -1,48 +1,46 @@
-use super::{bind, inventory, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn describe_organization() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+const ROWS: &[Row] = &[
+    Row::key(
+        "DescribeOrganization",
         "$",
-        Identity::Key(paths(&["OrganizationId"])?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "OrganizationId",
-        "Alias",
-        "State",
-        "DirectoryId",
-        "DirectoryType",
-        "DefaultMailDomain",
-        "ErrorMessage",
-        "ARN",
-        "MigrationAdmin",
-        "InteroperabilityEnabled",
-    ])?;
-    bind(
-        &mut operation,
+        &["OrganizationId"],
+        None,
+        &[
+            "OrganizationId",
+            "Alias",
+            "State",
+            "DirectoryId",
+            "DirectoryType",
+            "DefaultMailDomain",
+            "ErrorMessage",
+            "ARN",
+            "MigrationAdmin",
+            "InteroperabilityEnabled",
+        ],
+    )
+    .bind(&[BindingSpec::From(
         "OrganizationId",
         "ListOrganizations",
         "OrganizationId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn list_organizations() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    )]),
+    Row::key(
+        "ListOrganizations",
         "OrganizationSummaries",
-        Identity::Key(paths(&["OrganizationId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "OrganizationId",
-        "Alias",
-        "DefaultMailDomain",
-        "ErrorMessage",
-        "State",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        &["OrganizationId"],
+        Some(("NextToken", "NextToken")),
+        &[
+            "OrganizationId",
+            "Alias",
+            "DefaultMailDomain",
+            "ErrorMessage",
+            "State",
+        ],
+    )
+    .page(100),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

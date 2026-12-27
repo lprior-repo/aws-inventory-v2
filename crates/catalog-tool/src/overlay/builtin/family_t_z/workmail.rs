@@ -4,13 +4,7 @@ use crate::overlay::{NameError, ServiceOverlay};
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "workmail",
-        vec![
-            (
-                "DescribeOrganization",
-                workmail_plans_1::describe_organization()?,
-            ),
-            ("ListOrganizations", workmail_plans_1::list_organizations()?),
-        ],
+        workmail_plans_1::plans()?,
         &[
             (
                 "AssociateDelegateToResource AssociateMemberToGroup CancelMailboxExportJob CreateAlias CreateAvailabilityConfiguration CreateGroup CreateIdentityCenterApplication CreateImpersonationRole CreateMobileDeviceAccessRule CreateOrganization CreateResource CreateUser DeleteAccessControlRule DeleteAlias DeleteAvailabilityConfiguration DeleteEmailMonitoringConfiguration DeleteGroup DeleteIdentityCenterApplication DeleteIdentityProviderConfiguration DeleteImpersonationRole DeleteMailboxPermissions DeleteMobileDeviceAccessOverride DeleteMobileDeviceAccessRule DeleteOrganization DeletePersonalAccessToken DeleteResource DeleteRetentionPolicy DeleteUser DeregisterFromWorkMail DeregisterMailDomain DisassociateDelegateFromResource DisassociateMemberFromGroup PutAccessControlRule PutEmailMonitoringConfiguration PutIdentityProviderConfiguration PutInboundDmarcSettings PutMailboxPermissions PutMobileDeviceAccessOverride PutRetentionPolicy RegisterMailDomain RegisterToWorkMail ResetPassword StartMailboxExportJob TagResource UntagResource UpdateAvailabilityConfiguration UpdateDefaultMailDomain UpdateGroup UpdateImpersonationRole UpdateMailboxQuota UpdateMobileDeviceAccessRule UpdatePrimaryEmailAddress UpdateResource UpdateUser",

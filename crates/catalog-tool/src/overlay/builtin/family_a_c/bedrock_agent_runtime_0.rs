@@ -1,11 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "ListFlowExecutionEvents",
-        denied(DenyReason::Content),
-    )])
-}
+plans! { part_0 {
+    ("ListFlowExecutionEvents", denied(DenyReason::Content)),
+}}
 
 reviewed_deferrals! {
     "AgenticRetrieveStream" => Requires(&["messages", "retrievers", "agenticRetrieveConfiguration"], "Retrieves information from one or more knowledge bases using an agentic approach. Agentic retrieval uses a foundation model to intelligently decompose complex queries into sub-queries and iteratively retrieve relevant information…"),

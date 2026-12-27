@@ -28,14 +28,10 @@ impl RequestedMonthRange {
         let months = usize::try_from(months).map_err(|_| RequestedRangeError::InvalidRange)?;
         Ok(Self { start, end, months })
     }
-    pub const fn start(self) -> PriceDate {
-        self.start
-    }
-    pub const fn end(self) -> PriceDate {
-        self.end
-    }
-    pub const fn months(self) -> usize {
-        self.months
+    read_fields! {
+        const_take start: PriceDate;
+        const_take end: PriceDate;
+        const_take months: usize;
     }
     fn expected_period(self, index: usize) -> Option<(PriceDate, PriceDate)> {
         if index >= self.months {
@@ -73,17 +69,11 @@ pub struct CostExplorerQuery<'a> {
     range_coverage: RangeCoverage,
 }
 impl<'a> CostExplorerQuery<'a> {
-    pub const fn observation(&self) -> &CeObservation<'a> {
-        &self.observation
-    }
-    pub const fn requested_range(&self) -> RequestedMonthRange {
-        self.requested_range
-    }
-    pub const fn page_coverage(&self) -> PageCoverage {
-        self.page_coverage
-    }
-    pub const fn range_coverage(&self) -> RangeCoverage {
-        self.range_coverage
+    read_fields! {
+        const_borrow observation: &CeObservation<'a>;
+        const_value requested_range: RequestedMonthRange;
+        const_value page_coverage: PageCoverage;
+        const_value range_coverage: RangeCoverage;
     }
     pub const fn is_complete(&self) -> bool {
         matches!(self.page_coverage, PageCoverage::Complete)

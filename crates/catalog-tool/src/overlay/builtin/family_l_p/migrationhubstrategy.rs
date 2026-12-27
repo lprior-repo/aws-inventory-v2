@@ -1,43 +1,41 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::context(
-        &[
-            "GetApplicationComponentDetails",
-            "GetApplicationComponentStrategies",
+        ops![
+            GetApplicationComponentDetails,
+            GetApplicationComponentStrategies
         ],
         "applicationComponentId",
     ),
     Group::context(
-        &[
-            "GetAssessment",
-            "GetImportFileTask",
-            "GetRecommendationReportDetails",
+        ops![
+            GetAssessment,
+            GetImportFileTask,
+            GetRecommendationReportDetails
         ],
         "id",
     ),
     Group::defer(
-        &[
-            "GetLatestAssessmentId",
-            "GetPortfolioPreferences",
-            "GetPortfolioSummary",
+        ops![
+            GetLatestAssessmentId,
+            GetPortfolioPreferences,
+            GetPortfolioSummary
         ],
         "Settings and reference data, not a resource collection. Pinned operations: Gets settings, references, or state.",
     ),
-    Group::context(&["GetServerDetails", "GetServerStrategies"], "serverId"),
+    Group::context(ops![GetServerDetails, GetServerStrategies], "serverId"),
     Group::deny(
-        &[
-            "PutPortfolioPreferences",
-            "StartAssessment",
-            "StartImportFileTask",
-            "StartRecommendationReportGeneration",
-            "StopAssessment",
-            "UpdateApplicationComponentConfig",
-            "UpdateServerConfig",
+        ops![
+            PutPortfolioPreferences,
+            StartAssessment,
+            StartImportFileTask,
+            StartRecommendationReportGeneration,
+            StopAssessment,
+            UpdateApplicationComponentConfig,
+            UpdateServerConfig
         ],
         DenyReason::Mutating,
     ),
@@ -86,6 +84,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("migrationhubstrategy", GROUPS, RESOURCES)
-}
+define_overlay!("migrationhubstrategy", GROUPS, RESOURCES);

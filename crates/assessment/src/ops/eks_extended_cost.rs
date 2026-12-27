@@ -87,17 +87,11 @@ impl<'a> CoverageProvenance<'a> {
         }
     }
 
-    pub const fn scope(self) -> &'a ScopeKey {
-        self.scope
-    }
-    pub const fn cluster_hash(self) -> ResourceKeyHash {
-        self.cluster_hash
-    }
-    pub const fn outcome(self) -> ScopeOutcome {
-        self.outcome
-    }
-    pub const fn source(self) -> &'a [u8] {
-        self.source
+    read_fields! {
+        const_take scope: &'a ScopeKey;
+        const_take cluster_hash: ResourceKeyHash;
+        const_take outcome: ScopeOutcome;
+        const_take source: &'a [u8];
     }
 }
 
@@ -140,41 +134,19 @@ pub struct RateProvenance<'a> {
 }
 
 impl<'a> RateProvenance<'a> {
-    pub const fn region(&self) -> &'a Region {
-        self.region
-    }
-    pub const fn sku(&self) -> &'a str {
-        self.sku
-    }
-    pub const fn term_type(&self) -> &'a str {
-        self.term_type
-    }
-    pub const fn dimension_code(&self) -> &'a str {
-        self.dimension_code
-    }
-    pub const fn dimensions(&self) -> &'a [(&'a str, &'a str)] {
-        self.dimensions
-    }
-    pub const fn tier(&self) -> u64 {
-        self.tier
-    }
-    pub const fn currency(&self) -> Currency {
-        self.currency
-    }
-    pub const fn evaluated_at(&self) -> PriceInstant {
-        self.evaluated_at
-    }
-    pub const fn effective_start(&self) -> PriceInstant {
-        self.effective_start
-    }
-    pub const fn effective_end(&self) -> Option<PriceInstant> {
-        self.effective_end
-    }
-    pub const fn rate_date(&self) -> PriceDate {
-        self.rate_date
-    }
-    pub const fn source_sha256(&self) -> &[u8; 32] {
-        &self.source_sha256
+    read_fields! {
+        const_value region: &'a Region;
+        const_value sku: &'a str;
+        const_value term_type: &'a str;
+        const_value dimension_code: &'a str;
+        const_value dimensions: &'a [(&'a str, &'a str)];
+        const_value tier: u64;
+        const_value currency: Currency;
+        const_value evaluated_at: PriceInstant;
+        const_value effective_start: PriceInstant;
+        const_value effective_end: Option<PriceInstant>;
+        const_value rate_date: PriceDate;
+        const_borrow source_sha256: &[u8; 32];
     }
 }
 
@@ -188,14 +160,10 @@ pub struct CostEstimate<'a> {
 }
 
 impl<'a> CostEstimate<'a> {
-    pub const fn conclusion(&self) -> CostConclusion {
-        self.conclusion
-    }
-    pub const fn amount(&self) -> Option<Money> {
-        self.amount
-    }
-    pub const fn billable_millis(&self) -> Option<i64> {
-        self.billable_millis
+    read_fields! {
+        const_value conclusion: CostConclusion;
+        const_value amount: Option<Money>;
+        const_value billable_millis: Option<i64>;
     }
     pub const fn rate_date(&self) -> Option<PriceDate> {
         match self.rate_provenance {

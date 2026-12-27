@@ -1,68 +1,66 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CancelCapacityTask",
-            "CancelOrder",
-            "CreateOrder",
-            "CreateOutpost",
-            "CreatePrivateConnectivityConfig",
-            "CreateQuote",
-            "CreateRenewal",
-            "CreateSite",
-            "DeleteOutpost",
-            "DeleteQuote",
-            "DeleteSite",
-            "StartCapacityTask",
-            "StartConnection",
-            "StartOutpostDecommission",
-            "TagResource",
-            "UntagResource",
-            "UpdateOutpost",
-            "UpdateQuote",
-            "UpdateSite",
-            "UpdateSiteAddress",
-            "UpdateSiteRackPhysicalProperties",
+        ops![
+            CancelCapacityTask,
+            CancelOrder,
+            CreateOrder,
+            CreateOutpost,
+            CreatePrivateConnectivityConfig,
+            CreateQuote,
+            CreateRenewal,
+            CreateSite,
+            DeleteOutpost,
+            DeleteQuote,
+            DeleteSite,
+            StartCapacityTask,
+            StartConnection,
+            StartOutpostDecommission,
+            TagResource,
+            UntagResource,
+            UpdateOutpost,
+            UpdateQuote,
+            UpdateSite,
+            UpdateSiteAddress,
+            UpdateSiteRackPhysicalProperties
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetCapacityTask"], "CapacityTaskId, OutpostIdentifier"),
-    Group::context(&["GetCatalogItem"], "CatalogItemId"),
-    Group::context(&["GetConnection"], "ConnectionId"),
-    Group::context(&["GetOrder"], "OrderId"),
+    Group::context(ops![GetCapacityTask], "CapacityTaskId, OutpostIdentifier"),
+    Group::context(ops![GetCatalogItem], "CatalogItemId"),
+    Group::context(ops![GetConnection], "ConnectionId"),
+    Group::context(ops![GetOrder], "OrderId"),
     Group::context(
-        &["GetOutpostInstanceTypes", "GetPrivateConnectivityConfig"],
+        ops![GetOutpostInstanceTypes, GetPrivateConnectivityConfig],
         "OutpostId",
     ),
     Group::context(
-        &[
-            "GetOutpostBillingInformation",
-            "GetOutpostSupportedInstanceTypes",
-            "GetRenewalPricing",
-            "ListAssetInstances",
-            "ListAssets",
+        ops![
+            GetOutpostBillingInformation,
+            GetOutpostSupportedInstanceTypes,
+            GetRenewalPricing,
+            ListAssetInstances,
+            ListAssets
         ],
         "OutpostIdentifier",
     ),
-    Group::context(&["GetQuote"], "QuoteIdentifier"),
-    Group::context(&["GetSiteAddress"], "SiteId, AddressType"),
+    Group::context(ops![GetQuote], "QuoteIdentifier"),
+    Group::context(ops![GetSiteAddress], "SiteId, AddressType"),
     Group::context(
-        &["ListBlockingInstancesForCapacityTask"],
+        ops![ListBlockingInstancesForCapacityTask],
         "OutpostIdentifier, CapacityTaskId",
     ),
-    Group::summary(&[
-        "ListCapacityTasks",
-        "ListCatalogItems",
-        "ListOrderableInstanceTypes",
-        "ListOrders",
-        "ListQuotes",
+    Group::summary(ops![
+        ListCapacityTasks,
+        ListCatalogItems,
+        ListOrderableInstanceTypes,
+        ListOrders,
+        ListQuotes
     ]),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -140,6 +138,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("outposts", GROUPS, RESOURCES)
-}
+define_overlay!("outposts", GROUPS, RESOURCES);

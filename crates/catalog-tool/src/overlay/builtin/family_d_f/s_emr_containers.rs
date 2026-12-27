@@ -1,28 +1,16 @@
-use super::support::{entries, karn, op, reviewed_with_model_deferrals, tok};
+use super::support::{inventory_rows, karn, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "emr-containers",
-        entries(&[
-            op(
-                "ListVirtualClusters",
-                "virtualClusters",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .tags("tags")
-            .query(&["arn", "id", "name", "state", "securityConfigurationId"]),
-            op(
-                "ListSecurityConfigurations",
-                "securityConfigurations",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .tags("tags")
-            .query(&["arn", "id", "name"]),
-        ])?,
+        inventory_rows! {
+            "ListVirtualClusters" => listed("virtualClusters", karn("arn"), tok("nextToken"),
+                &["arn", "id", "name", "state", "securityConfigurationId"]).tags("tags"),
+            "ListSecurityConfigurations" => listed("securityConfigurations", karn("arn"), tok("nextToken"),
+                &["arn", "id", "name"]).tags("tags"),
+        }?,
         &[],
         &[
             ("ListJobTemplates", DenyReason::Content),
@@ -34,25 +22,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 // Explicit deferrals; use the pinned model only to render their diagnostics.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CancelJobRun",
-    "CreateJobTemplate",
-    "CreateManagedEndpoint",
-    "CreateSecurityConfiguration",
-    "CreateVirtualCluster",
-    "DeleteJobTemplate",
-    "DeleteManagedEndpoint",
-    "DeleteSecurityConfiguration",
-    "DeleteVirtualCluster",
-    "DescribeJobRun",
-    "DescribeJobTemplate",
-    "DescribeManagedEndpoint",
-    "DescribeSecurityConfiguration",
-    "DescribeVirtualCluster",
-    "GetManagedEndpointSessionCredentials",
-    "ListTagsForResource",
-    "StartJobRun",
-    "TagResource",
-    "UntagResource",
-    "UpdateVirtualCluster",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    CancelJobRun, CreateJobTemplate, CreateManagedEndpoint, CreateSecurityConfiguration,
+    CreateVirtualCluster, DeleteJobTemplate, DeleteManagedEndpoint, DeleteSecurityConfiguration,
+    DeleteVirtualCluster, DescribeJobRun, DescribeJobTemplate, DescribeManagedEndpoint,
+    DescribeSecurityConfiguration, DescribeVirtualCluster, GetManagedEndpointSessionCredentials,
+    ListTagsForResource, StartJobRun, TagResource, UntagResource, UpdateVirtualCluster,
+}

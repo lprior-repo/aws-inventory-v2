@@ -7,17 +7,17 @@ use crate::{
 
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "ActivateEmailContact",
-            "CreateEmailContact",
-            "DeleteEmailContact",
-            "SendActivationCode",
-            "TagResource",
-            "UntagResource",
+        ops![
+            ActivateEmailContact,
+            CreateEmailContact,
+            DeleteEmailContact,
+            SendActivationCode,
+            TagResource,
+            UntagResource
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["ListTagsForResource"], "arn"),
+    Group::context(ops![ListTagsForResource], "arn"),
 ];
 
 const RESOURCES: &[Resource] = &[

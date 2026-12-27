@@ -164,28 +164,13 @@ impl<'a> CloudResourceRef<'a> {
         }
     }
 
-    pub fn partition(self) -> Partition {
-        self.partition
-    }
-
-    pub fn provider(self) -> CloudProvider {
-        self.provider
-    }
-
-    pub fn scope(self) -> &'a str {
-        self.scope
-    }
-
-    pub fn location(self) -> &'a str {
-        self.location
-    }
-
-    pub fn kind(self) -> &'a str {
-        self.kind
-    }
-
-    pub fn id(self) -> &'a str {
-        self.id
+    read_fields! {
+        take partition: Partition;
+        take provider: CloudProvider;
+        take scope: &'a str;
+        take location: &'a str;
+        take kind: &'a str;
+        take id: &'a str;
     }
 
     pub(crate) fn from_legacy_parts(

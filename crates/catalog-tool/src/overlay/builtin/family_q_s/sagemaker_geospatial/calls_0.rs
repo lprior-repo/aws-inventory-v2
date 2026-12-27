@@ -1,18 +1,18 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListEarthObservationJobs",
-        items: "EarthObservationJobSummaries",
-        identity: ResourceIdentity::Arn("Arn"),
-        tags: Some("Tags"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListVectorEnrichmentJobs",
-        items: "VectorEnrichmentJobSummaries",
-        identity: ResourceIdentity::Arn("Arn"),
-        tags: Some("Tags"),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "ListEarthObservationJobs",
+        "EarthObservationJobSummaries",
+        "Arn",
+        Inventory::NEXT_REGION,
+    )
+    .tags("Tags"),
+    Inventory::arn(
+        "ListVectorEnrichmentJobs",
+        "VectorEnrichmentJobSummaries",
+        "Arn",
+        Inventory::NEXT_REGION,
+    )
+    .tags("Tags"),
 ];

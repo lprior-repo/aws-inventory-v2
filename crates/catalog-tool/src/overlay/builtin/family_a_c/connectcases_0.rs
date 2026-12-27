@@ -1,74 +1,29 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetDomain",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("domainId", "ListDomains", "domainId")?,
-                tags: Some(path("tags")?),
-                queryable: vec![path("domainArn")?],
-                ..super::regional_arn("$", "domainArn", None)?
-            },
-        ),
-        arn_listing("ListDomains", "domains", "domainArn", "nextToken")?,
-    ])
-}
+plans! { part_0 {
+    ("GetDomain", project!(
+            super::regional_arn("$", "domainArn", None)?, ["domainArn"],
+            expand: from_binding("domainId", "ListDomains", "domainId")?, tags: Some(path("tags")?))),
+    arn_listing("ListDomains", "domains", "domainArn", "nextToken")?,
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListLayouts",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("domainId", "ListDomains", "domainId")?,
-                queryable: vec![path("layoutArn")?],
-                ..super::regional_arn("layouts", "layoutArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListTemplates",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("domainId", "ListDomains", "domainId")?,
-                queryable: vec![path("templateArn")?],
-                ..super::regional_arn("templates", "templateArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-    ])
-}
+plans! { part_1 {
+    ("ListLayouts", project!(
+            super::regional_arn("layouts", "layoutArn", Some(("nextToken", "nextToken")))?, ["layoutArn"],
+            expand: from_binding("domainId", "ListDomains", "domainId")?)),
+    ("ListTemplates", project!(
+            super::regional_arn("templates", "templateArn", Some(("nextToken", "nextToken")))?, ["templateArn"],
+            expand: from_binding("domainId", "ListDomains", "domainId")?)),
+}}
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "BatchCreateRelatedItem",
-    "BatchGetField",
-    "BatchPutFieldOptions",
-    "CreateDomain",
-    "CreateField",
-    "CreateLayout",
-    "CreateTemplate",
-    "DeleteCase",
-    "DeleteDomain",
-    "DeleteRelatedItem",
-    "GetCase",
-    "GetCaseAuditEvents",
-    "GetCaseEventConfiguration",
-    "GetLayout",
-    "GetTemplate",
-    "ListCasesForContact",
-    "ListFieldOptions",
-    "ListFields",
-    "ListTagsForResource",
-    "SearchAllRelatedItems",
-    "SearchCases",
-    "SearchRelatedItems",
-    "StartMergeCases",
-    "TagResource",
-    "UntagResource",
-    "UpdateField",
-    "UpdateLayout",
-    "UpdateRelatedItem",
-];
+model_deferrals! { pub(super),
+    BatchCreateRelatedItem, BatchGetField, BatchPutFieldOptions, CreateDomain, CreateField,
+    CreateLayout, CreateTemplate, DeleteCase, DeleteDomain, DeleteRelatedItem, GetCase,
+    GetCaseAuditEvents, GetCaseEventConfiguration, GetLayout, GetTemplate, ListCasesForContact,
+    ListFieldOptions, ListFields, ListTagsForResource, SearchAllRelatedItems, SearchCases,
+    SearchRelatedItems, StartMergeCases, TagResource, UntagResource, UpdateField, UpdateLayout,
+    UpdateRelatedItem,
+}
 
 reviewed_deferrals! {
     "BatchGetCaseRule" => Requires(&["domainId", "caseRules"], "Gets a batch of case rules. In the Connect Customer admin website, case rules are known as case field conditions . For more information about case field conditions, see Add case field conditions to a case template ."),

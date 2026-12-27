@@ -5,6 +5,8 @@ use crate::overlay::{
     ServiceOverlay,
 };
 
+pub(super) type Denied = &'static [&'static str];
+pub(super) type Denial = (DenyReason, Denied);
 type NamedOperation = (&'static str, OperationOverlay);
 
 pub(super) const NEXT: Option<(&str, &str)> = Some(("NextToken", "NextToken"));
@@ -16,7 +18,7 @@ pub(super) fn finish(
     approved: Vec<NamedOperation>,
     deferred: &[&'static str],
     reason: &str,
-    denied: &[(DenyReason, &[&'static str])],
+    denied: &[Denial],
 ) -> Result<ServiceOverlay, NameError> {
     let decisions = approved
         .into_iter()

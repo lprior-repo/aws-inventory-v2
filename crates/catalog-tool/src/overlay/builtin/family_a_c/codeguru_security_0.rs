@@ -1,13 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![arn_listing(
-        "ListScans",
-        "summaries",
-        "scanNameArn",
-        "nextToken",
-    )?])
-}
+plans! { part_0 {
+    arn_listing("ListScans", "summaries", "scanNameArn", "nextToken")?,
+}}
 
 reviewed_deferrals! {
     "BatchGetFindings" => Requires(&["findingIdentifiers"], "Returns a list of requested findings from standard scans."),

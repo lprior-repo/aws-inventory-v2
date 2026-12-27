@@ -76,16 +76,10 @@ impl<'a> AccountSnapshot<'a> {
         project_account(input)
     }
 
-    pub fn account(&self) -> &AccountId {
-        self.account
-    }
-
-    pub fn coverage(&self) -> AccountCoverage {
-        self.coverage
-    }
-
-    pub fn outcome(&self) -> ScopeOutcome {
-        self.outcome
+    read_fields! {
+        value account: &AccountId;
+        value coverage: AccountCoverage;
+        value outcome: ScopeOutcome;
     }
 
     pub fn is_complete(&self) -> bool {

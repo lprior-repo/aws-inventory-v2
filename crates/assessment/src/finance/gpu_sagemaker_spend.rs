@@ -49,29 +49,15 @@ pub struct ComputeSpendKey<'a> {
 }
 
 impl<'a> ComputeSpendKey<'a> {
-    pub const fn service(self) -> ComputeService {
-        self.service
-    }
-    pub const fn payer_account(self) -> &'a str {
-        self.payer_account
-    }
-    pub const fn usage_account(self) -> Option<&'a str> {
-        self.usage_account
-    }
-    pub const fn region(self) -> &'a str {
-        self.region
-    }
-    pub const fn resource_id(self) -> Option<&'a str> {
-        self.resource_id
-    }
-    pub const fn usage(self) -> &'a str {
-        self.usage
-    }
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-    pub const fn currency(self) -> Currency {
-        self.currency
+    read_fields! {
+        const_take service: ComputeService;
+        const_take payer_account: &'a str;
+        const_take usage_account: Option<&'a str>;
+        const_take region: &'a str;
+        const_take resource_id: Option<&'a str>;
+        const_take usage: &'a str;
+        const_take period: BillingPeriod<'a>;
+        const_take currency: Currency;
     }
 }
 
@@ -94,26 +80,14 @@ pub struct ComputeSpendSource<'data> {
 }
 
 impl<'data> ComputeSpendSource<'data> {
-    pub const fn input_index(self) -> usize {
-        self.input_index
-    }
-    pub const fn amount(self) -> Money {
-        self.amount
-    }
-    pub const fn attribution(&self) -> ComputeSpendAttribution<'data> {
-        self.attribution
-    }
-    pub const fn source_row_number(self) -> Option<usize> {
-        self.source_row_number
-    }
-    pub const fn source_file_index(self) -> Option<usize> {
-        self.source_file_index
-    }
-    pub const fn source_line_index(self) -> Option<usize> {
-        self.source_line_index
-    }
-    pub const fn source_checksum(self) -> Option<[u8; 32]> {
-        self.source_checksum
+    read_fields! {
+        const_take input_index: usize;
+        const_take amount: Money;
+        const_value attribution: ComputeSpendAttribution<'data>;
+        const_take source_row_number: Option<usize>;
+        const_take source_file_index: Option<usize>;
+        const_take source_line_index: Option<usize>;
+        const_take source_checksum: Option<[u8; 32]>;
     }
 }
 
@@ -126,17 +100,11 @@ pub struct ComputeSpendTotal<'line, 'data> {
 }
 
 impl<'line, 'data> ComputeSpendTotal<'line, 'data> {
-    pub const fn key(&self) -> ComputeSpendKey<'line> {
-        self.key
-    }
-    pub const fn product(&self) -> ProductClass {
-        self.product
-    }
-    pub const fn spend(&self) -> Money {
-        self.spend
-    }
-    pub fn sources(&self) -> &[ComputeSpendSource<'data>] {
-        &self.sources
+    read_fields! {
+        const_value key: ComputeSpendKey<'line>;
+        const_value product: ProductClass;
+        const_value spend: Money;
+        borrow sources: &[ComputeSpendSource<'data>];
     }
 }
 
@@ -157,23 +125,13 @@ pub struct ComputeAttributionCoverage {
 }
 
 impl ComputeAttributionCoverage {
-    pub const fn source_status(self) -> BillCalculationStatus {
-        self.source_status
-    }
-    pub const fn source_qualification(self) -> BillEvidenceQualification {
-        self.source_qualification
-    }
-    pub const fn graph_coverage(self) -> SnapshotCoverage {
-        self.graph_coverage
-    }
-    pub const fn observed_lines(self) -> usize {
-        self.observed_lines
-    }
-    pub const fn matched_lines(self) -> usize {
-        self.matched_lines
-    }
-    pub const fn unresolved_lines(self) -> usize {
-        self.unresolved_lines
+    read_fields! {
+        const_take source_status: BillCalculationStatus;
+        const_take source_qualification: BillEvidenceQualification;
+        const_take graph_coverage: SnapshotCoverage;
+        const_take observed_lines: usize;
+        const_take matched_lines: usize;
+        const_take unresolved_lines: usize;
     }
     pub const fn is_provisional(self) -> bool {
         true
@@ -189,17 +147,11 @@ pub struct ComputeServiceTotals<'line, 'data> {
 }
 
 impl<'line, 'data> ComputeServiceTotals<'line, 'data> {
-    pub fn totals(&self) -> &[ComputeSpendTotal<'line, 'data>] {
-        &self.totals
-    }
-    pub const fn observation(&self) -> ComputeSpendObservation {
-        self.observation
-    }
-    pub const fn line_count(&self) -> usize {
-        self.line_count
-    }
-    pub const fn attribution(&self) -> Option<ComputeAttributionCoverage> {
-        self.attribution
+    read_fields! {
+        borrow totals: &[ComputeSpendTotal<'line, 'data>];
+        const_value observation: ComputeSpendObservation;
+        const_value line_count: usize;
+        const_value attribution: Option<ComputeAttributionCoverage>;
     }
     pub fn unclassified_totals(&self) -> impl Iterator<Item = &ComputeSpendTotal<'line, 'data>> {
         self.totals

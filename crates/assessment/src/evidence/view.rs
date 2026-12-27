@@ -118,16 +118,10 @@ pub struct FindingView<'a> {
 }
 
 impl<'a> FindingView<'a> {
-    pub fn finding(&self) -> &'a Finding {
-        self.finding
-    }
-
-    pub fn resource(&self) -> &'a ResourceKey {
-        self.resource
-    }
-
-    pub fn rank(&self) -> u32 {
-        self.rank
+    read_fields! {
+        value finding: &'a Finding;
+        value resource: &'a ResourceKey;
+        value rank: u32;
     }
 
     pub fn stable_id(&self) -> super::fact::StableId {
@@ -183,16 +177,10 @@ impl<'a> ScopeOutcomeEvidence<'a> {
         }
     }
 
-    pub fn scope(&self) -> &'a ScopeKey {
-        self.scope
-    }
-
-    pub fn outcome(&self) -> ScopeOutcome {
-        self.outcome
-    }
-
-    pub fn evidence_source(&self) -> &'a [u8] {
-        self.evidence_source
+    read_fields! {
+        value scope: &'a ScopeKey;
+        value outcome: ScopeOutcome;
+        value evidence_source: &'a [u8];
     }
 }
 
@@ -219,20 +207,11 @@ impl<'a> ScopeExplanation<'a> {
         }
     }
 
-    pub fn outcome(&self) -> ScopeOutcome {
-        self.outcome
-    }
-
-    pub fn scope(&self) -> &'a ScopeKey {
-        self.scope
-    }
-
-    pub fn evidence_source(&self) -> &'a [u8] {
-        self.evidence_source
-    }
-
-    pub fn explanation(&self) -> &'a [u8] {
-        self.explanation
+    read_fields! {
+        value outcome: ScopeOutcome;
+        value scope: &'a ScopeKey;
+        value evidence_source: &'a [u8];
+        value explanation: &'a [u8];
     }
 }
 
@@ -356,40 +335,16 @@ impl<'a> SectionView<'a> {
         self.default_resources.counts().1
     }
 
-    pub fn unknown_resources(&self) -> u32 {
-        self.unknown_resources
-    }
-
-    pub fn expected_scopes(&self) -> ScopeDenominator {
-        self.expected_scopes
-    }
-
-    pub fn complete_scopes(&self) -> u32 {
-        self.complete_scopes
-    }
-
-    pub fn partial_scopes(&self) -> u32 {
-        self.partial_scopes
-    }
-
-    pub fn unavailable_scopes(&self) -> u32 {
-        self.unavailable_scopes
-    }
-
-    pub fn unknown_scopes(&self) -> u32 {
-        self.unknown_scopes
-    }
-
-    pub fn source_links(&self) -> &[SourceLink<'a>] {
-        &self.source_links
-    }
-
-    pub fn scope_explanations(&self) -> &[ScopeExplanation<'a>] {
-        &self.scope_explanations
-    }
-
-    pub fn scope_outcomes(&self) -> &[ScopeOutcomeEvidence<'a>] {
-        &self.scope_outcomes
+    read_fields! {
+        value unknown_resources: u32;
+        value expected_scopes: ScopeDenominator;
+        value complete_scopes: u32;
+        value partial_scopes: u32;
+        value unavailable_scopes: u32;
+        value unknown_scopes: u32;
+        borrow source_links: &[SourceLink<'a>];
+        borrow scope_explanations: &[ScopeExplanation<'a>];
+        borrow scope_outcomes: &[ScopeOutcomeEvidence<'a>];
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]

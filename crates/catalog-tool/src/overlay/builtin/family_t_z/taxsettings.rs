@@ -1,41 +1,26 @@
-use super::super::service;
-use super::{defer, deny};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::{Policy, reviewed};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    service(
+    reviewed(
         "taxsettings",
-        vec![
-            ("BatchDeleteTaxRegistration", deny(DenyReason::Mutating)),
-            ("BatchGetTaxExemptions", deny(DenyReason::Content)),
-            ("BatchPutTaxRegistration", deny(DenyReason::Mutating)),
+        Vec::new(),
+        &[
             (
-                "DeleteSupplementalTaxRegistration",
-                deny(DenyReason::Mutating),
+                "BatchDeleteTaxRegistration BatchPutTaxRegistration DeleteSupplementalTaxRegistration DeleteTaxRegistration PutSupplementalTaxRegistration PutTaxExemption PutTaxInheritance PutTaxRegistration",
+                Policy::Mutating,
             ),
-            ("DeleteTaxRegistration", deny(DenyReason::Mutating)),
-            ("GetTaxExemptionTypes", deny(DenyReason::ReferenceData)),
+            (
+                "BatchGetTaxExemptions GetTaxRegistration GetTaxRegistrationDocument ListSupplementalTaxRegistrations ListTaxExemptions ListTaxRegistrations",
+                Policy::Content,
+            ),
+            ("GetTaxExemptionTypes", Policy::ReferenceData),
             (
                 "GetTaxInheritance",
-                defer(
+                Policy::Custom(
                     "Tax account configuration has no independently identifiable inventory resource; tax registration documents and financial records are excluded.",
                 ),
             ),
-            ("GetTaxRegistration", deny(DenyReason::Content)),
-            ("GetTaxRegistrationDocument", deny(DenyReason::Content)),
-            (
-                "ListSupplementalTaxRegistrations",
-                deny(DenyReason::Content),
-            ),
-            ("ListTaxExemptions", deny(DenyReason::Content)),
-            ("ListTaxRegistrations", deny(DenyReason::Content)),
-            ("PutSupplementalTaxRegistration", deny(DenyReason::Mutating)),
-            ("PutTaxExemption", deny(DenyReason::Mutating)),
-            ("PutTaxInheritance", deny(DenyReason::Mutating)),
-            ("PutTaxRegistration", deny(DenyReason::Mutating)),
         ],
     )
 }

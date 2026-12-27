@@ -1,36 +1,34 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreatePipeline",
-            "CreatePipelineEndpoint",
-            "DeletePipeline",
-            "DeletePipelineEndpoint",
-            "DeleteResourcePolicy",
-            "PutResourcePolicy",
-            "RevokePipelineEndpointConnections",
-            "StartPipeline",
-            "StopPipeline",
-            "TagResource",
-            "UntagResource",
-            "UpdatePipeline",
+        ops![
+            CreatePipeline,
+            CreatePipelineEndpoint,
+            DeletePipeline,
+            DeletePipelineEndpoint,
+            DeleteResourcePolicy,
+            PutResourcePolicy,
+            RevokePipelineEndpointConnections,
+            StartPipeline,
+            StopPipeline,
+            TagResource,
+            UntagResource,
+            UpdatePipeline
         ],
         DenyReason::Mutating,
     ),
-    Group::deny(
-        &["GetPipeline", "GetPipelineBlueprint"],
-        DenyReason::Content,
-    ),
-    Group::context(&["GetPipelineChangeProgress"], "PipelineName"),
-    Group::context(&["GetResourcePolicy"], "ResourceArn"),
-    Group::summary(&["ListPipelineBlueprints", "ListPipelineEndpointConnections"]),
-    Group::context(&["ListTagsForResource"], "Arn"),
-    Group::context(&["ValidatePipeline"], "PipelineConfigurationBody"),
+    Group::deny(ops![GetPipeline, GetPipelineBlueprint], DenyReason::Content),
+    Group::context(ops![GetPipelineChangeProgress], "PipelineName"),
+    Group::context(ops![GetResourcePolicy], "ResourceArn"),
+    Group::summary(ops![
+        ListPipelineBlueprints,
+        ListPipelineEndpointConnections
+    ]),
+    Group::context(ops![ListTagsForResource], "Arn"),
+    Group::context(ops![ValidatePipeline], "PipelineConfigurationBody"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -52,6 +50,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("osis", GROUPS, RESOURCES)
-}
+define_overlay!("osis", GROUPS, RESOURCES);

@@ -1,33 +1,34 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "DescribePatchGroups",
-        items: "Mappings",
-        identity: ResourceIdentity::Key(&["PatchGroup"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListComplianceSummaries",
-        items: "ComplianceSummaryItems",
-        identity: ResourceIdentity::Key(&["ComplianceType"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListResourceComplianceSummaries",
-        items: "ResourceComplianceSummaryItems",
-        identity: ResourceIdentity::Key(&["ComplianceType", "ResourceType", "ResourceId"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAssociationVersions",
-        items: "AssociationVersions",
-        identity: ResourceIdentity::Correlated("AssociationId", &["AssociationVersion"]),
-        input: &[Input::Parent(
-            "AssociationId",
-            "ListAssociations",
-            "AssociationId",
-        )],
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::key(
+        "DescribePatchGroups",
+        "Mappings",
+        &["PatchGroup"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListComplianceSummaries",
+        "ComplianceSummaryItems",
+        &["ComplianceType"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListResourceComplianceSummaries",
+        "ResourceComplianceSummaryItems",
+        &["ComplianceType", "ResourceType", "ResourceId"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::correlated(
+        "ListAssociationVersions",
+        "AssociationVersions",
+        "AssociationId",
+        &["AssociationVersion"],
+        Inventory::NEXT_REGION,
+    )
+    .input(&[Input::Parent(
+        "AssociationId",
+        "ListAssociations",
+        "AssociationId",
+    )]),
 ];

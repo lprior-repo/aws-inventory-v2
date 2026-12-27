@@ -1,29 +1,11 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetReportDefinition",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("reportId", "ListReportDefinitions", "reportId")?,
-                queryable: vec![path("reportId")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("reportId")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        key_listing(
-            "ListReportDefinitions",
-            "reportDefinitions",
-            "reportId",
-            "nextToken",
-        )?,
-    ])
-}
+plans! { part_0 {
+    ("GetReportDefinition", project!(
+            read("$", keys(&["reportId"])?, Scope::Region, Paginator::None)?, ["reportId"],
+            expand: from_binding("reportId", "ListReportDefinitions", "reportId")?)),
+    key_listing("ListReportDefinitions", "reportDefinitions", "reportId", "nextToken")?,
+}}
 
 reviewed_deferrals! {
     "DeleteReportDefinition" => Requires(&["reportId"], "Deletes the specified report definition in AWS Application Cost Profiler. This stops the report from being generated."),

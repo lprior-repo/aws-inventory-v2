@@ -1,9 +1,7 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "ListS3Buckets",
-        OperationOverlay {
+plans! { part_0 {
+    ("ListS3Buckets", OperationOverlay {
             queryable: vec![path("Name")?],
             ..read(
                 "Buckets",
@@ -15,40 +13,16 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     optional: false,
                 }),
             )?
-        },
-    )])
-}
+        }),
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CloneBackend",
-    "CreateBackend",
-    "CreateBackendAPI",
-    "CreateBackendAuth",
-    "CreateBackendConfig",
-    "CreateBackendStorage",
-    "CreateToken",
-    "DeleteBackend",
-    "DeleteBackendAPI",
-    "DeleteBackendAuth",
-    "DeleteBackendStorage",
-    "DeleteToken",
-    "GenerateBackendAPIModels",
-    "GetBackend",
-    "GetBackendAPI",
-    "GetBackendAPIModels",
-    "GetBackendAuth",
-    "GetBackendJob",
-    "GetBackendStorage",
-    "GetToken",
-    "ImportBackendAuth",
-    "ImportBackendStorage",
-    "ListBackendJobs",
-    "RemoveAllBackends",
-    "RemoveBackendConfig",
-    "UpdateBackendAPI",
-    "UpdateBackendAuth",
-    "UpdateBackendConfig",
-    "UpdateBackendJob",
-    "UpdateBackendStorage",
-];
+model_deferrals! { pub(super),
+    CloneBackend, CreateBackend, CreateBackendAPI, CreateBackendAuth, CreateBackendConfig,
+    CreateBackendStorage, CreateToken, DeleteBackend, DeleteBackendAPI, DeleteBackendAuth,
+    DeleteBackendStorage, DeleteToken, GenerateBackendAPIModels, GetBackend, GetBackendAPI,
+    GetBackendAPIModels, GetBackendAuth, GetBackendJob, GetBackendStorage, GetToken,
+    ImportBackendAuth, ImportBackendStorage, ListBackendJobs, RemoveAllBackends,
+    RemoveBackendConfig, UpdateBackendAPI, UpdateBackendAuth, UpdateBackendConfig, UpdateBackendJob,
+    UpdateBackendStorage,
+}

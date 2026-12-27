@@ -1,48 +1,46 @@
-use super::policy::{Group, Id, Input, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Input, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateMarketplaceRevenueShare",
-            "CreateMarketplaceRevenueShareAllocation",
-            "CreateRevenueAttribution",
-            "UpdateMarketplaceRevenueShare",
-            "StartRevenueAttributionAllocationsTask",
-            "TagResource",
-            "UntagResource",
-            "UpdateMarketplaceRevenueShareAllocation",
-            "UpdateRevenueAttribution",
+        ops![
+            CreateMarketplaceRevenueShare,
+            CreateMarketplaceRevenueShareAllocation,
+            CreateRevenueAttribution,
+            UpdateMarketplaceRevenueShare,
+            StartRevenueAttributionAllocationsTask,
+            TagResource,
+            UntagResource,
+            UpdateMarketplaceRevenueShareAllocation,
+            UpdateRevenueAttribution
         ],
         DenyReason::Mutating,
     ),
     Group::context(
-        &[
-            "GetMarketplaceRevenueShare",
-            "ListMarketplaceRevenueShareAllocations",
+        ops![
+            GetMarketplaceRevenueShare,
+            ListMarketplaceRevenueShareAllocations
         ],
         "Catalog, ProductId",
     ),
     Group::context(
-        &["GetMarketplaceRevenueShareAllocation"],
+        ops![GetMarketplaceRevenueShareAllocation],
         "Catalog, ProductId, MarketplaceRevenueShareAllocationId",
     ),
-    Group::context(&["GetRevenueAttribution"], "Catalog, Identifier"),
+    Group::context(ops![GetRevenueAttribution], "Catalog, Identifier"),
     Group::context(
-        &["GetRevenueAttributionAllocation"],
+        ops![GetRevenueAttributionAllocation],
         "Catalog, RevenueAttributionIdentifier, RevenueAttributionAllocationId",
     ),
     Group::context(
-        &[
-            "GetRevenueAttributionAllocationsTask",
-            "ListRevenueAttributionAllocations",
+        ops![
+            GetRevenueAttributionAllocationsTask,
+            ListRevenueAttributionAllocations
         ],
         "Catalog, RevenueAttributionIdentifier",
     ),
-    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::context(ops![ListTagsForResource], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -70,6 +68,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("partnercentral-revenue-measurement", GROUPS, RESOURCES)
-}
+define_overlay!("partnercentral-revenue-measurement", GROUPS, RESOURCES);

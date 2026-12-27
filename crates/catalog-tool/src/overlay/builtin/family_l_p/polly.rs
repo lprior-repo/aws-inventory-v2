@@ -1,33 +1,31 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "DeleteLexicon",
-            "CreateVoice",
-            "DeleteVoice",
-            "PutLexicon",
-            "StartSpeechSynthesisStream",
-            "TagResource",
-            "UntagResource",
+        ops![
+            DeleteLexicon,
+            CreateVoice,
+            DeleteVoice,
+            PutLexicon,
+            StartSpeechSynthesisStream,
+            TagResource,
+            UntagResource
         ],
         DenyReason::Mutating,
     ),
-    Group::deny(&["DescribeVoices"], DenyReason::ReferenceData),
-    Group::deny(&["GetLexicon"], DenyReason::Content),
-    Group::context(&["GetSpeechSynthesisTask"], "TaskId"),
-    Group::summary(&["ListSpeechSynthesisTasks"]),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::deny(ops![DescribeVoices], DenyReason::ReferenceData),
+    Group::deny(ops![GetLexicon], DenyReason::Content),
+    Group::context(ops![GetSpeechSynthesisTask], "TaskId"),
+    Group::summary(ops![ListSpeechSynthesisTasks]),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
     Group::deny(
-        &["StartSpeechSynthesisTask", "SynthesizeSpeech"],
+        ops![StartSpeechSynthesisTask, SynthesizeSpeech],
         DenyReason::Paid,
     ),
     Group::defer(
-        &["GetVoice"],
+        ops![GetVoice],
         "Voice response contains secret-bearing member data and is not approved for inventory persistence.",
     ),
 ];
@@ -41,6 +39,4 @@ const RESOURCES: &[Resource] = &[Resource::regional_inventory(
     None,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("polly", GROUPS, RESOURCES)
-}
+define_overlay!("polly", GROUPS, RESOURCES);

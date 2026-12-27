@@ -1,53 +1,45 @@
-use super::{bind, inventory, path, paths, regional_arn, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn get_group() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("Group", "GroupARN")?;
-    operation.queryable = paths(&["GroupName", "GroupARN", "FilterExpression"])?;
-    bind(&mut operation, "GroupARN", "GetGroups", "GroupARN")?;
-    Ok(operation)
-}
-
-pub(super) fn get_groups() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+const ROWS: &[Row] = &[
+    Row::arn(
+        "GetGroup",
+        "Group",
+        "GroupARN",
+        None,
+        &["GroupName", "GroupARN", "FilterExpression"],
+    )
+    .bind(&[BindingSpec::From("GroupARN", "GetGroups", "GroupARN")]),
+    Row::arn(
+        "GetGroups",
         "Groups",
-        Identity::Arn(path("GroupARN")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["GroupName", "GroupARN", "FilterExpression"])?;
-    Ok(operation)
-}
-
-pub(super) fn get_indexing_rules() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        "GroupARN",
+        Some(("NextToken", "NextToken")),
+        &["GroupName", "GroupARN", "FilterExpression"],
+    ),
+    Row::key(
+        "GetIndexingRules",
         "IndexingRules",
-        Identity::Key(paths(&["Name"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["Name"])?;
-    Ok(operation)
-}
-
-pub(super) fn get_sampling_rules() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        &["Name"],
+        Some(("NextToken", "NextToken")),
+        &["Name"],
+    ),
+    Row::arn(
+        "GetSamplingRules",
         "SamplingRuleRecords",
-        Identity::Arn(path("SamplingRule.RuleARN")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["SamplingRule.RuleARN", "SamplingRule.RuleName"])?;
-    Ok(operation)
-}
-
-pub(super) fn list_resource_policies() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        "SamplingRule.RuleARN",
+        Some(("NextToken", "NextToken")),
+        &["SamplingRule.RuleARN", "SamplingRule.RuleName"],
+    ),
+    Row::key(
+        "ListResourcePolicies",
         "ResourcePolicies",
-        Identity::Key(paths(&["PolicyName"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["PolicyName", "PolicyDocument", "PolicyRevisionId"])?;
-    Ok(operation)
+        &["PolicyName"],
+        Some(("NextToken", "NextToken")),
+        &["PolicyName", "PolicyDocument", "PolicyRevisionId"],
+    ),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

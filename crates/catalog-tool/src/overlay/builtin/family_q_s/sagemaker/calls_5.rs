@@ -1,64 +1,64 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListTrialComponents",
-        items: "TrialComponentSummaries",
-        identity: ResourceIdentity::Arn("TrialComponentArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListWorkforces",
-        items: "Workforces",
-        identity: ResourceIdentity::Arn("WorkforceArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListWorkteams",
-        items: "Workteams",
-        identity: ResourceIdentity::Arn("WorkteamArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListActions",
-        items: "ActionSummaries",
-        identity: ResourceIdentity::Arn("ActionArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListArtifacts",
-        items: "ArtifactSummaries",
-        identity: ResourceIdentity::Arn("ArtifactArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListContexts",
-        items: "ContextSummaries",
-        identity: ResourceIdentity::Arn("ContextArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAssociations",
-        items: "AssociationSummaries",
-        identity: ResourceIdentity::Key(&["SourceArn", "DestinationArn", "AssociationType"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAIBenchmarkJobs",
-        items: "AIBenchmarkJobs",
-        identity: ResourceIdentity::Arn("AIBenchmarkJobArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAIRecommendationJobs",
-        items: "AIRecommendationJobs",
-        identity: ResourceIdentity::Arn("AIRecommendationJobArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAIWorkloadConfigs",
-        items: "AIWorkloadConfigs",
-        identity: ResourceIdentity::Arn("AIWorkloadConfigArn"),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "ListTrialComponents",
+        "TrialComponentSummaries",
+        "TrialComponentArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListWorkforces",
+        "Workforces",
+        "WorkforceArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListWorkteams",
+        "Workteams",
+        "WorkteamArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListActions",
+        "ActionSummaries",
+        "ActionArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListArtifacts",
+        "ArtifactSummaries",
+        "ArtifactArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListContexts",
+        "ContextSummaries",
+        "ContextArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListAssociations",
+        "AssociationSummaries",
+        &["SourceArn", "DestinationArn", "AssociationType"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListAIBenchmarkJobs",
+        "AIBenchmarkJobs",
+        "AIBenchmarkJobArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListAIRecommendationJobs",
+        "AIRecommendationJobs",
+        "AIRecommendationJobArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListAIWorkloadConfigs",
+        "AIWorkloadConfigs",
+        "AIWorkloadConfigArn",
+        Inventory::NEXT_REGION,
+    ),
 ];

@@ -1,16 +1,9 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing("ListSearchJobs", "SearchJobs", "SearchJobArn", "NextToken")?,
-        (
-            "ListSearchResultExportJobs",
-            deferred(
-                "Operation documentation says this operation exports search results, although its input/output look like metadata listing. Fail closed on the conflicting side-effect documentation; do not approve by the List prefix.",
-            ),
-        ),
-    ])
-}
+plans! { part_0 {
+    arn_listing("ListSearchJobs", "SearchJobs", "SearchJobArn", "NextToken")?,
+    ("ListSearchResultExportJobs", deferred("Operation documentation says this operation exports search results, although its input/output look like metadata listing. Fail closed on the conflicting side-effect documentation; do not approve by the List prefix.")),
+}}
 
 reviewed_deferrals! {
     "GetSearchJob" => Requires(&["SearchJobIdentifier"], "This operation retrieves metadata of a search job, including its progress."),

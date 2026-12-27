@@ -1,130 +1,42 @@
-use super::support::{entries, karn, op, reviewed, tok2};
+use super::support::{inventory_rows, karn, reviewed, tok2};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "forecast",
-        entries(&[
-            op(
-                "ListDatasetGroups",
-                "DatasetGroups",
-                karn("DatasetGroupArn"),
+        inventory_rows! {
+            "ListDatasetGroups" => listed("DatasetGroups", karn("DatasetGroupArn"),
+                tok2("NextToken", "NextToken"), &["DatasetGroupArn", "DatasetGroupName"]),
+            "ListDatasetImportJobs" => listed("DatasetImportJobs", karn("DatasetImportJobArn"),
+                tok2("NextToken", "NextToken"), &["DatasetImportJobArn", "DatasetImportJobName", "Status"]),
+            "ListDatasets" => listed("Datasets", karn("DatasetArn"), tok2("NextToken", "NextToken"),
+                &["DatasetArn", "DatasetName", "DatasetType"]),
+            "ListExplainabilities" => listed("Explainabilities", karn("ExplainabilityArn"),
+                tok2("NextToken", "NextToken"), &["ExplainabilityArn", "ExplainabilityName", "Status"]),
+            "ListExplainabilityExports" => listed("ExplainabilityExports", karn("ExplainabilityExportArn"),
                 tok2("NextToken", "NextToken"),
-            )
-            .query(&["DatasetGroupArn", "DatasetGroupName"]),
-            op(
-                "ListDatasetImportJobs",
-                "DatasetImportJobs",
-                karn("DatasetImportJobArn"),
+                &["ExplainabilityExportArn", "ExplainabilityExportName", "Status"]),
+            "ListForecastExportJobs" => listed("ForecastExportJobs", karn("ForecastExportJobArn"),
+                tok2("NextToken", "NextToken"), &["ForecastExportJobArn", "ForecastExportJobName", "Status"]),
+            "ListForecasts" => listed("Forecasts", karn("ForecastArn"), tok2("NextToken", "NextToken"),
+                &["ForecastArn", "PredictorArn", "DatasetGroupArn", "ForecastName", "Status"]),
+            "ListMonitors" => listed("Monitors", karn("MonitorArn"), tok2("NextToken", "NextToken"),
+                &["MonitorArn", "MonitorName", "Status"]),
+            "ListPredictorBacktestExportJobs" => listed("PredictorBacktestExportJobs",
+                karn("PredictorBacktestExportJobArn"), tok2("NextToken", "NextToken"),
+                &["PredictorBacktestExportJobArn", "PredictorBacktestExportJobName", "Status"]),
+            "ListPredictors" => listed("Predictors", karn("PredictorArn"), tok2("NextToken", "NextToken"),
+                &["PredictorArn", "DatasetGroupArn", "PredictorName", "Status"]),
+            "ListWhatIfAnalyses" => listed("WhatIfAnalyses", karn("WhatIfAnalysisArn"),
                 tok2("NextToken", "NextToken"),
-            )
-            .query(&["DatasetImportJobArn", "DatasetImportJobName", "Status"]),
-            op(
-                "ListDatasets",
-                "Datasets",
-                karn("DatasetArn"),
+                &["WhatIfAnalysisArn", "ForecastArn", "WhatIfAnalysisName", "Status"]),
+            "ListWhatIfForecastExports" => listed("WhatIfForecastExports", karn("WhatIfForecastExportArn"),
                 tok2("NextToken", "NextToken"),
-            )
-            .query(&["DatasetArn", "DatasetName", "DatasetType"]),
-            op(
-                "ListExplainabilities",
-                "Explainabilities",
-                karn("ExplainabilityArn"),
+                &["WhatIfForecastExportArn", "WhatIfForecastExportName", "Status"]),
+            "ListWhatIfForecasts" => listed("WhatIfForecasts", karn("WhatIfForecastArn"),
                 tok2("NextToken", "NextToken"),
-            )
-            .query(&["ExplainabilityArn", "ExplainabilityName", "Status"]),
-            op(
-                "ListExplainabilityExports",
-                "ExplainabilityExports",
-                karn("ExplainabilityExportArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "ExplainabilityExportArn",
-                "ExplainabilityExportName",
-                "Status",
-            ]),
-            op(
-                "ListForecastExportJobs",
-                "ForecastExportJobs",
-                karn("ForecastExportJobArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&["ForecastExportJobArn", "ForecastExportJobName", "Status"]),
-            op(
-                "ListForecasts",
-                "Forecasts",
-                karn("ForecastArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "ForecastArn",
-                "PredictorArn",
-                "DatasetGroupArn",
-                "ForecastName",
-                "Status",
-            ]),
-            op(
-                "ListMonitors",
-                "Monitors",
-                karn("MonitorArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&["MonitorArn", "MonitorName", "Status"]),
-            op(
-                "ListPredictorBacktestExportJobs",
-                "PredictorBacktestExportJobs",
-                karn("PredictorBacktestExportJobArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "PredictorBacktestExportJobArn",
-                "PredictorBacktestExportJobName",
-                "Status",
-            ]),
-            op(
-                "ListPredictors",
-                "Predictors",
-                karn("PredictorArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&["PredictorArn", "DatasetGroupArn", "PredictorName", "Status"]),
-            op(
-                "ListWhatIfAnalyses",
-                "WhatIfAnalyses",
-                karn("WhatIfAnalysisArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "WhatIfAnalysisArn",
-                "ForecastArn",
-                "WhatIfAnalysisName",
-                "Status",
-            ]),
-            op(
-                "ListWhatIfForecastExports",
-                "WhatIfForecastExports",
-                karn("WhatIfForecastExportArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "WhatIfForecastExportArn",
-                "WhatIfForecastExportName",
-                "Status",
-            ]),
-            op(
-                "ListWhatIfForecasts",
-                "WhatIfForecasts",
-                karn("WhatIfForecastArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "WhatIfForecastArn",
-                "WhatIfAnalysisArn",
-                "WhatIfForecastName",
-                "Status",
-            ]),
-        ])?,
+                &["WhatIfForecastArn", "WhatIfAnalysisArn", "WhatIfForecastName", "Status"]),
+        }?,
         &[
             super::s_forecast_decisions_0::ENTRIES,
             super::s_forecast_decisions_1::ENTRIES,

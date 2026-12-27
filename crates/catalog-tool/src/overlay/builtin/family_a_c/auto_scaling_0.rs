@@ -1,125 +1,53 @@
 use super::support::*;
 use crate::overlay::IdentityField;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeAutoScalingGroups",
-            OperationOverlay {
-                tags: Some(path("Tags")?),
-                queryable: vec![path("AutoScalingGroupARN")?],
-                ..super::regional_arn(
-                    "AutoScalingGroups",
-                    "AutoScalingGroupARN",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "DescribeAutoScalingInstances",
-            deferred(
-                "This operation returns AutoScalingInstances keyed by InstanceId and maps to AWS::EC2::Instance, duplicating EC2 instance inventory instead of representing an Auto Scaling resource.",
-            ),
-        ),
-        ("DescribeLaunchConfigurations", denied(DenyReason::Content)),
-        (
-            "DescribeNotificationConfigurations",
-            OperationOverlay {
-                fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(false))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("AutoScalingGroupName")?, path("TopicARN")?],
-                ..read(
-                    "NotificationConfigurations",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Selected(path("AutoScalingGroupName")?),
-                        IdentityField::Selected(path("TopicARN")?),
-                        IdentityField::Selected(path("NotificationType")?),
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeAutoScalingGroups", project!(
+            super::regional_arn("AutoScalingGroups", "AutoScalingGroupARN", Some(("NextToken", "NextToken")))?, ["AutoScalingGroupARN"], tags: Some(path("Tags")?))),
+    ("DescribeAutoScalingInstances", deferred("This operation returns AutoScalingInstances keyed by InstanceId and maps to AWS::EC2::Instance, duplicating EC2 instance inventory instead of representing an Auto Scaling resource.")),
+    ("DescribeLaunchConfigurations", denied(DenyReason::Content)),
+    ("DescribeNotificationConfigurations", OperationOverlay {
+            fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(false))]
+                .into_iter()
+                .collect(),
+            queryable: vec![path("AutoScalingGroupName")?, path("TopicARN")?],
+            ..read(
+                "NotificationConfigurations",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Selected(path("AutoScalingGroupName")?),
+                    IdentityField::Selected(path("TopicARN")?),
+                    IdentityField::Selected(path("NotificationType")?),
+                ]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "DescribePolicies",
-            "ScalingPolicies",
-            "PolicyARN",
-            "NextToken",
-        )?,
-        arn_listing(
-            "DescribeScheduledActions",
-            "ScheduledUpdateGroupActions",
-            "ScheduledActionARN",
-            "NextToken",
-        )?,
-        (
-            "DescribeWarmPool",
-            deferred(
-                "This operation's Instances collection maps to AWS::EC2::Instance by InstanceId and duplicates EC2 runtime instance inventory; no distinct warm-pool configuration kind is available here.",
-            ),
-        ),
-    ])
-}
+plans! { part_1 {
+    arn_listing("DescribePolicies", "ScalingPolicies", "PolicyARN", "NextToken")?,
+    arn_listing("DescribeScheduledActions", "ScheduledUpdateGroupActions", "ScheduledActionARN", "NextToken")?,
+    ("DescribeWarmPool", deferred("This operation's Instances collection maps to AWS::EC2::Instance by InstanceId and duplicates EC2 runtime instance inventory; no distinct warm-pool configuration kind is available here.")),
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "UpdateAutoScalingGroup",
-        deferred_missing_binding(
-            &["AutoScalingGroupName"],
-            "We strongly recommend that all Auto Scaling groups use launch templates to ensure full functionality for Amazon EC2 Auto Scaling and Amazon EC2. Updates the configuration for the specified Auto Scaling group. To update an Auto…",
-        ),
-    )])
-}
+plans! { part_2 {
+    ("UpdateAutoScalingGroup", deferred_missing_binding(&["AutoScalingGroupName"], "We strongly recommend that all Auto Scaling groups use launch templates to ensure full functionality for Amazon EC2 Auto Scaling and Amazon EC2. Updates the configuration for the specified Auto Scaling group. To update an Auto…")),
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AttachInstances",
-    "AttachTrafficSources",
-    "BatchDeleteScheduledAction",
-    "BatchPutScheduledUpdateGroupAction",
-    "CancelInstanceRefresh",
-    "CompleteLifecycleAction",
-    "CreateAutoScalingGroup",
-    "CreateLaunchConfiguration",
-    "CreateOrUpdateTags",
-    "DeleteAutoScalingGroup",
-    "DeleteLaunchConfiguration",
-    "DeleteNotificationConfiguration",
-    "DeletePolicy",
-    "DeleteScheduledAction",
-    "DeleteTags",
-    "DescribeInstanceRefreshes",
-    "DescribeLifecycleHooks",
-    "DescribeTrafficSources",
-    "DetachInstances",
-    "DetachTrafficSources",
-    "DisableMetricsCollection",
-    "EnableMetricsCollection",
-    "EnterStandby",
-    "ExecutePolicy",
-    "ExitStandby",
-    "GetPredictiveScalingForecast",
-    "LaunchInstances",
-    "PutAccountSetting",
-    "PutLifecycleHook",
-    "PutNotificationConfiguration",
-    "PutScalingPolicy",
-    "PutWarmPool",
-    "RecordLifecycleActionHeartbeat",
-    "ResumeProcesses",
-    "RollbackInstanceRefresh",
-    "SetDesiredCapacity",
-    "SetInstanceProtection",
-    "StartInstanceRefresh",
-    "SuspendProcesses",
-    "TerminateInstanceInAutoScalingGroup",
-];
+model_deferrals! { pub(super),
+    AttachInstances, AttachTrafficSources, BatchDeleteScheduledAction,
+    BatchPutScheduledUpdateGroupAction, CancelInstanceRefresh, CompleteLifecycleAction,
+    CreateAutoScalingGroup, CreateLaunchConfiguration, CreateOrUpdateTags, DeleteAutoScalingGroup,
+    DeleteLaunchConfiguration, DeleteNotificationConfiguration, DeletePolicy, DeleteScheduledAction,
+    DeleteTags, DescribeInstanceRefreshes, DescribeLifecycleHooks, DescribeTrafficSources,
+    DetachInstances, DetachTrafficSources, DisableMetricsCollection, EnableMetricsCollection,
+    EnterStandby, ExecutePolicy, ExitStandby, GetPredictiveScalingForecast, LaunchInstances,
+    PutAccountSetting, PutLifecycleHook, PutNotificationConfiguration, PutScalingPolicy,
+    PutWarmPool, RecordLifecycleActionHeartbeat, ResumeProcesses, RollbackInstanceRefresh,
+    SetDesiredCapacity, SetInstanceProtection, StartInstanceRefresh, SuspendProcesses,
+    TerminateInstanceInAutoScalingGroup,
+}
 
 reviewed_deferrals! {
     "AttachLoadBalancerTargetGroups" => Requires(&["AutoScalingGroupName", "TargetGroupARNs"], "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…"),

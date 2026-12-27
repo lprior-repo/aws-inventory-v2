@@ -1,33 +1,10 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListDashboards",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..read(
-                    "dashboards",
-                    Identity::Arn(path("arn")?),
-                    Scope::Account,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListScheduledReports",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..read(
-                    "scheduledReports",
-                    Identity::Arn(path("arn")?),
-                    Scope::Account,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("ListDashboards", project!(read("dashboards", arn("arn")?, Scope::Account, token("nextToken", "nextToken")?)?, ["arn"])),
+    ("ListScheduledReports", project!(
+            read("scheduledReports", arn("arn")?, Scope::Account, token("nextToken", "nextToken")?)?, ["arn"])),
+}}
 
 reviewed_deferrals! {
     "CreateDashboard" => Requires(&["name", "widgets"], "Creates a new dashboard that can contain multiple widgets displaying cost and usage data. You can add custom widgets or use predefined widgets, arranging them in your preferred layout."),

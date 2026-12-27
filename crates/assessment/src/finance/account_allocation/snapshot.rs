@@ -17,17 +17,11 @@ pub struct AccountAllocationSnapshot {
 }
 
 impl AccountAllocationSnapshot {
-    pub const fn observation(&self) -> AccountAggregationObservation {
-        self.observation
-    }
-    pub fn categories(&self) -> &[AccountCategorySnapshot] {
-        &self.categories
-    }
-    pub fn accounts(&self) -> &[AccountTotalSnapshot] {
-        &self.accounts
-    }
-    pub fn scopes(&self) -> &[AccountScopeSnapshot] {
-        &self.scopes
+    read_fields! {
+        const_value observation: AccountAggregationObservation;
+        borrow categories: &[AccountCategorySnapshot];
+        borrow accounts: &[AccountTotalSnapshot];
+        borrow scopes: &[AccountScopeSnapshot];
     }
 }
 
@@ -119,98 +113,46 @@ pub struct AccountScopeSnapshot {
 }
 
 impl AccountCategorySnapshot {
-    pub fn period(&self) -> &str {
-        &self.period
-    }
-    pub fn payer_account(&self) -> &str {
-        &self.payer_account
-    }
-    pub fn service(&self) -> &str {
-        &self.service
-    }
-    pub fn region(&self) -> &str {
-        &self.region
-    }
-    pub const fn currency(&self) -> Currency {
-        self.currency
-    }
-    pub fn account(&self) -> &OwnedAccountIdentity {
-        &self.account
-    }
-    pub const fn category(&self) -> ChargeCategory {
-        self.category
-    }
-    pub const fn amount(&self) -> Money {
-        self.amount
-    }
-    pub const fn line_count(&self) -> usize {
-        self.line_count
-    }
-    pub fn source_ids(&self) -> &[OwnedAccountSourceIdentity] {
-        &self.source_ids
+    read_fields! {
+        borrow period: &str;
+        borrow payer_account: &str;
+        borrow service: &str;
+        borrow region: &str;
+        const_value currency: Currency;
+        borrow account: &OwnedAccountIdentity;
+        const_value category: ChargeCategory;
+        const_value amount: Money;
+        const_value line_count: usize;
+        borrow source_ids: &[OwnedAccountSourceIdentity];
     }
 }
 
 impl AccountTotalSnapshot {
-    pub fn period(&self) -> &str {
-        &self.period
-    }
-    pub fn payer_account(&self) -> &str {
-        &self.payer_account
-    }
-    pub fn service(&self) -> &str {
-        &self.service
-    }
-    pub fn region(&self) -> &str {
-        &self.region
-    }
-    pub const fn currency(&self) -> Currency {
-        self.currency
-    }
-    pub fn account(&self) -> &OwnedAccountIdentity {
-        &self.account
-    }
-    pub const fn amount(&self) -> Money {
-        self.amount
-    }
-    pub const fn line_count(&self) -> usize {
-        self.line_count
+    read_fields! {
+        borrow period: &str;
+        borrow payer_account: &str;
+        borrow service: &str;
+        borrow region: &str;
+        const_value currency: Currency;
+        borrow account: &OwnedAccountIdentity;
+        const_value amount: Money;
+        const_value line_count: usize;
     }
 }
 
 impl AccountScopeSnapshot {
-    pub fn period(&self) -> &str {
-        &self.period
-    }
-    pub fn payer_account(&self) -> &str {
-        &self.payer_account
-    }
-    pub fn service(&self) -> &str {
-        &self.service
-    }
-    pub fn region(&self) -> &str {
-        &self.region
-    }
-    pub const fn currency(&self) -> Currency {
-        self.currency
-    }
-    pub const fn source_total(&self) -> Money {
-        self.source_total
-    }
-    pub const fn attributed_total(&self) -> Money {
-        self.attributed_total
-    }
-    pub const fn unallocated_total(&self) -> Money {
-        self.unallocated_total
-    }
-    pub const fn source_line_count(&self) -> usize {
-        self.source_line_count
-    }
-    pub const fn attributed_line_count(&self) -> usize {
-        self.attributed_line_count
-    }
-    pub const fn unallocated_line_count(&self) -> usize {
-        self.unallocated_line_count
+    read_fields! {
+        borrow period: &str;
+        borrow payer_account: &str;
+        borrow service: &str;
+        borrow region: &str;
+        const_value currency: Currency;
+        const_value source_total: Money;
+        const_value attributed_total: Money;
+        const_value unallocated_total: Money;
+        const_value source_line_count: usize;
+        const_value attributed_line_count: usize;
+        const_value unallocated_line_count: usize;
     }
 }
 

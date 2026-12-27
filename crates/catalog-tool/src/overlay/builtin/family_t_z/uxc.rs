@@ -1,22 +1,19 @@
-use super::super::service;
-use super::{defer, deny};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::{Policy, reviewed};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    service(
+    reviewed(
         "uxc",
-        vec![
+        Vec::new(),
+        &[
             (
                 "GetAccountCustomizations",
-                defer(
+                Policy::Custom(
                     "Account customization is a singleton with no returned account/resource identity; service lists are reference data.",
                 ),
             ),
-            ("ListServices", deny(DenyReason::ReferenceData)),
-            ("UpdateAccountCustomizations", deny(DenyReason::Mutating)),
+            ("ListServices", Policy::ReferenceData),
+            ("UpdateAccountCustomizations", Policy::Mutating),
         ],
     )
 }

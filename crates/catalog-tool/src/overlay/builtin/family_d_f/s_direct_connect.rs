@@ -1,140 +1,42 @@
-use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok};
+use super::support::{inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "direct-connect",
-        entries(&[
-            op(
-                "DescribeConnections",
-                "connections",
-                kkey(&["connectionId"]),
+        inventory_rows! {
+            "DescribeConnections" => listed("connections", kkey(&["connectionId"]), tok("nextToken"),
+                &["connectionId", "connectionName", "connectionState", "partnerName", "lagId", "awsLogicalDeviceId", "providerName", "portEncryptionStatus"])
+                .tags("tags"),
+            "DescribeDirectConnectGateways" => listed("directConnectGateways", kkey(&["directConnectGatewayId"]),
                 tok("nextToken"),
-            )
-            .tags("tags")
-            .query(&[
-                "connectionId",
-                "connectionName",
-                "connectionState",
-                "partnerName",
-                "lagId",
-                "awsLogicalDeviceId",
-                "providerName",
-                "portEncryptionStatus",
-            ]),
-            op(
-                "DescribeDirectConnectGateways",
-                "directConnectGateways",
-                kkey(&["directConnectGatewayId"]),
+                &["directConnectGatewayId", "directConnectGatewayName", "directConnectGatewayState", "stateChangeError"])
+                .tags("tags").account(),
+            "DescribeInterconnects" => listed("interconnects", kkey(&["interconnectId"]), tok("nextToken"),
+                &["interconnectId", "interconnectName", "interconnectState", "lagId", "awsLogicalDeviceId", "providerName", "portEncryptionStatus"])
+                .tags("tags"),
+            "DescribeLags" => listed("lags", kkey(&["lagId"]), tok("nextToken"),
+                &["lagId", "lagName", "lagState", "awsLogicalDeviceId", "providerName"]).tags("tags"),
+            "ListResiliencyGroups" => listed("items", karn("resiliencyGroupArn"), tok("nextToken"),
+                &["resiliencyGroupArn", "resiliencyGroupId", "resiliencyGroupName", "resiliencyGroupType", "state"]),
+            "DescribeDirectConnectGatewayAssociationProposals" => bound(
+                "directConnectGatewayAssociationProposals", kkey(&["directConnectGatewayId", "proposalId"]),
                 tok("nextToken"),
-            )
-            .tags("tags")
-            .account()
-            .query(&[
-                "directConnectGatewayId",
-                "directConnectGatewayName",
-                "directConnectGatewayState",
-                "stateChangeError",
-            ]),
-            op(
-                "DescribeInterconnects",
-                "interconnects",
-                kkey(&["interconnectId"]),
+                &[("directConnectGatewayId", "DescribeDirectConnectGateways", "directConnectGatewayId")],
+                &["directConnectGatewayId", "proposalId"]).account(),
+            "DescribeDirectConnectGatewayAssociations" => bound("directConnectGatewayAssociations",
+                kkey(&["directConnectGatewayId", "associationId"]), tok("nextToken"),
+                &[("directConnectGatewayId", "DescribeDirectConnectGateways", "directConnectGatewayId")],
+                &["directConnectGatewayId", "associationId"]).account(),
+            "DescribeDirectConnectGatewayAttachments" => bound("directConnectGatewayAttachments",
+                kkey(&["directConnectGatewayId", "virtualInterfaceId"]), tok("nextToken"),
+                &[("directConnectGatewayId", "DescribeDirectConnectGateways", "directConnectGatewayId")],
+                &["directConnectGatewayId", "virtualInterfaceId"]).account(),
+            "DescribeVirtualInterfaces" => listed("virtualInterfaces", kkey(&["virtualInterfaceId"]),
                 tok("nextToken"),
-            )
-            .tags("tags")
-            .query(&[
-                "interconnectId",
-                "interconnectName",
-                "interconnectState",
-                "lagId",
-                "awsLogicalDeviceId",
-                "providerName",
-                "portEncryptionStatus",
-            ]),
-            op("DescribeLags", "lags", kkey(&["lagId"]), tok("nextToken"))
-                .tags("tags")
-                .query(&[
-                    "lagId",
-                    "lagName",
-                    "lagState",
-                    "awsLogicalDeviceId",
-                    "providerName",
-                ]),
-            op(
-                "ListResiliencyGroups",
-                "items",
-                karn("resiliencyGroupArn"),
-                tok("nextToken"),
-            )
-            .query(&[
-                "resiliencyGroupArn",
-                "resiliencyGroupId",
-                "resiliencyGroupName",
-                "resiliencyGroupType",
-                "state",
-            ]),
-            op(
-                "DescribeDirectConnectGatewayAssociationProposals",
-                "directConnectGatewayAssociationProposals",
-                kkey(&["directConnectGatewayId", "proposalId"]),
-                tok("nextToken"),
-            )
-            .bind(&[(
-                "directConnectGatewayId",
-                "DescribeDirectConnectGateways",
-                "directConnectGatewayId",
-            )])
-            .account()
-            .query(&["directConnectGatewayId", "proposalId"]),
-            op(
-                "DescribeDirectConnectGatewayAssociations",
-                "directConnectGatewayAssociations",
-                kkey(&["directConnectGatewayId", "associationId"]),
-                tok("nextToken"),
-            )
-            .bind(&[(
-                "directConnectGatewayId",
-                "DescribeDirectConnectGateways",
-                "directConnectGatewayId",
-            )])
-            .account()
-            .query(&["directConnectGatewayId", "associationId"]),
-            op(
-                "DescribeDirectConnectGatewayAttachments",
-                "directConnectGatewayAttachments",
-                kkey(&["directConnectGatewayId", "virtualInterfaceId"]),
-                tok("nextToken"),
-            )
-            .bind(&[(
-                "directConnectGatewayId",
-                "DescribeDirectConnectGateways",
-                "directConnectGatewayId",
-            )])
-            .account()
-            .query(&["directConnectGatewayId", "virtualInterfaceId"]),
-            op(
-                "DescribeVirtualInterfaces",
-                "virtualInterfaces",
-                kkey(&["virtualInterfaceId"]),
-                tok("nextToken"),
-            )
-            .exclude(&[
-                "virtualInterfaces.authKey",
-                "virtualInterfaces.bgpPeers.authKey",
-                "virtualInterfaces.customerRouterConfig",
-            ])
-            .query(&[
-                "virtualInterfaceId",
-                "connectionId",
-                "virtualInterfaceName",
-                "virtualInterfaceState",
-                "virtualInterfaceType",
-                "vlan",
-                "location",
-                "directConnectGatewayId",
-            ]),
-        ])?,
+                &["virtualInterfaceId", "connectionId", "virtualInterfaceName", "virtualInterfaceState", "virtualInterfaceType", "vlan", "location", "directConnectGatewayId"])
+                .exclude(&["virtualInterfaces.authKey", "virtualInterfaces.bgpPeers.authKey", "virtualInterfaces.customerRouterConfig"]),
+        }?,
         &[
             super::s_direct_connect_decisions_0::ENTRIES,
             super::s_direct_connect_decisions_1::ENTRIES,
@@ -144,59 +46,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AcceptDirectConnectGatewayAssociationProposal",
-    "AllocateConnectionOnInterconnect",
-    "AllocateHostedConnection",
-    "AllocatePrivateVirtualInterface",
-    "AllocatePublicVirtualInterface",
-    "AllocateTransitVirtualInterface",
-    "AssociateConnectionWithLag",
-    "AssociateConnectionsToResiliencyGroup",
-    "AssociateHostedConnection",
-    "AssociateMacSecKey",
-    "AssociateVirtualInterface",
-    "ConfirmConnection",
-    "ConfirmPrivateVirtualInterface",
-    "ConfirmPublicVirtualInterface",
-    "ConfirmTransitVirtualInterface",
-    "CreateConnection",
-    "CreateDirectConnectGateway",
-    "CreateDirectConnectGatewayAssociation",
-    "CreateDirectConnectGatewayAssociationProposal",
-    "CreateInterconnect",
-    "CreateLag",
-    "CreatePrivateVirtualInterface",
-    "CreatePublicVirtualInterface",
-    "CreateResiliencyGroup",
-    "CreateTransitVirtualInterface",
-    "DeleteConnection",
-    "DeleteDirectConnectGateway",
-    "DeleteDirectConnectGatewayAssociationProposal",
-    "DeleteInterconnect",
-    "DeleteLag",
-    "DeleteResiliencyGroup",
-    "DeleteVirtualInterface",
-    "DescribeConnectionLoa",
-    "DescribeConnectionsOnInterconnect",
-    "DescribeHostedConnections",
-    "DescribeInterconnectLoa",
-    "DescribeLoa",
-    "DescribeRouterConfiguration",
-    "DescribeTags",
-    "DisassociateConnectionFromLag",
-    "DisassociateConnectionsFromResiliencyGroup",
-    "DisassociateMacSecKey",
-    "GetResiliencyGroup",
-    "ListResiliencyGroupAssociations",
-    "StartBgpFailoverTest",
-    "StopBgpFailoverTest",
-    "TagResource",
-    "UntagResource",
-    "UpdateConnection",
-    "UpdateConnectionsBillingMode",
-    "UpdateDirectConnectGateway",
-    "UpdateLag",
-    "UpdateResiliencyGroup",
-    "UpdateVirtualInterfaceAttributes",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    AcceptDirectConnectGatewayAssociationProposal, AllocateConnectionOnInterconnect,
+    AllocateHostedConnection, AllocatePrivateVirtualInterface, AllocatePublicVirtualInterface,
+    AllocateTransitVirtualInterface, AssociateConnectionWithLag,
+    AssociateConnectionsToResiliencyGroup, AssociateHostedConnection, AssociateMacSecKey,
+    AssociateVirtualInterface, ConfirmConnection, ConfirmPrivateVirtualInterface,
+    ConfirmPublicVirtualInterface, ConfirmTransitVirtualInterface, CreateConnection,
+    CreateDirectConnectGateway, CreateDirectConnectGatewayAssociation,
+    CreateDirectConnectGatewayAssociationProposal, CreateInterconnect, CreateLag,
+    CreatePrivateVirtualInterface, CreatePublicVirtualInterface, CreateResiliencyGroup,
+    CreateTransitVirtualInterface, DeleteConnection, DeleteDirectConnectGateway,
+    DeleteDirectConnectGatewayAssociationProposal, DeleteInterconnect, DeleteLag,
+    DeleteResiliencyGroup, DeleteVirtualInterface, DescribeConnectionLoa,
+    DescribeConnectionsOnInterconnect, DescribeHostedConnections, DescribeInterconnectLoa,
+    DescribeLoa, DescribeRouterConfiguration, DescribeTags, DisassociateConnectionFromLag,
+    DisassociateConnectionsFromResiliencyGroup, DisassociateMacSecKey, GetResiliencyGroup,
+    ListResiliencyGroupAssociations, StartBgpFailoverTest, StopBgpFailoverTest, TagResource,
+    UntagResource, UpdateConnection, UpdateConnectionsBillingMode, UpdateDirectConnectGateway,
+    UpdateLag, UpdateResiliencyGroup, UpdateVirtualInterfaceAttributes,
+}

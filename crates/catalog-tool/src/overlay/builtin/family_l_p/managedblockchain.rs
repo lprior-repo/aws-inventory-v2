@@ -1,39 +1,37 @@
-use super::policy::{Group, Id, Input, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Input, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateAccessor",
-            "CreateMember",
-            "CreateNetwork",
-            "CreateNode",
-            "CreateProposal",
-            "DeleteAccessor",
-            "DeleteMember",
-            "DeleteNode",
-            "RejectInvitation",
-            "TagResource",
-            "UntagResource",
-            "UpdateMember",
-            "UpdateNode",
-            "VoteOnProposal",
+        ops![
+            CreateAccessor,
+            CreateMember,
+            CreateNetwork,
+            CreateNode,
+            CreateProposal,
+            DeleteAccessor,
+            DeleteMember,
+            DeleteNode,
+            RejectInvitation,
+            TagResource,
+            UntagResource,
+            UpdateMember,
+            UpdateNode,
+            VoteOnProposal
         ],
         DenyReason::Mutating,
     ),
-    Group::deny(&["GetAccessor"], DenyReason::Secret),
-    Group::context(&["GetMember"], "NetworkId, MemberId"),
-    Group::context(&["GetNetwork", "ListNodes", "ListProposals"], "NetworkId"),
-    Group::context(&["GetNode"], "NetworkId, NodeId"),
+    Group::deny(ops![GetAccessor], DenyReason::Secret),
+    Group::context(ops![GetMember], "NetworkId, MemberId"),
+    Group::context(ops![GetNetwork, ListNodes, ListProposals], "NetworkId"),
+    Group::context(ops![GetNode], "NetworkId, NodeId"),
     Group::context(
-        &["GetProposal", "ListProposalVotes"],
+        ops![GetProposal, ListProposalVotes],
         "NetworkId, ProposalId",
     ),
-    Group::summary(&["ListInvitations"]),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::summary(ops![ListInvitations]),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -67,6 +65,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("managedblockchain", GROUPS, RESOURCES)
-}
+define_overlay!("managedblockchain", GROUPS, RESOURCES);

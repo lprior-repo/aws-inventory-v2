@@ -5,68 +5,68 @@ use crate::overlay::{ExecutionBranch, FixedValue, NameError, Scope, ServiceOverl
 
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "AcceptAgreementCancellationRequest",
-            "AcceptAgreementPaymentRequest",
-            "AcceptAgreementRequest",
-            "BatchCreateBillingAdjustmentRequest",
-            "CancelAgreement",
-            "CancelAgreementCancellationRequest",
-            "CancelAgreementPaymentRequest",
-            "CreateAgreementRequest",
-            "RejectAgreementCancellationRequest",
-            "RejectAgreementPaymentRequest",
-            "SendAgreementCancellationRequest",
-            "SendAgreementPaymentRequest",
-            "UpdatePurchaseOrders",
-            "AcceptAgreementApproval",
-            "CancelAgreementRequest",
-            "RejectAgreementApproval",
-            "StartAgreementApprovals",
+        ops![
+            AcceptAgreementCancellationRequest,
+            AcceptAgreementPaymentRequest,
+            AcceptAgreementRequest,
+            BatchCreateBillingAdjustmentRequest,
+            CancelAgreement,
+            CancelAgreementCancellationRequest,
+            CancelAgreementPaymentRequest,
+            CreateAgreementRequest,
+            RejectAgreementCancellationRequest,
+            RejectAgreementPaymentRequest,
+            SendAgreementCancellationRequest,
+            SendAgreementPaymentRequest,
+            UpdatePurchaseOrders,
+            AcceptAgreementApproval,
+            CancelAgreementRequest,
+            RejectAgreementApproval,
+            StartAgreementApprovals
         ],
         DenyReason::Mutating,
     ),
     Group::context(
-        &[
-            "DescribeAgreement",
-            "GetAgreementEntitlements",
-            "GetAgreementTerms",
+        ops![
+            DescribeAgreement,
+            GetAgreementEntitlements,
+            GetAgreementTerms
         ],
         "agreementId",
     ),
     Group::context(
-        &["GetAgreementCancellationRequest"],
+        ops![GetAgreementCancellationRequest],
         "agreementCancellationRequestId, agreementId",
     ),
     Group::context(
-        &["GetAgreementPaymentRequest"],
+        ops![GetAgreementPaymentRequest],
         "paymentRequestId, agreementId",
     ),
     Group::context(
-        &["GetBillingAdjustmentRequest"],
+        ops![GetBillingAdjustmentRequest],
         "agreementId, billingAdjustmentRequestId",
     ),
     Group::context(
-        &[
-            "ListAgreementCancellationRequests",
-            "ListAgreementPaymentRequests",
+        ops![
+            ListAgreementCancellationRequests,
+            ListAgreementPaymentRequests
         ],
         "partyType",
     ),
-    Group::summary(&["ListAgreementCharges", "ListBillingAdjustmentRequests"]),
-    Group::context(&["ListAgreementInvoiceLineItems"], "agreementId, groupBy"),
+    Group::summary(ops![ListAgreementCharges, ListBillingAdjustmentRequests]),
+    Group::context(ops![ListAgreementInvoiceLineItems], "agreementId, groupBy"),
     Group::defer(
-        &[
-            "GetAgreementApproval",
-            "GetAgreementContacts",
-            "GetAgreementRequest",
-            "GetAgreementRequestApprovalPlans",
-            "GetAgreementRequestTerms",
+        ops![
+            GetAgreementApproval,
+            GetAgreementContacts,
+            GetAgreementRequest,
+            GetAgreementRequestApprovalPlans,
+            GetAgreementRequestTerms
         ],
         "Requires agreement/request identifiers not produced by the reviewed SearchAgreements inventory binding; contact and request data remain unapproved.",
     ),
     Group::defer(
-        &["ListAgreementApprovals", "ListAgreementRequests"],
+        ops![ListAgreementApprovals, ListAgreementRequests],
         "Requires partyType and agreement-request context not supplied by a reviewed inventory root; no complete resource identity contract is approved.",
     ),
 ];

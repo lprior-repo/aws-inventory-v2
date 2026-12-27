@@ -1,38 +1,33 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateDeployment",
-            "DeleteDeployment",
-            "TagResource",
-            "UntagResource",
-            "UpdateDeployment",
+        ops![
+            CreateDeployment,
+            DeleteDeployment,
+            TagResource,
+            UntagResource,
+            UpdateDeployment
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetDeployment", "ListDeploymentEvents"], "deploymentId"),
+    Group::context(ops![GetDeployment, ListDeploymentEvents], "deploymentId"),
     Group::context(
-        &["GetDeploymentPatternVersion"],
+        ops![GetDeploymentPatternVersion],
         "workloadName, deploymentPatternName, deploymentPatternVersionName",
     ),
     Group::context(
-        &["GetWorkload", "ListWorkloadDeploymentPatterns"],
+        ops![GetWorkload, ListWorkloadDeploymentPatterns],
         "workloadName",
     ),
     Group::context(
-        &[
-            "GetWorkloadDeploymentPattern",
-            "ListDeploymentPatternVersions",
-        ],
+        ops![GetWorkloadDeploymentPattern, ListDeploymentPatternVersions],
         "workloadName, deploymentPatternName",
     ),
-    Group::context(&["ListTagsForResource"], "resourceArn"),
-    Group::summary(&["ListWorkloads"]),
+    Group::context(ops![ListTagsForResource], "resourceArn"),
+    Group::summary(ops![ListWorkloads]),
 ];
 
 const RESOURCES: &[Resource] = &[Resource::regional_inventory(
@@ -44,6 +39,4 @@ const RESOURCES: &[Resource] = &[Resource::regional_inventory(
     None,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("launch-wizard", GROUPS, RESOURCES)
-}
+define_overlay!("launch-wizard", GROUPS, RESOURCES);

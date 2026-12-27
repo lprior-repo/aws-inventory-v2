@@ -120,26 +120,14 @@ impl<'a> RegionalFxRate<'a> {
         })
     }
 
-    pub const fn region(self) -> &'a str {
-        self.region
-    }
-    pub const fn source(self) -> Currency {
-        self.source
-    }
-    pub const fn destination(self) -> Currency {
-        self.destination
-    }
-    pub const fn effective_start(self) -> BillingPeriod<'a> {
-        self.effective_start
-    }
-    pub const fn effective_end(self) -> BillingPeriod<'a> {
-        self.effective_end
-    }
-    pub const fn rate(self) -> DecimalScaled {
-        self.rate
-    }
-    pub const fn authenticator(self) -> [u8; 32] {
-        self.authenticator
+    read_fields! {
+        const_take region: &'a str;
+        const_take source: Currency;
+        const_take destination: Currency;
+        const_take effective_start: BillingPeriod<'a>;
+        const_take effective_end: BillingPeriod<'a>;
+        const_take rate: DecimalScaled;
+        const_take authenticator: [u8; 32];
     }
 }
 
@@ -271,17 +259,11 @@ pub struct AnnualizedPeriod<'a> {
 }
 
 impl<'a> AnnualizedPeriod<'a> {
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-    pub const fn observed(self) -> Money {
-        self.observed
-    }
-    pub const fn fx_rate_scaled_units(self) -> i128 {
-        self.fx_rate_scaled_units
-    }
-    pub const fn destination(self) -> Currency {
-        self.destination
+    read_fields! {
+        const_take period: BillingPeriod<'a>;
+        const_take observed: Money;
+        const_take fx_rate_scaled_units: i128;
+        const_take destination: Currency;
     }
 }
 
@@ -296,23 +278,13 @@ pub struct AnnualizedEstimate<'a> {
 }
 
 impl<'a> AnnualizedEstimate<'a> {
-    pub const fn scope(&self) -> TrendScope<'a> {
-        self.scope
-    }
-    pub const fn window(&self) -> ObservationWindow<'a> {
-        self.window
-    }
-    pub const fn source_total(&self) -> Money {
-        self.source_total
-    }
-    pub const fn annualized(&self) -> Money {
-        self.annualized
-    }
-    pub const fn months(&self) -> u8 {
-        self.months
-    }
-    pub fn periods(&self) -> &[AnnualizedPeriod<'a>] {
-        &self.periods
+    read_fields! {
+        const_value scope: TrendScope<'a>;
+        const_value window: ObservationWindow<'a>;
+        const_value source_total: Money;
+        const_value annualized: Money;
+        const_value months: u8;
+        borrow periods: &[AnnualizedPeriod<'a>];
     }
 }
 

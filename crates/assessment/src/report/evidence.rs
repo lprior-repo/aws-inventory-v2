@@ -132,16 +132,10 @@ impl EvidenceLink {
 }
 
 impl EvidenceReferenceRecord {
-    pub const fn anchor(self) -> EvidenceAnchor {
-        self.anchor
-    }
-
-    pub const fn reference(self) -> EvidenceReference {
-        self.reference
-    }
-
-    pub const fn resolution(self) -> EvidenceResolution {
-        self.resolution
+    read_fields! {
+        const_take anchor: EvidenceAnchor;
+        const_take reference: EvidenceReference;
+        const_take resolution: EvidenceResolution;
     }
 }
 
@@ -244,32 +238,14 @@ impl EvidenceSectionCoverage {
         self.findings
     }
 
-    pub const fn eligible_known(self) -> bool {
-        self.eligible_known
-    }
-
-    pub const fn defaults_known(self) -> bool {
-        self.defaults_known
-    }
-
-    pub const fn scopes_known(self) -> bool {
-        self.scopes_known
-    }
-
-    pub const fn unknown_resources(self) -> u32 {
-        self.unknown_resources
-    }
-
-    pub const fn partial_scopes(self) -> u32 {
-        self.partial_scopes
-    }
-
-    pub const fn unavailable_scopes(self) -> u32 {
-        self.unavailable_scopes
-    }
-
-    pub const fn unknown_scopes(self) -> u32 {
-        self.unknown_scopes
+    read_fields! {
+        const_take eligible_known: bool;
+        const_take defaults_known: bool;
+        const_take scopes_known: bool;
+        const_take unknown_resources: u32;
+        const_take partial_scopes: u32;
+        const_take unavailable_scopes: u32;
+        const_take unknown_scopes: u32;
     }
 }
 
@@ -359,20 +335,11 @@ impl EvidenceCoverage {
             && self.historical_sections_omitted == 0
     }
 
-    pub fn sections(&self) -> &[EvidenceSectionCoverage] {
-        &self.sections
-    }
-
-    pub const fn historical_sections_omitted(&self) -> usize {
-        self.historical_sections_omitted
-    }
-
-    pub const fn render_scope(&self) -> EvidenceRenderScope {
-        self.render_scope
-    }
-
-    pub const fn scope(&self) -> EvidenceCoverageScope {
-        self.scope
+    read_fields! {
+        borrow sections: &[EvidenceSectionCoverage];
+        const_value historical_sections_omitted: usize;
+        const_value render_scope: EvidenceRenderScope;
+        const_value scope: EvidenceCoverageScope;
     }
 }
 

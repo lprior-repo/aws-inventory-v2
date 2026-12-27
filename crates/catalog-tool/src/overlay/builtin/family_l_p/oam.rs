@@ -1,26 +1,24 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateLink",
-            "CreateSink",
-            "DeleteLink",
-            "DeleteSink",
-            "PutSinkPolicy",
-            "TagResource",
-            "UntagResource",
-            "UpdateLink",
+        ops![
+            CreateLink,
+            CreateSink,
+            DeleteLink,
+            DeleteSink,
+            PutSinkPolicy,
+            TagResource,
+            UntagResource,
+            UpdateLink
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetLink", "GetSink"], "Identifier"),
-    Group::context(&["GetSinkPolicy", "ListAttachedLinks"], "SinkIdentifier"),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![GetLink, GetSink], "Identifier"),
+    Group::context(ops![GetSinkPolicy, ListAttachedLinks], "SinkIdentifier"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -42,6 +40,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("oam", GROUPS, RESOURCES)
-}
+define_overlay!("oam", GROUPS, RESOURCES);

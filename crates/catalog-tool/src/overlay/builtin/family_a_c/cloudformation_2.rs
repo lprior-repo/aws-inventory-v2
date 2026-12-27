@@ -1,81 +1,62 @@
 use super::support::*;
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListStacks",
-            OperationOverlay {
-                fixed: [(
-                    path("StackStatusFilter")?,
-                    FixedValue::Strings(vec![
-                        "CREATE_IN_PROGRESS".to_owned(),
-                        "CREATE_FAILED".to_owned(),
-                        "CREATE_COMPLETE".to_owned(),
-                        "ROLLBACK_IN_PROGRESS".to_owned(),
-                        "ROLLBACK_FAILED".to_owned(),
-                        "ROLLBACK_COMPLETE".to_owned(),
-                        "DELETE_IN_PROGRESS".to_owned(),
-                        "DELETE_FAILED".to_owned(),
-                        "UPDATE_IN_PROGRESS".to_owned(),
-                        "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS".to_owned(),
-                        "UPDATE_COMPLETE".to_owned(),
-                        "UPDATE_FAILED".to_owned(),
-                        "UPDATE_ROLLBACK_IN_PROGRESS".to_owned(),
-                        "UPDATE_ROLLBACK_FAILED".to_owned(),
-                        "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS".to_owned(),
-                        "UPDATE_ROLLBACK_COMPLETE".to_owned(),
-                        "REVIEW_IN_PROGRESS".to_owned(),
-                        "IMPORT_IN_PROGRESS".to_owned(),
-                        "IMPORT_COMPLETE".to_owned(),
-                        "IMPORT_ROLLBACK_IN_PROGRESS".to_owned(),
-                        "IMPORT_ROLLBACK_FAILED".to_owned(),
-                        "IMPORT_ROLLBACK_COMPLETE".to_owned(),
-                    ]),
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("StackId")?],
-                ..read(
-                    "StackSummaries",
-                    Identity::Arn(path("StackId")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListTypeVersions",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("Arn", "ListTypes", "TypeArn")?,
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "TypeVersionSummaries",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListTypes",
-            OperationOverlay {
-                fixed: [(
-                    path("Visibility")?,
-                    FixedValue::String("PRIVATE".to_owned()),
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("TypeArn")?],
-                ..read(
-                    "TypeSummaries",
-                    Identity::Arn(path("TypeArn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_2 {
+    ("ListStacks", OperationOverlay {
+            fixed: [(
+                path("StackStatusFilter")?,
+                FixedValue::Strings(vec![
+                    "CREATE_IN_PROGRESS".to_owned(),
+                    "CREATE_FAILED".to_owned(),
+                    "CREATE_COMPLETE".to_owned(),
+                    "ROLLBACK_IN_PROGRESS".to_owned(),
+                    "ROLLBACK_FAILED".to_owned(),
+                    "ROLLBACK_COMPLETE".to_owned(),
+                    "DELETE_IN_PROGRESS".to_owned(),
+                    "DELETE_FAILED".to_owned(),
+                    "UPDATE_IN_PROGRESS".to_owned(),
+                    "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS".to_owned(),
+                    "UPDATE_COMPLETE".to_owned(),
+                    "UPDATE_FAILED".to_owned(),
+                    "UPDATE_ROLLBACK_IN_PROGRESS".to_owned(),
+                    "UPDATE_ROLLBACK_FAILED".to_owned(),
+                    "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS".to_owned(),
+                    "UPDATE_ROLLBACK_COMPLETE".to_owned(),
+                    "REVIEW_IN_PROGRESS".to_owned(),
+                    "IMPORT_IN_PROGRESS".to_owned(),
+                    "IMPORT_COMPLETE".to_owned(),
+                    "IMPORT_ROLLBACK_IN_PROGRESS".to_owned(),
+                    "IMPORT_ROLLBACK_FAILED".to_owned(),
+                    "IMPORT_ROLLBACK_COMPLETE".to_owned(),
+                ]),
+            )]
+            .into_iter()
+            .collect(),
+            queryable: vec![path("StackId")?],
+            ..read(
+                "StackSummaries",
+                Identity::Arn(path("StackId")?),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+    ("ListTypeVersions", project!(
+            read("TypeVersionSummaries", arn("Arn")?, Scope::Region, token("NextToken", "NextToken")?)?, ["Arn"],
+            expand: from_binding("Arn", "ListTypes", "TypeArn")?)),
+    ("ListTypes", OperationOverlay {
+            fixed: [(
+                path("Visibility")?,
+                FixedValue::String("PRIVATE".to_owned()),
+            )]
+            .into_iter()
+            .collect(),
+            queryable: vec![path("TypeArn")?],
+            ..read(
+                "TypeSummaries",
+                Identity::Arn(path("TypeArn")?),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+}}
 
 reviewed_deferrals! {
     "ListTypeRegistrations" => Output("not an inventory record", "Returns a list of registration tokens for the specified extension(s)."),

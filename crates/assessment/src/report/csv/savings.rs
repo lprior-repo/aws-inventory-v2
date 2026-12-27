@@ -190,16 +190,10 @@ impl<'a> SavingsRecommendationInput<'a> {
         self.finding.finding().period()
     }
 
-    pub fn amount(&self) -> Option<SavingsAmount<'a>> {
-        self.amount
-    }
-
-    pub fn currency(&self) -> CurrencyCode<'a> {
-        self.currency
-    }
-
-    pub fn billing_period(&self) -> BillingPeriod {
-        self.billing_period
+    read_fields! {
+        value amount: Option<SavingsAmount<'a>>;
+        value currency: CurrencyCode<'a>;
+        value billing_period: BillingPeriod;
     }
 }
 

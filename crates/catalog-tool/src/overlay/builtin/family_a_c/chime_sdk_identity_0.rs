@@ -1,15 +1,13 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("DescribeAppInstance", denied(DenyReason::Content)),
-        ("DescribeAppInstanceBot", denied(DenyReason::Content)),
-        ("DescribeAppInstanceUser", denied(DenyReason::Content)),
-        ("ListAppInstanceBots", denied(DenyReason::Content)),
-        ("ListAppInstanceUsers", denied(DenyReason::Content)),
-        ("ListAppInstances", denied(DenyReason::Content)),
-    ])
-}
+plans! { part_0 {
+    ("DescribeAppInstance", denied(DenyReason::Content)),
+    ("DescribeAppInstanceBot", denied(DenyReason::Content)),
+    ("DescribeAppInstanceUser", denied(DenyReason::Content)),
+    ("ListAppInstanceBots", denied(DenyReason::Content)),
+    ("ListAppInstanceUsers", denied(DenyReason::Content)),
+    ("ListAppInstances", denied(DenyReason::Content)),
+}}
 
 reviewed_deferrals! {
     "CreateAppInstance" => Requires(&["Name", "ClientRequestToken"], "Creates an Amazon Chime SDK messaging AppInstance under an AWS account. Only SDK messaging customers use this API. CreateAppInstance supports idempotency behavior as described in the AWS API Standard. identity"),

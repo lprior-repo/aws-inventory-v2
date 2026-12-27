@@ -1,14 +1,10 @@
-use super::policy::{Group, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::Group;
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[Group::deny(
-    &["GenerateDataSet", "StartSupportDataExport"],
+    ops![GenerateDataSet, StartSupportDataExport],
     DenyReason::Mutating,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("marketplace-commerce-analytics", GROUPS, &[])
-}
+define_overlay!("marketplace-commerce-analytics", GROUPS, &[]);

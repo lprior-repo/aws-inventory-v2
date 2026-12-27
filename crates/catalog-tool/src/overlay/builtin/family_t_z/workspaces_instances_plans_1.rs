@@ -1,31 +1,29 @@
-use super::{bind, inventory, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn get_workspace_instance() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+const ROWS: &[Row] = &[
+    Row::key(
+        "GetWorkspaceInstance",
         "$",
-        Identity::Key(paths(&["WorkspaceInstanceId"])?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["ProvisionState", "WorkspaceInstanceId"])?;
-    bind(
-        &mut operation,
+        &["WorkspaceInstanceId"],
+        None,
+        &["ProvisionState", "WorkspaceInstanceId"],
+    )
+    .bind(&[BindingSpec::From(
         "WorkspaceInstanceId",
         "ListWorkspaceInstances",
         "WorkspaceInstanceId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn list_workspace_instances() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    )]),
+    Row::key(
+        "ListWorkspaceInstances",
         "WorkspaceInstances",
-        Identity::Key(paths(&["WorkspaceInstanceId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["ProvisionState", "WorkspaceInstanceId"])?;
-    operation.page_size = Some(25);
-    Ok(operation)
+        &["WorkspaceInstanceId"],
+        Some(("NextToken", "NextToken")),
+        &["ProvisionState", "WorkspaceInstanceId"],
+    )
+    .page(25),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

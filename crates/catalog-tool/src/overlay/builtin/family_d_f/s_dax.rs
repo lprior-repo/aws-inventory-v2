@@ -1,40 +1,17 @@
-use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok2};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "dax",
-        entries(&[
-            op(
-                "DescribeClusters",
-                "Clusters",
-                karn("ClusterArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "ClusterArn",
-                "IamRoleArn",
-                "ClusterName",
-                "NodeType",
-                "Status",
-                "ClusterEndpointEncryptionType",
-                "NetworkType",
-            ]),
-            op(
-                "DescribeParameterGroups",
-                "ParameterGroups",
-                kkey(&["ParameterGroupName"]),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&["ParameterGroupName"]),
-            op(
-                "DescribeSubnetGroups",
-                "SubnetGroups",
-                kkey(&["SubnetGroupName"]),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&["SubnetGroupName", "VpcId"]),
-        ])?,
+        inventory_rows! {
+            "DescribeClusters" => listed("Clusters", karn("ClusterArn"), tok2("NextToken", "NextToken"),
+                &["ClusterArn", "IamRoleArn", "ClusterName", "NodeType", "Status", "ClusterEndpointEncryptionType", "NetworkType"]),
+            "DescribeParameterGroups" => listed("ParameterGroups", kkey(&["ParameterGroupName"]),
+                tok2("NextToken", "NextToken"), &["ParameterGroupName"]),
+            "DescribeSubnetGroups" => listed("SubnetGroups", kkey(&["SubnetGroupName"]),
+                tok2("NextToken", "NextToken"), &["SubnetGroupName", "VpcId"]),
+        }?,
         &[super::s_dax_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,
@@ -42,20 +19,8 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 // Explicit deferrals; use the pinned model only to render their diagnostics.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CreateCluster",
-    "CreateParameterGroup",
-    "CreateSubnetGroup",
-    "DecreaseReplicationFactor",
-    "DeleteCluster",
-    "DeleteParameterGroup",
-    "DeleteSubnetGroup",
-    "IncreaseReplicationFactor",
-    "ListTags",
-    "RebootNode",
-    "TagResource",
-    "UntagResource",
-    "UpdateCluster",
-    "UpdateParameterGroup",
-    "UpdateSubnetGroup",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    CreateCluster, CreateParameterGroup, CreateSubnetGroup, DecreaseReplicationFactor,
+    DeleteCluster, DeleteParameterGroup, DeleteSubnetGroup, IncreaseReplicationFactor, ListTags,
+    RebootNode, TagResource, UntagResource, UpdateCluster, UpdateParameterGroup, UpdateSubnetGroup,
+}

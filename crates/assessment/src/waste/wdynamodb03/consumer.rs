@@ -265,28 +265,9 @@ fn outcome_from_result(result: &DynamoDbResult) -> SavingsOutcome {
     }
 }
 
-#[cfg(not(inventory_verus))]
+live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
+
 impl<'view> SavingsRecommendation<'view> {
-    pub fn subject_id(&self) -> &str {
-        live_consumer::subject_id(&self.finding)
-    }
-
-    pub fn check_id(&self) -> &'static str {
-        self.check.as_str()
-    }
-
-    pub fn evidence_reference(&self) -> EvidenceReference {
-        live_consumer::evidence_reference(&self.finding)
-    }
-
-    pub fn evidence_period(&self) -> u64 {
-        live_consumer::evidence_period(&self.finding)
-    }
-
-    pub fn rule_id(&self) -> &[u8] {
-        live_consumer::rule_id(&self.finding)
-    }
-
     pub fn priced_amount_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced { usd_micros, .. } if usd_micros > 0 => Some(usd_micros),

@@ -1,48 +1,20 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "ListBillingViews",
-        OperationOverlay {
-            queryable: vec![path("arn")?],
-            ..read(
-                "billingViews",
-                Identity::Arn(path("arn")?),
-                Scope::Account,
-                token("nextToken", "nextToken")?,
-            )?
-        },
-    )])
-}
+plans! { part_0 {
+    ("ListBillingViews", project!(
+            read("billingViews", arn("arn")?, Scope::Account, token("nextToken", "nextToken")?)?, ["arn"])),
+}}
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateContract",
-    "AssociateSourceViews",
-    "CreateBillingView",
-    "CreateContractualInvestmentAttestation",
-    "DeleteBillingView",
-    "DisassociateContract",
-    "DisassociateSourceViews",
-    "GetBillingPreferences",
-    "GetBillingView",
-    "GetContractInformation",
-    "GetCreditAllocationHistory",
-    "GetCredits",
-    "GetEnterpriseSupportChargeSummary",
-    "GetEnterpriseSupportContractDetails",
-    "GetResourcePolicy",
-    "ListBusinessSupportAccountCharges",
-    "ListContractualInvestmentSummaries",
-    "ListContractualInvestments",
-    "ListEnterpriseSupportLinkedAccountCharges",
-    "ListSourceViewsForBillingView",
-    "ListTagsForResource",
-    "RedeemCredits",
-    "TagResource",
-    "UntagResource",
-    "UpdateBillingPreferences",
-    "UpdateBillingView",
-];
+model_deferrals! { pub(super),
+    AssociateContract, AssociateSourceViews, CreateBillingView,
+    CreateContractualInvestmentAttestation, DeleteBillingView, DisassociateContract,
+    DisassociateSourceViews, GetBillingPreferences, GetBillingView, GetContractInformation,
+    GetCreditAllocationHistory, GetCredits, GetEnterpriseSupportChargeSummary,
+    GetEnterpriseSupportContractDetails, GetResourcePolicy, ListBusinessSupportAccountCharges,
+    ListContractualInvestmentSummaries, ListContractualInvestments,
+    ListEnterpriseSupportLinkedAccountCharges, ListSourceViewsForBillingView, ListTagsForResource,
+    RedeemCredits, TagResource, UntagResource, UpdateBillingPreferences, UpdateBillingView,
+}
 
 reviewed_deferrals! {
     "CancelContractualInvestmentAttestation" => Requires(&["attestationId", "contractArn", "reason"], "Cancels a contractual investment attestation. This operation is idempotent, so retrying is safe. You can cancel an attestation only while it is still pending (its isCancellable value is true )."),

@@ -1,25 +1,23 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateMonitor",
-            "CreateProbe",
-            "DeleteMonitor",
-            "DeleteProbe",
-            "TagResource",
-            "UntagResource",
-            "UpdateMonitor",
-            "UpdateProbe",
+        ops![
+            CreateMonitor,
+            CreateProbe,
+            DeleteMonitor,
+            DeleteProbe,
+            TagResource,
+            UntagResource,
+            UpdateMonitor,
+            UpdateProbe
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetProbe"], "monitorName, probeId"),
-    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::context(ops![GetProbe], "monitorName, probeId"),
+    Group::context(ops![ListTagsForResource], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -44,6 +42,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("networkmonitor", GROUPS, RESOURCES)
-}
+define_overlay!("networkmonitor", GROUPS, RESOURCES);

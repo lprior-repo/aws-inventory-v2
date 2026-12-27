@@ -1,73 +1,74 @@
-use super::{bind, inventory, path, paths, regional_arn, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn get_device() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("device", "arn")?;
-    operation.queryable = paths(&[
-        "id",
-        "serialNumber",
-        "name",
-        "model",
-        "environmentId",
-        "status",
-        "currentSoftwareSetId",
-        "currentSoftwareSetVersion",
-        "desiredSoftwareSetId",
-        "pendingSoftwareSetId",
-        "pendingSoftwareSetVersion",
-        "softwareSetUpdateSchedule",
-        "softwareSetComplianceStatus",
-        "softwareSetUpdateStatus",
+const ROWS: &[Row] = &[
+    Row::arn(
+        "GetDevice",
+        "device",
         "arn",
-        "kmsKeyArn",
-        "lastUserId",
-    ])?;
-    bind(&mut operation, "id", "ListDevices", "id")?;
-    Ok(operation)
-}
-
-pub(super) fn list_devices() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        None,
+        &[
+            "id",
+            "serialNumber",
+            "name",
+            "model",
+            "environmentId",
+            "status",
+            "currentSoftwareSetId",
+            "currentSoftwareSetVersion",
+            "desiredSoftwareSetId",
+            "pendingSoftwareSetId",
+            "pendingSoftwareSetVersion",
+            "softwareSetUpdateSchedule",
+            "softwareSetComplianceStatus",
+            "softwareSetUpdateStatus",
+            "arn",
+            "kmsKeyArn",
+            "lastUserId",
+        ],
+    )
+    .bind(&[BindingSpec::From("id", "ListDevices", "id")]),
+    Row::arn(
+        "GetEnvironment",
+        "environment",
+        "arn",
+        None,
+        &["id", "name", "desktopArn", "desktopType", "arn"],
+    )
+    .bind(&[BindingSpec::From("id", "ListEnvironments", "id")])
+    .exclude(&["environment.activationCode"]),
+    Row::arn(
+        "ListDevices",
         "devices",
-        Identity::Arn(path("arn")?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "id",
-        "serialNumber",
-        "name",
-        "model",
-        "environmentId",
-        "status",
-        "currentSoftwareSetId",
-        "desiredSoftwareSetId",
-        "pendingSoftwareSetId",
-        "softwareSetUpdateSchedule",
         "arn",
-        "lastUserId",
-    ])?;
-    operation.page_size = Some(50);
-    Ok(operation)
-}
-
-pub(super) fn get_environment() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("environment", "arn")?;
-    operation.queryable = paths(&["id", "name", "desktopArn", "desktopType", "arn"])?;
-    operation.exclude_response_members = vec![path("environment.activationCode")?];
-    bind(&mut operation, "id", "ListEnvironments", "id")?;
-    Ok(operation)
-}
-
-pub(super) fn list_environments() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        Some(("nextToken", "nextToken")),
+        &[
+            "id",
+            "serialNumber",
+            "name",
+            "model",
+            "environmentId",
+            "status",
+            "currentSoftwareSetId",
+            "desiredSoftwareSetId",
+            "pendingSoftwareSetId",
+            "softwareSetUpdateSchedule",
+            "arn",
+            "lastUserId",
+        ],
+    )
+    .page(50),
+    Row::arn(
+        "ListEnvironments",
         "environments",
-        Identity::Arn(path("arn")?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["id", "name", "desktopArn", "desktopType", "arn"])?;
-    operation.exclude_response_members = vec![path("environments.activationCode")?];
-    operation.page_size = Some(50);
-    Ok(operation)
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &["id", "name", "desktopArn", "desktopType", "arn"],
+    )
+    .page(50)
+    .exclude(&["environments.activationCode"]),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

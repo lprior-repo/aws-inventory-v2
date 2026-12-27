@@ -1,11 +1,9 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing("ListManagedResources", "items", "arn", "nextToken")?,
-        key_listing("ListZonalShifts", "items", "zonalShiftId", "nextToken")?,
-    ])
-}
+plans! { part_0 {
+    arn_listing("ListManagedResources", "items", "arn", "nextToken")?,
+    key_listing("ListZonalShifts", "items", "zonalShiftId", "nextToken")?,
+}}
 
 reviewed_deferrals! {
     "CancelPracticeRun" => Requires(&["zonalShiftId"], "Cancel an in-progress practice run zonal shift in Amazon Application Recovery Controller."),

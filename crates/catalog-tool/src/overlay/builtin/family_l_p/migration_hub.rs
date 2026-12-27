@@ -1,36 +1,34 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "AssociateCreatedArtifact",
-            "AssociateDiscoveredResource",
-            "AssociateSourceResource",
-            "CreateProgressUpdateStream",
-            "DeleteProgressUpdateStream",
-            "DisassociateCreatedArtifact",
-            "DisassociateDiscoveredResource",
-            "DisassociateSourceResource",
-            "ImportMigrationTask",
-            "NotifyApplicationState",
-            "NotifyMigrationTaskState",
-            "PutResourceAttributes",
+        ops![
+            AssociateCreatedArtifact,
+            AssociateDiscoveredResource,
+            AssociateSourceResource,
+            CreateProgressUpdateStream,
+            DeleteProgressUpdateStream,
+            DisassociateCreatedArtifact,
+            DisassociateDiscoveredResource,
+            DisassociateSourceResource,
+            ImportMigrationTask,
+            NotifyApplicationState,
+            NotifyMigrationTaskState,
+            PutResourceAttributes
         ],
         DenyReason::Mutating,
     ),
     Group::defer(
-        &[
-            "DescribeApplicationState",
-            "DescribeMigrationTask",
-            "ListCreatedArtifacts",
-            "ListDiscoveredResources",
-            "ListMigrationTaskUpdates",
-            "ListMigrationTasks",
-            "ListSourceResources",
+        ops![
+            DescribeApplicationState,
+            DescribeMigrationTask,
+            ListCreatedArtifacts,
+            ListDiscoveredResources,
+            ListMigrationTaskUpdates,
+            ListMigrationTasks,
+            ListSourceResources
         ],
         "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only.",
     ),
@@ -55,6 +53,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("migration-hub", GROUPS, RESOURCES)
-}
+define_overlay!("migration-hub", GROUPS, RESOURCES);

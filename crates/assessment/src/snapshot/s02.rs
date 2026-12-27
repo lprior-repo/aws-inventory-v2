@@ -126,44 +126,17 @@ impl SweepIdentity {
         })
     }
 
-    pub fn partition(&self) -> Partition {
-        self.partition
-    }
-
-    pub fn accounts(&self) -> &[AccountId] {
-        &self.accounts
-    }
-
-    pub fn regions(&self) -> &[Region] {
-        &self.regions
-    }
-
-    pub fn services(&self) -> &[ServiceId] {
-        &self.services
-    }
-
-    pub fn operations(&self) -> &[OperationId] {
-        &self.operations
-    }
-
-    pub fn mode(&self) -> SweepMode {
-        self.mode
-    }
-
-    pub fn started_at(&self) -> EpochMillis {
-        self.started_at
-    }
-
-    pub fn finished_at(&self) -> EpochMillis {
-        self.finished_at
-    }
-
-    pub fn completion(&self) -> SweepCompletion {
-        self.completion
-    }
-
-    pub fn sweep_id(&self) -> &ResourceId {
-        &self.sweep_id
+    read_fields! {
+        value partition: Partition;
+        borrow accounts: &[AccountId];
+        borrow regions: &[Region];
+        borrow services: &[ServiceId];
+        borrow operations: &[OperationId];
+        value mode: SweepMode;
+        value started_at: EpochMillis;
+        value finished_at: EpochMillis;
+        value completion: SweepCompletion;
+        borrow sweep_id: &ResourceId;
     }
 }
 
@@ -184,20 +157,12 @@ impl ScopeCoverage {
         }
     }
 
-    pub fn account(&self) -> &AccountId {
-        &self.account
-    }
-    pub fn region(&self) -> &Region {
-        &self.region
-    }
-    pub fn service(&self) -> &ServiceId {
-        &self.service
-    }
-    pub fn operation(&self) -> &OperationId {
-        &self.operation
-    }
-    pub fn outcome(&self) -> ScopeOutcome {
-        self.outcome
+    read_fields! {
+        borrow account: &AccountId;
+        borrow region: &Region;
+        borrow service: &ServiceId;
+        borrow operation: &OperationId;
+        value outcome: ScopeOutcome;
     }
 }
 

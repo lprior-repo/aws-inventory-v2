@@ -1,24 +1,22 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreatePipe",
-            "DeletePipe",
-            "StartPipe",
-            "StopPipe",
-            "TagResource",
-            "UntagResource",
-            "UpdatePipe",
+        ops![
+            CreatePipe,
+            DeletePipe,
+            StartPipe,
+            StopPipe,
+            TagResource,
+            UntagResource,
+            UpdatePipe
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["DescribePipe"], "Name"),
-    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::context(ops![DescribePipe], "Name"),
+    Group::context(ops![ListTagsForResource], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[Resource::regional_inventory(
@@ -30,6 +28,4 @@ const RESOURCES: &[Resource] = &[Resource::regional_inventory(
     None,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("pipes", GROUPS, RESOURCES)
-}
+define_overlay!("pipes", GROUPS, RESOURCES);

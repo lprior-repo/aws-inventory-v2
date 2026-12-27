@@ -1,74 +1,72 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateAddonInstance",
-            "CreateAddonSubscription",
-            "CreateAddressList",
-            "CreateAddressListImportJob",
-            "CreateArchive",
-            "CreateIngressPoint",
-            "CreateRelay",
-            "CreateRuleSet",
-            "CreateTrafficPolicy",
-            "DeleteAddonInstance",
-            "DeleteAddonSubscription",
-            "DeleteAddressList",
-            "DeleteArchive",
-            "DeleteIngressPoint",
-            "DeleteRelay",
-            "DeleteRuleSet",
-            "DeleteTrafficPolicy",
-            "DeregisterMemberFromAddressList",
-            "RegisterMemberToAddressList",
-            "StartAddressListImportJob",
-            "StartArchiveExport",
-            "StartArchiveSearch",
-            "StopAddressListImportJob",
-            "StopArchiveExport",
-            "StopArchiveSearch",
-            "TagResource",
-            "UntagResource",
-            "UpdateArchive",
-            "UpdateIngressPoint",
-            "UpdateRelay",
-            "UpdateRuleSet",
-            "UpdateTrafficPolicy",
+        ops![
+            CreateAddonInstance,
+            CreateAddonSubscription,
+            CreateAddressList,
+            CreateAddressListImportJob,
+            CreateArchive,
+            CreateIngressPoint,
+            CreateRelay,
+            CreateRuleSet,
+            CreateTrafficPolicy,
+            DeleteAddonInstance,
+            DeleteAddonSubscription,
+            DeleteAddressList,
+            DeleteArchive,
+            DeleteIngressPoint,
+            DeleteRelay,
+            DeleteRuleSet,
+            DeleteTrafficPolicy,
+            DeregisterMemberFromAddressList,
+            RegisterMemberToAddressList,
+            StartAddressListImportJob,
+            StartArchiveExport,
+            StartArchiveSearch,
+            StopAddressListImportJob,
+            StopArchiveExport,
+            StopArchiveSearch,
+            TagResource,
+            UntagResource,
+            UpdateArchive,
+            UpdateIngressPoint,
+            UpdateRelay,
+            UpdateRuleSet,
+            UpdateTrafficPolicy
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetAddonInstance"], "AddonInstanceId"),
-    Group::context(&["GetAddonSubscription"], "AddonSubscriptionId"),
+    Group::context(ops![GetAddonInstance], "AddonInstanceId"),
+    Group::context(ops![GetAddonSubscription], "AddonSubscriptionId"),
     Group::context(
-        &["GetAddressList", "ListAddressListImportJobs"],
+        ops![GetAddressList, ListAddressListImportJobs],
         "AddressListId",
     ),
-    Group::context(&["GetAddressListImportJob"], "JobId"),
+    Group::context(ops![GetAddressListImportJob], "JobId"),
     Group::context(
-        &["GetArchive", "ListArchiveExports", "ListArchiveSearches"],
+        ops![GetArchive, ListArchiveExports, ListArchiveSearches],
         "ArchiveId",
     ),
-    Group::context(&["GetArchiveExport"], "ExportId"),
+    Group::context(ops![GetArchiveExport], "ExportId"),
     Group::deny(
-        &[
-            "GetArchiveMessage",
-            "GetArchiveMessageContent",
-            "GetArchiveSearchResults",
-            "ListMembersOfAddressList",
+        ops![
+            GetArchiveMessage,
+            GetArchiveMessageContent,
+            GetArchiveSearchResults,
+            ListMembersOfAddressList
         ],
         DenyReason::Content,
     ),
-    Group::context(&["GetArchiveSearch"], "SearchId"),
-    Group::deny(&["GetIngressPoint", "GetRelay"], DenyReason::Secret),
-    Group::context(&["GetMemberOfAddressList"], "AddressListId, Address"),
-    Group::context(&["GetRuleSet"], "RuleSetId"),
-    Group::context(&["GetTrafficPolicy"], "TrafficPolicyId"),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![GetArchiveSearch], "SearchId"),
+    Group::deny(ops![GetIngressPoint, GetRelay], DenyReason::Secret),
+    Group::context(ops![GetMemberOfAddressList], "AddressListId, Address"),
+    Group::context(ops![GetRuleSet], "RuleSetId"),
+    Group::context(ops![GetTrafficPolicy], "TrafficPolicyId"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -143,6 +141,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mailmanager", GROUPS, RESOURCES)
-}
+define_overlay!("mailmanager", GROUPS, RESOURCES);

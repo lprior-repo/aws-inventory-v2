@@ -71,20 +71,11 @@ impl<'data> ParquetPrivateRowsBatch<'data> {
         CURRENT_PARQUET_SCHEMA.schema(family)
     }
 
-    pub fn resource_rows(&self) -> &[ParquetResourceRow<'data>] {
-        &self.resource_rows
-    }
-
-    pub fn finding_rows(&self) -> &[ParquetFindingRow<'data>] {
-        &self.finding_rows
-    }
-
-    pub fn finding_summaries(&self) -> &[ParquetFindingSummaryRow<'data>] {
-        &self.finding_summaries
-    }
-
-    pub fn coverage_rows(&self) -> &[ParquetCoverageRow<'data>] {
-        &self.coverage_rows
+    read_fields! {
+        borrow resource_rows: &[ParquetResourceRow<'data>];
+        borrow finding_rows: &[ParquetFindingRow<'data>];
+        borrow finding_summaries: &[ParquetFindingSummaryRow<'data>];
+        borrow coverage_rows: &[ParquetCoverageRow<'data>];
     }
 }
 

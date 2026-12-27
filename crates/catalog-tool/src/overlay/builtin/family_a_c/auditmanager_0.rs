@@ -1,9 +1,7 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "ListAssessmentFrameworks",
-        OperationOverlay {
+plans! { part_0 {
+    ("ListAssessmentFrameworks", OperationOverlay {
             fixed: [(
                 path("frameworkType")?,
                 FixedValue::String("Custom".to_owned()),
@@ -15,87 +13,46 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "arn",
                 Some(("nextToken", "nextToken")),
             )?
-        },
-    )])
-}
+        }),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        key_listing(
-            "ListAssessmentReports",
-            "assessmentReports",
-            "id",
-            "nextToken",
-        )?,
-        key_listing("ListAssessments", "assessmentMetadata", "id", "nextToken")?,
-        (
-            "ListControls",
-            OperationOverlay {
-                fixed: [(
-                    path("controlType")?,
-                    FixedValue::String("Custom".to_owned()),
-                )]
-                .into_iter()
-                .collect(),
-                ..super::regional_arn(
-                    "controlMetadataList",
-                    "arn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_1 {
+    key_listing("ListAssessmentReports", "assessmentReports", "id", "nextToken")?,
+    key_listing("ListAssessments", "assessmentMetadata", "id", "nextToken")?,
+    ("ListControls", OperationOverlay {
+            fixed: [(
+                path("controlType")?,
+                FixedValue::String("Custom".to_owned()),
+            )]
+            .into_iter()
+            .collect(),
+            ..super::regional_arn(
+                "controlMetadataList",
+                "arn",
+                Some(("nextToken", "nextToken")),
+            )?
+        }),
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateAssessmentReportEvidenceFolder",
-    "BatchAssociateAssessmentReportEvidence",
-    "BatchCreateDelegationByAssessment",
-    "BatchDeleteDelegationByAssessment",
-    "BatchDisassociateAssessmentReportEvidence",
-    "BatchImportEvidenceToAssessmentControl",
-    "CreateAssessment",
-    "CreateAssessmentFramework",
-    "CreateAssessmentReport",
-    "CreateControl",
-    "DeleteAssessment",
-    "DeleteAssessmentFramework",
-    "DeleteAssessmentFrameworkShare",
-    "DeleteAssessmentReport",
-    "DeleteControl",
-    "DisassociateAssessmentReportEvidenceFolder",
-    "GetAssessment",
-    "GetAssessmentFramework",
-    "GetAssessmentReportUrl",
-    "GetChangeLogs",
-    "GetControl",
-    "GetEvidence",
-    "GetEvidenceByEvidenceFolder",
-    "GetEvidenceFolder",
-    "GetEvidenceFoldersByAssessment",
-    "GetEvidenceFoldersByAssessmentControl",
-    "GetInsightsByAssessment",
-    "GetSettings",
-    "ListAssessmentControlInsightsByControlDomain",
-    "ListAssessmentFrameworkShareRequests",
-    "ListControlDomainInsightsByAssessment",
-    "ListControlInsightsByControlDomain",
-    "ListKeywordsForDataSource",
-    "ListTagsForResource",
-    "RegisterOrganizationAdminAccount",
-    "StartAssessmentFrameworkShare",
-    "TagResource",
-    "UntagResource",
-    "UpdateAssessment",
-    "UpdateAssessmentControl",
-    "UpdateAssessmentControlSetStatus",
-    "UpdateAssessmentFramework",
-    "UpdateAssessmentFrameworkShare",
-    "UpdateAssessmentStatus",
-    "UpdateControl",
-    "ValidateAssessmentReportIntegrity",
-];
+model_deferrals! { pub(super),
+    AssociateAssessmentReportEvidenceFolder, BatchAssociateAssessmentReportEvidence,
+    BatchCreateDelegationByAssessment, BatchDeleteDelegationByAssessment,
+    BatchDisassociateAssessmentReportEvidence, BatchImportEvidenceToAssessmentControl,
+    CreateAssessment, CreateAssessmentFramework, CreateAssessmentReport, CreateControl,
+    DeleteAssessment, DeleteAssessmentFramework, DeleteAssessmentFrameworkShare,
+    DeleteAssessmentReport, DeleteControl, DisassociateAssessmentReportEvidenceFolder,
+    GetAssessment, GetAssessmentFramework, GetAssessmentReportUrl, GetChangeLogs, GetControl,
+    GetEvidence, GetEvidenceByEvidenceFolder, GetEvidenceFolder, GetEvidenceFoldersByAssessment,
+    GetEvidenceFoldersByAssessmentControl, GetInsightsByAssessment, GetSettings,
+    ListAssessmentControlInsightsByControlDomain, ListAssessmentFrameworkShareRequests,
+    ListControlDomainInsightsByAssessment, ListControlInsightsByControlDomain,
+    ListKeywordsForDataSource, ListTagsForResource, RegisterOrganizationAdminAccount,
+    StartAssessmentFrameworkShare, TagResource, UntagResource, UpdateAssessment,
+    UpdateAssessmentControl, UpdateAssessmentControlSetStatus, UpdateAssessmentFramework,
+    UpdateAssessmentFrameworkShare, UpdateAssessmentStatus, UpdateControl,
+    ValidateAssessmentReportIntegrity,
+}
 
 reviewed_deferrals! {
     "DeregisterAccount" => Output("status", "Deregisters an account in Audit Manager. Before you deregister, you can use the UpdateSettings API operation to set your preferred data retention policy. By default, Audit Manager retains your data. If you want to delete your…"),

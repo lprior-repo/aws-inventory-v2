@@ -7,26 +7,26 @@ use crate::{
 
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "ConfigureLogs",
-            "CreateChannel",
-            "CreateHarvestJob",
-            "CreateOriginEndpoint",
-            "DeleteChannel",
-            "DeleteOriginEndpoint",
-            "RotateChannelCredentials",
-            "RotateIngestEndpointCredentials",
-            "TagResource",
-            "UntagResource",
-            "UpdateChannel",
-            "UpdateOriginEndpoint",
+        ops![
+            ConfigureLogs,
+            CreateChannel,
+            CreateHarvestJob,
+            CreateOriginEndpoint,
+            DeleteChannel,
+            DeleteOriginEndpoint,
+            RotateChannelCredentials,
+            RotateIngestEndpointCredentials,
+            TagResource,
+            UntagResource,
+            UpdateChannel,
+            UpdateOriginEndpoint
         ],
         DenyReason::Mutating,
     ),
-    Group::deny(&["DescribeChannel", "ListChannels"], DenyReason::Secret),
-    Group::context(&["DescribeHarvestJob", "DescribeOriginEndpoint"], "Id"),
-    Group::summary(&["ListHarvestJobs"]),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::deny(ops![DescribeChannel, ListChannels], DenyReason::Secret),
+    Group::context(ops![DescribeHarvestJob, DescribeOriginEndpoint], "Id"),
+    Group::summary(ops![ListHarvestJobs]),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const LIST_ORIGIN_ENDPOINTS: &str = "ListOriginEndpoints";

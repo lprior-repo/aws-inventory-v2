@@ -83,6 +83,99 @@ impl Inventory {
         token: Some(("PageToken", "PageToken")),
         ..Self::NEXT_REGION
     };
+
+    pub(super) const fn arn(
+        operation: &'static str,
+        items: &'static str,
+        member: &'static str,
+        base: Self,
+    ) -> Self {
+        Self {
+            operation,
+            items,
+            identity: ResourceIdentity::Arn(member),
+            ..base
+        }
+    }
+
+    pub(super) const fn key(
+        operation: &'static str,
+        items: &'static str,
+        members: &'static [&'static str],
+        base: Self,
+    ) -> Self {
+        Self {
+            operation,
+            items,
+            identity: ResourceIdentity::Key(members),
+            ..base
+        }
+    }
+
+    pub(super) const fn correlated(
+        operation: &'static str,
+        items: &'static str,
+        request: &'static str,
+        selected: &'static [&'static str],
+        base: Self,
+    ) -> Self {
+        Self {
+            operation,
+            items,
+            identity: ResourceIdentity::Correlated(request, selected),
+            ..base
+        }
+    }
+
+    pub(super) const fn correlated_request(
+        operation: &'static str,
+        items: &'static str,
+        requests: &'static [&'static str],
+        selected: &'static [&'static str],
+        base: Self,
+    ) -> Self {
+        Self {
+            operation,
+            items,
+            identity: ResourceIdentity::CorrelatedRequest(requests, selected),
+            ..base
+        }
+    }
+
+    pub(super) const fn template(
+        operation: &'static str,
+        items: &'static str,
+        template: &'static str,
+        members: &'static [&'static str],
+        base: Self,
+    ) -> Self {
+        Self {
+            operation,
+            items,
+            identity: ResourceIdentity::Template(template, members),
+            ..base
+        }
+    }
+
+    pub(super) const fn input(mut self, input: &'static [Input]) -> Self {
+        self.input = input;
+        self
+    }
+
+    pub(super) const fn tags(mut self, tags: &'static str) -> Self {
+        self.tags = Some(tags);
+        self
+    }
+
+    pub(super) const fn query(mut self, queryable: &'static [&'static str]) -> Self {
+        self.queryable = queryable;
+        self
+    }
+
+    pub(super) const fn scope(mut self, scope: Scope) -> Self {
+        self.scope = scope;
+        self
+    }
 }
 
 pub(super) struct Decisions {

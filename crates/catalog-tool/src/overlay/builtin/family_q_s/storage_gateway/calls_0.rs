@@ -1,59 +1,59 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListGateways",
-        items: "Gateways",
-        identity: ResourceIdentity::Arn("GatewayARN"),
-        ..Inventory::MARKER_REGION
-    },
-    Inventory {
-        operation: "ListFileShares",
-        items: "FileShareInfoList",
-        identity: ResourceIdentity::Arn("FileShareARN"),
-        ..Inventory::MARKER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListFileSystemAssociations",
-        items: "FileSystemAssociationSummaryList",
-        identity: ResourceIdentity::Arn("FileSystemAssociationARN"),
-        ..Inventory::MARKER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListTapePools",
-        items: "PoolInfos",
-        identity: ResourceIdentity::Arn("PoolARN"),
-        ..Inventory::MARKER_REGION
-    },
-    Inventory {
-        operation: "ListTapes",
-        items: "TapeInfos",
-        identity: ResourceIdentity::Arn("TapeARN"),
-        ..Inventory::MARKER_REGION
-    },
-    Inventory {
-        operation: "ListVolumes",
-        items: "VolumeInfos",
-        identity: ResourceIdentity::Arn("VolumeARN"),
-        ..Inventory::MARKER_REGION
-    },
-    Inventory {
-        operation: "DescribeTapeArchives",
-        items: "TapeArchives",
-        identity: ResourceIdentity::Arn("TapeARN"),
-        ..Inventory::MARKER_REGION
-    },
-    Inventory {
-        operation: "ListAutomaticTapeCreationPolicies",
-        items: "AutomaticTapeCreationPolicyInfos",
-        identity: ResourceIdentity::Arn("GatewayARN"),
-        ..Inventory::NONE_REGION
-    },
-    Inventory {
-        operation: "ListCacheReports",
-        items: "CacheReportList",
-        identity: ResourceIdentity::Arn("CacheReportARN"),
-        tags: Some("Tags"),
-        ..Inventory::MARKER_REGION
-    },
+    Inventory::arn(
+        "ListGateways",
+        "Gateways",
+        "GatewayARN",
+        Inventory::MARKER_REGION,
+    ),
+    Inventory::arn(
+        "ListFileShares",
+        "FileShareInfoList",
+        "FileShareARN",
+        Inventory::MARKER_NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListFileSystemAssociations",
+        "FileSystemAssociationSummaryList",
+        "FileSystemAssociationARN",
+        Inventory::MARKER_NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListTapePools",
+        "PoolInfos",
+        "PoolARN",
+        Inventory::MARKER_REGION,
+    ),
+    Inventory::arn(
+        "ListTapes",
+        "TapeInfos",
+        "TapeARN",
+        Inventory::MARKER_REGION,
+    ),
+    Inventory::arn(
+        "ListVolumes",
+        "VolumeInfos",
+        "VolumeARN",
+        Inventory::MARKER_REGION,
+    ),
+    Inventory::arn(
+        "DescribeTapeArchives",
+        "TapeArchives",
+        "TapeARN",
+        Inventory::MARKER_REGION,
+    ),
+    Inventory::arn(
+        "ListAutomaticTapeCreationPolicies",
+        "AutomaticTapeCreationPolicyInfos",
+        "GatewayARN",
+        Inventory::NONE_REGION,
+    ),
+    Inventory::arn(
+        "ListCacheReports",
+        "CacheReportList",
+        "CacheReportARN",
+        Inventory::MARKER_REGION,
+    )
+    .tags("Tags"),
 ];

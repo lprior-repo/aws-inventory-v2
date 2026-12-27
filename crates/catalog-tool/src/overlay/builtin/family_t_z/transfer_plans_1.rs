@@ -1,206 +1,198 @@
-use super::{bind, inventory, path, paths, regional_arn, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn describe_agreement() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+const ROWS: &[Row] = &[
+    Row::arn(
+        "DescribeAgreement",
         "Agreement",
-        Identity::Arn(path("Arn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "Arn",
-        "AgreementId",
-        "ServerId",
-        "LocalProfileId",
-        "PartnerProfileId",
-        "Description",
-        "Status",
-        "BaseDirectory",
-        "AccessRole",
-        "PreserveFilename",
-        "EnforceMessageSigning",
-    ])?;
-    operation.tags = Some(path("Tags")?);
-    bind(
-        &mut operation,
-        "AgreementId",
-        "ListAgreements",
-        "AgreementId",
-    )?;
-    bind(&mut operation, "ServerId", "ListAgreements", "ServerId")?;
-    Ok(operation)
-}
-
-pub(super) fn describe_certificate() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("Certificate", "Arn")?;
-    operation.queryable = paths(&[
-        "Arn",
-        "CertificateId",
-        "Usage",
-        "Status",
+        None,
+        &[
+            "Arn",
+            "AgreementId",
+            "ServerId",
+            "LocalProfileId",
+            "PartnerProfileId",
+            "Description",
+            "Status",
+            "BaseDirectory",
+            "AccessRole",
+            "PreserveFilename",
+            "EnforceMessageSigning",
+        ],
+    )
+    .tags("Tags")
+    .bind(&[
+        BindingSpec::From("AgreementId", "ListAgreements", "AgreementId"),
+        BindingSpec::From("ServerId", "ListAgreements", "ServerId"),
+    ]),
+    Row::arn(
+        "DescribeCertificate",
         "Certificate",
-        "CertificateChain",
-        "Serial",
-        "Type",
-        "Description",
-    ])?;
-    operation.tags = Some(path("Tags")?);
-    bind(
-        &mut operation,
+        "Arn",
+        None,
+        &[
+            "Arn",
+            "CertificateId",
+            "Usage",
+            "Status",
+            "Certificate",
+            "CertificateChain",
+            "Serial",
+            "Type",
+            "Description",
+        ],
+    )
+    .tags("Tags")
+    .bind(&[BindingSpec::From(
         "CertificateId",
         "ListCertificates",
         "CertificateId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn describe_connector() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("Connector", "Arn")?;
-    operation.queryable = paths(&[
+    )]),
+    Row::arn(
+        "DescribeConnector",
+        "Connector",
         "Arn",
-        "ConnectorId",
-        "Url",
-        "AccessRole",
-        "LoggingRole",
-        "SecurityPolicyName",
-        "EgressType",
-        "ErrorMessage",
-        "Status",
-        "IpAddressType",
-    ])?;
-    operation.tags = Some(path("Tags")?);
-    bind(
-        &mut operation,
+        None,
+        &[
+            "Arn",
+            "ConnectorId",
+            "Url",
+            "AccessRole",
+            "LoggingRole",
+            "SecurityPolicyName",
+            "EgressType",
+            "ErrorMessage",
+            "Status",
+            "IpAddressType",
+        ],
+    )
+    .tags("Tags")
+    .bind(&[BindingSpec::From(
         "ConnectorId",
         "ListConnectors",
         "ConnectorId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn describe_profile() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("Profile", "Arn")?;
-    operation.queryable = paths(&["Arn", "ProfileId", "ProfileType", "As2Id"])?;
-    operation.tags = Some(path("Tags")?);
-    bind(&mut operation, "ProfileId", "ListProfiles", "ProfileId")?;
-    Ok(operation)
-}
-
-pub(super) fn describe_server() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("Server", "Arn")?;
-    operation.queryable = paths(&[
+    )]),
+    Row::arn(
+        "DescribeProfile",
+        "Profile",
         "Arn",
-        "Certificate",
-        "Domain",
-        "EndpointType",
-        "HostKeyFingerprint",
-        "IdentityProviderType",
-        "LoggingRole",
-        "PostAuthenticationLoginBanner",
-        "PreAuthenticationLoginBanner",
-        "SecurityPolicyName",
-        "ServerId",
-        "State",
-        "UserCount",
-        "IpAddressType",
-    ])?;
-    operation.tags = Some(path("Tags")?);
-    bind(&mut operation, "ServerId", "ListServers", "ServerId")?;
-    Ok(operation)
-}
-
-pub(super) fn describe_web_app() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("WebApp", "Arn")?;
-    operation.queryable = paths(&[
+        None,
+        &["Arn", "ProfileId", "ProfileType", "As2Id"],
+    )
+    .tags("Tags")
+    .bind(&[BindingSpec::From("ProfileId", "ListProfiles", "ProfileId")]),
+    Row::arn(
+        "DescribeServer",
+        "Server",
         "Arn",
-        "WebAppId",
-        "AccessEndpoint",
-        "WebAppEndpoint",
-        "WebAppEndpointPolicy",
-        "EndpointType",
-    ])?;
-    operation.tags = Some(path("Tags")?);
-    bind(&mut operation, "WebAppId", "ListWebApps", "WebAppId")?;
-    Ok(operation)
-}
-
-pub(super) fn describe_workflow() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("Workflow", "Arn")?;
-    operation.queryable = paths(&["Arn", "Description", "WorkflowId"])?;
-    operation.tags = Some(path("Tags")?);
-    bind(&mut operation, "WorkflowId", "ListWorkflows", "WorkflowId")?;
-    Ok(operation)
-}
-
-pub(super) fn list_agreements() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        None,
+        &[
+            "Arn",
+            "Certificate",
+            "Domain",
+            "EndpointType",
+            "HostKeyFingerprint",
+            "IdentityProviderType",
+            "LoggingRole",
+            "PostAuthenticationLoginBanner",
+            "PreAuthenticationLoginBanner",
+            "SecurityPolicyName",
+            "ServerId",
+            "State",
+            "UserCount",
+            "IpAddressType",
+        ],
+    )
+    .tags("Tags")
+    .bind(&[BindingSpec::From("ServerId", "ListServers", "ServerId")]),
+    Row::arn(
+        "DescribeWebApp",
+        "WebApp",
+        "Arn",
+        None,
+        &[
+            "Arn",
+            "WebAppId",
+            "AccessEndpoint",
+            "WebAppEndpoint",
+            "WebAppEndpointPolicy",
+            "EndpointType",
+        ],
+    )
+    .tags("Tags")
+    .bind(&[BindingSpec::From("WebAppId", "ListWebApps", "WebAppId")]),
+    Row::arn(
+        "DescribeWorkflow",
+        "Workflow",
+        "Arn",
+        None,
+        &["Arn", "Description", "WorkflowId"],
+    )
+    .tags("Tags")
+    .bind(&[BindingSpec::From(
+        "WorkflowId",
+        "ListWorkflows",
+        "WorkflowId",
+    )]),
+    Row::arn(
+        "ListAgreements",
         "Agreements",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "Arn",
-        "AgreementId",
-        "Description",
-        "Status",
-        "ServerId",
-        "LocalProfileId",
-        "PartnerProfileId",
-    ])?;
-    operation.page_size = Some(100);
-    bind(&mut operation, "ServerId", "ListServers", "ServerId")?;
-    Ok(operation)
-}
-
-pub(super) fn list_certificates() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        Some(("NextToken", "NextToken")),
+        &[
+            "Arn",
+            "AgreementId",
+            "Description",
+            "Status",
+            "ServerId",
+            "LocalProfileId",
+            "PartnerProfileId",
+        ],
+    )
+    .bind(&[BindingSpec::From("ServerId", "ListServers", "ServerId")])
+    .page(100),
+    Row::arn(
+        "ListCertificates",
         "Certificates",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "Arn",
-        "CertificateId",
-        "Usage",
-        "Status",
-        "Type",
-        "Description",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_connectors() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        Some(("NextToken", "NextToken")),
+        &[
+            "Arn",
+            "CertificateId",
+            "Usage",
+            "Status",
+            "Type",
+            "Description",
+        ],
+    )
+    .page(100),
+    Row::arn(
+        "ListConnectors",
         "Connectors",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["Arn", "ConnectorId", "Url"])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_host_keys() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "HostKeys",
-        Identity::Arn(path("Arn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
         "Arn",
-        "HostKeyId",
-        "Fingerprint",
-        "Description",
-        "Type",
-        "StorageType",
-        "SecretId",
-    ])?;
-    bind(&mut operation, "ServerId", "ListServers", "ServerId")?;
-    Ok(operation)
+        Some(("NextToken", "NextToken")),
+        &["Arn", "ConnectorId", "Url"],
+    )
+    .page(100),
+    Row::arn(
+        "ListHostKeys",
+        "HostKeys",
+        "Arn",
+        Some(("NextToken", "NextToken")),
+        &[
+            "Arn",
+            "HostKeyId",
+            "Fingerprint",
+            "Description",
+            "Type",
+            "StorageType",
+            "SecretId",
+        ],
+    )
+    .bind(&[BindingSpec::From("ServerId", "ListServers", "ServerId")]),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

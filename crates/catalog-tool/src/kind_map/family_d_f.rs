@@ -4,6 +4,8 @@ use super::MappingSource;
 mod api_only;
 #[path = "family_d_f/cfn.rs"]
 mod cfn;
+#[path = "family_d_f/operations.rs"]
+mod operations;
 
 #[path = "family_d_f/complete_additions.rs"]
 mod complete_additions;
@@ -12,22 +14,6 @@ mod complete_additions;
 mod final_additions;
 #[path = "family_d_f/final_additions_dms.rs"]
 mod final_additions_dms;
-#[path = "family_d_f/operations_0.rs"]
-mod operations_0;
-#[path = "family_d_f/operations_1.rs"]
-mod operations_1;
-#[path = "family_d_f/operations_2.rs"]
-mod operations_2;
-#[path = "family_d_f/operations_3.rs"]
-mod operations_3;
-#[path = "family_d_f/operations_4.rs"]
-mod operations_4;
-#[path = "family_d_f/operations_5.rs"]
-mod operations_5;
-#[path = "family_d_f/operations_6.rs"]
-mod operations_6;
-#[path = "family_d_f/operations_7.rs"]
-mod operations_7;
 #[path = "family_d_f/relations_0.rs"]
 mod relations_0;
 #[path = "family_d_f/relations_1.rs"]
@@ -44,14 +30,7 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
     },
     MappingSource::only_cfn(cfn::ENTRIES),
     MappingSource::only_api_only(api_only::ENTRIES),
-    MappingSource::only_operations(operations_0::ENTRIES),
-    MappingSource::only_operations(operations_1::ENTRIES),
-    MappingSource::only_operations(operations_2::ENTRIES),
-    MappingSource::only_operations(operations_3::ENTRIES),
-    MappingSource::only_operations(operations_4::ENTRIES),
-    MappingSource::only_operations(operations_5::ENTRIES),
-    MappingSource::only_operations(operations_6::ENTRIES),
-    MappingSource::only_operations(operations_7::ENTRIES),
+    MappingSource::only_operations(operations::ENTRIES),
     MappingSource::only_relations(relations_0::ENTRIES),
     MappingSource::only_relations(relations_1::ENTRIES),
 ];

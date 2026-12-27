@@ -261,20 +261,7 @@ pub struct ContainersBinding {
 }
 
 #[cfg(not(inventory_verus))]
-impl ContainersBinding {
-    fn matches_identity(&self, finding: &FindingView<'_>) -> bool {
-        live_consumer::binding_matches_identity(
-            &self.resource,
-            &self.source,
-            self.stable_id,
-            finding,
-        )
-    }
-
-    fn matches_observation(&self, finding: &FindingView<'_>) -> bool {
-        live_consumer::binding_matches_observation(self.evidence_reference, self.period, finding)
-    }
-}
+live_consumer::impl_binding_matches!(ContainersBinding);
 
 /// One bound subject/check input row.
 #[cfg(not(inventory_verus))]
@@ -634,44 +621,13 @@ pub struct SavingsRecommendation<'view> {
 pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;
 
 #[cfg(not(inventory_verus))]
-fn outcome_from_classification(classification: Classification) -> SavingsOutcome {
-    match classification {
-        Classification::Priced { monthly_savings } => SavingsOutcome::Priced {
-            monthly_savings_micros: monthly_savings,
-        },
-        Classification::BelowThreshold { .. } => SavingsOutcome::BelowThreshold,
-        Classification::NotAssessed(reason) => SavingsOutcome::NotPriced { reason },
-        Classification::NotEligible => SavingsOutcome::NotEligible,
-    }
-}
+live_consumer::impl_outcome_from_classification!(Classification, SavingsOutcome);
+
+#[cfg(not(inventory_verus))]
+live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
 
 #[cfg(not(inventory_verus))]
 impl<'view> SavingsRecommendation<'view> {
-    /// The resource ID from the bound finding, never a separate projection claim.
-    pub fn subject_id(&self) -> &str {
-        live_consumer::subject_id(&self.finding)
-    }
-
-    /// Stable check registration key, matching the finding's rule.
-    pub fn check_id(&self) -> &'static str {
-        self.check.as_str()
-    }
-
-    /// The selected provenance's exact evidence reference.
-    pub fn evidence_reference(&self) -> EvidenceReference {
-        live_consumer::evidence_reference(&self.finding)
-    }
-
-    /// The exact period the finding was observed in.
-    pub fn evidence_period(&self) -> u64 {
-        live_consumer::evidence_period(&self.finding)
-    }
-
-    /// The exact rule ID bytes the finding carries for this check.
-    pub fn rule_id(&self) -> &[u8] {
-        live_consumer::rule_id(&self.finding)
-    }
-
     /// The positive priced component, present only for priced outcomes. Zero
     /// and negative public projections return `None`; authentic pricing requires
     /// a positive proven cost at or above the check's threshold.

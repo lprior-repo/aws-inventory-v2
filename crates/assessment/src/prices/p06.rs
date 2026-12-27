@@ -108,24 +108,12 @@ pub struct PricedComponent<'index> {
 }
 
 impl<'index> PricedComponent<'index> {
-    pub const fn component(self) -> NetworkingComponent {
-        self.component
-    }
-
-    pub const fn rate(self) -> &'index IndexedRate {
-        self.rate
-    }
-
-    pub const fn billed_hours(self) -> DecimalScaled {
-        self.billed_hours
-    }
-
-    pub const fn distinct_addresses(self) -> usize {
-        self.distinct_addresses
-    }
-
-    pub const fn amount(self) -> Money {
-        self.amount
+    read_fields! {
+        const_take component: NetworkingComponent;
+        const_take rate: &'index IndexedRate;
+        const_take billed_hours: DecimalScaled;
+        const_take distinct_addresses: usize;
+        const_take amount: Money;
     }
 }
 
@@ -175,16 +163,10 @@ pub struct NetworkingFixedPrice<'index> {
 }
 
 impl<'index> NetworkingFixedPrice<'index> {
-    pub const fn source(&self) -> &'index PriceIndex {
-        self.source
-    }
-
-    pub fn charges(&self) -> &[ComponentCharge<'index>] {
-        &self.charges
-    }
-
-    pub const fn fixed_total(&self) -> Money {
-        self.fixed_total
+    read_fields! {
+        const_value source: &'index PriceIndex;
+        borrow charges: &[ComponentCharge<'index>];
+        const_value fixed_total: Money;
     }
 
     /// Every fixed component is priced with evidenced evidence. Variable traffic

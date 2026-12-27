@@ -4,14 +4,7 @@ use crate::overlay::{NameError, ServiceOverlay};
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "wellarchitected",
-        vec![
-            ("ListProfiles", wellarchitected_plans_1::list_profiles()?),
-            (
-                "ListReviewTemplates",
-                wellarchitected_plans_1::list_review_templates()?,
-            ),
-            ("ListWorkloads", wellarchitected_plans_1::list_workloads()?),
-        ],
+        wellarchitected_plans_1::plans()?,
         &[
             (
                 "AssociateLenses AssociateProfiles CreateAgentBasicProfile CreateAgentContext CreateAgentGoal CreateAgentOrganizationalProfile CreateAgentOrganizationalReport CreateAgentProfile CreateLensShare CreateLensVersion CreateMilestone CreateProfile CreateProfileShare CreateReviewTemplate CreateTemplateShare CreateWorkload CreateWorkloadShare DeleteAgentContext DeleteAgentGoal DeleteAgentOrganizationalReport DeleteAgentProfile DeleteAgentProfilePolicy DeleteAgentRecommendationPolicy DeleteLens DeleteLensShare DeleteProfile DeleteProfileShare DeleteReviewTemplate DeleteTemplateShare DeleteWorkload DeleteWorkloadShare DisassociateLenses DisassociateProfiles ExportLens ImportLens PutAgentPreferences PutAgentProfilePolicy PutAgentRecommendationFeedback PutAgentRecommendationPolicy SendAgentOrganizationalReportDataToS3 StartAgentRecommendationGeneration TagResource UntagResource UpdateAgentContext UpdateAgentGoal UpdateAgentOrganizationalProfile UpdateAgentProfile UpdateAgentRecommendationStatus UpdateAnswer UpdateGlobalSettings UpdateIntegration UpdateLensReview UpdateProfile UpdateReviewTemplate UpdateReviewTemplateAnswer UpdateReviewTemplateLensReview UpdateShareInvitation UpdateWorkload UpdateWorkloadShare",

@@ -1,23 +1,21 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateConfigurationSet",
-            "CreateConfigurationSetEventDestination",
-            "DeleteConfigurationSet",
-            "DeleteConfigurationSetEventDestination",
-            "SendVoiceMessage",
-            "UpdateConfigurationSetEventDestination",
+        ops![
+            CreateConfigurationSet,
+            CreateConfigurationSetEventDestination,
+            DeleteConfigurationSet,
+            DeleteConfigurationSetEventDestination,
+            SendVoiceMessage,
+            UpdateConfigurationSetEventDestination
         ],
         DenyReason::Mutating,
     ),
     Group::context(
-        &["GetConfigurationSetEventDestinations"],
+        ops![GetConfigurationSetEventDestinations],
         "ConfigurationSetName",
     ),
 ];
@@ -31,6 +29,4 @@ const RESOURCES: &[Resource] = &[Resource::regional_inventory(
     None,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("pinpoint-sms-voice", GROUPS, RESOURCES)
-}
+define_overlay!("pinpoint-sms-voice", GROUPS, RESOURCES);

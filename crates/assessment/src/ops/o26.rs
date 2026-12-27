@@ -32,16 +32,10 @@ pub struct QuotaHeadroom {
 }
 
 impl QuotaHeadroom {
-    pub const fn direction(self) -> HeadroomDirection {
-        self.direction
-    }
-
-    pub const fn whole(self) -> u128 {
-        self.whole
-    }
-
-    pub const fn fractional_millionths(self) -> u32 {
-        self.fractional_millionths
+    read_fields! {
+        const_take direction: HeadroomDirection;
+        const_take whole: u128;
+        const_take fractional_millionths: u32;
     }
 }
 
@@ -92,28 +86,13 @@ pub struct RankedQuota<'a> {
 }
 
 impl<'a> RankedQuota<'a> {
-    pub const fn quota(self) -> Option<&'a QuotaValue> {
-        self.quota
-    }
-
-    pub const fn pressure(self) -> QuotaPressure {
-        self.pressure
-    }
-
-    pub const fn confidence(self) -> Confidence {
-        self.confidence
-    }
-
-    pub const fn threshold_percent(self) -> Option<u8> {
-        self.threshold_percent
-    }
-
-    pub const fn headroom(self) -> Option<QuotaHeadroom> {
-        self.headroom
-    }
-
-    pub const fn exhaustion_at_utc(self) -> Option<OffsetDateTime> {
-        self.exhaustion_at_utc
+    read_fields! {
+        const_take quota: Option<&'a QuotaValue>;
+        const_take pressure: QuotaPressure;
+        const_take confidence: Confidence;
+        const_take threshold_percent: Option<u8>;
+        const_take headroom: Option<QuotaHeadroom>;
+        const_take exhaustion_at_utc: Option<OffsetDateTime>;
     }
 }
 

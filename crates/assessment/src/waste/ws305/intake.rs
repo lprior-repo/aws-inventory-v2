@@ -24,7 +24,7 @@ use super::{
 };
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference,
-    FactError, Finding, FindingLog, ObservationInput, ReasonCode, ResourceScope, stable_digest,
+    FactError, Finding, FindingLog, ObservationInput, ReasonCode, stable_digest,
 };
 use crate::evidence::view::{
     FindingResourceBinding, FindingView, ResourceCoverageEvidence, ResourceDenominator,
@@ -34,6 +34,7 @@ use crate::prices::p01::Currency;
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::rate::{RateQuery, resolve_rate};
 use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
+use crate::waste::priced_consumer::priced_amount_micros;
 
 /// Domain-specific bucket identity bytes used when binding evidence and price
 /// provenance. Ledger finding identity uses the shared scoped resource key.
@@ -1597,23 +1598,6 @@ pub fn current_savings_recommendation<'a>(
         BillingPeriod::Monthly,
     )
     .map_err(|_| BucketProjectionError::NoPricedAmount)
-}
-
-fn priced_amount_micros(finding: &Finding) -> Option<u64> {
-    let envelope = finding.envelope();
-    let eligible = envelope.context().eligibility() == Eligibility::Eligible;
-    let known_scope = matches!(envelope.context().scope(), ResourceScope::Known(_));
-    if envelope.coverage_class() != CoverageClass::Fresh
-        || envelope.reason_code() != ReasonCode::None
-        || !eligible
-        || !known_scope
-    {
-        return None;
-    }
-    match envelope.amount_basis() {
-        AmountBasis::Gross { usd_micros } => Some(usd_micros),
-        _ => None,
-    }
 }
 
 /// Writes a micro-dollar amount as the decimal dollars the savings CSV carries

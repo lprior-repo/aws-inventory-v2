@@ -1,26 +1,26 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListProtectionGroups",
-        items: "ProtectionGroups",
-        identity: ResourceIdentity::Arn("ProtectionGroupArn"),
-        scope: Scope::Account,
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListProtections",
-        items: "Protections",
-        identity: ResourceIdentity::Arn("ProtectionArn"),
-        scope: Scope::Account,
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAttacks",
-        items: "AttackSummaries",
-        identity: ResourceIdentity::Key(&["AttackId"]),
-        scope: Scope::Account,
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "ListProtectionGroups",
+        "ProtectionGroups",
+        "ProtectionGroupArn",
+        Inventory::NEXT_REGION,
+    )
+    .scope(Scope::Account),
+    Inventory::arn(
+        "ListProtections",
+        "Protections",
+        "ProtectionArn",
+        Inventory::NEXT_REGION,
+    )
+    .scope(Scope::Account),
+    Inventory::key(
+        "ListAttacks",
+        "AttackSummaries",
+        &["AttackId"],
+        Inventory::NEXT_REGION,
+    )
+    .scope(Scope::Account),
 ];

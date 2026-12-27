@@ -89,32 +89,14 @@ pub struct BedrockSpendKey<'a, 'model> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a, 'model> BedrockSpendKey<'a, 'model> {
-    pub const fn model(self) -> BedrockModel<'model> {
-        self.model
-    }
-
-    pub const fn payer_account(self) -> &'a str {
-        self.payer_account
-    }
-
-    pub const fn usage_account(self) -> Option<&'a str> {
-        self.usage_account
-    }
-
-    pub const fn region(self) -> &'a str {
-        self.region
-    }
-
-    pub const fn resource_id(self) -> Option<&'a str> {
-        self.resource_id
-    }
-
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-
-    pub const fn currency(self) -> Currency {
-        self.currency
+    read_fields! {
+        const_take model: BedrockModel<'model>;
+        const_take payer_account: &'a str;
+        const_take usage_account: Option<&'a str>;
+        const_take region: &'a str;
+        const_take resource_id: Option<&'a str>;
+        const_take period: BillingPeriod<'a>;
+        const_take currency: Currency;
     }
 }
 
@@ -129,20 +111,11 @@ pub struct BedrockSpendTotal<'a, 'model> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a, 'model> BedrockSpendTotal<'a, 'model> {
-    pub const fn key(&self) -> BedrockSpendKey<'a, 'model> {
-        self.key
-    }
-
-    pub const fn usage_amount(&self) -> DecimalScaled {
-        self.usage_amount
-    }
-
-    pub const fn spend(&self) -> Money {
-        self.spend
-    }
-
-    pub fn sources(&self) -> &[BedrockSpendSource<'a>] {
-        &self.sources
+    read_fields! {
+        const_value key: BedrockSpendKey<'a, 'model>;
+        const_value usage_amount: DecimalScaled;
+        const_value spend: Money;
+        borrow sources: &[BedrockSpendSource<'a>];
     }
 
     pub fn source_count(&self) -> usize {
@@ -170,24 +143,12 @@ pub struct BedrockSpendSource<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a> BedrockSpendSource<'a> {
-    pub const fn row_number(self) -> usize {
-        self.row_number
-    }
-
-    pub const fn line_item_type(self) -> &'a str {
-        self.line_item_type
-    }
-
-    pub const fn usage(self) -> &'a str {
-        self.usage
-    }
-
-    pub const fn usage_amount(self) -> DecimalScaled {
-        self.usage_amount
-    }
-
-    pub const fn amount(self) -> Money {
-        self.amount
+    read_fields! {
+        const_take row_number: usize;
+        const_take line_item_type: &'a str;
+        const_take usage: &'a str;
+        const_take usage_amount: DecimalScaled;
+        const_take amount: Money;
     }
 }
 

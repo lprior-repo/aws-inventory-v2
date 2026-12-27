@@ -1,43 +1,18 @@
-use super::support::{entries, karn, op, page, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, karn, page, reviewed_with_model_deferrals, tok2};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "elastic-beanstalk",
-        entries(&[
-            op(
-                "DescribeApplications",
-                "Applications",
-                karn("ApplicationArn"),
-                page(),
-            )
-            .query(&["ApplicationArn", "ApplicationName"]),
-            op(
-                "DescribeApplicationVersions",
-                "ApplicationVersions",
-                karn("ApplicationVersionArn"),
+        inventory_rows! {
+            "DescribeApplications" => listed("Applications", karn("ApplicationArn"), page(),
+                &["ApplicationArn", "ApplicationName"]),
+            "DescribeApplicationVersions" => listed("ApplicationVersions", karn("ApplicationVersionArn"),
+                tok2("NextToken", "NextToken"), &["ApplicationVersionArn", "ApplicationName", "Status"]),
+            "DescribeEnvironments" => listed("Environments", karn("EnvironmentArn"),
                 tok2("NextToken", "NextToken"),
-            )
-            .query(&["ApplicationVersionArn", "ApplicationName", "Status"]),
-            op(
-                "DescribeEnvironments",
-                "Environments",
-                karn("EnvironmentArn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&[
-                "EnvironmentArn",
-                "OperationsRole",
-                "EnvironmentName",
-                "EnvironmentId",
-                "ApplicationName",
-                "SolutionStackName",
-                "TemplateName",
-                "CNAME",
-                "Status",
-                "HealthStatus",
-            ]),
-        ])?,
+                &["EnvironmentArn", "OperationsRole", "EnvironmentName", "EnvironmentId", "ApplicationName", "SolutionStackName", "TemplateName", "CNAME", "Status", "HealthStatus"]),
+        }?,
         &[
             super::s_elastic_beanstalk_decisions_0::ENTRIES,
             super::s_elastic_beanstalk_decisions_1::ENTRIES,
@@ -48,28 +23,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 // Explicit deferrals; use the pinned model only to render their diagnostics.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "ApplyEnvironmentManagedAction",
-    "AssociateEnvironmentOperationsRole",
-    "CheckDNSAvailability",
-    "CreateApplication",
-    "CreateApplicationVersion",
-    "CreateConfigurationTemplate",
-    "CreateEnvironment",
-    "CreatePlatformVersion",
-    "DeleteApplication",
-    "DeleteApplicationVersion",
-    "DeleteConfigurationTemplate",
-    "DeleteEnvironmentConfiguration",
-    "DescribeConfigurationSettings",
-    "DisassociateEnvironmentOperationsRole",
-    "ListTagsForResource",
-    "RequestEnvironmentInfo",
-    "RetrieveEnvironmentInfo",
-    "UpdateApplication",
-    "UpdateApplicationResourceLifecycle",
-    "UpdateApplicationVersion",
-    "UpdateConfigurationTemplate",
-    "UpdateTagsForResource",
-    "ValidateConfigurationSettings",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    ApplyEnvironmentManagedAction, AssociateEnvironmentOperationsRole, CheckDNSAvailability,
+    CreateApplication, CreateApplicationVersion, CreateConfigurationTemplate, CreateEnvironment,
+    CreatePlatformVersion, DeleteApplication, DeleteApplicationVersion, DeleteConfigurationTemplate,
+    DeleteEnvironmentConfiguration, DescribeConfigurationSettings,
+    DisassociateEnvironmentOperationsRole, ListTagsForResource, RequestEnvironmentInfo,
+    RetrieveEnvironmentInfo, UpdateApplication, UpdateApplicationResourceLifecycle,
+    UpdateApplicationVersion, UpdateConfigurationTemplate, UpdateTagsForResource,
+    ValidateConfigurationSettings,
+}

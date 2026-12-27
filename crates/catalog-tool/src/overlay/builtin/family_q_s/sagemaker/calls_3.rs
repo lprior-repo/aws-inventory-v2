@@ -1,76 +1,77 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListHumanTaskUis",
-        items: "HumanTaskUiSummaries",
-        identity: ResourceIdentity::Arn("HumanTaskUiArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListHyperParameterTuningJobs",
-        items: "HyperParameterTuningJobSummaries",
-        identity: ResourceIdentity::Arn("HyperParameterTuningJobArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListInferenceExperiments",
-        items: "InferenceExperiments",
-        identity: ResourceIdentity::Key(&["Name"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListLabelingJobs",
-        items: "LabelingJobSummaryList",
-        identity: ResourceIdentity::Arn("LabelingJobArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListModelBiasJobDefinitions",
-        items: "JobDefinitionSummaries",
-        identity: ResourceIdentity::Arn("MonitoringJobDefinitionArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListModelCards",
-        items: "ModelCardSummaries",
-        identity: ResourceIdentity::Arn("ModelCardArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListModelExplainabilityJobDefinitions",
-        items: "JobDefinitionSummaries",
-        identity: ResourceIdentity::Arn("MonitoringJobDefinitionArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListModelPackages",
-        items: "ModelPackageSummaryList",
-        identity: ResourceIdentity::Arn("ModelPackageArn"),
-        queryable: &["ModelPackageGroupName"],
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListModelQualityJobDefinitions",
-        items: "JobDefinitionSummaries",
-        identity: ResourceIdentity::Arn("MonitoringJobDefinitionArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListMonitoringSchedules",
-        items: "MonitoringScheduleSummaries",
-        identity: ResourceIdentity::Arn("MonitoringScheduleArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListModelCardVersions",
-        items: "ModelCardVersionSummaryList",
-        identity: ResourceIdentity::Correlated("ModelCardName", &["ModelCardVersion"]),
-        input: &[Input::Parent(
-            "ModelCardName",
-            "ListModelCards",
-            "ModelCardName",
-        )],
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "ListHumanTaskUis",
+        "HumanTaskUiSummaries",
+        "HumanTaskUiArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListHyperParameterTuningJobs",
+        "HyperParameterTuningJobSummaries",
+        "HyperParameterTuningJobArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListInferenceExperiments",
+        "InferenceExperiments",
+        &["Name"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListLabelingJobs",
+        "LabelingJobSummaryList",
+        "LabelingJobArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListModelBiasJobDefinitions",
+        "JobDefinitionSummaries",
+        "MonitoringJobDefinitionArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListModelCards",
+        "ModelCardSummaries",
+        "ModelCardArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListModelExplainabilityJobDefinitions",
+        "JobDefinitionSummaries",
+        "MonitoringJobDefinitionArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListModelPackages",
+        "ModelPackageSummaryList",
+        "ModelPackageArn",
+        Inventory::NEXT_REGION,
+    )
+    .query(&["ModelPackageGroupName"]),
+    Inventory::arn(
+        "ListModelQualityJobDefinitions",
+        "JobDefinitionSummaries",
+        "MonitoringJobDefinitionArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListMonitoringSchedules",
+        "MonitoringScheduleSummaries",
+        "MonitoringScheduleArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::correlated(
+        "ListModelCardVersions",
+        "ModelCardVersionSummaryList",
+        "ModelCardName",
+        &["ModelCardVersion"],
+        Inventory::NEXT_REGION,
+    )
+    .input(&[Input::Parent(
+        "ModelCardName",
+        "ListModelCards",
+        "ModelCardName",
+    )]),
 ];

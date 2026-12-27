@@ -34,16 +34,10 @@ pub struct SceneRoute<'s, 'g> {
 }
 
 impl<'s, 'g> SceneRoute<'s, 'g> {
-    pub fn edge(&self) -> &'g ReferenceOutcome<'g> {
-        self.edge
-    }
-
-    pub fn source(&self) -> Option<&'s Position<'g>> {
-        self.source
-    }
-
-    pub fn destination(&self) -> Option<&'s Position<'g>> {
-        self.destination
+    read_fields! {
+        value edge: &'g ReferenceOutcome<'g>;
+        value source: Option<&'s Position<'g>>;
+        value destination: Option<&'s Position<'g>>;
     }
 
     pub fn resolution(&self) -> crate::snapshot::s05::ResolutionStatus {

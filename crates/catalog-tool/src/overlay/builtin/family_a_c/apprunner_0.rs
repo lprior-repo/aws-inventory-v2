@@ -1,157 +1,80 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeAutoScalingConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "AutoScalingConfigurationArn",
-                    "ListAutoScalingConfigurations",
-                    "AutoScalingConfigurationArn",
+plans! { part_0 {
+    ("DescribeAutoScalingConfiguration", project!(
+            super::regional_arn("AutoScalingConfiguration", "AutoScalingConfigurationArn", None)?, ["AutoScalingConfigurationArn"],
+            expand: from_binding( "AutoScalingConfigurationArn", "ListAutoScalingConfigurations", "AutoScalingConfigurationArn", )?)),
+    ("DescribeObservabilityConfiguration", project!(
+            super::regional_arn("ObservabilityConfiguration", "ObservabilityConfigurationArn", None)?, ["ObservabilityConfigurationArn"],
+            expand: from_binding( "ObservabilityConfigurationArn", "ListObservabilityConfigurations", "ObservabilityConfigurationArn", )?)),
+    ("DescribeService", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("ServiceArn", "ListServices", "ServiceArn")?,
+            queryable: vec![path("ServiceArn")?],
+            exclude_response_members: vec![
+                path(
+                    "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.BuildCommand",
                 )?,
-                queryable: vec![path("AutoScalingConfigurationArn")?],
-                ..super::regional_arn(
-                    "AutoScalingConfiguration",
-                    "AutoScalingConfigurationArn",
-                    None,
-                )?
-            },
-        ),
-        (
-            "DescribeObservabilityConfiguration",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "ObservabilityConfigurationArn",
-                    "ListObservabilityConfigurations",
-                    "ObservabilityConfigurationArn",
+                path(
+                    "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.StartCommand",
                 )?,
-                queryable: vec![path("ObservabilityConfigurationArn")?],
-                ..super::regional_arn(
-                    "ObservabilityConfiguration",
-                    "ObservabilityConfigurationArn",
-                    None,
-                )?
-            },
-        ),
-        (
-            "DescribeService",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("ServiceArn", "ListServices", "ServiceArn")?,
-                queryable: vec![path("ServiceArn")?],
-                exclude_response_members: vec![
-                    path(
-                        "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.BuildCommand",
-                    )?,
-                    path(
-                        "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.StartCommand",
-                    )?,
-                    path(
-                        "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentVariables",
-                    )?,
-                    path(
-                        "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentSecrets",
-                    )?,
-                    path(
-                        "Service.SourceConfiguration.ImageRepository.ImageConfiguration.StartCommand",
-                    )?,
-                    path(
-                        "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables",
-                    )?,
-                    path(
-                        "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentSecrets",
-                    )?,
-                ],
-                ..super::regional_arn("Service", "ServiceArn", None)?
-            },
-        ),
-        (
-            "DescribeVpcConnector",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("VpcConnectorArn", "ListVpcConnectors", "VpcConnectorArn")?,
-                queryable: vec![path("VpcConnectorArn")?],
-                ..super::regional_arn("VpcConnector", "VpcConnectorArn", None)?
-            },
-        ),
-    ])
-}
+                path(
+                    "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentVariables",
+                )?,
+                path(
+                    "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentSecrets",
+                )?,
+                path(
+                    "Service.SourceConfiguration.ImageRepository.ImageConfiguration.StartCommand",
+                )?,
+                path(
+                    "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables",
+                )?,
+                path(
+                    "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentSecrets",
+                )?,
+            ],
+            ..super::regional_arn("Service", "ServiceArn", None)?
+        }),
+    ("DescribeVpcConnector", project!(
+            super::regional_arn("VpcConnector", "VpcConnectorArn", None)?, ["VpcConnectorArn"],
+            expand: from_binding("VpcConnectorArn", "ListVpcConnectors", "VpcConnectorArn")?)),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeVpcIngressConnection",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "VpcIngressConnectionArn",
-                    "ListVpcIngressConnections",
-                    "VpcIngressConnectionArn",
-                )?,
-                queryable: vec![path("VpcIngressConnectionArn")?],
-                ..super::regional_arn("VpcIngressConnection", "VpcIngressConnectionArn", None)?
-            },
-        ),
-        (
-            "ListAutoScalingConfigurations",
-            OperationOverlay {
-                fixed: [(path("LatestOnly")?, FixedValue::Boolean(false))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("AutoScalingConfigurationArn")?],
-                ..super::regional_arn(
-                    "AutoScalingConfigurationSummaryList",
-                    "AutoScalingConfigurationArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        arn_listing(
-            "ListConnections",
-            "ConnectionSummaryList",
-            "ConnectionArn",
-            "NextToken",
-        )?,
-        (
-            "ListObservabilityConfigurations",
-            OperationOverlay {
-                fixed: [(path("LatestOnly")?, FixedValue::Boolean(false))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("ObservabilityConfigurationArn")?],
-                ..super::regional_arn(
-                    "ObservabilityConfigurationSummaryList",
-                    "ObservabilityConfigurationArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        arn_listing(
-            "ListServices",
-            "ServiceSummaryList",
-            "ServiceArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListVpcConnectors",
-            "VpcConnectors",
-            "VpcConnectorArn",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_1 {
+    ("DescribeVpcIngressConnection", project!(
+            super::regional_arn("VpcIngressConnection", "VpcIngressConnectionArn", None)?, ["VpcIngressConnectionArn"],
+            expand: from_binding( "VpcIngressConnectionArn", "ListVpcIngressConnections", "VpcIngressConnectionArn", )?)),
+    ("ListAutoScalingConfigurations", OperationOverlay {
+            fixed: [(path("LatestOnly")?, FixedValue::Boolean(false))]
+                .into_iter()
+                .collect(),
+            queryable: vec![path("AutoScalingConfigurationArn")?],
+            ..super::regional_arn(
+                "AutoScalingConfigurationSummaryList",
+                "AutoScalingConfigurationArn",
+                Some(("NextToken", "NextToken")),
+            )?
+        }),
+    arn_listing("ListConnections", "ConnectionSummaryList", "ConnectionArn", "NextToken")?,
+    ("ListObservabilityConfigurations", OperationOverlay {
+            fixed: [(path("LatestOnly")?, FixedValue::Boolean(false))]
+                .into_iter()
+                .collect(),
+            queryable: vec![path("ObservabilityConfigurationArn")?],
+            ..super::regional_arn(
+                "ObservabilityConfigurationSummaryList",
+                "ObservabilityConfigurationArn",
+                Some(("NextToken", "NextToken")),
+            )?
+        }),
+    arn_listing("ListServices", "ServiceSummaryList", "ServiceArn", "NextToken")?,
+    arn_listing("ListVpcConnectors", "VpcConnectors", "VpcConnectorArn", "NextToken")?,
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![arn_listing(
-        "ListVpcIngressConnections",
-        "VpcIngressConnectionSummaryList",
-        "VpcIngressConnectionArn",
-        "NextToken",
-    )?])
-}
+plans! { part_2 {
+    arn_listing("ListVpcIngressConnections", "VpcIngressConnectionSummaryList", "VpcIngressConnectionArn", "NextToken")?,
+}}
 
 reviewed_deferrals! {
     "AssociateCustomDomain" => Requires(&["ServiceArn", "DomainName"], "Associate your own domain name with the App Runner subdomain URL of your App Runner service. After you call AssociateCustomDomain and receive a successful response, use the information in the CustomDomain record that's returned…"),

@@ -25,16 +25,10 @@ impl<'a> RuleDefinition<'a> {
         Ok(Self { id, version, check })
     }
 
-    pub fn id(&self) -> &str {
-        self.id
-    }
-
-    pub fn version(&self) -> &str {
-        self.version
-    }
-
-    pub fn check(&self) -> RuleCheck {
-        self.check
+    read_fields! {
+        value id: &str;
+        value version: &str;
+        value check: RuleCheck;
     }
 }
 
@@ -127,20 +121,11 @@ pub struct RuleFinding<'p, 'data> {
 }
 
 impl<'p, 'data> RuleFinding<'p, 'data> {
-    pub fn rule_id(&self) -> &str {
-        self.rule_id
-    }
-
-    pub fn rule_version(&self) -> &str {
-        self.rule_version
-    }
-
-    pub fn check(&self) -> RuleCheck {
-        self.check
-    }
-
-    pub fn fact(&self) -> &IntakeFinding<'data> {
-        self.fact
+    read_fields! {
+        value rule_id: &str;
+        value rule_version: &str;
+        value check: RuleCheck;
+        value fact: &IntakeFinding<'data>;
     }
 
     pub fn shares_fact_with(&self, other: &Self) -> bool {
@@ -157,20 +142,11 @@ pub struct RuleNonMatch<'p, 'data> {
 }
 
 impl<'p, 'data> RuleNonMatch<'p, 'data> {
-    pub fn rule_id(&self) -> &str {
-        self.rule_id
-    }
-
-    pub fn rule_version(&self) -> &str {
-        self.rule_version
-    }
-
-    pub fn check(&self) -> RuleCheck {
-        self.check
-    }
-
-    pub fn fact(&self) -> &IntakeFinding<'data> {
-        self.fact
+    read_fields! {
+        value rule_id: &str;
+        value rule_version: &str;
+        value check: RuleCheck;
+        value fact: &IntakeFinding<'data>;
     }
 
     pub fn subject_key(&self) -> &ResourceKey {
@@ -208,24 +184,12 @@ pub struct RuleCoverage {
 }
 
 impl RuleCoverage {
-    pub fn facts(&self) -> usize {
-        self.facts
-    }
-
-    pub fn findings(&self) -> usize {
-        self.findings
-    }
-
-    pub fn skipped(&self) -> usize {
-        self.skipped
-    }
-
-    pub fn not_matched(&self) -> usize {
-        self.not_matched
-    }
-
-    pub fn evaluated(&self) -> usize {
-        self.evaluated
+    read_fields! {
+        value facts: usize;
+        value findings: usize;
+        value skipped: usize;
+        value not_matched: usize;
+        value evaluated: usize;
     }
 }
 
@@ -241,24 +205,12 @@ pub struct RuleEvaluation<'p, 'data> {
 }
 
 impl<'p, 'data> RuleEvaluation<'p, 'data> {
-    pub fn rule_id(&self) -> &str {
-        self.rule_id
-    }
-
-    pub fn rule_version(&self) -> &str {
-        self.rule_version
-    }
-
-    pub fn check(&self) -> RuleCheck {
-        self.check
-    }
-
-    pub fn coverage(&self) -> RuleCoverage {
-        self.coverage
-    }
-
-    pub fn findings(&self) -> &[RuleFinding<'p, 'data>] {
-        &self.findings
+    read_fields! {
+        value rule_id: &str;
+        value rule_version: &str;
+        value check: RuleCheck;
+        value coverage: RuleCoverage;
+        borrow findings: &[RuleFinding<'p, 'data>];
     }
 
     pub fn not_matched(&self) -> &[RuleNonMatch<'p, 'data>] {

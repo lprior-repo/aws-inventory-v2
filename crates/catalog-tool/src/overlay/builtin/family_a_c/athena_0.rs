@@ -1,48 +1,27 @@
 use super::support::*;
 use crate::overlay::IdentityField;
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        key_listing(
-            "ListCapacityReservations",
-            "CapacityReservations",
-            "Name",
-            "NextToken",
-        )?,
-        key_listing(
-            "ListDataCatalogs",
-            "DataCatalogsSummary",
-            "CatalogName",
-            "NextToken",
-        )?,
-        (
-            "ListDatabases",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("CatalogName", "ListDataCatalogs", "CatalogName")?,
-                exclude_response_members: vec![path("DatabaseList.Parameters")?],
-                ..read(
-                    "DatabaseList",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("CatalogName")?),
-                        IdentityField::Selected(path("Name")?),
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListNamedQueries",
-            list_work_group_items("$", "NamedQueryIds")?,
-        ),
-        (
-            "ListPreparedStatements",
-            list_work_group_items("StatementName", "PreparedStatements")?,
-        ),
-        key_listing("ListWorkGroups", "WorkGroups", "Name", "NextToken")?,
-    ])
-}
+plans! { part_1 {
+    key_listing("ListCapacityReservations", "CapacityReservations", "Name", "NextToken")?,
+    key_listing("ListDataCatalogs", "DataCatalogsSummary", "CatalogName", "NextToken")?,
+    ("ListDatabases", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("CatalogName", "ListDataCatalogs", "CatalogName")?,
+            exclude_response_members: vec![path("DatabaseList.Parameters")?],
+            ..read(
+                "DatabaseList",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("CatalogName")?),
+                    IdentityField::Selected(path("Name")?),
+                ]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+    ("ListNamedQueries", list_work_group_items("$", "NamedQueryIds")?),
+    ("ListPreparedStatements", list_work_group_items("StatementName", "PreparedStatements")?),
+    key_listing("ListWorkGroups", "WorkGroups", "Name", "NextToken")?,
+}}
 
 fn list_work_group_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
@@ -70,67 +49,23 @@ fn list_work_group_items(key: &str, items: &str) -> Result<OperationOverlay, Nam
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "BatchGetNamedQuery",
-    "BatchGetPreparedStatement",
-    "BatchGetQueryExecution",
-    "CancelCapacityReservation",
-    "CreateCapacityReservation",
-    "CreateDataCatalog",
-    "CreateNamedQuery",
-    "CreateNotebook",
-    "CreatePreparedStatement",
-    "CreatePresignedNotebookUrl",
-    "CreateSystemTableConfiguration",
-    "CreateWorkGroup",
-    "DeleteCapacityReservation",
-    "DeleteDataCatalog",
-    "DeleteNamedQuery",
-    "DeleteNotebook",
-    "DeletePreparedStatement",
-    "DeleteSystemTableConfiguration",
-    "DeleteWorkGroup",
-    "ExportNotebook",
-    "GetCalculationExecution",
-    "GetCalculationExecutionCode",
-    "GetCalculationExecutionStatus",
-    "GetCapacityAssignmentConfiguration",
-    "GetCapacityReservation",
-    "GetDataCatalog",
-    "GetDatabase",
-    "GetNamedQuery",
-    "GetNotebookMetadata",
-    "GetPreparedStatement",
-    "GetQueryExecution",
-    "GetQueryResults",
-    "GetQueryRuntimeStatistics",
-    "GetResourceDashboard",
-    "GetSession",
-    "GetSessionEndpoint",
-    "GetSessionStatus",
-    "GetSystemTableConfiguration",
-    "GetTableMetadata",
-    "GetWorkGroup",
-    "ListCalculationExecutions",
-    "ListExecutors",
-    "ListNotebookMetadata",
-    "ListTableMetadata",
-    "ListTagsForResource",
-    "PutCapacityAssignmentConfiguration",
-    "StartCalculationExecution",
-    "StartSession",
-    "StopQueryExecution",
-    "TagResource",
-    "UntagResource",
-    "UpdateCapacityReservation",
-    "UpdateDataCatalog",
-    "UpdateNamedQuery",
-    "UpdateNotebook",
-    "UpdateNotebookMetadata",
-    "UpdatePreparedStatement",
-    "UpdateSystemTableConfiguration",
-    "UpdateWorkGroup",
-];
+model_deferrals! { pub(super),
+    BatchGetNamedQuery, BatchGetPreparedStatement, BatchGetQueryExecution,
+    CancelCapacityReservation, CreateCapacityReservation, CreateDataCatalog, CreateNamedQuery,
+    CreateNotebook, CreatePreparedStatement, CreatePresignedNotebookUrl,
+    CreateSystemTableConfiguration, CreateWorkGroup, DeleteCapacityReservation, DeleteDataCatalog,
+    DeleteNamedQuery, DeleteNotebook, DeletePreparedStatement, DeleteSystemTableConfiguration,
+    DeleteWorkGroup, ExportNotebook, GetCalculationExecution, GetCalculationExecutionCode,
+    GetCalculationExecutionStatus, GetCapacityAssignmentConfiguration, GetCapacityReservation,
+    GetDataCatalog, GetDatabase, GetNamedQuery, GetNotebookMetadata, GetPreparedStatement,
+    GetQueryExecution, GetQueryResults, GetQueryRuntimeStatistics, GetResourceDashboard, GetSession,
+    GetSessionEndpoint, GetSessionStatus, GetSystemTableConfiguration, GetTableMetadata,
+    GetWorkGroup, ListCalculationExecutions, ListExecutors, ListNotebookMetadata, ListTableMetadata,
+    ListTagsForResource, PutCapacityAssignmentConfiguration, StartCalculationExecution,
+    StartSession, StopQueryExecution, TagResource, UntagResource, UpdateCapacityReservation,
+    UpdateDataCatalog, UpdateNamedQuery, UpdateNotebook, UpdateNotebookMetadata,
+    UpdatePreparedStatement, UpdateSystemTableConfiguration, UpdateWorkGroup,
+}
 
 reviewed_deferrals! {
     "ImportNotebook" => Requires(&["WorkGroup", "Name", "Type"], "Imports a single ipynb file to a Spark enabled workgroup. To import the notebook, the request must specify a value for either Payload or NoteBookS3LocationUri . If neither is specified or both are specified, an…"),

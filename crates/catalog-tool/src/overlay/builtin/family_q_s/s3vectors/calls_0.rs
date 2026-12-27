@@ -1,21 +1,21 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListVectorBuckets",
-        items: "vectorBuckets",
-        identity: ResourceIdentity::Arn("vectorBucketArn"),
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListIndexes",
-        items: "indexes",
-        identity: ResourceIdentity::Arn("indexArn"),
-        input: &[Input::Parent(
-            "vectorBucketArn",
-            "ListVectorBuckets",
-            "vectorBucketArn",
-        )],
-        ..Inventory::LOWER_NEXT_REGION
-    },
+    Inventory::arn(
+        "ListVectorBuckets",
+        "vectorBuckets",
+        "vectorBucketArn",
+        Inventory::LOWER_NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListIndexes",
+        "indexes",
+        "indexArn",
+        Inventory::LOWER_NEXT_REGION,
+    )
+    .input(&[Input::Parent(
+        "vectorBucketArn",
+        "ListVectorBuckets",
+        "vectorBucketArn",
+    )]),
 ];

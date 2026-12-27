@@ -5,6 +5,8 @@ use crate::kind_map::{RelationPath, RelationSource};
 mod api_only;
 #[path = "family_g_k/cfn.rs"]
 mod cfn;
+#[path = "family_g_k/operations.rs"]
+mod operations;
 
 #[path = "family_g_k/final_children.rs"]
 mod final_children;
@@ -24,20 +26,6 @@ mod final_roots;
 mod final_sitewise;
 #[path = "family_g_k/iam_profiles.rs"]
 mod iam_profiles;
-#[path = "family_g_k/operations_0.rs"]
-mod operations_0;
-#[path = "family_g_k/operations_1.rs"]
-mod operations_1;
-#[path = "family_g_k/operations_2.rs"]
-mod operations_2;
-#[path = "family_g_k/operations_3.rs"]
-mod operations_3;
-#[path = "family_g_k/operations_4.rs"]
-mod operations_4;
-#[path = "family_g_k/operations_5.rs"]
-mod operations_5;
-#[path = "family_g_k/operations_6.rs"]
-mod operations_6;
 #[path = "family_g_k/relations_0.rs"]
 mod relations_0;
 
@@ -50,13 +38,7 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
     },
     MappingSource::only_cfn(cfn::ENTRIES),
     MappingSource::only_api_only(api_only::ENTRIES),
-    MappingSource::only_operations(operations_0::ENTRIES),
-    MappingSource::only_operations(operations_1::ENTRIES),
-    MappingSource::only_operations(operations_2::ENTRIES),
-    MappingSource::only_operations(operations_3::ENTRIES),
-    MappingSource::only_operations(operations_4::ENTRIES),
-    MappingSource::only_operations(operations_5::ENTRIES),
-    MappingSource::only_operations(operations_6::ENTRIES),
+    MappingSource::only_operations(operations::ENTRIES),
     MappingSource::only_relations(relations_0::ENTRIES),
     MappingSource::only_relations(relations_0::REQUEST_ENTRIES),
     MappingSource {

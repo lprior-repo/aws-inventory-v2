@@ -108,28 +108,13 @@ impl<'a> TagHistory<'a> {
         )
     }
 
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub fn coverage(&self) -> TagCoverage {
-        self.coverage
-    }
-
-    pub fn source(&self) -> TagSource {
-        self.source
-    }
-
-    pub fn observed_at_ms(&self) -> i64 {
-        self.observed_at_ms
-    }
-
-    pub fn last_complete_at_ms(&self) -> Option<i64> {
-        self.last_complete_at_ms
-    }
-
-    pub fn tags(&self) -> &[TagPair<'a>] {
-        &self.tags
+    read_fields! {
+        borrow resource: &ResourceKey;
+        value coverage: TagCoverage;
+        value source: TagSource;
+        value observed_at_ms: i64;
+        value last_complete_at_ms: Option<i64>;
+        borrow tags: &[TagPair<'a>];
     }
 
     pub fn observation(&self) -> Result<TagObservation, TagCodecError> {

@@ -1,41 +1,45 @@
-use super::{bind, inventory, path, paths, regional_arn, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn get_network() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("$", "networkArn")?;
-    operation.queryable = paths(&[
-        "networkId",
-        "networkName",
-        "accessLevel",
-        "awsAccountId",
+const ROWS: &[Row] = &[
+    Row::arn(
+        "GetNetwork",
+        "$",
         "networkArn",
-        "standing",
-        "freeTrialExpiration",
-        "migrationState",
-        "encryptionKeyArn",
-    ])?;
-    bind(&mut operation, "networkId", "ListNetworks", "networkId")?;
-    Ok(operation)
-}
-
-pub(super) fn list_networks() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        None,
+        &[
+            "networkId",
+            "networkName",
+            "accessLevel",
+            "awsAccountId",
+            "networkArn",
+            "standing",
+            "freeTrialExpiration",
+            "migrationState",
+            "encryptionKeyArn",
+        ],
+    )
+    .bind(&[BindingSpec::From("networkId", "ListNetworks", "networkId")]),
+    Row::arn(
+        "ListNetworks",
         "networks",
-        Identity::Arn(path("networkArn")?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "networkId",
-        "networkName",
-        "accessLevel",
-        "awsAccountId",
         "networkArn",
-        "standing",
-        "freeTrialExpiration",
-        "migrationState",
-        "encryptionKeyArn",
-    ])?;
-    operation.page_size = Some(100);
-    Ok(operation)
+        Some(("nextToken", "nextToken")),
+        &[
+            "networkId",
+            "networkName",
+            "accessLevel",
+            "awsAccountId",
+            "networkArn",
+            "standing",
+            "freeTrialExpiration",
+            "migrationState",
+            "encryptionKeyArn",
+        ],
+    )
+    .page(100),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

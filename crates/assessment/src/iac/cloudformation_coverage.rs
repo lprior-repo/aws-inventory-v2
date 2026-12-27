@@ -44,20 +44,11 @@ pub struct StackCoverage<'a> {
 }
 
 impl StackCoverage<'_> {
-    pub fn region(&self) -> &Region {
-        self.region
-    }
-
-    pub fn state(&self) -> CoverageState {
-        self.state
-    }
-
-    pub fn coverage_class(&self) -> CoverageClass {
-        self.coverage_class
-    }
-
-    pub fn reason_code(&self) -> ReasonCode {
-        self.reason_code
+    read_fields! {
+        value region: &Region;
+        value state: CoverageState;
+        value coverage_class: CoverageClass;
+        value reason_code: ReasonCode;
     }
 }
 

@@ -1,33 +1,31 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateAirflowUiUrl",
-            "CreateWorkflow",
-            "DeleteWorkflow",
-            "StartWorkflowRun",
-            "StopWorkflowRun",
-            "TagResource",
-            "UntagResource",
-            "UpdateWorkflow",
+        ops![
+            CreateAirflowUiUrl,
+            CreateWorkflow,
+            DeleteWorkflow,
+            StartWorkflowRun,
+            StopWorkflowRun,
+            TagResource,
+            UntagResource,
+            UpdateWorkflow
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetTaskInstance"], "WorkflowArn, TaskInstanceId, RunId"),
+    Group::context(ops![GetTaskInstance], "WorkflowArn, TaskInstanceId, RunId"),
     Group::context(
-        &["GetWorkflow", "ListWorkflowRuns", "ListWorkflowVersions"],
+        ops![GetWorkflow, ListWorkflowRuns, ListWorkflowVersions],
         "WorkflowArn",
     ),
     Group::context(
-        &["GetWorkflowRun", "ListTaskInstances"],
+        ops![GetWorkflowRun, ListTaskInstances],
         "WorkflowArn, RunId",
     ),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[Resource::regional_inventory(
@@ -39,6 +37,4 @@ const RESOURCES: &[Resource] = &[Resource::regional_inventory(
     None,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mwaa-serverless", GROUPS, RESOURCES)
-}
+define_overlay!("mwaa-serverless", GROUPS, RESOURCES);

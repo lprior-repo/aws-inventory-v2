@@ -121,24 +121,12 @@ impl<'source, 'data> AccountCharge<'source, 'data> {
         }
     }
 
-    pub const fn source_id(self) -> AccountSourceIdentity<'source> {
-        self.source_id
-    }
-
-    pub const fn account_id(self) -> Option<&'data str> {
-        self.account_id
-    }
-
-    pub const fn period(self) -> BillingPeriod<'data> {
-        self.period
-    }
-
-    pub const fn amount(self) -> Money {
-        self.amount
-    }
-
-    pub const fn category(self) -> ChargeCategory {
-        self.category
+    read_fields! {
+        const_take source_id: AccountSourceIdentity<'source>;
+        const_take account_id: Option<&'data str>;
+        const_take period: BillingPeriod<'data>;
+        const_take amount: Money;
+        const_take category: ChargeCategory;
     }
 }
 
@@ -178,35 +166,17 @@ pub struct AccountCategoryTotal<'data, 'source> {
 }
 
 impl<'data, 'source> AccountCategoryTotal<'data, 'source> {
-    pub const fn period(&self) -> BillingPeriod<'data> {
-        self.period
-    }
-    pub const fn service(&self) -> &'data str {
-        self.service
-    }
-    pub const fn region(&self) -> &'data str {
-        self.region
-    }
-    pub const fn payer_account(&self) -> &'data str {
-        self.payer_account
-    }
-    pub const fn currency(&self) -> Currency {
-        self.currency
-    }
-    pub const fn account(&self) -> AccountIdentity<'data> {
-        self.account
-    }
-    pub const fn category(&self) -> ChargeCategory {
-        self.category
-    }
-    pub const fn amount(&self) -> Money {
-        self.amount
-    }
-    pub const fn line_count(&self) -> usize {
-        self.line_count
-    }
-    pub fn source_ids(&self) -> &[AccountSourceIdentity<'source>] {
-        &self.source_ids
+    read_fields! {
+        const_value period: BillingPeriod<'data>;
+        const_value service: &'data str;
+        const_value region: &'data str;
+        const_value payer_account: &'data str;
+        const_value currency: Currency;
+        const_value account: AccountIdentity<'data>;
+        const_value category: ChargeCategory;
+        const_value amount: Money;
+        const_value line_count: usize;
+        borrow source_ids: &[AccountSourceIdentity<'source>];
     }
 }
 
@@ -223,29 +193,15 @@ pub struct AccountTotal<'a> {
 }
 
 impl<'a> AccountTotal<'a> {
-    pub const fn period(&self) -> BillingPeriod<'a> {
-        self.period
-    }
-    pub const fn service(&self) -> &'a str {
-        self.service
-    }
-    pub const fn region(&self) -> &'a str {
-        self.region
-    }
-    pub const fn payer_account(&self) -> &'a str {
-        self.payer_account
-    }
-    pub const fn currency(&self) -> Currency {
-        self.currency
-    }
-    pub const fn account(&self) -> AccountIdentity<'a> {
-        self.account
-    }
-    pub const fn amount(&self) -> Money {
-        self.amount
-    }
-    pub const fn line_count(&self) -> usize {
-        self.line_count
+    read_fields! {
+        const_value period: BillingPeriod<'a>;
+        const_value service: &'a str;
+        const_value region: &'a str;
+        const_value payer_account: &'a str;
+        const_value currency: Currency;
+        const_value account: AccountIdentity<'a>;
+        const_value amount: Money;
+        const_value line_count: usize;
     }
 }
 
@@ -265,38 +221,18 @@ pub struct AccountScopeTotal<'a> {
 }
 
 impl<'a> AccountScopeTotal<'a> {
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-    pub const fn service(self) -> &'a str {
-        self.service
-    }
-    pub const fn region(self) -> &'a str {
-        self.region
-    }
-    pub const fn payer_account(self) -> &'a str {
-        self.payer_account
-    }
-    pub const fn currency(self) -> Currency {
-        self.currency
-    }
-    pub const fn source_total(self) -> Money {
-        self.source_total
-    }
-    pub const fn attributed_total(self) -> Money {
-        self.attributed_total
-    }
-    pub const fn unallocated_total(self) -> Money {
-        self.unallocated_total
-    }
-    pub const fn source_line_count(self) -> usize {
-        self.source_line_count
-    }
-    pub const fn attributed_line_count(self) -> usize {
-        self.attributed_line_count
-    }
-    pub const fn unallocated_line_count(self) -> usize {
-        self.unallocated_line_count
+    read_fields! {
+        const_take period: BillingPeriod<'a>;
+        const_take service: &'a str;
+        const_take region: &'a str;
+        const_take payer_account: &'a str;
+        const_take currency: Currency;
+        const_take source_total: Money;
+        const_take attributed_total: Money;
+        const_take unallocated_total: Money;
+        const_take source_line_count: usize;
+        const_take attributed_line_count: usize;
+        const_take unallocated_line_count: usize;
     }
 }
 
@@ -315,17 +251,11 @@ pub struct AccountCategoryTotals<'data, 'source> {
 }
 
 impl<'data, 'source> AccountCategoryTotals<'data, 'source> {
-    pub const fn observation(&self) -> AccountAggregationObservation {
-        self.observation
-    }
-    pub fn categories(&self) -> &[AccountCategoryTotal<'data, 'source>] {
-        &self.categories
-    }
-    pub fn accounts(&self) -> &[AccountTotal<'data>] {
-        &self.accounts
-    }
-    pub fn scopes(&self) -> &[AccountScopeTotal<'data>] {
-        &self.scopes
+    read_fields! {
+        const_value observation: AccountAggregationObservation;
+        borrow categories: &[AccountCategoryTotal<'data, 'source>];
+        borrow accounts: &[AccountTotal<'data>];
+        borrow scopes: &[AccountScopeTotal<'data>];
     }
 }
 

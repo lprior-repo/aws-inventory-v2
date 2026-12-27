@@ -1,28 +1,11 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeRepositoryAssociation",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "AssociationArn",
-                    "ListRepositoryAssociations",
-                    "AssociationArn",
-                )?,
-                queryable: vec![path("AssociationArn")?],
-                ..super::regional_arn("RepositoryAssociation", "AssociationArn", None)?
-            },
-        ),
-        arn_listing(
-            "ListRepositoryAssociations",
-            "RepositoryAssociationSummaries",
-            "AssociationArn",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_0 {
+    ("DescribeRepositoryAssociation", project!(
+            super::regional_arn("RepositoryAssociation", "AssociationArn", None)?, ["AssociationArn"],
+            expand: from_binding( "AssociationArn", "ListRepositoryAssociations", "AssociationArn", )?)),
+    arn_listing("ListRepositoryAssociations", "RepositoryAssociationSummaries", "AssociationArn", "NextToken")?,
+}}
 
 reviewed_deferrals! {
     "AssociateRepository" => Requires(&["Repository"], "Use to associate an Amazon Web Services CodeCommit repository or a repository managed by Amazon Web Services CodeStar Connections with Amazon CodeGuru Reviewer. When you associate a repository, CodeGuru Reviewer reviews source…"),

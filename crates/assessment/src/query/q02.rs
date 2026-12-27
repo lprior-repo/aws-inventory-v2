@@ -207,16 +207,10 @@ pub struct ServiceCursor<'a> {
 }
 
 impl ServiceCursor<'_> {
-    pub fn identity(&self) -> q01::ResourceIdentity<'_> {
-        self.identity
-    }
-
-    pub fn scope(&self) -> Scope<'_> {
-        self.scope
-    }
-
-    pub fn as_of_ms(&self) -> i64 {
-        self.as_of_ms
+    read_fields! {
+        value identity: q01::ResourceIdentity<'_>;
+        value scope: Scope<'_>;
+        value as_of_ms: i64;
     }
 }
 

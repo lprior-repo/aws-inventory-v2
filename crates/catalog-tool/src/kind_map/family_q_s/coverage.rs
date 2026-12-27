@@ -1,5 +1,6 @@
+use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
-use crate::kind_map::source::operation;
+use crate::kind_map::source::api_only_rows;
 use crate::kind_map::{
     ApiOnlyMapping, CfnMapping, MappingSource, OperationMapping, ParentRelationMapping,
     RelationMapping,
@@ -69,152 +70,86 @@ const CFN: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::ServiceCatalog::LaunchTemplateConstraint"),
 ];
 
-const API: &[ApiOnlyMapping<'static>] = &[
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::QuickSightApp",
-        reason: "Pinned QuickSight ListApps returns account-owned AppId/Arn/name/visibility/timestamps, not application contents. No App CFN type exists in the pinned catalog.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::SWFDomain",
-        reason: "SWF registered or deprecated account-owned domain metadata; returned ARN identifies the domain. No SWF domain CFN type exists in the pinned catalog.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::SWFActivityType",
-        reason: "SWF registered or deprecated activity type identified by bound domain plus type name/version; not an execution or activity payload.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::SWFWorkflowType",
-        reason: "SWF registered or deprecated workflow type identified by bound domain plus type name/version; not an execution or workflow history.",
-    },
+const API: &[ApiOnlyMapping<'static>] = api_only_rows![
+    "AWS::ApiOnly::QuickSightApp" => "Pinned QuickSight ListApps returns account-owned AppId/Arn/name/visibility/timestamps, not application contents. No App CFN type exists in the pinned catalog.",
+    "AWS::ApiOnly::SWFDomain" => "SWF registered or deprecated account-owned domain metadata; returned ARN identifies the domain. No SWF domain CFN type exists in the pinned catalog.",
+    "AWS::ApiOnly::SWFActivityType" => "SWF registered or deprecated activity type identified by bound domain plus type name/version; not an execution or activity payload.",
+    "AWS::ApiOnly::SWFWorkflowType" => "SWF registered or deprecated workflow type identified by bound domain plus type name/version; not an execution or workflow history.",
 ];
 
-const OPERATIONS: &[OperationMapping<'static>] = &[
-    operation(
-        "quicksight",
-        "ListActionConnectors",
-        "AWS::QuickSight::ActionConnector",
-    ),
-    operation("quicksight", "ListAgents", "AWS::QuickSight::Agent"),
-    operation("quicksight", "ListApps", "AWS::ApiOnly::QuickSightApp"),
-    operation("quicksight", "ListBrands", "AWS::QuickSight::Brand"),
-    operation(
-        "quicksight",
-        "ListDlpSettings",
-        "AWS::QuickSight::DLPSetting",
-    ),
-    operation("quicksight", "ListFlows", "AWS::QuickSight::Flow"),
-    operation(
-        "quicksight",
-        "ListLimitsProfiles",
-        "AWS::QuickSight::LimitsProfile",
-    ),
-    operation(
-        "quicksight",
-        "ListOAuthClientApplications",
-        "AWS::QuickSight::OAuthClientApplication",
-    ),
-    operation("quicksight", "ListSpaces", "AWS::QuickSight::Space"),
-    operation("quicksight", "ListTemplates", "AWS::QuickSight::Template"),
-    operation("quicksight", "ListTopics", "AWS::QuickSight::Topic"),
-    operation("quicksight", "ListTopicsV2", "AWS::QuickSight::TopicV2"),
-    operation("quicksight", "ListGroups", "AWS::QuickSight::Group"),
-    operation(
-        "quicksight",
-        "ListRefreshSchedules",
-        "AWS::QuickSight::RefreshSchedule",
-    ),
-    operation("qbusiness", "ListIndices", "AWS::QBusiness::Index"),
-    operation("qbusiness", "ListPlugins", "AWS::QBusiness::Plugin"),
-    operation(
-        "qbusiness",
-        "ListWebExperiences",
-        "AWS::QBusiness::WebExperience",
-    ),
-    operation("qbusiness", "ListDataSources", "AWS::QBusiness::DataSource"),
-    operation("swf", "ListDomains", "AWS::ApiOnly::SWFDomain"),
-    operation("swf", "ListActivityTypes", "AWS::ApiOnly::SWFActivityType"),
-    operation("swf", "ListWorkflowTypes", "AWS::ApiOnly::SWFWorkflowType"),
-    operation(
-        "route53globalresolver",
-        "ListGlobalResolvers",
-        "AWS::Route53GlobalResolver::GlobalResolver",
-    ),
-    operation(
-        "route53globalresolver",
-        "ListAccessSources",
-        "AWS::Route53GlobalResolver::AccessSource",
-    ),
-    operation(
-        "route53globalresolver",
-        "ListFirewallDomainLists",
-        "AWS::Route53GlobalResolver::FirewallDomainList",
-    ),
-    operation(
-        "route53globalresolver",
-        "ListHostedZoneAssociations",
-        "AWS::Route53GlobalResolver::HostedZoneAssociation",
-    ),
-    operation(
-        "route53globalresolver",
-        "ListDNSViews",
-        "AWS::Route53GlobalResolver::DnsView",
-    ),
-    operation(
-        "route53globalresolver",
-        "ListFirewallRules",
-        "AWS::Route53GlobalResolver::FirewallRule",
-    ),
-    operation("rbin", "ListRules", "AWS::Rbin::Rule"),
-    operation("ssm", "ListDocuments", "AWS::SSM::Document"),
-    operation(
-        "ssm",
-        "DescribeMaintenanceWindowTargets",
-        "AWS::SSM::MaintenanceWindowTarget",
-    ),
-    operation(
-        "ssm",
-        "DescribeMaintenanceWindowTasks",
-        "AWS::SSM::MaintenanceWindowTask",
-    ),
-    operation("s3files", "ListAccessPoints", "AWS::S3Files::AccessPoint"),
-    operation(
-        "sagemaker",
-        "ListImageVersions",
-        "AWS::SageMaker::ImageVersion",
-    ),
-    operation(
-        "sesv2",
-        "ListEmailIdentityCertificates",
-        "AWS::SES::EmailIdentityCertificate",
-    ),
-    operation("ram", "ListPermissions", "AWS::RAM::Permission"),
-    operation(
-        "route53-recovery-control-config",
-        "ListSafetyRules",
-        "AWS::Route53RecoveryControl::SafetyRule",
-    ),
-    operation("qconnect", "ListAIPrompts", "AWS::Wisdom::AIPrompt"),
-    operation(
-        "qconnect",
-        "ListAIPromptVersions",
-        "AWS::Wisdom::AIPromptVersion",
-    ),
-    operation("s3tables", "ListNamespaces", "AWS::S3Tables::Namespace"),
-    operation(
-        "securitylake",
-        "ListDataLakes",
-        "AWS::SecurityLake::DataLake",
-    ),
-    operation(
-        "service-catalog",
-        "ListPrincipalsForPortfolio",
-        "AWS::ServiceCatalog::PortfolioPrincipalAssociation",
-    ),
-    operation(
-        "service-catalog",
-        "ListConstraintsForPortfolio",
-        "AWS::ServiceCatalog::LaunchRoleConstraint",
-    ),
+const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
+    "quicksight" => {
+        "ListActionConnectors" => "AWS::QuickSight::ActionConnector",
+        "ListAgents" => "AWS::QuickSight::Agent",
+        "ListApps" => "AWS::ApiOnly::QuickSightApp",
+        "ListBrands" => "AWS::QuickSight::Brand",
+        "ListDlpSettings" => "AWS::QuickSight::DLPSetting",
+        "ListFlows" => "AWS::QuickSight::Flow",
+        "ListLimitsProfiles" => "AWS::QuickSight::LimitsProfile",
+        "ListOAuthClientApplications" => "AWS::QuickSight::OAuthClientApplication",
+        "ListSpaces" => "AWS::QuickSight::Space",
+        "ListTemplates" => "AWS::QuickSight::Template",
+        "ListTopics" => "AWS::QuickSight::Topic",
+        "ListTopicsV2" => "AWS::QuickSight::TopicV2",
+        "ListGroups" => "AWS::QuickSight::Group",
+        "ListRefreshSchedules" => "AWS::QuickSight::RefreshSchedule",
+    },
+    "qbusiness" => {
+        "ListIndices" => "AWS::QBusiness::Index",
+        "ListPlugins" => "AWS::QBusiness::Plugin",
+        "ListWebExperiences" => "AWS::QBusiness::WebExperience",
+        "ListDataSources" => "AWS::QBusiness::DataSource",
+    },
+    "swf" => {
+        "ListDomains" => "AWS::ApiOnly::SWFDomain",
+        "ListActivityTypes" => "AWS::ApiOnly::SWFActivityType",
+        "ListWorkflowTypes" => "AWS::ApiOnly::SWFWorkflowType",
+    },
+    "route53globalresolver" => {
+        "ListGlobalResolvers" => "AWS::Route53GlobalResolver::GlobalResolver",
+        "ListAccessSources" => "AWS::Route53GlobalResolver::AccessSource",
+        "ListFirewallDomainLists" => "AWS::Route53GlobalResolver::FirewallDomainList",
+        "ListHostedZoneAssociations" => "AWS::Route53GlobalResolver::HostedZoneAssociation",
+        "ListDNSViews" => "AWS::Route53GlobalResolver::DnsView",
+        "ListFirewallRules" => "AWS::Route53GlobalResolver::FirewallRule",
+    },
+    "rbin" => {
+        "ListRules" => "AWS::Rbin::Rule",
+    },
+    "ssm" => {
+        "ListDocuments" => "AWS::SSM::Document",
+        "DescribeMaintenanceWindowTargets" => "AWS::SSM::MaintenanceWindowTarget",
+        "DescribeMaintenanceWindowTasks" => "AWS::SSM::MaintenanceWindowTask",
+    },
+    "s3files" => {
+        "ListAccessPoints" => "AWS::S3Files::AccessPoint",
+    },
+    "sagemaker" => {
+        "ListImageVersions" => "AWS::SageMaker::ImageVersion",
+    },
+    "sesv2" => {
+        "ListEmailIdentityCertificates" => "AWS::SES::EmailIdentityCertificate",
+    },
+    "ram" => {
+        "ListPermissions" => "AWS::RAM::Permission",
+    },
+    "route53-recovery-control-config" => {
+        "ListSafetyRules" => "AWS::Route53RecoveryControl::SafetyRule",
+    },
+    "qconnect" => {
+        "ListAIPrompts" => "AWS::Wisdom::AIPrompt",
+        "ListAIPromptVersions" => "AWS::Wisdom::AIPromptVersion",
+    },
+    "s3tables" => {
+        "ListNamespaces" => "AWS::S3Tables::Namespace",
+    },
+    "securitylake" => {
+        "ListDataLakes" => "AWS::SecurityLake::DataLake",
+    },
+    "service-catalog" => {
+        "ListPrincipalsForPortfolio" => "AWS::ServiceCatalog::PortfolioPrincipalAssociation",
+        "ListConstraintsForPortfolio" => "AWS::ServiceCatalog::LaunchRoleConstraint",
+    },
 ];
 
 const RELATIONS: &[RelationMapping<'static>] = relation_rows![

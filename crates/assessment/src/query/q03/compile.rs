@@ -120,14 +120,10 @@ pub struct ReadPlanTemplate {
 }
 
 impl ReadPlanTemplate {
-    pub fn parameter_types(&self) -> &[ScalarType] {
-        &self.parameter_types
-    }
-    pub fn dependencies(&self) -> &[PlanDependency] {
-        &self.dependencies
-    }
-    pub fn fingerprint(&self) -> [u8; 32] {
-        self.fingerprint
+    read_fields! {
+        borrow parameter_types: &[ScalarType];
+        borrow dependencies: &[PlanDependency];
+        value fingerprint: [u8; 32];
     }
 
     pub fn bind(&self, values: &[Scalar]) -> Result<CompiledReadPlan, BindError> {

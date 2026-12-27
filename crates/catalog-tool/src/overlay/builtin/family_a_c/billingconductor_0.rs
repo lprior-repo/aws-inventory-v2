@@ -1,26 +1,15 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("ListBillingGroups", list_account_items("BillingGroups")?),
-        (
-            "ListCustomLineItems",
-            list_account_items("CustomLineItems")?,
-        ),
-        ("ListPricingPlans", list_account_items("PricingPlans")?),
-        ("ListPricingRules", list_account_items("PricingRules")?),
-    ])
-}
+plans! { part_0 {
+    ("ListBillingGroups", list_account_items("BillingGroups")?),
+    ("ListCustomLineItems", list_account_items("CustomLineItems")?),
+    ("ListPricingPlans", list_account_items("PricingPlans")?),
+    ("ListPricingRules", list_account_items("PricingRules")?),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "TagResource",
-        deferred_missing_binding(
-            &["ResourceArn", "Tags"],
-            "Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed.",
-        ),
-    )])
-}
+plans! { part_1 {
+    ("TagResource", deferred_missing_binding(&["ResourceArn", "Tags"], "Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed.")),
+}}
 
 fn list_account_items(items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
@@ -34,34 +23,16 @@ fn list_account_items(items: &str) -> Result<OperationOverlay, NameError> {
     })
 }
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateAccounts",
-    "BatchAssociateResourcesToCustomLineItem",
-    "BatchDisassociateResourcesFromCustomLineItem",
-    "CreateBillingGroup",
-    "CreateCustomLineItem",
-    "CreatePricingPlan",
-    "CreatePricingRule",
-    "DeleteBillingGroup",
-    "DeleteCustomLineItem",
-    "DeletePricingPlan",
-    "DeletePricingRule",
-    "DisassociateAccounts",
-    "DisassociatePricingRules",
-    "GetBillingGroupCostReport",
-    "GetBillingTransferPreference",
-    "ListCustomLineItemVersions",
-    "ListPricingPlansAssociatedWithPricingRule",
-    "ListPricingRulesAssociatedToPricingPlan",
-    "ListResourcesAssociatedToCustomLineItem",
-    "ListTagsForResource",
-    "UntagResource",
-    "UpdateBillingGroup",
-    "UpdateBillingTransferPreference",
-    "UpdateCustomLineItem",
-    "UpdatePricingPlan",
-    "UpdatePricingRule",
-];
+model_deferrals! { pub(super),
+    AssociateAccounts, BatchAssociateResourcesToCustomLineItem,
+    BatchDisassociateResourcesFromCustomLineItem, CreateBillingGroup, CreateCustomLineItem,
+    CreatePricingPlan, CreatePricingRule, DeleteBillingGroup, DeleteCustomLineItem,
+    DeletePricingPlan, DeletePricingRule, DisassociateAccounts, DisassociatePricingRules,
+    GetBillingGroupCostReport, GetBillingTransferPreference, ListCustomLineItemVersions,
+    ListPricingPlansAssociatedWithPricingRule, ListPricingRulesAssociatedToPricingPlan,
+    ListResourcesAssociatedToCustomLineItem, ListTagsForResource, UntagResource, UpdateBillingGroup,
+    UpdateBillingTransferPreference, UpdateCustomLineItem, UpdatePricingPlan, UpdatePricingRule,
+}
 
 reviewed_deferrals! {
     "AssociatePricingRules" => Requires(&["Arn", "PricingRuleArns"], "Connects an array of PricingRuleArns to a defined PricingPlan . The maximum number PricingRuleArn that can be associated in one call is 30."),

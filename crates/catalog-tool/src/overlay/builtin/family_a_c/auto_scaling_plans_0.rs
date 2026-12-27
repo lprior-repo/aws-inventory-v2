@@ -1,19 +1,9 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "DescribeScalingPlans",
-        OperationOverlay {
-            queryable: vec![path("ScalingPlanName")?, path("ScalingPlanVersion")?],
-            ..read(
-                "ScalingPlans",
-                Identity::Key(vec![path("ScalingPlanName")?, path("ScalingPlanVersion")?]),
-                Scope::Region,
-                token("NextToken", "NextToken")?,
-            )?
-        },
-    )])
-}
+plans! { part_0 {
+    ("DescribeScalingPlans", project!(
+            read("ScalingPlans", Identity::Key(vec![path("ScalingPlanName")?, path("ScalingPlanVersion")?]), Scope::Region, token("NextToken", "NextToken")?)?, ["ScalingPlanName", "ScalingPlanVersion"])),
+}}
 
 reviewed_deferrals! {
     "CreateScalingPlan" => Requires(&["ScalingPlanName", "ApplicationSource", "ScalingInstructions"], "Creates a scaling plan."),

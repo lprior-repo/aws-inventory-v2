@@ -1,61 +1,59 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "BatchUpdateCluster",
-            "CopySnapshot",
-            "CreateACL",
-            "CreateCluster",
-            "CreateMultiRegionCluster",
-            "CreateParameterGroup",
-            "CreateSnapshot",
-            "CreateSubnetGroup",
-            "CreateUser",
-            "DeleteACL",
-            "DeleteCluster",
-            "DeleteMultiRegionCluster",
-            "DeleteParameterGroup",
-            "DeleteSnapshot",
-            "DeleteSubnetGroup",
-            "DeleteUser",
-            "FailoverShard",
-            "PurchaseReservedNodesOffering",
-            "ResetParameterGroup",
-            "TagResource",
-            "UntagResource",
-            "UpdateACL",
-            "UpdateCluster",
-            "UpdateMultiRegionCluster",
-            "UpdateParameterGroup",
-            "UpdateSubnetGroup",
-            "UpdateUser",
+        ops![
+            BatchUpdateCluster,
+            CopySnapshot,
+            CreateACL,
+            CreateCluster,
+            CreateMultiRegionCluster,
+            CreateParameterGroup,
+            CreateSnapshot,
+            CreateSubnetGroup,
+            CreateUser,
+            DeleteACL,
+            DeleteCluster,
+            DeleteMultiRegionCluster,
+            DeleteParameterGroup,
+            DeleteSnapshot,
+            DeleteSubnetGroup,
+            DeleteUser,
+            FailoverShard,
+            PurchaseReservedNodesOffering,
+            ResetParameterGroup,
+            TagResource,
+            UntagResource,
+            UpdateACL,
+            UpdateCluster,
+            UpdateMultiRegionCluster,
+            UpdateParameterGroup,
+            UpdateSubnetGroup,
+            UpdateUser
         ],
         DenyReason::Mutating,
     ),
-    Group::summary(&[
-        "DescribeEngineVersions",
-        "DescribeEvents",
-        "DescribeMultiRegionParameterGroups",
-        "DescribeReservedNodes",
-        "DescribeReservedNodesOfferings",
-        "DescribeServiceUpdates",
+    Group::summary(ops![
+        DescribeEngineVersions,
+        DescribeEvents,
+        DescribeMultiRegionParameterGroups,
+        DescribeReservedNodes,
+        DescribeReservedNodesOfferings,
+        DescribeServiceUpdates
     ]),
     Group::context(
-        &["DescribeMultiRegionParameters"],
+        ops![DescribeMultiRegionParameters],
         "MultiRegionParameterGroupName",
     ),
-    Group::context(&["DescribeParameters"], "ParameterGroupName"),
+    Group::context(ops![DescribeParameters], "ParameterGroupName"),
     Group::context(
-        &["ListAllowedMultiRegionClusterUpdates"],
+        ops![ListAllowedMultiRegionClusterUpdates],
         "MultiRegionClusterName",
     ),
-    Group::context(&["ListAllowedNodeTypeUpdates"], "ClusterName"),
-    Group::context(&["ListTags"], "ResourceArn"),
+    Group::context(ops![ListAllowedNodeTypeUpdates], "ClusterName"),
+    Group::context(ops![ListTags], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -137,6 +135,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("memorydb", GROUPS, RESOURCES)
-}
+define_overlay!("memorydb", GROUPS, RESOURCES);

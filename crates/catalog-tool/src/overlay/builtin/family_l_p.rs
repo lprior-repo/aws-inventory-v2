@@ -1,3 +1,15 @@
+macro_rules! ops {
+    ($($operation:ident),* $(,)?) => { &[$(stringify!($operation)),*] };
+}
+
+macro_rules! define_overlay {
+    ($service:literal, $groups:ident, $resources:expr) => {
+        pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+            super::policy::compile($service, $groups, $resources)
+        }
+    };
+}
+
 mod lakeformation;
 mod lambda_core;
 mod lambda_microvms;

@@ -22,30 +22,10 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CreateComponent",
-    "CreateForm",
-    "CreateTheme",
-    "DeleteComponent",
-    "DeleteForm",
-    "DeleteTheme",
-    "ExchangeCodeForToken",
-    "GetCodegenJob",
-    "GetComponent",
-    "GetForm",
-    "GetMetadata",
-    "GetTheme",
-    "ListCodegenJobs",
-    "ListComponents",
-    "ListForms",
-    "ListTagsForResource",
-    "ListThemes",
-    "PutMetadataFlag",
-    "RefreshToken",
-    "StartCodegenJob",
-    "TagResource",
-    "UntagResource",
-    "UpdateComponent",
-    "UpdateForm",
-    "UpdateTheme",
-];
+model_deferrals! { pub(super),
+    CreateComponent, CreateForm, CreateTheme, DeleteComponent, DeleteForm, DeleteTheme,
+    ExchangeCodeForToken, GetCodegenJob, GetComponent, GetForm, GetMetadata, GetTheme,
+    ListCodegenJobs, ListComponents, ListForms, ListTagsForResource, ListThemes, PutMetadataFlag,
+    RefreshToken, StartCodegenJob, TagResource, UntagResource, UpdateComponent, UpdateForm,
+    UpdateTheme,
+}

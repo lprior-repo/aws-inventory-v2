@@ -1,8 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![("ListAttendees", denied(DenyReason::Secret))])
-}
+plans! { part_0 {
+    ("ListAttendees", denied(DenyReason::Secret)),
+}}
 
 reviewed_deferrals! {
     "BatchCreateAttendee" => Requires(&["MeetingId", "Attendees"], "Creates up to 100 attendees for an active Amazon Chime SDK meeting. For more information about the Amazon Chime SDK, see Using the Amazon Chime SDK in the Amazon Chime Developer Guide ."),

@@ -1,11 +1,9 @@
-use super::policy::{Group, compile};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::policy::Group;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[Group::defer(
-    &["GetEntitlements"],
+    ops![GetEntitlements],
     "GetEntitlements requires seller ProductCode; no product discovery or account-scoped inventory operation supplies it.",
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("marketplace-entitlement-service", GROUPS, &[])
-}
+define_overlay!("marketplace-entitlement-service", GROUPS, &[]);

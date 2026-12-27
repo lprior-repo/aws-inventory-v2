@@ -4,40 +4,7 @@ use crate::overlay::{NameError, ServiceOverlay};
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "verifiedpermissions",
-        vec![
-            (
-                "GetIdentitySource",
-                verifiedpermissions_plans_1::get_identity_source()?,
-            ),
-            (
-                "GetPolicyStore",
-                verifiedpermissions_plans_1::get_policy_store()?,
-            ),
-            (
-                "GetPolicyStoreAlias",
-                verifiedpermissions_plans_1::get_policy_store_alias()?,
-            ),
-            (
-                "ListIdentitySources",
-                verifiedpermissions_plans_1::list_identity_sources()?,
-            ),
-            (
-                "ListPolicies",
-                verifiedpermissions_plans_1::list_policies()?,
-            ),
-            (
-                "ListPolicyStoreAliases",
-                verifiedpermissions_plans_1::list_policy_store_aliases()?,
-            ),
-            (
-                "ListPolicyStores",
-                verifiedpermissions_plans_1::list_policy_stores()?,
-            ),
-            (
-                "ListPolicyTemplates",
-                verifiedpermissions_plans_1::list_policy_templates()?,
-            ),
-        ],
+        verifiedpermissions_plans_1::plans()?,
         &[
             (
                 "CreateIdentitySource CreatePolicy CreatePolicyStore CreatePolicyStoreAlias CreatePolicyTemplate DeleteIdentitySource DeletePolicy DeletePolicyStore DeletePolicyStoreAlias DeletePolicyTemplate PutSchema TagResource UntagResource UpdateIdentitySource UpdatePolicy UpdatePolicyStore UpdatePolicyTemplate",

@@ -1,139 +1,125 @@
-use super::{bind, inventory, path, paths, regional_arn, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn get_assistant() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("assistant", "assistantArn")?;
-    operation.queryable = paths(&[
-        "assistantId",
+const ROWS: &[Row] = &[
+    Row::arn(
+        "GetAssistant",
+        "assistant",
         "assistantArn",
-        "name",
-        "type",
-        "status",
-        "description",
-    ])?;
-    operation.tags = Some(path("tags")?);
-    bind(
-        &mut operation,
+        None,
+        &[
+            "assistantId",
+            "assistantArn",
+            "name",
+            "type",
+            "status",
+            "description",
+        ],
+    )
+    .tags("tags")
+    .bind(&[BindingSpec::From(
         "assistantId",
         "ListAssistants",
         "assistantId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn get_assistant_association() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    )]),
+    Row::arn(
+        "GetAssistantAssociation",
         "assistantAssociation",
-        Identity::Arn(path("assistantAssociationArn")?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "assistantAssociationId",
         "assistantAssociationArn",
-        "assistantId",
-        "assistantArn",
-        "associationType",
-        "associationData.knowledgeBaseAssociation.knowledgeBaseArn",
-    ])?;
-    operation.tags = Some(path("tags")?);
-    bind(
-        &mut operation,
-        "assistantAssociationId",
-        "ListAssistantAssociations",
-        "assistantAssociationId",
-    )?;
-    bind(
-        &mut operation,
-        "assistantId",
-        "ListAssistantAssociations",
-        "assistantId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn get_knowledge_base() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("knowledgeBase", "knowledgeBaseArn")?;
-    operation.queryable = paths(&[
-        "knowledgeBaseId",
+        None,
+        &[
+            "assistantAssociationId",
+            "assistantAssociationArn",
+            "assistantId",
+            "assistantArn",
+            "associationType",
+            "associationData.knowledgeBaseAssociation.knowledgeBaseArn",
+        ],
+    )
+    .tags("tags")
+    .bind(&[
+        BindingSpec::From(
+            "assistantAssociationId",
+            "ListAssistantAssociations",
+            "assistantAssociationId",
+        ),
+        BindingSpec::From("assistantId", "ListAssistantAssociations", "assistantId"),
+    ]),
+    Row::arn(
+        "GetKnowledgeBase",
+        "knowledgeBase",
         "knowledgeBaseArn",
-        "name",
-        "knowledgeBaseType",
-        "status",
-        "description",
-    ])?;
-    operation.tags = Some(path("tags")?);
-    bind(
-        &mut operation,
+        None,
+        &[
+            "knowledgeBaseId",
+            "knowledgeBaseArn",
+            "name",
+            "knowledgeBaseType",
+            "status",
+            "description",
+        ],
+    )
+    .tags("tags")
+    .bind(&[BindingSpec::From(
         "knowledgeBaseId",
         "ListKnowledgeBases",
         "knowledgeBaseId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn list_assistant_associations() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    )]),
+    Row::arn(
+        "ListAssistantAssociations",
         "assistantAssociationSummaries",
-        Identity::Arn(path("assistantAssociationArn")?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "assistantAssociationId",
         "assistantAssociationArn",
-        "assistantId",
-        "assistantArn",
-        "associationType",
-        "associationData.knowledgeBaseAssociation.knowledgeBaseArn",
-    ])?;
-    operation.tags = Some(path("tags")?);
-    operation.page_size = Some(100);
-    bind(
-        &mut operation,
+        Some(("nextToken", "nextToken")),
+        &[
+            "assistantAssociationId",
+            "assistantAssociationArn",
+            "assistantId",
+            "assistantArn",
+            "associationType",
+            "associationData.knowledgeBaseAssociation.knowledgeBaseArn",
+        ],
+    )
+    .tags("tags")
+    .bind(&[BindingSpec::From(
         "assistantId",
         "ListAssistants",
         "assistantId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn list_assistants() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    )])
+    .page(100),
+    Row::arn(
+        "ListAssistants",
         "assistantSummaries",
-        Identity::Arn(path("assistantArn")?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "assistantId",
         "assistantArn",
-        "name",
-        "type",
-        "status",
-        "description",
-    ])?;
-    operation.tags = Some(path("tags")?);
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_knowledge_bases() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        Some(("nextToken", "nextToken")),
+        &[
+            "assistantId",
+            "assistantArn",
+            "name",
+            "type",
+            "status",
+            "description",
+        ],
+    )
+    .tags("tags")
+    .page(100),
+    Row::arn(
+        "ListKnowledgeBases",
         "knowledgeBaseSummaries",
-        Identity::Arn(path("knowledgeBaseArn")?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "knowledgeBaseId",
         "knowledgeBaseArn",
-        "name",
-        "knowledgeBaseType",
-        "status",
-        "description",
-    ])?;
-    operation.tags = Some(path("tags")?);
-    operation.page_size = Some(100);
-    Ok(operation)
+        Some(("nextToken", "nextToken")),
+        &[
+            "knowledgeBaseId",
+            "knowledgeBaseArn",
+            "name",
+            "knowledgeBaseType",
+            "status",
+            "description",
+        ],
+    )
+    .tags("tags")
+    .page(100),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

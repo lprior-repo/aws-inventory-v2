@@ -59,20 +59,11 @@ impl<'a> ResolvedRate<'a> {
         })
     }
 
-    pub const fn source(self) -> &'a PriceIndex {
-        self.source
-    }
-
-    pub const fn offer(self) -> &'a SkuOffer {
-        self.offer
-    }
-
-    pub const fn rate(self) -> &'a IndexedRate {
-        self.rate
-    }
-
-    pub const fn metadata(self) -> RateMetadata<'a> {
-        self.metadata
+    read_fields! {
+        const_take source: &'a PriceIndex;
+        const_take offer: &'a SkuOffer;
+        const_take rate: &'a IndexedRate;
+        const_take metadata: RateMetadata<'a>;
     }
 }
 

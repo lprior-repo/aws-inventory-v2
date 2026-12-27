@@ -1,288 +1,116 @@
 use super::support::*;
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetCustomModel",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("modelIdentifier", "ListCustomModels", "modelArn")?,
-                queryable: vec![path("modelArn")?],
-                ..super::regional_arn("$", "modelArn", None)?
-            },
-        ),
-        (
-            "GetImportedModel",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("modelIdentifier", "ListImportedModels", "modelArn")?,
-                queryable: vec![path("modelArn")?],
-                ..super::regional_arn("$", "modelArn", None)?
-            },
-        ),
-        (
-            "GetProvisionedModelThroughput",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "provisionedModelId",
-                    "ListProvisionedModelThroughputs",
-                    "provisionedModelArn",
-                )?,
-                queryable: vec![path("provisionedModelArn")?],
-                ..super::regional_arn("$", "provisionedModelArn", None)?
-            },
-        ),
-    ])
-}
+plans! { part_1 {
+    ("GetCustomModel", project!(
+            super::regional_arn("$", "modelArn", None)?, ["modelArn"],
+            expand: from_binding("modelIdentifier", "ListCustomModels", "modelArn")?)),
+    ("GetImportedModel", project!(
+            super::regional_arn("$", "modelArn", None)?, ["modelArn"],
+            expand: from_binding("modelIdentifier", "ListImportedModels", "modelArn")?)),
+    ("GetProvisionedModelThroughput", project!(
+            super::regional_arn("$", "provisionedModelArn", None)?, ["provisionedModelArn"],
+            expand: from_binding( "provisionedModelId", "ListProvisionedModelThroughputs", "provisionedModelArn", )?)),
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "ListAdvancedPromptOptimizationJobs",
-            "jobSummaries",
-            "jobArn",
-            "nextToken",
-        )?,
-        arn_listing(
-            "ListAutomatedReasoningPolicies",
-            "automatedReasoningPolicySummaries",
-            "policyArn",
-            "nextToken",
-        )?,
-        arn_listing(
-            "ListCustomModelDeployments",
-            "modelDeploymentSummaries",
-            "customModelDeploymentArn",
-            "nextToken",
-        )?,
-        (
-            "ListCustomModels",
-            OperationOverlay {
-                queryable: vec![path("modelArn")?],
-                fixed: [(path("isOwned")?, FixedValue::Boolean(true))]
-                    .into_iter()
-                    .collect(),
-                ..super::regional_arn(
-                    "modelSummaries",
-                    "modelArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        arn_listing("ListEvaluationJobs", "jobSummaries", "jobArn", "nextToken")?,
-        arn_listing("ListGuardrails", "guardrails", "arn", "nextToken")?,
-        arn_listing(
-            "ListImportedModels",
-            "modelSummaries",
-            "modelArn",
-            "nextToken",
-        )?,
-        (
-            "ListInferenceProfiles",
-            OperationOverlay {
-                fixed: [(
-                    path("typeEquals")?,
-                    FixedValue::String("APPLICATION".to_owned()),
-                )]
+plans! { part_2 {
+    arn_listing("ListAdvancedPromptOptimizationJobs", "jobSummaries", "jobArn", "nextToken")?,
+    arn_listing("ListAutomatedReasoningPolicies", "automatedReasoningPolicySummaries", "policyArn", "nextToken")?,
+    arn_listing("ListCustomModelDeployments", "modelDeploymentSummaries", "customModelDeploymentArn", "nextToken")?,
+    ("ListCustomModels", OperationOverlay {
+            queryable: vec![path("modelArn")?],
+            fixed: [(path("isOwned")?, FixedValue::Boolean(true))]
                 .into_iter()
                 .collect(),
-                queryable: vec![path("inferenceProfileArn")?],
-                ..super::regional_arn(
-                    "inferenceProfileSummaries",
-                    "inferenceProfileArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-    ])
-}
+            ..super::regional_arn(
+                "modelSummaries",
+                "modelArn",
+                Some(("nextToken", "nextToken")),
+            )?
+        }),
+    arn_listing("ListEvaluationJobs", "jobSummaries", "jobArn", "nextToken")?,
+    arn_listing("ListGuardrails", "guardrails", "arn", "nextToken")?,
+    arn_listing("ListImportedModels", "modelSummaries", "modelArn", "nextToken")?,
+    ("ListInferenceProfiles", OperationOverlay {
+            fixed: [(
+                path("typeEquals")?,
+                FixedValue::String("APPLICATION".to_owned()),
+            )]
+            .into_iter()
+            .collect(),
+            queryable: vec![path("inferenceProfileArn")?],
+            ..super::regional_arn(
+                "inferenceProfileSummaries",
+                "inferenceProfileArn",
+                Some(("nextToken", "nextToken")),
+            )?
+        }),
+}}
 
-pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "ListMarketplaceModelEndpoints",
-            "marketplaceModelEndpoints",
-            "endpointArn",
-            "nextToken",
-        )?,
-        arn_listing(
-            "ListModelCopyJobs",
-            "modelCopyJobSummaries",
-            "jobArn",
-            "nextToken",
-        )?,
-        arn_listing(
-            "ListModelCustomizationJobs",
-            "modelCustomizationJobSummaries",
-            "jobArn",
-            "nextToken",
-        )?,
-        arn_listing(
-            "ListModelImportJobs",
-            "modelImportJobSummaries",
-            "jobArn",
-            "nextToken",
-        )?,
-        arn_listing(
-            "ListModelInvocationJobs",
-            "invocationJobSummaries",
-            "jobArn",
-            "nextToken",
-        )?,
-        (
-            "ListPromptRouters",
-            OperationOverlay {
-                fixed: [(path("type")?, FixedValue::String("custom".to_owned()))]
-                    .into_iter()
-                    .collect(),
-                ..super::regional_arn(
-                    "promptRouterSummaries",
-                    "promptRouterArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        arn_listing(
-            "ListProvisionedModelThroughputs",
-            "provisionedModelSummaries",
-            "provisionedModelArn",
-            "nextToken",
-        )?,
-    ])
-}
+plans! { part_3 {
+    arn_listing("ListMarketplaceModelEndpoints", "marketplaceModelEndpoints", "endpointArn", "nextToken")?,
+    arn_listing("ListModelCopyJobs", "modelCopyJobSummaries", "jobArn", "nextToken")?,
+    arn_listing("ListModelCustomizationJobs", "modelCustomizationJobSummaries", "jobArn", "nextToken")?,
+    arn_listing("ListModelImportJobs", "modelImportJobSummaries", "jobArn", "nextToken")?,
+    arn_listing("ListModelInvocationJobs", "invocationJobSummaries", "jobArn", "nextToken")?,
+    ("ListPromptRouters", OperationOverlay {
+            fixed: [(path("type")?, FixedValue::String("custom".to_owned()))]
+                .into_iter()
+                .collect(),
+            ..super::regional_arn(
+                "promptRouterSummaries",
+                "promptRouterArn",
+                Some(("nextToken", "nextToken")),
+            )?
+        }),
+    arn_listing("ListProvisionedModelThroughputs", "provisionedModelSummaries", "provisionedModelArn", "nextToken")?,
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "BatchDeleteAdvancedPromptOptimizationJob",
-    "CancelAutomatedReasoningPolicyBuildWorkflow",
-    "CreateAdvancedPromptOptimizationJob",
-    "CreateAutomatedReasoningPolicy",
-    "CreateAutomatedReasoningPolicyTestCase",
-    "CreateAutomatedReasoningPolicyVersion",
-    "CreateCustomModel",
-    "CreateCustomModelDeployment",
-    "CreateEvaluationJob",
-    "CreateFoundationModelAgreement",
-    "CreateGuardrail",
-    "CreateGuardrailVersion",
-    "CreateInferenceProfile",
-    "CreateMarketplaceModelEndpoint",
-    "CreateModelCustomizationJob",
-    "CreateModelImportJob",
-    "CreateModelInvocationJob",
-    "CreatePromptRouter",
-    "DeleteAutomatedReasoningPolicy",
-    "DeleteAutomatedReasoningPolicyBuildWorkflow",
-    "DeleteAutomatedReasoningPolicyTestCase",
-    "DeleteCustomModelDeployment",
-    "DeleteEnforcedGuardrailConfiguration",
-    "DeleteFoundationModelAgreement",
-    "DeleteGuardrail",
-    "DeleteMarketplaceModelEndpoint",
-    "DeletePromptRouter",
-    "DeleteResourcePolicy",
-    "DeregisterMarketplaceModelEndpoint",
-    "ExportAutomatedReasoningPolicyVersion",
-    "GetAdvancedPromptOptimizationJob",
-    "GetAutomatedReasoningPolicy",
-    "GetAutomatedReasoningPolicyAnnotations",
-    "GetAutomatedReasoningPolicyBuildWorkflow",
-    "GetAutomatedReasoningPolicyBuildWorkflowResultAssets",
-    "GetAutomatedReasoningPolicyNextScenario",
-    "GetAutomatedReasoningPolicyTestCase",
-    "GetAutomatedReasoningPolicyTestResult",
-    "GetCustomModelDeployment",
-    "GetEvaluationJob",
-    "GetFoundationModel",
-    "GetFoundationModelAvailability",
-    "GetGuardrail",
-    "GetMarketplaceModelEndpoint",
-    "GetModelInvocationJob",
-    "GetPromptRouter",
-    "GetResourcePolicy",
-    "ListAutomatedReasoningPolicyBuildWorkflows",
-    "ListAutomatedReasoningPolicyTestCases",
-    "ListAutomatedReasoningPolicyTestResults",
-    "ListFoundationModelAgreementOffers",
-    "PutAccountDataRetention",
-    "PutEnforcedGuardrailConfiguration",
-    "PutModelInvocationLoggingConfiguration",
-    "PutResourcePolicy",
-    "PutUseCaseForModelAccess",
-    "RegisterMarketplaceModelEndpoint",
-    "StartAutomatedReasoningPolicyBuildWorkflow",
-    "StartAutomatedReasoningPolicyTestWorkflow",
-    "StopAdvancedPromptOptimizationJob",
-    "StopEvaluationJob",
-    "UpdateAutomatedReasoningPolicy",
-    "UpdateAutomatedReasoningPolicyAnnotations",
-    "UpdateAutomatedReasoningPolicyTestCase",
-    "UpdateCustomModelDeployment",
-    "UpdateMarketplaceModelEndpoint",
-];
-pub(super) fn part_5() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing("ListProjects", "projectSummaries", "arn", "nextToken")?,
-        (
-            "GetProject",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("projectIdentifier", "ListProjects", "arn")?,
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("$", "arn", None)?
-            },
-        ),
-        key_listing(
-            "ListTrustedAccessPrograms",
-            "programSummaries",
-            "programId",
-            "nextToken",
-        )?,
-        (
-            "GetTrustedAccessProgram",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "programIdentifier",
-                    "ListTrustedAccessPrograms",
-                    "programId",
-                )?,
-                queryable: vec![path("programId")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("programId")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        (
-            "GetAccountDataRetentionStorage",
-            denied(DenyReason::Content),
-        ),
-        (
-            "GetOrganizationDataRetentionStorage",
-            denied(DenyReason::Content),
-        ),
-        (
-            "GetProjectDataRetentionStorage",
-            denied(DenyReason::Content),
-        ),
-        (
-            "GetTrustedAccessProgramAccountEnrollment",
-            denied(DenyReason::Content),
-        ),
-        (
-            "GetTrustedAccessProgramOrganizationEnrollment",
-            denied(DenyReason::Content),
-        ),
-        (
-            "GetTrustedAccessProgramProjectEnrollment",
-            denied(DenyReason::Content),
-        ),
-    ])
+model_deferrals! { pub(super),
+    BatchDeleteAdvancedPromptOptimizationJob, CancelAutomatedReasoningPolicyBuildWorkflow,
+    CreateAdvancedPromptOptimizationJob, CreateAutomatedReasoningPolicy,
+    CreateAutomatedReasoningPolicyTestCase, CreateAutomatedReasoningPolicyVersion,
+    CreateCustomModel, CreateCustomModelDeployment, CreateEvaluationJob,
+    CreateFoundationModelAgreement, CreateGuardrail, CreateGuardrailVersion, CreateInferenceProfile,
+    CreateMarketplaceModelEndpoint, CreateModelCustomizationJob, CreateModelImportJob,
+    CreateModelInvocationJob, CreatePromptRouter, DeleteAutomatedReasoningPolicy,
+    DeleteAutomatedReasoningPolicyBuildWorkflow, DeleteAutomatedReasoningPolicyTestCase,
+    DeleteCustomModelDeployment, DeleteEnforcedGuardrailConfiguration,
+    DeleteFoundationModelAgreement, DeleteGuardrail, DeleteMarketplaceModelEndpoint,
+    DeletePromptRouter, DeleteResourcePolicy, DeregisterMarketplaceModelEndpoint,
+    ExportAutomatedReasoningPolicyVersion, GetAdvancedPromptOptimizationJob,
+    GetAutomatedReasoningPolicy, GetAutomatedReasoningPolicyAnnotations,
+    GetAutomatedReasoningPolicyBuildWorkflow, GetAutomatedReasoningPolicyBuildWorkflowResultAssets,
+    GetAutomatedReasoningPolicyNextScenario, GetAutomatedReasoningPolicyTestCase,
+    GetAutomatedReasoningPolicyTestResult, GetCustomModelDeployment, GetEvaluationJob,
+    GetFoundationModel, GetFoundationModelAvailability, GetGuardrail, GetMarketplaceModelEndpoint,
+    GetModelInvocationJob, GetPromptRouter, GetResourcePolicy,
+    ListAutomatedReasoningPolicyBuildWorkflows, ListAutomatedReasoningPolicyTestCases,
+    ListAutomatedReasoningPolicyTestResults, ListFoundationModelAgreementOffers,
+    PutAccountDataRetention, PutEnforcedGuardrailConfiguration,
+    PutModelInvocationLoggingConfiguration, PutResourcePolicy, PutUseCaseForModelAccess,
+    RegisterMarketplaceModelEndpoint, StartAutomatedReasoningPolicyBuildWorkflow,
+    StartAutomatedReasoningPolicyTestWorkflow, StopAdvancedPromptOptimizationJob, StopEvaluationJob,
+    UpdateAutomatedReasoningPolicy, UpdateAutomatedReasoningPolicyAnnotations,
+    UpdateAutomatedReasoningPolicyTestCase, UpdateCustomModelDeployment,
+    UpdateMarketplaceModelEndpoint,
 }
+plans! { part_5 {
+    arn_listing("ListProjects", "projectSummaries", "arn", "nextToken")?,
+    ("GetProject", project!(
+            super::regional_arn("$", "arn", None)?, ["arn"],
+            expand: from_binding("projectIdentifier", "ListProjects", "arn")?)),
+    key_listing("ListTrustedAccessPrograms", "programSummaries", "programId", "nextToken")?,
+    ("GetTrustedAccessProgram", project!(
+            read("$", keys(&["programId"])?, Scope::Region, Paginator::None)?, ["programId"],
+            expand: from_binding( "programIdentifier", "ListTrustedAccessPrograms", "programId", )?)),
+    ("GetAccountDataRetentionStorage", denied(DenyReason::Content)),
+    ("GetOrganizationDataRetentionStorage", denied(DenyReason::Content)),
+    ("GetProjectDataRetentionStorage", denied(DenyReason::Content)),
+    ("GetTrustedAccessProgramAccountEnrollment", denied(DenyReason::Content)),
+    ("GetTrustedAccessProgramOrganizationEnrollment", denied(DenyReason::Content)),
+    ("GetTrustedAccessProgramProjectEnrollment", denied(DenyReason::Content)),
+}}
 
 reviewed_deferrals! {
     "BatchDeleteEvaluationJob" => Requires(&["jobIdentifiers"], "Deletes a batch of evaluation jobs. An evaluation job can only be deleted if it has following status FAILED , COMPLETED , and STOPPED . You can request up to 25 model evaluation jobs be deleted in a single request."),

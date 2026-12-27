@@ -235,16 +235,10 @@ pub struct TeamTagEvidenceState<'a> {
 }
 
 impl<'a> TeamTagEvidenceState<'a> {
-    pub const fn disposition(self) -> decision::EvidenceDisposition {
-        self.disposition
-    }
-
-    pub const fn tag(self) -> Option<&'a Tag> {
-        self.tag
-    }
-
-    pub const fn claim_source(self) -> Option<TagSource> {
-        self.claim_source
+    read_fields! {
+        const_take disposition: decision::EvidenceDisposition;
+        const_take tag: Option<&'a Tag>;
+        const_take claim_source: Option<TagSource>;
     }
 }
 
@@ -288,28 +282,13 @@ pub struct TeamTagEvidence<'a> {
 }
 
 impl<'a> TeamTagEvidence<'a> {
-    pub const fn coverage(&self) -> TagCoverage {
-        self.coverage
-    }
-
-    pub const fn observation(&self) -> &'a TagObservation {
-        self.observation
-    }
-
-    pub const fn precedence(&self) -> &'static [OrderedStrategy; 8] {
-        self.precedence
-    }
-
-    pub const fn tags(&self) -> &'a [Tag] {
-        self.tags
-    }
-
-    pub const fn configured_claim(&self) -> TeamTagEvidenceState<'a> {
-        self.configured_claim
-    }
-
-    pub const fn ordered_evidence(&self) -> &[OrderedTagEvidence<'a>; 8] {
-        &self.ordered_evidence
+    read_fields! {
+        const_value coverage: TagCoverage;
+        const_value observation: &'a TagObservation;
+        const_value precedence: &'static [OrderedStrategy; 8];
+        const_value tags: &'a [Tag];
+        const_value configured_claim: TeamTagEvidenceState<'a>;
+        const_borrow ordered_evidence: &[OrderedTagEvidence<'a>; 8];
     }
 }
 

@@ -1,39 +1,37 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateContainer",
-            "DeleteContainer",
-            "DeleteContainerPolicy",
-            "DeleteCorsPolicy",
-            "DeleteLifecyclePolicy",
-            "DeleteMetricPolicy",
-            "PutContainerPolicy",
-            "PutCorsPolicy",
-            "PutLifecyclePolicy",
-            "PutMetricPolicy",
-            "StartAccessLogging",
-            "StopAccessLogging",
-            "TagResource",
-            "UntagResource",
+        ops![
+            CreateContainer,
+            DeleteContainer,
+            DeleteContainerPolicy,
+            DeleteCorsPolicy,
+            DeleteLifecyclePolicy,
+            DeleteMetricPolicy,
+            PutContainerPolicy,
+            PutCorsPolicy,
+            PutLifecyclePolicy,
+            PutMetricPolicy,
+            StartAccessLogging,
+            StopAccessLogging,
+            TagResource,
+            UntagResource
         ],
         DenyReason::Mutating,
     ),
     Group::context(
-        &[
-            "GetContainerPolicy",
-            "GetCorsPolicy",
-            "GetLifecyclePolicy",
-            "GetMetricPolicy",
+        ops![
+            GetContainerPolicy,
+            GetCorsPolicy,
+            GetLifecyclePolicy,
+            GetMetricPolicy
         ],
         "ContainerName",
     ),
-    Group::context(&["ListTagsForResource"], "Resource"),
+    Group::context(ops![ListTagsForResource], "Resource"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -58,6 +56,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mediastore", GROUPS, RESOURCES)
-}
+define_overlay!("mediastore", GROUPS, RESOURCES);

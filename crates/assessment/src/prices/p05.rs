@@ -132,16 +132,10 @@ pub struct StorageInclusions<'a> {
 }
 
 impl<'a> StorageInclusions<'a> {
-    pub const fn volume_api_name(self) -> &'a str {
-        self.volume_api_name
-    }
-
-    pub const fn included_iops(self) -> DecimalScaled {
-        self.included_iops
-    }
-
-    pub const fn included_throughput(self) -> DecimalScaled {
-        self.included_throughput
+    read_fields! {
+        const_take volume_api_name: &'a str;
+        const_take included_iops: DecimalScaled;
+        const_take included_throughput: DecimalScaled;
     }
 }
 
@@ -160,36 +154,15 @@ pub struct StoragePrice<'a> {
 }
 
 impl StoragePrice<'_> {
-    pub const fn source(&self) -> &PriceIndex {
-        self.source
-    }
-
-    pub const fn capacity_offer(&self) -> &SkuOffer {
-        self.capacity_offer
-    }
-
-    pub const fn iops_offer(&self) -> &SkuOffer {
-        self.iops_offer
-    }
-
-    pub const fn throughput_offer(&self) -> &SkuOffer {
-        self.throughput_offer
-    }
-
-    pub const fn inclusions(&self) -> StorageInclusions<'_> {
-        self.inclusions
-    }
-
-    pub const fn capacity(&self) -> &TieredPrice<'_> {
-        &self.capacity
-    }
-
-    pub const fn excess_iops(&self) -> &TieredPrice<'_> {
-        &self.excess_iops
-    }
-
-    pub const fn excess_throughput(&self) -> &TieredPrice<'_> {
-        &self.excess_throughput
+    read_fields! {
+        const_value source: &PriceIndex;
+        const_value capacity_offer: &SkuOffer;
+        const_value iops_offer: &SkuOffer;
+        const_value throughput_offer: &SkuOffer;
+        const_value inclusions: StorageInclusions<'_>;
+        const_borrow capacity: &TieredPrice<'_>;
+        const_borrow excess_iops: &TieredPrice<'_>;
+        const_borrow excess_throughput: &TieredPrice<'_>;
     }
 
     pub fn matches_meter(&self, usage: &str, service_code: &str) -> bool {

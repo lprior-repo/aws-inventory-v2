@@ -1,20 +1,16 @@
-use super::policy::{Group, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::Group;
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[Group::deny(
-    &[
-        "PutActionInteractions",
-        "PutActions",
-        "PutEvents",
-        "PutItems",
-        "PutUsers",
+    ops![
+        PutActionInteractions,
+        PutActions,
+        PutEvents,
+        PutItems,
+        PutUsers
     ],
     DenyReason::Mutating,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("personalize-events", GROUPS, &[])
-}
+define_overlay!("personalize-events", GROUPS, &[]);

@@ -1,44 +1,15 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListExtensions",
-            deferred(
-                "Lists the AWS-published extension catalog (release notes, documentation links), which is reference data rather than account-owned resources.",
-            ),
-        ),
-        (
-            "ListProfileEntries",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("profileIdentifier", "ListProfiles", "id")?,
-                queryable: vec![path("arn")?, path("name")?],
-                ..super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListProfiles",
-            OperationOverlay {
-                queryable: vec![path("arn")?, path("id")?, path("name")?],
-                ..super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("ListExtensions", deferred("Lists the AWS-published extension catalog (release notes, documentation links), which is reference data rather than account-owned resources.")),
+    ("ListProfileEntries", project!(
+            super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?, ["arn", "name"],
+            expand: from_binding("profileIdentifier", "ListProfiles", "id")?)),
+    ("ListProfiles", project!(super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?, ["arn", "id", "name"])),
+}}
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CreateProfile",
-    "CreateProfileEntry",
-    "DeleteProfile",
-    "DeleteProfileEntry",
-    "GetExtension",
-    "GetProfile",
-    "GetProfileEntry",
-    "ListExtensionVersions",
-    "ListTagsForResource",
-    "TagResource",
-    "UntagResource",
-    "UpdateProfile",
-    "UpdateProfileEntry",
-];
+model_deferrals! { pub(super),
+    CreateProfile, CreateProfileEntry, DeleteProfile, DeleteProfileEntry, GetExtension, GetProfile,
+    GetProfileEntry, ListExtensionVersions, ListTagsForResource, TagResource, UntagResource,
+    UpdateProfile, UpdateProfileEntry,
+}

@@ -1,40 +1,38 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CancelSession",
-            "CreateApprovalTeam",
-            "CreateIdentitySource",
-            "DeleteIdentitySource",
-            "DeleteInactiveApprovalTeamVersion",
-            "StartActiveApprovalTeamDeletion",
-            "StartApprovalTeamBaseline",
-            "TagResource",
-            "UntagResource",
-            "UpdateApprovalTeam",
+        ops![
+            CancelSession,
+            CreateApprovalTeam,
+            CreateIdentitySource,
+            DeleteIdentitySource,
+            DeleteInactiveApprovalTeamVersion,
+            StartActiveApprovalTeamDeletion,
+            StartApprovalTeamBaseline,
+            TagResource,
+            UntagResource,
+            UpdateApprovalTeam
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetApprovalTeam"], "Arn"),
-    Group::context(&["GetIdentitySource"], "IdentitySourceArn"),
-    Group::context(&["GetPolicyVersion"], "PolicyVersionArn"),
+    Group::context(ops![GetApprovalTeam], "Arn"),
+    Group::context(ops![GetIdentitySource], "IdentitySourceArn"),
+    Group::context(ops![GetPolicyVersion], "PolicyVersionArn"),
     Group::context(
-        &["GetResourcePolicy"],
+        ops![GetResourcePolicy],
         "ResourceArn, PolicyName, PolicyType",
     ),
-    Group::context(&["GetSession"], "SessionArn"),
-    Group::summary(&["ListPolicies"]),
-    Group::context(&["ListPolicyVersions"], "PolicyArn"),
+    Group::context(ops![GetSession], "SessionArn"),
+    Group::summary(ops![ListPolicies]),
+    Group::context(ops![ListPolicyVersions], "PolicyArn"),
     Group::context(
-        &["ListResourcePolicies", "ListTagsForResource"],
+        ops![ListResourcePolicies, ListTagsForResource],
         "ResourceArn",
     ),
-    Group::context(&["ListSessions"], "ApprovalTeamArn"),
+    Group::context(ops![ListSessions], "ApprovalTeamArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -56,6 +54,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mpa", GROUPS, RESOURCES)
-}
+define_overlay!("mpa", GROUPS, RESOURCES);

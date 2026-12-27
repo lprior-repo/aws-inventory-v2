@@ -1,13 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![arn_listing(
-        "ListApplications",
-        "applications",
-        "applicationArn",
-        "nextToken",
-    )?])
-}
+plans! { part_0 {
+    arn_listing("ListApplications", "applications", "applicationArn", "nextToken")?,
+}}
 
 reviewed_deferrals! {
     "CreateApplication" => Requires(&["identitySource"], "Creates an account access manager instance and its Amazon Web Services account access application in the associated IAM Identity Center instance. This operation is idempotent; calling it multiple times with the same parameters…"),

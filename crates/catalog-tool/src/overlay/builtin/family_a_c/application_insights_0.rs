@@ -1,43 +1,15 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeApplication",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("ResourceGroupName", "ListApplications", "ResourceGroupName")?,
-                queryable: vec![path("ResourceGroupName")?],
-                ..read(
-                    "ApplicationInfo",
-                    Identity::Key(vec![path("ResourceGroupName")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        key_listing(
-            "ListApplications",
-            "ApplicationInfoList",
-            "ResourceGroupName",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_0 {
+    ("DescribeApplication", project!(
+            read("ApplicationInfo", keys(&["ResourceGroupName"])?, Scope::Region, Paginator::None)?, ["ResourceGroupName"],
+            expand: from_binding("ResourceGroupName", "ListApplications", "ResourceGroupName")?)),
+    key_listing("ListApplications", "ApplicationInfoList", "ResourceGroupName", "NextToken")?,
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "UpdateWorkload",
-        deferred_missing_binding(
-            &[
-                "ResourceGroupName",
-                "ComponentName",
-                "WorkloadConfiguration",
-            ],
-            "Adds a workload to a component. Each component can have at most five workloads.",
-        ),
-    )])
-}
+plans! { part_1 {
+    ("UpdateWorkload", deferred_missing_binding(&[ "ResourceGroupName", "ComponentName", "WorkloadConfiguration", ], "Adds a workload to a component. Each component can have at most five workloads.")),
+}}
 
 reviewed_deferrals! {
     "AddWorkload" => Requires(&["ResourceGroupName", "ComponentName", "WorkloadConfiguration"], "Adds a workload to a component. Each component can have at most five workloads."),

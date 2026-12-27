@@ -157,32 +157,20 @@ impl IndexedRate {
             && self.amount == other.amount
     }
 
-    pub fn term_type(&self) -> &str {
-        &self.term_type
-    }
-
-    pub fn offer_term_code(&self) -> &str {
-        &self.offer_term_code
-    }
-
-    pub fn dimension_code(&self) -> &str {
-        &self.dimension_code
+    read_fields! {
+        borrow term_type: &str;
+        borrow offer_term_code: &str;
+        borrow dimension_code: &str;
     }
 
     pub fn rate_code(&self) -> &str {
         &self.dimension_code
     }
 
-    pub fn identity(&self) -> &str {
-        &self.identity
-    }
-
-    pub fn description(&self) -> &str {
-        &self.description
-    }
-
-    pub fn unit(&self) -> &str {
-        &self.unit
+    read_fields! {
+        borrow identity: &str;
+        borrow description: &str;
+        borrow unit: &str;
     }
 
     pub fn fixed_fee(&self) -> Option<Money> {
@@ -366,32 +354,14 @@ pub struct PriceIndex {
 }
 
 impl PriceIndex {
-    pub const fn partition(&self) -> Partition {
-        self.partition
-    }
-
-    pub fn region(&self) -> &Region {
-        &self.region
-    }
-
-    pub fn publication_timestamp(&self) -> &str {
-        &self.publication_timestamp
-    }
-
-    pub const fn source_date(&self) -> PriceDate {
-        self.source_date
-    }
-
-    pub const fn source_sha256(&self) -> &[u8; 32] {
-        &self.source_sha256
-    }
-
-    pub const fn rate_count(&self) -> usize {
-        self.rate_count
-    }
-
-    pub fn products(&self) -> &[SkuOffer] {
-        &self.products
+    read_fields! {
+        const_value partition: Partition;
+        borrow region: &Region;
+        borrow publication_timestamp: &str;
+        const_value source_date: PriceDate;
+        const_borrow source_sha256: &[u8; 32];
+        const_value rate_count: usize;
+        borrow products: &[SkuOffer];
     }
 
     pub fn sku(&self, sku: &str, dimensions: &[(&str, &str)]) -> Option<&SkuOffer> {

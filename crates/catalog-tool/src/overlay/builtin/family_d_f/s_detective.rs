@@ -1,42 +1,20 @@
-use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok2};
+use super::support::{inventory_rows, karn, kkey, reviewed_with_model_deferrals, tok2};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "detective",
-        entries(&[
-            op(
-                "ListGraphs",
-                "GraphList",
-                karn("Arn"),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&["Arn"]),
-            op(
-                "ListInvitations",
-                "Invitations",
-                kkey(&["GraphArn", "AccountId"]),
-                tok2("NextToken", "NextToken"),
-            )
-            .exclude(&["Invitations.EmailAddress"])
-            .query(&["GraphArn", "AccountId", "Status"]),
-            op(
-                "ListOrganizationAdminAccounts",
-                "Administrators",
-                kkey(&["AccountId"]),
-                tok2("NextToken", "NextToken"),
-            )
-            .query(&["AccountId", "GraphArn"]),
-            op(
-                "ListMembers",
-                "MemberDetails",
-                kkey(&["GraphArn", "AccountId"]),
-                tok2("NextToken", "NextToken"),
-            )
-            .bind(&[("GraphArn", "ListGraphs", "Arn")])
-            .exclude(&["MemberDetails.EmailAddress"])
-            .query(&["GraphArn", "AccountId", "Status", "AdministratorId"]),
-        ])?,
+        inventory_rows! {
+            "ListGraphs" => listed("GraphList", karn("Arn"), tok2("NextToken", "NextToken"), &["Arn"]),
+            "ListInvitations" => listed("Invitations", kkey(&["GraphArn", "AccountId"]),
+                tok2("NextToken", "NextToken"), &["GraphArn", "AccountId", "Status"])
+                .exclude(&["Invitations.EmailAddress"]),
+            "ListOrganizationAdminAccounts" => listed("Administrators", kkey(&["AccountId"]),
+                tok2("NextToken", "NextToken"), &["AccountId", "GraphArn"]),
+            "ListMembers" => bound("MemberDetails", kkey(&["GraphArn", "AccountId"]),
+                tok2("NextToken", "NextToken"), &[("GraphArn", "ListGraphs", "Arn")],
+                &["GraphArn", "AccountId", "Status", "AdministratorId"]).exclude(&["MemberDetails.EmailAddress"]),
+        }?,
         &[super::s_detective_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,
@@ -44,28 +22,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 // Explicit deferrals; use the pinned model only to render their diagnostics.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AcceptInvitation",
-    "BatchGetGraphMemberDatasources",
-    "BatchGetMembershipDatasources",
-    "CreateMembers",
-    "DeleteGraph",
-    "DeleteMembers",
-    "DescribeOrganizationConfiguration",
-    "DisassociateMembership",
-    "EnableOrganizationAdminAccount",
-    "GetInvestigation",
-    "GetMembers",
-    "ListDatasourcePackages",
-    "ListIndicators",
-    "ListInvestigations",
-    "ListTagsForResource",
-    "RejectInvitation",
-    "StartInvestigation",
-    "StartMonitoringMember",
-    "TagResource",
-    "UntagResource",
-    "UpdateDatasourcePackages",
-    "UpdateInvestigationState",
-    "UpdateOrganizationConfiguration",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    AcceptInvitation, BatchGetGraphMemberDatasources, BatchGetMembershipDatasources, CreateMembers,
+    DeleteGraph, DeleteMembers, DescribeOrganizationConfiguration, DisassociateMembership,
+    EnableOrganizationAdminAccount, GetInvestigation, GetMembers, ListDatasourcePackages,
+    ListIndicators, ListInvestigations, ListTagsForResource, RejectInvitation, StartInvestigation,
+    StartMonitoringMember, TagResource, UntagResource, UpdateDatasourcePackages,
+    UpdateInvestigationState, UpdateOrganizationConfiguration,
+}

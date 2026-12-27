@@ -1,10 +1,8 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 
-pub(super) const CALLS: &[Inventory] = &[Inventory {
-    operation: "ListSecrets",
-    items: "SecretList",
-    identity: ResourceIdentity::Arn("ARN"),
-    input: &[Input::Boolean("IncludePlannedDeletion", true)],
-    tags: Some("Tags"),
-    ..Inventory::NEXT_REGION
-}];
+pub(super) const CALLS: &[Inventory] =
+    &[
+        Inventory::arn("ListSecrets", "SecretList", "ARN", Inventory::NEXT_REGION)
+            .input(&[Input::Boolean("IncludePlannedDeletion", true)])
+            .tags("Tags"),
+    ];

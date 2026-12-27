@@ -1,80 +1,59 @@
-use super::{bind, inventory, path, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn get_adapter() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+const ROWS: &[Row] = &[
+    Row::key(
+        "GetAdapter",
         "$",
-        Identity::Key(paths(&["AdapterId"])?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["AdapterId", "AdapterName", "Description", "AutoUpdate"])?;
-    operation.tags = Some(path("Tags")?);
-    bind(&mut operation, "AdapterId", "ListAdapters", "AdapterId")?;
-    Ok(operation)
-}
-
-pub(super) fn get_adapter_version() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        &["AdapterId"],
+        None,
+        &["AdapterId", "AdapterName", "Description", "AutoUpdate"],
+    )
+    .tags("Tags")
+    .bind(&[BindingSpec::From("AdapterId", "ListAdapters", "AdapterId")]),
+    Row::key(
+        "GetAdapterVersion",
         "$",
-        Identity::Key(paths(&["AdapterId", "AdapterVersion"])?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "AdapterId",
-        "AdapterVersion",
-        "Status",
-        "StatusMessage",
-        "KMSKeyId",
-    ])?;
-    operation.tags = Some(path("Tags")?);
-    bind(
-        &mut operation,
-        "AdapterId",
+        &["AdapterId", "AdapterVersion"],
+        None,
+        &[
+            "AdapterId",
+            "AdapterVersion",
+            "Status",
+            "StatusMessage",
+            "KMSKeyId",
+        ],
+    )
+    .tags("Tags")
+    .bind(&[
+        BindingSpec::From("AdapterId", "ListAdapterVersions", "AdapterId"),
+        BindingSpec::From("AdapterVersion", "ListAdapterVersions", "AdapterVersion"),
+    ]),
+    Row::key(
         "ListAdapterVersions",
-        "AdapterId",
-    )?;
-    bind(
-        &mut operation,
-        "AdapterVersion",
-        "ListAdapterVersions",
-        "AdapterVersion",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn list_adapters() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Adapters",
-        Identity::Key(paths(&["AdapterId"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["AdapterId", "AdapterName"])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_adapter_versions() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
         "AdapterVersions",
-        Identity::Key(paths(&["AdapterId", "AdapterVersion"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["AdapterId", "AdapterVersion", "Status", "StatusMessage"])?;
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_projects() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        &["AdapterId", "AdapterVersion"],
+        Some(("NextToken", "NextToken")),
+        &["AdapterId", "AdapterVersion", "Status", "StatusMessage"],
+    )
+    .page(100),
+    Row::key(
+        "ListAdapters",
+        "Adapters",
+        &["AdapterId"],
+        Some(("NextToken", "NextToken")),
+        &["AdapterId", "AdapterName"],
+    )
+    .page(100),
+    Row::arn(
+        "ListProjects",
         "Projects",
-        Identity::Arn(path("ProjectArn")?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["ProjectArn", "ProjectName"])?;
-    Ok(operation)
+        "ProjectArn",
+        Some(("NextToken", "NextToken")),
+        &["ProjectArn", "ProjectName"],
+    ),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

@@ -1,47 +1,47 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListConnectors",
-        items: "Connectors",
-        identity: ResourceIdentity::Arn("ConnectorArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListConnectorsV2",
-        items: "Connectors",
-        identity: ResourceIdentity::Arn("ConnectorArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAutomationRulesV2",
-        items: "Rules",
-        identity: ResourceIdentity::Arn("RuleArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListExportJobsV2",
-        items: "Items",
-        identity: ResourceIdentity::Key(&["ExportJobId"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListFreeTrialStatusesV2",
-        items: "AccountFreeTrialStatuses",
-        identity: ResourceIdentity::Key(&["AccountId"]),
-        input: &[Input::AccountList("AccountIds")],
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListInvitations",
-        items: "Invitations",
-        identity: ResourceIdentity::Key(&["AccountId", "InvitationId"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListOrganizationAdminAccounts",
-        items: "AdminAccounts",
-        identity: ResourceIdentity::Key(&["AccountId"]),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "ListConnectors",
+        "Connectors",
+        "ConnectorArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListConnectorsV2",
+        "Connectors",
+        "ConnectorArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListAutomationRulesV2",
+        "Rules",
+        "RuleArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListExportJobsV2",
+        "Items",
+        &["ExportJobId"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListFreeTrialStatusesV2",
+        "AccountFreeTrialStatuses",
+        &["AccountId"],
+        Inventory::NEXT_REGION,
+    )
+    .input(&[Input::AccountList("AccountIds")]),
+    Inventory::key(
+        "ListInvitations",
+        "Invitations",
+        &["AccountId", "InvitationId"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListOrganizationAdminAccounts",
+        "AdminAccounts",
+        &["AccountId"],
+        Inventory::NEXT_REGION,
+    ),
 ];

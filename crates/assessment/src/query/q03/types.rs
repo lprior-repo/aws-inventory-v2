@@ -278,14 +278,10 @@ impl SnapshotTables {
     pub fn tables(&self) -> &[SnapshotTable] {
         self.tables.as_ref()
     }
-    pub fn provenance(&self) -> &QueryProvenance {
-        &self.provenance
-    }
-    pub fn input_rows(&self) -> usize {
-        self.input_rows
-    }
-    pub fn input_cells(&self) -> usize {
-        self.input_cells
+    read_fields! {
+        borrow provenance: &QueryProvenance;
+        value input_rows: usize;
+        value input_cells: usize;
     }
     pub(super) fn identity_token(&self) -> &Arc<u8> {
         &self.identity

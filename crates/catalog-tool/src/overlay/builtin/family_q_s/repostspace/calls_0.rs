@@ -1,8 +1,8 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
-pub(super) const CALLS: &[Inventory] = &[Inventory {
-    operation: "ListSpaces",
-    items: "spaces",
-    identity: ResourceIdentity::Arn("arn"),
-    ..Inventory::LOWER_NEXT_REGION
-}];
+pub(super) const CALLS: &[Inventory] = &[Inventory::arn(
+    "ListSpaces",
+    "spaces",
+    "arn",
+    Inventory::LOWER_NEXT_REGION,
+)];

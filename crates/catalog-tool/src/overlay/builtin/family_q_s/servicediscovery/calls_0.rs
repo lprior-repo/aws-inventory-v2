@@ -1,22 +1,13 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListServices",
-        items: "Services",
-        identity: ResourceIdentity::Arn("Arn"),
-        input: &[Input::Filter(
-            "Filters",
-            "Name",
-            "RESOURCE_OWNER",
-            &["SELF"],
-        )],
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListOperations",
-        items: "Operations",
-        identity: ResourceIdentity::Key(&["Id"]),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn("ListServices", "Services", "Arn", Inventory::NEXT_REGION).input(&[
+        Input::Filter("Filters", "Name", "RESOURCE_OWNER", &["SELF"]),
+    ]),
+    Inventory::key(
+        "ListOperations",
+        "Operations",
+        &["Id"],
+        Inventory::NEXT_REGION,
+    ),
 ];

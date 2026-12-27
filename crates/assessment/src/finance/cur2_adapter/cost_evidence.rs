@@ -19,23 +19,13 @@ pub struct Cur2CostShardEvidence {
 }
 
 impl Cur2CostShardEvidence {
-    pub fn partition(&self) -> &str {
-        &self.partition
-    }
-    pub const fn source_checksum(&self) -> [u8; 32] {
-        self.source_checksum
-    }
-    pub const fn row_count(&self) -> usize {
-        self.row_count
-    }
-    pub const fn selected_cost_column(&self) -> Cur2CostColumn {
-        self.selected_cost_column
-    }
-    pub const fn has_net_unblended_cost(&self) -> bool {
-        self.has_net_unblended_cost
-    }
-    pub const fn has_unblended_cost(&self) -> bool {
-        self.has_unblended_cost
+    read_fields! {
+        borrow partition: &str;
+        const_value source_checksum: [u8; 32];
+        const_value row_count: usize;
+        const_value selected_cost_column: Cur2CostColumn;
+        const_value has_net_unblended_cost: bool;
+        const_value has_unblended_cost: bool;
     }
 
     pub(crate) fn from_verified_schema(
@@ -66,17 +56,11 @@ pub struct Cur2CostRowEvidence {
 }
 
 impl Cur2CostRowEvidence {
-    pub const fn shard_index(self) -> usize {
-        self.shard_index
-    }
-    pub const fn source_row_number(self) -> usize {
-        self.source_row_number
-    }
-    pub const fn selected_cost_column(self) -> Cur2CostColumn {
-        self.selected_cost_column
-    }
-    pub const fn amount(self) -> Money {
-        self.amount
+    read_fields! {
+        const_take shard_index: usize;
+        const_take source_row_number: usize;
+        const_take selected_cost_column: Cur2CostColumn;
+        const_take amount: Money;
     }
 
     pub(crate) const fn from_verified_row(

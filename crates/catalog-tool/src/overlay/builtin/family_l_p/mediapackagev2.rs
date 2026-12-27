@@ -1,48 +1,46 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CancelHarvestJob",
-            "CreateChannel",
-            "CreateChannelGroup",
-            "CreateHarvestJob",
-            "CreateOriginEndpoint",
-            "DeleteChannel",
-            "DeleteChannelGroup",
-            "DeleteChannelPolicy",
-            "DeleteOriginEndpoint",
-            "DeleteOriginEndpointPolicy",
-            "PutChannelPolicy",
-            "PutOriginEndpointPolicy",
-            "ResetChannelState",
-            "ResetOriginEndpointState",
-            "TagResource",
-            "UntagResource",
-            "UpdateChannel",
-            "UpdateChannelGroup",
-            "UpdateOriginEndpoint",
+        ops![
+            CancelHarvestJob,
+            CreateChannel,
+            CreateChannelGroup,
+            CreateHarvestJob,
+            CreateOriginEndpoint,
+            DeleteChannel,
+            DeleteChannelGroup,
+            DeleteChannelPolicy,
+            DeleteOriginEndpoint,
+            DeleteOriginEndpointPolicy,
+            PutChannelPolicy,
+            PutOriginEndpointPolicy,
+            ResetChannelState,
+            ResetOriginEndpointState,
+            TagResource,
+            UntagResource,
+            UpdateChannel,
+            UpdateChannelGroup,
+            UpdateOriginEndpoint
         ],
         DenyReason::Mutating,
     ),
     Group::context(
-        &["GetChannel", "GetChannelPolicy"],
+        ops![GetChannel, GetChannelPolicy],
         "ChannelGroupName, ChannelName",
     ),
-    Group::context(&["GetChannelGroup", "ListHarvestJobs"], "ChannelGroupName"),
+    Group::context(ops![GetChannelGroup, ListHarvestJobs], "ChannelGroupName"),
     Group::context(
-        &["GetHarvestJob"],
+        ops![GetHarvestJob],
         "ChannelGroupName, ChannelName, OriginEndpointName, HarvestJobName",
     ),
     Group::context(
-        &["GetOriginEndpoint", "GetOriginEndpointPolicy"],
+        ops![GetOriginEndpoint, GetOriginEndpointPolicy],
         "ChannelGroupName, ChannelName, OriginEndpointName",
     ),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -87,6 +85,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mediapackagev2", GROUPS, RESOURCES)
-}
+define_overlay!("mediapackagev2", GROUPS, RESOURCES);

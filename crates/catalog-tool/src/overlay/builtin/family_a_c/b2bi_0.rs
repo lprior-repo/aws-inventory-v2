@@ -1,37 +1,17 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetPartnership",
-            get_contact_redacted("partnershipId", "ListPartnerships")?,
-        ),
-        (
-            "GetProfile",
-            get_contact_redacted("profileId", "ListProfiles")?,
-        ),
-        ("GetTransformer", denied(DenyReason::Content)),
-        key_listing(
-            "ListCapabilities",
-            "capabilities",
-            "capabilityId",
-            "nextToken",
-        )?,
-        key_listing(
-            "ListPartnerships",
-            "partnerships",
-            "partnershipId",
-            "nextToken",
-        )?,
-    ])
-}
+plans! { part_0 {
+    ("GetPartnership", get_contact_redacted("partnershipId", "ListPartnerships")?),
+    ("GetProfile", get_contact_redacted("profileId", "ListProfiles")?),
+    ("GetTransformer", denied(DenyReason::Content)),
+    key_listing("ListCapabilities", "capabilities", "capabilityId", "nextToken")?,
+    key_listing("ListPartnerships", "partnerships", "partnershipId", "nextToken")?,
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        key_listing("ListProfiles", "profiles", "profileId", "nextToken")?,
-        ("ListTransformers", denied(DenyReason::Content)),
-    ])
-}
+plans! { part_1 {
+    key_listing("ListProfiles", "profiles", "profileId", "nextToken")?,
+    ("ListTransformers", denied(DenyReason::Content)),
+}}
 
 fn get_contact_redacted(key: &str, parent: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {

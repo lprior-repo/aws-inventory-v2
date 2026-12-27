@@ -122,16 +122,10 @@ impl PublishedReport {
         open_published_file(parent, &self.file_name, self.file_identity)
     }
 
-    pub fn parent_identity(&self) -> FileIdentity {
-        self.parent_identity
-    }
-
-    pub fn file_identity(&self) -> FileIdentity {
-        self.file_identity
-    }
-
-    pub fn byte_len(&self) -> usize {
-        self.byte_len
+    read_fields! {
+        value parent_identity: FileIdentity;
+        value file_identity: FileIdentity;
+        value byte_len: usize;
     }
 }
 

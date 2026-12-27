@@ -39,17 +39,11 @@ impl<'a> ActionScheduleInput<'a> {
         }
     }
 
-    pub const fn finding_id(self) -> StableId {
-        self.finding_id
-    }
-    pub const fn resource(self) -> &'a ResourceKey {
-        self.resource
-    }
-    pub const fn urgency(self) -> Option<ActionUrgency> {
-        self.urgency
-    }
-    pub const fn day(self) -> Option<u16> {
-        self.day
+    read_fields! {
+        const_take finding_id: StableId;
+        const_take resource: &'a ResourceKey;
+        const_take urgency: Option<ActionUrgency>;
+        const_take day: Option<u16>;
     }
 }
 
@@ -65,23 +59,13 @@ pub struct PlannedAction<'a> {
 }
 
 impl<'a> PlannedAction<'a> {
-    pub const fn finding_id(self) -> StableId {
-        self.finding_id
-    }
-    pub const fn resource(self) -> &'a ResourceKey {
-        self.resource
-    }
-    pub const fn rank(self) -> u32 {
-        self.rank
-    }
-    pub const fn next_action(self) -> NextAction {
-        self.next_action
-    }
-    pub const fn urgency(self) -> Option<ActionUrgency> {
-        self.urgency
-    }
-    pub const fn day(self) -> Option<u16> {
-        self.day
+    read_fields! {
+        const_take finding_id: StableId;
+        const_take resource: &'a ResourceKey;
+        const_take rank: u32;
+        const_take next_action: NextAction;
+        const_take urgency: Option<ActionUrgency>;
+        const_take day: Option<u16>;
     }
 }
 
@@ -102,14 +86,10 @@ impl<'a> ActionWindow<'a> {
         }
     }
 
-    pub const fn start_day(&self) -> u16 {
-        self.start_day
-    }
-    pub const fn end_day(&self) -> u16 {
-        self.end_day
-    }
-    pub fn actions(&self) -> &[PlannedAction<'a>] {
-        &self.actions
+    read_fields! {
+        const_value start_day: u16;
+        const_value end_day: u16;
+        borrow actions: &[PlannedAction<'a>];
     }
 }
 
@@ -123,17 +103,11 @@ pub struct ActionWindowEntry {
 }
 
 impl ActionWindowEntry {
-    pub const fn finding_id(self) -> StableId {
-        self.finding_id
-    }
-    pub const fn urgency(self) -> ActionUrgency {
-        self.urgency
-    }
-    pub const fn day(self) -> u16 {
-        self.day
-    }
-    pub const fn next_action(self) -> NextAction {
-        self.next_action
+    read_fields! {
+        const_take finding_id: StableId;
+        const_take urgency: ActionUrgency;
+        const_take day: u16;
+        const_take next_action: NextAction;
     }
 }
 
@@ -146,14 +120,10 @@ pub struct ActionWindowReport {
 }
 
 impl ActionWindowReport {
-    pub const fn start_day(&self) -> u16 {
-        self.start_day
-    }
-    pub const fn end_day(&self) -> u16 {
-        self.end_day
-    }
-    pub fn actions(&self) -> &[ActionWindowEntry] {
-        &self.actions
+    read_fields! {
+        const_value start_day: u16;
+        const_value end_day: u16;
+        borrow actions: &[ActionWindowEntry];
     }
 }
 
@@ -167,17 +137,11 @@ pub struct UnprioritizedActionReport {
 }
 
 impl UnprioritizedActionReport {
-    pub const fn finding_id(self) -> StableId {
-        self.finding_id
-    }
-    pub const fn urgency(self) -> Option<ActionUrgency> {
-        self.urgency
-    }
-    pub const fn day(self) -> Option<u16> {
-        self.day
-    }
-    pub const fn next_action(self) -> NextAction {
-        self.next_action
+    read_fields! {
+        const_take finding_id: StableId;
+        const_take urgency: Option<ActionUrgency>;
+        const_take day: Option<u16>;
+        const_take next_action: NextAction;
     }
 }
 

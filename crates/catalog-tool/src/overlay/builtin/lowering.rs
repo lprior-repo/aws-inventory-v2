@@ -227,15 +227,34 @@ macro_rules! plan {
     };
 }
 
-pub(super) use {operations, plan};
-
-macro_rules! deferrals {
-    ($($name:literal => $reason:literal,)+) => {
-        &[$(($name, $reason)),+]
+macro_rules! model_deferrals {
+    ($visibility:vis, $($operation:ident,)+) => {
+        $visibility const MODEL_DEFERRALS: &[&str] = &[$(stringify!($operation)),+];
     };
 }
 
-pub(super) use deferrals;
+pub(super) use {model_deferrals, operations, plan};
+
+macro_rules! reviewed_service {
+    ($name:literal, $date:literal, $reviewer:literal;
+        plans [$($part:ident),+];
+        deny { $($reason:ident => [$($denied:ident),+ $(,)?],)* }
+        defer { $($deferred:literal => $detail:literal,)* }
+    ) => {
+        $(mod $part;)+
+
+        pub(super) fn overlay() -> Result<$crate::overlay::ServiceOverlay, $crate::overlay::NameError> {
+            $crate::overlay::builtin::lowering::reviewed(
+                $name, $date, $reviewer,
+                &[$($part::operations),+],
+                &[$(($crate::classes::DenyReason::$reason, &[$(stringify!($denied)),+])),*],
+                &[$(($deferred, $detail)),*],
+            )
+        }
+    };
+}
+
+pub(super) use reviewed_service;
 
 pub(super) fn reviewed(
     name: &str,

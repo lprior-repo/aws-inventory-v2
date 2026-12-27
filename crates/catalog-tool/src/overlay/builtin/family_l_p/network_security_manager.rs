@@ -1,74 +1,72 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateDeployment",
-            "CreateDeploymentSnapshot",
-            "CreatePolicy",
-            "CreatePolicySnapshot",
-            "CreateRule",
-            "CreateRuleSnapshot",
-            "CreateScope",
-            "CreateScopeSnapshot",
-            "CreateTemplate",
-            "CreateTemplateSnapshot",
-            "DeleteAdminAccount",
-            "DeleteDeployment",
-            "DeletePolicy",
-            "DeleteRule",
-            "DeleteScope",
-            "DeleteTemplate",
-            "GenerateRuleConfiguration",
-            "PutAdminAccount",
-            "TagResource",
-            "UntagResource",
-            "UpdateDeployment",
-            "UpdatePolicy",
-            "UpdateRule",
-            "UpdateScope",
-            "UpdateTemplate",
+        ops![
+            CreateDeployment,
+            CreateDeploymentSnapshot,
+            CreatePolicy,
+            CreatePolicySnapshot,
+            CreateRule,
+            CreateRuleSnapshot,
+            CreateScope,
+            CreateScopeSnapshot,
+            CreateTemplate,
+            CreateTemplateSnapshot,
+            DeleteAdminAccount,
+            DeleteDeployment,
+            DeletePolicy,
+            DeleteRule,
+            DeleteScope,
+            DeleteTemplate,
+            GenerateRuleConfiguration,
+            PutAdminAccount,
+            TagResource,
+            UntagResource,
+            UpdateDeployment,
+            UpdatePolicy,
+            UpdateRule,
+            UpdateScope,
+            UpdateTemplate
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetAdminAccount"], "accountId"),
+    Group::context(ops![GetAdminAccount], "accountId"),
     Group::context(
-        &["GetTemplate", "ListTemplateSnapshots"],
+        ops![GetTemplate, ListTemplateSnapshots],
         "templateIdentifier",
     ),
-    Group::summary(&[
-        "ListAdminAccounts",
-        "ListAggregateResourceSynchronizationStatuses",
-        "ListTemplates",
+    Group::summary(ops![
+        ListAdminAccounts,
+        ListAggregateResourceSynchronizationStatuses,
+        ListTemplates
     ]),
-    Group::context(&["ListResourceAssociations"], "resourceIdentifier"),
-    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::context(ops![ListResourceAssociations], "resourceIdentifier"),
+    Group::context(ops![ListTagsForResource], "resourceArn"),
     Group::defer(
-        &["ListEntityCoverages", "ListProtectedResourceCoverages"],
+        ops![ListEntityCoverages, ListProtectedResourceCoverages],
         "No ARN member or modeled identifiers provide a reviewed inventory identity.",
     ),
     Group::defer(
-        &["ListDeploymentSnapshots"],
+        ops![ListDeploymentSnapshots],
         "Deployment snapshots are version history, not current deployment configuration.",
     ),
     Group::defer(
-        &["ListPolicySnapshots"],
+        ops![ListPolicySnapshots],
         "Policy snapshots are version history, not current policy configuration.",
     ),
     Group::defer(
-        &["ListRuleSnapshots"],
+        ops![ListRuleSnapshots],
         "Rule snapshots are version history, not current rule configuration.",
     ),
     Group::defer(
-        &["ListScopeSnapshots"],
+        ops![ListScopeSnapshots],
         "Scope snapshots are version history, not current scope configuration.",
     ),
     Group::defer(
-        &["ListResourceSynchronizationStatuses"],
+        ops![ListResourceSynchronizationStatuses],
         "Resource synchronization responses are status records, not durable resource configuration.",
     ),
 ];
@@ -178,6 +176,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("network-security-manager", GROUPS, RESOURCES)
-}
+define_overlay!("network-security-manager", GROUPS, RESOURCES);

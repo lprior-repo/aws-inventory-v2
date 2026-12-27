@@ -1,41 +1,39 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateConnector",
-            "CreateDirectoryRegistration",
-            "CreateServicePrincipalName",
-            "CreateTemplate",
-            "CreateTemplateGroupAccessControlEntry",
-            "DeleteConnector",
-            "DeleteDirectoryRegistration",
-            "DeleteServicePrincipalName",
-            "DeleteTemplate",
-            "DeleteTemplateGroupAccessControlEntry",
-            "TagResource",
-            "UntagResource",
-            "UpdateTemplate",
-            "UpdateTemplateGroupAccessControlEntry",
+        ops![
+            CreateConnector,
+            CreateDirectoryRegistration,
+            CreateServicePrincipalName,
+            CreateTemplate,
+            CreateTemplateGroupAccessControlEntry,
+            DeleteConnector,
+            DeleteDirectoryRegistration,
+            DeleteServicePrincipalName,
+            DeleteTemplate,
+            DeleteTemplateGroupAccessControlEntry,
+            TagResource,
+            UntagResource,
+            UpdateTemplate,
+            UpdateTemplateGroupAccessControlEntry
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["GetConnector"], "ConnectorArn"),
-    Group::context(&["GetDirectoryRegistration"], "DirectoryRegistrationArn"),
+    Group::context(ops![GetConnector], "ConnectorArn"),
+    Group::context(ops![GetDirectoryRegistration], "DirectoryRegistrationArn"),
     Group::context(
-        &["GetServicePrincipalName"],
+        ops![GetServicePrincipalName],
         "DirectoryRegistrationArn, ConnectorArn",
     ),
-    Group::context(&["GetTemplate"], "TemplateArn"),
+    Group::context(ops![GetTemplate], "TemplateArn"),
     Group::context(
-        &["GetTemplateGroupAccessControlEntry"],
+        ops![GetTemplateGroupAccessControlEntry],
         "TemplateArn, GroupSecurityIdentifier",
     ),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -94,6 +92,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("pca-connector-ad", GROUPS, RESOURCES)
-}
+define_overlay!("pca-connector-ad", GROUPS, RESOURCES);

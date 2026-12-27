@@ -1,16 +1,9 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        key_listing(
-            "ListIdentityPoolUsage",
-            "IdentityPoolUsages",
-            "IdentityPoolId",
-            "NextToken",
-        )?,
-        ("ListRecords", denied(DenyReason::Content)),
-    ])
-}
+plans! { part_0 {
+    key_listing("ListIdentityPoolUsage", "IdentityPoolUsages", "IdentityPoolId", "NextToken")?,
+    ("ListRecords", denied(DenyReason::Content)),
+}}
 
 reviewed_deferrals! {
     "BulkPublish" => Requires(&["IdentityPoolId"], "Initiates a bulk publish of all existing datasets for an Identity Pool to the configured stream. Customers are limited to one successful bulk publish per 24 hours. Bulk publish is an asynchronous request, customers can see the…"),

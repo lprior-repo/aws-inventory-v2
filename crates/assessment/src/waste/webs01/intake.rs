@@ -11,6 +11,7 @@ use crate::evidence::view::{
 use crate::report::csv::savings::{
     BillingPeriod, CurrencyCode, SavingsAmount, SavingsRecommendationInput,
 };
+use crate::waste::priced_consumer::priced_amount_micros;
 use crate::waste::webs01::{
     CheckId, Classification, DependencyScope, NotAssessedReason, ResolvedRates, VolumeEvidence,
     classify,
@@ -703,23 +704,6 @@ impl Webs01FindingIdentity<'_> {
                 ResourceScope::Known(_)
             )
             && finding.envelope().context().eligibility() == Eligibility::Eligible
-    }
-}
-
-fn priced_amount_micros(finding: &Finding) -> Option<u64> {
-    let envelope = finding.envelope();
-    let eligible = envelope.context().eligibility() == Eligibility::Eligible;
-    let known_scope = matches!(envelope.context().scope(), ResourceScope::Known(_));
-    if envelope.coverage_class() != CoverageClass::Fresh
-        || envelope.reason_code() != ReasonCode::None
-        || !eligible
-        || !known_scope
-    {
-        return None;
-    }
-    match envelope.amount_basis() {
-        AmountBasis::Gross { usd_micros } => Some(usd_micros),
-        _ => None,
     }
 }
 

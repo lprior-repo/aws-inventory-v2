@@ -107,16 +107,10 @@ pub struct ApplicationEvidenceGap {
 }
 
 impl ApplicationEvidenceGap {
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub const fn source(&self) -> ApplicationEvidenceSource {
-        self.source
-    }
-
-    pub const fn coverage(&self) -> EvidenceCoverage {
-        self.coverage
+    read_fields! {
+        borrow resource: &ResourceKey;
+        const_value source: ApplicationEvidenceSource;
+        const_value coverage: EvidenceCoverage;
     }
 }
 
@@ -146,16 +140,10 @@ impl CatalogEntry {
         }
     }
 
-    pub fn catalog_id(&self) -> &ServiceCatalogId {
-        &self.catalog_id
-    }
-
-    pub fn service_id(&self) -> &ServiceId {
-        &self.service_id
-    }
-
-    pub fn application_id(&self) -> &ApplicationId {
-        &self.application_id
+    read_fields! {
+        borrow catalog_id: &ServiceCatalogId;
+        borrow service_id: &ServiceId;
+        borrow application_id: &ApplicationId;
     }
 
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
@@ -193,16 +181,10 @@ impl ServiceCatalogRef {
         })
     }
 
-    pub fn catalog_id(&self) -> &ServiceCatalogId {
-        &self.catalog_id
-    }
-
-    pub fn entries(&self) -> &[CatalogEntry] {
-        &self.entries
-    }
-
-    pub const fn coverage(&self) -> CatalogCoverage {
-        self.coverage
+    read_fields! {
+        borrow catalog_id: &ServiceCatalogId;
+        borrow entries: &[CatalogEntry];
+        const_value coverage: CatalogCoverage;
     }
 
     fn contains(&self, candidate: &CatalogEntry) -> bool {
@@ -242,16 +224,10 @@ impl ApprovedMapping {
         })
     }
 
-    pub fn mapping_id(&self) -> &str {
-        &self.mapping_id
-    }
-
-    pub fn application_id(&self) -> &ApplicationId {
-        &self.application_id
-    }
-
-    pub fn service_id(&self) -> &ServiceId {
-        &self.service_id
+    read_fields! {
+        borrow mapping_id: &str;
+        borrow application_id: &ApplicationId;
+        borrow service_id: &ServiceId;
     }
 
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
@@ -311,16 +287,10 @@ impl StackRelationship {
         })
     }
 
-    pub fn stack_id(&self) -> &str {
-        &self.stack_id
-    }
-
-    pub fn application_id(&self) -> &ApplicationId {
-        &self.application_id
-    }
-
-    pub fn service_id(&self) -> &ServiceId {
-        &self.service_id
+    read_fields! {
+        borrow stack_id: &str;
+        borrow application_id: &ApplicationId;
+        borrow service_id: &ServiceId;
     }
 
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
@@ -470,16 +440,10 @@ pub struct ApplicationMember {
 }
 
 impl ApplicationMember {
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub fn region(&self) -> &str {
-        &self.region
-    }
-
-    pub fn provenance(&self) -> &ApplicationProvenance {
-        &self.provenance
+    read_fields! {
+        borrow resource: &ResourceKey;
+        borrow region: &str;
+        borrow provenance: &ApplicationProvenance;
     }
 }
 
@@ -502,16 +466,10 @@ impl ApplicationGroup {
         self.environment_id.as_ref()
     }
 
-    pub fn service_id(&self) -> &ServiceId {
-        &self.service_id
-    }
-
-    pub fn members(&self) -> &[ApplicationMember] {
-        &self.members
-    }
-
-    pub fn provenance(&self) -> &[ApplicationProvenance] {
-        &self.provenance
+    read_fields! {
+        borrow service_id: &ServiceId;
+        borrow members: &[ApplicationMember];
+        borrow provenance: &[ApplicationProvenance];
     }
 
     pub fn provenance_for(&self, resource: &ResourceKey) -> &[ApplicationProvenance] {
@@ -736,20 +694,11 @@ impl ApplicationGroupingOutcome {
             })
     }
 
-    pub fn groups(&self) -> &[ApplicationGroup] {
-        &self.groups
-    }
-
-    pub fn rejected(&self) -> &[ApplicationRejection] {
-        &self.rejected
-    }
-
-    pub fn unknown(&self) -> &[ResourceKey] {
-        &self.unknown
-    }
-
-    pub fn evidence_gaps(&self) -> &[ApplicationEvidenceGap] {
-        &self.evidence_gaps
+    read_fields! {
+        borrow groups: &[ApplicationGroup];
+        borrow rejected: &[ApplicationRejection];
+        borrow unknown: &[ResourceKey];
+        borrow evidence_gaps: &[ApplicationEvidenceGap];
     }
 }
 

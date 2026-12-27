@@ -1,51 +1,49 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "AddKeyReplicationRegions",
-            "AssociateMpaTeam",
-            "CreateAlias",
-            "CreateKey",
-            "DeleteAlias",
-            "DeleteKey",
-            "DeleteResourcePolicy",
-            "DisableDefaultKeyReplicationRegions",
-            "DisassociateMpaTeam",
-            "EnableDefaultKeyReplicationRegions",
-            "ExportKey",
-            "ImportKey",
-            "PutResourcePolicy",
-            "RemoveKeyReplicationRegions",
-            "RestoreKey",
-            "StartKeyUsage",
-            "StopKeyUsage",
-            "TagResource",
-            "UntagResource",
-            "UpdateAlias",
+        ops![
+            AddKeyReplicationRegions,
+            AssociateMpaTeam,
+            CreateAlias,
+            CreateKey,
+            DeleteAlias,
+            DeleteKey,
+            DeleteResourcePolicy,
+            DisableDefaultKeyReplicationRegions,
+            DisassociateMpaTeam,
+            EnableDefaultKeyReplicationRegions,
+            ExportKey,
+            ImportKey,
+            PutResourcePolicy,
+            RemoveKeyReplicationRegions,
+            RestoreKey,
+            StartKeyUsage,
+            StopKeyUsage,
+            TagResource,
+            UntagResource,
+            UpdateAlias
         ],
         DenyReason::Mutating,
     ),
     Group::context(
-        &["GetCertificateSigningRequest"],
+        ops![GetCertificateSigningRequest],
         "KeyIdentifier, SigningAlgorithm, CertificateSubject",
     ),
-    Group::summary(&["GetDefaultKeyReplicationRegions"]),
-    Group::context(&["GetKey", "GetPublicKeyCertificate"], "KeyIdentifier"),
-    Group::context(&["GetMpaTeamAssociation"], "Action"),
+    Group::summary(ops![GetDefaultKeyReplicationRegions]),
+    Group::context(ops![GetKey, GetPublicKeyCertificate], "KeyIdentifier"),
+    Group::context(ops![GetMpaTeamAssociation], "Action"),
     Group::context(
-        &["GetParametersForExport"],
+        ops![GetParametersForExport],
         "KeyMaterialType, SigningKeyAlgorithm",
     ),
     Group::context(
-        &["GetParametersForImport"],
+        ops![GetParametersForImport],
         "KeyMaterialType, WrappingKeyAlgorithm",
     ),
-    Group::context(&["GetResourcePolicy", "ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![GetResourcePolicy, ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -78,6 +76,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("payment-cryptography", GROUPS, RESOURCES)
-}
+define_overlay!("payment-cryptography", GROUPS, RESOURCES);

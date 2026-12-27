@@ -325,17 +325,11 @@ impl CapturedScope {
         }
     }
 
-    pub fn account(&self) -> &AccountId {
-        &self.account
-    }
-    pub fn region(&self) -> &Region {
-        &self.region
-    }
-    pub fn kind(&self) -> &Kind {
-        &self.kind
-    }
-    pub const fn coverage(&self) -> CapturedCoverage {
-        self.coverage
+    read_fields! {
+        borrow account: &AccountId;
+        borrow region: &Region;
+        borrow kind: &Kind;
+        const_value coverage: CapturedCoverage;
     }
 }
 
@@ -355,14 +349,10 @@ impl CapturedResource {
         }
     }
 
-    pub fn key(&self) -> &ResourceKey {
-        &self.key
-    }
-    pub fn record(&self) -> &Record {
-        &self.record
-    }
-    pub const fn detail(&self) -> CapturedDetail {
-        self.detail
+    read_fields! {
+        borrow key: &ResourceKey;
+        borrow record: &Record;
+        const_value detail: CapturedDetail;
     }
 }
 
@@ -399,20 +389,12 @@ impl CapturedInventory {
         })
     }
 
-    pub fn contract(&self) -> &NativeReadContract {
-        &self.contract
-    }
-    pub fn schemas(&self) -> &[Arc<KindSchema>] {
-        &self.schemas
-    }
-    pub fn subject_fields(&self) -> &[SubjectFieldPath] {
-        &self.subject_fields
-    }
-    pub fn scopes(&self) -> &[CapturedScope] {
-        &self.scopes
-    }
-    pub fn resources(&self) -> &[CapturedResource] {
-        &self.resources
+    read_fields! {
+        borrow contract: &NativeReadContract;
+        borrow schemas: &[Arc<KindSchema>];
+        borrow subject_fields: &[SubjectFieldPath];
+        borrow scopes: &[CapturedScope];
+        borrow resources: &[CapturedResource];
     }
 }
 
@@ -440,17 +422,11 @@ impl ScopeCoverage {
         }
     }
 
-    pub fn account(&self) -> &AccountId {
-        &self.account
-    }
-    pub fn region(&self) -> &Region {
-        &self.region
-    }
-    pub fn kind(&self) -> &Kind {
-        &self.kind
-    }
-    pub const fn status(&self) -> ScopeStatus {
-        self.status
+    read_fields! {
+        borrow account: &AccountId;
+        borrow region: &Region;
+        borrow kind: &Kind;
+        const_value status: ScopeStatus;
     }
 }
 

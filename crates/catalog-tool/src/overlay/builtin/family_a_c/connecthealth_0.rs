@@ -1,29 +1,15 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("GetMedicalCodingJob", denied(DenyReason::Content)),
-        (
-            "ListDatasets",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("domainId", "ListDomains", "domainId")?,
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        arn_listing("ListDomains", "domains", "arn", "nextToken")?,
-        (
-            "ListSubscriptions",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("domainId", "ListDomains", "domainId")?,
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("subscriptions", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("GetMedicalCodingJob", denied(DenyReason::Content)),
+    ("ListDatasets", project!(
+            super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
+            expand: from_binding("domainId", "ListDomains", "domainId")?)),
+    arn_listing("ListDomains", "domains", "arn", "nextToken")?,
+    ("ListSubscriptions", project!(
+            super::regional_arn("subscriptions", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
+            expand: from_binding("domainId", "ListDomains", "domainId")?)),
+}}
 
 reviewed_deferrals! {
     "ActivateSubscription" => Requires(&["domainId", "subscriptionId"], "Activates a Subscription to enable billing for a user."),

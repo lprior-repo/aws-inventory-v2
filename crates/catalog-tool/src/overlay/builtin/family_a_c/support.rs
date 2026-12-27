@@ -55,7 +55,29 @@ pub(super) fn key_listing(
     ))
 }
 
-pub(super) use super::super::lowering::from_binding;
+pub(super) use super::super::lowering::{arn, from_binding, keys};
+
+macro_rules! plans {
+    ($part:ident { $($entry:expr,)+ }) => {
+        pub(super) fn $part() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+            Ok(vec![$($entry),+])
+        }
+    };
+}
+
+macro_rules! project {
+    ($base:expr, [$($query:literal),*] $(, expand: $bindings:expr)? $(, tags: $tags:expr)?) => {
+        OperationOverlay {
+            $(class: Some(OverlayClass::Expand), bind: $bindings,)?
+            $(tags: $tags,)?
+            queryable: vec![$(path($query)?),*],
+            ..$base
+        }
+    };
+}
+
+pub(super) use super::super::lowering::model_deferrals;
+pub(super) use {plans, project};
 
 pub(super) enum Review {
     Requires(&'static [&'static str], &'static str),

@@ -1,79 +1,12 @@
-pub(super) use self::list_vocabularies as list_medical_vocabularies;
-use super::{bind, inventory, keyed_listing, path, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn describe_language_model() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+const ROWS: &[Row] = &[
+    Row::key(
+        "DescribeLanguageModel",
         "LanguageModel",
-        Identity::Key(paths(&["ModelName"])?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&[
-        "ModelName",
-        "LanguageCode",
-        "BaseModelName",
-        "ModelStatus",
-        "UpgradeAvailability",
-        "FailureReason",
-    ])?;
-    bind(
-        &mut operation,
-        "ModelName",
-        "ListLanguageModels",
-        "ModelName",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn get_call_analytics_category() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "CategoryProperties",
-        Identity::Key(paths(&["CategoryName"])?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["CategoryName", "InputType"])?;
-    operation.tags = Some(path("Tags")?);
-    bind(
-        &mut operation,
-        "CategoryName",
-        "ListCallAnalyticsCategories",
-        "CategoryName",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn list_call_analytics_categories() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
-        "Categories",
-        Identity::Key(paths(&["CategoryName"])?),
-        token("NextToken", "NextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["CategoryName", "InputType"])?;
-    operation.tags = Some(path("Tags")?);
-    operation.page_size = Some(100);
-    Ok(operation)
-}
-
-pub(super) fn list_call_analytics_jobs() -> Result<OperationOverlay, NameError> {
-    paged_list(
-        "CallAnalyticsJobSummaries",
-        "CallAnalyticsJobName",
-        &[
-            "CallAnalyticsJobName",
-            "LanguageCode",
-            "CallAnalyticsJobStatus",
-            "FailureReason",
-        ],
-    )
-}
-
-pub(super) fn list_language_models() -> Result<OperationOverlay, NameError> {
-    paged_list(
-        "Models",
-        "ModelName",
+        &["ModelName"],
+        None,
         &[
             "ModelName",
             "LanguageCode",
@@ -83,12 +16,66 @@ pub(super) fn list_language_models() -> Result<OperationOverlay, NameError> {
             "FailureReason",
         ],
     )
-}
-
-pub(super) fn list_medical_scribe_jobs() -> Result<OperationOverlay, NameError> {
-    paged_list(
+    .bind(&[BindingSpec::From(
+        "ModelName",
+        "ListLanguageModels",
+        "ModelName",
+    )]),
+    Row::key(
+        "GetCallAnalyticsCategory",
+        "CategoryProperties",
+        &["CategoryName"],
+        None,
+        &["CategoryName", "InputType"],
+    )
+    .tags("Tags")
+    .bind(&[BindingSpec::From(
+        "CategoryName",
+        "ListCallAnalyticsCategories",
+        "CategoryName",
+    )]),
+    Row::key(
+        "ListCallAnalyticsCategories",
+        "Categories",
+        &["CategoryName"],
+        Some(("NextToken", "NextToken")),
+        &["CategoryName", "InputType"],
+    )
+    .tags("Tags")
+    .page(100),
+    Row::key(
+        "ListCallAnalyticsJobs",
+        "CallAnalyticsJobSummaries",
+        &["CallAnalyticsJobName"],
+        Some(("NextToken", "NextToken")),
+        &[
+            "CallAnalyticsJobName",
+            "LanguageCode",
+            "CallAnalyticsJobStatus",
+            "FailureReason",
+        ],
+    )
+    .page(100),
+    Row::key(
+        "ListLanguageModels",
+        "Models",
+        &["ModelName"],
+        Some(("NextToken", "NextToken")),
+        &[
+            "ModelName",
+            "LanguageCode",
+            "BaseModelName",
+            "ModelStatus",
+            "UpgradeAvailability",
+            "FailureReason",
+        ],
+    )
+    .page(100),
+    Row::key(
+        "ListMedicalScribeJobs",
         "MedicalScribeJobSummaries",
-        "MedicalScribeJobName",
+        &["MedicalScribeJobName"],
+        Some(("NextToken", "NextToken")),
         &[
             "MedicalScribeJobName",
             "LanguageCode",
@@ -96,12 +83,12 @@ pub(super) fn list_medical_scribe_jobs() -> Result<OperationOverlay, NameError> 
             "FailureReason",
         ],
     )
-}
-
-pub(super) fn list_medical_transcription_jobs() -> Result<OperationOverlay, NameError> {
-    paged_list(
+    .page(100),
+    Row::key(
+        "ListMedicalTranscriptionJobs",
         "MedicalTranscriptionJobSummaries",
-        "MedicalTranscriptionJobName",
+        &["MedicalTranscriptionJobName"],
+        Some(("NextToken", "NextToken")),
         &[
             "MedicalTranscriptionJobName",
             "LanguageCode",
@@ -113,12 +100,20 @@ pub(super) fn list_medical_transcription_jobs() -> Result<OperationOverlay, Name
             "Type",
         ],
     )
-}
-
-pub(super) fn list_transcription_jobs() -> Result<OperationOverlay, NameError> {
-    paged_list(
+    .page(100),
+    Row::key(
+        "ListMedicalVocabularies",
+        "Vocabularies",
+        &["VocabularyName"],
+        Some(("NextToken", "NextToken")),
+        &["VocabularyName", "LanguageCode", "VocabularyState"],
+    )
+    .page(100),
+    Row::key(
+        "ListTranscriptionJobs",
         "TranscriptionJobSummaries",
-        "TranscriptionJobName",
+        &["TranscriptionJobName"],
+        Some(("NextToken", "NextToken")),
         &[
             "TranscriptionJobName",
             "LanguageCode",
@@ -129,26 +124,25 @@ pub(super) fn list_transcription_jobs() -> Result<OperationOverlay, NameError> {
             "IdentifyMultipleLanguages",
         ],
     )
-}
-
-pub(super) fn list_vocabularies() -> Result<OperationOverlay, NameError> {
-    paged_list(
+    .page(100),
+    Row::key(
+        "ListVocabularies",
         "Vocabularies",
-        "VocabularyName",
+        &["VocabularyName"],
+        Some(("NextToken", "NextToken")),
         &["VocabularyName", "LanguageCode", "VocabularyState"],
     )
-}
-
-pub(super) fn list_vocabulary_filters() -> Result<OperationOverlay, NameError> {
-    paged_list(
+    .page(100),
+    Row::key(
+        "ListVocabularyFilters",
         "VocabularyFilters",
-        "VocabularyFilterName",
+        &["VocabularyFilterName"],
+        Some(("NextToken", "NextToken")),
         &["VocabularyFilterName", "LanguageCode"],
     )
-}
+    .page(100),
+];
 
-fn paged_list(items: &str, key: &str, queryable: &[&str]) -> Result<OperationOverlay, NameError> {
-    let mut operation = keyed_listing(items, key, queryable)?;
-    operation.page_size = Some(100);
-    Ok(operation)
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

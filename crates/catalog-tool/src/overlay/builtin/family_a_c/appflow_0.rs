@@ -1,60 +1,22 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "DescribeConnectorProfiles",
-            "connectorProfileDetails",
-            "connectorProfileArn",
-            "nextToken",
-        )?,
-        (
-            "DescribeFlow",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("flowName", "ListFlows", "flowName")?,
-                tags: Some(path("tags")?),
-                queryable: vec![path("flowArn")?],
-                ..super::regional_arn("$", "flowArn", None)?
-            },
-        ),
-        key_listing(
-            "ListConnectors",
-            "connectors",
-            "connectorLabel",
-            "nextToken",
-        )?,
-        (
-            "ListFlows",
-            OperationOverlay {
-                tags: Some(path("tags")?),
-                queryable: vec![path("flowArn")?],
-                ..super::regional_arn("flows", "flowArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    arn_listing("DescribeConnectorProfiles", "connectorProfileDetails", "connectorProfileArn", "nextToken")?,
+    ("DescribeFlow", project!(
+            super::regional_arn("$", "flowArn", None)?, ["flowArn"],
+            expand: from_binding("flowName", "ListFlows", "flowName")?, tags: Some(path("tags")?))),
+    key_listing("ListConnectors", "connectors", "connectorLabel", "nextToken")?,
+    ("ListFlows", project!(
+            super::regional_arn("flows", "flowArn", Some(("nextToken", "nextToken")))?, ["flowArn"], tags: Some(path("tags")?))),
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CancelFlowExecutions",
-    "CreateConnectorProfile",
-    "CreateFlow",
-    "DeleteConnectorProfile",
-    "DeleteFlow",
-    "DescribeConnector",
-    "DescribeConnectorEntity",
-    "DescribeFlowExecutionRecords",
-    "ListTagsForResource",
-    "StartFlow",
-    "StopFlow",
-    "TagResource",
-    "UnregisterConnector",
-    "UntagResource",
-    "UpdateConnectorProfile",
-    "UpdateConnectorRegistration",
-    "UpdateFlow",
-];
+model_deferrals! { pub(super),
+    CancelFlowExecutions, CreateConnectorProfile, CreateFlow, DeleteConnectorProfile, DeleteFlow,
+    DescribeConnector, DescribeConnectorEntity, DescribeFlowExecutionRecords, ListTagsForResource,
+    StartFlow, StopFlow, TagResource, UnregisterConnector, UntagResource, UpdateConnectorProfile,
+    UpdateConnectorRegistration, UpdateFlow,
+}
 
 reviewed_deferrals! {
     "DescribeConnectors" => Output("connectorConfigurations, connectors", "Describes the connectors vended by Amazon AppFlow for specified connector types. If you don't specify a connector type, this operation describes all connectors vended by Amazon AppFlow. If there are more connectors than can be…"),

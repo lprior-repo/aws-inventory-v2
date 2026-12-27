@@ -1,27 +1,25 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateCliToken",
-            "CreateEnvironment",
-            "CreateWebLoginToken",
-            "DeleteEnvironment",
-            "InvokeRestApi",
-            "PublishMetrics",
-            "TagResource",
-            "UntagResource",
-            "UpdateEnvironment",
+        ops![
+            CreateCliToken,
+            CreateEnvironment,
+            CreateWebLoginToken,
+            DeleteEnvironment,
+            InvokeRestApi,
+            PublishMetrics,
+            TagResource,
+            UntagResource,
+            UpdateEnvironment
         ],
         DenyReason::Mutating,
     ),
-    Group::deny(&["GetEnvironment"], DenyReason::Secret),
+    Group::deny(ops![GetEnvironment], DenyReason::Secret),
     Group::defer(
-        &["ListTagsForResource"],
+        ops![ListTagsForResource],
         "Environment summaries are safe; GetEnvironment exposes arbitrary Airflow configuration values that may contain credentials.",
     ),
 ];
@@ -35,6 +33,4 @@ const RESOURCES: &[Resource] = &[Resource::regional_inventory(
     None,
 )];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mwaa", GROUPS, RESOURCES)
-}
+define_overlay!("mwaa", GROUPS, RESOURCES);

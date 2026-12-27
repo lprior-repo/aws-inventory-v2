@@ -1,16 +1,16 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListEndpoints",
-        items: "Endpoints",
-        identity: ResourceIdentity::Arn("EndpointArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListOutpostsWithS3",
-        items: "Outposts",
-        identity: ResourceIdentity::Arn("S3OutpostArn"),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "ListEndpoints",
+        "Endpoints",
+        "EndpointArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListOutpostsWithS3",
+        "Outposts",
+        "S3OutpostArn",
+        Inventory::NEXT_REGION,
+    ),
 ];

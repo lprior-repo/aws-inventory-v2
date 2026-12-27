@@ -1,25 +1,19 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListApplications",
-        items: "Applications",
-        identity: ResourceIdentity::Arn("Arn"),
-        tags: Some("Tags"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListComponents",
-        items: "Components",
-        identity: ResourceIdentity::Arn("Arn"),
-        tags: Some("Tags"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListDatabases",
-        items: "Databases",
-        identity: ResourceIdentity::Arn("Arn"),
-        tags: Some("Tags"),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "ListApplications",
+        "Applications",
+        "Arn",
+        Inventory::NEXT_REGION,
+    )
+    .tags("Tags"),
+    Inventory::arn(
+        "ListComponents",
+        "Components",
+        "Arn",
+        Inventory::NEXT_REGION,
+    )
+    .tags("Tags"),
+    Inventory::arn("ListDatabases", "Databases", "Arn", Inventory::NEXT_REGION).tags("Tags"),
 ];

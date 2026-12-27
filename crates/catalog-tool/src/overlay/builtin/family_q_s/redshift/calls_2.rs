@@ -1,16 +1,16 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "DescribeClusterDbRevisions",
-        items: "ClusterDbRevisions",
-        identity: ResourceIdentity::Key(&["ClusterIdentifier"]),
-        ..Inventory::MARKER_REGION
-    },
-    Inventory {
-        operation: "ListRecommendations",
-        items: "Recommendations",
-        identity: ResourceIdentity::Key(&["Id"]),
-        ..Inventory::MARKER_REGION
-    },
+    Inventory::key(
+        "DescribeClusterDbRevisions",
+        "ClusterDbRevisions",
+        &["ClusterIdentifier"],
+        Inventory::MARKER_REGION,
+    ),
+    Inventory::key(
+        "ListRecommendations",
+        "Recommendations",
+        &["Id"],
+        Inventory::MARKER_REGION,
+    ),
 ];

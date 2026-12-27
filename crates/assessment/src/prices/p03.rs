@@ -70,20 +70,11 @@ impl PartialEq for TieredPrice<'_> {
 impl Eq for TieredPrice<'_> {}
 
 impl<'a> TieredPrice<'a> {
-    pub const fn source(&self) -> &'a PriceIndex {
-        self.source
-    }
-
-    pub const fn total(&self) -> Money {
-        self.total
-    }
-
-    pub const fn unit(&self) -> Unit {
-        self.unit
-    }
-
-    pub fn charges(&self) -> &[TieredCharge<'a>] {
-        &self.charges
+    read_fields! {
+        const_value source: &'a PriceIndex;
+        const_value total: Money;
+        const_value unit: Unit;
+        borrow charges: &[TieredCharge<'a>];
     }
 }
 

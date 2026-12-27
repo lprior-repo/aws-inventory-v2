@@ -1,46 +1,31 @@
 use super::support::*;
 use crate::overlay::IdentityField;
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        key_listing(
-            "ListGeneratedTemplates",
-            "Summaries",
-            "GeneratedTemplateId",
-            "NextToken",
-        )?,
-        key_listing(
-            "ListResourceScans",
-            "ResourceScanSummaries",
-            "ResourceScanId",
-            "NextToken",
-        )?,
-        (
-            "ListStackResources",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("StackName", "ListStacks", "StackName")?,
-                exclude_response_members: vec![path(
-                    "StackResourceSummaries.ResourceStatusReason",
-                )?],
-                queryable: vec![
-                    path("LogicalResourceId")?,
-                    path("PhysicalResourceId")?,
-                    path("ResourceType")?,
-                ],
-                ..read(
-                    "StackResourceSummaries",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("StackName")?),
-                        IdentityField::Selected(path("LogicalResourceId")?),
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        key_listing("ListStackSets", "Summaries", "StackSetId", "NextToken")?,
-    ])
-}
+plans! { part_1 {
+    key_listing("ListGeneratedTemplates", "Summaries", "GeneratedTemplateId", "NextToken")?,
+    key_listing("ListResourceScans", "ResourceScanSummaries", "ResourceScanId", "NextToken")?,
+    ("ListStackResources", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("StackName", "ListStacks", "StackName")?,
+            exclude_response_members: vec![path(
+                "StackResourceSummaries.ResourceStatusReason",
+            )?],
+            queryable: vec![
+                path("LogicalResourceId")?,
+                path("PhysicalResourceId")?,
+                path("ResourceType")?,
+            ],
+            ..read(
+                "StackResourceSummaries",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("StackName")?),
+                    IdentityField::Selected(path("LogicalResourceId")?),
+                ]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+    key_listing("ListStackSets", "Summaries", "StackSetId", "NextToken")?,
+}}
 
 reviewed_deferrals! {
     "EstimateTemplateCost" => Output("Url", "Returns the estimated monthly cost of a template. The return value is an Amazon Web Services Simple Monthly Calculator URL with a query string that describes the resources required to run the template."),

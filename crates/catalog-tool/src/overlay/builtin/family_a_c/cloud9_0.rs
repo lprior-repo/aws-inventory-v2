@@ -1,13 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![key_listing(
-        "ListEnvironments",
-        "environmentIds",
-        "$",
-        "nextToken",
-    )?])
-}
+plans! { part_0 {
+    key_listing("ListEnvironments", "environmentIds", "$", "nextToken")?,
+}}
 
 reviewed_deferrals! {
     "CreateEnvironmentEC2" => Requires(&["name", "instanceType", "imageId"], "Creates an Cloud9 development environment, launches an Amazon Elastic Compute Cloud (Amazon EC2) instance, and then connects from the instance to the environment. Cloud9 is no longer available to new customers. Existing customers…"),

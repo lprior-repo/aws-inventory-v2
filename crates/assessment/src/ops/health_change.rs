@@ -112,28 +112,13 @@ impl HealthEventRecord {
         self
     }
 
-    pub fn event_arn(&self) -> &str {
-        &self.event_arn
-    }
-
-    pub fn source_id(&self) -> &str {
-        &self.source_id
-    }
-
-    pub fn category(&self) -> HealthEventCategory {
-        self.category
-    }
-
-    pub fn status(&self) -> HealthEventStatus {
-        self.status
-    }
-
-    pub fn delivery(&self) -> HealthEventDelivery {
-        self.delivery
-    }
-
-    pub fn region(&self) -> &Region {
-        &self.region
+    read_fields! {
+        borrow event_arn: &str;
+        borrow source_id: &str;
+        value category: HealthEventCategory;
+        value status: HealthEventStatus;
+        value delivery: HealthEventDelivery;
+        borrow region: &Region;
     }
 
     pub fn try_with_affected_resources(

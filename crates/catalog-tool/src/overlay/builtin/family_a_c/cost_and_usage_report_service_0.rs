@@ -1,19 +1,9 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "DescribeReportDefinitions",
-        OperationOverlay {
-            queryable: vec![path("ReportName")?],
-            ..read(
-                "ReportDefinitions",
-                Identity::Key(vec![path("ReportName")?]),
-                Scope::Account,
-                token("NextToken", "NextToken")?,
-            )?
-        },
-    )])
-}
+plans! { part_0 {
+    ("DescribeReportDefinitions", project!(
+            read("ReportDefinitions", keys(&["ReportName"])?, Scope::Account, token("NextToken", "NextToken")?)?, ["ReportName"])),
+}}
 
 reviewed_deferrals! {
     "DeleteReportDefinition" => Requires(&["ReportName"], "Deletes the specified report. Any tags associated with the report are also deleted."),

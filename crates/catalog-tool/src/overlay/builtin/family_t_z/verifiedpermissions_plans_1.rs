@@ -1,137 +1,111 @@
-use super::{bind, inventory, path, paths, regional_arn, token};
-use crate::overlay::{FixedValue, Identity, NameError, OperationOverlay, Paginator, Scope};
+use super::rows::{BindingSpec, FixedSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-pub(super) fn get_identity_source() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+const ROWS: &[Row] = &[
+    Row::key(
+        "GetIdentitySource",
         "$",
-        Identity::Key(paths(&["policyStoreId", "identitySourceId"])?),
-        Paginator::None,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["identitySourceId", "policyStoreId", "principalEntityType"])?;
-    bind(
-        &mut operation,
-        "policyStoreId",
-        "ListIdentitySources",
-        "policyStoreId",
-    )?;
-    bind(
-        &mut operation,
-        "identitySourceId",
-        "ListIdentitySources",
-        "identitySourceId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn get_policy_store() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("$", "arn")?;
-    operation.queryable = paths(&[
-        "policyStoreId",
+        &["policyStoreId", "identitySourceId"],
+        None,
+        &["identitySourceId", "policyStoreId", "principalEntityType"],
+    )
+    .bind(&[
+        BindingSpec::From("policyStoreId", "ListIdentitySources", "policyStoreId"),
+        BindingSpec::From(
+            "identitySourceId",
+            "ListIdentitySources",
+            "identitySourceId",
+        ),
+    ]),
+    Row::arn(
+        "GetPolicyStore",
+        "$",
         "arn",
-        "description",
-        "deletionProtection",
-        "cedarVersion",
-    ])?;
-    operation.tags = Some(path("tags")?);
-    operation
-        .fixed
-        .insert(path("tags")?, FixedValue::Boolean(true));
-    bind(
-        &mut operation,
+        None,
+        &[
+            "policyStoreId",
+            "arn",
+            "description",
+            "deletionProtection",
+            "cedarVersion",
+        ],
+    )
+    .fixed(&[FixedSpec::Boolean("tags", true)])
+    .tags("tags")
+    .bind(&[BindingSpec::From(
         "policyStoreId",
         "ListPolicyStores",
         "policyStoreId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn get_policy_store_alias() -> Result<OperationOverlay, NameError> {
-    let mut operation = regional_arn("$", "aliasArn")?;
-    operation.queryable = paths(&["aliasName", "policyStoreId", "aliasArn", "state"])?;
-    bind(
-        &mut operation,
+    )]),
+    Row::arn(
+        "GetPolicyStoreAlias",
+        "$",
+        "aliasArn",
+        None,
+        &["aliasName", "policyStoreId", "aliasArn", "state"],
+    )
+    .bind(&[BindingSpec::From(
         "aliasName",
         "ListPolicyStoreAliases",
         "aliasName",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn list_identity_sources() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    )]),
+    Row::key(
+        "ListIdentitySources",
         "identitySources",
-        Identity::Key(paths(&["policyStoreId", "identitySourceId"])?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["identitySourceId", "policyStoreId", "principalEntityType"])?;
-    operation.page_size = Some(50);
-    bind(
-        &mut operation,
+        &["policyStoreId", "identitySourceId"],
+        Some(("nextToken", "nextToken")),
+        &["identitySourceId", "policyStoreId", "principalEntityType"],
+    )
+    .bind(&[BindingSpec::From(
         "policyStoreId",
         "ListPolicyStores",
         "policyStoreId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn list_policies() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    )])
+    .page(50),
+    Row::key(
+        "ListPolicies",
         "policies",
-        Identity::Key(paths(&["policyStoreId", "policyId"])?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["policyStoreId", "policyId", "policyType", "effect", "name"])?;
-    operation.page_size = Some(50);
-    bind(
-        &mut operation,
+        &["policyStoreId", "policyId"],
+        Some(("nextToken", "nextToken")),
+        &["policyStoreId", "policyId", "policyType", "effect", "name"],
+    )
+    .bind(&[BindingSpec::From(
         "policyStoreId",
         "ListPolicyStores",
         "policyStoreId",
-    )?;
-    Ok(operation)
-}
-
-pub(super) fn list_policy_store_aliases() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+    )])
+    .page(50),
+    Row::arn(
+        "ListPolicyStoreAliases",
         "policyStoreAliases",
-        Identity::Arn(path("aliasArn")?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["aliasName", "policyStoreId", "aliasArn", "state"])?;
-    operation.page_size = Some(50);
-    Ok(operation)
-}
-
-pub(super) fn list_policy_stores() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        "aliasArn",
+        Some(("nextToken", "nextToken")),
+        &["aliasName", "policyStoreId", "aliasArn", "state"],
+    )
+    .page(50),
+    Row::arn(
+        "ListPolicyStores",
         "policyStores",
-        Identity::Arn(path("arn")?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["policyStoreId", "arn", "description"])?;
-    operation.page_size = Some(50);
-    Ok(operation)
-}
-
-pub(super) fn list_policy_templates() -> Result<OperationOverlay, NameError> {
-    let mut operation = inventory(
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &["policyStoreId", "arn", "description"],
+    )
+    .page(50),
+    Row::key(
+        "ListPolicyTemplates",
         "policyTemplates",
-        Identity::Key(paths(&["policyStoreId", "policyTemplateId"])?),
-        token("nextToken", "nextToken")?,
-        Scope::Region,
-    )?;
-    operation.queryable = paths(&["policyStoreId", "policyTemplateId", "description", "name"])?;
-    operation.page_size = Some(50);
-    bind(
-        &mut operation,
+        &["policyStoreId", "policyTemplateId"],
+        Some(("nextToken", "nextToken")),
+        &["policyStoreId", "policyTemplateId", "description", "name"],
+    )
+    .bind(&[BindingSpec::From(
         "policyStoreId",
         "ListPolicyStores",
         "policyStoreId",
-    )?;
-    Ok(operation)
+    )])
+    .page(50),
+];
+
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

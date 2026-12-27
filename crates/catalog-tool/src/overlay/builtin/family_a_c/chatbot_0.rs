@@ -1,68 +1,20 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeChimeWebhookConfigurations",
-            list_channel_configurations("WebhookConfigurations")?,
-        ),
-        (
-            "DescribeSlackChannelConfigurations",
-            list_channel_configurations("SlackChannelConfigurations")?,
-        ),
-        (
-            "DescribeSlackUserIdentities",
-            deferred(
-                "Slack user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.",
-            ),
-        ),
-        (
-            "DescribeSlackWorkspaces",
-            deferred(
-                "Slack workspace authorizations are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.",
-            ),
-        ),
-        (
-            "ListAssociations",
-            deferred(
-                "Model requires ChatConfiguration. No reviewed complete parent binding and selected-item resource identity is authorized for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resources associated with a channel configuration, for example, a custom action.",
-            ),
-        ),
-        (
-            "ListCustomActions",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "CustomActions",
-                    Identity::Arn(path("$")?),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeChimeWebhookConfigurations", list_channel_configurations("WebhookConfigurations")?),
+    ("DescribeSlackChannelConfigurations", list_channel_configurations("SlackChannelConfigurations")?),
+    ("DescribeSlackUserIdentities", deferred("Slack user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
+    ("DescribeSlackWorkspaces", deferred("Slack workspace authorizations are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
+    ("ListAssociations", deferred("Model requires ChatConfiguration. No reviewed complete parent binding and selected-item resource identity is authorized for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resources associated with a channel configuration, for example, a custom action.")),
+    ("ListCustomActions", project!(
+            read("CustomActions", arn("$")?, Scope::Account, token("NextToken", "NextToken")?)?, ["$"])),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListMicrosoftTeamsChannelConfigurations",
-            list_channel_configurations("TeamChannelConfigurations")?,
-        ),
-        (
-            "ListMicrosoftTeamsConfiguredTeams",
-            deferred(
-                "Microsoft Teams team references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.",
-            ),
-        ),
-        (
-            "ListMicrosoftTeamsUserIdentities",
-            deferred(
-                "Microsoft Teams user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.",
-            ),
-        ),
-    ])
-}
+plans! { part_1 {
+    ("ListMicrosoftTeamsChannelConfigurations", list_channel_configurations("TeamChannelConfigurations")?),
+    ("ListMicrosoftTeamsConfiguredTeams", deferred("Microsoft Teams team references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
+    ("ListMicrosoftTeamsUserIdentities", deferred("Microsoft Teams user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
+}}
 
 fn list_channel_configurations(items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
@@ -78,31 +30,16 @@ fn list_channel_configurations(items: &str) -> Result<OperationOverlay, NameErro
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateToConfiguration",
-    "CreateChimeWebhookConfiguration",
-    "CreateCustomAction",
-    "CreateMicrosoftTeamsChannelConfiguration",
-    "CreateSlackChannelConfiguration",
-    "DeleteChimeWebhookConfiguration",
-    "DeleteCustomAction",
-    "DeleteMicrosoftTeamsChannelConfiguration",
-    "DeleteMicrosoftTeamsConfiguredTeam",
-    "DeleteMicrosoftTeamsUserIdentity",
-    "DeleteSlackChannelConfiguration",
-    "DeleteSlackUserIdentity",
-    "DeleteSlackWorkspaceAuthorization",
-    "DisassociateFromConfiguration",
-    "GetCustomAction",
-    "GetMicrosoftTeamsChannelConfiguration",
-    "ListTagsForResource",
-    "TagResource",
-    "UntagResource",
-    "UpdateChimeWebhookConfiguration",
-    "UpdateCustomAction",
-    "UpdateMicrosoftTeamsChannelConfiguration",
-    "UpdateSlackChannelConfiguration",
-];
+model_deferrals! { pub(super),
+    AssociateToConfiguration, CreateChimeWebhookConfiguration, CreateCustomAction,
+    CreateMicrosoftTeamsChannelConfiguration, CreateSlackChannelConfiguration,
+    DeleteChimeWebhookConfiguration, DeleteCustomAction, DeleteMicrosoftTeamsChannelConfiguration,
+    DeleteMicrosoftTeamsConfiguredTeam, DeleteMicrosoftTeamsUserIdentity,
+    DeleteSlackChannelConfiguration, DeleteSlackUserIdentity, DeleteSlackWorkspaceAuthorization,
+    DisassociateFromConfiguration, GetCustomAction, GetMicrosoftTeamsChannelConfiguration,
+    ListTagsForResource, TagResource, UntagResource, UpdateChimeWebhookConfiguration,
+    UpdateCustomAction, UpdateMicrosoftTeamsChannelConfiguration, UpdateSlackChannelConfiguration,
+}
 
 reviewed_deferrals! {
     "GetAccountPreferences" => Output("AccountPreferences", "Returns AWS Chatbot account preferences."),

@@ -67,24 +67,12 @@ pub struct EstateCounts {
 }
 
 impl EstateCounts {
-    pub const fn total(self) -> usize {
-        self.total
-    }
-
-    pub const fn deployed(self) -> usize {
-        self.deployed
-    }
-
-    pub const fn excluded(self) -> usize {
-        self.excluded
-    }
-
-    pub const fn unknown(self) -> usize {
-        self.unknown
-    }
-
-    pub const fn unreadable(self) -> usize {
-        self.unreadable
+    read_fields! {
+        const_take total: usize;
+        const_take deployed: usize;
+        const_take excluded: usize;
+        const_take unknown: usize;
+        const_take unreadable: usize;
     }
 }
 

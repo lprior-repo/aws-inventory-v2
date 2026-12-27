@@ -150,20 +150,11 @@ impl SharedCostTotals {
         }
     }
 
-    pub const fn shared(self) -> Money {
-        self.shared
-    }
-
-    pub const fn exclusive(self) -> Money {
-        self.exclusive
-    }
-
-    pub const fn unallocated(self) -> Money {
-        self.unallocated
-    }
-
-    pub const fn unknown(self) -> Money {
-        self.unknown
+    read_fields! {
+        const_take shared: Money;
+        const_take exclusive: Money;
+        const_take unallocated: Money;
+        const_take unknown: Money;
     }
 
     pub fn total(self) -> Result<Money, PriceError> {

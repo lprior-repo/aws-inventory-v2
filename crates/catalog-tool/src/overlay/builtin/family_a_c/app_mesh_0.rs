@@ -46,52 +46,19 @@ fn list_arn(items: &str) -> Result<OperationOverlay, NameError> {
     })
 }
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeMesh",
-            expand_arn("ListMeshes", MESH, "mesh", "metadata.arn", None)?,
-        ),
-        (
-            "ListGatewayRoutes",
-            list_children(
-                "ListVirtualGateways",
-                &["meshName", "virtualGatewayName", "meshOwner"],
-                "gatewayRoutes",
-            )?,
-        ),
-        ("ListMeshes", list_arn("meshes")?),
-        (
-            "ListRoutes",
-            list_children(
-                "ListVirtualRouters",
-                &["meshName", "virtualRouterName", "meshOwner"],
-                "routes",
-            )?,
-        ),
-        (
-            "ListVirtualGateways",
-            list_children("ListMeshes", MESH, "virtualGateways")?,
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeMesh", expand_arn("ListMeshes", MESH, "mesh", "metadata.arn", None)?),
+    ("ListGatewayRoutes", list_children("ListVirtualGateways", &["meshName", "virtualGatewayName", "meshOwner"], "gatewayRoutes", )?),
+    ("ListMeshes", list_arn("meshes")?),
+    ("ListRoutes", list_children("ListVirtualRouters", &["meshName", "virtualRouterName", "meshOwner"], "routes", )?),
+    ("ListVirtualGateways", list_children("ListMeshes", MESH, "virtualGateways")?),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListVirtualNodes",
-            list_children("ListMeshes", MESH, "virtualNodes")?,
-        ),
-        (
-            "ListVirtualRouters",
-            list_children("ListMeshes", MESH, "virtualRouters")?,
-        ),
-        (
-            "ListVirtualServices",
-            list_children("ListMeshes", MESH, "virtualServices")?,
-        ),
-    ])
-}
+plans! { part_1 {
+    ("ListVirtualNodes", list_children("ListMeshes", MESH, "virtualNodes")?),
+    ("ListVirtualRouters", list_children("ListMeshes", MESH, "virtualRouters")?),
+    ("ListVirtualServices", list_children("ListMeshes", MESH, "virtualServices")?),
+}}
 
 reviewed_deferrals! {
     "CreateGatewayRoute" => Requires(&["gatewayRouteName", "meshName", "virtualGatewayName", "spec"], "Creates a gateway route. A gateway route is attached to a virtual gateway and routes traffic to an existing virtual service. If a route matches a request, it can distribute traffic to a target virtual service. For more…"),

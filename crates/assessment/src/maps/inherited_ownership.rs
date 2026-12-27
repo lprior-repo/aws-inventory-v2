@@ -95,16 +95,10 @@ impl InheritedOwnershipView {
         })
     }
 
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub fn outcome(&self) -> &InheritanceOutcome {
-        &self.outcome
-    }
-
-    pub const fn status(&self) -> InheritedOwnershipStatus {
-        self.status
+    read_fields! {
+        borrow resource: &ResourceKey;
+        borrow outcome: &InheritanceOutcome;
+        const_value status: InheritedOwnershipStatus;
     }
 
     /// Borrow the operational explanation without repeating selection logic.

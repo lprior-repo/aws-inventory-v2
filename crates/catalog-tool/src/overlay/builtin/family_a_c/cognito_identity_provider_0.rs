@@ -4,134 +4,104 @@ use crate::overlay::{
     RowValueType,
 };
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("DescribeUserImportJob", denied(DenyReason::Secret)),
-        (
-            "DescribeUserPool",
-            deferred(
-                "Returns message and email templates and Lambda configuration, not just the safe ListUserPools summary; this broad response is not authorized by selecting only metadata.",
-            ),
-        ),
-        ("DescribeUserPoolClient", denied(DenyReason::Secret)),
-    ])
-}
+plans! { part_1 {
+    ("DescribeUserImportJob", denied(DenyReason::Secret)),
+    ("DescribeUserPool", deferred("Returns message and email templates and Lambda configuration, not just the safe ListUserPools summary; this broad response is not authorized by selecting only metadata.")),
+    ("DescribeUserPoolClient", denied(DenyReason::Secret)),
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("ListGroups", list_pool_keyed_items("GroupName", "Groups")?),
-        (
-            "ListIdentityProviders",
-            list_pool_correlated_items("ProviderName", "Providers")?,
-        ),
-        (
-            "ListResourceServers",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("UserPoolId", "ListUserPools", "Id")?,
-                row_policy: RowPolicy {
-                    owned: Some(RowPredicate::Absent(RowOperand {
-                        source: ContextSource::SelectedItem,
-                        path: path("ManagedBy")?,
-                        value_type: RowValueType::String,
-                    })),
-                    assertions: vec![RowPredicate::SelectedRequestEquals {
-                        selected: path("UserPoolId")?,
-                        request: path("UserPoolId")?,
-                        value_type: RowValueType::String,
-                        missing: MissingSelected::Reject,
-                    }],
-                    ..RowPolicy::default()
-                },
-                queryable: vec![path("UserPoolId")?, path("Identifier")?],
-                ..read(
-                    "ResourceServers",
-                    Identity::Key(vec![path("UserPoolId")?, path("Identifier")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
+plans! { part_2 {
+    ("ListGroups", list_pool_keyed_items("GroupName", "Groups")?),
+    ("ListIdentityProviders", list_pool_correlated_items("ProviderName", "Providers")?),
+    ("ListResourceServers", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("UserPoolId", "ListUserPools", "Id")?,
+            row_policy: RowPolicy {
+                owned: Some(RowPredicate::Absent(RowOperand {
+                    source: ContextSource::SelectedItem,
+                    path: path("ManagedBy")?,
+                    value_type: RowValueType::String,
+                })),
+                assertions: vec![RowPredicate::SelectedRequestEquals {
+                    selected: path("UserPoolId")?,
+                    request: path("UserPoolId")?,
+                    value_type: RowValueType::String,
+                    missing: MissingSelected::Reject,
+                }],
+                ..RowPolicy::default()
             },
-        ),
-        ("ListTerms", list_pool_correlated_items("TermsId", "Terms")?),
-        ("ListUserImportJobs", denied(DenyReason::Secret)),
-        (
-            "ListUserPoolClients",
-            list_pool_keyed_items("ClientId", "UserPoolClients")?,
-        ),
-        (
-            "ListUserPools",
-            OperationOverlay {
-                fixed: [(path("MaxResults")?, FixedValue::Integer(60))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("Id")?],
-                ..read(
-                    "UserPools",
-                    Identity::Key(vec![path("Id")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        ("GetDerivedToken", denied(DenyReason::Secret)),
-        (
-            "ListCIMDPolicies",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("UserPoolId", "ListUserPools", "Id")?,
-                queryable: vec![path("CIMDPolicyId")?, path("PolicyName")?],
-                ..read(
-                    "CIMDPolicies",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("UserPoolId")?),
-                        IdentityField::Selected(path("CIMDPolicyId")?),
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListClientMetadataURLs",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [
-                    (
-                        path("UserPoolId")?,
-                        Binding::From {
-                            operation: name("ListUserPools")?,
-                            path: path("Id")?,
-                        },
-                    ),
-                    (
-                        path("CIMDPolicyId")?,
-                        Binding::From {
-                            operation: name("ListCIMDPolicies")?,
-                            path: path("CIMDPolicyId")?,
-                        },
-                    ),
-                ]
+            queryable: vec![path("UserPoolId")?, path("Identifier")?],
+            ..read(
+                "ResourceServers",
+                Identity::Key(vec![path("UserPoolId")?, path("Identifier")?]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+    ("ListTerms", list_pool_correlated_items("TermsId", "Terms")?),
+    ("ListUserImportJobs", denied(DenyReason::Secret)),
+    ("ListUserPoolClients", list_pool_keyed_items("ClientId", "UserPoolClients")?),
+    ("ListUserPools", OperationOverlay {
+            fixed: [(path("MaxResults")?, FixedValue::Integer(60))]
                 .into_iter()
                 .collect(),
-                queryable: vec![path("URL")?],
-                ..read(
-                    "ClientMetadataURLs",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("UserPoolId")?),
-                        IdentityField::Request(path("CIMDPolicyId")?),
-                        IdentityField::Selected(path("URL")?),
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListPointInTimeRecoveries",
-            list_pool_correlated_items("RestoreId", "Restorations")?,
-        ),
-    ])
-}
+            queryable: vec![path("Id")?],
+            ..read(
+                "UserPools",
+                Identity::Key(vec![path("Id")?]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+    ("GetDerivedToken", denied(DenyReason::Secret)),
+    ("ListCIMDPolicies", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("UserPoolId", "ListUserPools", "Id")?,
+            queryable: vec![path("CIMDPolicyId")?, path("PolicyName")?],
+            ..read(
+                "CIMDPolicies",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("UserPoolId")?),
+                    IdentityField::Selected(path("CIMDPolicyId")?),
+                ]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+    ("ListClientMetadataURLs", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: [
+                (
+                    path("UserPoolId")?,
+                    Binding::From {
+                        operation: name("ListUserPools")?,
+                        path: path("Id")?,
+                    },
+                ),
+                (
+                    path("CIMDPolicyId")?,
+                    Binding::From {
+                        operation: name("ListCIMDPolicies")?,
+                        path: path("CIMDPolicyId")?,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            queryable: vec![path("URL")?],
+            ..read(
+                "ClientMetadataURLs",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("UserPoolId")?),
+                    IdentityField::Request(path("CIMDPolicyId")?),
+                    IdentityField::Selected(path("URL")?),
+                ]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+    ("ListPointInTimeRecoveries", list_pool_correlated_items("RestoreId", "Restorations")?),
+}}
 
 fn list_pool_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
@@ -181,108 +151,34 @@ fn list_pool_correlated_items(key: &str, items: &str) -> Result<OperationOverlay
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AddUserPoolClientSecret",
-    "AdminAddUserToGroup",
-    "AdminConfirmSignUp",
-    "AdminCreateUser",
-    "AdminDeleteSoftwareToken",
-    "AdminDeleteUser",
-    "AdminDeleteUserAttributes",
-    "AdminDisableProviderForUser",
-    "AdminDisableUser",
-    "AdminEnableUser",
-    "AdminForgetDevice",
-    "AdminGetUser",
-    "AdminGetUserAuthFactors",
-    "AdminInitiateAuth",
-    "AdminListDevices",
-    "AdminListGroupsForUser",
-    "AdminListUserSessions",
-    "AdminRemoveUserFromGroup",
-    "AdminResetUserPassword",
-    "AdminRespondToAuthChallenge",
-    "AdminRevokeUserSession",
-    "AdminSetUserMFAPreference",
-    "AdminSetUserPassword",
-    "AdminSetUserSettings",
-    "AdminUpdateAuthEventFeedback",
-    "AdminUpdateDeviceStatus",
-    "AdminUpdateUserAttributes",
-    "AdminUserGlobalSignOut",
-    "ConfirmDevice",
-    "ConfirmForgotPassword",
-    "ConfirmSignUp",
-    "CreateIdentityProvider",
-    "CreateManagedLoginBranding",
-    "CreateResourceServer",
-    "CreateTerms",
-    "CreateUserImportJob",
-    "CreateUserPool",
-    "CreateUserPoolClient",
-    "CreateUserPoolDomain",
-    "CreateUserPoolReplica",
-    "DeleteGroup",
-    "DeleteManagedLoginBranding",
-    "DeleteResourceServer",
-    "DeleteTerms",
-    "DeleteUser",
-    "DeleteUserAttributes",
-    "DeleteUserPool",
-    "DeleteUserPoolClient",
-    "DeleteUserPoolClientSecret",
-    "DeleteUserPoolDomain",
-    "DeleteUserPoolReplica",
-    "DescribeIdentityProvider",
-    "DescribeManagedLoginBranding",
-    "DescribeManagedLoginBrandingByClient",
-    "DescribeRiskConfiguration",
-    "DescribeUserPoolDomain",
-    "ForgotPassword",
-    "GetCSVHeader",
-    "GetClientToken",
-    "GetLogDeliveryConfiguration",
-    "GetProvisionedLimit",
-    "GetSigningCertificate",
-    "GetTokensFromRefreshToken",
-    "GetUICustomization",
-    "GetUserAttributeVerificationCode",
-    "GetUserAuthFactors",
-    "GetUserPoolClientSessionConfiguration",
-    "GetUserPoolMfaConfig",
-    "GetUserPoolSessionConfiguration",
-    "GlobalSignOut",
-    "InitiateAuth",
-    "ListUserPoolClientSecrets",
-    "ListUserPoolReplicas",
-    "ListUserSessions",
-    "ListUsers",
-    "ResendConfirmationCode",
-    "RespondToAuthChallenge",
-    "RevokeToken",
-    "RevokeUserSession",
-    "SetRiskConfiguration",
-    "SetUserMFAPreference",
-    "SetUserPoolClientSessionConfiguration",
-    "SetUserPoolSessionConfiguration",
-    "SetUserSettings",
-    "SignUp",
-    "StartWebAuthnRegistration",
-    "TagResource",
-    "UntagResource",
-    "UpdateAuthEventFeedback",
-    "UpdateDeviceStatus",
-    "UpdateIdentityProvider",
-    "UpdateProvisionedLimit",
-    "UpdateTerms",
-    "UpdateUserAttributes",
-    "UpdateUserPool",
-    "UpdateUserPoolClient",
-    "UpdateUserPoolDomain",
-    "UpdateUserPoolReplica",
-    "VerifySoftwareToken",
-    "VerifyUserAttribute",
-];
+model_deferrals! { pub(super),
+    AddUserPoolClientSecret, AdminAddUserToGroup, AdminConfirmSignUp, AdminCreateUser,
+    AdminDeleteSoftwareToken, AdminDeleteUser, AdminDeleteUserAttributes,
+    AdminDisableProviderForUser, AdminDisableUser, AdminEnableUser, AdminForgetDevice, AdminGetUser,
+    AdminGetUserAuthFactors, AdminInitiateAuth, AdminListDevices, AdminListGroupsForUser,
+    AdminListUserSessions, AdminRemoveUserFromGroup, AdminResetUserPassword,
+    AdminRespondToAuthChallenge, AdminRevokeUserSession, AdminSetUserMFAPreference,
+    AdminSetUserPassword, AdminSetUserSettings, AdminUpdateAuthEventFeedback,
+    AdminUpdateDeviceStatus, AdminUpdateUserAttributes, AdminUserGlobalSignOut, ConfirmDevice,
+    ConfirmForgotPassword, ConfirmSignUp, CreateIdentityProvider, CreateManagedLoginBranding,
+    CreateResourceServer, CreateTerms, CreateUserImportJob, CreateUserPool, CreateUserPoolClient,
+    CreateUserPoolDomain, CreateUserPoolReplica, DeleteGroup, DeleteManagedLoginBranding,
+    DeleteResourceServer, DeleteTerms, DeleteUser, DeleteUserAttributes, DeleteUserPool,
+    DeleteUserPoolClient, DeleteUserPoolClientSecret, DeleteUserPoolDomain, DeleteUserPoolReplica,
+    DescribeIdentityProvider, DescribeManagedLoginBranding, DescribeManagedLoginBrandingByClient,
+    DescribeRiskConfiguration, DescribeUserPoolDomain, ForgotPassword, GetCSVHeader, GetClientToken,
+    GetLogDeliveryConfiguration, GetProvisionedLimit, GetSigningCertificate,
+    GetTokensFromRefreshToken, GetUICustomization, GetUserAttributeVerificationCode,
+    GetUserAuthFactors, GetUserPoolClientSessionConfiguration, GetUserPoolMfaConfig,
+    GetUserPoolSessionConfiguration, GlobalSignOut, InitiateAuth, ListUserPoolClientSecrets,
+    ListUserPoolReplicas, ListUserSessions, ListUsers, ResendConfirmationCode,
+    RespondToAuthChallenge, RevokeToken, RevokeUserSession, SetRiskConfiguration,
+    SetUserMFAPreference, SetUserPoolClientSessionConfiguration, SetUserPoolSessionConfiguration,
+    SetUserSettings, SignUp, StartWebAuthnRegistration, TagResource, UntagResource,
+    UpdateAuthEventFeedback, UpdateDeviceStatus, UpdateIdentityProvider, UpdateProvisionedLimit,
+    UpdateTerms, UpdateUserAttributes, UpdateUserPool, UpdateUserPoolClient, UpdateUserPoolDomain,
+    UpdateUserPoolReplica, VerifySoftwareToken, VerifyUserAttribute,
+}
 
 reviewed_deferrals! {
     "AddCustomAttributes" => Requires(&["UserPoolId", "CustomAttributes"], "Adds additional user attributes to the user pool schema. Custom attributes can be mutable or immutable and have a custom: or dev: prefix. For more information, see Custom attributes . Amazon Cognito evaluates Identity and Access…"),

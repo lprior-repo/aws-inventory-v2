@@ -1,8 +1,8 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
-pub(super) const CALLS: &[Inventory] = &[Inventory {
-    operation: "ListApplications",
-    items: "applications",
-    identity: ResourceIdentity::Key(&["applicationId"]),
-    ..Inventory::LOWER_NEXT_REGION
-}];
+pub(super) const CALLS: &[Inventory] = &[Inventory::key(
+    "ListApplications",
+    "applications",
+    &["applicationId"],
+    Inventory::LOWER_NEXT_REGION,
+)];

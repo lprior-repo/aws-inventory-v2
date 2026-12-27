@@ -1,66 +1,61 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "DescribeActionTargets",
-        items: "ActionTargets",
-        identity: ResourceIdentity::Arn("ActionTargetArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "GetEnabledStandards",
-        items: "StandardsSubscriptions",
-        identity: ResourceIdentity::Arn("StandardsSubscriptionArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListFindingAggregators",
-        items: "FindingAggregators",
-        identity: ResourceIdentity::Arn("FindingAggregatorArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListMembers",
-        items: "Members",
-        identity: ResourceIdentity::Key(&["AccountId"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListConfigurationPolicies",
-        items: "ConfigurationPolicySummaries",
-        identity: ResourceIdentity::Arn("Arn"),
-        scope: Scope::HomeRegion,
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAutomationRules",
-        items: "AutomationRulesMetadata",
-        identity: ResourceIdentity::Arn("RuleArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListEnabledProductsForImport",
-        items: "ProductSubscriptions",
-        identity: ResourceIdentity::Arn("$"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "DescribeHub",
-        items: "$",
-        identity: ResourceIdentity::Arn("HubArn"),
-        ..Inventory::NONE_REGION
-    },
-    Inventory {
-        operation: "GetInsights",
-        items: "Insights",
-        identity: ResourceIdentity::Arn("InsightArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAggregatorsV2",
-        items: "AggregatorsV2",
-        identity: ResourceIdentity::Arn("AggregatorV2Arn"),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::arn(
+        "DescribeActionTargets",
+        "ActionTargets",
+        "ActionTargetArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "GetEnabledStandards",
+        "StandardsSubscriptions",
+        "StandardsSubscriptionArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListFindingAggregators",
+        "FindingAggregators",
+        "FindingAggregatorArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListMembers",
+        "Members",
+        &["AccountId"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListConfigurationPolicies",
+        "ConfigurationPolicySummaries",
+        "Arn",
+        Inventory::NEXT_REGION,
+    )
+    .scope(Scope::HomeRegion),
+    Inventory::arn(
+        "ListAutomationRules",
+        "AutomationRulesMetadata",
+        "RuleArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListEnabledProductsForImport",
+        "ProductSubscriptions",
+        "$",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn("DescribeHub", "$", "HubArn", Inventory::NONE_REGION),
+    Inventory::arn(
+        "GetInsights",
+        "Insights",
+        "InsightArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListAggregatorsV2",
+        "AggregatorsV2",
+        "AggregatorV2Arn",
+        Inventory::NEXT_REGION,
+    ),
 ];

@@ -1,48 +1,31 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "DescribeInstance",
-        OperationOverlay {
+plans! { part_0 {
+    ("DescribeInstance", project!(
+            read("Instance", arn("Arn")?, Scope::Region, Paginator::None)?, ["Arn"],
+            expand: from_binding("InstanceId", "ListInstances", "Id")?, tags: Some(path("Tags")?))),
+}}
+
+plans! { part_1 {
+    ("GetMetricData", denied(DenyReason::Paid)),
+    ("ListAgentStatuses", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("InstanceId", "ListInstances", "Id")?,
-            tags: Some(path("Tags")?),
+            fixed: [(
+                path("AgentStatusTypes")?,
+                FixedValue::List(vec![FixedValue::String("CUSTOM".to_owned())]),
+            )]
+            .into_iter()
+            .collect(),
             queryable: vec![path("Arn")?],
             ..read(
-                "Instance",
+                "AgentStatusSummaryList",
                 Identity::Arn(path("Arn")?),
                 Scope::Region,
-                Paginator::None,
+                token("NextToken", "NextToken")?,
             )?
-        },
-    )])
-}
-
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("GetMetricData", denied(DenyReason::Paid)),
-        (
-            "ListAgentStatuses",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("InstanceId", "ListInstances", "Id")?,
-                fixed: [(
-                    path("AgentStatusTypes")?,
-                    FixedValue::List(vec![FixedValue::String("CUSTOM".to_owned())]),
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("Arn")?],
-                ..read(
-                    "AgentStatusSummaryList",
-                    Identity::Arn(path("Arn")?),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+        }),
+}}
 
 reviewed_deferrals! {
     "DescribeSecurityProfile" => Requires(&["SecurityProfileId", "InstanceId"], "Gets basic information about the security profile. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and user interface name of the security…"),

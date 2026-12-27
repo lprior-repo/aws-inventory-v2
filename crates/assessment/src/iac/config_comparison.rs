@@ -128,28 +128,13 @@ pub struct PropertyComparison<'a> {
 }
 
 impl<'a> PropertyComparison<'a> {
-    pub fn declaration_index(&self) -> usize {
-        self.declaration_index
-    }
-
-    pub fn resource(&self) -> Option<&'a ResourceKey> {
-        self.resource
-    }
-
-    pub fn property(&self) -> &'a str {
-        self.property
-    }
-
-    pub fn observation(&self) -> Option<&'a Observation> {
-        self.observation
-    }
-
-    pub fn result(&self) -> &PropertyResult {
-        &self.result
-    }
-
-    pub fn source_association(&self) -> &DeclarationSourceAssociation {
-        &self.source_association
+    read_fields! {
+        value declaration_index: usize;
+        value resource: Option<&'a ResourceKey>;
+        value property: &'a str;
+        value observation: Option<&'a Observation>;
+        borrow result: &PropertyResult;
+        borrow source_association: &DeclarationSourceAssociation;
     }
 
     pub fn source_key(&self) -> Option<SourceKey<'_>> {
@@ -169,17 +154,11 @@ pub struct ConfigComparisonCounts {
 }
 
 impl ConfigComparisonCounts {
-    pub fn evidence(&self) -> usize {
-        self.evidence
-    }
-    pub fn unknown(&self) -> usize {
-        self.unknown
-    }
-    pub fn conflict(&self) -> usize {
-        self.conflict
-    }
-    pub fn missing(&self) -> usize {
-        self.missing
+    read_fields! {
+        value evidence: usize;
+        value unknown: usize;
+        value conflict: usize;
+        value missing: usize;
     }
 
     fn include(
@@ -251,14 +230,10 @@ pub struct ConfigComparisonReport<'a> {
 }
 
 impl<'a> ConfigComparisonReport<'a> {
-    pub fn comparisons(&self) -> &[PropertyComparison<'a>] {
-        &self.comparisons
-    }
-    pub fn source_associations(&self) -> &[Arc<DeclarationSourceAssociation>] {
-        &self.source_associations
-    }
-    pub fn counts(&self) -> &ConfigComparisonCounts {
-        &self.counts
+    read_fields! {
+        borrow comparisons: &[PropertyComparison<'a>];
+        borrow source_associations: &[Arc<DeclarationSourceAssociation>];
+        borrow counts: &ConfigComparisonCounts;
     }
 }
 

@@ -1,66 +1,28 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("GetPipeline", denied(DenyReason::Secret)),
-        ("GetPipelineExecution", denied(DenyReason::Secret)),
-        key_listing("ListPipelines", "pipelines", "name", "nextToken")?,
-        (
-            "ListWebhooks",
-            OperationOverlay {
-                tags: Some(path("tags")?),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("webhooks", "arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("GetPipeline", denied(DenyReason::Secret)),
+    ("GetPipelineExecution", denied(DenyReason::Secret)),
+    key_listing("ListPipelines", "pipelines", "name", "nextToken")?,
+    ("ListWebhooks", project!(
+            super::regional_arn("webhooks", "arn", Some(("NextToken", "NextToken")))?, ["arn"], tags: Some(path("tags")?))),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "RegisterWebhookWithThirdParty",
-        deferred(
-            "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Configures a connection between the webhook that was created and the external tool with events to be detected.",
-        ),
-    )])
-}
+plans! { part_1 {
+    ("RegisterWebhookWithThirdParty", deferred("No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Configures a connection between the webhook that was created and the external tool with events to be detected.")),
+}}
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AcknowledgeJob",
-    "AcknowledgeThirdPartyJob",
-    "CreateCustomActionType",
-    "DeleteCustomActionType",
-    "DeletePipeline",
-    "DeleteWebhook",
-    "DisableStageTransition",
-    "EnableStageTransition",
-    "GetActionType",
-    "GetJobDetails",
-    "GetPipelineState",
-    "GetThirdPartyJobDetails",
-    "ListActionExecutions",
-    "ListDeployActionExecutionTargets",
-    "ListPipelineExecutions",
-    "ListRuleExecutions",
-    "ListTagsForResource",
-    "PollForJobs",
-    "PollForThirdPartyJobs",
-    "PutActionRevision",
-    "PutApprovalResult",
-    "PutJobFailureResult",
-    "PutJobSuccessResult",
-    "PutThirdPartyJobFailureResult",
-    "PutThirdPartyJobSuccessResult",
-    "PutWebhook",
-    "RetryStageExecution",
-    "RollbackStage",
-    "StartPipelineExecution",
-    "StopPipelineExecution",
-    "TagResource",
-    "UntagResource",
-    "UpdateActionType",
-    "UpdatePipeline",
-];
+model_deferrals! { pub(super),
+    AcknowledgeJob, AcknowledgeThirdPartyJob, CreateCustomActionType, DeleteCustomActionType,
+    DeletePipeline, DeleteWebhook, DisableStageTransition, EnableStageTransition, GetActionType,
+    GetJobDetails, GetPipelineState, GetThirdPartyJobDetails, ListActionExecutions,
+    ListDeployActionExecutionTargets, ListPipelineExecutions, ListRuleExecutions,
+    ListTagsForResource, PollForJobs, PollForThirdPartyJobs, PutActionRevision, PutApprovalResult,
+    PutJobFailureResult, PutJobSuccessResult, PutThirdPartyJobFailureResult,
+    PutThirdPartyJobSuccessResult, PutWebhook, RetryStageExecution, RollbackStage,
+    StartPipelineExecution, StopPipelineExecution, TagResource, UntagResource, UpdateActionType,
+    UpdatePipeline,
+}
 
 reviewed_deferrals! {
     "CreatePipeline" => Requires(&["pipeline"], "Creates a pipeline. In the pipeline structure, you must include either artifactStore or artifactStores in your pipeline, but you cannot use both. If you create a cross-region action in your pipeline, you must use artifactStores ."),

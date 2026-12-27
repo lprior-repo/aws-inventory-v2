@@ -213,32 +213,14 @@ impl<'a> OwnershipView<'a> {
         })
     }
 
-    pub fn coverage(&self) -> SnapshotCoverage {
-        self.coverage
-    }
-
-    pub fn nodes(&self) -> &[&'a ResourceKey] {
-        &self.nodes
-    }
-
-    pub fn owner_groups(&self) -> &[OwnerGroup<'a>] {
-        &self.owner_groups
-    }
-
-    pub fn unresolved(&self) -> &UnresolvedOwnerGroup<'a> {
-        &self.unresolved
-    }
-
-    pub fn ownership_evidence(&self) -> &[&'a OwnershipEvidence<'a>] {
-        &self.ownership_evidence
-    }
-
-    pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
-        &self.edges
-    }
-
-    pub fn evidence(&self) -> &[&'a Finding] {
-        &self.evidence
+    read_fields! {
+        value coverage: SnapshotCoverage;
+        borrow nodes: &[&'a ResourceKey];
+        borrow owner_groups: &[OwnerGroup<'a>];
+        borrow unresolved: &UnresolvedOwnerGroup<'a>;
+        borrow ownership_evidence: &[&'a OwnershipEvidence<'a>];
+        borrow edges: &[&'a ReferenceOutcome<'a>];
+        borrow evidence: &[&'a Finding];
     }
 }
 

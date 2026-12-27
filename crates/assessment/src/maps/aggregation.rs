@@ -87,20 +87,11 @@ impl<'a, 'g> AggregatedView<'a, 'g> {
         self.source_graph.edges()
     }
 
-    pub fn items(&self) -> &[AggregatedItem<'a, 'g>] {
-        &self.items
-    }
-
-    pub fn budget(&self) -> AggregationBudget {
-        self.budget
-    }
-
-    pub fn coverage(&self) -> SnapshotCoverage {
-        self.coverage
-    }
-
-    pub fn unresolved_edges(&self) -> usize {
-        self.unresolved_edges
+    read_fields! {
+        borrow items: &[AggregatedItem<'a, 'g>];
+        value budget: AggregationBudget;
+        value coverage: SnapshotCoverage;
+        value unresolved_edges: usize;
     }
 
     pub fn member_count(&self) -> usize {
@@ -131,16 +122,10 @@ pub struct AggregateProjectionNode<'v, 'a, 'g> {
 }
 
 impl<'v, 'a, 'g> AggregateProjectionNode<'v, 'a, 'g> {
-    pub fn item(&self) -> &'v AggregatedItem<'a, 'g> {
-        self.item
-    }
-
-    pub fn x(&self) -> usize {
-        self.x
-    }
-
-    pub fn y(&self) -> usize {
-        self.y
+    read_fields! {
+        value item: &'v AggregatedItem<'a, 'g>;
+        value x: usize;
+        value y: usize;
     }
 }
 
@@ -152,16 +137,10 @@ pub struct AggregateProjectionRoute<'a> {
 }
 
 impl<'a> AggregateProjectionRoute<'a> {
-    pub fn edge(&self) -> &'a ReferenceOutcome<'a> {
-        self.edge
-    }
-
-    pub fn source_index(&self) -> usize {
-        self.source_index
-    }
-
-    pub fn destination_index(&self) -> Option<usize> {
-        self.destination_index
+    read_fields! {
+        value edge: &'a ReferenceOutcome<'a>;
+        value source_index: usize;
+        value destination_index: Option<usize>;
     }
 }
 
@@ -224,20 +203,11 @@ pub struct AggregationProjection<'v, 'a, 'g> {
 }
 
 impl<'v, 'a, 'g> AggregationProjection<'v, 'a, 'g> {
-    pub fn nodes(&self) -> &[AggregateProjectionNode<'v, 'a, 'g>] {
-        &self.nodes
-    }
-
-    pub fn routes(&self) -> &[AggregateProjectionRoute<'a>] {
-        &self.routes
-    }
-
-    pub fn coverage(&self) -> SnapshotCoverage {
-        self.coverage
-    }
-
-    pub fn unresolved_edges(&self) -> usize {
-        self.unresolved_edges
+    read_fields! {
+        borrow nodes: &[AggregateProjectionNode<'v, 'a, 'g>];
+        borrow routes: &[AggregateProjectionRoute<'a>];
+        value coverage: SnapshotCoverage;
+        value unresolved_edges: usize;
     }
 }
 impl<'v, 'a, 'g> AggregationProjection<'v, 'a, 'g> {

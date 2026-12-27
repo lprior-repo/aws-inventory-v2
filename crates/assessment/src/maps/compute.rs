@@ -90,24 +90,12 @@ pub struct ComputePresentation<'a> {
 }
 
 impl<'a> ComputePresentation<'a> {
-    pub fn coverage(&self) -> SnapshotCoverage {
-        self.coverage
-    }
-
-    pub fn attachment_coverage(&self) -> SnapshotCoverage {
-        self.attachment_coverage
-    }
-
-    pub fn resources(&self) -> &[&'a ResourceKey] {
-        &self.resources
-    }
-
-    pub fn links(&self) -> &[ComputeLinkPresentation<'a>] {
-        &self.links
-    }
-
-    pub fn evidence(&self) -> &[&'a Finding] {
-        &self.evidence
+    read_fields! {
+        value coverage: SnapshotCoverage;
+        value attachment_coverage: SnapshotCoverage;
+        borrow resources: &[&'a ResourceKey];
+        borrow links: &[ComputeLinkPresentation<'a>];
+        borrow evidence: &[&'a Finding];
     }
 }
 
@@ -216,16 +204,10 @@ impl<'a> ComputeGraph<'a> {
         }
     }
 
-    pub fn resources(&self) -> &[&'a ResourceKey] {
-        &self.resources
-    }
-
-    pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
-        &self.edges
-    }
-
-    pub fn evidence(&self) -> &[&'a Finding] {
-        &self.evidence
+    read_fields! {
+        borrow resources: &[&'a ResourceKey];
+        borrow edges: &[&'a ReferenceOutcome<'a>];
+        borrow evidence: &[&'a Finding];
     }
 
     pub fn presentation(&self) -> Result<ComputePresentation<'a>, ComputeError> {

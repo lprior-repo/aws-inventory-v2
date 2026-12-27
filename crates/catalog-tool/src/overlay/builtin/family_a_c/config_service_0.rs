@@ -1,190 +1,58 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "DescribeAggregationAuthorizations",
-            "AggregationAuthorizations",
-            "AggregationAuthorizationArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "DescribeConfigRuleEvaluationStatus",
-            "ConfigRulesEvaluationStatus",
-            "ConfigRuleArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "DescribeConfigRules",
-            "ConfigRules",
-            "ConfigRuleArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "DescribeConfigurationAggregators",
-            "ConfigurationAggregators",
-            "ConfigurationAggregatorArn",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_0 {
+    arn_listing("DescribeAggregationAuthorizations", "AggregationAuthorizations", "AggregationAuthorizationArn", "NextToken")?,
+    arn_listing("DescribeConfigRuleEvaluationStatus", "ConfigRulesEvaluationStatus", "ConfigRuleArn", "NextToken")?,
+    arn_listing("DescribeConfigRules", "ConfigRules", "ConfigRuleArn", "NextToken")?,
+    arn_listing("DescribeConfigurationAggregators", "ConfigurationAggregators", "ConfigurationAggregatorArn", "NextToken")?,
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeConfigurationRecorderStatus",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("ConfigurationRecordersStatus", "arn", None)?
-            },
-        ),
-        (
-            "DescribeConfigurationRecorders",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("ConfigurationRecorders", "arn", None)?
-            },
-        ),
-        arn_listing(
-            "DescribeConformancePackStatus",
-            "ConformancePackStatusDetails",
-            "ConformancePackArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "DescribeConformancePacks",
-            "ConformancePackDetails",
-            "ConformancePackArn",
-            "NextToken",
-        )?,
-        (
-            "DescribeDeliveryChannels",
-            OperationOverlay {
-                queryable: vec![path("name")?],
-                ..read(
-                    "DeliveryChannels",
-                    Identity::Key(vec![path("name")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        arn_listing(
-            "DescribeOrganizationConfigRules",
-            "OrganizationConfigRules",
-            "OrganizationConfigRuleArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "DescribeOrganizationConformancePacks",
-            "OrganizationConformancePacks",
-            "OrganizationConformancePackArn",
-            "NextToken",
-        )?,
-        key_listing(
-            "DescribeRetentionConfigurations",
-            "RetentionConfigurations",
-            "Name",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_1 {
+    ("DescribeConfigurationRecorderStatus", project!(super::regional_arn("ConfigurationRecordersStatus", "arn", None)?, ["arn"])),
+    ("DescribeConfigurationRecorders", project!(super::regional_arn("ConfigurationRecorders", "arn", None)?, ["arn"])),
+    arn_listing("DescribeConformancePackStatus", "ConformancePackStatusDetails", "ConformancePackArn", "NextToken")?,
+    arn_listing("DescribeConformancePacks", "ConformancePackDetails", "ConformancePackArn", "NextToken")?,
+    ("DescribeDeliveryChannels", project!(
+            read("DeliveryChannels", keys(&["name"])?, Scope::Region, Paginator::None)?, ["name"])),
+    arn_listing("DescribeOrganizationConfigRules", "OrganizationConfigRules", "OrganizationConfigRuleArn", "NextToken")?,
+    arn_listing("DescribeOrganizationConformancePacks", "OrganizationConformancePacks", "OrganizationConformancePackArn", "NextToken")?,
+    key_listing("DescribeRetentionConfigurations", "RetentionConfigurations", "Name", "NextToken")?,
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "ListConfigurationRecorders",
-            "ConfigurationRecorderSummaries",
-            "arn",
-            "NextToken",
-        )?,
-        arn_listing("ListConnectors", "ConnectorSummaries", "arn", "NextToken")?,
-        key_listing(
-            "ListResourceEvaluations",
-            "ResourceEvaluations",
-            "ResourceEvaluationId",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListStoredQueries",
-            "StoredQueryMetadata",
-            "QueryArn",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_2 {
+    arn_listing("ListConfigurationRecorders", "ConfigurationRecorderSummaries", "arn", "NextToken")?,
+    arn_listing("ListConnectors", "ConnectorSummaries", "arn", "NextToken")?,
+    key_listing("ListResourceEvaluations", "ResourceEvaluations", "ResourceEvaluationId", "NextToken")?,
+    arn_listing("ListStoredQueries", "StoredQueryMetadata", "QueryArn", "NextToken")?,
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateResourceTypes",
-    "BatchGetAggregateResourceConfig",
-    "BatchGetResourceConfig",
-    "DeleteAggregationAuthorization",
-    "DeleteConfigRule",
-    "DeleteConfigurationAggregator",
-    "DeleteConfigurationRecorder",
-    "DeleteConformancePack",
-    "DeleteConnector",
-    "DeleteDeliveryChannel",
-    "DeleteEvaluationResults",
-    "DeleteOrganizationConfigRule",
-    "DeleteOrganizationConformancePack",
-    "DeletePendingAggregationRequest",
-    "DeleteRemediationConfiguration",
-    "DeleteRemediationExceptions",
-    "DeleteResourceConfig",
-    "DeleteRetentionConfiguration",
-    "DeleteStoredQuery",
-    "DeliverConfigSnapshot",
-    "DescribeAggregateComplianceByConfigRules",
-    "DescribeAggregateComplianceByConformancePacks",
-    "DescribeConfigurationAggregatorSourcesStatus",
-    "DescribeConformancePackCompliance",
-    "DescribeRemediationConfigurations",
-    "DescribeRemediationExceptions",
-    "DescribeRemediationExecutionStatus",
-    "DisassociateResourceTypes",
-    "GetAggregateComplianceDetailsByConfigRule",
-    "GetAggregateConfigRuleComplianceSummary",
-    "GetAggregateConformancePackComplianceSummary",
-    "GetAggregateDiscoveredResourceCounts",
-    "GetAggregateResourceConfig",
-    "GetComplianceDetailsByConfigRule",
-    "GetConformancePackComplianceDetails",
-    "GetConformancePackComplianceSummary",
-    "GetConnector",
-    "GetOrganizationConfigRuleDetailedStatus",
-    "GetOrganizationConformancePackDetailedStatus",
-    "GetOrganizationCustomRulePolicy",
-    "GetResourceEvaluationSummary",
-    "GetStoredQuery",
-    "ListAggregateDiscoveredResources",
-    "ListDiscoveredResources",
-    "ListTagsForResource",
-    "PutAggregationAuthorization",
-    "PutConfigRule",
-    "PutConfigurationAggregator",
-    "PutConfigurationRecorder",
-    "PutConformancePack",
-    "PutConnector",
-    "PutDeliveryChannel",
-    "PutEvaluations",
-    "PutExternalEvaluation",
-    "PutOrganizationConfigRule",
-    "PutOrganizationConformancePack",
-    "PutRemediationConfigurations",
-    "PutRemediationExceptions",
-    "PutResourceConfig",
-    "PutRetentionConfiguration",
-    "PutStoredQuery",
-    "SelectAggregateResourceConfig",
-    "SelectResourceConfig",
-    "StartConfigurationRecorder",
-    "StartRemediationExecution",
-    "StartResourceEvaluation",
-    "StopConfigurationRecorder",
-    "UntagResource",
-];
+model_deferrals! { pub(super),
+    AssociateResourceTypes, BatchGetAggregateResourceConfig, BatchGetResourceConfig,
+    DeleteAggregationAuthorization, DeleteConfigRule, DeleteConfigurationAggregator,
+    DeleteConfigurationRecorder, DeleteConformancePack, DeleteConnector, DeleteDeliveryChannel,
+    DeleteEvaluationResults, DeleteOrganizationConfigRule, DeleteOrganizationConformancePack,
+    DeletePendingAggregationRequest, DeleteRemediationConfiguration, DeleteRemediationExceptions,
+    DeleteResourceConfig, DeleteRetentionConfiguration, DeleteStoredQuery, DeliverConfigSnapshot,
+    DescribeAggregateComplianceByConfigRules, DescribeAggregateComplianceByConformancePacks,
+    DescribeConfigurationAggregatorSourcesStatus, DescribeConformancePackCompliance,
+    DescribeRemediationConfigurations, DescribeRemediationExceptions,
+    DescribeRemediationExecutionStatus, DisassociateResourceTypes,
+    GetAggregateComplianceDetailsByConfigRule, GetAggregateConfigRuleComplianceSummary,
+    GetAggregateConformancePackComplianceSummary, GetAggregateDiscoveredResourceCounts,
+    GetAggregateResourceConfig, GetComplianceDetailsByConfigRule,
+    GetConformancePackComplianceDetails, GetConformancePackComplianceSummary, GetConnector,
+    GetOrganizationConfigRuleDetailedStatus, GetOrganizationConformancePackDetailedStatus,
+    GetOrganizationCustomRulePolicy, GetResourceEvaluationSummary, GetStoredQuery,
+    ListAggregateDiscoveredResources, ListDiscoveredResources, ListTagsForResource,
+    PutAggregationAuthorization, PutConfigRule, PutConfigurationAggregator,
+    PutConfigurationRecorder, PutConformancePack, PutConnector, PutDeliveryChannel, PutEvaluations,
+    PutExternalEvaluation, PutOrganizationConfigRule, PutOrganizationConformancePack,
+    PutRemediationConfigurations, PutRemediationExceptions, PutResourceConfig,
+    PutRetentionConfiguration, PutStoredQuery, SelectAggregateResourceConfig, SelectResourceConfig,
+    StartConfigurationRecorder, StartRemediationExecution, StartResourceEvaluation,
+    StopConfigurationRecorder, UntagResource,
+}
 
 reviewed_deferrals! {
     "DeleteServiceLinkedConfigurationRecorder" => Output("Arn, Name", "Deletes an existing service-linked configuration recorder. This operation does not delete the configuration information that was previously recorded. You will be able to access the previously recorded information by using the…"),

@@ -353,20 +353,11 @@ impl<'key> FinanceAttributionReport<'key> {
         })
     }
 
-    pub const fn state(&self) -> AttributionCoverageState {
-        self.state
-    }
-
-    pub const fn observed_lines(&self) -> usize {
-        self.observed_lines
-    }
-
-    pub const fn matched_lines(&self) -> usize {
-        self.matched_lines
-    }
-
-    pub const fn unresolved_lines(&self) -> usize {
-        self.unresolved_lines
+    read_fields! {
+        const_value state: AttributionCoverageState;
+        const_value observed_lines: usize;
+        const_value matched_lines: usize;
+        const_value unresolved_lines: usize;
     }
 
     pub(crate) fn keys(&self) -> &[FinanceAttributionKey<'key>] {

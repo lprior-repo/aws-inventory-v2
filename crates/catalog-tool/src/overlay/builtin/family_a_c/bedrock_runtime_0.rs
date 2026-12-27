@@ -1,13 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![arn_listing(
-        "ListAsyncInvokes",
-        "asyncInvokeSummaries",
-        "invocationArn",
-        "nextToken",
-    )?])
-}
+plans! { part_0 {
+    arn_listing("ListAsyncInvokes", "asyncInvokeSummaries", "invocationArn", "nextToken")?,
+}}
 
 reviewed_deferrals! {
     "ApplyGuardrail" => Requires(&["guardrailIdentifier", "guardrailVersion", "source", "content"], "The action to apply a guardrail. For troubleshooting some of the common errors you might encounter when using the ApplyGuardrail API, see Troubleshooting Amazon Bedrock API Error Codes in the Amazon Bedrock User Guide"),

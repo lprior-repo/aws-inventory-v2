@@ -63,16 +63,10 @@ pub struct RetirementNotice {
 }
 
 impl RetirementNotice {
-    pub fn notice_id(&self) -> &NoticeId {
-        &self.notice_id
-    }
-
-    pub fn service(&self) -> &ServiceName {
-        &self.service
-    }
-
-    pub fn feature_version(&self) -> &FeatureVersion {
-        &self.feature_version
+    read_fields! {
+        borrow notice_id: &NoticeId;
+        borrow service: &ServiceName;
+        borrow feature_version: &FeatureVersion;
     }
 
     pub fn resource(&self) -> Option<&ResourceSelector> {

@@ -1,79 +1,30 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetApplication",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("ApplicationId", "ListApplications", "Id")?,
-                queryable: vec![path("Id")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("Id")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        (
-            "GetDeploymentStrategy",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("DeploymentStrategyId", "ListDeploymentStrategies", "Id")?,
-                queryable: vec![path("Id")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("Id")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("GetApplication", project!(
+            read("$", keys(&["Id"])?, Scope::Region, Paginator::None)?, ["Id"],
+            expand: from_binding("ApplicationId", "ListApplications", "Id")?)),
+    ("GetDeploymentStrategy", project!(
+            read("$", keys(&["Id"])?, Scope::Region, Paginator::None)?, ["Id"],
+            expand: from_binding("DeploymentStrategyId", "ListDeploymentStrategies", "Id")?)),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetExtension",
-            deferred(
-                "ListExtensions includes AWS-authored reference extensions without an account-owner request filter; its child describe cannot run safely until an owned-only selector exists.",
-            ),
-        ),
-        (
-            "GetExtensionAssociation",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("ExtensionAssociationId", "ListExtensionAssociations", "Id")?,
-                queryable: vec![path("Id")?, path("Arn")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("Id")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        ("ListApplications", list_items_by_id()?),
-        ("ListConfigurationProfiles", list_application_items()?),
-        ("ListDeploymentStrategies", list_items_by_id()?),
-        ("ListEnvironments", list_application_items()?),
-    ])
-}
+plans! { part_1 {
+    ("GetExtension", deferred("ListExtensions includes AWS-authored reference extensions without an account-owner request filter; its child describe cannot run safely until an owned-only selector exists.")),
+    ("GetExtensionAssociation", project!(
+            read("$", keys(&["Id"])?, Scope::Region, Paginator::None)?, ["Id", "Arn"],
+            expand: from_binding("ExtensionAssociationId", "ListExtensionAssociations", "Id")?)),
+    ("ListApplications", list_items_by_id()?),
+    ("ListConfigurationProfiles", list_application_items()?),
+    ("ListDeploymentStrategies", list_items_by_id()?),
+    ("ListEnvironments", list_application_items()?),
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("ListExperimentDefinitions", list_items_by_id()?),
-        ("ListExtensionAssociations", list_items_by_id()?),
-        (
-            "ListExtensions",
-            deferred(
-                "Includes AWS-authored reference extensions without an account-owner request filter; the mixed collection is not customer-owned inventory.",
-            ),
-        ),
-    ])
-}
+plans! { part_2 {
+    ("ListExperimentDefinitions", list_items_by_id()?),
+    ("ListExtensionAssociations", list_items_by_id()?),
+    ("ListExtensions", deferred("Includes AWS-authored reference extensions without an account-owner request filter; the mixed collection is not customer-owned inventory.")),
+}}
 
 fn list_items_by_id() -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
@@ -110,46 +61,18 @@ fn list_application_items() -> Result<OperationOverlay, NameError> {
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CreateApplication",
-    "CreateConfigurationProfile",
-    "CreateDeploymentStrategy",
-    "CreateEnvironment",
-    "CreateExperimentDefinition",
-    "CreateExtension",
-    "CreateExtensionAssociation",
-    "CreateHostedConfigurationVersion",
-    "DeleteApplication",
-    "DeleteDeploymentStrategy",
-    "DeleteExperimentDefinition",
-    "DeleteExtension",
-    "DeleteExtensionAssociation",
-    "DeleteHostedConfigurationVersion",
-    "GetConfiguration",
-    "GetConfigurationProfile",
-    "GetDeployment",
-    "GetEnvironment",
-    "GetExperimentDefinition",
-    "GetExperimentRun",
-    "GetHostedConfigurationVersion",
-    "ListDeployments",
-    "ListExperimentRunEvents",
-    "ListExperimentRuns",
-    "ListHostedConfigurationVersions",
-    "ListTagsForResource",
-    "StartDeployment",
-    "StartExperimentRun",
-    "StopExperimentRun",
-    "TagResource",
-    "UntagResource",
-    "UpdateApplication",
-    "UpdateConfigurationProfile",
-    "UpdateDeploymentStrategy",
-    "UpdateEnvironment",
-    "UpdateExperimentDefinition",
-    "UpdateExperimentRun",
-    "ValidateConfiguration",
-];
+model_deferrals! { pub(super),
+    CreateApplication, CreateConfigurationProfile, CreateDeploymentStrategy, CreateEnvironment,
+    CreateExperimentDefinition, CreateExtension, CreateExtensionAssociation,
+    CreateHostedConfigurationVersion, DeleteApplication, DeleteDeploymentStrategy,
+    DeleteExperimentDefinition, DeleteExtension, DeleteExtensionAssociation,
+    DeleteHostedConfigurationVersion, GetConfiguration, GetConfigurationProfile, GetDeployment,
+    GetEnvironment, GetExperimentDefinition, GetExperimentRun, GetHostedConfigurationVersion,
+    ListDeployments, ListExperimentRunEvents, ListExperimentRuns, ListHostedConfigurationVersions,
+    ListTagsForResource, StartDeployment, StartExperimentRun, StopExperimentRun, TagResource,
+    UntagResource, UpdateApplication, UpdateConfigurationProfile, UpdateDeploymentStrategy,
+    UpdateEnvironment, UpdateExperimentDefinition, UpdateExperimentRun, ValidateConfiguration,
+}
 
 reviewed_deferrals! {
     "DeleteConfigurationProfile" => Requires(&["ApplicationId", "ConfigurationProfileId"], "Deletes a configuration profile. To prevent users from unintentionally deleting actively-used configuration profiles, enable deletion protection ."),

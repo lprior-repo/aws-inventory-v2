@@ -1,75 +1,76 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateCentralizationRuleForOrganization",
-            "CreateDatasetIntegration",
-            "CreateS3TableIntegration",
-            "CreateTelemetryPipeline",
-            "CreateConnector",
-            "CreateTelemetryRule",
-            "CreateTelemetryRuleForOrganization",
-            "DeleteCentralizationRuleForOrganization",
-            "DeleteDatasetIntegration",
-            "DeleteConnector",
-            "DeleteS3TableIntegration",
-            "DeleteTelemetryPipeline",
-            "DeleteTelemetryRule",
-            "DeleteTelemetryRuleForOrganization",
-            "PutConnectorTelemetryManifest",
-            "StartTelemetryEnrichment",
-            "StartTelemetryEvaluation",
-            "StartTelemetryEvaluationForOrganization",
-            "StartTelemetryPipelineRefresh",
-            "StartThirdPartyTelemetryEnrichment",
-            "StopTelemetryEnrichment",
-            "StopTelemetryEvaluation",
-            "StopTelemetryEvaluationForOrganization",
-            "StopThirdPartyTelemetryEnrichment",
-            "TagResource",
-            "UntagResource",
-            "UpdateCentralizationRuleForOrganization",
-            "UpdateDatasetIntegration",
-            "UpdateTelemetryPipeline",
-            "UpdateTelemetryRule",
-            "UpdateTelemetryRuleForOrganization",
+        ops![
+            CreateCentralizationRuleForOrganization,
+            CreateDatasetIntegration,
+            CreateS3TableIntegration,
+            CreateTelemetryPipeline,
+            CreateConnector,
+            CreateTelemetryRule,
+            CreateTelemetryRuleForOrganization,
+            DeleteCentralizationRuleForOrganization,
+            DeleteDatasetIntegration,
+            DeleteConnector,
+            DeleteS3TableIntegration,
+            DeleteTelemetryPipeline,
+            DeleteTelemetryRule,
+            DeleteTelemetryRuleForOrganization,
+            PutConnectorTelemetryManifest,
+            StartTelemetryEnrichment,
+            StartTelemetryEvaluation,
+            StartTelemetryEvaluationForOrganization,
+            StartTelemetryPipelineRefresh,
+            StartThirdPartyTelemetryEnrichment,
+            StopTelemetryEnrichment,
+            StopTelemetryEvaluation,
+            StopTelemetryEvaluationForOrganization,
+            StopThirdPartyTelemetryEnrichment,
+            TagResource,
+            UntagResource,
+            UpdateCentralizationRuleForOrganization,
+            UpdateDatasetIntegration,
+            UpdateTelemetryPipeline,
+            UpdateTelemetryRule,
+            UpdateTelemetryRuleForOrganization
         ],
         DenyReason::Mutating,
     ),
     Group::context(
-        &[
-            "GetCentralizationRuleForOrganization",
-            "GetTelemetryRule",
-            "GetTelemetryRuleForOrganization",
+        ops![
+            GetCentralizationRuleForOrganization,
+            GetTelemetryRule,
+            GetTelemetryRuleForOrganization
         ],
         "RuleIdentifier",
     ),
-    Group::context(&["GetDatasetIntegration", "GetS3TableIntegration"], "Arn"),
-    Group::summary(&[
-        "GetTelemetryEnrichmentStatus",
-        "GetTelemetryEvaluationStatus",
-        "GetTelemetryEvaluationStatusForOrganization",
-        "ListResourceTelemetry",
-        "ListResourceTelemetryForOrganization",
+    Group::context(ops![GetDatasetIntegration, GetS3TableIntegration], "Arn"),
+    Group::summary(ops![
+        GetTelemetryEnrichmentStatus,
+        GetTelemetryEvaluationStatus,
+        GetTelemetryEvaluationStatusForOrganization,
+        ListResourceTelemetry,
+        ListResourceTelemetryForOrganization
     ]),
-    Group::context(&["GetTelemetryPipeline"], "PipelineIdentifier"),
-    Group::context(&["ListTagsForResource"], "ResourceARN"),
-    Group::context(&["TestTelemetryPipeline"], "Records, Configuration"),
-    Group::context(&["ValidateTelemetryPipelineConfiguration"], "Configuration"),
+    Group::context(ops![GetTelemetryPipeline], "PipelineIdentifier"),
+    Group::context(ops![ListTagsForResource], "ResourceARN"),
+    Group::context(ops![TestTelemetryPipeline], "Records, Configuration"),
+    Group::context(
+        ops![ValidateTelemetryPipelineConfiguration],
+        "Configuration",
+    ),
     Group::defer(
-        &[
-            "GetConnector",
-            "GetConnectorTelemetryManifest",
-            "GetConnectorTelemetrySetup",
-            "GetThirdPartyTelemetryEnrichment",
-            "ListConnectors",
-            "ListResourcesByConnector",
-            "ListThirdPartyTelemetryEnrichments",
+        ops![
+            GetConnector,
+            GetConnectorTelemetryManifest,
+            GetConnectorTelemetrySetup,
+            GetThirdPartyTelemetryEnrichment,
+            ListConnectors,
+            ListResourcesByConnector,
+            ListThirdPartyTelemetryEnrichments
         ],
         "Connector or third-party enrichment identifiers and response contents are not approved for inventory persistence.",
     ),
@@ -135,6 +136,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("observabilityadmin", GROUPS, RESOURCES)
-}
+define_overlay!("observabilityadmin", GROUPS, RESOURCES);

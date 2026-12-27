@@ -59,40 +59,16 @@ impl<'a> SelectedOwner<'a> {
         }
     }
 
-    pub fn owner(&self) -> &'a OwnerId {
-        self.owner
-    }
-
-    pub const fn source_strategy(&self) -> OwnershipStrategy {
-        self.source_strategy
-    }
-
-    pub const fn priority(&self) -> u8 {
-        self.priority
-    }
-
-    pub fn source_ref(&self) -> &'a SourceRef {
-        self.source_ref
-    }
-
-    pub const fn origin(&self) -> CandidateOrigin {
-        self.origin
-    }
-
-    pub fn hops(&self) -> &'a [InheritanceHop] {
-        self.hops
-    }
-
-    pub fn corroborating_candidates(&self) -> &'a [InheritanceCandidate] {
-        self.corroborating_candidates
-    }
-
-    pub fn lower_candidates(&self) -> &'a [InheritanceCandidate] {
-        self.lower_candidates
-    }
-
-    pub fn unsupported_relations(&self) -> &'a [Relation] {
-        self.unsupported_relations
+    read_fields! {
+        value owner: &'a OwnerId;
+        const_value source_strategy: OwnershipStrategy;
+        const_value priority: u8;
+        value source_ref: &'a SourceRef;
+        const_value origin: CandidateOrigin;
+        value hops: &'a [InheritanceHop];
+        value corroborating_candidates: &'a [InheritanceCandidate];
+        value lower_candidates: &'a [InheritanceCandidate];
+        value unsupported_relations: &'a [Relation];
     }
 
     /// Directory outcomes carry one coverage value. Candidate outcomes keep

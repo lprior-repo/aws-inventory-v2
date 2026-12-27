@@ -264,29 +264,15 @@ impl NamedQueryDefinition {
         })
     }
 
-    pub fn id(&self) -> QueryId {
-        self.id
-    }
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-    pub fn version(&self) -> u16 {
-        self.version
-    }
-    pub fn action(&self) -> &QueryAction {
-        &self.action
-    }
-    pub fn parameters(&self) -> &[ParameterDefinition] {
-        &self.parameters
-    }
-    pub fn required_relations(&self) -> &[RelationId] {
-        &self.required_relations
-    }
-    pub fn examples(&self) -> &[NamedQueryExample] {
-        &self.examples
-    }
-    pub fn sql(&self) -> &str {
-        &self.sql
+    read_fields! {
+        value id: QueryId;
+        borrow name: &str;
+        value version: u16;
+        borrow action: &QueryAction;
+        borrow parameters: &[ParameterDefinition];
+        borrow required_relations: &[RelationId];
+        borrow examples: &[NamedQueryExample];
+        borrow sql: &str;
     }
     pub fn plan_hash(&self) -> [u8; 32] {
         self.template.fingerprint()
@@ -558,14 +544,10 @@ pub struct BoundReadPlan {
 }
 
 impl BoundReadPlan {
-    pub fn id(&self) -> QueryId {
-        self.id
-    }
-    pub fn version(&self) -> u16 {
-        self.version
-    }
-    pub fn plan_hash(&self) -> [u8; 32] {
-        self.plan_hash
+    read_fields! {
+        value id: QueryId;
+        value version: u16;
+        value plan_hash: [u8; 32];
     }
 }
 

@@ -1,8 +1,8 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
-pub(super) const CALLS: &[Inventory] = &[Inventory {
-    operation: "ListLinkedWhatsAppBusinessAccounts",
-    items: "linkedAccounts",
-    identity: ResourceIdentity::Arn("arn"),
-    ..Inventory::LOWER_NEXT_REGION
-}];
+pub(super) const CALLS: &[Inventory] = &[Inventory::arn(
+    "ListLinkedWhatsAppBusinessAccounts",
+    "linkedAccounts",
+    "arn",
+    Inventory::LOWER_NEXT_REGION,
+)];

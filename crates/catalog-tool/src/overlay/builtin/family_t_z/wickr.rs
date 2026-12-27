@@ -4,10 +4,7 @@ use crate::overlay::{NameError, ServiceOverlay};
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "wickr",
-        vec![
-            ("GetNetwork", wickr_plans_1::get_network()?),
-            ("ListNetworks", wickr_plans_1::list_networks()?),
-        ],
+        wickr_plans_1::plans()?,
         &[
             (
                 "BatchCreateUser BatchDeleteUser CreateBot CreateDataRetentionBot CreateDataRetentionBotChallenge CreateNetwork CreateSecurityGroup DeleteBot DeleteDataRetentionBot DeleteNetwork DeleteSecurityGroup RegisterOidcConfig RegisterOidcConfigTest RegisterOpentdfConfig UpdateBot UpdateDataRetention UpdateGuestUser UpdateNetwork UpdateNetworkSettings UpdateSecurityGroup UpdateUser",

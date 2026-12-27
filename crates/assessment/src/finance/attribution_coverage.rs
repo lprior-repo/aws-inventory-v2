@@ -28,16 +28,10 @@ pub struct AttributionCoverageEvidence {
 }
 
 impl AttributionCoverageEvidence {
-    pub const fn observed_lines(self) -> usize {
-        self.observed_lines
-    }
-
-    pub const fn matched_lines(self) -> usize {
-        self.matched_lines
-    }
-
-    pub const fn unresolved_lines(self) -> usize {
-        self.unresolved_lines
+    read_fields! {
+        const_take observed_lines: usize;
+        const_take matched_lines: usize;
+        const_take unresolved_lines: usize;
     }
 }
 
@@ -53,28 +47,13 @@ pub struct BillKeyCoverage<'bill> {
 }
 
 impl<'bill> BillKeyCoverage<'bill> {
-    pub const fn key(self) -> BillKey<'bill> {
-        self.key
-    }
-
-    pub const fn state(self) -> AttributionCoverageState {
-        self.state
-    }
-
-    pub const fn evidence(self) -> AttributionCoverageEvidence {
-        self.evidence
-    }
-
-    pub const fn matched(self) -> Money {
-        self.matched
-    }
-
-    pub const fn unresolved(self) -> Money {
-        self.unresolved
-    }
-
-    pub const fn observed(self) -> Money {
-        self.observed
+    read_fields! {
+        const_take key: BillKey<'bill>;
+        const_take state: AttributionCoverageState;
+        const_take evidence: AttributionCoverageEvidence;
+        const_take matched: Money;
+        const_take unresolved: Money;
+        const_take observed: Money;
     }
 }
 
@@ -104,16 +83,10 @@ pub struct AttributionCoverage<'source, 'rows, 'line> {
 }
 
 impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
-    pub const fn state(&self) -> AttributionCoverageState {
-        self.state
-    }
-
-    pub const fn evidence(&self) -> AttributionCoverageEvidence {
-        self.evidence
-    }
-
-    pub fn key_totals(&self) -> &[BillKeyCoverage<'line>] {
-        &self.key_totals
+    read_fields! {
+        const_value state: AttributionCoverageState;
+        const_value evidence: AttributionCoverageEvidence;
+        borrow key_totals: &[BillKeyCoverage<'line>];
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]

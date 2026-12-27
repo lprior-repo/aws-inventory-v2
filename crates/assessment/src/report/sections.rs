@@ -53,28 +53,13 @@ impl SectionCoverageSummary {
         }
     }
 
-    pub fn total_sections(&self) -> usize {
-        self.total_sections
-    }
-
-    pub fn complete_sections(&self) -> usize {
-        self.complete_sections
-    }
-
-    pub fn partial_sections(&self) -> usize {
-        self.partial_sections
-    }
-
-    pub fn unavailable_sections(&self) -> usize {
-        self.unavailable_sections
-    }
-
-    pub fn unknown_sections(&self) -> usize {
-        self.unknown_sections
-    }
-
-    pub fn is_green(&self) -> bool {
-        self.is_green
+    read_fields! {
+        value total_sections: usize;
+        value complete_sections: usize;
+        value partial_sections: usize;
+        value unavailable_sections: usize;
+        value unknown_sections: usize;
+        value is_green: bool;
     }
 }
 

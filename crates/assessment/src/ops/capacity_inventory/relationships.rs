@@ -61,16 +61,10 @@ pub(super) fn unresolved_capacity(
 }
 
 impl UnresolvedCapacity {
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub const fn reason(&self) -> CapacityUnknownReason {
-        self.reason
-    }
-
-    pub const fn unit(&self) -> Option<CapacityUnit> {
-        self.unit
+    read_fields! {
+        borrow resource: &ResourceKey;
+        const_value reason: CapacityUnknownReason;
+        const_value unit: Option<CapacityUnit>;
     }
 
     pub fn relation(&self) -> Option<&Relation> {
@@ -97,44 +91,17 @@ pub struct CapacityRelationshipTotal {
 }
 
 impl CapacityRelationshipTotal {
-    pub fn account(&self) -> &AccountId {
-        &self.account
-    }
-
-    pub fn region(&self) -> &Region {
-        &self.region
-    }
-
-    pub const fn unit(&self) -> CapacityUnit {
-        self.unit
-    }
-
-    pub fn relationship(&self) -> &Relation {
-        &self.relationship
-    }
-
-    pub fn related(&self) -> &ResourceKey {
-        &self.related
-    }
-
-    pub const fn direction(&self) -> CapacityDirection {
-        self.direction
-    }
-
-    pub fn provenance(&self) -> &[EdgeSource] {
-        &self.provenance
-    }
-
-    pub fn members(&self) -> &[ResourceKey] {
-        &self.members
-    }
-
-    pub fn measures(&self) -> &[RelationshipMeasureTotal; 2] {
-        &self.measures
-    }
-
-    pub const fn state(&self) -> CapacityTotalState {
-        self.state
+    read_fields! {
+        borrow account: &AccountId;
+        borrow region: &Region;
+        const_value unit: CapacityUnit;
+        borrow relationship: &Relation;
+        borrow related: &ResourceKey;
+        const_value direction: CapacityDirection;
+        borrow provenance: &[EdgeSource];
+        borrow members: &[ResourceKey];
+        borrow measures: &[RelationshipMeasureTotal; 2];
+        const_value state: CapacityTotalState;
     }
 }
 
@@ -147,20 +114,11 @@ pub struct RelationshipMeasureTotal {
 }
 
 impl RelationshipMeasureTotal {
-    pub const fn measure(&self) -> CapacityMeasure {
-        self.measure
-    }
-
-    pub const fn observed(&self) -> Option<u64> {
-        self.observed
-    }
-
-    pub const fn known_resources(&self) -> usize {
-        self.known_resources
-    }
-
-    pub const fn state(&self) -> CapacityTotalState {
-        self.state
+    read_fields! {
+        const_value measure: CapacityMeasure;
+        const_value observed: Option<u64>;
+        const_value known_resources: usize;
+        const_value state: CapacityTotalState;
     }
 }
 

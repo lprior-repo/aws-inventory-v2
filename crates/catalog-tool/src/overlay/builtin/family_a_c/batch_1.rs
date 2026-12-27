@@ -1,61 +1,26 @@
 use super::support::*;
 use crate::overlay::MemberPath;
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListConsumableResources",
-            OperationOverlay {
-                queryable: vec![path("consumableResourceArn")?],
-                ..read(
-                    "consumableResources",
-                    Identity::Arn(path("consumableResourceArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListJobs",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?,
-                fixed: all_jobs_filter()?,
-                ..read(
-                    "jobSummaryList",
-                    Identity::Key(vec![path("jobId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListQuotaShares",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?,
-                ..read(
-                    "quotaShares",
-                    Identity::Arn(path("quotaShareArn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListSchedulingPolicies",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..read(
-                    "schedulingPolicies",
-                    Identity::Arn(path("arn")?),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        ("ListServiceJobs", service_jobs()?),
-    ])
-}
+plans! { part_1 {
+    ("ListConsumableResources", project!(
+            read("consumableResources", arn("consumableResourceArn")?, Scope::Region, token("nextToken", "nextToken")?)?, ["consumableResourceArn"])),
+    ("ListJobs", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?,
+            fixed: all_jobs_filter()?,
+            ..read(
+                "jobSummaryList",
+                Identity::Key(vec![path("jobId")?]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("ListQuotaShares", project!(
+            read("quotaShares", arn("quotaShareArn")?, Scope::Region, token("nextToken", "nextToken")?)?, [],
+            expand: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?)),
+    ("ListSchedulingPolicies", project!(
+            read("schedulingPolicies", arn("arn")?, Scope::Region, token("nextToken", "nextToken")?)?, ["arn"])),
+    ("ListServiceJobs", service_jobs()?),
+}}
 
 fn service_jobs() -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {

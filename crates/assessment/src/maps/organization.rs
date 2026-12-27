@@ -163,32 +163,14 @@ impl<'a> OrganizationProjection<'a> {
         })
     }
 
-    pub fn coverage(&self) -> SnapshotCoverage {
-        self.coverage
-    }
-
-    pub fn nodes(&self) -> &[&'a ResourceKey] {
-        &self.nodes
-    }
-
-    pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
-        &self.edges
-    }
-
-    pub fn evidence(&self) -> &[&'a Finding] {
-        &self.evidence
-    }
-
-    pub fn owner_coverage(&self) -> SnapshotCoverage {
-        self.owner_coverage
-    }
-
-    pub fn organizations(&self) -> &[Organization<'a>] {
-        &self.organizations
-    }
-
-    pub fn unassigned(&self) -> &[&'a ResourceKey] {
-        &self.unassigned
+    read_fields! {
+        value coverage: SnapshotCoverage;
+        borrow nodes: &[&'a ResourceKey];
+        borrow edges: &[&'a ReferenceOutcome<'a>];
+        borrow evidence: &[&'a Finding];
+        value owner_coverage: SnapshotCoverage;
+        borrow organizations: &[Organization<'a>];
+        borrow unassigned: &[&'a ResourceKey];
     }
 }
 

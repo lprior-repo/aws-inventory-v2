@@ -1,70 +1,35 @@
 use super::support::*;
 use crate::overlay::IdentityField;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetApplication",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("applicationName", "ListApplications", "$")?,
-                queryable: vec![path("applicationName")?],
-                ..read(
-                    "application",
-                    Identity::Key(vec![path("applicationName")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        (
-            "GetDeploymentConfig",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("deploymentConfigName", "ListDeploymentConfigs", "$")?,
-                queryable: vec![path("deploymentConfigName")?],
-                ..read(
-                    "deploymentConfigInfo",
-                    Identity::Key(vec![path("deploymentConfigName")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("GetApplication", project!(
+            read("application", keys(&["applicationName"])?, Scope::Region, Paginator::None)?, ["applicationName"],
+            expand: from_binding("applicationName", "ListApplications", "$")?)),
+    ("GetDeploymentConfig", project!(
+            read("deploymentConfigInfo", keys(&["deploymentConfigName"])?, Scope::Region, Paginator::None)?, ["deploymentConfigName"],
+            expand: from_binding("deploymentConfigName", "ListDeploymentConfigs", "$")?)),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("ListApplications", list_string_items("applications")?),
-        (
-            "ListDeploymentConfigs",
-            list_string_items("deploymentConfigsList")?,
-        ),
-        (
-            "ListDeploymentGroups",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("applicationName", "ListApplications", "$")?,
-                queryable: vec![path("$")?],
-                ..read(
-                    "deploymentGroups",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("applicationName")?),
-                        IdentityField::Selected(path("$")?),
-                    ]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        ("ListDeployments", list_string_items("deployments")?),
-        (
-            "ListOnPremisesInstances",
-            list_string_items("instanceNames")?,
-        ),
-    ])
-}
+plans! { part_1 {
+    ("ListApplications", list_string_items("applications")?),
+    ("ListDeploymentConfigs", list_string_items("deploymentConfigsList")?),
+    ("ListDeploymentGroups", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("applicationName", "ListApplications", "$")?,
+            queryable: vec![path("$")?],
+            ..read(
+                "deploymentGroups",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("applicationName")?),
+                    IdentityField::Selected(path("$")?),
+                ]),
+                Scope::Region,
+                token("nextToken", "nextToken")?,
+            )?
+        }),
+    ("ListDeployments", list_string_items("deployments")?),
+    ("ListOnPremisesInstances", list_string_items("instanceNames")?),
+}}
 
 fn list_string_items(items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
@@ -78,40 +43,17 @@ fn list_string_items(items: &str) -> Result<OperationOverlay, NameError> {
     })
 }
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AddTagsToOnPremisesInstances",
-    "BatchGetApplicationRevisions",
-    "BatchGetApplications",
-    "BatchGetDeploymentGroups",
-    "BatchGetDeploymentInstances",
-    "BatchGetDeployments",
-    "BatchGetOnPremisesInstances",
-    "CreateApplication",
-    "CreateDeployment",
-    "CreateDeploymentConfig",
-    "CreateDeploymentGroup",
-    "DeleteApplication",
-    "DeleteDeploymentConfig",
-    "DeleteDeploymentGroup",
-    "DeregisterOnPremisesInstance",
-    "GetApplicationRevision",
-    "GetDeployment",
-    "GetDeploymentGroup",
-    "GetDeploymentInstance",
-    "GetDeploymentTarget",
-    "GetOnPremisesInstance",
-    "ListApplicationRevisions",
-    "ListDeploymentInstances",
-    "ListDeploymentTargets",
-    "ListTagsForResource",
-    "RegisterApplicationRevision",
-    "RegisterOnPremisesInstance",
-    "RemoveTagsFromOnPremisesInstances",
-    "StopDeployment",
-    "TagResource",
-    "UntagResource",
-    "UpdateDeploymentGroup",
-];
+model_deferrals! { pub(super),
+    AddTagsToOnPremisesInstances, BatchGetApplicationRevisions, BatchGetApplications,
+    BatchGetDeploymentGroups, BatchGetDeploymentInstances, BatchGetDeployments,
+    BatchGetOnPremisesInstances, CreateApplication, CreateDeployment, CreateDeploymentConfig,
+    CreateDeploymentGroup, DeleteApplication, DeleteDeploymentConfig, DeleteDeploymentGroup,
+    DeregisterOnPremisesInstance, GetApplicationRevision, GetDeployment, GetDeploymentGroup,
+    GetDeploymentInstance, GetDeploymentTarget, GetOnPremisesInstance, ListApplicationRevisions,
+    ListDeploymentInstances, ListDeploymentTargets, ListTagsForResource,
+    RegisterApplicationRevision, RegisterOnPremisesInstance, RemoveTagsFromOnPremisesInstances,
+    StopDeployment, TagResource, UntagResource, UpdateDeploymentGroup,
+}
 
 reviewed_deferrals! {
     "BatchGetDeploymentTargets" => Requires(&["deploymentId", "targetIds"], "Returns an array of one or more targets associated with a deployment. This method works with all compute types and should be used instead of the deprecated BatchGetDeploymentInstances . The maximum number of targets that can be…"),

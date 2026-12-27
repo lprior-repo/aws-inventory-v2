@@ -757,16 +757,10 @@ fn normalize_configuration_with_type(
 }
 
 impl DeclaredProperty {
-    pub fn resource_type(&self) -> &str {
-        &self.resource_type
-    }
-
-    pub fn property_path(&self) -> &[String] {
-        &self.property_path
-    }
-
-    pub fn value(&self) -> &ConfiguredValue {
-        &self.value
+    read_fields! {
+        borrow resource_type: &str;
+        borrow property_path: &[String];
+        borrow value: &ConfiguredValue;
     }
 }
 

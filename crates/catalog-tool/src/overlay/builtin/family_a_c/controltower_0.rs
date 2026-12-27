@@ -1,42 +1,24 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        key_listing(
-            "ListControlOperations",
-            "controlOperations",
-            "operationIdentifier",
-            "nextToken",
-        )?,
-        (
-            "ListEnabledBaselines",
-            OperationOverlay {
-                fixed: [(path("includeChildren")?, FixedValue::Boolean(true))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("enabledBaselines", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListEnabledControls",
-            OperationOverlay {
-                fixed: [(path("includeChildren")?, FixedValue::Boolean(true))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("enabledControls", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        key_listing(
-            "ListLandingZoneOperations",
-            "landingZoneOperations",
-            "operationIdentifier",
-            "nextToken",
-        )?,
-        arn_listing("ListLandingZones", "landingZones", "arn", "nextToken")?,
-    ])
-}
+plans! { part_0 {
+    key_listing("ListControlOperations", "controlOperations", "operationIdentifier", "nextToken")?,
+    ("ListEnabledBaselines", OperationOverlay {
+            fixed: [(path("includeChildren")?, FixedValue::Boolean(true))]
+                .into_iter()
+                .collect(),
+            queryable: vec![path("arn")?],
+            ..super::regional_arn("enabledBaselines", "arn", Some(("nextToken", "nextToken")))?
+        }),
+    ("ListEnabledControls", OperationOverlay {
+            fixed: [(path("includeChildren")?, FixedValue::Boolean(true))]
+                .into_iter()
+                .collect(),
+            queryable: vec![path("arn")?],
+            ..super::regional_arn("enabledControls", "arn", Some(("nextToken", "nextToken")))?
+        }),
+    key_listing("ListLandingZoneOperations", "landingZoneOperations", "operationIdentifier", "nextToken")?,
+    arn_listing("ListLandingZones", "landingZones", "arn", "nextToken")?,
+}}
 
 #[cfg(test)]
 mod tests {

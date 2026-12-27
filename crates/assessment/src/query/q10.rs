@@ -437,20 +437,12 @@ impl VisiblePlan {
     pub const fn operation(&self) -> Operation {
         self.operation
     }
-    pub const fn resource_kind(&self) -> ResourceKind {
-        self.resource_kind
-    }
-    pub fn rds_kind(&self) -> &FieldRef {
-        &self.rds_kind
-    }
-    pub fn rds_kind_value(&self) -> &str {
-        &self.rds_kind_value
-    }
-    pub fn rds_resource_key(&self) -> &FieldRef {
-        &self.rds_resource_key
-    }
-    pub fn ownership(&self) -> &OwnershipPredicate {
-        &self.ownership
+    read_fields! {
+        const_value resource_kind: ResourceKind;
+        borrow rds_kind: &FieldRef;
+        borrow rds_kind_value: &str;
+        borrow rds_resource_key: &FieldRef;
+        borrow ownership: &OwnershipPredicate;
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.threshold,))]
@@ -483,14 +475,10 @@ impl VisiblePlan {
 }
 
 impl OwnershipPredicate {
-    pub fn resource_key(&self) -> &FieldRef {
-        &self.resource_key
-    }
-    pub fn owner_absent(&self) -> &FieldRef {
-        &self.owner_absent
-    }
-    pub fn evidence_complete(&self) -> &FieldRef {
-        &self.evidence_complete
+    read_fields! {
+        borrow resource_key: &FieldRef;
+        borrow owner_absent: &FieldRef;
+        borrow evidence_complete: &FieldRef;
     }
 }
 
@@ -515,17 +503,11 @@ impl AmountPredicate {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl BillingPredicate {
-    pub fn resource_key(&self) -> &FieldRef {
-        &self.resource_key
-    }
-    pub fn amount(&self) -> &AmountPredicate {
-        &self.amount
-    }
-    pub fn currency(&self) -> &FieldRef {
-        &self.currency
-    }
-    pub fn period(&self) -> &FieldRef {
-        &self.period
+    read_fields! {
+        borrow resource_key: &FieldRef;
+        borrow amount: &AmountPredicate;
+        borrow currency: &FieldRef;
+        borrow period: &FieldRef;
     }
 }
 

@@ -1,100 +1,37 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("DescribeScraper", denied(DenyReason::Content)),
-        (
-            "DescribeWorkspace",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?,
-                tags: Some(path("tags")?),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("workspace", "arn", None)?
-            },
-        ),
-        (
-            "ListAnomalyDetectors",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?,
-                tags: Some(path("tags")?),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("anomalyDetectors", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeScraper", denied(DenyReason::Content)),
+    ("DescribeWorkspace", project!(
+            super::regional_arn("workspace", "arn", None)?, ["arn"],
+            expand: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?, tags: Some(path("tags")?))),
+    ("ListAnomalyDetectors", project!(
+            super::regional_arn("anomalyDetectors", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
+            expand: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?, tags: Some(path("tags")?))),
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListRuleGroupsNamespaces",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?,
-                tags: Some(path("tags")?),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn(
-                    "ruleGroupsNamespaces",
-                    "arn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        (
-            "ListScrapers",
-            OperationOverlay {
-                tags: Some(path("tags")?),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("scrapers", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListWorkspaces",
-            OperationOverlay {
-                tags: Some(path("tags")?),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("workspaces", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-    ])
-}
+plans! { part_1 {
+    ("ListRuleGroupsNamespaces", project!(
+            super::regional_arn("ruleGroupsNamespaces", "arn", Some(("nextToken", "nextToken")))?, ["arn"],
+            expand: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?, tags: Some(path("tags")?))),
+    ("ListScrapers", project!(
+            super::regional_arn("scrapers", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
+    ("ListWorkspaces", project!(
+            super::regional_arn("workspaces", "arn", Some(("nextToken", "nextToken")))?, ["arn"], tags: Some(path("tags")?))),
+}}
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "CreateAnomalyDetector",
-    "CreateLoggingConfiguration",
-    "CreateQueryLoggingConfiguration",
-    "CreateRuleGroupsNamespace",
-    "CreateScraper",
-    "DeleteAlertManagerDefinition",
-    "DeleteAnomalyDetector",
-    "DeleteLoggingConfiguration",
-    "DeleteQueryLoggingConfiguration",
-    "DeleteResourcePolicy",
-    "DeleteRuleGroupsNamespace",
-    "DeleteScraper",
-    "DeleteScraperLoggingConfiguration",
-    "DeleteWorkspace",
-    "DescribeAlertManagerDefinition",
-    "DescribeAnomalyDetector",
-    "DescribeLoggingConfiguration",
-    "DescribeQueryLoggingConfiguration",
-    "DescribeResourcePolicy",
-    "DescribeScraperLoggingConfiguration",
-    "DescribeWorkspaceConfiguration",
-    "ListTagsForResource",
-    "PutResourcePolicy",
-    "PutRuleGroupsNamespace",
-    "TagResource",
-    "UntagResource",
-    "UpdateLoggingConfiguration",
-    "UpdateQueryLoggingConfiguration",
-    "UpdateScraper",
-    "UpdateScraperLoggingConfiguration",
-    "UpdateWorkspaceAlias",
-    "UpdateWorkspaceConfiguration",
-];
+model_deferrals! { pub(super),
+    CreateAnomalyDetector, CreateLoggingConfiguration, CreateQueryLoggingConfiguration,
+    CreateRuleGroupsNamespace, CreateScraper, DeleteAlertManagerDefinition, DeleteAnomalyDetector,
+    DeleteLoggingConfiguration, DeleteQueryLoggingConfiguration, DeleteResourcePolicy,
+    DeleteRuleGroupsNamespace, DeleteScraper, DeleteScraperLoggingConfiguration, DeleteWorkspace,
+    DescribeAlertManagerDefinition, DescribeAnomalyDetector, DescribeLoggingConfiguration,
+    DescribeQueryLoggingConfiguration, DescribeResourcePolicy, DescribeScraperLoggingConfiguration,
+    DescribeWorkspaceConfiguration, ListTagsForResource, PutResourcePolicy, PutRuleGroupsNamespace,
+    TagResource, UntagResource, UpdateLoggingConfiguration, UpdateQueryLoggingConfiguration,
+    UpdateScraper, UpdateScraperLoggingConfiguration, UpdateWorkspaceAlias,
+    UpdateWorkspaceConfiguration,
+}
 
 reviewed_deferrals! {
     "CreateAlertManagerDefinition" => Requires(&["workspaceId", "data"], "The CreateAlertManagerDefinition operation creates the alert manager definition in a workspace. If a workspace already has an alert manager definition, don't use this operation to update it. Instead, use PutAlertManagerDefinition…"),

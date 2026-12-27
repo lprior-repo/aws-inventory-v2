@@ -1,6 +1,7 @@
+use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
-use crate::kind_map::source::operation;
-use crate::kind_map::{ApiOnlyMapping, CfnMapping, MappingSource};
+use crate::kind_map::source::api_only_rows;
+use crate::kind_map::{CfnMapping, MappingSource};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     cfn: &[
@@ -14,115 +15,54 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         CfnMapping::canonical("AWS::FIS::TargetAccountConfiguration"),
         CfnMapping::canonical("AWS::FMS::NotificationChannel"),
     ],
-    api_only: &[
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::DeadlineVolume",
-            reason: "Fleet persistent-volume metadata identifies an owned volume, not its block contents; no pinned CFN type.",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::EVSHost",
-            reason: "EVS ESX host infrastructure is distinct from its environment and EC2 instance reference; no pinned CFN host type.",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::EVSConnector",
-            reason: "EVS environment connector metadata identifies an appliance connector, not the referenced secret value; no pinned CFN connector type.",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::EVSVlan",
-            reason: "EVS environment and native numeric VLAN ID identify owned network configuration, not network traffic; no pinned CFN VLAN type.",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::EntityResolutionIdMappingJob",
-            reason: "ID-mapping job status and timestamps are distinct from workflow configuration and matched record contents; no pinned CFN job type.",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::EntityResolutionMatchingJob",
-            reason: "Matching job status and timestamps are distinct from workflow configuration and matched record contents; no pinned CFN job type.",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::FISExperimentTargetAccountConfiguration",
-            reason: "Experiment target-account snapshot is distinct from template target-account configuration; no pinned CFN experiment snapshot type.",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::FMSResourceSetMembership",
-            reason: "Resource-set and URI identify a membership association, not proof the referenced foreign resource was collected; no pinned CFN membership type.",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::FraudDetectorDetectorVersion",
-            reason: "Detector version lifecycle summary is distinct from detector definition, rules, events and predictions; no pinned CFN detector version type.",
-        },
+    api_only: api_only_rows![
+        "AWS::ApiOnly::DeadlineVolume" => "Fleet persistent-volume metadata identifies an owned volume, not its block contents; no pinned CFN type.",
+        "AWS::ApiOnly::EVSHost" => "EVS ESX host infrastructure is distinct from its environment and EC2 instance reference; no pinned CFN host type.",
+        "AWS::ApiOnly::EVSConnector" => "EVS environment connector metadata identifies an appliance connector, not the referenced secret value; no pinned CFN connector type.",
+        "AWS::ApiOnly::EVSVlan" => "EVS environment and native numeric VLAN ID identify owned network configuration, not network traffic; no pinned CFN VLAN type.",
+        "AWS::ApiOnly::EntityResolutionIdMappingJob" => "ID-mapping job status and timestamps are distinct from workflow configuration and matched record contents; no pinned CFN job type.",
+        "AWS::ApiOnly::EntityResolutionMatchingJob" => "Matching job status and timestamps are distinct from workflow configuration and matched record contents; no pinned CFN job type.",
+        "AWS::ApiOnly::FISExperimentTargetAccountConfiguration" => "Experiment target-account snapshot is distinct from template target-account configuration; no pinned CFN experiment snapshot type.",
+        "AWS::ApiOnly::FMSResourceSetMembership" => "Resource-set and URI identify a membership association, not proof the referenced foreign resource was collected; no pinned CFN membership type.",
+        "AWS::ApiOnly::FraudDetectorDetectorVersion" => "Detector version lifecycle summary is distinct from detector definition, rules, events and predictions; no pinned CFN detector version type.",
     ],
-    operations: &[
-        operation("deadline", "ListLimits", "AWS::Deadline::Limit"),
-        operation("deadline", "ListBudgets", "AWS::Deadline::Budget"),
-        operation(
-            "deadline",
-            "ListStorageProfiles",
-            "AWS::Deadline::StorageProfile",
-        ),
-        operation(
-            "deadline",
-            "ListQueueEnvironments",
-            "AWS::Deadline::QueueEnvironment",
-        ),
-        operation(
-            "deadline",
-            "ListQueueFleetAssociations",
-            "AWS::Deadline::QueueFleetAssociation",
-        ),
-        operation(
-            "deadline",
-            "ListQueueLimitAssociations",
-            "AWS::Deadline::QueueLimitAssociation",
-        ),
-        operation("deadline", "ListVolumes", "AWS::ApiOnly::DeadlineVolume"),
-        operation("evs", "ListEnvironmentHosts", "AWS::ApiOnly::EVSHost"),
-        operation(
-            "evs",
-            "ListEnvironmentConnectors",
-            "AWS::ApiOnly::EVSConnector",
-        ),
-        operation(
-            "datazone",
-            "ListProjectProfiles",
-            "AWS::DataZone::ProjectProfile",
-        ),
-        operation(
-            "entityresolution",
-            "ListIdMappingJobs",
-            "AWS::ApiOnly::EntityResolutionIdMappingJob",
-        ),
-        operation(
-            "entityresolution",
-            "ListMatchingJobs",
-            "AWS::ApiOnly::EntityResolutionMatchingJob",
-        ),
-        operation(
-            "fis",
-            "ListTargetAccountConfigurations",
-            "AWS::FIS::TargetAccountConfiguration",
-        ),
-        operation("evs", "ListEnvironmentVlans", "AWS::ApiOnly::EVSVlan"),
-        operation(
-            "fis",
-            "ListExperimentTargetAccountConfigurations",
-            "AWS::ApiOnly::FISExperimentTargetAccountConfiguration",
-        ),
-        operation(
-            "fms",
-            "GetNotificationChannel",
-            "AWS::FMS::NotificationChannel",
-        ),
-        operation(
-            "fms",
-            "ListResourceSetResources",
-            "AWS::ApiOnly::FMSResourceSetMembership",
-        ),
-        operation(
-            "frauddetector",
-            "DescribeDetector",
-            "AWS::ApiOnly::FraudDetectorDetectorVersion",
-        ),
+    operations: operation_rows![
+        "deadline" => {
+            "ListLimits" => "AWS::Deadline::Limit",
+            "ListBudgets" => "AWS::Deadline::Budget",
+            "ListStorageProfiles" => "AWS::Deadline::StorageProfile",
+            "ListQueueEnvironments" => "AWS::Deadline::QueueEnvironment",
+            "ListQueueFleetAssociations" => "AWS::Deadline::QueueFleetAssociation",
+            "ListQueueLimitAssociations" => "AWS::Deadline::QueueLimitAssociation",
+            "ListVolumes" => "AWS::ApiOnly::DeadlineVolume",
+        },
+        "evs" => {
+            "ListEnvironmentHosts" => "AWS::ApiOnly::EVSHost",
+            "ListEnvironmentConnectors" => "AWS::ApiOnly::EVSConnector",
+        },
+        "datazone" => {
+            "ListProjectProfiles" => "AWS::DataZone::ProjectProfile",
+        },
+        "entityresolution" => {
+            "ListIdMappingJobs" => "AWS::ApiOnly::EntityResolutionIdMappingJob",
+            "ListMatchingJobs" => "AWS::ApiOnly::EntityResolutionMatchingJob",
+        },
+        "fis" => {
+            "ListTargetAccountConfigurations" => "AWS::FIS::TargetAccountConfiguration",
+        },
+        "evs" => {
+            "ListEnvironmentVlans" => "AWS::ApiOnly::EVSVlan",
+        },
+        "fis" => {
+            "ListExperimentTargetAccountConfigurations" => "AWS::ApiOnly::FISExperimentTargetAccountConfiguration",
+        },
+        "fms" => {
+            "GetNotificationChannel" => "AWS::FMS::NotificationChannel",
+            "ListResourceSetResources" => "AWS::ApiOnly::FMSResourceSetMembership",
+        },
+        "frauddetector" => {
+            "DescribeDetector" => "AWS::ApiOnly::FraudDetectorDetectorVersion",
+        },
     ],
     relations: relation_rows![
         request_account_region => "AWS::Deadline::Fleet" => "farmId" => "AWS::Deadline::Farm" => "farmId" => "IN_FARM",

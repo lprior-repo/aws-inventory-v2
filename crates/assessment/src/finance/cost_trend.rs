@@ -36,16 +36,10 @@ impl<'a> CoverageEvidence<'a> {
         }
     }
 
-    pub const fn scope(self) -> TrendScope<'a> {
-        self.scope
-    }
-
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-
-    pub const fn status(self) -> CoverageStatus {
-        self.status
+    read_fields! {
+        const_take scope: TrendScope<'a>;
+        const_take period: BillingPeriod<'a>;
+        const_take status: CoverageStatus;
     }
 }
 
@@ -125,20 +119,11 @@ pub struct TrendPoint<'a> {
 }
 
 impl<'a> TrendPoint<'a> {
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-
-    pub const fn coverage(self) -> PeriodCoverage {
-        self.coverage
-    }
-
-    pub const fn value(self) -> PointValue {
-        self.value
-    }
-
-    pub const fn drift(self) -> Drift {
-        self.drift
+    read_fields! {
+        const_take period: BillingPeriod<'a>;
+        const_take coverage: PeriodCoverage;
+        const_take value: PointValue;
+        const_take drift: Drift;
     }
 }
 
@@ -174,32 +159,14 @@ impl<'a> TrendScope<'a> {
         }
     }
 
-    pub const fn payer_account(self) -> &'a str {
-        self.payer_account
-    }
-
-    pub const fn usage_account(self) -> Option<&'a str> {
-        self.usage_account
-    }
-
-    pub const fn region(self) -> &'a str {
-        self.region
-    }
-
-    pub const fn service(self) -> &'a str {
-        self.service
-    }
-
-    pub const fn usage(self) -> &'a str {
-        self.usage
-    }
-
-    pub const fn resource_id(self) -> Option<&'a str> {
-        self.resource_id
-    }
-
-    pub const fn currency(self) -> Currency {
-        self.currency
+    read_fields! {
+        const_take payer_account: &'a str;
+        const_take usage_account: Option<&'a str>;
+        const_take region: &'a str;
+        const_take service: &'a str;
+        const_take usage: &'a str;
+        const_take resource_id: Option<&'a str>;
+        const_take currency: Currency;
     }
 }
 
@@ -256,16 +223,10 @@ pub struct TrendPeriodCoverage<'a> {
 }
 
 impl<'a> TrendPeriodCoverage<'a> {
-    pub const fn scope(self) -> TrendScope<'a> {
-        self.scope
-    }
-
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-
-    pub const fn status(self) -> PeriodCoverage {
-        self.status
+    read_fields! {
+        const_take scope: TrendScope<'a>;
+        const_take period: BillingPeriod<'a>;
+        const_take status: PeriodCoverage;
     }
 }
 

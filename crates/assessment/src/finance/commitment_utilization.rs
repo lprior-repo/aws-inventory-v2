@@ -54,20 +54,11 @@ impl<'a> RiIdentity<'a> {
         parse_ri_identity(value)
     }
 
-    pub const fn region(self) -> RiRegionId<'a> {
-        self.region
-    }
-
-    pub const fn account(self) -> RiAccountId<'a> {
-        self.account
-    }
-
-    pub const fn service(self) -> RiService {
-        self.service
-    }
-
-    pub const fn resource_id(self) -> &'a str {
-        self.resource_id
+    read_fields! {
+        const_take region: RiRegionId<'a>;
+        const_take account: RiAccountId<'a>;
+        const_take service: RiService;
+        const_take resource_id: &'a str;
     }
 
     pub fn from_cur2_line(line: &Cur2Line<'a>) -> Option<Self> {
@@ -150,36 +141,15 @@ pub struct CommitmentUtilization<'a> {
 }
 
 impl<'a> CommitmentUtilization<'a> {
-    pub const fn identity(self) -> RiIdentity<'a> {
-        self.identity
-    }
-
-    pub const fn interval_start(self) -> &'a str {
-        self.interval_start
-    }
-
-    pub const fn interval_end(self) -> &'a str {
-        self.interval_end
-    }
-
-    pub const fn commitment_charge(self) -> Money {
-        self.commitment_charge
-    }
-
-    pub const fn committed(self) -> Money {
-        self.committed
-    }
-
-    pub const fn utilized(self) -> Money {
-        self.utilized
-    }
-
-    pub const fn unused(self) -> Money {
-        self.unused
-    }
-
-    pub const fn ratio(self) -> ExactRatio {
-        self.ratio
+    read_fields! {
+        const_take identity: RiIdentity<'a>;
+        const_take interval_start: &'a str;
+        const_take interval_end: &'a str;
+        const_take commitment_charge: Money;
+        const_take committed: Money;
+        const_take utilized: Money;
+        const_take unused: Money;
+        const_take ratio: ExactRatio;
     }
 
     pub const fn coverage_qualified_amount(self) -> Money {
@@ -211,28 +181,13 @@ pub struct PartialCommitmentUtilization<'a> {
 }
 
 impl<'a> PartialCommitmentUtilization<'a> {
-    pub const fn identity(self) -> RiIdentity<'a> {
-        self.identity
-    }
-
-    pub const fn interval_start(self) -> &'a str {
-        self.interval_start
-    }
-
-    pub const fn interval_end(self) -> &'a str {
-        self.interval_end
-    }
-
-    pub const fn commitment_charge(self) -> Money {
-        self.commitment_charge
-    }
-
-    pub const fn observed_committed(self) -> Money {
-        self.observed_committed
-    }
-
-    pub const fn observed_utilized(self) -> Money {
-        self.observed_utilized
+    read_fields! {
+        const_take identity: RiIdentity<'a>;
+        const_take interval_start: &'a str;
+        const_take interval_end: &'a str;
+        const_take commitment_charge: Money;
+        const_take observed_committed: Money;
+        const_take observed_utilized: Money;
     }
 
     pub const fn coverage(self) -> WindowCoverage {

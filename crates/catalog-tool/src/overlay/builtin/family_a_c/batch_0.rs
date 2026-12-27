@@ -1,42 +1,14 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeComputeEnvironments",
-            OperationOverlay {
-                tags: Some(path("tags")?),
-                queryable: vec![path("computeEnvironmentArn")?],
-                ..super::regional_arn(
-                    "computeEnvironments",
-                    "computeEnvironmentArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        ("DescribeJobDefinitions", denied(DenyReason::Secret)),
-        (
-            "DescribeJobQueues",
-            OperationOverlay {
-                tags: Some(path("tags")?),
-                queryable: vec![path("jobQueueArn")?],
-                ..super::regional_arn("jobQueues", "jobQueueArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "DescribeServiceEnvironments",
-            OperationOverlay {
-                tags: Some(path("tags")?),
-                queryable: vec![path("serviceEnvironmentArn")?],
-                ..super::regional_arn(
-                    "serviceEnvironments",
-                    "serviceEnvironmentArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeComputeEnvironments", project!(
+            super::regional_arn("computeEnvironments", "computeEnvironmentArn", Some(("nextToken", "nextToken")))?, ["computeEnvironmentArn"], tags: Some(path("tags")?))),
+    ("DescribeJobDefinitions", denied(DenyReason::Secret)),
+    ("DescribeJobQueues", project!(
+            super::regional_arn("jobQueues", "jobQueueArn", Some(("nextToken", "nextToken")))?, ["jobQueueArn"], tags: Some(path("tags")?))),
+    ("DescribeServiceEnvironments", project!(
+            super::regional_arn("serviceEnvironments", "serviceEnvironmentArn", Some(("nextToken", "nextToken")))?, ["serviceEnvironmentArn"], tags: Some(path("tags")?))),
+}}
 
 reviewed_deferrals! {
     "CancelJob" => Requires(&["jobId", "reason"], "Cancels a job in an Batch job queue. Jobs that are in a SUBMITTED , PENDING , or RUNNABLE state are cancelled and the job status is updated to FAILED . A PENDING job is cancelled after all dependency jobs are completed.…"),

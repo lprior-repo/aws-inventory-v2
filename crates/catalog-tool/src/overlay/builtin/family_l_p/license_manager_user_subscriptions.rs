@@ -1,29 +1,27 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "AssociateUser",
-            "CreateLicenseServerEndpoint",
-            "DeleteLicenseServerEndpoint",
-            "DeregisterIdentityProvider",
-            "DisassociateUser",
-            "RegisterIdentityProvider",
-            "StartProductSubscription",
-            "StopProductSubscription",
-            "TagResource",
-            "UntagResource",
-            "UpdateIdentityProviderSettings",
+        ops![
+            AssociateUser,
+            CreateLicenseServerEndpoint,
+            DeleteLicenseServerEndpoint,
+            DeregisterIdentityProvider,
+            DisassociateUser,
+            RegisterIdentityProvider,
+            StartProductSubscription,
+            StopProductSubscription,
+            TagResource,
+            UntagResource,
+            UpdateIdentityProviderSettings
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["ListProductSubscriptions"], "IdentityProvider"),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
-    Group::context(&["ListUserAssociations"], "InstanceId, IdentityProvider"),
+    Group::context(ops![ListProductSubscriptions], "IdentityProvider"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
+    Group::context(ops![ListUserAssociations], "InstanceId, IdentityProvider"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -59,6 +57,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("license-manager-user-subscriptions", GROUPS, RESOURCES)
-}
+define_overlay!("license-manager-user-subscriptions", GROUPS, RESOURCES);

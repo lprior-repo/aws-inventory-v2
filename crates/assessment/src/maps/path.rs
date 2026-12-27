@@ -73,20 +73,12 @@ impl PathLimits {
         })
     }
 
-    pub fn max_depth(self) -> usize {
-        self.max_depth
-    }
-    pub fn max_nodes(self) -> usize {
-        self.max_nodes
-    }
-    pub fn max_edges(self) -> usize {
-        self.max_edges
-    }
-    pub fn max_visits(self) -> usize {
-        self.max_visits
-    }
-    pub fn max_results(self) -> usize {
-        self.max_results
+    read_fields! {
+        take max_depth: usize;
+        take max_nodes: usize;
+        take max_edges: usize;
+        take max_visits: usize;
+        take max_results: usize;
     }
 }
 
@@ -148,17 +140,11 @@ pub struct UnresolvedStep<'a> {
 }
 
 impl<'a> UnresolvedStep<'a> {
-    pub fn source(&self) -> &'a ResourceKey {
-        self.source
-    }
-    pub fn edge(&self) -> &'a ReferenceOutcome<'a> {
-        self.edge
-    }
-    pub fn reason(&self) -> UnresolvedReason {
-        self.reason
-    }
-    pub fn known_prefix(&self) -> &Path<'a> {
-        &self.known_prefix
+    read_fields! {
+        value source: &'a ResourceKey;
+        value edge: &'a ReferenceOutcome<'a>;
+        value reason: UnresolvedReason;
+        borrow known_prefix: &Path<'a>;
     }
 }
 

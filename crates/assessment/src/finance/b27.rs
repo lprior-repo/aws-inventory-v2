@@ -92,23 +92,13 @@ pub struct LoadedShard {
 }
 
 impl LoadedShard {
-    pub fn partition(&self) -> &str {
-        &self.partition
-    }
-    pub const fn sha256(&self) -> [u8; 32] {
-        self.sha256
-    }
-    pub const fn row_count(&self) -> usize {
-        self.row_count
-    }
-    pub const fn selected_cost_column(&self) -> Cur2CostColumn {
-        self.selected_cost_column
-    }
-    pub const fn has_net_unblended_cost(&self) -> bool {
-        self.has_net_unblended_cost
-    }
-    pub const fn has_unblended_cost(&self) -> bool {
-        self.has_unblended_cost
+    read_fields! {
+        borrow partition: &str;
+        const_value sha256: [u8; 32];
+        const_value row_count: usize;
+        const_value selected_cost_column: Cur2CostColumn;
+        const_value has_net_unblended_cost: bool;
+        const_value has_unblended_cost: bool;
     }
 }
 
@@ -127,20 +117,12 @@ pub enum Cur2EvidenceStatus {
 }
 
 impl Cur2Ledger {
-    pub const fn status(&self) -> Cur2EvidenceStatus {
-        self.status
-    }
-    pub const fn file_count(&self) -> usize {
-        self.file_count
-    }
-    pub const fn line_count(&self) -> usize {
-        self.line_count
-    }
-    pub fn source_checksums(&self) -> &[[u8; 32]] {
-        &self.source_checksums
-    }
-    pub fn totals(&self) -> &[Cur2Total] {
-        &self.totals
+    read_fields! {
+        const_value status: Cur2EvidenceStatus;
+        const_value file_count: usize;
+        const_value line_count: usize;
+        borrow source_checksums: &[[u8; 32]];
+        borrow totals: &[Cur2Total];
     }
 }
 
@@ -166,32 +148,20 @@ impl Cur2Total {
     pub fn usage_account(&self) -> Option<&str> {
         self.usage_account.as_deref()
     }
-    pub fn region(&self) -> &str {
-        &self.region
-    }
-    pub fn service(&self) -> &str {
-        &self.service
-    }
-    pub fn usage(&self) -> &str {
-        &self.usage
-    }
-    pub fn period(&self) -> &str {
-        &self.period
-    }
-    pub const fn currency(&self) -> [u8; 3] {
-        self.currency
+    read_fields! {
+        borrow region: &str;
+        borrow service: &str;
+        borrow usage: &str;
+        borrow period: &str;
+        const_value currency: [u8; 3];
     }
     pub fn resource_id(&self) -> Option<&str> {
         self.resource_id.as_deref()
     }
-    pub const fn charges(&self) -> i128 {
-        self.charges
-    }
-    pub const fn credits(&self) -> i128 {
-        self.credits
-    }
-    pub const fn net(&self) -> i128 {
-        self.net
+    read_fields! {
+        const_value charges: i128;
+        const_value credits: i128;
+        const_value net: i128;
     }
 }
 

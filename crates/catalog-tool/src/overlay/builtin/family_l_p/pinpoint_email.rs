@@ -1,61 +1,62 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateConfigurationSet",
-            "CreateConfigurationSetEventDestination",
-            "CreateDedicatedIpPool",
-            "CreateDeliverabilityTestReport",
-            "CreateEmailIdentity",
-            "DeleteConfigurationSet",
-            "DeleteConfigurationSetEventDestination",
-            "DeleteDedicatedIpPool",
-            "DeleteEmailIdentity",
-            "PutAccountDedicatedIpWarmupAttributes",
-            "PutAccountSendingAttributes",
-            "PutConfigurationSetDeliveryOptions",
-            "PutConfigurationSetReputationOptions",
-            "PutConfigurationSetSendingOptions",
-            "PutConfigurationSetTrackingOptions",
-            "PutDedicatedIpInPool",
-            "PutDedicatedIpWarmupAttributes",
-            "PutDeliverabilityDashboardOption",
-            "PutEmailIdentityDkimAttributes",
-            "PutEmailIdentityFeedbackAttributes",
-            "PutEmailIdentityMailFromAttributes",
-            "SendEmail",
-            "TagResource",
-            "UntagResource",
-            "UpdateConfigurationSetEventDestination",
+        ops![
+            CreateConfigurationSet,
+            CreateConfigurationSetEventDestination,
+            CreateDedicatedIpPool,
+            CreateDeliverabilityTestReport,
+            CreateEmailIdentity,
+            DeleteConfigurationSet,
+            DeleteConfigurationSetEventDestination,
+            DeleteDedicatedIpPool,
+            DeleteEmailIdentity,
+            PutAccountDedicatedIpWarmupAttributes,
+            PutAccountSendingAttributes,
+            PutConfigurationSetDeliveryOptions,
+            PutConfigurationSetReputationOptions,
+            PutConfigurationSetSendingOptions,
+            PutConfigurationSetTrackingOptions,
+            PutDedicatedIpInPool,
+            PutDedicatedIpWarmupAttributes,
+            PutDeliverabilityDashboardOption,
+            PutEmailIdentityDkimAttributes,
+            PutEmailIdentityFeedbackAttributes,
+            PutEmailIdentityMailFromAttributes,
+            SendEmail,
+            TagResource,
+            UntagResource,
+            UpdateConfigurationSetEventDestination
         ],
         DenyReason::Mutating,
     ),
-    Group::summary(&[
-        "GetAccount",
-        "GetDedicatedIps",
-        "GetDeliverabilityDashboardOptions",
-        "ListDeliverabilityTestReports",
+    Group::summary(ops![
+        GetAccount,
+        GetDedicatedIps,
+        GetDeliverabilityDashboardOptions,
+        ListDeliverabilityTestReports
     ]),
-    Group::context(&["GetBlacklistReports"], "BlacklistItemNames"),
+    Group::context(ops![GetBlacklistReports], "BlacklistItemNames"),
     Group::context(
-        &["GetConfigurationSetEventDestinations"],
+        ops![GetConfigurationSetEventDestinations],
         "ConfigurationSetName",
     ),
-    Group::context(&["GetDedicatedIp"], "Ip"),
-    Group::context(&["GetDeliverabilityTestReport"], "ReportId"),
-    Group::context(&["GetDomainDeliverabilityCampaign"], "CampaignId"),
-    Group::context(&["GetDomainStatisticsReport"], "Domain, StartDate, EndDate"),
-    Group::context(&["GetEmailIdentity"], "EmailIdentity"),
+    Group::context(ops![GetDedicatedIp], "Ip"),
+    Group::context(ops![GetDeliverabilityTestReport], "ReportId"),
+    Group::context(ops![GetDomainDeliverabilityCampaign], "CampaignId"),
     Group::context(
-        &["ListDomainDeliverabilityCampaigns"],
+        ops![GetDomainStatisticsReport],
+        "Domain, StartDate, EndDate",
+    ),
+    Group::context(ops![GetEmailIdentity], "EmailIdentity"),
+    Group::context(
+        ops![ListDomainDeliverabilityCampaigns],
         "StartDate, EndDate, SubscribedDomain",
     ),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -96,6 +97,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("pinpoint-email", GROUPS, RESOURCES)
-}
+define_overlay!("pinpoint-email", GROUPS, RESOURCES);

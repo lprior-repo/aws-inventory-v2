@@ -129,16 +129,10 @@ impl<'a> RegionCharge<'a> {
         })
     }
 
-    pub const fn identity(self) -> RegionIdentity<'a> {
-        self.identity
-    }
-
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-
-    pub const fn amount(self) -> Money {
-        self.amount
+    read_fields! {
+        const_take identity: RegionIdentity<'a>;
+        const_take period: BillingPeriod<'a>;
+        const_take amount: Money;
     }
 }
 
@@ -154,32 +148,14 @@ pub struct RegionBucket<'a> {
 }
 
 impl<'a> RegionBucket<'a> {
-    pub const fn identity(self) -> RegionIdentity<'a> {
-        self.identity
-    }
-
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-
-    pub const fn currency(self) -> Currency {
-        self.currency
-    }
-
-    pub const fn charges(self) -> Money {
-        self.charges
-    }
-
-    pub const fn credits(self) -> Money {
-        self.credits
-    }
-
-    pub const fn net(self) -> Money {
-        self.net
-    }
-
-    pub const fn line_count(self) -> usize {
-        self.line_count
+    read_fields! {
+        const_take identity: RegionIdentity<'a>;
+        const_take period: BillingPeriod<'a>;
+        const_take currency: Currency;
+        const_take charges: Money;
+        const_take credits: Money;
+        const_take net: Money;
+        const_take line_count: usize;
     }
 }
 
@@ -199,48 +175,18 @@ pub struct RegionScopeTotal<'a> {
 }
 
 impl<'a> RegionScopeTotal<'a> {
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-
-    pub const fn currency(self) -> Currency {
-        self.currency
-    }
-
-    pub const fn source_charges(self) -> Money {
-        self.source_charges
-    }
-
-    pub const fn source_credits(self) -> Money {
-        self.source_credits
-    }
-
-    pub const fn source_total(self) -> Money {
-        self.source_total
-    }
-
-    pub const fn regional_total(self) -> Money {
-        self.regional_total
-    }
-
-    pub const fn global_total(self) -> Money {
-        self.global_total
-    }
-
-    pub const fn unknown_region_total(self) -> Money {
-        self.unknown_region_total
-    }
-
-    pub const fn unallocated_total(self) -> Money {
-        self.unallocated_total
-    }
-
-    pub const fn partition_total(self) -> Money {
-        self.partition_total
-    }
-
-    pub const fn source_line_count(self) -> usize {
-        self.source_line_count
+    read_fields! {
+        const_take period: BillingPeriod<'a>;
+        const_take currency: Currency;
+        const_take source_charges: Money;
+        const_take source_credits: Money;
+        const_take source_total: Money;
+        const_take regional_total: Money;
+        const_take global_total: Money;
+        const_take unknown_region_total: Money;
+        const_take unallocated_total: Money;
+        const_take partition_total: Money;
+        const_take source_line_count: usize;
     }
 }
 
@@ -268,20 +214,11 @@ pub struct RegionTotals<'a> {
 }
 
 impl<'a> RegionTotals<'a> {
-    pub const fn observation(&self) -> RegionAggregationObservation {
-        self.observation
-    }
-
-    pub const fn basis(&self) -> RegionAllocationBasis {
-        self.basis
-    }
-
-    pub fn buckets(&self) -> &[RegionBucket<'a>] {
-        &self.buckets
-    }
-
-    pub fn scopes(&self) -> &[RegionScopeTotal<'a>] {
-        &self.scopes
+    read_fields! {
+        const_value observation: RegionAggregationObservation;
+        const_value basis: RegionAllocationBasis;
+        borrow buckets: &[RegionBucket<'a>];
+        borrow scopes: &[RegionScopeTotal<'a>];
     }
 }
 

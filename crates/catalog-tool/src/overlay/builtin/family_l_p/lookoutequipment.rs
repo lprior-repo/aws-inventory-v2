@@ -1,67 +1,65 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateDataset",
-            "CreateInferenceScheduler",
-            "CreateLabel",
-            "CreateLabelGroup",
-            "CreateModel",
-            "CreateRetrainingScheduler",
-            "DeleteDataset",
-            "DeleteInferenceScheduler",
-            "DeleteLabel",
-            "DeleteLabelGroup",
-            "DeleteModel",
-            "DeleteResourcePolicy",
-            "DeleteRetrainingScheduler",
-            "ImportDataset",
-            "ImportModelVersion",
-            "PutResourcePolicy",
-            "StartDataIngestionJob",
-            "StartInferenceScheduler",
-            "StartRetrainingScheduler",
-            "StopInferenceScheduler",
-            "StopRetrainingScheduler",
-            "TagResource",
-            "UntagResource",
-            "UpdateActiveModelVersion",
-            "UpdateInferenceScheduler",
-            "UpdateLabelGroup",
-            "UpdateModel",
-            "UpdateRetrainingScheduler",
+        ops![
+            CreateDataset,
+            CreateInferenceScheduler,
+            CreateLabel,
+            CreateLabelGroup,
+            CreateModel,
+            CreateRetrainingScheduler,
+            DeleteDataset,
+            DeleteInferenceScheduler,
+            DeleteLabel,
+            DeleteLabelGroup,
+            DeleteModel,
+            DeleteResourcePolicy,
+            DeleteRetrainingScheduler,
+            ImportDataset,
+            ImportModelVersion,
+            PutResourcePolicy,
+            StartDataIngestionJob,
+            StartInferenceScheduler,
+            StartRetrainingScheduler,
+            StopInferenceScheduler,
+            StopRetrainingScheduler,
+            TagResource,
+            UntagResource,
+            UpdateActiveModelVersion,
+            UpdateInferenceScheduler,
+            UpdateLabelGroup,
+            UpdateModel,
+            UpdateRetrainingScheduler
         ],
         DenyReason::Mutating,
     ),
-    Group::context(&["DescribeDataIngestionJob"], "JobId"),
-    Group::context(&["DescribeDataset", "ListSensorStatistics"], "DatasetName"),
+    Group::context(ops![DescribeDataIngestionJob], "JobId"),
+    Group::context(ops![DescribeDataset, ListSensorStatistics], "DatasetName"),
     Group::context(
-        &["DescribeInferenceScheduler", "ListInferenceExecutions"],
+        ops![DescribeInferenceScheduler, ListInferenceExecutions],
         "InferenceSchedulerName",
     ),
-    Group::deny(&["DescribeLabel", "ListLabels"], DenyReason::Content),
-    Group::context(&["DescribeLabelGroup"], "LabelGroupName"),
+    Group::deny(ops![DescribeLabel, ListLabels], DenyReason::Content),
+    Group::context(ops![DescribeLabelGroup], "LabelGroupName"),
     Group::context(
-        &[
-            "DescribeModel",
-            "DescribeRetrainingScheduler",
-            "ListModelVersions",
+        ops![
+            DescribeModel,
+            DescribeRetrainingScheduler,
+            ListModelVersions
         ],
         "ModelName",
     ),
-    Group::context(&["DescribeModelVersion"], "ModelName, ModelVersion"),
+    Group::context(ops![DescribeModelVersion], "ModelName, ModelVersion"),
     Group::context(
-        &["DescribeResourcePolicy", "ListTagsForResource"],
+        ops![DescribeResourcePolicy, ListTagsForResource],
         "ResourceArn",
     ),
-    Group::summary(&["ListDataIngestionJobs"]),
+    Group::summary(ops![ListDataIngestionJobs]),
     Group::context(
-        &["ListInferenceEvents"],
+        ops![ListInferenceEvents],
         "InferenceSchedulerName, IntervalStartTime, IntervalEndTime",
     ),
 ];
@@ -124,6 +122,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("lookoutequipment", GROUPS, RESOURCES)
-}
+define_overlay!("lookoutequipment", GROUPS, RESOURCES);

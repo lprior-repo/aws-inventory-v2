@@ -1,18 +1,18 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListSigningProfiles",
-        items: "profiles",
-        identity: ResourceIdentity::Arn("arn"),
-        input: &[Input::Boolean("includeCanceled", true)],
-        tags: Some("tags"),
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListSigningJobs",
-        items: "jobs",
-        identity: ResourceIdentity::Key(&["jobId"]),
-        ..Inventory::LOWER_NEXT_REGION
-    },
+    Inventory::arn(
+        "ListSigningProfiles",
+        "profiles",
+        "arn",
+        Inventory::LOWER_NEXT_REGION,
+    )
+    .input(&[Input::Boolean("includeCanceled", true)])
+    .tags("tags"),
+    Inventory::key(
+        "ListSigningJobs",
+        "jobs",
+        &["jobId"],
+        Inventory::LOWER_NEXT_REGION,
+    ),
 ];

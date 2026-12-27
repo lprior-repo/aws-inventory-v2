@@ -200,6 +200,24 @@ impl<'a> RelationMapping<'a> {
             guard: None,
         }
     }
+    pub(in crate::kind_map) const fn selected_arn_region(
+        source_kind: &'a str,
+        source_path: &'a str,
+        target_kind: &'a str,
+        target_path: &'a str,
+        relation: &'a str,
+    ) -> Self {
+        Self {
+            scope: "arn_region",
+            ..Self::selected_account_region(
+                source_kind,
+                source_path,
+                target_kind,
+                target_path,
+                relation,
+            )
+        }
+    }
     pub(in crate::kind_map) const fn selected_arn_account_region(
         source_kind: &'a str,
         source_path: &'a str,

@@ -1,60 +1,49 @@
 use super::support::*;
 use crate::overlay::IdentityField;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeCertificateAuthority",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "CertificateAuthorityArn",
-                    "ListCertificateAuthorities",
-                    "Arn",
-                )?,
-                queryable: vec![path("Arn")?],
-                exclude_response_members: vec![path(
-                    "CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
-                )?],
-                ..super::regional_arn("CertificateAuthority", "Arn", None)?
-            },
-        ),
-        (
-            "ListCertificateAuthorities",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                exclude_response_members: vec![path(
-                    "CertificateAuthorities.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
-                )?],
-                ..super::regional_arn(
-                    "CertificateAuthorities",
-                    "Arn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "ListPermissions",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "CertificateAuthorityArn",
-                    "ListCertificateAuthorities",
-                    "Arn",
-                )?,
-                ..read(
-                    "Permissions",
-                    Identity::CorrelatedKey(vec![
-                        IdentityField::Request(path("CertificateAuthorityArn")?),
-                        IdentityField::Selected(path("Principal")?),
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeCertificateAuthority", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding(
+                "CertificateAuthorityArn",
+                "ListCertificateAuthorities",
+                "Arn",
+            )?,
+            queryable: vec![path("Arn")?],
+            exclude_response_members: vec![path(
+                "CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
+            )?],
+            ..super::regional_arn("CertificateAuthority", "Arn", None)?
+        }),
+    ("ListCertificateAuthorities", OperationOverlay {
+            queryable: vec![path("Arn")?],
+            exclude_response_members: vec![path(
+                "CertificateAuthorities.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
+            )?],
+            ..super::regional_arn(
+                "CertificateAuthorities",
+                "Arn",
+                Some(("NextToken", "NextToken")),
+            )?
+        }),
+    ("ListPermissions", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding(
+                "CertificateAuthorityArn",
+                "ListCertificateAuthorities",
+                "Arn",
+            )?,
+            ..read(
+                "Permissions",
+                Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("CertificateAuthorityArn")?),
+                    IdentityField::Selected(path("Principal")?),
+                ]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+}}
 
 reviewed_deferrals! {
     "CreateCertificateAuthority" => Requires(&["CertificateAuthorityConfiguration", "CertificateAuthorityType"], "Creates a root or subordinate private certificate authority (CA). You must specify the CA configuration, an optional configuration for Online Certificate Status Protocol (OCSP) and/or a certificate revocation list (CRL), the CA…"),

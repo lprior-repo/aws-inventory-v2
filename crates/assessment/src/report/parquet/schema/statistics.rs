@@ -14,16 +14,10 @@ impl ColumnStatistics {
         null_rows: 0,
     };
 
-    pub const fn column(&self) -> &'static str {
-        self.column
-    }
-
-    pub const fn known_rows(&self) -> usize {
-        self.known_rows
-    }
-
-    pub const fn null_rows(&self) -> usize {
-        self.null_rows
+    read_fields! {
+        const_value column: &'static str;
+        const_value known_rows: usize;
+        const_value null_rows: usize;
     }
 }
 

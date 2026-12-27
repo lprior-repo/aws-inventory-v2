@@ -134,16 +134,10 @@ pub struct CalendarBuild<'a> {
 }
 
 impl<'a> CalendarBuild<'a> {
-    pub fn dated(&self) -> &[CalendarEntry<'a>] {
-        &self.dated
-    }
-
-    pub fn undated(&self) -> &[UndatedSignal<'a>] {
-        &self.undated
-    }
-
-    pub fn rejected(&self) -> &[RejectedSignal<'a>] {
-        &self.rejected
+    read_fields! {
+        borrow dated: &[CalendarEntry<'a>];
+        borrow undated: &[UndatedSignal<'a>];
+        borrow rejected: &[RejectedSignal<'a>];
     }
 
     pub fn replace(

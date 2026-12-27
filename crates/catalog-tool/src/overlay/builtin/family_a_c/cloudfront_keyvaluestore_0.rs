@@ -1,8 +1,8 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![("ListKeys", denied(DenyReason::Content))])
-}
+plans! { part_0 {
+    ("ListKeys", denied(DenyReason::Content)),
+}}
 
 reviewed_deferrals! {
     "DeleteKey" => Requires(&["KvsARN", "Key", "IfMatch"], "Deletes the key value pair specified by the key."),

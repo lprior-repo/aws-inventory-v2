@@ -1,54 +1,52 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "AssociateCertificate",
-            "CancelJob",
-            "CreateJob",
-            "CreateJobTemplate",
-            "CreatePreset",
-            "CreateQueue",
-            "CreateResourceShare",
-            "DeleteJobTemplate",
-            "DeletePolicy",
-            "DeletePreset",
-            "DeleteQueue",
-            "DisassociateCertificate",
-            "PutPolicy",
-            "StartJobsQuery",
-            "TagResource",
-            "UntagResource",
-            "UpdateJobTemplate",
-            "UpdatePreset",
-            "UpdateQueue",
+        ops![
+            AssociateCertificate,
+            CancelJob,
+            CreateJob,
+            CreateJobTemplate,
+            CreatePreset,
+            CreateQueue,
+            CreateResourceShare,
+            DeleteJobTemplate,
+            DeletePolicy,
+            DeletePreset,
+            DeleteQueue,
+            DisassociateCertificate,
+            PutPolicy,
+            StartJobsQuery,
+            TagResource,
+            UntagResource,
+            UpdateJobTemplate,
+            UpdatePreset,
+            UpdateQueue
         ],
         DenyReason::Mutating,
     ),
-    Group::summary(&[
-        "DescribeEndpoints",
-        "GetPolicy",
-        "ListVersions",
-        "Probe",
-        "SearchJobs",
+    Group::summary(ops![
+        DescribeEndpoints,
+        GetPolicy,
+        ListVersions,
+        Probe,
+        SearchJobs
     ]),
     Group::deny(
-        &[
-            "GetJob",
-            "GetJobTemplate",
-            "GetPreset",
-            "ListJobTemplates",
-            "ListJobs",
-            "ListPresets",
+        ops![
+            GetJob,
+            GetJobTemplate,
+            GetPreset,
+            ListJobTemplates,
+            ListJobs,
+            ListPresets
         ],
         DenyReason::Secret,
     ),
-    Group::context(&["GetJobsQueryResults"], "Id"),
-    Group::context(&["ListTagsForResource"], "Arn"),
+    Group::context(ops![GetJobsQueryResults], "Id"),
+    Group::context(ops![ListTagsForResource], "Arn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -73,6 +71,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mediaconvert", GROUPS, RESOURCES)
-}
+define_overlay!("mediaconvert", GROUPS, RESOURCES);

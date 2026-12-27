@@ -1,24 +1,11 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetInvestigationGroup",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("identifier", "ListInvestigationGroups", "arn")?,
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("$", "arn", None)?
-            },
-        ),
-        arn_listing(
-            "ListInvestigationGroups",
-            "investigationGroups",
-            "arn",
-            "nextToken",
-        )?,
-    ])
-}
+plans! { part_0 {
+    ("GetInvestigationGroup", project!(
+            super::regional_arn("$", "arn", None)?, ["arn"],
+            expand: from_binding("identifier", "ListInvestigationGroups", "arn")?)),
+    arn_listing("ListInvestigationGroups", "investigationGroups", "arn", "nextToken")?,
+}}
 
 reviewed_deferrals! {
     "CreateInvestigationGroup" => Requires(&["name", "roleArn"], "Creates an investigation group in your account. Creating an investigation group is a one-time setup task for each Region in your account. It is a necessary task to be able to perform investigations. Settings in the investigation…"),

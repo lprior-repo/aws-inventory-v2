@@ -1,16 +1,16 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListSlackChannelConfigurations",
-        items: "slackChannelConfigurations",
-        identity: ResourceIdentity::Key(&["teamId", "channelId"]),
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListSlackWorkspaceConfigurations",
-        items: "slackWorkspaceConfigurations",
-        identity: ResourceIdentity::Key(&["teamId"]),
-        ..Inventory::LOWER_NEXT_REGION
-    },
+    Inventory::key(
+        "ListSlackChannelConfigurations",
+        "slackChannelConfigurations",
+        &["teamId", "channelId"],
+        Inventory::LOWER_NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListSlackWorkspaceConfigurations",
+        "slackWorkspaceConfigurations",
+        &["teamId"],
+        Inventory::LOWER_NEXT_REGION,
+    ),
 ];

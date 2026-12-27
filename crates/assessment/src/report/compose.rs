@@ -1315,20 +1315,18 @@ fn resource_rows<'data>(
     filtered: &FilteredSection<'_, 'data>,
     safe: &[Value],
 ) -> Result<Vec<ResourceRow>, ComposeError> {
-    let positions = row_positions(
+    projected_rows(
         source.resource_coverage(),
         filtered.resource_coverage(),
+        safe,
         |a, b| {
             std::ptr::eq(a.resource(), b.resource())
                 && a.eligibility() == b.eligibility()
                 && a.observed() == b.observed()
                 && a.evidence_source() == b.evidence_source()
         },
-    )?;
-    validate_positions(&positions, safe)?;
-    bounded_vec(positions.len(), |rows| {
-        for (index, row) in filtered.resource_coverage().iter().enumerate() {
-            rows.push(ResourceRow {
+        |index, row, _| {
+            Ok(ResourceRow {
                 owner: context.owner,
                 reference: ResourceRef(opaque(
                     context.identity,
@@ -1343,10 +1341,9 @@ fn resource_rows<'data>(
                 eligibility: row.eligibility(),
                 observed: row.observed(),
                 safe_index: index,
-            });
-        }
-        Ok(())
-    })
+            })
+        },
+    )
 }
 
 fn finding_rows<'data>(
@@ -1356,14 +1353,16 @@ fn finding_rows<'data>(
     safe: &[Value],
     safe_resources: &[Value],
 ) -> Result<Vec<FindingRow>, ComposeError> {
-    let positions = row_positions(source.findings(), filtered.findings(), |a, b| {
-        std::ptr::eq(a.finding(), b.finding())
-            && std::ptr::eq(a.resource(), b.resource())
-            && a.rank() == b.rank()
-    })?;
-    validate_positions(&positions, safe)?;
-    bounded_vec(positions.len(), |rows| {
-        for (index, (row, source_index)) in filtered.findings().iter().zip(positions).enumerate() {
+    projected_rows(
+        source.findings(),
+        filtered.findings(),
+        safe,
+        |a, b| {
+            std::ptr::eq(a.finding(), b.finding())
+                && std::ptr::eq(a.resource(), b.resource())
+                && a.rank() == b.rank()
+        },
+        |index, row, source_index| {
             let evidence_links = bounded_vec(
                 row.finding()
                     .provenance()
@@ -1406,23 +1405,22 @@ fn finding_rows<'data>(
                 .ok()
                 .and_then(|index| safe_resources.get(index));
             validate_safe_finding(safe_row, row, original_index, safe_resource)?;
-            rows.push(FindingRow {
+            Ok(FindingRow {
                 owner: context.owner,
                 reference: FindingRef(OpaqueId::new(
                     context.identity,
                     context
                         .presentation_base
-                        .checked_add(rows.len())
+                        .checked_add(index)
                         .ok_or(ComposeError::ReferenceLimit)?,
                 )?),
                 resource: ResourceRef(opaque(context.identity, context.resources, row.resource())?),
                 rank: row.rank(),
                 evidence: evidence_links,
                 safe_index: index,
-            });
-        }
-        Ok(())
-    })
+            })
+        },
+    )
 }
 
 fn link_rows<'data>(
@@ -1431,13 +1429,13 @@ fn link_rows<'data>(
     filtered: &FilteredSection<'_, 'data>,
     safe: &[Value],
 ) -> Result<Vec<EvidenceLink>, ComposeError> {
-    let positions = row_positions(source.source_links(), filtered.source_links(), |a, b| {
-        std::ptr::eq(a, *b)
-    })?;
-    validate_positions(&positions, safe)?;
-    bounded_vec(positions.len(), |rows| {
-        for (index, link) in filtered.source_links().iter().enumerate() {
-            rows.push(EvidenceLink {
+    projected_rows(
+        source.source_links(),
+        filtered.source_links(),
+        safe,
+        |a, b| std::ptr::eq(a, *b),
+        |index, link, _| {
+            Ok(EvidenceLink {
                 owner: context.owner,
                 resource: ResourceRef(opaque(
                     context.identity,
@@ -1450,10 +1448,9 @@ fn link_rows<'data>(
                     EvidenceKey::Source(link.evidence_source()),
                 )?),
                 safe_index: index,
-            });
-        }
-        Ok(())
-    })
+            })
+        },
+    )
 }
 
 fn scope_rows<'data>(
@@ -1462,19 +1459,17 @@ fn scope_rows<'data>(
     filtered: &FilteredSection<'_, 'data>,
     safe: &[Value],
 ) -> Result<Vec<ScopeRow>, ComposeError> {
-    let positions = row_positions(
+    projected_rows(
         source.scope_outcomes(),
         filtered.scope_outcomes(),
+        safe,
         |a, b| {
             std::ptr::eq(a.scope(), b.scope())
                 && a.outcome() == b.outcome()
                 && a.evidence_source() == b.evidence_source()
         },
-    )?;
-    validate_positions(&positions, safe)?;
-    bounded_vec(positions.len(), |rows| {
-        for (index, row) in filtered.scope_outcomes().iter().enumerate() {
-            rows.push(ScopeRow {
+        |index, row, _| {
+            Ok(ScopeRow {
                 owner: context.owner,
                 reference: ScopeRef(opaque(context.identity, context.scopes, row.scope())?),
                 parent: row
@@ -1489,10 +1484,9 @@ fn scope_rows<'data>(
                 )?),
                 outcome: row.outcome(),
                 safe_index: index,
-            });
-        }
-        Ok(())
-    })
+            })
+        },
+    )
 }
 
 fn explanation_rows<'data>(
@@ -1501,20 +1495,18 @@ fn explanation_rows<'data>(
     filtered: &FilteredSection<'_, 'data>,
     safe: &[Value],
 ) -> Result<Vec<ExplanationRow>, ComposeError> {
-    let positions = row_positions(
+    projected_rows(
         source.scope_explanations(),
         filtered.scope_explanations(),
+        safe,
         |a, b| {
             std::ptr::eq(a.scope(), b.scope())
                 && a.outcome() == b.outcome()
                 && a.evidence_source() == b.evidence_source()
                 && a.explanation() == b.explanation()
         },
-    )?;
-    validate_positions(&positions, safe)?;
-    bounded_vec(positions.len(), |rows| {
-        for (index, row) in filtered.scope_explanations().iter().enumerate() {
-            rows.push(ExplanationRow {
+        |index, row, _| {
+            Ok(ExplanationRow {
                 owner: context.owner,
                 scope: ScopeRef(opaque(context.identity, context.scopes, row.scope())?),
                 evidence: EvidenceRef(evidence_id(
@@ -1524,56 +1516,58 @@ fn explanation_rows<'data>(
                 )?),
                 outcome: row.outcome(),
                 safe_index: index,
-            });
-        }
-        Ok(())
-    })
+            })
+        },
+    )
 }
 
 fn unknown_resource_rows<'data>(
     filtered: &FilteredReport<'_, 'data>,
     section: &str,
 ) -> Result<Vec<UnknownResourceRow>, ComposeError> {
-    let count = filtered
-        .unknown_resources()
-        .iter()
-        .filter(|row| row.section_id() == section)
-        .count();
-    bounded_vec(count, |output| {
-        for row in filtered
-            .unknown_resources()
-            .iter()
-            .filter(|row| row.section_id() == section)
-        {
-            output.push(UnknownResourceRow {
+    section_scoped_rows(
+        filtered.unknown_resources(),
+        section,
+        |row| row.section_id(),
+        |row| {
+            Ok(UnknownResourceRow {
                 dimensions: dimensions(row.dimensions())?,
-            });
-        }
-        Ok(())
-    })
+            })
+        },
+    )
 }
 
 fn unknown_scope_rows<'data>(
     filtered: &FilteredReport<'_, 'data>,
     section: &str,
 ) -> Result<Vec<UnknownScopeRow>, ComposeError> {
-    let count = filtered
-        .unknown_scopes()
-        .iter()
-        .filter(|row| row.section_id() == section)
-        .count();
-    bounded_vec(count, |output| {
-        for row in filtered
-            .unknown_scopes()
-            .iter()
-            .filter(|row| row.section_id() == section)
-        {
-            output.push(UnknownScopeRow {
+    section_scoped_rows(
+        filtered.unknown_scopes(),
+        section,
+        |row| row.section_id(),
+        |row| {
+            Ok(UnknownScopeRow {
                 dimensions: dimensions(row.dimensions())?,
-            });
-        }
-        Ok(())
-    })
+            })
+        },
+    )
+}
+
+fn section_scoped_rows<T, R>(
+    rows: &[T],
+    section: &str,
+    section_of: impl Fn(&T) -> &str,
+    mut build: impl FnMut(&T) -> Result<R, ComposeError>,
+) -> Result<Vec<R>, ComposeError> {
+    bounded_vec(
+        rows.iter().filter(|row| section_of(row) == section).count(),
+        |output| {
+            for row in rows.iter().filter(|row| section_of(row) == section) {
+                output.push(build(row)?);
+            }
+            Ok(())
+        },
+    )
 }
 
 fn dimensions(
@@ -1618,6 +1612,23 @@ fn row_positions<T, U>(
                 .checked_add(1)
                 .ok_or(ComposeError::ProjectionMismatch)?;
             indexes.push(position);
+        }
+        Ok(())
+    })
+}
+
+fn projected_rows<T, U, R>(
+    source: &[T],
+    selected: &[U],
+    safe: &[Value],
+    same: impl FnMut(&T, &U) -> bool,
+    mut build: impl FnMut(usize, &U, usize) -> Result<R, ComposeError>,
+) -> Result<Vec<R>, ComposeError> {
+    let positions = row_positions(source, selected, same)?;
+    validate_positions(&positions, safe)?;
+    bounded_vec(positions.len(), |rows| {
+        for (index, (row, source_index)) in selected.iter().zip(positions).enumerate() {
+            rows.push(build(index, row, source_index)?);
         }
         Ok(())
     })

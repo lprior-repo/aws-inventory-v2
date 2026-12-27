@@ -1,3 +1,6 @@
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Finding, ReasonCode, ResourceScope,
+};
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::prices::p01::PriceDate;
 use crate::report::csv::savings::{
@@ -10,6 +13,23 @@ pub(crate) enum EncodeError {
     Amount,
     TooLarge,
     Projection(SavingsProjectionError),
+}
+
+pub(crate) fn priced_amount_micros(finding: &Finding) -> Option<u64> {
+    let envelope = finding.envelope();
+    let eligible = envelope.context().eligibility() == Eligibility::Eligible;
+    let known_scope = matches!(envelope.context().scope(), ResourceScope::Known(_));
+    if envelope.coverage_class() != CoverageClass::Fresh
+        || envelope.reason_code() != ReasonCode::None
+        || !eligible
+        || !known_scope
+    {
+        return None;
+    }
+    match envelope.amount_basis() {
+        AmountBasis::Gross { usd_micros } => Some(usd_micros),
+        _ => None,
+    }
 }
 
 pub(crate) fn current_finding_ordinal(

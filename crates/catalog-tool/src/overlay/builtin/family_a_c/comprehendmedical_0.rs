@@ -1,14 +1,12 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        ("ListEntitiesDetectionV2Jobs", list_async_jobs()?),
-        ("ListICD10CMInferenceJobs", list_async_jobs()?),
-        ("ListPHIDetectionJobs", list_async_jobs()?),
-        ("ListRxNormInferenceJobs", list_async_jobs()?),
-        ("ListSNOMEDCTInferenceJobs", list_async_jobs()?),
-    ])
-}
+plans! { part_0 {
+    ("ListEntitiesDetectionV2Jobs", list_async_jobs()?),
+    ("ListICD10CMInferenceJobs", list_async_jobs()?),
+    ("ListPHIDetectionJobs", list_async_jobs()?),
+    ("ListRxNormInferenceJobs", list_async_jobs()?),
+    ("ListSNOMEDCTInferenceJobs", list_async_jobs()?),
+}}
 
 fn list_async_jobs() -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
@@ -23,26 +21,11 @@ fn list_async_jobs() -> Result<OperationOverlay, NameError> {
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "DescribeEntitiesDetectionV2Job",
-    "DescribeICD10CMInferenceJob",
-    "DescribePHIDetectionJob",
-    "DescribeRxNormInferenceJob",
-    "DescribeSNOMEDCTInferenceJob",
-    "DetectEntities",
-    "DetectEntitiesV2",
-    "DetectPHI",
-    "InferICD10CM",
-    "InferRxNorm",
-    "InferSNOMEDCT",
-    "StartEntitiesDetectionV2Job",
-    "StartICD10CMInferenceJob",
-    "StartPHIDetectionJob",
-    "StartRxNormInferenceJob",
-    "StartSNOMEDCTInferenceJob",
-    "StopEntitiesDetectionV2Job",
-    "StopICD10CMInferenceJob",
-    "StopPHIDetectionJob",
-    "StopRxNormInferenceJob",
-    "StopSNOMEDCTInferenceJob",
-];
+model_deferrals! { pub(super),
+    DescribeEntitiesDetectionV2Job, DescribeICD10CMInferenceJob, DescribePHIDetectionJob,
+    DescribeRxNormInferenceJob, DescribeSNOMEDCTInferenceJob, DetectEntities, DetectEntitiesV2,
+    DetectPHI, InferICD10CM, InferRxNorm, InferSNOMEDCT, StartEntitiesDetectionV2Job,
+    StartICD10CMInferenceJob, StartPHIDetectionJob, StartRxNormInferenceJob,
+    StartSNOMEDCTInferenceJob, StopEntitiesDetectionV2Job, StopICD10CMInferenceJob,
+    StopPHIDetectionJob, StopRxNormInferenceJob, StopSNOMEDCTInferenceJob,
+}

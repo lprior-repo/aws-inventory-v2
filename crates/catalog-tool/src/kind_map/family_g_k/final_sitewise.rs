@@ -1,5 +1,5 @@
+use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
-use crate::kind_map::source::operation;
 use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] = &[
@@ -20,38 +20,22 @@ pub(super) const API: &[ApiOnlyMapping<'static>] = &[ApiOnlyMapping {
     reason: "Pinned CFN registry has no time-series definition type. ListTimeSeries enumerates metadata by its own timeSeriesArn even when no asset/property is attached; it never reads sample values.",
 }];
 
-pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    operation("iotsitewise", "ListProjects", "AWS::IoTSiteWise::Project"),
-    operation(
-        "iotsitewise",
-        "ListDashboards",
-        "AWS::IoTSiteWise::Dashboard",
-    ),
-    operation(
-        "iotsitewise",
-        "ListAccessPolicies",
-        "AWS::IoTSiteWise::AccessPolicy",
-    ),
-    operation(
-        "iotsitewise",
-        "ListWorkspaces",
-        "AWS::IoTSiteWise::Workspace",
-    ),
-    operation(
-        "iotsitewise",
-        "ListApplications",
-        "AWS::IoTSiteWise::Application",
-    ),
-    operation("iotsitewise", "ListDatasets", "AWS::IoTSiteWise::Dataset"),
-    operation("iotsitewise", "ListPipelines", "AWS::IoTSiteWise::Pipeline"),
-    operation("iotsitewise", "ListTasks", "AWS::IoTSiteWise::Task"),
-    operation(
-        "iotsitewise",
-        "ListTimeSeries",
-        "AWS::ApiOnly::IoTSiteWiseTimeSeries",
-    ),
-    operation("iottwinmaker", "ListScenes", "AWS::IoTTwinMaker::Scene"),
-    operation("iottwinmaker", "ListSyncJobs", "AWS::IoTTwinMaker::SyncJob"),
+pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
+    "iotsitewise" => {
+        "ListProjects" => "AWS::IoTSiteWise::Project",
+        "ListDashboards" => "AWS::IoTSiteWise::Dashboard",
+        "ListAccessPolicies" => "AWS::IoTSiteWise::AccessPolicy",
+        "ListWorkspaces" => "AWS::IoTSiteWise::Workspace",
+        "ListApplications" => "AWS::IoTSiteWise::Application",
+        "ListDatasets" => "AWS::IoTSiteWise::Dataset",
+        "ListPipelines" => "AWS::IoTSiteWise::Pipeline",
+        "ListTasks" => "AWS::IoTSiteWise::Task",
+        "ListTimeSeries" => "AWS::ApiOnly::IoTSiteWiseTimeSeries",
+    },
+    "iottwinmaker" => {
+        "ListScenes" => "AWS::IoTTwinMaker::Scene",
+        "ListSyncJobs" => "AWS::IoTTwinMaker::SyncJob",
+    },
 ];
 
 pub(super) const RELATIONS: &[RelationMapping<'static>] = relation_rows![

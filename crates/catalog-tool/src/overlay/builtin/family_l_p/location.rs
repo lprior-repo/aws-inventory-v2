@@ -1,82 +1,80 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "AssociateTrackerConsumer",
-            "BatchDeleteDevicePositionHistory",
-            "BatchDeleteGeofence",
-            "BatchEvaluateGeofences",
-            "BatchGetDevicePosition",
-            "BatchPutGeofence",
-            "BatchUpdateDevicePosition",
-            "CancelJob",
-            "CreateGeofenceCollection",
-            "CreateKey",
-            "CreateMap",
-            "CreatePlaceIndex",
-            "CreateRouteCalculator",
-            "CreateTracker",
-            "DeleteGeofenceCollection",
-            "DeleteKey",
-            "DeleteMap",
-            "DeletePlaceIndex",
-            "DeleteRouteCalculator",
-            "DeleteTracker",
-            "DisassociateTrackerConsumer",
-            "PutGeofence",
-            "StartJob",
-            "TagResource",
-            "UntagResource",
-            "UpdateGeofenceCollection",
-            "UpdateKey",
-            "UpdateMap",
-            "UpdatePlaceIndex",
-            "UpdateRouteCalculator",
-            "UpdateTracker",
+        ops![
+            AssociateTrackerConsumer,
+            BatchDeleteDevicePositionHistory,
+            BatchDeleteGeofence,
+            BatchEvaluateGeofences,
+            BatchGetDevicePosition,
+            BatchPutGeofence,
+            BatchUpdateDevicePosition,
+            CancelJob,
+            CreateGeofenceCollection,
+            CreateKey,
+            CreateMap,
+            CreatePlaceIndex,
+            CreateRouteCalculator,
+            CreateTracker,
+            DeleteGeofenceCollection,
+            DeleteKey,
+            DeleteMap,
+            DeletePlaceIndex,
+            DeleteRouteCalculator,
+            DeleteTracker,
+            DisassociateTrackerConsumer,
+            PutGeofence,
+            StartJob,
+            TagResource,
+            UntagResource,
+            UpdateGeofenceCollection,
+            UpdateKey,
+            UpdateMap,
+            UpdatePlaceIndex,
+            UpdateRouteCalculator,
+            UpdateTracker
         ],
         DenyReason::Mutating,
     ),
     Group::deny(
-        &[
-            "CalculateRoute",
-            "CalculateRouteMatrix",
-            "ForecastGeofenceEvents",
-            "GetPlace",
-            "SearchPlaceIndexForPosition",
-            "SearchPlaceIndexForSuggestions",
-            "SearchPlaceIndexForText",
+        ops![
+            CalculateRoute,
+            CalculateRouteMatrix,
+            ForecastGeofenceEvents,
+            GetPlace,
+            SearchPlaceIndexForPosition,
+            SearchPlaceIndexForSuggestions,
+            SearchPlaceIndexForText
         ],
         DenyReason::Paid,
     ),
-    Group::context(&["DescribeGeofenceCollection"], "CollectionName"),
-    Group::deny(&["DescribeKey"], DenyReason::Secret),
-    Group::context(&["DescribeMap"], "MapName"),
-    Group::context(&["DescribePlaceIndex"], "IndexName"),
-    Group::context(&["DescribeRouteCalculator"], "CalculatorName"),
-    Group::context(&["DescribeTracker", "ListTrackerConsumers"], "TrackerName"),
+    Group::context(ops![DescribeGeofenceCollection], "CollectionName"),
+    Group::deny(ops![DescribeKey], DenyReason::Secret),
+    Group::context(ops![DescribeMap], "MapName"),
+    Group::context(ops![DescribePlaceIndex], "IndexName"),
+    Group::context(ops![DescribeRouteCalculator], "CalculatorName"),
+    Group::context(ops![DescribeTracker, ListTrackerConsumers], "TrackerName"),
     Group::deny(
-        &[
-            "GetDevicePosition",
-            "GetDevicePositionHistory",
-            "GetGeofence",
-            "GetMapGlyphs",
-            "GetMapSprites",
-            "GetMapStyleDescriptor",
-            "GetMapTile",
-            "ListDevicePositions",
-            "ListGeofences",
+        ops![
+            GetDevicePosition,
+            GetDevicePositionHistory,
+            GetGeofence,
+            GetMapGlyphs,
+            GetMapSprites,
+            GetMapStyleDescriptor,
+            GetMapTile,
+            ListDevicePositions,
+            ListGeofences
         ],
         DenyReason::Content,
     ),
-    Group::context(&["GetJob"], "JobId"),
-    Group::summary(&["ListJobs", "ListKeys"]),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
-    Group::context(&["VerifyDevicePosition"], "TrackerName, DeviceState"),
+    Group::context(ops![GetJob], "JobId"),
+    Group::summary(ops![ListJobs, ListKeys]),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
+    Group::context(ops![VerifyDevicePosition], "TrackerName, DeviceState"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -122,6 +120,4 @@ const RESOURCES: &[Resource] = &[
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("location", GROUPS, RESOURCES)
-}
+define_overlay!("location", GROUPS, RESOURCES);

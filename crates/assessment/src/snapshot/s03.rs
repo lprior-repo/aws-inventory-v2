@@ -47,20 +47,11 @@ impl<'a> ResourceIdentity<'a> {
         })
     }
 
-    pub fn account(&self) -> &'a str {
-        self.account
-    }
-
-    pub fn region(&self) -> &'a str {
-        self.region
-    }
-
-    pub fn kind(&self) -> &'a str {
-        self.kind
-    }
-
-    pub fn id(&self) -> &'a str {
-        self.id
+    read_fields! {
+        value account: &'a str;
+        value region: &'a str;
+        value kind: &'a str;
+        value id: &'a str;
     }
 }
 
@@ -104,24 +95,12 @@ pub enum CodecError {
 }
 
 impl<'a> ObservationHistory<'a> {
-    pub fn identity(&self) -> &ResourceIdentity<'a> {
-        &self.identity
-    }
-
-    pub fn content_hash(&self) -> &'a [u8; 32] {
-        self.content_hash
-    }
-
-    pub fn first_seen(&self) -> u64 {
-        self.first_seen
-    }
-
-    pub fn last_changed(&self) -> u64 {
-        self.last_changed
-    }
-
-    pub fn provenance(&self) -> &'a str {
-        self.provenance
+    read_fields! {
+        borrow identity: &ResourceIdentity<'a>;
+        value content_hash: &'a [u8; 32];
+        value first_seen: u64;
+        value last_changed: u64;
+        value provenance: &'a str;
     }
 
     pub fn new(

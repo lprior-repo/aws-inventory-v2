@@ -1,41 +1,14 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetServiceLevelObjective",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("Id", "ListServiceLevelObjectives", "Arn")?,
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("Slo", "Arn", None)?
-            },
-        ),
-        (
-            "ListGroupingAttributeDefinitions",
-            OperationOverlay {
-                ..read(
-                    "GroupingAttributeDefinitions",
-                    Identity::Key(vec![path("GroupingName")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListServiceLevelObjectiveExclusionWindows",
-            deferred(
-                "ExclusionWindow has no modeled unique ID; StartTime and RecurrenceRule are optional, while required Window.Duration and Window.DurationUnit can repeat across distinct windows, so List items cannot receive a guaranteed unique inventory identity.",
-            ),
-        ),
-        arn_listing(
-            "ListServiceLevelObjectives",
-            "SloSummaries",
-            "Arn",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_0 {
+    ("GetServiceLevelObjective", project!(
+            super::regional_arn("Slo", "Arn", None)?, ["Arn"],
+            expand: from_binding("Id", "ListServiceLevelObjectives", "Arn")?)),
+    ("ListGroupingAttributeDefinitions", project!(
+            read("GroupingAttributeDefinitions", keys(&["GroupingName"])?, Scope::Region, token("NextToken", "NextToken")?)?, [])),
+    ("ListServiceLevelObjectiveExclusionWindows", deferred("ExclusionWindow has no modeled unique ID; StartTime and RecurrenceRule are optional, while required Window.Duration and Window.DurationUnit can repeat across distinct windows, so List items cannot receive a guaranteed unique inventory identity.")),
+    arn_listing("ListServiceLevelObjectives", "SloSummaries", "Arn", "NextToken")?,
+}}
 
 reviewed_deferrals! {
     "BatchDeleteInstrumentationConfigurations" => Requires(&["DeletionTarget"], "Deletes multiple instrumentation configurations in a single request. Supports two mutually exclusive selection methods: - By scope: Delete all configurations matching a Service + Environment + InstrumentationType - By ARN list:…"),

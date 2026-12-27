@@ -53,32 +53,14 @@ pub struct DiscountAllocation {
 }
 
 impl DiscountAllocation {
-    pub const fn source_row_number(&self) -> usize {
-        self.source_row_number
-    }
-
-    pub fn allocations(&self) -> &[AllocatedChargeGroup] {
-        &self.allocations
-    }
-
-    pub const fn remainder(&self) -> Money {
-        self.remainder
-    }
-
-    pub const fn provenance(&self) -> DiscountAllocationProvenance {
-        self.provenance
-    }
-
-    pub const fn scope(&self) -> AllocationScope {
-        self.scope
-    }
-
-    pub const fn export_completeness(&self) -> ExportCompleteness {
-        self.export_completeness
-    }
-
-    pub const fn qualification(&self) -> DiscountQualification {
-        self.qualification
+    read_fields! {
+        const_value source_row_number: usize;
+        borrow allocations: &[AllocatedChargeGroup];
+        const_value remainder: Money;
+        const_value provenance: DiscountAllocationProvenance;
+        const_value scope: AllocationScope;
+        const_value export_completeness: ExportCompleteness;
+        const_value qualification: DiscountQualification;
     }
 }
 

@@ -1,6 +1,7 @@
+use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
-use crate::kind_map::source::operation;
-use crate::kind_map::{ApiOnlyMapping, CfnMapping, MappingSource};
+use crate::kind_map::source::api_only_rows;
+use crate::kind_map::{CfnMapping, MappingSource};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     cfn: &[
@@ -24,152 +25,68 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
         CfnMapping::canonical("AWS::MediaLive::ChannelPlacementGroup"),
         CfnMapping::canonical("AWS::MediaLive::Node"),
     ],
-    api_only: &[
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::NetworkFirewallPolicyV2",
-            reason: "Next Generation Network Firewall policy identified by ARN; no exact pinned CloudFormation type exists",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::MediaConnectGatewayInstance",
-            reason: "Account-owned MediaConnect gateway installation identified by GatewayInstanceArn; no exact pinned CloudFormation resource type exists",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::MacieClassificationScope",
-            reason: "Account-owned Macie classification-scope configuration identified by id; not classification results or sensitive-data occurrences and no exact pinned CloudFormation type exists",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::MacieSensitivityInspectionTemplate",
-            reason: "Account-owned Macie sensitivity inspection template summary identified by id; not sensitive-data content and no exact pinned CloudFormation type exists",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::ProtonEnvironmentTemplateVersion",
-            reason: "Native ARN identifies an environment template version distinct from its template; pinned CloudFormation exposes no exact version type",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::ProtonServiceTemplateVersion",
-            reason: "Native ARN identifies a service template version distinct from its template; pinned CloudFormation exposes no exact version type",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::OmicsAnnotationStoreVersion",
-            reason: "Native versionArn identifies annotation-store version metadata distinct from the store; pinned CloudFormation exposes no exact version type",
-        },
-        ApiOnlyMapping {
-            kind: "AWS::ApiOnly::OmicsReference",
-            reason: "Account-owned genome reference resource identified by native ARN within its reference store; list returns resource integrity metadata, not sequence bytes, and no exact pinned CloudFormation type exists",
-        },
+    api_only: api_only_rows![
+        "AWS::ApiOnly::NetworkFirewallPolicyV2" => "Next Generation Network Firewall policy identified by ARN; no exact pinned CloudFormation type exists",
+        "AWS::ApiOnly::MediaConnectGatewayInstance" => "Account-owned MediaConnect gateway installation identified by GatewayInstanceArn; no exact pinned CloudFormation resource type exists",
+        "AWS::ApiOnly::MacieClassificationScope" => "Account-owned Macie classification-scope configuration identified by id; not classification results or sensitive-data occurrences and no exact pinned CloudFormation type exists",
+        "AWS::ApiOnly::MacieSensitivityInspectionTemplate" => "Account-owned Macie sensitivity inspection template summary identified by id; not sensitive-data content and no exact pinned CloudFormation type exists",
+        "AWS::ApiOnly::ProtonEnvironmentTemplateVersion" => "Native ARN identifies an environment template version distinct from its template; pinned CloudFormation exposes no exact version type",
+        "AWS::ApiOnly::ProtonServiceTemplateVersion" => "Native ARN identifies a service template version distinct from its template; pinned CloudFormation exposes no exact version type",
+        "AWS::ApiOnly::OmicsAnnotationStoreVersion" => "Native versionArn identifies annotation-store version metadata distinct from the store; pinned CloudFormation exposes no exact version type",
+        "AWS::ApiOnly::OmicsReference" => "Account-owned genome reference resource identified by native ARN within its reference store; list returns resource integrity metadata, not sequence bytes, and no exact pinned CloudFormation type exists",
     ],
-    operations: &[
-        operation(
-            "network-firewall",
-            "ListFirewallPoliciesV2",
-            "AWS::ApiOnly::NetworkFirewallPolicyV2",
-        ),
-        operation(
-            "pca-connector-ad",
-            "ListTemplates",
-            "AWS::PCAConnectorAD::Template",
-        ),
-        operation(
-            "pca-connector-ad",
-            "ListTemplateGroupAccessControlEntries",
-            "AWS::PCAConnectorAD::TemplateGroupAccessControlEntry",
-        ),
-        operation(
-            "pca-connector-ad",
-            "ListServicePrincipalNames",
-            "AWS::PCAConnectorAD::ServicePrincipalName",
-        ),
-        operation(
-            "notifications",
-            "ListEventRules",
-            "AWS::Notifications::EventRule",
-        ),
-        operation(
-            "opensearchserverless",
-            "ListAccessPolicies",
-            "AWS::OpenSearchServerless::AccessPolicy",
-        ),
-        operation(
-            "opensearchserverless",
-            "ListLifecyclePolicies",
-            "AWS::OpenSearchServerless::LifecyclePolicy",
-        ),
-        operation(
-            "opensearchserverless",
-            "ListSecurityPolicies",
-            "AWS::OpenSearchServerless::SecurityPolicy",
-        ),
-        operation(
-            "opensearchserverless",
-            "ListSecurityConfigs",
-            "AWS::OpenSearchServerless::SecurityConfig",
-        ),
-        operation(
-            "mediaconnect",
-            "ListGatewayInstances",
-            "AWS::ApiOnly::MediaConnectGatewayInstance",
-        ),
-        operation(
-            "mediaconnect",
-            "ListSourceEndpoints",
-            "AWS::MediaConnect::SourceEndpoint",
-        ),
-        operation(
-            "mediaconnect",
-            "ListDestinationEndpoints",
-            "AWS::MediaConnect::DestinationEndpoint",
-        ),
-        operation("networkmonitor", "GetMonitor", "AWS::NetworkMonitor::Probe"),
-        operation(
-            "neptune-graph",
-            "ListPrivateGraphEndpoints",
-            "AWS::NeptuneGraph::PrivateGraphEndpoint",
-        ),
-        operation("lex-models-v2", "ListBotAliases", "AWS::Lex::BotAlias"),
-        operation("lex-models-v2", "ListBotVersions", "AWS::Lex::BotVersion"),
-        operation("macie2", "ListMembers", "AWS::Macie::Member"),
-        operation(
-            "macie2",
-            "ListClassificationScopes",
-            "AWS::ApiOnly::MacieClassificationScope",
-        ),
-        operation(
-            "macie2",
-            "ListSensitivityInspectionTemplates",
-            "AWS::ApiOnly::MacieSensitivityInspectionTemplate",
-        ),
-        operation(
-            "proton",
-            "ListEnvironmentAccountConnections",
-            "AWS::Proton::EnvironmentAccountConnection",
-        ),
-        operation(
-            "proton",
-            "ListEnvironmentTemplateVersions",
-            "AWS::ApiOnly::ProtonEnvironmentTemplateVersion",
-        ),
-        operation(
-            "proton",
-            "ListServiceTemplateVersions",
-            "AWS::ApiOnly::ProtonServiceTemplateVersion",
-        ),
-        operation(
-            "omics",
-            "ListAnnotationStoreVersions",
-            "AWS::ApiOnly::OmicsAnnotationStoreVersion",
-        ),
-        operation(
-            "omics",
-            "ListWorkflowVersions",
-            "AWS::Omics::WorkflowVersion",
-        ),
-        operation("omics", "ListReferences", "AWS::ApiOnly::OmicsReference"),
-        operation(
-            "medialive",
-            "ListChannelPlacementGroups",
-            "AWS::MediaLive::ChannelPlacementGroup",
-        ),
-        operation("medialive", "ListNodes", "AWS::MediaLive::Node"),
+    operations: operation_rows![
+        "network-firewall" => {
+            "ListFirewallPoliciesV2" => "AWS::ApiOnly::NetworkFirewallPolicyV2",
+        },
+        "pca-connector-ad" => {
+            "ListTemplates" => "AWS::PCAConnectorAD::Template",
+            "ListTemplateGroupAccessControlEntries" => "AWS::PCAConnectorAD::TemplateGroupAccessControlEntry",
+            "ListServicePrincipalNames" => "AWS::PCAConnectorAD::ServicePrincipalName",
+        },
+        "notifications" => {
+            "ListEventRules" => "AWS::Notifications::EventRule",
+        },
+        "opensearchserverless" => {
+            "ListAccessPolicies" => "AWS::OpenSearchServerless::AccessPolicy",
+            "ListLifecyclePolicies" => "AWS::OpenSearchServerless::LifecyclePolicy",
+            "ListSecurityPolicies" => "AWS::OpenSearchServerless::SecurityPolicy",
+            "ListSecurityConfigs" => "AWS::OpenSearchServerless::SecurityConfig",
+        },
+        "mediaconnect" => {
+            "ListGatewayInstances" => "AWS::ApiOnly::MediaConnectGatewayInstance",
+            "ListSourceEndpoints" => "AWS::MediaConnect::SourceEndpoint",
+            "ListDestinationEndpoints" => "AWS::MediaConnect::DestinationEndpoint",
+        },
+        "networkmonitor" => {
+            "GetMonitor" => "AWS::NetworkMonitor::Probe",
+        },
+        "neptune-graph" => {
+            "ListPrivateGraphEndpoints" => "AWS::NeptuneGraph::PrivateGraphEndpoint",
+        },
+        "lex-models-v2" => {
+            "ListBotAliases" => "AWS::Lex::BotAlias",
+            "ListBotVersions" => "AWS::Lex::BotVersion",
+        },
+        "macie2" => {
+            "ListMembers" => "AWS::Macie::Member",
+            "ListClassificationScopes" => "AWS::ApiOnly::MacieClassificationScope",
+            "ListSensitivityInspectionTemplates" => "AWS::ApiOnly::MacieSensitivityInspectionTemplate",
+        },
+        "proton" => {
+            "ListEnvironmentAccountConnections" => "AWS::Proton::EnvironmentAccountConnection",
+            "ListEnvironmentTemplateVersions" => "AWS::ApiOnly::ProtonEnvironmentTemplateVersion",
+            "ListServiceTemplateVersions" => "AWS::ApiOnly::ProtonServiceTemplateVersion",
+        },
+        "omics" => {
+            "ListAnnotationStoreVersions" => "AWS::ApiOnly::OmicsAnnotationStoreVersion",
+            "ListWorkflowVersions" => "AWS::Omics::WorkflowVersion",
+            "ListReferences" => "AWS::ApiOnly::OmicsReference",
+        },
+        "medialive" => {
+            "ListChannelPlacementGroups" => "AWS::MediaLive::ChannelPlacementGroup",
+            "ListNodes" => "AWS::MediaLive::Node",
+        },
     ],
     relations: relation_rows![
         request_account_region => "AWS::PCAConnectorAD::Template" => "ConnectorArn" => "AWS::PCAConnectorAD::Connector" => "Arn" => "IN_CONNECTOR",

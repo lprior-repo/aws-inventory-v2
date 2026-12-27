@@ -1,40 +1,23 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeIdentityPool",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("IdentityPoolId", "ListIdentityPools", "IdentityPoolId")?,
-                tags: Some(path("IdentityPoolTags")?),
-                queryable: vec![path("IdentityPoolId")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("IdentityPoolId")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        ("GetId", denied(DenyReason::Mutating)),
-        (
-            "ListIdentityPools",
-            OperationOverlay {
-                fixed: [(path("MaxResults")?, FixedValue::Integer(60))]
-                    .into_iter()
-                    .collect(),
-                queryable: vec![path("IdentityPoolId")?],
-                ..read(
-                    "IdentityPools",
-                    Identity::Key(vec![path("IdentityPoolId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeIdentityPool", project!(
+            read("$", keys(&["IdentityPoolId"])?, Scope::Region, Paginator::None)?, ["IdentityPoolId"],
+            expand: from_binding("IdentityPoolId", "ListIdentityPools", "IdentityPoolId")?, tags: Some(path("IdentityPoolTags")?))),
+    ("GetId", denied(DenyReason::Mutating)),
+    ("ListIdentityPools", OperationOverlay {
+            fixed: [(path("MaxResults")?, FixedValue::Integer(60))]
+                .into_iter()
+                .collect(),
+            queryable: vec![path("IdentityPoolId")?],
+            ..read(
+                "IdentityPools",
+                Identity::Key(vec![path("IdentityPoolId")?]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+}}
 
 reviewed_deferrals! {
     "CreateIdentityPool" => Requires(&["IdentityPoolName", "AllowUnauthenticatedIdentities"], "Creates a new identity pool. The identity pool is a store of user identity information that is specific to your Amazon Web Services account. The keys for SupportedLoginProviders are as follows: Facebook: graph.facebook.com…"),

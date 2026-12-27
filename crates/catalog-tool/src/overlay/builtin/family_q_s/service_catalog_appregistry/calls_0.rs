@@ -1,16 +1,16 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListApplications",
-        items: "applications",
-        identity: ResourceIdentity::Arn("arn"),
-        ..Inventory::LOWER_NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAttributeGroups",
-        items: "attributeGroups",
-        identity: ResourceIdentity::Arn("arn"),
-        ..Inventory::LOWER_NEXT_REGION
-    },
+    Inventory::arn(
+        "ListApplications",
+        "applications",
+        "arn",
+        Inventory::LOWER_NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListAttributeGroups",
+        "attributeGroups",
+        "arn",
+        Inventory::LOWER_NEXT_REGION,
+    ),
 ];

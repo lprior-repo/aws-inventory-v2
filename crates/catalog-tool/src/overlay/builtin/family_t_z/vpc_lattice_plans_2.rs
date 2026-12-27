@@ -1,224 +1,218 @@
-use super::{bind, inventory, path, paths, token};
-use crate::overlay::{Identity, NameError, OperationOverlay, Scope};
+use super::rows::{BindingSpec, Row};
+use crate::overlay::{NameError, OperationOverlay};
 
-enum ListIdentity {
-    Arn,
-    CompositeEndpoint,
-}
+const ROWS: &[Row] = &[
+    Row::arn(
+        "ListDomainVerifications",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &["id", "arn", "domainName", "status"],
+    )
+    .page(100)
+    .tags("tags"),
+    Row::arn(
+        "ListListeners",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &["arn", "id", "name", "protocol", "port"],
+    )
+    .page(100)
+    .bind(&[BindingSpec::From("serviceIdentifier", "ListServices", "id")]),
+    Row::arn(
+        "ListResourceConfigurations",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &[
+            "id",
+            "name",
+            "arn",
+            "resourceGatewayId",
+            "resourceConfigurationGroupId",
+            "type",
+            "status",
+            "amazonManaged",
+            "customDomainName",
+            "domainVerificationId",
+            "groupDomain",
+        ],
+    )
+    .page(100),
+    Row::arn(
+        "ListResourceEndpointAssociations",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &[
+            "id",
+            "arn",
+            "resourceConfigurationId",
+            "resourceConfigurationArn",
+            "resourceConfigurationName",
+            "vpcEndpointId",
+            "vpcEndpointOwner",
+            "createdBy",
+        ],
+    )
+    .page(100)
+    .bind(&[BindingSpec::From(
+        "resourceConfigurationIdentifier",
+        "ListResourceConfigurations",
+        "id",
+    )]),
+    Row::arn(
+        "ListResourceGateways",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &[
+            "name",
+            "id",
+            "arn",
+            "status",
+            "vpcIdentifier",
+            "ipAddressType",
+            "ipv4AddressesPerEni",
+            "resourceConfigDnsResolution",
+        ],
+    )
+    .page(100),
+    Row::arn(
+        "ListServiceNetworkResourceAssociations",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &[
+            "id",
+            "arn",
+            "status",
+            "createdBy",
+            "resourceConfigurationId",
+            "resourceConfigurationArn",
+            "resourceConfigurationName",
+            "serviceNetworkId",
+            "serviceNetworkArn",
+            "serviceNetworkName",
+            "isManagedAssociation",
+            "failureCode",
+            "privateDnsEnabled",
+        ],
+    )
+    .page(100),
+    Row::arn(
+        "ListServiceNetworks",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &[
+            "id",
+            "name",
+            "arn",
+            "numberOfAssociatedVPCs",
+            "numberOfAssociatedServices",
+            "numberOfAssociatedResourceConfigurations",
+        ],
+    )
+    .page(100),
+    Row::arn(
+        "ListServiceNetworkServiceAssociations",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &[
+            "id",
+            "status",
+            "arn",
+            "createdBy",
+            "serviceId",
+            "serviceName",
+            "serviceArn",
+            "serviceNetworkId",
+            "serviceNetworkName",
+            "serviceNetworkArn",
+            "customDomainName",
+        ],
+    )
+    .page(100)
+    .bind(&[BindingSpec::From(
+        "serviceNetworkIdentifier",
+        "ListServiceNetworks",
+        "id",
+    )]),
+    Row::arn(
+        "ListServiceNetworkVpcAssociations",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &[
+            "id",
+            "arn",
+            "status",
+            "createdBy",
+            "serviceNetworkId",
+            "serviceNetworkName",
+            "serviceNetworkArn",
+            "privateDnsEnabled",
+            "vpcId",
+        ],
+    )
+    .page(100)
+    .bind(&[BindingSpec::From(
+        "serviceNetworkIdentifier",
+        "ListServiceNetworks",
+        "id",
+    )]),
+    Row::key(
+        "ListServiceNetworkVpcEndpointAssociations",
+        "items",
+        &["serviceNetworkArn", "id"],
+        Some(("nextToken", "nextToken")),
+        &[
+            "vpcEndpointId",
+            "vpcId",
+            "vpcEndpointOwnerId",
+            "id",
+            "state",
+            "serviceNetworkArn",
+        ],
+    )
+    .page(100)
+    .bind(&[BindingSpec::From(
+        "serviceNetworkIdentifier",
+        "ListServiceNetworks",
+        "id",
+    )]),
+    Row::arn(
+        "ListServices",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &["id", "name", "arn", "customDomainName", "status"],
+    )
+    .page(100),
+    Row::arn(
+        "ListTargetGroups",
+        "items",
+        "arn",
+        Some(("nextToken", "nextToken")),
+        &[
+            "id",
+            "arn",
+            "name",
+            "type",
+            "port",
+            "protocol",
+            "ipAddressType",
+            "vpcIdentifier",
+            "status",
+            "lambdaEventStructureVersion",
+        ],
+    )
+    .page(100),
+];
 
-type List = (
-    &'static str,
-    &'static [&'static str],
-    ListIdentity,
-    Option<(&'static str, &'static str)>,
-    bool,
-);
-
-pub(super) fn operations()
--> impl Iterator<Item = Result<(&'static str, OperationOverlay), NameError>> {
-    let plans: [List; 12] = [
-        (
-            "ListDomainVerifications",
-            &["id", "arn", "domainName", "status"],
-            ListIdentity::Arn,
-            None,
-            true,
-        ),
-        (
-            "ListListeners",
-            &["arn", "id", "name", "protocol", "port"],
-            ListIdentity::Arn,
-            Some(("serviceIdentifier", "ListServices")),
-            false,
-        ),
-        (
-            "ListResourceConfigurations",
-            &[
-                "id",
-                "name",
-                "arn",
-                "resourceGatewayId",
-                "resourceConfigurationGroupId",
-                "type",
-                "status",
-                "amazonManaged",
-                "customDomainName",
-                "domainVerificationId",
-                "groupDomain",
-            ],
-            ListIdentity::Arn,
-            None,
-            false,
-        ),
-        (
-            "ListResourceEndpointAssociations",
-            &[
-                "id",
-                "arn",
-                "resourceConfigurationId",
-                "resourceConfigurationArn",
-                "resourceConfigurationName",
-                "vpcEndpointId",
-                "vpcEndpointOwner",
-                "createdBy",
-            ],
-            ListIdentity::Arn,
-            Some((
-                "resourceConfigurationIdentifier",
-                "ListResourceConfigurations",
-            )),
-            false,
-        ),
-        (
-            "ListResourceGateways",
-            &[
-                "name",
-                "id",
-                "arn",
-                "status",
-                "vpcIdentifier",
-                "ipAddressType",
-                "ipv4AddressesPerEni",
-                "resourceConfigDnsResolution",
-            ],
-            ListIdentity::Arn,
-            None,
-            false,
-        ),
-        (
-            "ListServiceNetworkResourceAssociations",
-            &[
-                "id",
-                "arn",
-                "status",
-                "createdBy",
-                "resourceConfigurationId",
-                "resourceConfigurationArn",
-                "resourceConfigurationName",
-                "serviceNetworkId",
-                "serviceNetworkArn",
-                "serviceNetworkName",
-                "isManagedAssociation",
-                "failureCode",
-                "privateDnsEnabled",
-            ],
-            ListIdentity::Arn,
-            None,
-            false,
-        ),
-        (
-            "ListServiceNetworks",
-            &[
-                "id",
-                "name",
-                "arn",
-                "numberOfAssociatedVPCs",
-                "numberOfAssociatedServices",
-                "numberOfAssociatedResourceConfigurations",
-            ],
-            ListIdentity::Arn,
-            None,
-            false,
-        ),
-        (
-            "ListServiceNetworkServiceAssociations",
-            &[
-                "id",
-                "status",
-                "arn",
-                "createdBy",
-                "serviceId",
-                "serviceName",
-                "serviceArn",
-                "serviceNetworkId",
-                "serviceNetworkName",
-                "serviceNetworkArn",
-                "customDomainName",
-            ],
-            ListIdentity::Arn,
-            Some(("serviceNetworkIdentifier", "ListServiceNetworks")),
-            false,
-        ),
-        (
-            "ListServiceNetworkVpcAssociations",
-            &[
-                "id",
-                "arn",
-                "status",
-                "createdBy",
-                "serviceNetworkId",
-                "serviceNetworkName",
-                "serviceNetworkArn",
-                "privateDnsEnabled",
-                "vpcId",
-            ],
-            ListIdentity::Arn,
-            Some(("serviceNetworkIdentifier", "ListServiceNetworks")),
-            false,
-        ),
-        (
-            "ListServiceNetworkVpcEndpointAssociations",
-            &[
-                "vpcEndpointId",
-                "vpcId",
-                "vpcEndpointOwnerId",
-                "id",
-                "state",
-                "serviceNetworkArn",
-            ],
-            ListIdentity::CompositeEndpoint,
-            Some(("serviceNetworkIdentifier", "ListServiceNetworks")),
-            false,
-        ),
-        (
-            "ListServices",
-            &["id", "name", "arn", "customDomainName", "status"],
-            ListIdentity::Arn,
-            None,
-            false,
-        ),
-        (
-            "ListTargetGroups",
-            &[
-                "id",
-                "arn",
-                "name",
-                "type",
-                "port",
-                "protocol",
-                "ipAddressType",
-                "vpcIdentifier",
-                "status",
-                "lambdaEventStructureVersion",
-            ],
-            ListIdentity::Arn,
-            None,
-            false,
-        ),
-    ];
-    plans
-        .into_iter()
-        .map(|(name, fields, identity, binding, tags)| {
-            let identity = match identity {
-                ListIdentity::Arn => Identity::Arn(path("arn")?),
-                ListIdentity::CompositeEndpoint => {
-                    Identity::Key(paths(&["serviceNetworkArn", "id"])?)
-                }
-            };
-            let mut operation = inventory(
-                "items",
-                identity,
-                token("nextToken", "nextToken")?,
-                Scope::Region,
-            )?;
-            operation.queryable = paths(fields)?;
-            if tags {
-                operation.tags = Some(path("tags")?);
-            }
-            operation.page_size = Some(100);
-            if let Some((parameter, parent)) = binding {
-                bind(&mut operation, parameter, parent, "id")?;
-            }
-            Ok((name, operation))
-        })
+pub(super) fn plans() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+    super::rows::compiled(ROWS)
 }

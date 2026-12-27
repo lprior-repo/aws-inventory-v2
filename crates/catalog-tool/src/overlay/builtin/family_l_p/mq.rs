@@ -1,40 +1,41 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateBroker",
-            "CreateConfiguration",
-            "CreateTags",
-            "CreateUser",
-            "DeleteBroker",
-            "DeleteConfiguration",
-            "DeleteTags",
-            "DeleteUser",
-            "Promote",
-            "RebootBroker",
-            "UpdateBroker",
-            "UpdateConfiguration",
-            "UpdateUser",
+        ops![
+            CreateBroker,
+            CreateConfiguration,
+            CreateTags,
+            CreateUser,
+            DeleteBroker,
+            DeleteConfiguration,
+            DeleteTags,
+            DeleteUser,
+            Promote,
+            RebootBroker,
+            UpdateBroker,
+            UpdateConfiguration,
+            UpdateUser
         ],
         DenyReason::Mutating,
     ),
-    Group::summary(&["DescribeBrokerEngineTypes", "DescribeBrokerInstanceOptions"]),
+    Group::summary(ops![
+        DescribeBrokerEngineTypes,
+        DescribeBrokerInstanceOptions
+    ]),
     Group::context(
-        &["DescribeConfiguration", "ListConfigurationRevisions"],
+        ops![DescribeConfiguration, ListConfigurationRevisions],
         "ConfigurationId",
     ),
     Group::context(
-        &["DescribeConfigurationRevision"],
+        ops![DescribeConfigurationRevision],
         "ConfigurationId, ConfigurationRevision",
     ),
-    Group::context(&["DescribeSharedResources", "ListUsers"], "BrokerId"),
-    Group::context(&["DescribeUser"], "BrokerId, Username"),
-    Group::context(&["ListTags"], "ResourceArn"),
+    Group::context(ops![DescribeSharedResources, ListUsers], "BrokerId"),
+    Group::context(ops![DescribeUser], "BrokerId, Username"),
+    Group::context(ops![ListTags], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -83,6 +84,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("mq", GROUPS, RESOURCES)
-}
+define_overlay!("mq", GROUPS, RESOURCES);

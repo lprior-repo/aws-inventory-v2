@@ -16,16 +16,10 @@ pub struct UnknownChargeTotal {
 }
 
 impl UnknownChargeTotal {
-    pub const fn reason(self) -> UnknownUtilizationReason {
-        self.reason
-    }
-
-    pub const fn charges(self) -> Money {
-        self.charges
-    }
-
-    pub const fn count(self) -> usize {
-        self.count
+    read_fields! {
+        const_take reason: UnknownUtilizationReason;
+        const_take charges: Money;
+        const_take count: usize;
     }
 }
 
@@ -67,32 +61,14 @@ pub struct CommitmentUtilizationSummary {
 }
 
 impl CommitmentUtilizationSummary {
-    pub const fn source_coverage(&self) -> CommitmentSourceCoverage {
-        self.source_coverage
-    }
-
-    pub const fn commitment_count(&self) -> usize {
-        self.commitment_count
-    }
-
-    pub const fn total_commitment_charge(&self) -> Option<Money> {
-        self.total_commitment_charge
-    }
-
-    pub const fn complete_count(&self) -> usize {
-        self.complete_count
-    }
-
-    pub const fn complete_committed(&self) -> Option<Money> {
-        self.complete_committed
-    }
-
-    pub const fn complete_utilized(&self) -> Option<Money> {
-        self.complete_utilized
-    }
-
-    pub const fn complete_unused(&self) -> Option<Money> {
-        self.complete_unused
+    read_fields! {
+        const_value source_coverage: CommitmentSourceCoverage;
+        const_value commitment_count: usize;
+        const_value total_commitment_charge: Option<Money>;
+        const_value complete_count: usize;
+        const_value complete_committed: Option<Money>;
+        const_value complete_utilized: Option<Money>;
+        const_value complete_unused: Option<Money>;
     }
 
     fn supplied_complete_ratio(&self) -> Option<super::ExactRatio> {
@@ -119,32 +95,14 @@ impl CommitmentUtilizationSummary {
         self.supplied_complete_ratio()
     }
 
-    pub const fn partial_count(&self) -> usize {
-        self.partial_count
-    }
-
-    pub const fn partial_observed_committed(&self) -> Option<Money> {
-        self.partial_observed_committed
-    }
-
-    pub const fn partial_observed_utilized(&self) -> Option<Money> {
-        self.partial_observed_utilized
-    }
-
-    pub const fn unknown_count(&self) -> usize {
-        self.unknown_count
-    }
-
-    pub fn unknown_totals(&self) -> &[UnknownChargeTotal] {
-        &self.unknown_totals
-    }
-
-    pub const fn unavailable_count(&self) -> usize {
-        self.unavailable_count
-    }
-
-    pub const fn unavailable_charges(&self) -> Option<Money> {
-        self.unavailable_charges
+    read_fields! {
+        const_value partial_count: usize;
+        const_value partial_observed_committed: Option<Money>;
+        const_value partial_observed_utilized: Option<Money>;
+        const_value unknown_count: usize;
+        borrow unknown_totals: &[UnknownChargeTotal];
+        const_value unavailable_count: usize;
+        const_value unavailable_charges: Option<Money>;
     }
 
     fn record_outcome(

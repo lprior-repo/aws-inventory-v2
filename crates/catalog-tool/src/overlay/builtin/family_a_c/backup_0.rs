@@ -1,243 +1,97 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "DescribeBackupVault",
-        OperationOverlay {
+plans! { part_0 {
+    ("DescribeBackupVault", project!(
+            super::regional_arn("$", "BackupVaultArn", None)?, ["BackupVaultArn"],
+            expand: from_binding("BackupVaultName", "ListBackupVaults", "BackupVaultName")?)),
+}}
+
+plans! { part_1 {
+    ("DescribeFramework", project!(
+            super::regional_arn("$", "FrameworkArn", None)?, ["FrameworkArn"],
+            expand: from_binding("FrameworkName", "ListFrameworks", "FrameworkName")?)),
+    ("DescribeReportPlan", project!(
+            super::regional_arn("ReportPlan", "ReportPlanArn", None)?, ["ReportPlanArn"],
+            expand: from_binding("ReportPlanName", "ListReportPlans", "ReportPlanName")?)),
+}}
+
+plans! { part_2 {
+    arn_listing("ListBackupAccessPoints", "BackupAccessPoints", "AccessPointArn", "NextToken")?,
+    key_listing("ListBackupJobs", "BackupJobs", "BackupJobId", "NextToken")?,
+    arn_listing("ListBackupPlans", "BackupPlansList", "BackupPlanArn", "NextToken")?,
+    ("ListBackupSelections", project!(
+            read("BackupSelectionsList", Identity::Key(vec![path("BackupPlanId")?, path("SelectionId")?]), Scope::Region, token("NextToken", "NextToken")?)?, ["BackupPlanId", "SelectionId"],
+            expand: from_binding("BackupPlanId", "ListBackupPlans", "BackupPlanId")?)),
+    arn_listing("ListBackupVaults", "BackupVaultList", "BackupVaultArn", "NextToken")?,
+    key_listing("ListCopyJobs", "CopyJobs", "CopyJobId", "NextToken")?,
+    arn_listing("ListFrameworks", "Frameworks", "FrameworkArn", "NextToken")?,
+    arn_listing("ListIndexedRecoveryPoints", "IndexedRecoveryPoints", "RecoveryPointArn", "NextToken")?,
+}}
+
+plans! { part_3 {
+    arn_listing("ListLegalHolds", "LegalHolds", "LegalHoldArn", "NextToken")?,
+    arn_listing("ListProtectedResources", "Results", "ResourceArn", "NextToken")?,
+    ("ListRecoveryPointsByBackupVault", project!(
+            super::regional_arn("RecoveryPoints", "RecoveryPointArn", Some(("NextToken", "NextToken")))?, ["RecoveryPointArn"],
+            expand: from_binding("BackupVaultName", "ListBackupVaults", "BackupVaultName")?)),
+    key_listing("ListReportJobs", "ReportJobs", "ReportJobId", "NextToken")?,
+    arn_listing("ListReportPlans", "ReportPlans", "ReportPlanArn", "NextToken")?,
+    key_listing("ListRestoreJobs", "RestoreJobs", "RestoreJobId", "NextToken")?,
+}}
+
+plans! { part_4 {
+    arn_listing("ListRestoreTestingPlans", "RestoreTestingPlans", "RestoreTestingPlanArn", "NextToken")?,
+    ("ListRestoreTestingSelections", OperationOverlay {
             class: Some(OverlayClass::Expand),
-            bind: from_binding("BackupVaultName", "ListBackupVaults", "BackupVaultName")?,
-            queryable: vec![path("BackupVaultArn")?],
-            ..super::regional_arn("$", "BackupVaultArn", None)?
-        },
-    )])
-}
-
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeFramework",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("FrameworkName", "ListFrameworks", "FrameworkName")?,
-                queryable: vec![path("FrameworkArn")?],
-                ..super::regional_arn("$", "FrameworkArn", None)?
-            },
-        ),
-        (
-            "DescribeReportPlan",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("ReportPlanName", "ListReportPlans", "ReportPlanName")?,
-                queryable: vec![path("ReportPlanArn")?],
-                ..super::regional_arn("ReportPlan", "ReportPlanArn", None)?
-            },
-        ),
-    ])
-}
-
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "ListBackupAccessPoints",
-            "BackupAccessPoints",
-            "AccessPointArn",
-            "NextToken",
-        )?,
-        key_listing("ListBackupJobs", "BackupJobs", "BackupJobId", "NextToken")?,
-        arn_listing(
-            "ListBackupPlans",
-            "BackupPlansList",
-            "BackupPlanArn",
-            "NextToken",
-        )?,
-        (
-            "ListBackupSelections",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("BackupPlanId", "ListBackupPlans", "BackupPlanId")?,
-                queryable: vec![path("BackupPlanId")?, path("SelectionId")?],
-                ..read(
-                    "BackupSelectionsList",
-                    Identity::Key(vec![path("BackupPlanId")?, path("SelectionId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        arn_listing(
-            "ListBackupVaults",
-            "BackupVaultList",
-            "BackupVaultArn",
-            "NextToken",
-        )?,
-        key_listing("ListCopyJobs", "CopyJobs", "CopyJobId", "NextToken")?,
-        arn_listing("ListFrameworks", "Frameworks", "FrameworkArn", "NextToken")?,
-        arn_listing(
-            "ListIndexedRecoveryPoints",
-            "IndexedRecoveryPoints",
-            "RecoveryPointArn",
-            "NextToken",
-        )?,
-    ])
-}
-
-pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing("ListLegalHolds", "LegalHolds", "LegalHoldArn", "NextToken")?,
-        arn_listing(
-            "ListProtectedResources",
-            "Results",
-            "ResourceArn",
-            "NextToken",
-        )?,
-        (
-            "ListRecoveryPointsByBackupVault",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("BackupVaultName", "ListBackupVaults", "BackupVaultName")?,
-                queryable: vec![path("RecoveryPointArn")?],
-                ..super::regional_arn(
-                    "RecoveryPoints",
-                    "RecoveryPointArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        key_listing("ListReportJobs", "ReportJobs", "ReportJobId", "NextToken")?,
-        arn_listing(
-            "ListReportPlans",
-            "ReportPlans",
-            "ReportPlanArn",
-            "NextToken",
-        )?,
-        key_listing(
-            "ListRestoreJobs",
-            "RestoreJobs",
-            "RestoreJobId",
-            "NextToken",
-        )?,
-    ])
-}
-
-pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "ListRestoreTestingPlans",
-            "RestoreTestingPlans",
-            "RestoreTestingPlanArn",
-            "NextToken",
-        )?,
-        (
-            "ListRestoreTestingSelections",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding(
-                    "RestoreTestingPlanName",
-                    "ListRestoreTestingPlans",
-                    "RestoreTestingPlanName",
-                )?,
-                queryable: vec![
+            bind: from_binding(
+                "RestoreTestingPlanName",
+                "ListRestoreTestingPlans",
+                "RestoreTestingPlanName",
+            )?,
+            queryable: vec![
+                path("RestoreTestingPlanName")?,
+                path("RestoreTestingSelectionName")?,
+            ],
+            ..read(
+                "RestoreTestingSelections",
+                Identity::Key(vec![
                     path("RestoreTestingPlanName")?,
                     path("RestoreTestingSelectionName")?,
-                ],
-                ..read(
-                    "RestoreTestingSelections",
-                    Identity::Key(vec![
-                        path("RestoreTestingPlanName")?,
-                        path("RestoreTestingSelectionName")?,
-                    ]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        key_listing("ListScanJobs", "ScanJobs", "ScanJobId", "NextToken")?,
-        arn_listing(
-            "ListTieringConfigurations",
-            "TieringConfigurations",
-            "TieringConfigurationArn",
-            "NextToken",
-        )?,
-    ])
-}
+                ]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+    key_listing("ListScanJobs", "ScanJobs", "ScanJobId", "NextToken")?,
+    arn_listing("ListTieringConfigurations", "TieringConfigurations", "TieringConfigurationArn", "NextToken")?,
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociateBackupVaultMpaApprovalTeam",
-    "CancelLegalHold",
-    "CreateBackupAccessPoint",
-    "CreateBackupPlan",
-    "CreateBackupVault",
-    "CreateFramework",
-    "CreateLegalHold",
-    "CreateLogicallyAirGappedBackupVault",
-    "CreateReportPlan",
-    "CreateRestoreAccessBackupVault",
-    "CreateRestoreTestingPlan",
-    "CreateRestoreTestingSelection",
-    "CreateTieringConfiguration",
-    "DeleteBackupAccessPoint",
-    "DeleteBackupPlan",
-    "DeleteBackupVault",
-    "DeleteBackupVaultAccessPolicy",
-    "DeleteBackupVaultLockConfiguration",
-    "DeleteBackupVaultNotifications",
-    "DeleteFramework",
-    "DeleteRecoveryPoint",
-    "DeleteReportPlan",
-    "DeleteRestoreTestingPlan",
-    "DeleteRestoreTestingSelection",
-    "DeleteTieringConfiguration",
-    "DescribeBackupAccessPoint",
-    "DescribeCopyJob",
-    "DescribeProtectedResource",
-    "DescribeRecoveryPoint",
-    "DescribeRestoreJob",
-    "DescribeScanJob",
-    "DisassociateBackupVaultMpaApprovalTeam",
-    "DisassociateRecoveryPoint",
-    "DisassociateRecoveryPointFromParent",
-    "ExportBackupPlanTemplate",
-    "GetBackupPlanFromJSON",
-    "GetBackupPlanFromTemplate",
-    "GetBackupSelection",
-    "GetBackupVaultAccessPolicy",
-    "GetBackupVaultNotifications",
-    "GetLegalHold",
-    "GetPITRMalwareScanResults",
-    "GetRecoveryPointIndexDetails",
-    "GetRecoveryPointRestoreMetadata",
-    "GetRestoreJobMetadata",
-    "GetRestoreTestingInferredMetadata",
-    "GetRestoreTestingSelection",
-    "ListBackupAccessPointsByRecoveryPoint",
-    "ListBackupAccessPointsByResource",
-    "ListBackupPlanVersions",
-    "ListProtectedResourcesByBackupVault",
-    "ListRecoveryPointsByLegalHold",
-    "ListRecoveryPointsByResource",
-    "ListRestoreAccessBackupVaults",
-    "PutBackupVaultAccessPolicy",
-    "PutBackupVaultLockConfiguration",
-    "PutBackupVaultNotifications",
-    "RevokeRestoreAccessBackupVault",
-    "StartBackupJob",
-    "StartCopyJob",
-    "StartReportJob",
-    "StartRestoreJob",
-    "StartScanJob",
-    "StopBackupJob",
-    "TagResource",
-    "UntagResource",
-    "UpdateBackupPlan",
-    "UpdateFramework",
-    "UpdateRecoveryPointIndexSettings",
-    "UpdateRecoveryPointLifecycle",
-    "UpdateReportPlan",
-    "UpdateRestoreTestingPlan",
-    "UpdateRestoreTestingSelection",
-    "UpdateTieringConfiguration",
-];
+model_deferrals! { pub(super),
+    AssociateBackupVaultMpaApprovalTeam, CancelLegalHold, CreateBackupAccessPoint, CreateBackupPlan,
+    CreateBackupVault, CreateFramework, CreateLegalHold, CreateLogicallyAirGappedBackupVault,
+    CreateReportPlan, CreateRestoreAccessBackupVault, CreateRestoreTestingPlan,
+    CreateRestoreTestingSelection, CreateTieringConfiguration, DeleteBackupAccessPoint,
+    DeleteBackupPlan, DeleteBackupVault, DeleteBackupVaultAccessPolicy,
+    DeleteBackupVaultLockConfiguration, DeleteBackupVaultNotifications, DeleteFramework,
+    DeleteRecoveryPoint, DeleteReportPlan, DeleteRestoreTestingPlan, DeleteRestoreTestingSelection,
+    DeleteTieringConfiguration, DescribeBackupAccessPoint, DescribeCopyJob,
+    DescribeProtectedResource, DescribeRecoveryPoint, DescribeRestoreJob, DescribeScanJob,
+    DisassociateBackupVaultMpaApprovalTeam, DisassociateRecoveryPoint,
+    DisassociateRecoveryPointFromParent, ExportBackupPlanTemplate, GetBackupPlanFromJSON,
+    GetBackupPlanFromTemplate, GetBackupSelection, GetBackupVaultAccessPolicy,
+    GetBackupVaultNotifications, GetLegalHold, GetPITRMalwareScanResults,
+    GetRecoveryPointIndexDetails, GetRecoveryPointRestoreMetadata, GetRestoreJobMetadata,
+    GetRestoreTestingInferredMetadata, GetRestoreTestingSelection,
+    ListBackupAccessPointsByRecoveryPoint, ListBackupAccessPointsByResource, ListBackupPlanVersions,
+    ListProtectedResourcesByBackupVault, ListRecoveryPointsByLegalHold,
+    ListRecoveryPointsByResource, ListRestoreAccessBackupVaults, PutBackupVaultAccessPolicy,
+    PutBackupVaultLockConfiguration, PutBackupVaultNotifications, RevokeRestoreAccessBackupVault,
+    StartBackupJob, StartCopyJob, StartReportJob, StartRestoreJob, StartScanJob, StopBackupJob,
+    TagResource, UntagResource, UpdateBackupPlan, UpdateFramework, UpdateRecoveryPointIndexSettings,
+    UpdateRecoveryPointLifecycle, UpdateReportPlan, UpdateRestoreTestingPlan,
+    UpdateRestoreTestingSelection, UpdateTieringConfiguration,
+}
 
 reviewed_deferrals! {
     "CreateBackupSelection" => Requires(&["BackupPlanId", "BackupSelection"], "Creates a JSON document that specifies a set of resources to assign to a backup plan. For examples, see Assigning resources programmatically ."),

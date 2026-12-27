@@ -1,27 +1,10 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListExports",
-            OperationOverlay {
-                queryable: vec![path("ExportArn")?],
-                ..read(
-                    "Exports",
-                    Identity::Arn(path("ExportArn")?),
-                    Scope::Account,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListTables",
-            deferred(
-                "Lists AWS-managed data-export table schemas, not account-owned export resources.",
-            ),
-        ),
-    ])
-}
+plans! { part_0 {
+    ("ListExports", project!(
+            read("Exports", arn("ExportArn")?, Scope::Account, token("NextToken", "NextToken")?)?, ["ExportArn"])),
+    ("ListTables", deferred("Lists AWS-managed data-export table schemas, not account-owned export resources.")),
+}}
 
 reviewed_deferrals! {
     "CreateExport" => Requires(&["Export"], "Creates a data export and specifies the data query, the delivery preference, and any optional resource tags. A DataQuery consists of both a QueryStatement and TableConfigurations . The QueryStatement is an SQL statement. Data…"),

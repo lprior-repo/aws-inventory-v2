@@ -1,60 +1,18 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![arn_listing(
-        "ListAudienceGenerationJobs",
-        "audienceGenerationJobs",
-        "audienceGenerationJobArn",
-        "nextToken",
-    )?])
-}
+plans! { part_0 {
+    arn_listing("ListAudienceGenerationJobs", "audienceGenerationJobs", "audienceGenerationJobArn", "nextToken")?,
+}}
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "ListAudienceModels",
-            "audienceModels",
-            "audienceModelArn",
-            "nextToken",
-        )?,
-        arn_listing(
-            "ListConfiguredAudienceModels",
-            "configuredAudienceModels",
-            "configuredAudienceModelArn",
-            "nextToken",
-        )?,
-        (
-            "ListConfiguredModelAlgorithmAssociations",
-            deferred(
-                "Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.",
-            ),
-        ),
-        arn_listing(
-            "ListConfiguredModelAlgorithms",
-            "configuredModelAlgorithms",
-            "configuredModelAlgorithmArn",
-            "nextToken",
-        )?,
-        (
-            "ListMLInputChannels",
-            deferred(
-                "Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.",
-            ),
-        ),
-        (
-            "ListTrainedModels",
-            deferred(
-                "Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.",
-            ),
-        ),
-        arn_listing(
-            "ListTrainingDatasets",
-            "trainingDatasets",
-            "trainingDatasetArn",
-            "nextToken",
-        )?,
-    ])
-}
+plans! { part_1 {
+    arn_listing("ListAudienceModels", "audienceModels", "audienceModelArn", "nextToken")?,
+    arn_listing("ListConfiguredAudienceModels", "configuredAudienceModels", "configuredAudienceModelArn", "nextToken")?,
+    ("ListConfiguredModelAlgorithmAssociations", deferred("Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.")),
+    arn_listing("ListConfiguredModelAlgorithms", "configuredModelAlgorithms", "configuredModelAlgorithmArn", "nextToken")?,
+    ("ListMLInputChannels", deferred("Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.")),
+    ("ListTrainedModels", deferred("Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.")),
+    arn_listing("ListTrainingDatasets", "trainingDatasets", "trainingDatasetArn", "nextToken")?,
+}}
 
 reviewed_deferrals! {
     "CancelTrainedModel" => Requires(&["membershipIdentifier", "trainedModelArn"], "Submits a request to cancel the trained model job."),

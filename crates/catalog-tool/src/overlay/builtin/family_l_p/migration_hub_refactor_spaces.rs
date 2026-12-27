@@ -1,46 +1,44 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CreateApplication",
-            "CreateEnvironment",
-            "CreateRoute",
-            "CreateService",
-            "DeleteApplication",
-            "DeleteEnvironment",
-            "DeleteResourcePolicy",
-            "DeleteRoute",
-            "DeleteService",
-            "PutResourcePolicy",
-            "TagResource",
-            "UntagResource",
-            "UpdateRoute",
+        ops![
+            CreateApplication,
+            CreateEnvironment,
+            CreateRoute,
+            CreateService,
+            DeleteApplication,
+            DeleteEnvironment,
+            DeleteResourcePolicy,
+            DeleteRoute,
+            DeleteService,
+            PutResourcePolicy,
+            TagResource,
+            UntagResource,
+            UpdateRoute
         ],
         DenyReason::Mutating,
     ),
     Group::context(
-        &["GetApplication", "ListRoutes"],
+        ops![GetApplication, ListRoutes],
         "EnvironmentIdentifier, ApplicationIdentifier",
     ),
     Group::context(
-        &["GetEnvironment", "ListEnvironmentVpcs"],
+        ops![GetEnvironment, ListEnvironmentVpcs],
         "EnvironmentIdentifier",
     ),
-    Group::context(&["GetResourcePolicy"], "Identifier"),
+    Group::context(ops![GetResourcePolicy], "Identifier"),
     Group::context(
-        &["GetRoute"],
+        ops![GetRoute],
         "EnvironmentIdentifier, ApplicationIdentifier, RouteIdentifier",
     ),
     Group::context(
-        &["GetService"],
+        ops![GetService],
         "EnvironmentIdentifier, ApplicationIdentifier, ServiceIdentifier",
     ),
-    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(ops![ListTagsForResource], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -108,6 +106,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("migration-hub-refactor-spaces", GROUPS, RESOURCES)
-}
+define_overlay!("migration-hub-refactor-spaces", GROUPS, RESOURCES);

@@ -1,42 +1,40 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CancelExportTask",
-            "CancelImportTask",
-            "CancelQuery",
-            "CreateGraph",
-            "CreateGraphSnapshot",
-            "CreateGraphUsingImportTask",
-            "CreatePrivateGraphEndpoint",
-            "DeleteGraph",
-            "DeleteGraphSnapshot",
-            "DeletePrivateGraphEndpoint",
-            "ResetGraph",
-            "RestoreGraphFromSnapshot",
-            "StartExportTask",
-            "StartGraph",
-            "StartImportTask",
-            "StopGraph",
-            "TagResource",
-            "UntagResource",
-            "UpdateGraph",
+        ops![
+            CancelExportTask,
+            CancelImportTask,
+            CancelQuery,
+            CreateGraph,
+            CreateGraphSnapshot,
+            CreateGraphUsingImportTask,
+            CreatePrivateGraphEndpoint,
+            DeleteGraph,
+            DeleteGraphSnapshot,
+            DeletePrivateGraphEndpoint,
+            ResetGraph,
+            RestoreGraphFromSnapshot,
+            StartExportTask,
+            StartGraph,
+            StartImportTask,
+            StopGraph,
+            TagResource,
+            UntagResource,
+            UpdateGraph
         ],
         DenyReason::Mutating,
     ),
-    Group::deny(&["ExecuteQuery", "GetQuery"], DenyReason::Content),
-    Group::context(&["GetExportTask", "GetImportTask"], "taskIdentifier"),
-    Group::context(&["GetGraph", "GetGraphSummary"], "graphIdentifier"),
-    Group::context(&["GetGraphSnapshot"], "snapshotIdentifier"),
-    Group::context(&["GetPrivateGraphEndpoint"], "graphIdentifier, vpcId"),
-    Group::summary(&["ListExportTasks", "ListImportTasks"]),
-    Group::context(&["ListQueries"], "graphIdentifier, maxResults"),
-    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::deny(ops![ExecuteQuery, GetQuery], DenyReason::Content),
+    Group::context(ops![GetExportTask, GetImportTask], "taskIdentifier"),
+    Group::context(ops![GetGraph, GetGraphSummary], "graphIdentifier"),
+    Group::context(ops![GetGraphSnapshot], "snapshotIdentifier"),
+    Group::context(ops![GetPrivateGraphEndpoint], "graphIdentifier, vpcId"),
+    Group::summary(ops![ListExportTasks, ListImportTasks]),
+    Group::context(ops![ListQueries], "graphIdentifier, maxResults"),
+    Group::context(ops![ListTagsForResource], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -69,6 +67,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("neptune-graph", GROUPS, RESOURCES)
-}
+define_overlay!("neptune-graph", GROUPS, RESOURCES);

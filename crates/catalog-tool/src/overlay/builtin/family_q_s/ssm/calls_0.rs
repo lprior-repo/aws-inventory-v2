@@ -1,66 +1,66 @@
-use super::super::construction::{Input, Inventory, ResourceIdentity};
+use super::super::construction::{Input, Inventory};
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "DescribeInstanceInformation",
-        items: "InstanceInformationList",
-        identity: ResourceIdentity::Key(&["InstanceId"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "DescribeMaintenanceWindows",
-        items: "WindowIdentities",
-        identity: ResourceIdentity::Key(&["WindowId"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "DescribeParameters",
-        items: "Parameters",
-        identity: ResourceIdentity::Key(&["Name"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "DescribePatchBaselines",
-        items: "BaselineIdentities",
-        identity: ResourceIdentity::Key(&["BaselineId"]),
-        input: &[Input::Filter("Filters", "Key", "OWNER", &["Self"])],
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListAssociations",
-        items: "Associations",
-        identity: ResourceIdentity::Key(&["AssociationId"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListOpsMetadata",
-        items: "OpsMetadataList",
-        identity: ResourceIdentity::Arn("OpsMetadataArn"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListResourceDataSync",
-        items: "ResourceDataSyncItems",
-        identity: ResourceIdentity::Key(&["SyncName", "SyncType"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "DescribeActivations",
-        items: "ActivationList",
-        identity: ResourceIdentity::Key(&["ActivationId"]),
-        tags: Some("Tags"),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListCloudConnectors",
-        items: "CloudConnectors",
-        identity: ResourceIdentity::Key(&["CloudConnectorId"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "DescribeInventoryDeletions",
-        items: "InventoryDeletions",
-        identity: ResourceIdentity::Key(&["DeletionId"]),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::key(
+        "DescribeInstanceInformation",
+        "InstanceInformationList",
+        &["InstanceId"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "DescribeMaintenanceWindows",
+        "WindowIdentities",
+        &["WindowId"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "DescribeParameters",
+        "Parameters",
+        &["Name"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "DescribePatchBaselines",
+        "BaselineIdentities",
+        &["BaselineId"],
+        Inventory::NEXT_REGION,
+    )
+    .input(&[Input::Filter("Filters", "Key", "OWNER", &["Self"])]),
+    Inventory::key(
+        "ListAssociations",
+        "Associations",
+        &["AssociationId"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::arn(
+        "ListOpsMetadata",
+        "OpsMetadataList",
+        "OpsMetadataArn",
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListResourceDataSync",
+        "ResourceDataSyncItems",
+        &["SyncName", "SyncType"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "DescribeActivations",
+        "ActivationList",
+        &["ActivationId"],
+        Inventory::NEXT_REGION,
+    )
+    .tags("Tags"),
+    Inventory::key(
+        "ListCloudConnectors",
+        "CloudConnectors",
+        &["CloudConnectorId"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "DescribeInventoryDeletions",
+        "InventoryDeletions",
+        &["DeletionId"],
+        Inventory::NEXT_REGION,
+    ),
 ];

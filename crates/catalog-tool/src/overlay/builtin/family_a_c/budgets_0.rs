@@ -1,9 +1,7 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
-        "DescribeBudgets",
-        OperationOverlay {
+plans! { part_0 {
+    ("DescribeBudgets", OperationOverlay {
             bind: [(path("AccountId")?, Binding::Account)]
                 .into_iter()
                 .collect(),
@@ -14,9 +12,8 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 Scope::Account,
                 token("NextToken", "NextToken")?,
             )?
-        },
-    )])
-}
+        }),
+}}
 
 reviewed_deferrals! {
     "CreateBudget" => Requires(&["AccountId", "Budget"], "Creates a budget and, if included, notifications and subscribers. Only one of BudgetLimit or PlannedBudgetLimits can be present in the syntax at one time. Use the syntax that matches your use case. The Request Syntax section…"),

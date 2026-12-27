@@ -1,17 +1,13 @@
-use super::policy::{Group, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::Group;
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
-    Group::deny(&["BatchMeterUsage", "RegisterUsage"], DenyReason::Mutating),
+    Group::deny(ops![BatchMeterUsage, RegisterUsage], DenyReason::Mutating),
     Group::defer(
-        &["MeterUsage", "ResolveCustomer"],
+        ops![MeterUsage, ResolveCustomer],
         "Metering submits billable consumption or resolves a supplied registration token; no metadata resource discovery exists.",
     ),
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("marketplace-metering", GROUPS, &[])
-}
+define_overlay!("marketplace-metering", GROUPS, &[]);

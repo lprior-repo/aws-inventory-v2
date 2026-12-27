@@ -1,62 +1,56 @@
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Group, Id, Resource};
+use crate::classes::DenyReason;
 
+use crate::overlay::{NameError, ServiceOverlay};
 const GROUPS: &[Group] = &[
     Group::deny(
-        &[
-            "CancelBatchJobExecution",
-            "CreateApplication",
-            "CreateDataSetExportTask",
-            "CreateDataSetImportTask",
-            "CreateDeployment",
-            "CreateEnvironment",
-            "DeleteApplication",
-            "DeleteApplicationFromEnvironment",
-            "DeleteEnvironment",
-            "StartApplication",
-            "StartBatchJob",
-            "StopApplication",
-            "TagResource",
-            "UntagResource",
-            "UpdateApplication",
-            "UpdateEnvironment",
+        ops![
+            CancelBatchJobExecution,
+            CreateApplication,
+            CreateDataSetExportTask,
+            CreateDataSetImportTask,
+            CreateDeployment,
+            CreateEnvironment,
+            DeleteApplication,
+            DeleteApplicationFromEnvironment,
+            DeleteEnvironment,
+            StartApplication,
+            StartBatchJob,
+            StopApplication,
+            TagResource,
+            UntagResource,
+            UpdateApplication,
+            UpdateEnvironment
         ],
         DenyReason::Mutating,
     ),
     Group::deny(
-        &[
-            "GetApplication",
-            "GetApplicationVersion",
-            "GetDataSetDetails",
-        ],
+        ops![GetApplication, GetApplicationVersion, GetDataSetDetails],
         DenyReason::Content,
     ),
     Group::context(
-        &["GetBatchJobExecution", "ListBatchJobRestartPoints"],
+        ops![GetBatchJobExecution, ListBatchJobRestartPoints],
         "applicationId, executionId",
     ),
     Group::context(
-        &["GetDataSetExportTask", "GetDataSetImportTask"],
+        ops![GetDataSetExportTask, GetDataSetImportTask],
         "applicationId, taskId",
     ),
-    Group::context(&["GetDeployment"], "deploymentId, applicationId"),
-    Group::summary(&["GetSignedBluinsightsUrl", "ListEngineVersions"]),
+    Group::context(ops![GetDeployment], "deploymentId, applicationId"),
+    Group::summary(ops![GetSignedBluinsightsUrl, ListEngineVersions]),
     Group::context(
-        &[
-            "ListApplicationVersions",
-            "ListBatchJobDefinitions",
-            "ListBatchJobExecutions",
-            "ListDataSetExportHistory",
-            "ListDataSetImportHistory",
-            "ListDataSets",
-            "ListDeployments",
+        ops![
+            ListApplicationVersions,
+            ListBatchJobDefinitions,
+            ListBatchJobExecutions,
+            ListDataSetExportHistory,
+            ListDataSetImportHistory,
+            ListDataSets,
+            ListDeployments
         ],
         "applicationId",
     ),
-    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::context(ops![ListTagsForResource], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -118,6 +112,4 @@ const RESOURCES: &[Resource] = &[
     },
 ];
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    compile("m2", GROUPS, RESOURCES)
-}
+define_overlay!("m2", GROUPS, RESOURCES);

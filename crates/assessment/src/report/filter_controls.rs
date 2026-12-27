@@ -49,36 +49,15 @@ pub struct FilterControls<'data, 'selection> {
 }
 
 impl<'data, 'selection> FilterControls<'data, 'selection> {
-    pub fn accounts(&self) -> &[&'data str] {
-        &self.accounts
-    }
-
-    pub fn regions(&self) -> &[&'data str] {
-        &self.regions
-    }
-
-    pub fn services(&self) -> &[&'data str] {
-        &self.services
-    }
-
-    pub fn lifecycles(&self) -> &[&'data str] {
-        &self.lifecycles
-    }
-
-    pub fn account(&self) -> SelectionState<'selection> {
-        self.account
-    }
-
-    pub fn region(&self) -> SelectionState<'selection> {
-        self.region
-    }
-
-    pub fn service(&self) -> SelectionState<'selection> {
-        self.service
-    }
-
-    pub fn lifecycle(&self) -> SelectionState<'selection> {
-        self.lifecycle
+    read_fields! {
+        borrow accounts: &[&'data str];
+        borrow regions: &[&'data str];
+        borrow services: &[&'data str];
+        borrow lifecycles: &[&'data str];
+        value account: SelectionState<'selection>;
+        value region: SelectionState<'selection>;
+        value service: SelectionState<'selection>;
+        value lifecycle: SelectionState<'selection>;
     }
 
     pub fn all_selections_available(&self) -> bool {

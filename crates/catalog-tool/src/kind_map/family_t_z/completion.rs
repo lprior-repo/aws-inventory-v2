@@ -1,4 +1,5 @@
-use crate::kind_map::source::operation;
+use crate::kind_map::operation_rows::operation_rows;
+use crate::kind_map::source::api_only_rows;
 use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] = &[
@@ -12,291 +13,96 @@ pub(super) const CFN: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::WAFRegional::WebACLAssociation"),
 ];
 
-pub(super) const API: &[ApiOnlyMapping<'static>] = &[
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::VpcLatticeTargetRegistration",
-        reason: "A target-group registration includes target ID and optional port and is not the referenced target resource; no pinned CFN registration type exists.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailGroup",
-        reason: "Organization-owned WorkMail group has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailUser",
-        reason: "Organization-owned WorkMail user has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailResource",
-        reason: "Organization-owned room or equipment has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailImpersonationRole",
-        reason: "Organization-owned impersonation role is not an IAM role and has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailMailDomain",
-        reason: "Organization-owned mail domain configuration has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailAvailabilityConfiguration",
-        reason: "Redacted organization availability configuration has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailMobileDeviceAccessOverride",
-        reason: "Organization/user/device access override has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailPersonalAccessToken",
-        reason: "Token metadata has a stable token ID but contains no token credential; no pinned CFN type exists.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailAccessControlRule",
-        reason: "Organization-owned named access rule has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailMobileDeviceAccessRule",
-        reason: "Organization-owned device access rule has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailAlias",
-        reason: "Organization/entity/alias metadata is a distinct association without a pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailGroupMember",
-        reason: "Organization/group/member association has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailEntityGroup",
-        reason: "Organization/entity/group association has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailMailboxPermission",
-        reason: "Organization/entity/grantee permission has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkMailResourceDelegate",
-        reason: "Organization/resource/delegate association has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WisdomImportJob",
-        reason: "Knowledge-base import job summary is not Content and has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WickrBot",
-        reason: "Network-owned bot metadata is distinct from users and has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::VoiceIDWatchlist",
-        reason: "Domain watchlist configuration has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::VoiceIDSpeaker",
-        reason: "Domain speaker summary identity has no pinned CFN type; no voiceprint is collected.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::VoiceIDFraudster",
-        reason: "Domain fraudster summary identity has no pinned CFN type; no voiceprint is collected.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::VoiceIDFraudsterRegistrationJob",
-        reason: "Registration job summary has no pinned CFN type and excludes enrollment files.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::VoiceIDSpeakerEnrollmentJob",
-        reason: "Enrollment job summary has no pinned CFN type and excludes enrollment files.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkSpacesConnectClientAddIn",
-        reason: "Directory-owned client add-in metadata has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkSpacesPoolSession",
-        reason: "Pool session metadata has a stable session ID and no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkSpacesApplicationAssociation",
-        reason: "Application/resource/type association has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkSpacesBundleAssociation",
-        reason: "Bundle/application association has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkSpacesImageAssociation",
-        reason: "Image/application association has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WorkSpacesWorkspaceAssociation",
-        reason: "Workspace/application association has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WAFLoggingConfiguration",
-        reason: "Classic global WebACL logging configuration is distinct from WebACL and has no pinned CFN type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::WAFRegionalLoggingConfiguration",
-        reason: "Classic regional WebACL logging configuration is distinct from WebACL and has no pinned CFN type.",
-    },
+pub(super) const API: &[ApiOnlyMapping<'static>] = api_only_rows![
+    "AWS::ApiOnly::VpcLatticeTargetRegistration" => "A target-group registration includes target ID and optional port and is not the referenced target resource; no pinned CFN registration type exists.",
+    "AWS::ApiOnly::WorkMailGroup" => "Organization-owned WorkMail group has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailUser" => "Organization-owned WorkMail user has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailResource" => "Organization-owned room or equipment has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailImpersonationRole" => "Organization-owned impersonation role is not an IAM role and has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailMailDomain" => "Organization-owned mail domain configuration has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailAvailabilityConfiguration" => "Redacted organization availability configuration has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailMobileDeviceAccessOverride" => "Organization/user/device access override has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailPersonalAccessToken" => "Token metadata has a stable token ID but contains no token credential; no pinned CFN type exists.",
+    "AWS::ApiOnly::WorkMailAccessControlRule" => "Organization-owned named access rule has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailMobileDeviceAccessRule" => "Organization-owned device access rule has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailAlias" => "Organization/entity/alias metadata is a distinct association without a pinned CFN type.",
+    "AWS::ApiOnly::WorkMailGroupMember" => "Organization/group/member association has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailEntityGroup" => "Organization/entity/group association has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailMailboxPermission" => "Organization/entity/grantee permission has no pinned CFN type.",
+    "AWS::ApiOnly::WorkMailResourceDelegate" => "Organization/resource/delegate association has no pinned CFN type.",
+    "AWS::ApiOnly::WisdomImportJob" => "Knowledge-base import job summary is not Content and has no pinned CFN type.",
+    "AWS::ApiOnly::WickrBot" => "Network-owned bot metadata is distinct from users and has no pinned CFN type.",
+    "AWS::ApiOnly::VoiceIDWatchlist" => "Domain watchlist configuration has no pinned CFN type.",
+    "AWS::ApiOnly::VoiceIDSpeaker" => "Domain speaker summary identity has no pinned CFN type; no voiceprint is collected.",
+    "AWS::ApiOnly::VoiceIDFraudster" => "Domain fraudster summary identity has no pinned CFN type; no voiceprint is collected.",
+    "AWS::ApiOnly::VoiceIDFraudsterRegistrationJob" => "Registration job summary has no pinned CFN type and excludes enrollment files.",
+    "AWS::ApiOnly::VoiceIDSpeakerEnrollmentJob" => "Enrollment job summary has no pinned CFN type and excludes enrollment files.",
+    "AWS::ApiOnly::WorkSpacesConnectClientAddIn" => "Directory-owned client add-in metadata has no pinned CFN type.",
+    "AWS::ApiOnly::WorkSpacesPoolSession" => "Pool session metadata has a stable session ID and no pinned CFN type.",
+    "AWS::ApiOnly::WorkSpacesApplicationAssociation" => "Application/resource/type association has no pinned CFN type.",
+    "AWS::ApiOnly::WorkSpacesBundleAssociation" => "Bundle/application association has no pinned CFN type.",
+    "AWS::ApiOnly::WorkSpacesImageAssociation" => "Image/application association has no pinned CFN type.",
+    "AWS::ApiOnly::WorkSpacesWorkspaceAssociation" => "Workspace/application association has no pinned CFN type.",
+    "AWS::ApiOnly::WAFLoggingConfiguration" => "Classic global WebACL logging configuration is distinct from WebACL and has no pinned CFN type.",
+    "AWS::ApiOnly::WAFRegionalLoggingConfiguration" => "Classic regional WebACL logging configuration is distinct from WebACL and has no pinned CFN type.",
 ];
 
-pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    operation(
-        "vpc-lattice",
-        "ListAccessLogSubscriptions",
-        "AWS::VpcLattice::AccessLogSubscription",
-    ),
-    operation("vpc-lattice", "ListRules", "AWS::VpcLattice::Rule"),
-    operation(
-        "vpc-lattice",
-        "ListTargets",
-        "AWS::ApiOnly::VpcLatticeTargetRegistration",
-    ),
-    operation("workmail", "ListGroups", "AWS::ApiOnly::WorkMailGroup"),
-    operation("workmail", "ListUsers", "AWS::ApiOnly::WorkMailUser"),
-    operation(
-        "workmail",
-        "ListResources",
-        "AWS::ApiOnly::WorkMailResource",
-    ),
-    operation(
-        "workmail",
-        "ListImpersonationRoles",
-        "AWS::ApiOnly::WorkMailImpersonationRole",
-    ),
-    operation(
-        "workmail",
-        "ListMailDomains",
-        "AWS::ApiOnly::WorkMailMailDomain",
-    ),
-    operation(
-        "workmail",
-        "ListAvailabilityConfigurations",
-        "AWS::ApiOnly::WorkMailAvailabilityConfiguration",
-    ),
-    operation(
-        "workmail",
-        "ListMobileDeviceAccessOverrides",
-        "AWS::ApiOnly::WorkMailMobileDeviceAccessOverride",
-    ),
-    operation(
-        "workmail",
-        "ListPersonalAccessTokens",
-        "AWS::ApiOnly::WorkMailPersonalAccessToken",
-    ),
-    operation(
-        "workmail",
-        "ListAccessControlRules",
-        "AWS::ApiOnly::WorkMailAccessControlRule",
-    ),
-    operation(
-        "workmail",
-        "ListMobileDeviceAccessRules",
-        "AWS::ApiOnly::WorkMailMobileDeviceAccessRule",
-    ),
-    operation("workmail", "ListAliases", "AWS::ApiOnly::WorkMailAlias"),
-    operation(
-        "workmail",
-        "ListGroupMembers",
-        "AWS::ApiOnly::WorkMailGroupMember",
-    ),
-    operation(
-        "workmail",
-        "ListGroupsForEntity",
-        "AWS::ApiOnly::WorkMailEntityGroup",
-    ),
-    operation(
-        "workmail",
-        "ListMailboxPermissions",
-        "AWS::ApiOnly::WorkMailMailboxPermission",
-    ),
-    operation(
-        "workmail",
-        "ListResourceDelegates",
-        "AWS::ApiOnly::WorkMailResourceDelegate",
-    ),
-    operation(
-        "wellarchitected",
-        "ListLenses",
-        "AWS::WellArchitected::Lens",
-    ),
-    operation(
-        "wellarchitected",
-        "ListAgentProfiles",
-        "AWS::WellArchitected::AgentProfile",
-    ),
-    operation(
-        "wellarchitected",
-        "ListAgentGoals",
-        "AWS::WellArchitected::AgentGoal",
-    ),
-    operation("wisdom", "ListContents", "AWS::Wisdom::Content"),
-    operation("wisdom", "ListQuickResponses", "AWS::Wisdom::QuickResponse"),
-    operation("wisdom", "ListImportJobs", "AWS::ApiOnly::WisdomImportJob"),
-    operation("wickr", "ListBots", "AWS::ApiOnly::WickrBot"),
-    operation(
-        "voice-id",
-        "ListWatchlists",
-        "AWS::ApiOnly::VoiceIDWatchlist",
-    ),
-    operation("voice-id", "ListSpeakers", "AWS::ApiOnly::VoiceIDSpeaker"),
-    operation(
-        "voice-id",
-        "ListFraudsters",
-        "AWS::ApiOnly::VoiceIDFraudster",
-    ),
-    operation(
-        "voice-id",
-        "ListFraudsterRegistrationJobs",
-        "AWS::ApiOnly::VoiceIDFraudsterRegistrationJob",
-    ),
-    operation(
-        "voice-id",
-        "ListSpeakerEnrollmentJobs",
-        "AWS::ApiOnly::VoiceIDSpeakerEnrollmentJob",
-    ),
-    operation(
-        "workspaces",
-        "DescribeConnectClientAddIns",
-        "AWS::ApiOnly::WorkSpacesConnectClientAddIn",
-    ),
-    operation(
-        "workspaces",
-        "DescribeWorkspacesPoolSessions",
-        "AWS::ApiOnly::WorkSpacesPoolSession",
-    ),
-    operation(
-        "workspaces",
-        "DescribeApplicationAssociations",
-        "AWS::ApiOnly::WorkSpacesApplicationAssociation",
-    ),
-    operation(
-        "workspaces",
-        "DescribeBundleAssociations",
-        "AWS::ApiOnly::WorkSpacesBundleAssociation",
-    ),
-    operation(
-        "workspaces",
-        "DescribeImageAssociations",
-        "AWS::ApiOnly::WorkSpacesImageAssociation",
-    ),
-    operation(
-        "workspaces",
-        "DescribeWorkspaceAssociations",
-        "AWS::ApiOnly::WorkSpacesWorkspaceAssociation",
-    ),
-    operation(
-        "waf",
-        "ListLoggingConfigurations",
-        "AWS::ApiOnly::WAFLoggingConfiguration",
-    ),
-    operation(
-        "waf-regional",
-        "ListLoggingConfigurations",
-        "AWS::ApiOnly::WAFRegionalLoggingConfiguration",
-    ),
-    operation(
-        "waf-regional",
-        "ListResourcesForWebACL",
-        "AWS::WAFRegional::WebACLAssociation",
-    ),
+pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
+    "vpc-lattice" => {
+        "ListAccessLogSubscriptions" => "AWS::VpcLattice::AccessLogSubscription",
+        "ListRules" => "AWS::VpcLattice::Rule",
+        "ListTargets" => "AWS::ApiOnly::VpcLatticeTargetRegistration",
+    },
+    "workmail" => {
+        "ListGroups" => "AWS::ApiOnly::WorkMailGroup",
+        "ListUsers" => "AWS::ApiOnly::WorkMailUser",
+        "ListResources" => "AWS::ApiOnly::WorkMailResource",
+        "ListImpersonationRoles" => "AWS::ApiOnly::WorkMailImpersonationRole",
+        "ListMailDomains" => "AWS::ApiOnly::WorkMailMailDomain",
+        "ListAvailabilityConfigurations" => "AWS::ApiOnly::WorkMailAvailabilityConfiguration",
+        "ListMobileDeviceAccessOverrides" => "AWS::ApiOnly::WorkMailMobileDeviceAccessOverride",
+        "ListPersonalAccessTokens" => "AWS::ApiOnly::WorkMailPersonalAccessToken",
+        "ListAccessControlRules" => "AWS::ApiOnly::WorkMailAccessControlRule",
+        "ListMobileDeviceAccessRules" => "AWS::ApiOnly::WorkMailMobileDeviceAccessRule",
+        "ListAliases" => "AWS::ApiOnly::WorkMailAlias",
+        "ListGroupMembers" => "AWS::ApiOnly::WorkMailGroupMember",
+        "ListGroupsForEntity" => "AWS::ApiOnly::WorkMailEntityGroup",
+        "ListMailboxPermissions" => "AWS::ApiOnly::WorkMailMailboxPermission",
+        "ListResourceDelegates" => "AWS::ApiOnly::WorkMailResourceDelegate",
+    },
+    "wellarchitected" => {
+        "ListLenses" => "AWS::WellArchitected::Lens",
+        "ListAgentProfiles" => "AWS::WellArchitected::AgentProfile",
+        "ListAgentGoals" => "AWS::WellArchitected::AgentGoal",
+    },
+    "wisdom" => {
+        "ListContents" => "AWS::Wisdom::Content",
+        "ListQuickResponses" => "AWS::Wisdom::QuickResponse",
+        "ListImportJobs" => "AWS::ApiOnly::WisdomImportJob",
+    },
+    "wickr" => {
+        "ListBots" => "AWS::ApiOnly::WickrBot",
+    },
+    "voice-id" => {
+        "ListWatchlists" => "AWS::ApiOnly::VoiceIDWatchlist",
+        "ListSpeakers" => "AWS::ApiOnly::VoiceIDSpeaker",
+        "ListFraudsters" => "AWS::ApiOnly::VoiceIDFraudster",
+        "ListFraudsterRegistrationJobs" => "AWS::ApiOnly::VoiceIDFraudsterRegistrationJob",
+        "ListSpeakerEnrollmentJobs" => "AWS::ApiOnly::VoiceIDSpeakerEnrollmentJob",
+    },
+    "workspaces" => {
+        "DescribeConnectClientAddIns" => "AWS::ApiOnly::WorkSpacesConnectClientAddIn",
+        "DescribeWorkspacesPoolSessions" => "AWS::ApiOnly::WorkSpacesPoolSession",
+        "DescribeApplicationAssociations" => "AWS::ApiOnly::WorkSpacesApplicationAssociation",
+        "DescribeBundleAssociations" => "AWS::ApiOnly::WorkSpacesBundleAssociation",
+        "DescribeImageAssociations" => "AWS::ApiOnly::WorkSpacesImageAssociation",
+        "DescribeWorkspaceAssociations" => "AWS::ApiOnly::WorkSpacesWorkspaceAssociation",
+    },
+    "waf" => {
+        "ListLoggingConfigurations" => "AWS::ApiOnly::WAFLoggingConfiguration",
+    },
+    "waf-regional" => {
+        "ListLoggingConfigurations" => "AWS::ApiOnly::WAFRegionalLoggingConfiguration",
+        "ListResourcesForWebACL" => "AWS::WAFRegional::WebACLAssociation",
+    },
 ];

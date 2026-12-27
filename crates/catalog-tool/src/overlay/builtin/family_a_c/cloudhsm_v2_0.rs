@@ -1,34 +1,18 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeBackups",
-            OperationOverlay {
-                tags: Some(path("TagList")?),
-                queryable: vec![path("BackupId")?],
-                ..read(
-                    "Backups",
-                    Identity::Key(vec![path("BackupId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "DescribeClusters",
-            OperationOverlay {
-                exclude_response_members: vec![path("Clusters.PreCoPassword")?],
-                ..read(
-                    "Clusters",
-                    Identity::Key(vec![path("ClusterId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
+plans! { part_0 {
+    ("DescribeBackups", project!(
+            read("Backups", keys(&["BackupId"])?, Scope::Region, token("NextToken", "NextToken")?)?, ["BackupId"], tags: Some(path("TagList")?))),
+    ("DescribeClusters", OperationOverlay {
+            exclude_response_members: vec![path("Clusters.PreCoPassword")?],
+            ..read(
+                "Clusters",
+                Identity::Key(vec![path("ClusterId")?]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        }),
+}}
 
 reviewed_deferrals! {
     "CopyBackupToRegion" => Requires(&["DestinationRegion", "BackupId"], "Copy an CloudHSM cluster backup to a different region. Cross-account use: No. You cannot perform this operation on an CloudHSM backup in a different Amazon Web Services account."),

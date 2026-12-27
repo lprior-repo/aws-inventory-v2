@@ -1,25 +1,11 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "DescribeNotificationRule",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: from_binding("Arn", "ListNotificationRules", "Arn")?,
-                tags: Some(path("Tags")?),
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("$", "Arn", None)?
-            },
-        ),
-        arn_listing(
-            "ListNotificationRules",
-            "NotificationRules",
-            "Arn",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_0 {
+    ("DescribeNotificationRule", project!(
+            super::regional_arn("$", "Arn", None)?, ["Arn"],
+            expand: from_binding("Arn", "ListNotificationRules", "Arn")?, tags: Some(path("Tags")?))),
+    arn_listing("ListNotificationRules", "NotificationRules", "Arn", "NextToken")?,
+}}
 
 reviewed_deferrals! {
     "CreateNotificationRule" => Requires(&["Name", "EventTypeIds", "Resource", "Targets", "DetailType"], "Creates a notification rule for a resource. The rule specifies the events you want notifications about and the targets (such as Amazon Q Developer in chat applications topics or Amazon Q Developer in chat applications clients…"),

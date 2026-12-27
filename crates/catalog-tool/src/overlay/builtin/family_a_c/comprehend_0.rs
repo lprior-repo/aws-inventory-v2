@@ -1,111 +1,39 @@
 use super::support::*;
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListDatasets",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: std::collections::BTreeMap::from([(
-                    path("FlywheelArn")?,
-                    Binding::From {
-                        operation: name("ListFlywheels")?,
-                        path: path("FlywheelArn")?,
-                    },
-                )]),
-                queryable: vec![path("DatasetArn")?],
-                ..super::regional_arn(
-                    "DatasetPropertiesList",
-                    "DatasetArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        arn_listing(
-            "ListDocumentClassificationJobs",
-            "DocumentClassificationJobPropertiesList",
-            "JobArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListDocumentClassifiers",
-            "DocumentClassifierPropertiesList",
-            "DocumentClassifierArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListDominantLanguageDetectionJobs",
-            "DominantLanguageDetectionJobPropertiesList",
-            "JobArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListEndpoints",
-            "EndpointPropertiesList",
-            "EndpointArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListEntitiesDetectionJobs",
-            "EntitiesDetectionJobPropertiesList",
-            "JobArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListEntityRecognizers",
-            "EntityRecognizerPropertiesList",
-            "EntityRecognizerArn",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_1 {
+    ("ListDatasets", OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: std::collections::BTreeMap::from([(
+                path("FlywheelArn")?,
+                Binding::From {
+                    operation: name("ListFlywheels")?,
+                    path: path("FlywheelArn")?,
+                },
+            )]),
+            queryable: vec![path("DatasetArn")?],
+            ..super::regional_arn(
+                "DatasetPropertiesList",
+                "DatasetArn",
+                Some(("NextToken", "NextToken")),
+            )?
+        }),
+    arn_listing("ListDocumentClassificationJobs", "DocumentClassificationJobPropertiesList", "JobArn", "NextToken")?,
+    arn_listing("ListDocumentClassifiers", "DocumentClassifierPropertiesList", "DocumentClassifierArn", "NextToken")?,
+    arn_listing("ListDominantLanguageDetectionJobs", "DominantLanguageDetectionJobPropertiesList", "JobArn", "NextToken")?,
+    arn_listing("ListEndpoints", "EndpointPropertiesList", "EndpointArn", "NextToken")?,
+    arn_listing("ListEntitiesDetectionJobs", "EntitiesDetectionJobPropertiesList", "JobArn", "NextToken")?,
+    arn_listing("ListEntityRecognizers", "EntityRecognizerPropertiesList", "EntityRecognizerArn", "NextToken")?,
+}}
 
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        arn_listing(
-            "ListEventsDetectionJobs",
-            "EventsDetectionJobPropertiesList",
-            "JobArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListFlywheels",
-            "FlywheelSummaryList",
-            "FlywheelArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListKeyPhrasesDetectionJobs",
-            "KeyPhrasesDetectionJobPropertiesList",
-            "JobArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListPiiEntitiesDetectionJobs",
-            "PiiEntitiesDetectionJobPropertiesList",
-            "JobArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListSentimentDetectionJobs",
-            "SentimentDetectionJobPropertiesList",
-            "JobArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListTargetedSentimentDetectionJobs",
-            "TargetedSentimentDetectionJobPropertiesList",
-            "JobArn",
-            "NextToken",
-        )?,
-        arn_listing(
-            "ListTopicsDetectionJobs",
-            "TopicsDetectionJobPropertiesList",
-            "JobArn",
-            "NextToken",
-        )?,
-    ])
-}
+plans! { part_2 {
+    arn_listing("ListEventsDetectionJobs", "EventsDetectionJobPropertiesList", "JobArn", "NextToken")?,
+    arn_listing("ListFlywheels", "FlywheelSummaryList", "FlywheelArn", "NextToken")?,
+    arn_listing("ListKeyPhrasesDetectionJobs", "KeyPhrasesDetectionJobPropertiesList", "JobArn", "NextToken")?,
+    arn_listing("ListPiiEntitiesDetectionJobs", "PiiEntitiesDetectionJobPropertiesList", "JobArn", "NextToken")?,
+    arn_listing("ListSentimentDetectionJobs", "SentimentDetectionJobPropertiesList", "JobArn", "NextToken")?,
+    arn_listing("ListTargetedSentimentDetectionJobs", "TargetedSentimentDetectionJobPropertiesList", "JobArn", "NextToken")?,
+    arn_listing("ListTopicsDetectionJobs", "TopicsDetectionJobPropertiesList", "JobArn", "NextToken")?,
+}}
 
 reviewed_deferrals! {
     "BatchDetectDominantLanguage" => Requires(&["TextList"], "Determines the dominant language of the input text for a batch of documents. For a list of languages that Amazon Comprehend can detect, see Amazon Comprehend Supported Languages ."),

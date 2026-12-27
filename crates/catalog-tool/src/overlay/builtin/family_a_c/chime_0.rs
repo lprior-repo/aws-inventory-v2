@@ -2,60 +2,24 @@ use super::support::*;
 
 const CHIME_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Amazon Chime reached full shutdown on February 20, 2026; ListAccounts is retired.";
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![("ListAccounts", deferred(CHIME_RETIRED))])
-}
+plans! { part_0 {
+    ("ListAccounts", deferred(CHIME_RETIRED)),
+}}
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "AssociatePhoneNumberWithUser",
-    "AssociateSigninDelegateGroupsWithAccount",
-    "BatchCreateRoomMembership",
-    "BatchUnsuspendUser",
-    "BatchUpdateUser",
-    "CreateAccount",
-    "CreateBot",
-    "CreateMeetingDialOut",
-    "CreatePhoneNumberOrder",
-    "CreateRoom",
-    "CreateRoomMembership",
-    "CreateUser",
-    "DeleteAccount",
-    "DeleteEventsConfiguration",
-    "DeleteRoom",
-    "DeleteRoomMembership",
-    "DisassociatePhoneNumberFromUser",
-    "DisassociateSigninDelegateGroupsFromAccount",
-    "GetAccount",
-    "GetBot",
-    "GetEventsConfiguration",
-    "GetPhoneNumber",
-    "GetPhoneNumberOrder",
-    "GetRoom",
-    "GetUser",
-    "GetUserSettings",
-    "InviteUsers",
-    "ListBots",
-    "ListRoomMemberships",
-    "ListRooms",
-    "ListSupportedPhoneNumberCountries",
-    "ListUsers",
-    "LogoutUser",
-    "PutRetentionSettings",
-    "RedactConversationMessage",
-    "RedactRoomMessage",
-    "RegenerateSecurityToken",
-    "ResetPersonalPIN",
-    "UpdateAccount",
-    "UpdateAccountSettings",
-    "UpdateBot",
-    "UpdatePhoneNumber",
-    "UpdatePhoneNumberSettings",
-    "UpdateRoom",
-    "UpdateRoomMembership",
-    "UpdateUser",
-    "UpdateUserSettings",
-];
+model_deferrals! { pub(super),
+    AssociatePhoneNumberWithUser, AssociateSigninDelegateGroupsWithAccount,
+    BatchCreateRoomMembership, BatchUnsuspendUser, BatchUpdateUser, CreateAccount, CreateBot,
+    CreateMeetingDialOut, CreatePhoneNumberOrder, CreateRoom, CreateRoomMembership, CreateUser,
+    DeleteAccount, DeleteEventsConfiguration, DeleteRoom, DeleteRoomMembership,
+    DisassociatePhoneNumberFromUser, DisassociateSigninDelegateGroupsFromAccount, GetAccount,
+    GetBot, GetEventsConfiguration, GetPhoneNumber, GetPhoneNumberOrder, GetRoom, GetUser,
+    GetUserSettings, InviteUsers, ListBots, ListRoomMemberships, ListRooms,
+    ListSupportedPhoneNumberCountries, ListUsers, LogoutUser, PutRetentionSettings,
+    RedactConversationMessage, RedactRoomMessage, RegenerateSecurityToken, ResetPersonalPIN,
+    UpdateAccount, UpdateAccountSettings, UpdateBot, UpdatePhoneNumber, UpdatePhoneNumberSettings,
+    UpdateRoom, UpdateRoomMembership, UpdateUser, UpdateUserSettings,
+}
 
 reviewed_deferrals! {
     "BatchDeletePhoneNumber" => Requires(&["PhoneNumberIds"], "Moves phone numbers into the Deletion queue . Phone numbers must be disassociated from any users or Amazon Chime Voice Connectors before they can be deleted. Phone numbers remain in the Deletion queue for 7 days before they are…"),

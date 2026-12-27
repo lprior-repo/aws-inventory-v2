@@ -67,16 +67,10 @@ impl<'data> FinancialNode<'data> {
         }
     }
 
-    pub fn amounts(&self) -> &[Money] {
-        &self.amounts
-    }
-
-    pub const fn ownership(&self) -> Option<OwnershipStatus> {
-        self.ownership
-    }
-
-    pub const fn line_count(&self) -> usize {
-        self.line_count
+    read_fields! {
+        borrow amounts: &[Money];
+        const_value ownership: Option<OwnershipStatus>;
+        const_value line_count: usize;
     }
 
     pub const fn is_unattributed(&self) -> bool {
@@ -167,32 +161,14 @@ impl<'data> FinancialView<'data> {
             && self.graph_binding.evidence.as_slice() == graph.evidence()
     }
 
-    pub const fn ownership_complete(&self) -> bool {
-        self.ownership_complete
-    }
-
-    pub const fn attribution_complete(&self) -> bool {
-        self.attribution_complete
-    }
-
-    pub const fn line_count(&self) -> usize {
-        self.line_count
-    }
-
-    pub const fn matched_count(&self) -> usize {
-        self.matched_count
-    }
-
-    pub const fn unresolved_count(&self) -> usize {
-        self.unresolved_count
-    }
-
-    pub const fn source_status(&self) -> Option<BillCalculationStatus> {
-        self.source_status
-    }
-
-    pub const fn source_qualification(&self) -> Option<BillEvidenceQualification> {
-        self.source_qualification
+    read_fields! {
+        const_value ownership_complete: bool;
+        const_value attribution_complete: bool;
+        const_value line_count: usize;
+        const_value matched_count: usize;
+        const_value unresolved_count: usize;
+        const_value source_status: Option<BillCalculationStatus>;
+        const_value source_qualification: Option<BillEvidenceQualification>;
     }
 
     pub const fn is_complete(&self) -> bool {

@@ -1,5 +1,6 @@
+use crate::kind_map::operation_rows::operation_rows;
 use crate::kind_map::relation_selectors::relation_rows;
-use crate::kind_map::source::operation;
+use crate::kind_map::source::api_only_rows;
 use crate::kind_map::{
     ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
     RelationTargetsMapping,
@@ -27,100 +28,47 @@ pub(super) const CFN: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::Kendra::FeaturedResultsSet"),
 ];
 
-pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = &[
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::MSKConfigurationRevision",
-        reason: "A revision is immutable metadata within a configuration, not another CFN Configuration; the pinned CFN registry has no configuration revision type.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::KendraExperience",
-        reason: "Index-bound hosted experience configuration has no exact type in the pinned CFN registry; endpoint metadata is not indexed search content.",
-    },
-    ApiOnlyMapping {
-        kind: "AWS::ApiOnly::KendraAccessControlConfiguration",
-        reason: "Pinned CFN registry has no access-control configuration kind. An index-qualified metadata identifier is not document ACL contents or a user/group profile.",
-    },
+pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
+    "AWS::ApiOnly::MSKConfigurationRevision" => "A revision is immutable metadata within a configuration, not another CFN Configuration; the pinned CFN registry has no configuration revision type.",
+    "AWS::ApiOnly::KendraExperience" => "Index-bound hosted experience configuration has no exact type in the pinned CFN registry; endpoint metadata is not indexed search content.",
+    "AWS::ApiOnly::KendraAccessControlConfiguration" => "Pinned CFN registry has no access-control configuration kind. An index-qualified metadata identifier is not document ACL contents or a user/group profile.",
 ];
 
-pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
-    operation("guardduty", "ListFilters", "AWS::GuardDuty::Filter"),
-    operation(
-        "guardduty",
-        "ListPublishingDestinations",
-        "AWS::GuardDuty::PublishingDestination",
-    ),
-    operation("identitystore", "ListGroups", "AWS::IdentityStore::Group"),
-    operation(
-        "greengrass",
-        "ListConnectorDefinitionVersions",
-        "AWS::Greengrass::ConnectorDefinitionVersion",
-    ),
-    operation(
-        "greengrass",
-        "ListCoreDefinitionVersions",
-        "AWS::Greengrass::CoreDefinitionVersion",
-    ),
-    operation(
-        "greengrass",
-        "ListDeviceDefinitionVersions",
-        "AWS::Greengrass::DeviceDefinitionVersion",
-    ),
-    operation(
-        "greengrass",
-        "ListFunctionDefinitionVersions",
-        "AWS::Greengrass::FunctionDefinitionVersion",
-    ),
-    operation(
-        "greengrass",
-        "ListLoggerDefinitionVersions",
-        "AWS::Greengrass::LoggerDefinitionVersion",
-    ),
-    operation(
-        "greengrass",
-        "ListResourceDefinitionVersions",
-        "AWS::Greengrass::ResourceDefinitionVersion",
-    ),
-    operation(
-        "greengrass",
-        "ListSubscriptionDefinitionVersions",
-        "AWS::Greengrass::SubscriptionDefinitionVersion",
-    ),
-    operation(
-        "greengrass",
-        "ListGroupVersions",
-        "AWS::Greengrass::GroupVersion",
-    ),
-    operation("keyspaces", "ListTypes", "AWS::Cassandra::Type"),
-    operation("kafka", "ListTopics", "AWS::MSK::Topic"),
-    operation("kafka", "ListChannels", "AWS::MSK::Channel"),
-    operation(
-        "kafka",
-        "ListConfigurationRevisions",
-        "AWS::ApiOnly::MSKConfigurationRevision",
-    ),
-    operation("kendra", "ListDataSources", "AWS::Kendra::DataSource"),
-    operation("kendra", "ListFaqs", "AWS::Kendra::Faq"),
-    operation(
-        "kendra",
-        "ListExperiences",
-        "AWS::ApiOnly::KendraExperience",
-    ),
-    operation(
-        "kendra",
-        "ListQuerySuggestionsBlockLists",
-        "AWS::Kendra::QuerySuggestionsBlockList",
-    ),
-    operation("kendra", "ListThesauri", "AWS::Kendra::Thesaurus"),
-    operation(
-        "kendra",
-        "ListFeaturedResultsSets",
-        "AWS::Kendra::FeaturedResultsSet",
-    ),
-    operation(
-        "kendra",
-        "ListAccessControlConfigurations",
-        "AWS::ApiOnly::KendraAccessControlConfiguration",
-    ),
+pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![
+    "guardduty" => {
+        "ListFilters" => "AWS::GuardDuty::Filter",
+        "ListPublishingDestinations" => "AWS::GuardDuty::PublishingDestination",
+    },
+    "identitystore" => {
+        "ListGroups" => "AWS::IdentityStore::Group",
+    },
+    "greengrass" => {
+        "ListConnectorDefinitionVersions" => "AWS::Greengrass::ConnectorDefinitionVersion",
+        "ListCoreDefinitionVersions" => "AWS::Greengrass::CoreDefinitionVersion",
+        "ListDeviceDefinitionVersions" => "AWS::Greengrass::DeviceDefinitionVersion",
+        "ListFunctionDefinitionVersions" => "AWS::Greengrass::FunctionDefinitionVersion",
+        "ListLoggerDefinitionVersions" => "AWS::Greengrass::LoggerDefinitionVersion",
+        "ListResourceDefinitionVersions" => "AWS::Greengrass::ResourceDefinitionVersion",
+        "ListSubscriptionDefinitionVersions" => "AWS::Greengrass::SubscriptionDefinitionVersion",
+        "ListGroupVersions" => "AWS::Greengrass::GroupVersion",
+    },
+    "keyspaces" => {
+        "ListTypes" => "AWS::Cassandra::Type",
+    },
+    "kafka" => {
+        "ListTopics" => "AWS::MSK::Topic",
+        "ListChannels" => "AWS::MSK::Channel",
+        "ListConfigurationRevisions" => "AWS::ApiOnly::MSKConfigurationRevision",
+    },
+    "kendra" => {
+        "ListDataSources" => "AWS::Kendra::DataSource",
+        "ListFaqs" => "AWS::Kendra::Faq",
+        "ListExperiences" => "AWS::ApiOnly::KendraExperience",
+        "ListQuerySuggestionsBlockLists" => "AWS::Kendra::QuerySuggestionsBlockList",
+        "ListThesauri" => "AWS::Kendra::Thesaurus",
+        "ListFeaturedResultsSets" => "AWS::Kendra::FeaturedResultsSet",
+        "ListAccessControlConfigurations" => "AWS::ApiOnly::KendraAccessControlConfiguration",
+    },
 ];
 
 pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = relation_rows![

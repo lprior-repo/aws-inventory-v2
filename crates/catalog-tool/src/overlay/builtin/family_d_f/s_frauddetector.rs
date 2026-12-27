@@ -1,61 +1,29 @@
-use super::support::{corr, entries, karn, op, reviewed_with_model_deferrals, tok};
+use super::support::{corr, inventory_rows, karn, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "frauddetector",
-        entries(&[
-            op("GetDetectors", "detectors", karn("arn"), tok("nextToken")).query(&[
-                "arn",
-                "detectorId",
-                "eventTypeName",
-            ]),
-            op(
-                "GetEntityTypes",
-                "entityTypes",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .query(&["arn", "name"]),
-            op("GetEventTypes", "eventTypes", karn("arn"), tok("nextToken"))
-                .query(&["arn", "name"]),
-            op("GetLabels", "labels", karn("arn"), tok("nextToken")).query(&["arn", "name"]),
-            op("GetModels", "models", karn("arn"), tok("nextToken")).query(&[
-                "arn",
-                "modelId",
-                "modelType",
-                "eventTypeName",
-            ]),
-            op("GetOutcomes", "outcomes", karn("arn"), tok("nextToken")).query(&["arn", "name"]),
-            op("GetListsMetadata", "lists", karn("arn"), tok("nextToken")).query(&[
-                "arn",
-                "name",
-                "variableType",
-            ]),
-            op(
-                "GetBatchImportJobs",
-                "batchImports",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .query(&["arn", "jobId", "status", "iamRoleArn"]),
-            op(
-                "GetBatchPredictionJobs",
-                "batchPredictions",
-                karn("arn"),
-                tok("nextToken"),
-            )
-            .query(&["arn", "jobId", "status", "iamRoleArn"]),
-            op(
-                "DescribeDetector",
-                "detectorVersionSummaries",
-                corr(&["detectorId"], &["detectorVersionId"]),
-                tok("nextToken"),
-            )
-            .bind(&[("detectorId", "GetDetectors", "detectorId")])
-            .query(&["detectorVersionId", "status"]),
-        ])?,
+        inventory_rows! {
+            "GetDetectors" => listed("detectors", karn("arn"), tok("nextToken"),
+                &["arn", "detectorId", "eventTypeName"]),
+            "GetEntityTypes" => listed("entityTypes", karn("arn"), tok("nextToken"), &["arn", "name"]),
+            "GetEventTypes" => listed("eventTypes", karn("arn"), tok("nextToken"), &["arn", "name"]),
+            "GetLabels" => listed("labels", karn("arn"), tok("nextToken"), &["arn", "name"]),
+            "GetModels" => listed("models", karn("arn"), tok("nextToken"),
+                &["arn", "modelId", "modelType", "eventTypeName"]),
+            "GetOutcomes" => listed("outcomes", karn("arn"), tok("nextToken"), &["arn", "name"]),
+            "GetListsMetadata" => listed("lists", karn("arn"), tok("nextToken"),
+                &["arn", "name", "variableType"]),
+            "GetBatchImportJobs" => listed("batchImports", karn("arn"), tok("nextToken"),
+                &["arn", "jobId", "status", "iamRoleArn"]),
+            "GetBatchPredictionJobs" => listed("batchPredictions", karn("arn"), tok("nextToken"),
+                &["arn", "jobId", "status", "iamRoleArn"]),
+            "DescribeDetector" => bound("detectorVersionSummaries",
+                corr(&["detectorId"], &["detectorVersionId"]), tok("nextToken"),
+                &[("detectorId", "GetDetectors", "detectorId")], &["detectorVersionId", "status"]),
+        }?,
         &[
             super::s_frauddetector_decisions_0::ENTRIES,
             super::s_frauddetector_decisions_1::ENTRIES,
@@ -74,58 +42,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 // Explicit deferrals; use the pinned model only to render their diagnostics.
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "BatchCreateVariable",
-    "BatchGetVariable",
-    "CancelBatchImportJob",
-    "CancelBatchPredictionJob",
-    "CreateBatchImportJob",
-    "CreateBatchPredictionJob",
-    "CreateDetectorVersion",
-    "CreateList",
-    "CreateModel",
-    "CreateModelVersion",
-    "CreateRule",
-    "CreateVariable",
-    "DeleteBatchImportJob",
-    "DeleteBatchPredictionJob",
-    "DeleteDetector",
-    "DeleteDetectorVersion",
-    "DeleteEntityType",
-    "DeleteEvent",
-    "DeleteEventType",
-    "DeleteEventsByEventType",
-    "DeleteExternalModel",
-    "DeleteLabel",
-    "DeleteList",
-    "DeleteModel",
-    "DeleteModelVersion",
-    "DeleteOutcome",
-    "DeleteRule",
-    "DeleteVariable",
-    "GetDeleteEventsByEventTypeStatus",
-    "GetDetectorVersion",
-    "GetModelVersion",
-    "ListTagsForResource",
-    "PutDetector",
-    "PutEntityType",
-    "PutEventType",
-    "PutExternalModel",
-    "PutKMSEncryptionKey",
-    "PutLabel",
-    "PutOutcome",
-    "SendEvent",
-    "TagResource",
-    "UntagResource",
-    "UpdateDetectorVersion",
-    "UpdateDetectorVersionMetadata",
-    "UpdateDetectorVersionStatus",
-    "UpdateEventLabel",
-    "UpdateList",
-    "UpdateModel",
-    "UpdateModelVersion",
-    "UpdateModelVersionStatus",
-    "UpdateRuleMetadata",
-    "UpdateRuleVersion",
-    "UpdateVariable",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    BatchCreateVariable, BatchGetVariable, CancelBatchImportJob, CancelBatchPredictionJob,
+    CreateBatchImportJob, CreateBatchPredictionJob, CreateDetectorVersion, CreateList, CreateModel,
+    CreateModelVersion, CreateRule, CreateVariable, DeleteBatchImportJob, DeleteBatchPredictionJob,
+    DeleteDetector, DeleteDetectorVersion, DeleteEntityType, DeleteEvent, DeleteEventType,
+    DeleteEventsByEventType, DeleteExternalModel, DeleteLabel, DeleteList, DeleteModel,
+    DeleteModelVersion, DeleteOutcome, DeleteRule, DeleteVariable, GetDeleteEventsByEventTypeStatus,
+    GetDetectorVersion, GetModelVersion, ListTagsForResource, PutDetector, PutEntityType,
+    PutEventType, PutExternalModel, PutKMSEncryptionKey, PutLabel, PutOutcome, SendEvent,
+    TagResource, UntagResource, UpdateDetectorVersion, UpdateDetectorVersionMetadata,
+    UpdateDetectorVersionStatus, UpdateEventLabel, UpdateList, UpdateModel, UpdateModelVersion,
+    UpdateModelVersionStatus, UpdateRuleMetadata, UpdateRuleVersion, UpdateVariable,
+}

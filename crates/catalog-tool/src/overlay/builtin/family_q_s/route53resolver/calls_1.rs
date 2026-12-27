@@ -1,16 +1,16 @@
-use super::super::construction::{Inventory, ResourceIdentity};
+use super::super::construction::Inventory;
 
 pub(super) const CALLS: &[Inventory] = &[
-    Inventory {
-        operation: "ListResolverConfigs",
-        items: "ResolverConfigs",
-        identity: ResourceIdentity::Key(&["Id"]),
-        ..Inventory::NEXT_REGION
-    },
-    Inventory {
-        operation: "ListResolverDnssecConfigs",
-        items: "ResolverDnssecConfigs",
-        identity: ResourceIdentity::Key(&["Id"]),
-        ..Inventory::NEXT_REGION
-    },
+    Inventory::key(
+        "ListResolverConfigs",
+        "ResolverConfigs",
+        &["Id"],
+        Inventory::NEXT_REGION,
+    ),
+    Inventory::key(
+        "ListResolverDnssecConfigs",
+        "ResolverDnssecConfigs",
+        &["Id"],
+        Inventory::NEXT_REGION,
+    ),
 ];

@@ -722,7 +722,7 @@ fn write_array_field<T>(
     writer: &mut JsonSizeWriter,
     key: &str,
     items: &[T],
-    mut to_value: impl FnMut(&T) -> Value,
+    to_value: impl FnMut(&T) -> Value,
     comma: bool,
 ) -> Result<(), JsonError> {
     if comma {
@@ -730,17 +730,18 @@ fn write_array_field<T>(
     }
     write_json_serialized(writer, key)?;
     write_json_bytes(writer, b":")?;
-    write_json_bytes(writer, b"[")?;
-    for (index, item) in items.iter().enumerate() {
-        if index > 0 {
-            write_json_bytes(writer, b",")?;
-        }
-        write_json_serialized(writer, &to_value(item))?;
-    }
-    write_json_bytes(writer, b"]")
+    write_json_array_body(writer, items, to_value)
 }
 
 fn write_json_array<T>(
+    writer: &mut JsonSizeWriter,
+    items: &[T],
+    to_value: impl FnMut(&T) -> Value,
+) -> Result<(), JsonError> {
+    write_json_array_body(writer, items, to_value)
+}
+
+fn write_json_array_body<T>(
     writer: &mut JsonSizeWriter,
     items: &[T],
     mut to_value: impl FnMut(&T) -> Value,
