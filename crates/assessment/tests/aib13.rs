@@ -1379,3 +1379,107 @@ fn empty_bill_region_is_allocated_as_its_own_scope_but_caller_charges_still_requ
         Err(AccountAllocationError::InvalidGroupingIdentity)
     );
 }
+
+fn extreme_allocation_charge(
+    source_id: &'static str,
+    amount: i128,
+    category: ChargeCategory,
+) -> AccountCharge<'static, 'static> {
+    AccountCharge::new(AccountChargeInput {
+        source_id,
+        account_id: Some("123456789012"),
+        period: BillingPeriod::parse("2026-01").expect("valid month"),
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(amount, Currency::USD),
+        category,
+    })
+    .expect("valid extreme charge")
+}
+
+fn assert_extreme_allocation_totals(
+    totals: &AccountCategoryTotals<'_, '_>,
+    expected: i128,
+    count: usize,
+) {
+    assert_eq!(totals.accounts().len(), 1);
+    assert_eq!(totals.scopes().len(), 1);
+    let account = &totals.accounts()[0];
+    let scope = &totals.scopes()[0];
+    assert_eq!(account.amount().scaled_units(), expected);
+    assert_eq!(account.line_count(), count);
+    assert_eq!(scope.source_total().scaled_units(), expected);
+    assert_eq!(scope.attributed_total().scaled_units(), expected);
+    assert_eq!(scope.unallocated_total().scaled_units(), 0);
+    assert_eq!(scope.source_line_count(), count);
+    assert_eq!(scope.attributed_line_count(), count);
+    assert_eq!(scope.unallocated_line_count(), 0);
+}
+
+#[test]
+fn negative_prefix_underflow_cancels_to_exact_min_in_every_permutation() {
+    let charges = [
+        extreme_allocation_charge("negative-min", i128::MIN, ChargeCategory::Usage),
+        extreme_allocation_charge("negative-one", -1, ChargeCategory::Credit),
+        extreme_allocation_charge("positive-one", 1, ChargeCategory::Refund),
+    ];
+    assert_eq!(
+        allocate_account_charges(&charges[..2]),
+        Err(AccountAllocationError::Overflow),
+    );
+    for [a, b, c] in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let candidate = [charges[a], charges[b], charges[c]];
+        let totals =
+            allocate_account_charges(&candidate).expect("representable exact negative total");
+        assert_extreme_allocation_totals(&totals, i128::MIN, 3);
+        let categories: Vec<_> = totals
+            .categories()
+            .iter()
+            .map(|v| (v.category(), v.amount().scaled_units()))
+            .collect();
+        assert_eq!(
+            categories,
+            vec![
+                (ChargeCategory::Usage, i128::MIN),
+                (ChargeCategory::Credit, -1),
+                (ChargeCategory::Refund, 1),
+            ]
+        );
+    }
+}
+
+#[test]
+fn wide_same_category_excursion_cancels_to_zero_across_rotations() {
+    let charges = [
+        extreme_allocation_charge("wide-min-a", i128::MIN, ChargeCategory::Usage),
+        extreme_allocation_charge("wide-min-b", i128::MIN, ChargeCategory::Usage),
+        extreme_allocation_charge("wide-min-c", i128::MIN, ChargeCategory::Usage),
+        extreme_allocation_charge("wide-max-a", i128::MAX, ChargeCategory::Usage),
+        extreme_allocation_charge("wide-max-b", i128::MAX, ChargeCategory::Usage),
+        extreme_allocation_charge("wide-max-c", i128::MAX, ChargeCategory::Usage),
+        extreme_allocation_charge("wide-offset", 3, ChargeCategory::Usage),
+    ];
+    let mut permuted = charges;
+    for _ in 0..charges.len() {
+        for candidate in [permuted, {
+            let mut reversed = permuted;
+            reversed.reverse();
+            reversed
+        }] {
+            let totals = allocate_account_charges(&candidate).expect("exact wide zero");
+            assert_extreme_allocation_totals(&totals, 0, charges.len());
+            assert_eq!(totals.categories().len(), 1);
+            assert_eq!(totals.categories()[0].amount().scaled_units(), 0);
+            assert_eq!(totals.categories()[0].line_count(), charges.len());
+        }
+        permuted.rotate_left(1);
+    }
+}
