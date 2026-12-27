@@ -12,24 +12,11 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "DeleteGatewayTarget",
-            &["gatewayIdentifier", "targetId"],
-            "Deletes a gateway target. You cannot delete a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail before…",
-        ),
         (
             "GetBrowser",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("browserId")?,
-                    Binding::From {
-                        operation: name("ListBrowsers")?,
-                        path: path("browserId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("browserId", "ListBrowsers", "browserId")?,
                 queryable: vec![path("browserArn")?],
                 ..super::regional_arn("$", "browserArn", None)?
             },
@@ -38,52 +25,34 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetCodeInterpreter",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("codeInterpreterId")?,
-                    Binding::From {
-                        operation: name("ListCodeInterpreters")?,
-                        path: path("codeInterpreterId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding(
+                    "codeInterpreterId",
+                    "ListCodeInterpreters",
+                    "codeInterpreterId",
+                )?,
                 queryable: vec![path("codeInterpreterArn")?],
                 ..super::regional_arn("$", "codeInterpreterArn", None)?
             },
-        ),
-        reviewed_missing_binding(
-            "GetDataset",
-            &["datasetId"],
-            "Retrieves dataset metadata. Use the datasetVersion query parameter to retrieve a specific version's metadata. If absent, defaults to DRAFT. For paginated example content, use ListDatasetExamples .",
         ),
         (
             "GetAgentInsightStore",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("agentInsightStoreId")?,
-                    Binding::From {
-                        operation: name("ListAgentInsightStores")?,
-                        path: path("agentInsightStoreId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding(
+                    "agentInsightStoreId",
+                    "ListAgentInsightStores",
+                    "agentInsightStoreId",
+                )?,
                 queryable: vec![path("agentInsightStoreArn")?],
                 ..super::regional_arn("$", "agentInsightStoreArn", None)?
             },
         ),
-        (
+        arn_listing(
             "ListAgentInsightStores",
-            OperationOverlay {
-                queryable: vec![path("agentInsightStoreArn")?],
-                ..super::regional_arn(
-                    "agentInsightStores",
-                    "agentInsightStoreArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
+            "agentInsightStores",
+            "agentInsightStoreArn",
+            "nextToken",
+        )?,
     ])
 }
 
@@ -91,24 +60,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     Ok(vec![
         ("GetMemory", denied(DenyReason::Content)),
         (
-            "GetTokenVault",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is kmsConfiguration, lastModifiedDate; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves information about a token vault.",
-            ),
-        ),
-        (
             "ListAgentRuntimeEndpoints",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("agentRuntimeId")?,
-                    Binding::From {
-                        operation: name("ListAgentRuntimes")?,
-                        path: path("agentRuntimeId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("agentRuntimeId", "ListAgentRuntimes", "agentRuntimeId")?,
                 queryable: vec![path("agentRuntimeEndpointArn")?],
                 ..super::regional_arn(
                     "runtimeEndpoints",
@@ -140,28 +95,18 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        arn_listing(
             "ListApiKeyCredentialProviders",
-            OperationOverlay {
-                queryable: vec![path("credentialProviderArn")?],
-                ..super::regional_arn(
-                    "credentialProviders",
-                    "credentialProviderArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        (
+            "credentialProviders",
+            "credentialProviderArn",
+            "nextToken",
+        )?,
+        arn_listing(
             "ListBrowserProfiles",
-            OperationOverlay {
-                queryable: vec![path("profileArn")?],
-                ..super::regional_arn(
-                    "profileSummaries",
-                    "profileArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
+            "profileSummaries",
+            "profileArn",
+            "nextToken",
+        )?,
     ])
 }
 
@@ -181,17 +126,12 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        arn_listing(
             "ListCapacityProviders",
-            OperationOverlay {
-                queryable: vec![path("capacityProviderArn")?],
-                ..super::regional_arn(
-                    "capacityProviders",
-                    "capacityProviderArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
+            "capacityProviders",
+            "capacityProviderArn",
+            "nextToken",
+        )?,
         (
             "ListCodeInterpreters",
             OperationOverlay {
@@ -212,24 +152,18 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Lists immutable configuration bundle versions rather than current bundle resource inventory.",
             ),
         ),
-        (
+        arn_listing(
             "ListConfigurationBundles",
-            OperationOverlay {
-                queryable: vec![path("bundleArn")?],
-                ..super::regional_arn("bundles", "bundleArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
+            "bundles",
+            "bundleArn",
+            "nextToken",
+        )?,
+        arn_listing(
             "ListConsentPortals",
-            OperationOverlay {
-                queryable: vec![path("consentPortalArn")?],
-                ..super::regional_arn(
-                    "consentPortals",
-                    "consentPortalArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
+            "consentPortals",
+            "consentPortalArn",
+            "nextToken",
+        )?,
         (
             "ListDatasetExamples",
             deferred(
@@ -242,13 +176,7 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Lists immutable published dataset versions rather than current dataset resource inventory.",
             ),
         ),
-        (
-            "ListDatasets",
-            OperationOverlay {
-                queryable: vec![path("datasetArn")?],
-                ..super::regional_arn("datasets", "datasetArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
+        arn_listing("ListDatasets", "datasets", "datasetArn", "nextToken")?,
         (
             "ListEvaluators",
             deferred(
@@ -381,3 +309,9 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateRegistryRecordStatus",
     "UpdateWorkloadIdentity",
 ];
+
+reviewed_deferrals! {
+    "DeleteGatewayTarget" => Requires(&["gatewayIdentifier", "targetId"], "Deletes a gateway target. You cannot delete a target that is in a pending authorization state ( CREATE_PENDING_AUTH , UPDATE_PENDING_AUTH , or SYNCHRONIZE_PENDING_AUTH ). Wait for the authorization to complete or fail before…"),
+    "GetDataset" => Requires(&["datasetId"], "Retrieves dataset metadata. Use the datasetVersion query parameter to retrieve a specific version's metadata. If absent, defaults to DRAFT. For paginated example content, use ListDatasetExamples ."),
+    "GetTokenVault" => Output("kmsConfiguration, lastModifiedDate", "Retrieves information about a token vault."),
+}

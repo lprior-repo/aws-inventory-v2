@@ -1,11 +1,11 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
-const GROUPS: &[Group] = &[Group {
-    operations: &[
+const GROUPS: &[Group] = &[Group::deny(
+    &[
         "BatchGetTokenBalance",
         "GetAssetContract",
         "GetTokenBalance",
@@ -16,9 +16,8 @@ const GROUPS: &[Group] = &[Group {
         "ListTransactionEvents",
         "ListTransactions",
     ],
-    class: OverlayClass::Deny(DenyReason::Paid),
-    reason: None,
-}];
+    DenyReason::Paid,
+)];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     compile("managedblockchain-query", GROUPS, &[])

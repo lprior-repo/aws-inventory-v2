@@ -1,36 +1,25 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &["CreateHomeRegionControl", "DeleteHomeRegionControl"],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetHomeRegion"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
+    Group::deny(
+        &["CreateHomeRegionControl", "DeleteHomeRegionControl"],
+        DenyReason::Mutating,
+    ),
+    Group::summary(&["GetHomeRegion"]),
 ];
 
-const RESOURCES: &[Resource] = &[Resource {
-    operation: "DescribeHomeRegionControls",
-    items: "HomeRegionControls",
-    id: Id::Key(&["ControlId"]),
-    scope: Scope::HomeRegion,
-    tokens: Some(("NextToken", "NextToken")),
-    query: &["ControlId", "HomeRegion"],
-    tags: None,
-    bindings: &[],
-    fixed: &[],
-}];
+const RESOURCES: &[Resource] = &[Resource::home_region_inventory(
+    "DescribeHomeRegionControls",
+    "HomeRegionControls",
+    Id::Key(&["ControlId"]),
+    Some(("NextToken", "NextToken")),
+    &["ControlId", "HomeRegion"],
+    None,
+)];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     compile("migrationhub-config", GROUPS, RESOURCES)

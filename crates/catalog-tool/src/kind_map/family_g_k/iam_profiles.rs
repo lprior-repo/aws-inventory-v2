@@ -1,7 +1,6 @@
+use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::operation;
-use crate::kind_map::{
-    CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource, RelationTarget,
-};
+use crate::kind_map::{CfnMapping, OperationMapping, RelationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] =
     &[CfnMapping::canonical("AWS::IAM::InstanceProfile")];
@@ -14,12 +13,4 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
         "AWS::IAM::InstanceProfile",
     ),
 ];
-pub(super) const RELATIONS: &[RelationMapping<'static>] = &[RelationMapping {
-    source_kind: "AWS::IAM::InstanceProfile",
-    source: RelationSource::Request(RelationPath::Fields("RoleName")),
-    target_kind: "AWS::IAM::Role",
-    target: RelationTarget::SelectedOutput(RelationPath::Fields("RoleName")),
-    relation: "HAS_ROLE",
-    scope: "account",
-    guard: None,
-}];
+pub(super) const RELATIONS: &[RelationMapping<'static>] = relation_rows![request_account => "AWS::IAM::InstanceProfile" => "RoleName" => "AWS::IAM::Role" => "RoleName" => "HAS_ROLE",];

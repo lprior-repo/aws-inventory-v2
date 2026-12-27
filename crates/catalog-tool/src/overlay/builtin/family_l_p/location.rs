@@ -53,27 +53,12 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Paid,
     ),
-    Group::defer(
-        &["DescribeGeofenceCollection"],
-        "Expansion requires request context (CollectionName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["DescribeGeofenceCollection"], "CollectionName"),
     Group::deny(&["DescribeKey"], DenyReason::Secret),
-    Group::defer(
-        &["DescribeMap"],
-        "Expansion requires request context (MapName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribePlaceIndex"],
-        "Expansion requires request context (IndexName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeRouteCalculator"],
-        "Expansion requires request context (CalculatorName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeTracker", "ListTrackerConsumers"],
-        "Expansion requires request context (TrackerName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["DescribeMap"], "MapName"),
+    Group::context(&["DescribePlaceIndex"], "IndexName"),
+    Group::context(&["DescribeRouteCalculator"], "CalculatorName"),
+    Group::context(&["DescribeTracker", "ListTrackerConsumers"], "TrackerName"),
     Group::deny(
         &[
             "GetDevicePosition",
@@ -88,22 +73,10 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Content,
     ),
-    Group::defer(
-        &["GetJob"],
-        "Expansion requires request context (JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListJobs", "ListKeys"],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["VerifyDevicePosition"],
-        "Expansion requires request context (TrackerName, DeviceState); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["GetJob"], "JobId"),
+    Group::summary(&["ListJobs", "ListKeys"]),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(&["VerifyDevicePosition"], "TrackerName, DeviceState"),
 ];
 
 const RESOURCES: &[Resource] = &[

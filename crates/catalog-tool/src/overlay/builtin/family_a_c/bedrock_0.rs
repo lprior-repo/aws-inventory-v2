@@ -1,72 +1,12 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "BatchDeleteEvaluationJob",
-            &["jobIdentifiers"],
-            "Deletes a batch of evaluation jobs. An evaluation job can only be deleted if it has following status FAILED , COMPLETED , and STOPPED . You can request up to 25 model evaluation jobs be deleted in a single request.",
-        ),
-        reviewed_missing_binding(
-            "CreateModelCopyJob",
-            &["sourceModelArn", "targetModelName"],
-            "Copies a model to another region so that it can be used there. For more information, see Copy models to be used in other regions in the Amazon Bedrock User Guide .",
-        ),
-        reviewed_missing_binding(
-            "CreateProvisionedModelThroughput",
-            &["modelUnits", "provisionedModelName", "modelId"],
-            "Creates dedicated throughput for a base or custom model with the model units and for the duration that you specify. For pricing details, see Amazon Bedrock Pricing . For more information, see Provisioned Throughput in the Amazon…",
-        ),
-        reviewed_missing_binding(
-            "DeleteCustomModel",
-            &["modelIdentifier"],
-            "Deletes a custom model that you created earlier. For more information, see Custom models in the Amazon Bedrock User Guide .",
-        ),
-        reviewed_missing_binding(
-            "DeleteImportedModel",
-            &["modelIdentifier"],
-            "Deletes a custom model that you imported earlier. For more information, see Import a customized model in the Amazon Bedrock User Guide .",
-        ),
-        reviewed_missing_binding(
-            "DeleteInferenceProfile",
-            &["inferenceProfileIdentifier"],
-            "Deletes an application inference profile. For more information, see Increase throughput and resilience with cross-region inference in Amazon Bedrock . in the Amazon Bedrock User Guide.",
-        ),
-        (
-            "DeleteModelInvocationLoggingConfiguration",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Delete the invocation logging.",
-            ),
-        ),
-        reviewed_missing_binding(
-            "DeleteProvisionedModelThroughput",
-            &["provisionedModelId"],
-            "Deletes a Provisioned Throughput. You can't delete a Provisioned Throughput before the commitment term is over. For more information, see Provisioned Throughput in the Amazon Bedrock User Guide .",
-        ),
-        (
-            "GetAccountDataRetention",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is mode, updatedAt; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the account-wide data retention mode for Amazon Bedrock.",
-            ),
-        ),
-    ])
-}
-
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
             "GetCustomModel",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("modelIdentifier")?,
-                    Binding::From {
-                        operation: name("ListCustomModels")?,
-                        path: path("modelArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("modelIdentifier", "ListCustomModels", "modelArn")?,
                 queryable: vec![path("modelArn")?],
                 ..super::regional_arn("$", "modelArn", None)?
             },
@@ -75,102 +15,47 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetImportedModel",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("modelIdentifier")?,
-                    Binding::From {
-                        operation: name("ListImportedModels")?,
-                        path: path("modelArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("modelIdentifier", "ListImportedModels", "modelArn")?,
                 queryable: vec![path("modelArn")?],
                 ..super::regional_arn("$", "modelArn", None)?
             },
-        ),
-        reviewed_missing_binding(
-            "GetInferenceProfile",
-            &["inferenceProfileIdentifier"],
-            "Gets information about an inference profile. For more information, see Increase throughput and resilience with cross-region inference in Amazon Bedrock . in the Amazon Bedrock User Guide.",
-        ),
-        reviewed_missing_binding(
-            "GetModelCopyJob",
-            &["jobArn"],
-            "Retrieves information about a model copy job. For more information, see Copy models to be used in other regions in the Amazon Bedrock User Guide .",
-        ),
-        reviewed_missing_binding(
-            "GetModelCustomizationJob",
-            &["jobIdentifier"],
-            "Retrieves the properties associated with a model-customization job, including the status of the job. For more information, see Custom models in the Amazon Bedrock User Guide .",
-        ),
-        reviewed_missing_binding(
-            "GetModelImportJob",
-            &["jobIdentifier"],
-            "Retrieves the properties associated with import model job, including the status of the job. For more information, see Import a customized model in the Amazon Bedrock User Guide .",
-        ),
-        (
-            "GetModelInvocationLoggingConfiguration",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is loggingConfig; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Get the current configuration values for model invocation logging.",
-            ),
         ),
         (
             "GetProvisionedModelThroughput",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("provisionedModelId")?,
-                    Binding::From {
-                        operation: name("ListProvisionedModelThroughputs")?,
-                        path: path("provisionedModelArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding(
+                    "provisionedModelId",
+                    "ListProvisionedModelThroughputs",
+                    "provisionedModelArn",
+                )?,
                 queryable: vec![path("provisionedModelArn")?],
                 ..super::regional_arn("$", "provisionedModelArn", None)?
             },
-        ),
-        (
-            "GetUseCaseForModelAccess",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is formData; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Get usecase for model access.",
-            ),
         ),
     ])
 }
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        arn_listing(
             "ListAdvancedPromptOptimizationJobs",
-            OperationOverlay {
-                queryable: vec![path("jobArn")?],
-                ..super::regional_arn("jobSummaries", "jobArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
+            "jobSummaries",
+            "jobArn",
+            "nextToken",
+        )?,
+        arn_listing(
             "ListAutomatedReasoningPolicies",
-            OperationOverlay {
-                queryable: vec![path("policyArn")?],
-                ..super::regional_arn(
-                    "automatedReasoningPolicySummaries",
-                    "policyArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        (
+            "automatedReasoningPolicySummaries",
+            "policyArn",
+            "nextToken",
+        )?,
+        arn_listing(
             "ListCustomModelDeployments",
-            OperationOverlay {
-                queryable: vec![path("customModelDeploymentArn")?],
-                ..super::regional_arn(
-                    "modelDeploymentSummaries",
-                    "customModelDeploymentArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
+            "modelDeploymentSummaries",
+            "customModelDeploymentArn",
+            "nextToken",
+        )?,
         (
             "ListCustomModels",
             OperationOverlay {
@@ -185,43 +70,14 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListEnforcedGuardrailsConfiguration",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is guardrailsConfig; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the account-level enforced guardrail configurations.",
-            ),
-        ),
-        (
-            "ListEvaluationJobs",
-            OperationOverlay {
-                queryable: vec![path("jobArn")?],
-                ..super::regional_arn("jobSummaries", "jobArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListFoundationModels",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is modelSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists Amazon Bedrock foundation models that you can use. You can filter the results with the request parameters. For more information, see Foundation models in the Amazon Bedrock User Guide .",
-            ),
-        ),
-        (
-            "ListGuardrails",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("guardrails", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
+        arn_listing("ListEvaluationJobs", "jobSummaries", "jobArn", "nextToken")?,
+        arn_listing("ListGuardrails", "guardrails", "arn", "nextToken")?,
+        arn_listing(
             "ListImportedModels",
-            OperationOverlay {
-                queryable: vec![path("modelArn")?],
-                ..super::regional_arn(
-                    "modelSummaries",
-                    "modelArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
+            "modelSummaries",
+            "modelArn",
+            "nextToken",
+        )?,
         (
             "ListInferenceProfiles",
             OperationOverlay {
@@ -244,61 +100,36 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        arn_listing(
             "ListMarketplaceModelEndpoints",
-            OperationOverlay {
-                queryable: vec![path("endpointArn")?],
-                ..super::regional_arn(
-                    "marketplaceModelEndpoints",
-                    "endpointArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        (
+            "marketplaceModelEndpoints",
+            "endpointArn",
+            "nextToken",
+        )?,
+        arn_listing(
             "ListModelCopyJobs",
-            OperationOverlay {
-                queryable: vec![path("jobArn")?],
-                ..super::regional_arn(
-                    "modelCopyJobSummaries",
-                    "jobArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        (
+            "modelCopyJobSummaries",
+            "jobArn",
+            "nextToken",
+        )?,
+        arn_listing(
             "ListModelCustomizationJobs",
-            OperationOverlay {
-                queryable: vec![path("jobArn")?],
-                ..super::regional_arn(
-                    "modelCustomizationJobSummaries",
-                    "jobArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        (
+            "modelCustomizationJobSummaries",
+            "jobArn",
+            "nextToken",
+        )?,
+        arn_listing(
             "ListModelImportJobs",
-            OperationOverlay {
-                queryable: vec![path("jobArn")?],
-                ..super::regional_arn(
-                    "modelImportJobSummaries",
-                    "jobArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        (
+            "modelImportJobSummaries",
+            "jobArn",
+            "nextToken",
+        )?,
+        arn_listing(
             "ListModelInvocationJobs",
-            OperationOverlay {
-                queryable: vec![path("jobArn")?],
-                ..super::regional_arn(
-                    "invocationJobSummaries",
-                    "jobArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
+            "invocationJobSummaries",
+            "jobArn",
+            "nextToken",
+        )?,
         (
             "ListPromptRouters",
             OperationOverlay {
@@ -312,62 +143,12 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        arn_listing(
             "ListProvisionedModelThroughputs",
-            OperationOverlay {
-                queryable: vec![path("provisionedModelArn")?],
-                ..super::regional_arn(
-                    "provisionedModelSummaries",
-                    "provisionedModelArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        reviewed_missing_binding(
-            "ListTagsForResource",
-            &["resourceARN"],
-            "List the tags associated with the specified resource. For more information, see Tagging resources in the Amazon Bedrock User Guide .",
-        ),
-    ])
-}
-
-pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "StopModelCustomizationJob",
-            &["jobIdentifier"],
-            "Stops an active model customization job. For more information, see Custom models in the Amazon Bedrock User Guide .",
-        ),
-        reviewed_missing_binding(
-            "StopModelInvocationJob",
-            &["jobIdentifier"],
-            "Stops a batch inference job. You're only charged for tokens that were already processed. For more information, see Stop a batch inference job .",
-        ),
-        reviewed_missing_binding(
-            "TagResource",
-            &["resourceARN", "tags"],
-            "Associate tags with a resource. For more information, see Tagging resources in the Amazon Bedrock User Guide .",
-        ),
-        reviewed_missing_binding(
-            "UntagResource",
-            &["resourceARN", "tagKeys"],
-            "Remove one or more tags from a resource. For more information, see Tagging resources in the Amazon Bedrock User Guide .",
-        ),
-        reviewed_missing_binding(
-            "UpdateGuardrail",
-            &[
-                "guardrailIdentifier",
-                "name",
-                "blockedInputMessaging",
-                "blockedOutputsMessaging",
-            ],
-            "Updates a guardrail with the values you specify. Specify a name and optional description . Specify messages for when the guardrail successfully blocks a prompt or a model response in the blockedInputMessaging and…",
-        ),
-        reviewed_missing_binding(
-            "UpdateProvisionedModelThroughput",
-            &["provisionedModelId"],
-            "Updates the name or associated model for a Provisioned Throughput. For more information, see Provisioned Throughput in the Amazon Bedrock User Guide .",
-        ),
+            "provisionedModelSummaries",
+            "provisionedModelArn",
+            "nextToken",
+        )?,
     ])
 }
 
@@ -442,55 +223,31 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
 ];
 pub(super) fn part_5() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "ListProjects",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("projectSummaries", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
+        arn_listing("ListProjects", "projectSummaries", "arn", "nextToken")?,
         (
             "GetProject",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("projectIdentifier")?,
-                    Binding::From {
-                        operation: name("ListProjects")?,
-                        path: path("arn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("projectIdentifier", "ListProjects", "arn")?,
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("$", "arn", None)?
             },
         ),
-        (
+        key_listing(
             "ListTrustedAccessPrograms",
-            OperationOverlay {
-                queryable: vec![path("programId")?],
-                ..read(
-                    "programSummaries",
-                    Identity::Key(vec![path("programId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+            "programSummaries",
+            "programId",
+            "nextToken",
+        )?,
         (
             "GetTrustedAccessProgram",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("programIdentifier")?,
-                    Binding::From {
-                        operation: name("ListTrustedAccessPrograms")?,
-                        path: path("programId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding(
+                    "programIdentifier",
+                    "ListTrustedAccessPrograms",
+                    "programId",
+                )?,
                 queryable: vec![path("programId")?],
                 ..read(
                     "$",
@@ -525,4 +282,31 @@ pub(super) fn part_5() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             denied(DenyReason::Content),
         ),
     ])
+}
+
+reviewed_deferrals! {
+    "BatchDeleteEvaluationJob" => Requires(&["jobIdentifiers"], "Deletes a batch of evaluation jobs. An evaluation job can only be deleted if it has following status FAILED , COMPLETED , and STOPPED . You can request up to 25 model evaluation jobs be deleted in a single request."),
+    "CreateModelCopyJob" => Requires(&["sourceModelArn", "targetModelName"], "Copies a model to another region so that it can be used there. For more information, see Copy models to be used in other regions in the Amazon Bedrock User Guide ."),
+    "CreateProvisionedModelThroughput" => Requires(&["modelUnits", "provisionedModelName", "modelId"], "Creates dedicated throughput for a base or custom model with the model units and for the duration that you specify. For pricing details, see Amazon Bedrock Pricing . For more information, see Provisioned Throughput in the Amazon…"),
+    "DeleteCustomModel" => Requires(&["modelIdentifier"], "Deletes a custom model that you created earlier. For more information, see Custom models in the Amazon Bedrock User Guide ."),
+    "DeleteImportedModel" => Requires(&["modelIdentifier"], "Deletes a custom model that you imported earlier. For more information, see Import a customized model in the Amazon Bedrock User Guide ."),
+    "DeleteInferenceProfile" => Requires(&["inferenceProfileIdentifier"], "Deletes an application inference profile. For more information, see Increase throughput and resilience with cross-region inference in Amazon Bedrock . in the Amazon Bedrock User Guide."),
+    "DeleteModelInvocationLoggingConfiguration" => Output("not an inventory record", "Delete the invocation logging."),
+    "DeleteProvisionedModelThroughput" => Requires(&["provisionedModelId"], "Deletes a Provisioned Throughput. You can't delete a Provisioned Throughput before the commitment term is over. For more information, see Provisioned Throughput in the Amazon Bedrock User Guide ."),
+    "GetAccountDataRetention" => Output("mode, updatedAt", "Returns the account-wide data retention mode for Amazon Bedrock."),
+    "GetInferenceProfile" => Requires(&["inferenceProfileIdentifier"], "Gets information about an inference profile. For more information, see Increase throughput and resilience with cross-region inference in Amazon Bedrock . in the Amazon Bedrock User Guide."),
+    "GetModelCopyJob" => Requires(&["jobArn"], "Retrieves information about a model copy job. For more information, see Copy models to be used in other regions in the Amazon Bedrock User Guide ."),
+    "GetModelCustomizationJob" => Requires(&["jobIdentifier"], "Retrieves the properties associated with a model-customization job, including the status of the job. For more information, see Custom models in the Amazon Bedrock User Guide ."),
+    "GetModelImportJob" => Requires(&["jobIdentifier"], "Retrieves the properties associated with import model job, including the status of the job. For more information, see Import a customized model in the Amazon Bedrock User Guide ."),
+    "GetModelInvocationLoggingConfiguration" => Output("loggingConfig", "Get the current configuration values for model invocation logging."),
+    "GetUseCaseForModelAccess" => Output("formData", "Get usecase for model access."),
+    "ListEnforcedGuardrailsConfiguration" => Output("guardrailsConfig", "Lists the account-level enforced guardrail configurations."),
+    "ListFoundationModels" => Output("modelSummaries", "Lists Amazon Bedrock foundation models that you can use. You can filter the results with the request parameters. For more information, see Foundation models in the Amazon Bedrock User Guide ."),
+    "ListTagsForResource" => Requires(&["resourceARN"], "List the tags associated with the specified resource. For more information, see Tagging resources in the Amazon Bedrock User Guide ."),
+    "StopModelCustomizationJob" => Requires(&["jobIdentifier"], "Stops an active model customization job. For more information, see Custom models in the Amazon Bedrock User Guide ."),
+    "StopModelInvocationJob" => Requires(&["jobIdentifier"], "Stops a batch inference job. You're only charged for tokens that were already processed. For more information, see Stop a batch inference job ."),
+    "TagResource" => Requires(&["resourceARN", "tags"], "Associate tags with a resource. For more information, see Tagging resources in the Amazon Bedrock User Guide ."),
+    "UntagResource" => Requires(&["resourceARN", "tagKeys"], "Remove one or more tags from a resource. For more information, see Tagging resources in the Amazon Bedrock User Guide ."),
+    "UpdateGuardrail" => Requires(&["guardrailIdentifier", "name", "blockedInputMessaging", "blockedOutputsMessaging"], "Updates a guardrail with the values you specify. Specify a name and optional description . Specify messages for when the guardrail successfully blocks a prompt or a model response in the blockedInputMessaging and…"),
+    "UpdateProvisionedModelThroughput" => Requires(&["provisionedModelId"], "Updates the name or associated model for a Provisioned Throughput. For more information, see Provisioned Throughput in the Amazon Bedrock User Guide ."),
 }

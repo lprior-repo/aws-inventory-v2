@@ -1,14 +1,13 @@
 use super::super::name;
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "ConfigureLogs",
             "CreateChannel",
             "CreateHarvestJob",
@@ -22,50 +21,24 @@ const GROUPS: &[Group] = &[
             "UpdateChannel",
             "UpdateOriginEndpoint",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeChannel", "ListChannels"],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeHarvestJob", "DescribeOriginEndpoint"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListHarvestJobs"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::deny(&["DescribeChannel", "ListChannels"], DenyReason::Secret),
+    Group::context(&["DescribeHarvestJob", "DescribeOriginEndpoint"], "Id"),
+    Group::summary(&["ListHarvestJobs"]),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
 ];
 
 const LIST_ORIGIN_ENDPOINTS: &str = "ListOriginEndpoints";
 
-const RESOURCES: &[Resource] = &[Resource {
-    operation: LIST_ORIGIN_ENDPOINTS,
-    items: "OriginEndpoints",
-    id: Id::Arn("Arn"),
-    scope: Scope::Region,
-    tokens: Some(("NextToken", "NextToken")),
-    query: &["Arn", "ChannelId", "Id", "ManifestName"],
-    tags: Some("Tags"),
-    bindings: &[],
-    fixed: &[],
-}];
+const RESOURCES: &[Resource] = &[Resource::regional_inventory(
+    LIST_ORIGIN_ENDPOINTS,
+    "OriginEndpoints",
+    Id::Arn("Arn"),
+    Some(("NextToken", "NextToken")),
+    &["Arn", "ChannelId", "Id", "ManifestName"],
+    Some("Tags"),
+)];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut overlay = compile("mediapackage", GROUPS, RESOURCES)?;

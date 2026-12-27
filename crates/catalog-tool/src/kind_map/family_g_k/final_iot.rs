@@ -1,8 +1,6 @@
+use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::operation;
-use crate::kind_map::{
-    ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
-    RelationTarget,
-};
+use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::IoT::Authorizer"),
@@ -114,32 +112,8 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
     operation("iot", "DescribeThingGroup", "AWS::IoT::ThingGroup"),
 ];
 
-pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = &[
-    RelationMapping {
-        source_kind: "AWS::IoT::SoftwarePackageVersion",
-        source: RelationSource::Request(RelationPath::Fields("packageName")),
-        target_kind: "AWS::IoT::SoftwarePackage",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("packageName")),
-        relation: "VERSION_OF",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::ApiOnly::IoTPolicyVersion",
-        source: RelationSource::Request(RelationPath::Fields("policyName")),
-        target_kind: "AWS::IoT::Policy",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("policyName")),
-        relation: "VERSION_OF",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::ApiOnly::IoTProvisioningTemplateVersion",
-        source: RelationSource::Request(RelationPath::Fields("templateName")),
-        target_kind: "AWS::IoT::ProvisioningTemplate",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("templateName")),
-        relation: "VERSION_OF",
-        scope: "account_region",
-        guard: None,
-    },
+pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = relation_rows![
+    request_account_region => "AWS::IoT::SoftwarePackageVersion" => "packageName" => "AWS::IoT::SoftwarePackage" => "packageName" => "VERSION_OF",
+    request_account_region => "AWS::ApiOnly::IoTPolicyVersion" => "policyName" => "AWS::IoT::Policy" => "policyName" => "VERSION_OF",
+    request_account_region => "AWS::ApiOnly::IoTProvisioningTemplateVersion" => "templateName" => "AWS::IoT::ProvisioningTemplate" => "templateName" => "VERSION_OF",
 ];

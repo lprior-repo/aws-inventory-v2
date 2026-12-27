@@ -1,111 +1,80 @@
-use super::support::{
-    arn_paged, bound, correlated, fixed_value, inventory, queried, reviewed_with_model_deferrals,
-    token,
-};
-use crate::overlay::{FixedValue, Identity, IdentityField, MemberPath, NameError, ServiceOverlay};
+use super::support::{corr, corr_int, entries, karn, op, reviewed_with_model_deferrals, tok};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "evs",
-        vec![
-            queried(
-                arn_paged(
-                    "ListEnvironments",
-                    "environmentSummaries",
-                    "environmentArn",
-                    "nextToken",
-                )?,
-                &[
-                    "environmentArn",
-                    "environmentId",
-                    "environmentName",
-                    "environmentStatus",
-                    "environmentState",
-                ],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListEnvironmentHosts",
-                        "environmentHosts",
-                        correlated(&["environmentId"], &["hostName"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("environmentId", "ListEnvironments", "environmentId")],
-                )?,
-                &["hostName", "ec2InstanceId", "dedicatedHostId", "hostState"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListEnvironmentConnectors",
-                        "connectors",
-                        correlated(&["environmentId"], &["connectorId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("environmentId", "ListEnvironments", "environmentId")],
-                )?,
-                &[
-                    "environmentId",
-                    "connectorId",
-                    "applianceFqdn",
-                    "secretArn",
-                    "state",
-                    "status",
-                ],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListEnvironmentVlans",
-                        "environmentVlans",
-                        Identity::CorrelatedKey(vec![
-                            IdentityField::Request(MemberPath::new("environmentId")?),
-                            IdentityField::SelectedInteger {
-                                path: MemberPath::new("vlanId")?,
-                                minimum: i64::from(i32::MIN),
-                                maximum: i64::from(i32::MAX),
-                            },
-                        ]),
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("environmentId", "ListEnvironments", "environmentId")],
-                )?,
-                &["vlanId", "cidr", "subnetId", "vlanState", "networkAclId"],
-            )?,
-            fixed_value(
-                queried(
-                    bound(
-                        inventory(
-                            "ListVmEntitlements",
-                            "entitlements",
-                            correlated(
-                                &["environmentId", "connectorId", "entitlementType"],
-                                &["vmId"],
-                            )?,
-                            token("nextToken", "nextToken")?,
-                        )?,
-                        &[
-                            ("environmentId", "ListEnvironments", "environmentId"),
-                            ("connectorId", "ListEnvironmentConnectors", "connectorId"),
-                        ],
-                    )?,
-                    &[
-                        "environmentId",
-                        "connectorId",
-                        "vmId",
-                        "vmName",
-                        "type",
-                        "status",
-                        "lastSyncedAt",
-                        "startedAt",
-                        "stoppedAt",
-                    ],
-                )?,
-                "entitlementType",
-                FixedValue::String("WINDOWS_SERVER".to_owned()),
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListEnvironments",
+                "environmentSummaries",
+                karn("environmentArn"),
+                tok("nextToken"),
+            )
+            .query(&[
+                "environmentArn",
+                "environmentId",
+                "environmentName",
+                "environmentStatus",
+                "environmentState",
+            ]),
+            op(
+                "ListEnvironmentHosts",
+                "environmentHosts",
+                corr(&["environmentId"], &["hostName"]),
+                tok("nextToken"),
+            )
+            .bind(&[("environmentId", "ListEnvironments", "environmentId")])
+            .query(&["hostName", "ec2InstanceId", "dedicatedHostId", "hostState"]),
+            op(
+                "ListEnvironmentConnectors",
+                "connectors",
+                corr(&["environmentId"], &["connectorId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("environmentId", "ListEnvironments", "environmentId")])
+            .query(&[
+                "environmentId",
+                "connectorId",
+                "applianceFqdn",
+                "secretArn",
+                "state",
+                "status",
+            ]),
+            op(
+                "ListEnvironmentVlans",
+                "environmentVlans",
+                corr_int("environmentId", "vlanId"),
+                tok("nextToken"),
+            )
+            .bind(&[("environmentId", "ListEnvironments", "environmentId")])
+            .query(&["vlanId", "cidr", "subnetId", "vlanState", "networkAclId"]),
+            op(
+                "ListVmEntitlements",
+                "entitlements",
+                corr(
+                    &["environmentId", "connectorId", "entitlementType"],
+                    &["vmId"],
+                ),
+                tok("nextToken"),
+            )
+            .bind(&[
+                ("environmentId", "ListEnvironments", "environmentId"),
+                ("connectorId", "ListEnvironmentConnectors", "connectorId"),
+            ])
+            .string("entitlementType", "WINDOWS_SERVER")
+            .query(&[
+                "environmentId",
+                "connectorId",
+                "vmId",
+                "vmName",
+                "type",
+                "status",
+                "lastSyncedAt",
+                "startedAt",
+                "stoppedAt",
+            ]),
+        ])?,
         &[super::s_evs_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,

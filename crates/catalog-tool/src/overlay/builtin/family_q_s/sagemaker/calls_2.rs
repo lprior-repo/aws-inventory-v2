@@ -1,75 +1,46 @@
 use super::super::construction::{Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListAutoMLJobs",
         items: "AutoMLJobSummaries",
         identity: ResourceIdentity::Arn("AutoMLJobArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListClusterSchedulerConfigs",
         items: "ClusterSchedulerConfigSummaries",
         identity: ResourceIdentity::Arn("ClusterSchedulerConfigArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListCompilationJobs",
         items: "CompilationJobSummaries",
         identity: ResourceIdentity::Arn("CompilationJobArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListComputeQuotas",
         items: "ComputeQuotaSummaries",
         identity: ResourceIdentity::Arn("ComputeQuotaArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListDataQualityJobDefinitions",
         items: "JobDefinitionSummaries",
         identity: ResourceIdentity::Arn("MonitoringJobDefinitionArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListFlowDefinitions",
         items: "FlowDefinitionSummaries",
         identity: ResourceIdentity::Arn("FlowDefinitionArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListHubs",
         items: "HubSummaries",
         identity: ResourceIdentity::Arn("HubArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
 ];

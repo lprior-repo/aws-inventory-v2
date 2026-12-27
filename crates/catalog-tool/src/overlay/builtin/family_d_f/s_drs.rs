@@ -1,158 +1,133 @@
-use super::support::{arn_paged, bound, key_paged, queried, reviewed_with_model_deferrals, tagged};
+use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "drs",
-        vec![
-            queried(
-                tagged(
-                    arn_paged("DescribeJobs", "items", "arn", "nextToken")?,
-                    "tags",
-                )?,
-                &["arn", "jobID", "type", "status"],
-            )?,
-            queried(
-                tagged(
-                    arn_paged(
-                        "DescribeLaunchConfigurationTemplates",
-                        "items",
-                        "arn",
-                        "nextToken",
-                    )?,
-                    "tags",
-                )?,
-                &[
-                    "arn",
-                    "launchConfigurationTemplateID",
-                    "targetInstanceTypeRightSizingMethod",
-                ],
-            )?,
-            queried(
-                tagged(
-                    arn_paged("DescribeRecoveryInstances", "items", "arn", "nextToken")?,
-                    "tags",
-                )?,
-                &[
-                    "arn",
-                    "ec2InstanceID",
-                    "ec2InstanceState",
-                    "jobID",
-                    "recoveryInstanceID",
-                    "sourceServerID",
-                ],
-            )?,
-            queried(
-                tagged(
-                    arn_paged(
-                        "DescribeReplicationConfigurationTemplates",
-                        "items",
-                        "arn",
-                        "nextToken",
-                    )?,
-                    "tags",
-                )?,
-                &[
-                    "arn",
-                    "ebsEncryptionKeyArn",
-                    "replicationConfigurationTemplateID",
-                    "stagingAreaSubnetId",
-                    "replicationServerInstanceType",
-                    "defaultLargeStagingDiskType",
-                ],
-            )?,
-            queried(
-                tagged(
-                    arn_paged("DescribeSourceNetworks", "items", "arn", "nextToken")?,
-                    "tags",
-                )?,
-                &[
-                    "arn",
-                    "sourceNetworkID",
-                    "sourceVpcID",
-                    "replicationStatus",
-                    "replicationStatusDetails",
-                    "cfnStackName",
-                    "sourceAccountID",
-                    "launchedVpcID",
-                ],
-            )?,
-            queried(
-                tagged(
-                    arn_paged("DescribeSourceServers", "items", "arn", "nextToken")?,
-                    "tags",
-                )?,
-                &[
-                    "arn",
-                    "sourceServerID",
-                    "recoveryInstanceId",
-                    "sourceNetworkID",
-                ],
-            )?,
-            queried(
-                bound(
-                    key_paged(
-                        "DescribeRecoverySnapshots",
-                        "items",
-                        &["snapshotID"],
-                        "nextToken",
-                    )?,
-                    &[("sourceServerID", "DescribeSourceServers", "sourceServerID")],
-                )?,
-                &[
-                    "snapshotID",
-                    "sourceServerID",
-                    "timestamp",
-                    "expectedTimestamp",
-                ],
-            )?,
-            queried(
-                arn_paged(
-                    "ListRecoveryPlans",
-                    "recoveryPlans",
-                    "recoveryPlanArn",
-                    "nextToken",
-                )?,
-                &["recoveryPlanArn", "name", "status"],
-            )?,
-            queried(
-                arn_paged(
-                    "ListRecoveryPlanExecutions",
-                    "recoveryPlanExecutions",
-                    "recoveryPlanExecutionArn",
-                    "nextToken",
-                )?,
-                &["recoveryPlanExecutionArn", "status"],
-            )?,
-            queried(
-                bound(
-                    arn_paged(
-                        "ListRecoveryPlanSteps",
-                        "recoveryPlanSteps",
-                        "recoveryPlanStepArn",
-                        "nextToken",
-                    )?,
-                    &[("recoveryPlanArn", "ListRecoveryPlans", "recoveryPlanArn")],
-                )?,
-                &["recoveryPlanStepArn", "stepName"],
-            )?,
-            queried(
-                bound(
-                    arn_paged(
-                        "ListRecoveryPlanExecutionSteps",
-                        "recoveryPlanExecutionSteps",
-                        "recoveryPlanExecutionStepArn",
-                        "nextToken",
-                    )?,
-                    &[(
-                        "recoveryPlanExecutionArn",
-                        "ListRecoveryPlanExecutions",
-                        "recoveryPlanExecutionArn",
-                    )],
-                )?,
-                &["recoveryPlanExecutionStepArn", "stepName", "status"],
-            )?,
-        ],
+        entries(&[
+            op("DescribeJobs", "items", karn("arn"), tok("nextToken"))
+                .tags("tags")
+                .query(&["arn", "jobID", "type", "status"]),
+            op(
+                "DescribeLaunchConfigurationTemplates",
+                "items",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&[
+                "arn",
+                "launchConfigurationTemplateID",
+                "targetInstanceTypeRightSizingMethod",
+            ]),
+            op(
+                "DescribeRecoveryInstances",
+                "items",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&[
+                "arn",
+                "ec2InstanceID",
+                "ec2InstanceState",
+                "jobID",
+                "recoveryInstanceID",
+                "sourceServerID",
+            ]),
+            op(
+                "DescribeReplicationConfigurationTemplates",
+                "items",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&[
+                "arn",
+                "ebsEncryptionKeyArn",
+                "replicationConfigurationTemplateID",
+                "stagingAreaSubnetId",
+                "replicationServerInstanceType",
+                "defaultLargeStagingDiskType",
+            ]),
+            op(
+                "DescribeSourceNetworks",
+                "items",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&[
+                "arn",
+                "sourceNetworkID",
+                "sourceVpcID",
+                "replicationStatus",
+                "replicationStatusDetails",
+                "cfnStackName",
+                "sourceAccountID",
+                "launchedVpcID",
+            ]),
+            op(
+                "DescribeSourceServers",
+                "items",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&[
+                "arn",
+                "sourceServerID",
+                "recoveryInstanceId",
+                "sourceNetworkID",
+            ]),
+            op(
+                "DescribeRecoverySnapshots",
+                "items",
+                kkey(&["snapshotID"]),
+                tok("nextToken"),
+            )
+            .bind(&[("sourceServerID", "DescribeSourceServers", "sourceServerID")])
+            .query(&[
+                "snapshotID",
+                "sourceServerID",
+                "timestamp",
+                "expectedTimestamp",
+            ]),
+            op(
+                "ListRecoveryPlans",
+                "recoveryPlans",
+                karn("recoveryPlanArn"),
+                tok("nextToken"),
+            )
+            .query(&["recoveryPlanArn", "name", "status"]),
+            op(
+                "ListRecoveryPlanExecutions",
+                "recoveryPlanExecutions",
+                karn("recoveryPlanExecutionArn"),
+                tok("nextToken"),
+            )
+            .query(&["recoveryPlanExecutionArn", "status"]),
+            op(
+                "ListRecoveryPlanSteps",
+                "recoveryPlanSteps",
+                karn("recoveryPlanStepArn"),
+                tok("nextToken"),
+            )
+            .bind(&[("recoveryPlanArn", "ListRecoveryPlans", "recoveryPlanArn")])
+            .query(&["recoveryPlanStepArn", "stepName"]),
+            op(
+                "ListRecoveryPlanExecutionSteps",
+                "recoveryPlanExecutionSteps",
+                karn("recoveryPlanExecutionStepArn"),
+                tok("nextToken"),
+            )
+            .bind(&[(
+                "recoveryPlanExecutionArn",
+                "ListRecoveryPlanExecutions",
+                "recoveryPlanExecutionArn",
+            )])
+            .query(&["recoveryPlanExecutionStepArn", "stepName", "status"]),
+        ])?,
         &[
             super::s_drs_decisions_0::ENTRIES,
             super::s_drs_decisions_1::ENTRIES,

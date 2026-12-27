@@ -10,10 +10,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
     ])
 }
 
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![])
-}
-
 fn list_async_jobs() -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         queryable: vec![path("JobId")?],

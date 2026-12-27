@@ -2,95 +2,96 @@
 //! identities, provenance and periods are supplied by the live report; this
 //! module does not synthesize report or AWS evidence.
 use crate::evidence::view::{AssessmentView, FindingView};
-use crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS;
 use crate::report::redaction::ShareSafeReport;
-use crate::waste::priced_consumer::{
-    EncodeError, amount_text, current_finding_ordinal, encode_monthly_usd,
+use crate::waste::wec_wml_shared::{
+    ProjectionPolicy, SavingsProjectionError as SharedSavingsProjectionError,
 };
 
-use super::{CheckId, Classification};
+use super::{CheckId, Classification, NotAssessedReason};
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum SavingsProjectionError {
-    #[error("classification cannot be projected as savings: {0:?}")]
-    NotPriced(Classification),
-    #[error("savings amount cannot be represented")]
-    AmountNotRepresentable,
-    #[error("finding is not bound to the current assessment")]
-    NotCurrentFinding,
-    #[error("finding rule does not match the selected waste check")]
-    FindingRuleMismatch,
-    #[error("duplicate savings binding in batch")]
-    DuplicateBinding,
-    #[error("batch contains a row without a priced savings result")]
-    BatchRowNotPriced,
-    #[error("batch exceeds the savings recommendation limit")]
-    TooManyRows,
-    #[error("batch exceeds the savings CSV output limit")]
-    OutputTooLarge,
-    #[error(transparent)]
-    Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
-}
+pub type SavingsProjectionError = SharedSavingsProjectionError<Classification>;
 
-impl From<EncodeError> for SavingsProjectionError {
-    fn from(error: EncodeError) -> Self {
-        match error {
-            EncodeError::Amount => Self::AmountNotRepresentable,
-            EncodeError::TooLarge => Self::OutputTooLarge,
-            EncodeError::Projection(error) => Self::Projection(error),
+struct Policy;
+
+impl ProjectionPolicy for Policy {
+    type Check = CheckId;
+    type Classification = Classification;
+    type Evidence = super::WorkloadEvidence;
+    type Rate = super::OnDemandRate;
+
+    fn finding_rule_id(check: Self::Check) -> &'static [u8] {
+        check.finding_rule_id()
+    }
+
+    fn pre_classify(
+        _check: Self::Check,
+        _finding: FindingView<'_>,
+        _evidence: Self::Evidence,
+    ) -> Result<(), SharedSavingsProjectionError<Self::Classification>> {
+        Ok(())
+    }
+
+    fn classify(
+        check: Self::Check,
+        evidence: Self::Evidence,
+        rate: Self::Rate,
+        threshold: i128,
+    ) -> Self::Classification {
+        super::classify(check, evidence, rate, threshold)
+    }
+
+    fn priced_monthly_savings(
+        _check: Self::Check,
+        classification: Self::Classification,
+        finding: FindingView<'_>,
+        evidence: Self::Evidence,
+    ) -> Result<i128, SharedSavingsProjectionError<Self::Classification>> {
+        let Classification::Priced { monthly_savings } = classification else {
+            return Err(SharedSavingsProjectionError::NotPriced(classification));
+        };
+        if evidence.deployed_resource_digest != Some(*finding.resource().digest().as_bytes()) {
+            return Err(SharedSavingsProjectionError::NotPriced(
+                Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
+            ));
         }
+        Ok(monthly_savings)
     }
-}
 
-fn priced_amount(
-    check: CheckId,
-    report_local_id: u32,
-    safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
-    evidence: super::WorkloadEvidence,
-    rate: super::OnDemandRate,
-    threshold: i128,
-) -> Result<String, SavingsProjectionError> {
-    if finding.finding().rule_id() != check.finding_rule_id() {
-        return Err(SavingsProjectionError::FindingRuleMismatch);
+    fn required_quantity_hours(
+        check: Self::Check,
+        evidence: Self::Evidence,
+    ) -> Result<Option<i128>, SharedSavingsProjectionError<Self::Classification>> {
+        Ok(match check {
+            CheckId::OffHoursNonprodRuntime => evidence
+                .observed_running_hours
+                .zip(evidence.scheduled_window_hours)
+                .and_then(|(running, scheduled)| running.checked_sub(scheduled)),
+            CheckId::UnmatchedReservedInstance => evidence.observed_running_hours,
+        })
     }
-    let classification = super::classify(check, evidence, rate, threshold);
-    let Classification::Priced { monthly_savings } = classification else {
-        return Err(SavingsProjectionError::NotPriced(classification));
-    };
-    let required_quantity_hours = match check {
-        CheckId::OffHoursNonprodRuntime => evidence
-            .observed_running_hours
-            .zip(evidence.scheduled_window_hours)
-            .and_then(|(running, scheduled)| running.checked_sub(scheduled)),
-        CheckId::UnmatchedReservedInstance => evidence.observed_running_hours,
-    };
-    if evidence.deployed_resource_digest != Some(*finding.resource().digest().as_bytes()) {
-        return Err(SavingsProjectionError::NotPriced(
-            Classification::NotAssessed(super::NotAssessedReason::MissingDeployedIdentity),
-        ));
-    }
-    if !rate.is_bound_to(
-        check,
-        finding,
-        required_quantity_hours,
-        evidence.instance_type_digest,
-    ) {
-        return Err(SavingsProjectionError::NotPriced(
-            Classification::NotAssessed(super::NotAssessedReason::MissingRateBinding),
-        ));
-    }
-    if finding.resource().kind.as_str() != "AWS::EC2::Instance"
-        || !safe_report.finding_matches(
-            report_local_id,
-            finding.finding(),
-            finding.resource(),
-            finding.rank(),
+
+    fn is_bound_to(
+        rate: Self::Rate,
+        check: Self::Check,
+        finding: FindingView<'_>,
+        required_quantity_hours: Option<i128>,
+        instance_type_digest: Option<[u8; 32]>,
+    ) -> bool {
+        rate.is_bound_to(
+            check,
+            finding,
+            required_quantity_hours,
+            instance_type_digest,
         )
-    {
-        return Err(SavingsProjectionError::NotCurrentFinding);
     }
-    amount_text(monthly_savings).ok_or(SavingsProjectionError::AmountNotRepresentable)
+
+    fn instance_type_digest(evidence: Self::Evidence) -> Option<[u8; 32]> {
+        evidence.instance_type_digest
+    }
+
+    fn missing_rate_binding() -> Self::Classification {
+        Classification::NotAssessed(NotAssessedReason::MissingRateBinding)
+    }
 }
 
 /// Project a batch from the same live report. Only exact current finding
@@ -107,42 +108,7 @@ pub fn project_savings_batch(
         i128,
     )],
 ) -> Result<String, SavingsProjectionError> {
-    if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
-        return Err(SavingsProjectionError::TooManyRows);
-    }
-    let mut seen: Vec<(CheckId, [u8; 32])> = Vec::new();
-    seen.try_reserve_exact(rows.len())
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut priced = Vec::new();
-    priced
-        .try_reserve_exact(rows.len())
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    for &(check, finding, evidence, rate, threshold) in rows {
-        let ordinal = current_finding_ordinal(view, finding)
-            .ok_or(SavingsProjectionError::NotCurrentFinding)?;
-        let binding = (check, *finding.resource().digest().as_bytes());
-        if seen.contains(&binding) {
-            return Err(SavingsProjectionError::DuplicateBinding);
-        }
-        let amount = priced_amount(
-            check,
-            ordinal,
-            safe_report,
-            finding,
-            evidence,
-            rate,
-            threshold,
-        )
-        .map_err(|_| SavingsProjectionError::BatchRowNotPriced)?;
-        priced.push((finding, Some(amount)));
-        seen.push(binding);
-    }
-    encode_monthly_usd(view, safe_report, &priced).map_err(|error| match error {
-        EncodeError::TooLarge => SavingsProjectionError::OutputTooLarge,
-        EncodeError::Amount | EncodeError::Projection(_) => {
-            SavingsProjectionError::BatchRowNotPriced
-        }
-    })
+    crate::waste::wec_wml_shared::project_savings_batch::<Policy>(view, safe_report, rows)
 }
 
 /// Current-only single-row projection. The check ID is an explicit binding
@@ -156,22 +122,15 @@ pub fn project_savings_row(
     rate: super::OnDemandRate,
     threshold: i128,
 ) -> Result<String, SavingsProjectionError> {
-    let ordinal =
-        current_finding_ordinal(view, finding).ok_or(SavingsProjectionError::NotCurrentFinding)?;
-    let amount = priced_amount(
+    crate::waste::wec_wml_shared::project_savings_row::<Policy>(
         check,
-        ordinal,
+        view,
         safe_report,
         finding,
         evidence,
         rate,
         threshold,
-    )?;
-    Ok(encode_monthly_usd(
-        view,
-        safe_report,
-        &[(finding, Some(amount))],
-    )?)
+    )
 }
 
 #[cfg(test)]

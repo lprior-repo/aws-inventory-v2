@@ -1,68 +1,57 @@
-use super::support::{
-    arn_paged, bound, correlated, inventory, key_paged, queried, reviewed_with_model_deferrals,
-    token,
-};
+use super::support::{corr, entries, karn, kkey, op, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "endusermessaging",
-        vec![
-            queried(
-                arn_paged(
-                    "ListBrandProfiles",
-                    "brandProfiles",
-                    "brandProfileArn",
-                    "nextToken",
-                )?,
-                &[
-                    "brandProfileArn",
-                    "brandProfileId",
-                    "brandProfileName",
-                    "status",
-                ],
-            )?,
-            queried(
-                key_paged("ListJobs", "jobs", &["jobId"], "nextToken")?,
-                &["jobId", "brandProfileId", "status", "operationType"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListBrandProfileAttributes",
-                        "brandProfileAttributes",
-                        correlated(&["brandProfileId"], &["attributeName"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("brandProfileId", "ListBrandProfiles", "brandProfileId")],
-                )?,
-                &[
-                    "attributeName",
-                    "attributeType",
-                    "category",
-                    "createdAt",
-                    "updatedAt",
-                ],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListRegistrationsFromBrandProfile",
-                        "registrationAssociations",
-                        correlated(&["brandProfileId"], &["registrationId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("brandProfileId", "ListBrandProfiles", "brandProfileId")],
-                )?,
-                &[
-                    "registrationId",
-                    "registrationType",
-                    "createdAt",
-                    "smartMatchUsed",
-                ],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListBrandProfiles",
+                "brandProfiles",
+                karn("brandProfileArn"),
+                tok("nextToken"),
+            )
+            .query(&[
+                "brandProfileArn",
+                "brandProfileId",
+                "brandProfileName",
+                "status",
+            ]),
+            op("ListJobs", "jobs", kkey(&["jobId"]), tok("nextToken")).query(&[
+                "jobId",
+                "brandProfileId",
+                "status",
+                "operationType",
+            ]),
+            op(
+                "ListBrandProfileAttributes",
+                "brandProfileAttributes",
+                corr(&["brandProfileId"], &["attributeName"]),
+                tok("nextToken"),
+            )
+            .bind(&[("brandProfileId", "ListBrandProfiles", "brandProfileId")])
+            .query(&[
+                "attributeName",
+                "attributeType",
+                "category",
+                "createdAt",
+                "updatedAt",
+            ]),
+            op(
+                "ListRegistrationsFromBrandProfile",
+                "registrationAssociations",
+                corr(&["brandProfileId"], &["registrationId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("brandProfileId", "ListBrandProfiles", "brandProfileId")])
+            .query(&[
+                "registrationId",
+                "registrationType",
+                "createdAt",
+                "smartMatchUsed",
+            ]),
+        ])?,
         &[],
         &[
             ("ListNotifyCodeConfigurations", DenyReason::Content),

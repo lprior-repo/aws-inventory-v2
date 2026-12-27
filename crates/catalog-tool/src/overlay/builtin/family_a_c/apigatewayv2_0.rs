@@ -2,29 +2,15 @@ use super::support::*;
 use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ExportApi",
-            deferred_missing_binding(&["ApiId", "OutputType", "Specification"], ""),
-        ),
-        (
-            "ListProductPages",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("PortalProductId")?,
-                    Binding::From {
-                        operation: name("ListPortalProducts")?,
-                        path: path("PortalProductId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("ProductPageId")?],
-                ..super::regional_arn("Items", "ProductPageArn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-    ])
+    Ok(vec![(
+        "ListProductPages",
+        OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("PortalProductId", "ListPortalProducts", "PortalProductId")?,
+            queryable: vec![path("ProductPageId")?],
+            ..super::regional_arn("Items", "ProductPageArn", Some(("NextToken", "NextToken")))?
+        },
+    )])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -33,15 +19,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetApi",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ApiId")?,
-                    Binding::From {
-                        operation: name("GetApis")?,
-                        path: path("ApiId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ApiId", "GetApis", "ApiId")?,
                 tags: Some(path("Tags")?),
                 queryable: vec![path("ApiId")?],
                 ..read(
@@ -69,15 +47,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetAuthorizers",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ApiId")?,
-                    Binding::From {
-                        operation: name("GetApis")?,
-                        path: path("ApiId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ApiId", "GetApis", "ApiId")?,
                 ..read(
                     "Items",
                     Identity::CorrelatedKey(vec![
@@ -93,15 +63,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetDomainName",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("DomainName")?,
-                    Binding::From {
-                        operation: name("GetDomainNames")?,
-                        path: path("DomainName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("DomainName", "GetDomainNames", "DomainName")?,
                 tags: Some(path("Tags")?),
                 queryable: vec![path("DomainNameArn")?],
                 ..super::regional_arn("$", "DomainNameArn", None)?
@@ -124,15 +86,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetRoutes",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ApiId")?,
-                    Binding::From {
-                        operation: name("GetApis")?,
-                        path: path("ApiId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ApiId", "GetApis", "ApiId")?,
                 ..read(
                     "Items",
                     Identity::CorrelatedKey(vec![
@@ -148,15 +102,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetVpcLink",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("VpcLinkId")?,
-                    Binding::From {
-                        operation: name("GetVpcLinks")?,
-                        path: path("VpcLinkId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("VpcLinkId", "GetVpcLinks", "VpcLinkId")?,
                 tags: Some(path("Tags")?),
                 queryable: vec![path("VpcLinkId")?],
                 ..read(
@@ -208,15 +154,7 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         "ListProductRestEndpointPages",
         OperationOverlay {
             class: Some(OverlayClass::Expand),
-            bind: [(
-                path("PortalProductId")?,
-                Binding::From {
-                    operation: name("ListPortalProducts")?,
-                    path: path("PortalProductId")?,
-                },
-            )]
-            .into_iter()
-            .collect(),
+            bind: from_binding("PortalProductId", "ListPortalProducts", "PortalProductId")?,
             exclude_response_members: vec![path("Items.Endpoint")?, path("Items.StatusException")?],
             queryable: vec![path("ProductRestEndpointPageId")?],
             ..super::regional_arn(
@@ -233,15 +171,7 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         "ListRoutingRules",
         OperationOverlay {
             class: Some(OverlayClass::Expand),
-            bind: [(
-                path("DomainName")?,
-                Binding::From {
-                    operation: name("GetDomainNames")?,
-                    path: path("DomainName")?,
-                },
-            )]
-            .into_iter()
-            .collect(),
+            bind: from_binding("DomainName", "GetDomainNames", "DomainName")?,
             queryable: vec![path("RoutingRuleArn")?, path("RoutingRuleId")?],
             ..super::regional_arn(
                 "RoutingRules",
@@ -343,3 +273,7 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateStage",
     "UpdateVpcLink",
 ];
+
+reviewed_deferrals! {
+    "ExportApi" => Requires(&["ApiId", "OutputType", "Specification"], ""),
+}

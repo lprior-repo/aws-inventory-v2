@@ -6,15 +6,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetConnection",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ConnectionArn")?,
-                    Binding::From {
-                        operation: name("ListConnections")?,
-                        path: path("ConnectionArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ConnectionArn", "ListConnections", "ConnectionArn")?,
                 queryable: vec![path("ConnectionArn")?],
                 ..super::regional_arn("Connection", "ConnectionArn", None)?
             },
@@ -29,53 +21,29 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetRepositoryLink",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("RepositoryLinkId")?,
-                    Binding::From {
-                        operation: name("ListRepositoryLinks")?,
-                        path: path("RepositoryLinkId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding(
+                    "RepositoryLinkId",
+                    "ListRepositoryLinks",
+                    "RepositoryLinkId",
+                )?,
                 queryable: vec![path("RepositoryLinkArn")?],
                 ..super::regional_arn("RepositoryLinkInfo", "RepositoryLinkArn", None)?
             },
         ),
-        (
+        arn_listing(
             "ListConnections",
-            OperationOverlay {
-                queryable: vec![path("ConnectionArn")?],
-                ..super::regional_arn(
-                    "Connections",
-                    "ConnectionArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "ListHosts",
-            OperationOverlay {
-                queryable: vec![path("HostArn")?],
-                ..super::regional_arn("Hosts", "HostArn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-        (
+            "Connections",
+            "ConnectionArn",
+            "NextToken",
+        )?,
+        arn_listing("ListHosts", "Hosts", "HostArn", "NextToken")?,
+        arn_listing(
             "ListRepositoryLinks",
-            OperationOverlay {
-                queryable: vec![path("RepositoryLinkArn")?],
-                ..super::regional_arn(
-                    "RepositoryLinks",
-                    "RepositoryLinkArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
+            "RepositoryLinks",
+            "RepositoryLinkArn",
+            "NextToken",
+        )?,
     ])
-}
-
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![])
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.

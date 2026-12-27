@@ -14,10 +14,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 
 const DEFERRED: &[&str] = &[];
 
-const PAID: &[&str] = &[
-    "CalculateIsolines",
-    "CalculateRouteMatrix",
-    "CalculateRoutes",
-    "OptimizeWaypoints",
-    "SnapToRoads",
+const PAID: &[&str] = ops![
+    CalculateIsolines CalculateRouteMatrix CalculateRoutes OptimizeWaypoints SnapToRoads
 ];

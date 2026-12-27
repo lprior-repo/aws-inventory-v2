@@ -1,6 +1,5 @@
 use super::super::exclude_members;
 use super::policy::{Group, Id, Input, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -90,68 +89,50 @@ const GROUPS: &[Group] = &[
         DenyReason::Mutating,
     ),
     Group::deny(&["CarrierLookup"], DenyReason::Paid),
-    Group::defer(
-        &[
-            "DescribeAccountAttributes",
-            "DescribeAccountLimits",
-            "DescribeNotifyTemplates",
-            "DescribeRegistrationAttachments",
-            "DescribeRegistrationTypeDefinitions",
-            "DescribeSpendLimits",
-            "ListNotifyCountries",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["DescribeKeywords"],
-        "Expansion requires request context (OriginationIdentity); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeOptedOutNumbers"],
-        "Expansion requires request context (OptOutListName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeRcsAgentCountryLaunchStatus"],
-        "Expansion requires request context (RcsAgentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::summary(&[
+        "DescribeAccountAttributes",
+        "DescribeAccountLimits",
+        "DescribeNotifyTemplates",
+        "DescribeRegistrationAttachments",
+        "DescribeRegistrationTypeDefinitions",
+        "DescribeSpendLimits",
+        "ListNotifyCountries",
+    ]),
+    Group::context(&["DescribeKeywords"], "OriginationIdentity"),
+    Group::context(&["DescribeOptedOutNumbers"], "OptOutListName"),
+    Group::context(&["DescribeRcsAgentCountryLaunchStatus"], "RcsAgentId"),
+    Group::context(
         &[
             "DescribeRegistrationFieldDefinitions",
             "DescribeRegistrationSectionDefinitions",
         ],
-        "Expansion requires request context (RegistrationType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "RegistrationType",
     ),
-    Group::defer(
+    Group::context(
         &[
             "DescribeRegistrationFieldValues",
             "DescribeRegistrationVersions",
             "ListRegistrationAssociations",
         ],
-        "Expansion requires request context (RegistrationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "RegistrationId",
     ),
-    Group::defer(
+    Group::context(
         &["GetProtectConfigurationCountryRuleSet"],
-        "Expansion requires request context (ProtectConfigurationId, NumberCapability); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ProtectConfigurationId, NumberCapability",
     ),
-    Group::defer(
-        &["GetResourcePolicy", "ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetResourcePolicy", "ListTagsForResource"], "ResourceArn"),
+    Group::context(
         &["ListAvailablePhoneNumbers"],
-        "Expansion requires request context (IsoCountryCode, NumberCapabilities, NumberType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "IsoCountryCode, NumberCapabilities, NumberType",
     ),
-    Group::defer(
-        &["ListPoolOriginationIdentities"],
-        "Expansion requires request context (PoolId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["ListPoolOriginationIdentities"], "PoolId"),
+    Group::context(
         &["ListProtectConfigurationRuleSetNumberOverrides"],
-        "Expansion requires request context (ProtectConfigurationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ProtectConfigurationId",
     ),
-    Group::defer(
+    Group::context(
         &["VerifyDestinationNumber"],
-        "Expansion requires request context (VerifiedDestinationNumberId, VerificationCode); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "VerifiedDestinationNumberId, VerificationCode",
     ),
 ];
 
@@ -186,54 +167,54 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "DescribeOptOutLists",
-        items: "OptOutLists",
-        id: Id::Arn("OptOutListArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["OptOutListArn", "OptOutListName"],
-        tags: None,
-        bindings: &[],
         fixed: &[Input::String("Owner", "SELF")],
+        ..Resource::regional_inventory(
+            "DescribeOptOutLists",
+            "OptOutLists",
+            Id::Arn("OptOutListArn"),
+            Some(("NextToken", "NextToken")),
+            &["OptOutListArn", "OptOutListName"],
+            None,
+        )
     },
     Resource {
-        operation: "DescribePhoneNumbers",
-        items: "PhoneNumbers",
-        id: Id::Arn("PhoneNumberArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
-            "PhoneNumberArn",
-            "PhoneNumberId",
-            "Status",
-            "MessageType",
-            "NumberType",
-            "TwoWayChannelArn",
-            "OptOutListName",
-            "PoolId",
-            "RegistrationId",
-        ],
-        tags: None,
-        bindings: &[],
         fixed: &[Input::String("Owner", "SELF")],
+        ..Resource::regional_inventory(
+            "DescribePhoneNumbers",
+            "PhoneNumbers",
+            Id::Arn("PhoneNumberArn"),
+            Some(("NextToken", "NextToken")),
+            &[
+                "PhoneNumberArn",
+                "PhoneNumberId",
+                "Status",
+                "MessageType",
+                "NumberType",
+                "TwoWayChannelArn",
+                "OptOutListName",
+                "PoolId",
+                "RegistrationId",
+            ],
+            None,
+        )
     },
     Resource {
-        operation: "DescribePools",
-        items: "Pools",
-        id: Id::Arn("PoolArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
-            "PoolArn",
-            "PoolId",
-            "Status",
-            "MessageType",
-            "TwoWayChannelArn",
-            "OptOutListName",
-        ],
-        tags: None,
-        bindings: &[],
         fixed: &[Input::String("Owner", "SELF")],
+        ..Resource::regional_inventory(
+            "DescribePools",
+            "Pools",
+            Id::Arn("PoolArn"),
+            Some(("NextToken", "NextToken")),
+            &[
+                "PoolArn",
+                "PoolId",
+                "Status",
+                "MessageType",
+                "TwoWayChannelArn",
+                "OptOutListName",
+            ],
+            None,
+        )
     },
     Resource::regional_inventory(
         "DescribeProtectConfigurations",
@@ -244,21 +225,21 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "DescribeRcsAgents",
-        items: "RcsAgents",
-        id: Id::Arn("RcsAgentArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
-            "RcsAgentArn",
-            "RcsAgentId",
-            "Status",
-            "PoolId",
-            "OptOutListName",
-        ],
-        tags: None,
-        bindings: &[],
         fixed: &[Input::String("Owner", "SELF")],
+        ..Resource::regional_inventory(
+            "DescribeRcsAgents",
+            "RcsAgents",
+            Id::Arn("RcsAgentArn"),
+            Some(("NextToken", "NextToken")),
+            &[
+                "RcsAgentArn",
+                "RcsAgentId",
+                "Status",
+                "PoolId",
+                "OptOutListName",
+            ],
+            None,
+        )
     },
     Resource::regional_inventory(
         "DescribeRegistrations",
@@ -274,15 +255,15 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "DescribeSenderIds",
-        items: "SenderIds",
-        id: Id::Arn("SenderIdArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["SenderIdArn", "SenderId", "RegistrationId"],
-        tags: None,
-        bindings: &[],
         fixed: &[Input::String("Owner", "SELF")],
+        ..Resource::regional_inventory(
+            "DescribeSenderIds",
+            "SenderIds",
+            Id::Arn("SenderIdArn"),
+            Some(("NextToken", "NextToken")),
+            &["SenderIdArn", "SenderId", "RegistrationId"],
+            None,
+        )
     },
     Resource::regional_inventory(
         "DescribeVerifiedDestinationNumbers",

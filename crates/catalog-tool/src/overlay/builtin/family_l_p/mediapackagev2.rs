@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CancelHarvestJob",
             "CreateChannel",
             "CreateChannelGroup",
@@ -28,44 +27,22 @@ const GROUPS: &[Group] = &[
             "UpdateChannelGroup",
             "UpdateOriginEndpoint",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetChannel", "GetChannelPolicy"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ChannelGroupName, ChannelName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetChannelGroup", "ListHarvestJobs"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ChannelGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetHarvestJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ChannelGroupName, ChannelName, OriginEndpointName, HarvestJobName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetOriginEndpoint", "GetOriginEndpointPolicy"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ChannelGroupName, ChannelName, OriginEndpointName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(
+        &["GetChannel", "GetChannelPolicy"],
+        "ChannelGroupName, ChannelName",
+    ),
+    Group::context(&["GetChannelGroup", "ListHarvestJobs"], "ChannelGroupName"),
+    Group::context(
+        &["GetHarvestJob"],
+        "ChannelGroupName, ChannelName, OriginEndpointName, HarvestJobName",
+    ),
+    Group::context(
+        &["GetOriginEndpoint", "GetOriginEndpointPolicy"],
+        "ChannelGroupName, ChannelName, OriginEndpointName",
+    ),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -78,35 +55,35 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "ListChannels",
-        items: "Items",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "ChannelName", "ChannelGroupName", "InputType"],
-        tags: None,
         bindings: &[("ChannelGroupName", "ListChannelGroups", "ChannelGroupName")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListChannels",
+            "Items",
+            Id::Arn("Arn"),
+            Some(("NextToken", "NextToken")),
+            &["Arn", "ChannelName", "ChannelGroupName", "InputType"],
+            None,
+        )
     },
     Resource {
-        operation: "ListOriginEndpoints",
-        items: "Items",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
-            "Arn",
-            "ChannelGroupName",
-            "ChannelName",
-            "OriginEndpointName",
-            "ContainerType",
-        ],
-        tags: None,
         bindings: &[
             ("ChannelGroupName", "ListChannels", "ChannelGroupName"),
             ("ChannelName", "ListChannels", "ChannelName"),
         ],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListOriginEndpoints",
+            "Items",
+            Id::Arn("Arn"),
+            Some(("NextToken", "NextToken")),
+            &[
+                "Arn",
+                "ChannelGroupName",
+                "ChannelName",
+                "OriginEndpointName",
+                "ContainerType",
+            ],
+            None,
+        )
     },
 ];
 

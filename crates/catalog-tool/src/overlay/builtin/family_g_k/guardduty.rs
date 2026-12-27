@@ -9,21 +9,21 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListDetectors",
             "DetectorIds",
             policy::key("$")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["$"],
         )?,
         policy::regional_query(
             "ListMalwareProtectionPlans",
             "MalwareProtectionPlans",
             policy::key("MalwareProtectionPlanId")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["MalwareProtectionPlanId"],
         )?,
         policy::regional_query(
             "ListCustomDetectionRuleAssociations",
             "RuleAssociations",
             policy::key("AssociationId")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &[
                 "AssociationId",
                 "Arn",
@@ -38,7 +38,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListCustomDetectionRules",
             "Rules",
             policy::arn("Arn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &[
                 "Arn",
                 "RuleId",
@@ -82,7 +82,7 @@ fn detector_child(items: &str, id: &str) -> Result<OperationOverlay, NameError> 
     ]);
     policy::query(
         policy::bind(
-            policy::enumerate(items, identity, Some(("NextToken", "NextToken")))?,
+            policy::enumerate(items, identity, policy::NEXT)?,
             "DetectorId",
             "ListDetectors",
             "$",
@@ -99,104 +99,28 @@ fn inherited_sets() -> OperationOverlay {
     }
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeMalwareScans",
-    "DescribeOrganizationConfiguration",
-    "DescribePublishingDestination",
-    "GetAdministratorAccount",
-    "GetCoverageStatistics",
-    "GetCustomDetectionRule",
-    "GetCustomDetectionRuleAssociation",
-    "GetCustomDetectionRuleOrgConfiguration",
-    "GetDetector",
-    "GetFilter",
-    "GetFindingsStatistics",
-    "GetIPSet",
-    "GetInvitationsCount",
-    "GetMalwareProtectionPlan",
-    "GetMalwareScan",
-    "GetMalwareScanSettings",
-    "GetMasterAccount",
-    "GetMemberDetectors",
-    "GetMembers",
-    "GetOrganizationStatistics",
-    "GetRemainingFreeTrialDays",
-    "GetThreatEntitySet",
-    "GetThreatIntelSet",
-    "GetTrustedEntitySet",
-    "GetUsageStatistics",
-    "ListCoverage",
-    "ListCustomDetectionRuleOrgConfigurations",
-    "ListFindings",
-    "ListInvestigations",
-    "ListInvitations",
-    "ListMalwareScans",
-    "ListMembers",
-    "ListOrganizationAdminAccounts",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    DescribeMalwareScans DescribeOrganizationConfiguration DescribePublishingDestination GetAdministratorAccount GetCoverageStatistics GetCustomDetectionRule
+    GetCustomDetectionRuleAssociation GetCustomDetectionRuleOrgConfiguration GetDetector GetFilter GetFindingsStatistics GetIPSet
+    GetInvitationsCount GetMalwareProtectionPlan GetMalwareScan GetMalwareScanSettings GetMasterAccount GetMemberDetectors
+    GetMembers GetOrganizationStatistics GetRemainingFreeTrialDays GetThreatEntitySet GetThreatIntelSet GetTrustedEntitySet
+    GetUsageStatistics ListCoverage ListCustomDetectionRuleOrgConfigurations ListFindings ListInvestigations ListInvitations
+    ListMalwareScans ListMembers ListOrganizationAdminAccounts ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "AcceptAdministratorInvitation",
-    "AcceptInvitation",
-    "ArchiveFindings",
-    "CreateCustomDetectionRuleAssociation",
-    "CreateCustomDetectionRuleOrgConfiguration",
-    "CreateDetector",
-    "CreateFilter",
-    "CreateIPSet",
-    "CreateInvestigation",
-    "CreateMalwareProtectionPlan",
-    "CreateMembers",
-    "CreatePublishingDestination",
-    "CreateSampleFindings",
-    "CreateThreatEntitySet",
-    "CreateThreatIntelSet",
-    "CreateTrustedEntitySet",
-    "DeclineInvitations",
-    "DeleteCustomDetectionRuleAssociation",
-    "DeleteCustomDetectionRuleOrgConfiguration",
-    "DeleteDetector",
-    "DeleteFilter",
-    "DeleteIPSet",
-    "DeleteInvitations",
-    "DeleteMalwareProtectionPlan",
-    "DeleteMembers",
-    "DeletePublishingDestination",
-    "DeleteThreatEntitySet",
-    "DeleteThreatIntelSet",
-    "DeleteTrustedEntitySet",
-    "DisableOrganizationAdminAccount",
-    "DisassociateFromAdministratorAccount",
-    "DisassociateFromMasterAccount",
-    "DisassociateMembers",
-    "EnableOrganizationAdminAccount",
-    "InviteMembers",
-    "SendObjectMalwareScan",
-    "StartMalwareScan",
-    "StartMonitoringMembers",
-    "StopMonitoringMembers",
-    "TagResource",
-    "UnarchiveFindings",
-    "UntagResource",
-    "UpdateCustomDetectionRuleAssociation",
-    "UpdateCustomDetectionRuleOrgConfiguration",
-    "UpdateDetector",
-    "UpdateFilter",
-    "UpdateFindingsFeedback",
-    "UpdateIPSet",
-    "UpdateMalwareProtectionPlan",
-    "UpdateMalwareScanSettings",
-    "UpdateMemberDetectors",
-    "UpdateOrganizationConfiguration",
-    "UpdatePublishingDestination",
-    "UpdateThreatEntitySet",
-    "UpdateThreatIntelSet",
-    "UpdateTrustedEntitySet",
+const MUTATING: &[&str] = ops![
+    AcceptAdministratorInvitation AcceptInvitation ArchiveFindings CreateCustomDetectionRuleAssociation CreateCustomDetectionRuleOrgConfiguration CreateDetector
+    CreateFilter CreateIPSet CreateInvestigation CreateMalwareProtectionPlan CreateMembers CreatePublishingDestination
+    CreateSampleFindings CreateThreatEntitySet CreateThreatIntelSet CreateTrustedEntitySet DeclineInvitations DeleteCustomDetectionRuleAssociation
+    DeleteCustomDetectionRuleOrgConfiguration DeleteDetector DeleteFilter DeleteIPSet DeleteInvitations DeleteMalwareProtectionPlan
+    DeleteMembers DeletePublishingDestination DeleteThreatEntitySet DeleteThreatIntelSet DeleteTrustedEntitySet DisableOrganizationAdminAccount
+    DisassociateFromAdministratorAccount DisassociateFromMasterAccount DisassociateMembers EnableOrganizationAdminAccount InviteMembers SendObjectMalwareScan
+    StartMalwareScan StartMonitoringMembers StopMonitoringMembers TagResource UnarchiveFindings UntagResource
+    UpdateCustomDetectionRuleAssociation UpdateCustomDetectionRuleOrgConfiguration UpdateDetector UpdateFilter UpdateFindingsFeedback UpdateIPSet
+    UpdateMalwareProtectionPlan UpdateMalwareScanSettings UpdateMemberDetectors UpdateOrganizationConfiguration UpdatePublishingDestination UpdateThreatEntitySet
+    UpdateThreatIntelSet UpdateTrustedEntitySet
 ];
 
-const CONTENT: &[&str] = &[
-    "GetFindings",
-    "GetInvestigation",
-    "ListInvestigationRecords",
+const CONTENT: &[&str] = ops![
+    GetFindings GetInvestigation ListInvestigationRecords
 ];

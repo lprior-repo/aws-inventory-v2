@@ -20,71 +20,100 @@ pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
     lowering::token(path, input, output)
 }
 
-pub(super) fn list_keyed_items(
-    key: &str,
+pub(super) fn arn_listing(
+    operation: &'static str,
     items: &str,
+    arn: &str,
     cursor: &str,
-) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path(key)?],
-        ..read(
-            items,
-            Identity::Key(vec![path(key)?]),
-            Scope::Region,
-            token(cursor, cursor)?,
-        )?
-    })
+) -> Result<Operation, NameError> {
+    Ok((
+        operation,
+        OperationOverlay {
+            queryable: vec![path(arn)?],
+            ..super::regional_arn(items, arn, Some((cursor, cursor)))?
+        },
+    ))
 }
 
-pub(super) fn reviewed_service<const N: usize>(
+pub(super) fn key_listing(
+    operation: &'static str,
+    items: &str,
+    key: &str,
+    cursor: &str,
+) -> Result<Operation, NameError> {
+    Ok((
+        operation,
+        OperationOverlay {
+            queryable: vec![path(key)?],
+            ..read(
+                items,
+                Identity::Key(vec![path(key)?]),
+                Scope::Region,
+                token(cursor, cursor)?,
+            )?
+        },
+    ))
+}
+
+pub(super) use super::super::lowering::from_binding;
+
+pub(super) enum Review {
+    Requires(&'static [&'static str], &'static str),
+    Output(&'static str, &'static str),
+}
+
+macro_rules! reviewed_deferrals {
+    ($($operation:literal => $kind:ident($fields:expr, $excerpt:literal),)+) => {
+        pub(super) const REVIEWS: &[(&str, Review)] = &[
+            $(($operation, Review::$kind($fields, $excerpt)),)+
+        ];
+    };
+}
+
+pub(super) use reviewed_deferrals;
+
+use super::super::lowering::{Operation, Plans};
+
+pub(super) fn reviewed_service(
     name: &str,
-    reviewed: [Vec<(&str, OperationOverlay)>; N],
+    plans: &[Plans],
+    reviews: &[&[(&'static str, Review)]],
+    model_deferrals: &[&'static str],
 ) -> Result<ServiceOverlay, NameError> {
-    service(name, reviewed.into_iter().flatten().collect())
-}
-
-pub(super) fn model_deferred_service<const N: usize>(
-    name: &str,
-    reviewed: [Vec<(&str, OperationOverlay)>; N],
-    names: &[&str],
-) -> Result<ServiceOverlay, NameError> {
-    let deferred = names
-        .iter()
-        .map(|operation| (*operation, crate::overlay::model_defer::deferred()));
-    service(
-        name,
-        reviewed.into_iter().flatten().chain(deferred).collect(),
-    )
-}
-
-/// A reviewed operation whose request/identity binding is not yet approved.
-/// The rendered text is the operator-facing defer reason.
-struct MissingBinding<'a> {
-    requires: &'a [&'a str],
-    model: &'a str,
-}
-
-impl MissingBinding<'_> {
-    fn render(&self) -> String {
-        let requires = self.requires.join(", ");
-        let model = self.model;
-        format!(
-            "Model requires {requires}. {} Model: {model}",
-            crate::overlay::model_defer::REASON
-        )
+    let mut operations = lowering::collect_plans(plans)?;
+    for group in reviews {
+        operations.extend(group.iter().map(|&(operation, ref review)| {
+            let policy = match review {
+                Review::Requires(fields, excerpt) => deferred_missing_binding(fields, excerpt),
+                Review::Output(fields, excerpt) => OperationOverlay {
+                    defer_reason: Some(format!(
+                        "No safe resource collection plan is approved for this modeled operation. Its output is {fields}; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: {excerpt}"
+                    )),
+                    class: Some(OverlayClass::Defer),
+                    ..OperationOverlay::default()
+                },
+            };
+            (operation, policy)
+        }));
     }
+    operations.extend(
+        model_deferrals
+            .iter()
+            .map(|&operation| (operation, crate::overlay::model_defer::deferred())),
+    );
+    service(name, operations)
 }
 
 pub(super) fn deferred_missing_binding(requires: &[&str], model: &str) -> OperationOverlay {
-    deferred(&MissingBinding { requires, model }.render())
-}
-
-pub(super) fn reviewed_missing_binding(
-    name: &'static str,
-    requires: &[&str],
-    model: &str,
-) -> (&'static str, OperationOverlay) {
-    (name, deferred_missing_binding(requires, model))
+    let requires = requires.join(", ");
+    OperationOverlay {
+        class: Some(OverlayClass::Defer),
+        defer_reason: Some(format!(
+            "Model requires {requires}. {} Model: {model}",
+            crate::overlay::model_defer::REASON
+        )),
+        ..OperationOverlay::default()
+    }
 }
 
 #[cfg(test)]

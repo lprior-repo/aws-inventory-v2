@@ -1,80 +1,48 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateDeployment",
             "DeleteDeployment",
             "TagResource",
             "UntagResource",
             "UpdateDeployment",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetDeployment", "ListDeploymentEvents"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (deploymentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDeploymentPatternVersion"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (workloadName, deploymentPatternName, deploymentPatternVersionName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetWorkload", "ListWorkloadDeploymentPatterns"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (workloadName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::context(&["GetDeployment", "ListDeploymentEvents"], "deploymentId"),
+    Group::context(
+        &["GetDeploymentPatternVersion"],
+        "workloadName, deploymentPatternName, deploymentPatternVersionName",
+    ),
+    Group::context(
+        &["GetWorkload", "ListWorkloadDeploymentPatterns"],
+        "workloadName",
+    ),
+    Group::context(
+        &[
             "GetWorkloadDeploymentPattern",
             "ListDeploymentPatternVersions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (workloadName, deploymentPatternName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListWorkloads"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
+        "workloadName, deploymentPatternName",
+    ),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::summary(&["ListWorkloads"]),
 ];
 
-const RESOURCES: &[Resource] = &[Resource {
-    operation: "ListDeployments",
-    items: "deployments",
-    id: Id::Key(&["id"]),
-    scope: Scope::Region,
-    tokens: Some(("nextToken", "nextToken")),
-    query: &["id", "name", "workloadName", "patternName", "status"],
-    tags: None,
-    bindings: &[],
-    fixed: &[],
-}];
+const RESOURCES: &[Resource] = &[Resource::regional_inventory(
+    "ListDeployments",
+    "deployments",
+    Id::Key(&["id"]),
+    Some(("nextToken", "nextToken")),
+    &["id", "name", "workloadName", "patternName", "status"],
+    None,
+)];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     compile("launch-wizard", GROUPS, RESOURCES)

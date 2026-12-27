@@ -299,15 +299,16 @@ pub struct RdsBinding {
 #[cfg(not(inventory_verus))]
 impl RdsBinding {
     fn matches_identity(&self, finding: &FindingView<'_>) -> bool {
-        &self.resource == finding.resource()
-            && self.resource.id.as_str().as_bytes() == finding.finding().subject_key()
-            && self.source.as_bytes() == finding.finding().evidence_source()
-            && self.stable_id == finding.stable_id()
+        live_consumer::binding_matches_identity(
+            &self.resource,
+            &self.source,
+            self.stable_id,
+            finding,
+        )
     }
 
     fn matches_observation(&self, finding: &FindingView<'_>) -> bool {
-        self.evidence_reference == finding.finding().selected_provenance().evidence_reference()
-            && self.period == finding.finding().period()
+        live_consumer::binding_matches_observation(self.evidence_reference, self.period, finding)
     }
 }
 
@@ -836,13 +837,7 @@ pub struct SavingsRecommendation<'view> {
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SavingsOutcome {
-    Priced { monthly_savings_micros: i128 },
-    NotPriced { reason: NotAssessedReason },
-    NotEligible,
-    BelowThreshold,
-}
+pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;
 
 #[cfg(not(inventory_verus))]
 fn outcome_from_classification(classification: Classification) -> SavingsOutcome {
@@ -859,7 +854,7 @@ fn outcome_from_classification(classification: Classification) -> SavingsOutcome
 #[cfg(not(inventory_verus))]
 impl<'view> SavingsRecommendation<'view> {
     pub fn subject_id(&self) -> &str {
-        self.finding.resource().id.as_str()
+        live_consumer::subject_id(&self.finding)
     }
 
     pub fn check_id(&self) -> &'static str {
@@ -867,30 +862,19 @@ impl<'view> SavingsRecommendation<'view> {
     }
 
     pub fn evidence_reference(&self) -> EvidenceReference {
-        self.finding
-            .finding()
-            .selected_provenance()
-            .evidence_reference()
+        live_consumer::evidence_reference(&self.finding)
     }
 
     pub fn evidence_period(&self) -> u64 {
-        self.finding.finding().period()
+        live_consumer::evidence_period(&self.finding)
     }
 
     pub fn rule_id(&self) -> &[u8] {
-        self.finding.finding().rule_id()
+        live_consumer::rule_id(&self.finding)
     }
 
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
-        match self.outcome {
-            SavingsOutcome::Priced {
-                monthly_savings_micros,
-            } if monthly_savings_micros > 0 => Some(monthly_savings_micros),
-            SavingsOutcome::Priced { .. }
-            | SavingsOutcome::NotPriced { .. }
-            | SavingsOutcome::NotEligible
-            | SavingsOutcome::BelowThreshold => None,
-        }
+        live_consumer::priced_micros(&self.outcome)
     }
 }
 
@@ -920,23 +904,21 @@ pub fn recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &RdsAssessment,
 ) -> Vec<SavingsRecommendation<'view>> {
-    assessment
-        .items
-        .iter()
-        .filter(|result| !matches!(result.classification, Classification::NotEligible))
-        .filter(|result| {
-            !matches!(result.classification, Classification::Priced { .. })
-                || assessment.publication.contains(result)
-        })
-        .filter_map(|result| {
-            let finding = finding_for_result(view, result)?;
-            Some(SavingsRecommendation {
-                check: result.check,
-                finding,
-                outcome: outcome_from_classification(result.classification),
-            })
-        })
-        .collect()
+    live_consumer::project_recommendations(
+        view,
+        &assessment.items,
+        |result| {
+            !matches!(result.classification, Classification::NotEligible)
+                && (!matches!(result.classification, Classification::Priced { .. })
+                    || assessment.publication.contains(result))
+        },
+        finding_for_result,
+        |result, finding| SavingsRecommendation {
+            check: result.check,
+            finding,
+            outcome: outcome_from_classification(result.classification),
+        },
+    )
 }
 
 #[cfg(not(inventory_verus))]
@@ -944,21 +926,6 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
     recommendation
         .priced_monthly_savings_micros()
         .map(format_priced_amount)
-}
-
-#[cfg(not(inventory_verus))]
-fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, SavingsInputError> {
-    match outcome {
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } if monthly_savings_micros <= 0 => Err(SavingsInputError::InvalidAmount),
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } => Ok(Some(format_priced_amount(monthly_savings_micros))),
-        SavingsOutcome::NotPriced { .. }
-        | SavingsOutcome::NotEligible
-        | SavingsOutcome::BelowThreshold => Ok(None),
-    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -981,37 +948,38 @@ where
     ) {
         return Err(SavingsInputError::InvalidAmount);
     }
-    let Some((result, expected_finding)) = live_consumer::verified_result(
-        view,
-        recommendation.finding,
-        assessment.items(),
+    let Some(validated) = live_consumer::validated_savings(
+        live_consumer::verified_result(
+            view,
+            recommendation.finding,
+            assessment.items(),
+            |result| {
+                (result.check == recommendation.check
+                    && result_evidence_matches(result, &recommendation.finding))
+                .then_some(result.binding.source.as_bytes())
+            },
+            finding_for_result,
+        )?,
+        |result| outcome_from_classification(result.classification),
+        &recommendation.outcome,
+        |outcome: &SavingsOutcome| outcome.amount_text(),
+        amount,
         |result| {
-            (result.check == recommendation.check
-                && result_evidence_matches(result, &recommendation.finding))
-            .then(|| result.binding.source.as_bytes())
+            if matches!(
+                outcome_from_classification(result.classification),
+                SavingsOutcome::Priced { .. }
+            ) && !assessment.publication.contains(result)
+            {
+                Err(SavingsInputError::InvalidAmount)
+            } else {
+                Ok(())
+            }
         },
-        finding_for_result,
     )?
     else {
         return Ok(None);
     };
-    let actual_outcome = outcome_from_classification(result.classification);
-    if recommendation.outcome != actual_outcome {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    if matches!(actual_outcome, SavingsOutcome::Priced { .. })
-        && !assessment.publication.contains(result)
-    {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let expected_amount = outcome_amount_text(actual_outcome)?;
-    if amount != expected_amount.as_deref() {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    if expected_amount.is_none() {
-        return Ok(None);
-    }
-    SavingsRecommendationInput::new(expected_finding, amount, currency, billing_period).map(Some)
+    live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
 }
 
 #[cfg(not(inventory_verus))]

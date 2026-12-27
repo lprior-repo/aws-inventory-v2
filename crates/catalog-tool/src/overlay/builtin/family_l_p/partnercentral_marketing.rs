@@ -1,10 +1,10 @@
 use super::policy::{Group, compile};
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, OverlayClass, ServiceOverlay};
+use crate::overlay::{NameError, ServiceOverlay};
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "BatchCreateCampaignAsset",
             "CreateCampaign",
             "CreateSocialConnectionAuthorizationUrl",
@@ -19,11 +19,10 @@ const GROUPS: &[Group] = &[
             "UpdateCampaign",
             "UpdateCampaignAsset",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetCampaign",
             "GetCampaignAsset",
             "GetCampaignAssetActivationTask",
@@ -35,11 +34,8 @@ const GROUPS: &[Group] = &[
             "ListTagsForResource",
             "SearchCampaignTemplates",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "No reviewed campaign resource identity or safe inventory projection is available; campaign content and social connections may contain sensitive data.",
-        ),
-    },
+        "No reviewed campaign resource identity or safe inventory projection is available; campaign content and social connections may contain sensitive data.",
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

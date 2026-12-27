@@ -1,68 +1,45 @@
 use super::super::construction::{Input, Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListAgentSpaces",
         items: "agentSpaceSummaries",
         identity: ResourceIdentity::Key(&["agentSpaceId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListApplications",
         items: "applicationSummaries",
         identity: ResourceIdentity::Key(&["applicationId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListIntegrations",
         items: "integrationSummaries",
         identity: ResourceIdentity::Key(&["integrationId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListPrivateConnections",
         items: "privateConnections",
         identity: ResourceIdentity::Key(&["name"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("tags"),
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListSecurityRequirementPacks",
         items: "securityRequirementPackSummaries",
         identity: ResourceIdentity::Key(&["packId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
         input: &[Input::Structure(
             "filter",
             &[("managementType", "CUSTOMER_MANAGED")],
         )],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListTargetDomains",
         items: "targetDomainSummaries",
         identity: ResourceIdentity::Key(&["targetDomainId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
 ];

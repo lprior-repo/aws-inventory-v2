@@ -423,6 +423,44 @@ targets = [
     }
 
     #[test]
+    fn settled_fleet_requires_every_scope_to_be_complete() -> Result<()> {
+        let plan = plan()?;
+        let empty = IncompleteScopes::default();
+        let reasons = breakdown(0, 0, 0, 1, 2);
+        for (incomplete, details, classified, unclassified) in [
+            (0, None, empty, 0),
+            (3, None, empty, 3),
+            (3, Some(reasons), reasons, 0),
+        ] {
+            let mut totals = FleetTotals::new(&plan);
+            for (index, target) in plan.targets().iter().enumerate() {
+                let mut row = if index == 0 || incomplete == 0 {
+                    AccountReport {
+                        outcome: Outcome::Complete,
+                        ..report(target.account(), 0, None)
+                    }
+                } else {
+                    report(target.account(), incomplete, details)
+                };
+                row.work_remaining = 0;
+                totals.record(&AccountOutcome::new(&plan, target.id(), row)?)?;
+            }
+            assert_eq!(totals.reported_accounts(), 2);
+            assert_eq!(totals.work_remaining, 0);
+            assert_eq!(
+                totals.accounts_complete,
+                if incomplete == 0 { 2 } else { 1 }
+            );
+            assert_eq!(totals.accounts_partial, u64::from(incomplete != 0));
+            assert_eq!(totals.scopes_incomplete, incomplete);
+            assert_eq!(totals.scopes_incomplete_unclassified, unclassified);
+            assert_eq!(totals.incomplete_scopes, classified);
+            assert_eq!(totals.is_complete(2), incomplete == 0);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn overflow_in_breakdown_returns_error_and_leaves_totals_unchanged() -> Result<()> {
         let plan = plan()?;
         let target = plan

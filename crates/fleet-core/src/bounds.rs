@@ -82,8 +82,8 @@ mod tests {
         assert!(!region("us-east"));
         assert!(!region("us--1"));
         assert!(!region("US-east-1"));
-        let long = format!("{}-a-a", "a".repeat(62));
-        assert!(!region(&long));
+        assert!(region(&format!("{}-a-a", "a".repeat(60))));
+        assert!(!region(&format!("{}-a-a", "a".repeat(61))));
     }
 
     #[test]
@@ -92,6 +92,8 @@ mod tests {
         assert!(!environment("1leading"));
         assert!(!environment("bad-name"));
         assert!(!environment(""));
+        assert!(environment(&"a".repeat(256)));
+        assert!(!environment(&"a".repeat(257)));
     }
 
     #[test]
@@ -102,5 +104,7 @@ mod tests {
         assert!(!selector(":DescribeInstances"));
         assert!(!selector("ec2:"));
         assert!(!selector("ec2 DescribeInstances"));
+        assert!(selector(&"a".repeat(256)));
+        assert!(!selector(&"a".repeat(257)));
     }
 }

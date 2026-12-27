@@ -2,12 +2,6 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "GetPreferences",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is managementAccountRateTypeSelections, memberAccountRateTypeSelections, standaloneAccountRateTypeSelections; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the current preferences for Pricing Calculator.",
-            ),
-        ),
         ("ListBillEstimates", list_pricing_items()?),
         ("ListBillScenarios", list_pricing_items()?),
         ("ListWorkloadEstimates", list_pricing_items()?),
@@ -75,3 +69,7 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateBillScenario",
     "UpdateWorkloadEstimate",
 ];
+
+reviewed_deferrals! {
+    "GetPreferences" => Output("managementAccountRateTypeSelections, memberAccountRateTypeSelections, standaloneAccountRateTypeSelections", "Retrieves the current preferences for Pricing Calculator."),
+}

@@ -1,56 +1,60 @@
-use super::support::{key_paged, queried, reviewed_with_model_deferrals, tagged};
+use super::support::{entries, kkey, op, reviewed_with_model_deferrals, tok2};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "databrew",
-        vec![
-            queried(
-                tagged(
-                    key_paged("ListJobs", "Jobs", &["Name"], "NextToken")?,
-                    "Tags",
-                )?,
-                &[
-                    "ResourceArn",
-                    "RoleArn",
-                    "EncryptionKeyArn",
-                    "AccountId",
-                    "DatasetName",
-                    "Name",
-                    "Type",
-                    "ProjectName",
-                ],
-            )?,
-            queried(
-                tagged(
-                    key_paged("ListProjects", "Projects", &["Name"], "NextToken")?,
-                    "Tags",
-                )?,
-                &[
-                    "ResourceArn",
-                    "RoleArn",
-                    "AccountId",
-                    "DatasetName",
-                    "Name",
-                    "RecipeName",
-                ],
-            )?,
-            queried(
-                tagged(
-                    key_paged("ListRulesets", "Rulesets", &["Name"], "NextToken")?,
-                    "Tags",
-                )?,
-                &["ResourceArn", "AccountId", "Name"],
-            )?,
-            queried(
-                tagged(
-                    key_paged("ListSchedules", "Schedules", &["Name"], "NextToken")?,
-                    "Tags",
-                )?,
-                &["ResourceArn", "AccountId", "Name"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListJobs",
+                "Jobs",
+                kkey(&["Name"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .tags("Tags")
+            .query(&[
+                "ResourceArn",
+                "RoleArn",
+                "EncryptionKeyArn",
+                "AccountId",
+                "DatasetName",
+                "Name",
+                "Type",
+                "ProjectName",
+            ]),
+            op(
+                "ListProjects",
+                "Projects",
+                kkey(&["Name"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .tags("Tags")
+            .query(&[
+                "ResourceArn",
+                "RoleArn",
+                "AccountId",
+                "DatasetName",
+                "Name",
+                "RecipeName",
+            ]),
+            op(
+                "ListRulesets",
+                "Rulesets",
+                kkey(&["Name"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .tags("Tags")
+            .query(&["ResourceArn", "AccountId", "Name"]),
+            op(
+                "ListSchedules",
+                "Schedules",
+                kkey(&["Name"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .tags("Tags")
+            .query(&["ResourceArn", "AccountId", "Name"]),
+        ])?,
         &[super::s_databrew_decisions_0::ENTRIES],
         &[("ListDatasets", DenyReason::Content)],
         MODEL_DEFERRALS,

@@ -19,13 +19,12 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        arn_listing(
             "ListDataAutomationLibraries",
-            OperationOverlay {
-                queryable: vec![path("libraryArn")?],
-                ..super::regional_arn("libraries", "libraryArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
+            "libraries",
+            "libraryArn",
+            "nextToken",
+        )?,
         (
             "ListDataAutomationProjects",
             OperationOverlay {

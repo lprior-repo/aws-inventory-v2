@@ -63,19 +63,16 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
+    Group::context(
         &["CompareDomainConfiguration"],
-        "Expansion requires request context (SourceDomainArn, TargetDomainArn, Categories); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "SourceDomainArn, TargetDomainArn, Categories",
     ),
-    Group::defer(
-        &["DescribeDataSourceAttachment"],
-        "Expansion requires request context (id, dataSourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["DescribeDataSourceAttachment"], "id, dataSourceArn"),
     Group::deny(
         &["DescribeDomain", "DescribeDomainConfig", "DescribeDomains"],
         DenyReason::Content,
     ),
-    Group::defer(
+    Group::context(
         &[
             "DescribeDomainAutoTunes",
             "DescribeDomainChangeProgress",
@@ -92,89 +89,41 @@ const GROUPS: &[Group] = &[
             "ListVpcEndpointAccess",
             "ListVpcEndpointsForDomain",
         ],
-        "Expansion requires request context (DomainName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "DomainName",
     ),
-    Group::defer(
-        &[
-            "DescribeInboundConnections",
-            "DescribeOutboundConnections",
-            "DescribePackages",
-            "DescribeReservedInstanceOfferings",
-            "DescribeReservedInstances",
-            "GetCompatibleVersions",
-            "GetDefaultApplicationSetting",
-            "ListVersions",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["DescribeInsightDetails"],
-        "Expansion requires request context (Entity, InsightId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::summary(&[
+        "DescribeInboundConnections",
+        "DescribeOutboundConnections",
+        "DescribePackages",
+        "DescribeReservedInstanceOfferings",
+        "DescribeReservedInstances",
+        "GetCompatibleVersions",
+        "GetDefaultApplicationSetting",
+        "ListVersions",
+    ]),
+    Group::context(&["DescribeInsightDetails"], "Entity, InsightId"),
+    Group::context(
         &["DescribeInstanceTypeLimits"],
-        "Expansion requires request context (InstanceType, EngineVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "InstanceType, EngineVersion",
     ),
-    Group::defer(
-        &["DescribeVpcEndpoints"],
-        "Expansion requires request context (VpcEndpointIds); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetApplication", "ListDataSourceAttachments"],
-        "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetCapability"],
-        "Expansion requires request context (applicationId, capabilityName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetDataSource"],
-        "Expansion requires request context (DomainName, Name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetDirectQueryDataSource"],
-        "Expansion requires request context (DataSourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetDomainMaintenanceStatus"],
-        "Expansion requires request context (DomainName, MaintenanceId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetIndex"],
-        "Expansion requires request context (DomainName, IndexName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetMigration"],
-        "Expansion requires request context (migrationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["DescribeVpcEndpoints"], "VpcEndpointIds"),
+    Group::context(&["GetApplication", "ListDataSourceAttachments"], "id"),
+    Group::context(&["GetCapability"], "applicationId, capabilityName"),
+    Group::context(&["GetDataSource"], "DomainName, Name"),
+    Group::context(&["GetDirectQueryDataSource"], "DataSourceName"),
+    Group::context(&["GetDomainMaintenanceStatus"], "DomainName, MaintenanceId"),
+    Group::context(&["GetIndex"], "DomainName, IndexName"),
+    Group::context(&["GetMigration"], "migrationId"),
+    Group::context(
         &["GetPackageVersionHistory", "ListDomainsForPackage"],
-        "Expansion requires request context (PackageID); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "PackageID",
     ),
-    Group::defer(
-        &["InsightFeedback"],
-        "Expansion requires request context (Entity, InsightId, Thumbs); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListInsights"],
-        "Expansion requires request context (Entity); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListInstanceTypeDetails"],
-        "Expansion requires request context (EngineVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListMigrations"],
-        "Expansion requires request context (applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListTags"],
-        "Expansion requires request context (ARN); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["UpgradeDomain"],
-        "Expansion requires request context (DomainName, TargetVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["InsightFeedback"], "Entity, InsightId, Thumbs"),
+    Group::context(&["ListInsights"], "Entity"),
+    Group::context(&["ListInstanceTypeDetails"], "EngineVersion"),
+    Group::context(&["ListMigrations"], "applicationId"),
+    Group::context(&["ListTags"], "ARN"),
+    Group::context(&["UpgradeDomain"], "DomainName, TargetVersion"),
 ];
 
 const RESOURCES: &[Resource] = &[

@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateCluster",
             "CreateComputeNodeGroup",
             "CreateQueue",
@@ -21,37 +20,15 @@ const GROUPS: &[Group] = &[
             "UpdateComputeNodeGroup",
             "UpdateQueue",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetCluster"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (clusterIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetComputeNodeGroup"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (clusterIdentifier, computeNodeGroupIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetQueue"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (clusterIdentifier, queueIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(&["GetCluster"], "clusterIdentifier"),
+    Group::context(
+        &["GetComputeNodeGroup"],
+        "clusterIdentifier, computeNodeGroupIdentifier",
+    ),
+    Group::context(&["GetQueue"], "clusterIdentifier, queueIdentifier"),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -64,26 +41,26 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "ListComputeNodeGroups",
-        items: "computeNodeGroups",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "name", "id", "clusterId", "status"],
-        tags: None,
         bindings: &[("clusterIdentifier", "ListClusters", "id")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListComputeNodeGroups",
+            "computeNodeGroups",
+            Id::Arn("arn"),
+            Some(("nextToken", "nextToken")),
+            &["arn", "name", "id", "clusterId", "status"],
+            None,
+        )
     },
     Resource {
-        operation: "ListQueues",
-        items: "queues",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "name", "id", "clusterId", "status"],
-        tags: None,
         bindings: &[("clusterIdentifier", "ListClusters", "id")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListQueues",
+            "queues",
+            Id::Arn("arn"),
+            Some(("nextToken", "nextToken")),
+            &["arn", "name", "id", "clusterId", "status"],
+            None,
+        )
     },
 ];
 

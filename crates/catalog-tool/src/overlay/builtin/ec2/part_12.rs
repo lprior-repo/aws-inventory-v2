@@ -1,132 +1,32 @@
-use super::super::{empty, lowering::denied, name, path};
-use crate::classes::DenyReason;
-use crate::overlay::{
-    Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
-    Paginator, Scope,
-};
+use super::super::lowering::{cursor, from_binding, keys, operations, plan};
+use super::super::path;
+use crate::overlay::{Identity, IdentityField, NameError, OperationOverlay, Paginator};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-("GetIpamRoutingPolicyRegistrationDeltas", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Required registry association ID has a source, but IpamRoutingPolicyRegistrationDeltas[].DeltaId needs registry context and stable change-history semantics.".to_owned()),
-        ..empty()
-    }),
-("GetIpamRoutingPolicyRegistrations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Required registry association ID has a source, but IpamRoutingPolicyRegistrations[].Cidr omits its registry parent; requires association/CIDR/ASN composite identity.".to_owned()),
-        ..empty()
-    }),
-("GetLaunchTemplateData", denied(DenyReason::Content)),
-("GetManagedPrefixListAssociations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("PrefixListId can bind from DescribeManagedPrefixLists, but PrefixListAssociations[].ResourceId omits PrefixListId; needs parent-aware association identity and ResourceOwner propagation.".to_owned()),
-        ..empty()
-    }),
-("GetManagedPrefixListEntries", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("PrefixListId can bind from DescribeManagedPrefixLists, but Entries[].Cidr omits PrefixListId; using CIDR alone collides across lists and identity cannot reference request context.".to_owned()),
-        ..empty()
-    }),
-("GetManagedResourceVisibility", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Visibility is mutable regional account configuration without an output identifier; requires account/region-context singleton identity.".to_owned()),
-        ..empty()
-    }),
-("GetNetworkInsightsAccessScopeAnalysisFindings", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("AnalysisFindings")?),
-        identity: Some(Identity::Key(vec![path("NetworkInsightsAccessScopeAnalysisId")?, path("FindingId")?])),
-        paginator: Some(super::required_next_token()?),
-        bind: [(path("NetworkInsightsAccessScopeAnalysisId")?, Binding::From { operation: name("DescribeNetworkInsightsAccessScopeAnalyses")?, path: path("NetworkInsightsAccessScopeAnalysisId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetNetworkInsightsAccessScopeContent", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("$")?),
-        identity: Some(Identity::Key(vec![path("NetworkInsightsAccessScopeContent.NetworkInsightsAccessScopeId")?])),
-        paginator: Some(Paginator::None),
-        bind: [(path("NetworkInsightsAccessScopeId")?, Binding::From { operation: name("DescribeNetworkInsightsAccessScopes")?, path: path("NetworkInsightsAccessScopeId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetNetworkingFlexCostAllocationPolicyVersions", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("FcaPolicyVersions")?),
-        identity: Some(Identity::Key(vec![path("FcaPolicyId")?, path("Version")?])),
-        paginator: Some(Paginator::None),
-        bind: [(path("FcaPolicyId")?, Binding::From { operation: name("DescribeNetworkingFlexCostAllocationPolicies")?, path: path("FcaPolicyId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetReservedInstancesExchangeQuote", denied(DenyReason::ReferenceData)),
-("GetRouteServerAssociations", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("RouteServerAssociations")?),
-        identity: Some(Identity::Key(vec![path("RouteServerId")?, path("VpcId")?])),
-        paginator: Some(Paginator::None),
-        bind: [(path("RouteServerId")?, Binding::From { operation: name("DescribeRouteServers")?, path: path("RouteServerId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetRouteServerPropagations", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("RouteServerPropagations")?),
-        identity: Some(Identity::Key(vec![path("RouteServerId")?, path("RouteTableId")?])),
-        paginator: Some(Paginator::None),
-        bind: [(path("RouteServerId")?, Binding::From { operation: name("DescribeRouteServers")?, path: path("RouteServerId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetRouteServerRoutingDatabase", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("RouteServerId can bind from DescribeRouteServers, but Routes[] omits it and contains route/source-path variants; requires parent-aware route identity and full multi-page handling.".to_owned()),
-        ..empty()
-    }),
-("GetSecurityGroupsForVpc", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("SecurityGroupForVpcs")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("GroupId")?])),
-        paginator: Some(super::required_next_token()?),
-        bind: [(path("VpcId")?, Binding::From { operation: name("DescribeVpcs")?, path: path("VpcId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetSerialConsoleAccessStatus", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("SerialConsoleAccessEnabled and ManagedBy are regional account settings without an output identifier; requires account/region-context singleton identity.".to_owned()),
-        ..empty()
-    }),
-("GetSnapshotBlockPublicAccessState", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("State and ManagedBy are regional account settings without an output identifier; requires account/region-context singleton identity.".to_owned()),
-        ..empty()
-    }),
-("GetSpotPlacementScores", denied(DenyReason::ReferenceData)),
-("GetSubnetCidrReservations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("SubnetId can bind from DescribeSubnets, but output splits SubnetIpv4CidrReservations[] and SubnetIpv6CidrReservations[]; one items selector cannot retain both address families.".to_owned()),
-        ..empty()
-    }),
-("GetTransitGatewayAttachmentNatConfiguration", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("$")?),
-        identity: Some(Identity::Key(vec![path("TransitGatewayAttachmentId")?])),
-        paginator: Some(Paginator::None),
-        bind: [(path("TransitGatewayAttachmentId")?, Binding::From { operation: name("DescribeTransitGatewayAttachments")?, path: path("TransitGatewayAttachmentId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetTransitGatewayAttachmentPropagations", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("TransitGatewayAttachmentPropagations")?),
-        identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("TransitGatewayAttachmentId")?), IdentityField::Selected(path("TransitGatewayRouteTableId")?)])),
-        paginator: Some(super::required_next_token()?),
-        bind: [(path("TransitGatewayAttachmentId")?, Binding::From { operation: name("DescribeTransitGatewayAttachments")?, path: path("TransitGatewayAttachmentId")? })].into_iter().collect(),
-        ..empty()
+    Ok(operations! {
+        "GetNetworkInsightsAccessScopeAnalysisFindings" => plan!(
+            Expand Region "AnalysisFindings", keys(&["NetworkInsightsAccessScopeAnalysisId", "FindingId"])?, cursor("NextToken", "NextToken")?,
+            bind: from_binding("NetworkInsightsAccessScopeAnalysisId", "DescribeNetworkInsightsAccessScopeAnalyses", "NetworkInsightsAccessScopeAnalysisId")?),
+        "GetNetworkInsightsAccessScopeContent" => plan!(
+            Expand Region "$", keys(&["NetworkInsightsAccessScopeContent.NetworkInsightsAccessScopeId"])?, Paginator::None,
+            bind: from_binding("NetworkInsightsAccessScopeId", "DescribeNetworkInsightsAccessScopes", "NetworkInsightsAccessScopeId")?),
+        "GetNetworkingFlexCostAllocationPolicyVersions" => plan!(
+            Expand Region "FcaPolicyVersions", keys(&["FcaPolicyId", "Version"])?, Paginator::None,
+            bind: from_binding("FcaPolicyId", "DescribeNetworkingFlexCostAllocationPolicies", "FcaPolicyId")?),
+        "GetRouteServerAssociations" => plan!(
+            Expand Region "RouteServerAssociations", keys(&["RouteServerId", "VpcId"])?, Paginator::None,
+            bind: from_binding("RouteServerId", "DescribeRouteServers", "RouteServerId")?),
+        "GetRouteServerPropagations" => plan!(
+            Expand Region "RouteServerPropagations", keys(&["RouteServerId", "RouteTableId"])?, Paginator::None,
+            bind: from_binding("RouteServerId", "DescribeRouteServers", "RouteServerId")?),
+        "GetSecurityGroupsForVpc" => plan!(
+            Expand Region "SecurityGroupForVpcs", keys(&["GroupId"])?, cursor("NextToken", "NextToken")?,
+            tags: Some(path("Tags")?),
+            bind: from_binding("VpcId", "DescribeVpcs", "VpcId")?),
+        "GetTransitGatewayAttachmentNatConfiguration" => plan!(Expand Region "$", keys(&["TransitGatewayAttachmentId"])?, Paginator::None,
+            bind: from_binding("TransitGatewayAttachmentId", "DescribeTransitGatewayAttachments", "TransitGatewayAttachmentId")?),
+        "GetTransitGatewayAttachmentPropagations" => plan!(
+            Expand Region "TransitGatewayAttachmentPropagations", Identity::CorrelatedKey(vec![IdentityField::Request(path("TransitGatewayAttachmentId")?), IdentityField::Selected(path("TransitGatewayRouteTableId")?)]), cursor("NextToken", "NextToken")?,
+            bind: from_binding("TransitGatewayAttachmentId", "DescribeTransitGatewayAttachments", "TransitGatewayAttachmentId")?),
     })
-    ])
 }

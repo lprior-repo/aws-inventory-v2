@@ -1,5 +1,4 @@
 use super::super::policy::{Id, Resource};
-use crate::overlay::Scope;
 
 pub(super) const RESOURCES: &[Resource] = &[
     Resource::regional_inventory(
@@ -138,25 +137,25 @@ pub(super) const RESOURCES: &[Resource] = &[
         Some("Tags"),
     ),
     Resource {
-        operation: "ListChannelPlacementGroups",
-        items: "ChannelPlacementGroups",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Id", "ClusterId", "Name", "State"],
-        tags: None,
         bindings: &[("ClusterId", "ListClusters", "Id")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListChannelPlacementGroups",
+            "ChannelPlacementGroups",
+            Id::Arn("Arn"),
+            Some(("NextToken", "NextToken")),
+            &["Arn", "Id", "ClusterId", "Name", "State"],
+            None,
+        )
     },
     Resource {
-        operation: "ListNodes",
-        items: "Nodes",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Id", "ClusterId", "Name", "State"],
-        tags: None,
         bindings: &[("ClusterId", "ListClusters", "Id")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListNodes",
+            "Nodes",
+            Id::Arn("Arn"),
+            Some(("NextToken", "NextToken")),
+            &["Arn", "Id", "ClusterId", "Name", "State"],
+            None,
+        )
     },
 ];

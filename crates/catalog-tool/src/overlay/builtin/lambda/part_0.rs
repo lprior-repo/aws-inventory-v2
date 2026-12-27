@@ -1,143 +1,53 @@
-use super::super::{empty, lowering, name, path};
-use crate::classes::DenyReason;
-use crate::overlay::{
-    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
-    ResourceEmission, Scope, TokenPair,
-};
+use super::super::lowering::{arn, cursor, from_binding, operations, plan};
+use super::super::path;
+use crate::overlay::{ItemSelector, NameError, OperationOverlay, Paginator, ResourceEmission};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-("ListCapacityProviders", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("CapacityProviders")?),
-        page_size: Some(50),
-        identity: Some(Identity::Arn(path("CapacityProviderArn")?)),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
-        ..empty()
-    }),
-("GetCapacityProvider", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("CapacityProvider")?),
-        identity: Some(Identity::Arn(path("CapacityProviderArn")?)),
-        paginator: Some(Paginator::None),
-        bind: [(path("CapacityProviderName")?, Binding::From { operation: name("ListCapacityProviders")?, path: path("CapacityProviderArn")? })].into_iter().collect(),
-        ..empty()
-    }),
-("ListFunctionVersionsByCapacityProvider", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("FunctionVersions")?),
-        page_size: Some(50),
-        identity: Some(Identity::Arn(path("FunctionArn")?)),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
-        bind: [(path("CapacityProviderName")?, Binding::From { operation: name("ListCapacityProviders")?, path: path("CapacityProviderArn")? })].into_iter().collect(),
-        ..empty()
-    }),
-("ListCodeSigningConfigs", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("CodeSigningConfigs")?),
-        page_size: Some(50),
-        identity: Some(Identity::Arn(path("CodeSigningConfigArn")?)),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
-        ..empty()
-    }),
-("GetCodeSigningConfig", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("CodeSigningConfig")?),
-        identity: Some(Identity::Arn(path("CodeSigningConfigArn")?)),
-        paginator: Some(Paginator::None),
-        bind: [(path("CodeSigningConfigArn")?, Binding::From { operation: name("ListCodeSigningConfigs")?, path: path("CodeSigningConfigArn")? })].into_iter().collect(),
-        ..empty()
-    }),
-("ListEventSourceMappings", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("EventSourceMappings")?),
-        page_size: Some(50),
-        identity: Some(Identity::Arn(path("EventSourceMappingArn")?)),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
-        ..empty()
-    }),
-("GetEventSourceMapping", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("$")?),
-        identity: Some(Identity::Arn(path("EventSourceMappingArn")?)),
-        paginator: Some(Paginator::None),
-        bind: [(path("UUID")?, Binding::From { operation: name("ListEventSourceMappings")?, path: path("UUID")? })].into_iter().collect(),
-        ..empty()
-    }),
-("ListLayers", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Layers")?),
-        page_size: Some(50),
-        identity: Some(Identity::Arn(path("LayerArn")?)),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
-        ..empty()
-    }),
-("ListLayerVersions", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("LayerVersions")?),
-        page_size: Some(50),
-        identity: Some(Identity::Arn(path("LayerVersionArn")?)),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
-        bind: [(path("LayerName")?, Binding::From { operation: name("ListLayers")?, path: path("LayerArn")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetFunction", lowering::denied(DenyReason::Content)),
-("GetLayerVersion", lowering::denied(DenyReason::Content)),
-("GetLayerVersionByArn", lowering::denied(DenyReason::Content)),
-("GetFunctionConfiguration", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("$")?),
-        identity: Some(Identity::Arn(path("FunctionArn")?)),
-        exclude_response_members: vec![path("Environment")?, path("ImageConfigResponse")?],
-        bind: [(path("FunctionName")?, Binding::From { operation: name("ListFunctions")?, path: path("FunctionName")? })].into_iter().collect(),
-        paginator: Some(Paginator::None),
-        ..empty()
-    }),
-("ListFunctions", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Functions")?),
-        identity: Some(Identity::Arn(path("FunctionArn")?)),
-        additional_resources: vec![ResourceEmission::new("function_versions", ItemSelector::parse("Functions")?, Identity::Arn(path("FunctionArn")?))],
-        exclude_response_members: vec![path("Functions.Environment")?, path("Functions.ImageConfigResponse")?],
-        page_size: Some(50),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
-        ..empty()
-    }),
-("ListVersionsByFunction", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Versions")?),
-        identity: Some(Identity::Arn(path("FunctionArn")?)),
-        exclude_response_members: vec![
-            path("Versions.Environment.Variables")?,
-            path("Versions.Environment.Error")?,
-            path("Versions.ImageConfigResponse.Error")?,
-            path("Versions.RuntimeVersionConfig.Error")?,
-        ],
-        bind: [(path("FunctionName")?, Binding::From { operation: name("ListFunctions")?, path: path("FunctionName")? })].into_iter().collect(),
-        page_size: Some(50),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),
-        ..empty()
-    }),
-("GetDurableExecution", lowering::denied(DenyReason::Content)),
-("GetDurableExecutionHistory", lowering::denied(DenyReason::Content)),
-("GetDurableExecutionState", lowering::denied(DenyReason::Content)),
-("GetAccountSettings", lowering::denied(DenyReason::ReferenceData)),
-("GetAlias", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("GetAlias requires correlated FunctionName and Name; ListAliases items contain Name/AliasArn but not the unqualified parent FunctionName. Need a safe complete function discovery source and ancestor-bound input correlation; do not cross-join alias names between functions. Output root AliasArn is otherwise a valid identity; no pagination.".to_owned()),
-        ..empty()
+    Ok(operations! {
+        "ListCapacityProviders" => plan!(
+            Enumerate Region "CapacityProviders", arn("CapacityProviderArn")?, cursor("Marker", "NextMarker")?,
+            page_size: Some(50)),
+        "GetCapacityProvider" => plan!(
+            Expand Region "CapacityProvider", arn("CapacityProviderArn")?, Paginator::None,
+            bind: from_binding("CapacityProviderName", "ListCapacityProviders", "CapacityProviderArn")?),
+        "ListFunctionVersionsByCapacityProvider" => plan!(
+            Expand Region "FunctionVersions", arn("FunctionArn")?, cursor("Marker", "NextMarker")?,
+            page_size: Some(50),
+            bind: from_binding("CapacityProviderName", "ListCapacityProviders", "CapacityProviderArn")?),
+        "ListCodeSigningConfigs" => plan!(
+            Enumerate Region "CodeSigningConfigs", arn("CodeSigningConfigArn")?, cursor("Marker", "NextMarker")?,
+            page_size: Some(50)),
+        "GetCodeSigningConfig" => plan!(
+            Expand Region "CodeSigningConfig", arn("CodeSigningConfigArn")?, Paginator::None,
+            bind: from_binding("CodeSigningConfigArn", "ListCodeSigningConfigs", "CodeSigningConfigArn")?),
+        "ListEventSourceMappings" => plan!(
+            Enumerate Region "EventSourceMappings", arn("EventSourceMappingArn")?, cursor("Marker", "NextMarker")?,
+            page_size: Some(50)),
+        "GetEventSourceMapping" => plan!(Expand Region "$", arn("EventSourceMappingArn")?, Paginator::None,
+            bind: from_binding("UUID", "ListEventSourceMappings", "UUID")?),
+        "ListLayers" => plan!(Enumerate Region "Layers", arn("LayerArn")?, cursor("Marker", "NextMarker")?,
+            page_size: Some(50)),
+        "ListLayerVersions" => plan!(
+            Expand Region "LayerVersions", arn("LayerVersionArn")?, cursor("Marker", "NextMarker")?,
+            page_size: Some(50),
+            bind: from_binding("LayerName", "ListLayers", "LayerArn")?),
+        "GetFunctionConfiguration" => plan!(Expand Region "$", arn("FunctionArn")?, Paginator::None,
+            exclude_response_members: vec![path("Environment")?, path("ImageConfigResponse")?],
+            bind: from_binding("FunctionName", "ListFunctions", "FunctionName")?),
+        "ListFunctions" => plan!(
+            Enumerate Region "Functions", arn("FunctionArn")?, cursor("Marker", "NextMarker")?,
+            additional_resources: vec![ResourceEmission::new("function_versions", ItemSelector::parse("Functions")?, arn("FunctionArn")?)],
+            exclude_response_members: vec![path("Functions.Environment")?, path("Functions.ImageConfigResponse")?],
+            page_size: Some(50)),
+        "ListVersionsByFunction" => plan!(
+            Enumerate Region "Versions", arn("FunctionArn")?, cursor("Marker", "NextMarker")?,
+            exclude_response_members: vec![
+                path("Versions.Environment.Variables")?,
+                path("Versions.Environment.Error")?,
+                path("Versions.ImageConfigResponse.Error")?,
+                path("Versions.RuntimeVersionConfig.Error")?,
+            ],
+            bind: from_binding("FunctionName", "ListFunctions", "FunctionName")?,
+            page_size: Some(50)),
     })
-    ])
 }

@@ -9,7 +9,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "ListKeyspaces",
         "keyspaces",
         policy::arn("resourceArn")?,
-        Some(("nextToken", "nextToken")),
+        policy::NEXT_LOWER,
         &["resourceArn", "keyspaceName"],
     )?;
     keyspaces.1.row_policy.owned = Some(RowPredicate::StringNotIn {
@@ -34,11 +34,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListTables",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "tables",
-                        policy::arn("resourceArn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
+                    policy::enumerate("tables", policy::arn("resourceArn")?, policy::NEXT_LOWER)?,
                     "keyspaceName",
                     "ListKeyspaces",
                     "keyspaceName",
@@ -73,7 +69,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                             IdentityField::Request(MemberPath::new("keyspaceName")?),
                             IdentityField::Selected(MemberPath::selected("$")?),
                         ]),
-                        Some(("nextToken", "nextToken")),
+                        policy::NEXT_LOWER,
                     )?,
                     "keyspaceName",
                     "ListKeyspaces",
@@ -92,23 +88,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetKeyspace",
-    "GetTableAutoScalingSettings",
-    "GetType",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    GetKeyspace GetTableAutoScalingSettings GetType ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "CreateKeyspace",
-    "CreateTable",
-    "CreateType",
-    "DeleteKeyspace",
-    "DeleteTable",
-    "DeleteType",
-    "RestoreTable",
-    "TagResource",
-    "UntagResource",
-    "UpdateKeyspace",
-    "UpdateTable",
+const MUTATING: &[&str] = ops![
+    CreateKeyspace CreateTable CreateType DeleteKeyspace DeleteTable DeleteType
+    RestoreTable TagResource UntagResource UpdateKeyspace UpdateTable
 ];

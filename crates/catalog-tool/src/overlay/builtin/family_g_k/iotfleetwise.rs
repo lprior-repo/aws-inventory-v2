@@ -4,12 +4,7 @@ use crate::overlay::{NameError, ServiceOverlay};
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
         ("ListFleets", metadata("fleetSummaries")?),
-        policy::regional_arn_query(
-            "ListSignalCatalogs",
-            "summaries",
-            "arn",
-            Some(("nextToken", "nextToken")),
-        )?,
+        policy::regional_arn_query("ListSignalCatalogs", "summaries", "arn", policy::NEXT_LOWER)?,
         ("ListModelManifests", metadata("summaries")?),
         ("ListDecoderManifests", metadata("summaries")?),
         ("ListVehicles", metadata("vehicleSummaries")?),
@@ -27,64 +22,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 
 fn metadata(items: &str) -> Result<crate::overlay::OperationOverlay, NameError> {
     policy::fixed(
-        policy::enumerate(items, policy::arn("arn")?, Some(("nextToken", "nextToken")))?,
+        policy::enumerate(items, policy::arn("arn")?, policy::NEXT_LOWER)?,
         "listResponseScope",
         "METADATA_ONLY",
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetCampaign",
-    "GetDecoderManifest",
-    "GetEncryptionConfiguration",
-    "GetFleet",
-    "GetLoggingOptions",
-    "GetModelManifest",
-    "GetRegisterAccountStatus",
-    "GetSignalCatalog",
-    "GetStateTemplate",
-    "GetVehicle",
-    "GetVehicleStatus",
-    "ListDecoderManifestNetworkInterfaces",
-    "ListDecoderManifestSignals",
-    "ListFleetsForVehicle",
-    "ListModelManifestNodes",
-    "ListSignalCatalogNodes",
-    "ListTagsForResource",
-    "ListVehiclesInFleet",
+const DEFERRED: &[&str] = ops![
+    GetCampaign GetDecoderManifest GetEncryptionConfiguration GetFleet GetLoggingOptions GetModelManifest
+    GetRegisterAccountStatus GetSignalCatalog GetStateTemplate GetVehicle GetVehicleStatus ListDecoderManifestNetworkInterfaces
+    ListDecoderManifestSignals ListFleetsForVehicle ListModelManifestNodes ListSignalCatalogNodes ListTagsForResource ListVehiclesInFleet
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateVehicleFleet",
-    "BatchCreateVehicle",
-    "BatchUpdateVehicle",
-    "CreateCampaign",
-    "CreateDecoderManifest",
-    "CreateFleet",
-    "CreateModelManifest",
-    "CreateSignalCatalog",
-    "CreateStateTemplate",
-    "CreateVehicle",
-    "DeleteCampaign",
-    "DeleteDecoderManifest",
-    "DeleteFleet",
-    "DeleteModelManifest",
-    "DeleteSignalCatalog",
-    "DeleteStateTemplate",
-    "DeleteVehicle",
-    "DisassociateVehicleFleet",
-    "ImportDecoderManifest",
-    "ImportSignalCatalog",
-    "PutEncryptionConfiguration",
-    "PutLoggingOptions",
-    "RegisterAccount",
-    "TagResource",
-    "UntagResource",
-    "UpdateCampaign",
-    "UpdateDecoderManifest",
-    "UpdateFleet",
-    "UpdateModelManifest",
-    "UpdateSignalCatalog",
-    "UpdateStateTemplate",
-    "UpdateVehicle",
+const MUTATING: &[&str] = ops![
+    AssociateVehicleFleet BatchCreateVehicle BatchUpdateVehicle CreateCampaign CreateDecoderManifest CreateFleet
+    CreateModelManifest CreateSignalCatalog CreateStateTemplate CreateVehicle DeleteCampaign DeleteDecoderManifest
+    DeleteFleet DeleteModelManifest DeleteSignalCatalog DeleteStateTemplate DeleteVehicle DisassociateVehicleFleet
+    ImportDecoderManifest ImportSignalCatalog PutEncryptionConfiguration PutLoggingOptions RegisterAccount TagResource
+    UntagResource UpdateCampaign UpdateDecoderManifest UpdateFleet UpdateModelManifest UpdateSignalCatalog
+    UpdateStateTemplate UpdateVehicle
 ];

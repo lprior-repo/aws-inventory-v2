@@ -1,103 +1,95 @@
-use super::support::{
-    arn, arn_paged, bound, describe, key_paged, queried, reviewed_with_model_deferrals, scoped,
-};
-use crate::overlay::{NameError, Scope, ServiceOverlay};
+use super::support::{entries, karn, kkey, op, page, reviewed_with_model_deferrals, tok2};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "eventbridge",
-        vec![
-            queried(
-                arn_paged(
-                    "ListApiDestinations",
-                    "ApiDestinations",
-                    "ApiDestinationArn",
-                    "NextToken",
-                )?,
-                &[
-                    "ApiDestinationArn",
-                    "ConnectionArn",
-                    "Name",
-                    "ApiDestinationState",
-                ],
-            )?,
-            queried(
-                key_paged("ListArchives", "Archives", &["ArchiveName"], "NextToken")?,
-                &["ArchiveName", "EventSourceArn", "State", "StateReason"],
-            )?,
-            queried(
-                arn_paged(
-                    "ListConnections",
-                    "Connections",
-                    "ConnectionArn",
-                    "NextToken",
-                )?,
-                &[
-                    "ConnectionArn",
-                    "Name",
-                    "ConnectionState",
-                    "StateReason",
-                    "AuthorizationType",
-                ],
-            )?,
-            queried(
-                scoped(
-                    arn_paged("ListEndpoints", "Endpoints", "Arn", "NextToken")?,
-                    Scope::Account,
-                ),
-                &["Arn", "Name", "EndpointId", "State", "StateReason"],
-            )?,
-            queried(
-                bound(
-                    describe("DescribeEventBus", "$", arn("Arn")?)?,
-                    &[("Name", "ListEventBuses", "Name")],
-                )?,
-                &["Arn", "Name", "Policy", "Description"],
-            )?,
-            queried(
-                bound(
-                    describe("DescribeEventSource", "$", arn("Arn")?)?,
-                    &[("Name", "ListEventSources", "Name")],
-                )?,
-                &["Arn", "Name", "State"],
-            )?,
-            queried(
-                bound(
-                    describe("DescribeEndpoint", "$", arn("Arn")?)?,
-                    &[("Name", "ListEndpoints", "Name")],
-                )?,
-                &["Arn", "Name", "EndpointId", "State"],
-            )?,
-            queried(
-                arn_paged("ListEventBuses", "EventBuses", "Arn", "NextToken")?,
-                &["Arn", "Name"],
-            )?,
-            queried(
-                arn_paged("ListEventSources", "EventSources", "Arn", "NextToken")?,
-                &["Arn", "Name", "State"],
-            )?,
-            queried(
-                key_paged("ListReplays", "Replays", &["ReplayName"], "NextToken")?,
-                &["ReplayName", "EventSourceArn", "State", "StateReason"],
-            )?,
-            queried(
-                bound(
-                    arn_paged("ListRules", "Rules", "Arn", "NextToken")?,
-                    &[("EventBusName", "ListEventBuses", "Name")],
-                )?,
-                &["Arn", "RoleArn", "Name", "State", "EventBusName"],
-            )?,
-            queried(
-                bound(
-                    describe("DescribeRule", "$", arn("Arn")?)?,
-                    &[
-                        ("Name", "ListRules", "Name"),
-                        ("EventBusName", "ListRules", "EventBusName"),
-                    ],
-                )?,
-                &["Arn", "Name", "State", "EventPattern", "Description"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListApiDestinations",
+                "ApiDestinations",
+                karn("ApiDestinationArn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&[
+                "ApiDestinationArn",
+                "ConnectionArn",
+                "Name",
+                "ApiDestinationState",
+            ]),
+            op(
+                "ListArchives",
+                "Archives",
+                kkey(&["ArchiveName"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["ArchiveName", "EventSourceArn", "State", "StateReason"]),
+            op(
+                "ListConnections",
+                "Connections",
+                karn("ConnectionArn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&[
+                "ConnectionArn",
+                "Name",
+                "ConnectionState",
+                "StateReason",
+                "AuthorizationType",
+            ]),
+            op(
+                "ListEndpoints",
+                "Endpoints",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .account()
+            .query(&["Arn", "Name", "EndpointId", "State", "StateReason"]),
+            op("DescribeEventBus", "$", karn("Arn"), page())
+                .bind(&[("Name", "ListEventBuses", "Name")])
+                .query(&["Arn", "Name", "Policy", "Description"]),
+            op("DescribeEventSource", "$", karn("Arn"), page())
+                .bind(&[("Name", "ListEventSources", "Name")])
+                .query(&["Arn", "Name", "State"]),
+            op("DescribeEndpoint", "$", karn("Arn"), page())
+                .bind(&[("Name", "ListEndpoints", "Name")])
+                .query(&["Arn", "Name", "EndpointId", "State"]),
+            op(
+                "ListEventBuses",
+                "EventBuses",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["Arn", "Name"]),
+            op(
+                "ListEventSources",
+                "EventSources",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["Arn", "Name", "State"]),
+            op(
+                "ListReplays",
+                "Replays",
+                kkey(&["ReplayName"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["ReplayName", "EventSourceArn", "State", "StateReason"]),
+            op(
+                "ListRules",
+                "Rules",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .bind(&[("EventBusName", "ListEventBuses", "Name")])
+            .query(&["Arn", "RoleArn", "Name", "State", "EventBusName"]),
+            op("DescribeRule", "$", karn("Arn"), page())
+                .bind(&[
+                    ("Name", "ListRules", "Name"),
+                    ("EventBusName", "ListRules", "EventBusName"),
+                ])
+                .query(&["Arn", "Name", "State", "EventPattern", "Description"]),
+        ])?,
         &[
             super::s_eventbridge_decisions_0::ENTRIES,
             super::s_eventbridge_decisions_1::ENTRIES,

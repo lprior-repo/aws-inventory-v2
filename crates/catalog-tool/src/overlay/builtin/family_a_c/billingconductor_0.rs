@@ -2,23 +2,6 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "AssociatePricingRules",
-            &["Arn", "PricingRuleArns"],
-            "Connects an array of PricingRuleArns to a defined PricingPlan . The maximum number PricingRuleArn that can be associated in one call is 30.",
-        ),
-        (
-            "ListAccountAssociations",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is LinkedAccounts; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This is a paginated call to list linked accounts that are linked to the payer account for the specified time period. If no information is provided, the current billing period is used. The response will optionally include the…",
-            ),
-        ),
-        (
-            "ListBillingGroupCostReports",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is BillingGroupCostReports; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: A paginated call to retrieve a summary report of actual Amazon Web Services charges and the calculated Amazon Web Services charges based on the associated pricing plan of a billing group.",
-            ),
-        ),
         ("ListBillingGroups", list_account_items("BillingGroups")?),
         (
             "ListCustomLineItems",
@@ -79,3 +62,9 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdatePricingPlan",
     "UpdatePricingRule",
 ];
+
+reviewed_deferrals! {
+    "AssociatePricingRules" => Requires(&["Arn", "PricingRuleArns"], "Connects an array of PricingRuleArns to a defined PricingPlan . The maximum number PricingRuleArn that can be associated in one call is 30."),
+    "ListAccountAssociations" => Output("LinkedAccounts", "This is a paginated call to list linked accounts that are linked to the payer account for the specified time period. If no information is provided, the current billing period is used. The response will optionally include the…"),
+    "ListBillingGroupCostReports" => Output("BillingGroupCostReports", "A paginated call to retrieve a summary report of actual Amazon Web Services charges and the calculated Amazon Web Services charges based on the associated pricing plan of a billing group."),
+}

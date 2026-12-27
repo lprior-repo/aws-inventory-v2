@@ -1,54 +1,46 @@
-use super::support::{
-    arn_paged, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
-};
+use super::support::{corr, entries, karn, op, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "elementalinference",
-        vec![
-            queried(
-                arn_paged("ListDictionaries", "dictionaries", "arn", "nextToken")?,
-                &["arn", "id", "name", "status"],
-            )?,
-            queried(
-                arn_paged("ListFeeds", "feeds", "arn", "nextToken")?,
-                &["arn", "id", "name", "status"],
-            )?,
-            queried(
-                arn_paged("ListFunctions", "functions", "arn", "nextToken")?,
-                &["arn", "id", "name", "status"],
-            )?,
-            queried(
-                arn_paged("ListQuestionSets", "questionSets", "arn", "nextToken")?,
-                &["arn", "id", "name", "latestVersion"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListQuestionSetVersions",
-                        "versions",
-                        correlated(&["id"], &["version"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("id", "ListQuestionSets", "id")],
-                )?,
-                &["version", "description", "sha256", "lastModifiedAt"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListScheduleActions",
-                        "scheduleActions",
-                        correlated(&["id"], &["actionName"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("id", "ListFeeds", "id")],
-                )?,
-                &["actionName", "status"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListDictionaries",
+                "dictionaries",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&["arn", "id", "name", "status"]),
+            op("ListFeeds", "feeds", karn("arn"), tok("nextToken"))
+                .query(&["arn", "id", "name", "status"]),
+            op("ListFunctions", "functions", karn("arn"), tok("nextToken"))
+                .query(&["arn", "id", "name", "status"]),
+            op(
+                "ListQuestionSets",
+                "questionSets",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&["arn", "id", "name", "latestVersion"]),
+            op(
+                "ListQuestionSetVersions",
+                "versions",
+                corr(&["id"], &["version"]),
+                tok("nextToken"),
+            )
+            .bind(&[("id", "ListQuestionSets", "id")])
+            .query(&["version", "description", "sha256", "lastModifiedAt"]),
+            op(
+                "ListScheduleActions",
+                "scheduleActions",
+                corr(&["id"], &["actionName"]),
+                tok("nextToken"),
+            )
+            .bind(&[("id", "ListFeeds", "id")])
+            .query(&["actionName", "status"]),
+        ])?,
         &[super::s_elementalinference_decisions_0::ENTRIES],
         &[("GetDictionary", DenyReason::Content)],
         MODEL_DEFERRALS,

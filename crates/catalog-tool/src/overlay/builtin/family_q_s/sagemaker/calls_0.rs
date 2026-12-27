@@ -1,105 +1,65 @@
 use super::super::construction::{Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListEndpoints",
         items: "Endpoints",
         identity: ResourceIdentity::Arn("EndpointArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListEndpointConfigs",
         items: "EndpointConfigs",
         identity: ResourceIdentity::Arn("EndpointConfigArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListModels",
         items: "Models",
         identity: ResourceIdentity::Arn("ModelArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListNotebookInstances",
         items: "NotebookInstances",
         identity: ResourceIdentity::Arn("NotebookInstanceArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListNotebookInstanceLifecycleConfigs",
         items: "NotebookInstanceLifecycleConfigs",
         identity: ResourceIdentity::Arn("NotebookInstanceLifecycleConfigArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListDomains",
         items: "Domains",
         identity: ResourceIdentity::Arn("DomainArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListUserProfiles",
         items: "UserProfiles",
         identity: ResourceIdentity::Key(&["DomainId", "UserProfileName"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListSpaces",
         items: "Spaces",
         identity: ResourceIdentity::Key(&["DomainId", "SpaceName"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListFeatureGroups",
         items: "FeatureGroupSummaries",
         identity: ResourceIdentity::Arn("FeatureGroupArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListModelPackageGroups",
         items: "ModelPackageGroupSummaryList",
         identity: ResourceIdentity::Arn("ModelPackageGroupArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
         queryable: &["ModelPackageGroupName"],
+        ..Inventory::NEXT_REGION
     },
 ];

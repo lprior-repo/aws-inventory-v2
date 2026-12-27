@@ -87,80 +87,44 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &[
-            "DescribeAccountConfiguration",
-            "ListOfferings",
-            "ListReservations",
-            "ListVersions",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
+    Group::summary(&[
+        "DescribeAccountConfiguration",
+        "ListOfferings",
+        "ListReservations",
+        "ListVersions",
+    ]),
+    Group::context(
         &["DescribeChannel", "DescribeSchedule", "ListAlerts"],
-        "Expansion requires request context (ChannelId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ChannelId",
     ),
-    Group::defer(
+    Group::context(
         &["DescribeChannelPlacementGroup"],
-        "Expansion requires request context (ChannelPlacementGroupId, ClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ChannelPlacementGroupId, ClusterId",
     ),
-    Group::defer(
-        &["DescribeCluster", "ListClusterAlerts"],
-        "Expansion requires request context (ClusterId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeInput"],
-        "Expansion requires request context (InputId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeInputDevice"],
-        "Expansion requires request context (InputDeviceId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeInputDeviceThumbnail"],
-        "Expansion requires request context (InputDeviceId, Accept); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeInputSecurityGroup"],
-        "Expansion requires request context (InputSecurityGroupId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["DescribeCluster", "ListClusterAlerts"], "ClusterId"),
+    Group::context(&["DescribeInput"], "InputId"),
+    Group::context(&["DescribeInputDevice"], "InputDeviceId"),
+    Group::context(&["DescribeInputDeviceThumbnail"], "InputDeviceId, Accept"),
+    Group::context(&["DescribeInputSecurityGroup"], "InputSecurityGroupId"),
+    Group::context(
         &[
             "DescribeMultiplex",
             "ListMultiplexAlerts",
             "ListMultiplexPrograms",
         ],
-        "Expansion requires request context (MultiplexId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "MultiplexId",
     ),
-    Group::defer(
-        &["DescribeMultiplexProgram"],
-        "Expansion requires request context (MultiplexId, ProgramName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeNetwork"],
-        "Expansion requires request context (NetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeNode"],
-        "Expansion requires request context (ClusterId, NodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeOffering"],
-        "Expansion requires request context (OfferingId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeReservation"],
-        "Expansion requires request context (ReservationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeSdiSource"],
-        "Expansion requires request context (SdiSourceId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["DescribeMultiplexProgram"], "MultiplexId, ProgramName"),
+    Group::context(&["DescribeNetwork"], "NetworkId"),
+    Group::context(&["DescribeNode"], "ClusterId, NodeId"),
+    Group::context(&["DescribeOffering"], "OfferingId"),
+    Group::context(&["DescribeReservation"], "ReservationId"),
+    Group::context(&["DescribeSdiSource"], "SdiSourceId"),
+    Group::context(
         &["DescribeThumbnails"],
-        "Expansion requires request context (ChannelId, PipelineId, ThumbnailType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ChannelId, PipelineId, ThumbnailType",
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetCloudWatchAlarmTemplate",
             "GetCloudWatchAlarmTemplateGroup",
@@ -168,16 +132,10 @@ const GROUPS: &[Group] = &[
             "GetEventBridgeRuleTemplateGroup",
             "GetSignalMap",
         ],
-        "Expansion requires request context (Identifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "Identifier",
     ),
-    Group::defer(
-        &["ListInputDeviceTransfers"],
-        "Expansion requires request context (TransferType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["ListInputDeviceTransfers"], "TransferType"),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
 ];
 
 #[path = "medialive_resources.rs"]

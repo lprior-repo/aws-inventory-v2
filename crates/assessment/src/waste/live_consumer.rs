@@ -1,5 +1,7 @@
+use crate::evidence::fact::{EvidenceReference, StableId};
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
-use crate::report::csv::savings::SavingsInputError;
+use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+use inventory_core::inventory::ResourceKey;
 
 pub(crate) fn hash_option_i128(hasher: &mut blake3::Hasher, value: Option<i128>) {
     match value {
@@ -115,4 +117,136 @@ impl<Reason> SavingsOutcome<Reason> {
             Self::NotPriced { .. } | Self::NotEligible | Self::BelowThreshold => Ok(None),
         }
     }
+}
+
+pub(crate) fn binding_matches_identity(
+    resource: &ResourceKey,
+    source: &str,
+    stable_id: StableId,
+    finding: &FindingView<'_>,
+) -> bool {
+    resource == finding.resource()
+        && resource.id.as_str().as_bytes() == finding.finding().subject_key()
+        && source.as_bytes() == finding.finding().evidence_source()
+        && stable_id == finding.stable_id()
+}
+
+pub(crate) fn binding_matches_observation(
+    evidence_reference: EvidenceReference,
+    period: u64,
+    finding: &FindingView<'_>,
+) -> bool {
+    evidence_reference == finding.finding().selected_provenance().evidence_reference()
+        && period == finding.finding().period()
+}
+
+pub(crate) fn subject_id<'a>(finding: &FindingView<'a>) -> &'a str {
+    finding.resource().id.as_str()
+}
+
+pub(crate) fn evidence_reference(finding: &FindingView<'_>) -> EvidenceReference {
+    finding.finding().selected_provenance().evidence_reference()
+}
+
+pub(crate) fn evidence_period(finding: &FindingView<'_>) -> u64 {
+    finding.finding().period()
+}
+
+pub(crate) fn rule_id<'a>(finding: &FindingView<'a>) -> &'a [u8] {
+    finding.finding().rule_id()
+}
+
+pub(crate) fn priced_micros<Reason>(outcome: &SavingsOutcome<Reason>) -> Option<i128> {
+    match outcome {
+        SavingsOutcome::Priced {
+            monthly_savings_micros,
+        } if *monthly_savings_micros > 0 => Some(*monthly_savings_micros),
+        SavingsOutcome::Priced { .. }
+        | SavingsOutcome::NotPriced { .. }
+        | SavingsOutcome::NotEligible
+        | SavingsOutcome::BelowThreshold => None,
+    }
+}
+
+pub(crate) fn project_recommendations<'view, 'data, R, S>(
+    view: &'view AssessmentView<'data>,
+    items: &[R],
+    include: impl Fn(&R) -> bool,
+    finding_for: impl Fn(&AssessmentView<'data>, &R) -> Option<FindingView<'data>>,
+    project: impl Fn(&R, FindingView<'data>) -> S,
+) -> Vec<S> {
+    items
+        .iter()
+        .filter(|result| include(result))
+        .filter_map(|result| Some(project(result, finding_for(view, result)?)))
+        .collect()
+}
+
+pub(crate) fn publish_saturating<R: Clone>(
+    items: &[R],
+    priced: impl Fn(&R) -> Option<i128>,
+) -> (i128, Vec<R>) {
+    let mut total: i128 = 0;
+    let mut publication = Vec::new();
+    for item in items {
+        if let Some(monthly_savings) = priced(item) {
+            total = total.saturating_add(monthly_savings);
+            publication.push(item.clone());
+        }
+    }
+    (total, publication)
+}
+
+pub(crate) struct ValidatedSavings<'data, 'view> {
+    pub finding: FindingView<'data>,
+    pub amount: &'view str,
+}
+
+pub(crate) fn validated_savings<'view, 'data, R, O>(
+    verified: Option<(&R, FindingView<'data>)>,
+    outcome_of: impl Fn(&R) -> O,
+    expected_outcome: &O,
+    amount_text: impl Fn(&O) -> Result<Option<String>, SavingsInputError>,
+    amount: Option<&'view str>,
+    validate: impl FnOnce(&R) -> Result<(), SavingsInputError>,
+) -> Result<Option<ValidatedSavings<'data, 'view>>, SavingsInputError>
+where
+    O: PartialEq,
+    'data: 'view,
+{
+    let Some((result, expected_finding)) = verified else {
+        return Ok(None);
+    };
+    let actual_outcome = outcome_of(result);
+    if expected_outcome != &actual_outcome {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    validate(result)?;
+    let expected_amount = amount_text(&actual_outcome)?;
+    if amount != expected_amount.as_deref() {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    match amount {
+        Some(amount) => Ok(Some(ValidatedSavings {
+            finding: expected_finding,
+            amount,
+        })),
+        None => Ok(None),
+    }
+}
+
+pub(crate) fn build_savings_input<'view, 'data>(
+    validated: ValidatedSavings<'data, 'view>,
+    currency: &'view str,
+    billing_period: BillingPeriod,
+) -> Result<SavingsRecommendationInput<'view>, SavingsInputError>
+where
+    'data: 'view,
+{
+    SavingsRecommendationInput::new(
+        validated.finding,
+        Some(validated.amount),
+        currency,
+        billing_period,
+    )
 }

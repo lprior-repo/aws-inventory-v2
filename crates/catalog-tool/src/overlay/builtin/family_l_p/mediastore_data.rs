@@ -1,20 +1,15 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &["DeleteObject", "PutObject"],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeObject", "GetObject", "ListItems"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
+    Group::deny(&["DeleteObject", "PutObject"], DenyReason::Mutating),
+    Group::deny(
+        &["DescribeObject", "GetObject", "ListItems"],
+        DenyReason::Content,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

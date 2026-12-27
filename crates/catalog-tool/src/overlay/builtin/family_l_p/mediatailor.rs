@@ -39,54 +39,30 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
+    Group::context(
         &["DescribeChannel", "GetChannelPolicy", "GetChannelSchedule"],
-        "Expansion requires request context (ChannelName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ChannelName",
     ),
-    Group::defer(
+    Group::context(
         &["DescribeLiveSource"],
-        "Expansion requires request context (LiveSourceName, SourceLocationName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "LiveSourceName, SourceLocationName",
     ),
-    Group::defer(
-        &["DescribeProgram"],
-        "Expansion requires request context (ChannelName, ProgramName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["DescribeProgram"], "ChannelName, ProgramName"),
+    Group::context(
         &[
             "DescribeSourceLocation",
             "ListLiveSources",
             "ListVodSources",
         ],
-        "Expansion requires request context (SourceLocationName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "SourceLocationName",
     ),
-    Group::defer(
-        &["DescribeVodSource"],
-        "Expansion requires request context (SourceLocationName, VodSourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetFunction"],
-        "Expansion requires request context (FunctionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetPlaybackConfiguration"],
-        "Expansion requires request context (Name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetPrefetchSchedule"],
-        "Expansion requires request context (Name, PlaybackConfigurationName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListAlerts", "ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListFunctions", "ListPlaybackConfigurations"],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["ListPrefetchSchedules"],
-        "Expansion requires request context (PlaybackConfigurationName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["DescribeVodSource"], "SourceLocationName, VodSourceName"),
+    Group::context(&["GetFunction"], "FunctionId"),
+    Group::context(&["GetPlaybackConfiguration"], "Name"),
+    Group::context(&["GetPrefetchSchedule"], "Name, PlaybackConfigurationName"),
+    Group::context(&["ListAlerts", "ListTagsForResource"], "ResourceArn"),
+    Group::summary(&["ListFunctions", "ListPlaybackConfigurations"]),
+    Group::context(&["ListPrefetchSchedules"], "PlaybackConfigurationName"),
 ];
 
 const RESOURCES: &[Resource] = &[

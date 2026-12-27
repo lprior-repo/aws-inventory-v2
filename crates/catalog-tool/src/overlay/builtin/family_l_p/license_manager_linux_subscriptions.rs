@@ -1,42 +1,26 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "DeregisterSubscriptionProvider",
             "RegisterSubscriptionProvider",
             "TagResource",
             "UntagResource",
             "UpdateServiceSettings",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetRegisteredSubscriptionProvider"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (SubscriptionProviderArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetServiceSettings"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(
+        &["GetRegisteredSubscriptionProvider"],
+        "SubscriptionProviderArn",
+    ),
+    Group::summary(&["GetServiceSettings"]),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[

@@ -15,12 +15,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &["GetPendingJobExecutions"];
+const DEFERRED: &[&str] = ops![GetPendingJobExecutions];
 
-const MUTATING: &[&str] = &[
-    "StartCommandExecution",
-    "StartNextPendingJobExecution",
-    "UpdateJobExecution",
+const MUTATING: &[&str] = ops![
+    StartCommandExecution StartNextPendingJobExecution UpdateJobExecution
 ];
 
-const CONTENT: &[&str] = &["DescribeJobExecution"];
+const CONTENT: &[&str] = ops![DescribeJobExecution];

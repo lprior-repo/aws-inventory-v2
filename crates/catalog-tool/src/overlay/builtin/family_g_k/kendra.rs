@@ -9,7 +9,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListIndices",
             "IndexConfigurationSummaryItems",
             policy::key("Id")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["Id"],
         )?,
         ("ListDataSources", child("SummaryItems", "Id")?),
@@ -50,7 +50,7 @@ fn child(items: &str, id: &str) -> Result<OperationOverlay, NameError> {
                     IdentityField::Request(MemberPath::new("IndexId")?),
                     IdentityField::Selected(MemberPath::selected(id)?),
                 ]),
-                Some(("NextToken", "NextToken")),
+                policy::NEXT,
             )?,
             "IndexId",
             "ListIndices",
@@ -60,65 +60,22 @@ fn child(items: &str, id: &str) -> Result<OperationOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "BatchGetDocumentStatus",
-    "DescribeAccessControlConfiguration",
-    "DescribeDataSource",
-    "DescribeExperience",
-    "DescribeFaq",
-    "DescribeFeaturedResultsSet",
-    "DescribeIndex",
-    "DescribePrincipalMapping",
-    "DescribeQuerySuggestionsBlockList",
-    "DescribeQuerySuggestionsConfig",
-    "DescribeThesaurus",
-    "GetSnapshots",
-    "ListDataSourceSyncJobs",
-    "ListEntityPersonas",
-    "ListExperienceEntities",
-    "ListGroupsOlderThanOrderingId",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    BatchGetDocumentStatus DescribeAccessControlConfiguration DescribeDataSource DescribeExperience DescribeFaq DescribeFeaturedResultsSet
+    DescribeIndex DescribePrincipalMapping DescribeQuerySuggestionsBlockList DescribeQuerySuggestionsConfig DescribeThesaurus GetSnapshots
+    ListDataSourceSyncJobs ListEntityPersonas ListExperienceEntities ListGroupsOlderThanOrderingId ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateEntitiesToExperience",
-    "AssociatePersonasToEntities",
-    "BatchDeleteDocument",
-    "BatchDeleteFeaturedResultsSet",
-    "BatchPutDocument",
-    "ClearQuerySuggestions",
-    "CreateAccessControlConfiguration",
-    "CreateDataSource",
-    "CreateExperience",
-    "CreateFaq",
-    "CreateFeaturedResultsSet",
-    "CreateIndex",
-    "CreateQuerySuggestionsBlockList",
-    "CreateThesaurus",
-    "DeleteAccessControlConfiguration",
-    "DeleteDataSource",
-    "DeleteExperience",
-    "DeleteFaq",
-    "DeleteIndex",
-    "DeletePrincipalMapping",
-    "DeleteQuerySuggestionsBlockList",
-    "DeleteThesaurus",
-    "DisassociateEntitiesFromExperience",
-    "DisassociatePersonasFromEntities",
-    "PutPrincipalMapping",
-    "StartDataSourceSyncJob",
-    "StopDataSourceSyncJob",
-    "SubmitFeedback",
-    "TagResource",
-    "UntagResource",
-    "UpdateAccessControlConfiguration",
-    "UpdateDataSource",
-    "UpdateExperience",
-    "UpdateFeaturedResultsSet",
-    "UpdateIndex",
-    "UpdateQuerySuggestionsBlockList",
-    "UpdateQuerySuggestionsConfig",
-    "UpdateThesaurus",
+const MUTATING: &[&str] = ops![
+    AssociateEntitiesToExperience AssociatePersonasToEntities BatchDeleteDocument BatchDeleteFeaturedResultsSet BatchPutDocument ClearQuerySuggestions
+    CreateAccessControlConfiguration CreateDataSource CreateExperience CreateFaq CreateFeaturedResultsSet CreateIndex
+    CreateQuerySuggestionsBlockList CreateThesaurus DeleteAccessControlConfiguration DeleteDataSource DeleteExperience DeleteFaq
+    DeleteIndex DeletePrincipalMapping DeleteQuerySuggestionsBlockList DeleteThesaurus DisassociateEntitiesFromExperience DisassociatePersonasFromEntities
+    PutPrincipalMapping StartDataSourceSyncJob StopDataSourceSyncJob SubmitFeedback TagResource UntagResource
+    UpdateAccessControlConfiguration UpdateDataSource UpdateExperience UpdateFeaturedResultsSet UpdateIndex UpdateQuerySuggestionsBlockList
+    UpdateQuerySuggestionsConfig UpdateThesaurus
 ];
 
-const CONTENT: &[&str] = &["GetQuerySuggestions", "Query", "Retrieve"];
+const CONTENT: &[&str] = ops![
+    GetQuerySuggestions Query Retrieve
+];

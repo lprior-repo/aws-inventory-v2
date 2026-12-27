@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AssociateCreatedArtifact",
             "AssociateDiscoveredResource",
             "AssociateSourceResource",
@@ -21,11 +20,10 @@ const GROUPS: &[Group] = &[
             "NotifyMigrationTaskState",
             "PutResourceAttributes",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "DescribeApplicationState",
             "DescribeMigrationTask",
             "ListCreatedArtifacts",
@@ -34,36 +32,27 @@ const GROUPS: &[Group] = &[
             "ListMigrationTasks",
             "ListSourceResources",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only.",
-        ),
-    },
+        "Remaining migration-task detail requires progress-stream/task context; inventory emits stream and application-state summaries only.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListProgressUpdateStreams",
-        items: "ProgressUpdateStreamSummaryList",
-        id: Id::Key(&["ProgressUpdateStreamName"]),
-        scope: Scope::HomeRegion,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["ProgressUpdateStreamName"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListApplicationStates",
-        items: "ApplicationStateList",
-        id: Id::Key(&["ApplicationId"]),
-        scope: Scope::HomeRegion,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["ApplicationId", "ApplicationStatus"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::home_region_inventory(
+        "ListProgressUpdateStreams",
+        "ProgressUpdateStreamSummaryList",
+        Id::Key(&["ProgressUpdateStreamName"]),
+        Some(("NextToken", "NextToken")),
+        &["ProgressUpdateStreamName"],
+        None,
+    ),
+    Resource::home_region_inventory(
+        "ListApplicationStates",
+        "ApplicationStateList",
+        Id::Key(&["ApplicationId"]),
+        Some(("NextToken", "NextToken")),
+        &["ApplicationId", "ApplicationStatus"],
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

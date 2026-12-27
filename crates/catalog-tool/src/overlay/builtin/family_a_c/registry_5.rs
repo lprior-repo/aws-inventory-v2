@@ -1,57 +1,76 @@
 use super::support::{NameError, ServiceOverlay, reviewed_service};
+use super::{
+    bedrock_agentcore_control_0, bedrock_agentcore_control_1, bedrock_data_automation_0,
+    bedrock_data_automation_runtime_0, bedrock_runtime_0, billing_0, billingconductor_0, braket_0,
+    budgets_0, chatbot_0, chime_0,
+};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        super::support::model_deferred_service(
+        reviewed_service(
             "bedrock-agentcore-control",
-            [
-                super::bedrock_agentcore_control_0::part_0()?,
-                super::bedrock_agentcore_control_0::part_1()?,
-                super::bedrock_agentcore_control_0::part_2()?,
-                super::bedrock_agentcore_control_0::part_3()?,
-                super::bedrock_agentcore_control_1::part_4()?,
-                super::bedrock_agentcore_control_1::part_0()?,
+            &[
+                bedrock_agentcore_control_0::part_0,
+                bedrock_agentcore_control_0::part_1,
+                bedrock_agentcore_control_0::part_2,
+                bedrock_agentcore_control_0::part_3,
+                bedrock_agentcore_control_1::part_4,
+                bedrock_agentcore_control_1::part_0,
             ],
-            super::bedrock_agentcore_control_0::MODEL_DEFERRALS,
+            &[
+                bedrock_agentcore_control_0::REVIEWS,
+                bedrock_agentcore_control_1::REVIEWS,
+            ],
+            bedrock_agentcore_control_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "bedrock-data-automation",
-            [super::bedrock_data_automation_0::part_0()?],
-            super::bedrock_data_automation_0::MODEL_DEFERRALS,
+            &[bedrock_data_automation_0::part_0],
+            &[],
+            bedrock_data_automation_0::MODEL_DEFERRALS,
         )?,
         reviewed_service(
             "bedrock-data-automation-runtime",
-            [super::bedrock_data_automation_runtime_0::part_0()?],
+            &[],
+            &[bedrock_data_automation_runtime_0::REVIEWS],
+            &[],
         )?,
-        reviewed_service("bedrock-runtime", [super::bedrock_runtime_0::part_0()?])?,
-        super::support::model_deferred_service(
+        reviewed_service(
+            "bedrock-runtime",
+            &[bedrock_runtime_0::part_0],
+            &[bedrock_runtime_0::REVIEWS],
+            &[],
+        )?,
+        reviewed_service(
             "billing",
-            [super::billing_0::part_0()?],
-            super::billing_0::MODEL_DEFERRALS,
+            &[billing_0::part_0],
+            &[billing_0::REVIEWS],
+            billing_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "billingconductor",
-            [
-                super::billingconductor_0::part_0()?,
-                super::billingconductor_0::part_1()?,
-            ],
-            super::billingconductor_0::MODEL_DEFERRALS,
+            &[billingconductor_0::part_0, billingconductor_0::part_1],
+            &[billingconductor_0::REVIEWS],
+            billingconductor_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "braket",
-            [super::braket_0::part_0()?],
-            super::braket_0::MODEL_DEFERRALS,
+            &[braket_0::part_0],
+            &[],
+            braket_0::MODEL_DEFERRALS,
         )?,
-        reviewed_service("budgets", [super::budgets_0::part_0()?])?,
-        super::support::model_deferred_service(
+        reviewed_service("budgets", &[budgets_0::part_0], &[budgets_0::REVIEWS], &[])?,
+        reviewed_service(
             "chatbot",
-            [super::chatbot_0::part_0()?, super::chatbot_0::part_1()?],
-            super::chatbot_0::MODEL_DEFERRALS,
+            &[chatbot_0::part_0, chatbot_0::part_1],
+            &[chatbot_0::REVIEWS],
+            chatbot_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "chime",
-            [super::chime_0::part_0()?, super::chime_0::part_1()?],
-            super::chime_0::MODEL_DEFERRALS,
+            &[chime_0::part_0],
+            &[chime_0::REVIEWS],
+            chime_0::MODEL_DEFERRALS,
         )?,
     ])
 }

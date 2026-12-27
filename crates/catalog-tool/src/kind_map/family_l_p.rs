@@ -1,31 +1,10 @@
 use super::MappingSource;
 
-#[path = "family_l_p/api_only_0.rs"]
-mod api_only_0;
-#[path = "family_l_p/api_only_1.rs"]
-mod api_only_1;
-#[path = "family_l_p/api_only_2.rs"]
-mod api_only_2;
-#[path = "family_l_p/cfn_0.rs"]
-mod cfn_0;
-#[path = "family_l_p/cfn_1.rs"]
-mod cfn_1;
-#[path = "family_l_p/cfn_2.rs"]
-mod cfn_2;
-#[path = "family_l_p/cfn_3.rs"]
-mod cfn_3;
-#[path = "family_l_p/cfn_4.rs"]
-mod cfn_4;
-#[path = "family_l_p/cfn_5.rs"]
-mod cfn_5;
-#[path = "family_l_p/cfn_6.rs"]
-mod cfn_6;
-#[path = "family_l_p/cfn_7.rs"]
-mod cfn_7;
-#[path = "family_l_p/cfn_8.rs"]
-mod cfn_8;
-#[path = "family_l_p/cfn_9.rs"]
-mod cfn_9;
+#[path = "family_l_p/api_only.rs"]
+mod api_only;
+#[path = "family_l_p/cfn.rs"]
+mod cfn;
+
 #[path = "family_l_p/completion_additions.rs"]
 mod completion_additions;
 #[path = "family_l_p/final_additions.rs"]
@@ -63,19 +42,8 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
     completion_additions::SOURCE,
     final_additions::SOURCE,
     sanitized_functions::SOURCE,
-    MappingSource::only_cfn(cfn_0::ENTRIES),
-    MappingSource::only_cfn(cfn_1::ENTRIES),
-    MappingSource::only_cfn(cfn_2::ENTRIES),
-    MappingSource::only_cfn(cfn_3::ENTRIES),
-    MappingSource::only_cfn(cfn_4::ENTRIES),
-    MappingSource::only_cfn(cfn_5::ENTRIES),
-    MappingSource::only_cfn(cfn_6::ENTRIES),
-    MappingSource::only_cfn(cfn_7::ENTRIES),
-    MappingSource::only_cfn(cfn_8::ENTRIES),
-    MappingSource::only_cfn(cfn_9::ENTRIES),
-    MappingSource::only_api_only(api_only_0::ENTRIES),
-    MappingSource::only_api_only(api_only_1::ENTRIES),
-    MappingSource::only_api_only(api_only_2::ENTRIES),
+    MappingSource::only_cfn(cfn::ENTRIES),
+    MappingSource::only_api_only(api_only::ENTRIES),
     MappingSource::only_operations(operations_0::ENTRIES),
     MappingSource::only_operations(operations_1::ENTRIES),
     MappingSource::only_operations(operations_2::ENTRIES),

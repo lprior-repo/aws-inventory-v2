@@ -1,12 +1,12 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AmendBenefitApplication",
             "AssociateBenefitApplicationResource",
             "CancelBenefitApplication",
@@ -18,11 +18,10 @@ const GROUPS: &[Group] = &[
             "UntagResource",
             "UpdateBenefitApplication",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetBenefit",
             "GetBenefitAllocation",
             "GetBenefitApplication",
@@ -31,11 +30,8 @@ const GROUPS: &[Group] = &[
             "ListBenefits",
             "ListTagsForResource",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Benefit listing requires catalog selection not enumerated by the pinned model; application details contain customer business content.",
-        ),
-    },
+        "Benefit listing requires catalog selection not enumerated by the pinned model; application details contain customer business content.",
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

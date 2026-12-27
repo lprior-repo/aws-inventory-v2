@@ -42,69 +42,51 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &["CheckInLicense"],
-        "Expansion requires request context (LicenseConsumptionToken); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["CheckInLicense"], "LicenseConsumptionToken"),
+    Group::context(
         &["CheckoutBorrowLicense"],
-        "Expansion requires request context (LicenseArn, Entitlements, DigitalSignatureMethod, ClientToken); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "LicenseArn, Entitlements, DigitalSignatureMethod, ClientToken",
     ),
-    Group::defer(
+    Group::context(
         &["CheckoutLicense"],
-        "Expansion requires request context (ProductSKU, CheckoutType, KeyFingerprint, Entitlements, ClientToken); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ProductSKU, CheckoutType, KeyFingerprint, Entitlements, ClientToken",
     ),
     Group::deny(&["GetAccessToken", "ListTokens"], DenyReason::Secret),
-    Group::defer(
-        &["GetGrant"],
-        "Expansion requires request context (GrantArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetGrant"], "GrantArn"),
+    Group::context(
         &[
             "GetLicenseUsage",
             "ListLicenseVersions",
             "ListReceivedGrantsForOrganization",
         ],
-        "Expansion requires request context (LicenseArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "LicenseArn",
     ),
-    Group::defer(
-        &["GetLicenseAssetRuleset"],
-        "Expansion requires request context (LicenseAssetRulesetArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetLicenseAssetRuleset"], "LicenseAssetRulesetArn"),
+    Group::context(
         &[
             "ListAssociationsForLicenseConfiguration",
             "ListFailuresForLicenseConfigurationOperations",
             "ListUsageForLicenseConfiguration",
         ],
-        "Expansion requires request context (LicenseConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "LicenseConfigurationArn",
     ),
-    Group::defer(
-        &["GetLicenseConversionTask"],
-        "Expansion requires request context (LicenseConversionTaskId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &[
-            "GetServiceSettings",
-            "ListDistributedGrants",
-            "ListLicenseAssetRulesets",
-            "ListLicenseConfigurationsForOrganization",
-            "ListLicenseConversionTasks",
-            "ListReceivedGrants",
-            "ListReceivedLicenses",
-            "ListReceivedLicensesForOrganization",
-            "ListResourceInventory",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
+    Group::context(&["GetLicenseConversionTask"], "LicenseConversionTaskId"),
+    Group::summary(&[
+        "GetServiceSettings",
+        "ListDistributedGrants",
+        "ListLicenseAssetRulesets",
+        "ListLicenseConfigurationsForOrganization",
+        "ListLicenseConversionTasks",
+        "ListReceivedGrants",
+        "ListReceivedLicenses",
+        "ListReceivedLicensesForOrganization",
+        "ListResourceInventory",
+    ]),
+    Group::context(
         &["ListAssetsForLicenseAssetGroup"],
-        "Expansion requires request context (LicenseAssetGroupArn, AssetType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "LicenseAssetGroupArn, AssetType",
     ),
-    Group::defer(
-        &["ListLicenseSpecificationsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["ListLicenseSpecificationsForResource"], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -124,26 +106,26 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "GetLicenseConfiguration",
-        items: "$",
-        id: Id::Arn("LicenseConfigurationArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "LicenseConfigurationArn",
-            "LicenseConfigurationId",
-            "Name",
-            "LicenseCountingType",
-            "Status",
-            "OwnerAccountId",
-        ],
-        tags: Some("Tags"),
         bindings: &[(
             "LicenseConfigurationArn",
             "ListLicenseConfigurations",
             "LicenseConfigurationArn",
         )],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetLicenseConfiguration",
+            "$",
+            Id::Arn("LicenseConfigurationArn"),
+            None,
+            &[
+                "LicenseConfigurationArn",
+                "LicenseConfigurationId",
+                "Name",
+                "LicenseCountingType",
+                "Status",
+                "OwnerAccountId",
+            ],
+            Some("Tags"),
+        )
     },
     Resource::regional_inventory(
         "ListLicenses",
@@ -180,55 +162,55 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "GetLicense",
-        items: "License",
-        id: Id::Arn("LicenseArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "LicenseArn",
-            "LicenseName",
-            "ProductName",
-            "HomeRegion",
-            "Status",
-        ],
-        tags: None,
         bindings: &[("LicenseArn", "ListLicenses", "LicenseArn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetLicense",
+            "License",
+            Id::Arn("LicenseArn"),
+            None,
+            &[
+                "LicenseArn",
+                "LicenseName",
+                "ProductName",
+                "HomeRegion",
+                "Status",
+            ],
+            None,
+        )
     },
     Resource {
-        operation: "GetLicenseAssetGroup",
-        items: "LicenseAssetGroup",
-        id: Id::Arn("LicenseAssetGroupArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &["LicenseAssetGroupArn", "Name", "Status"],
-        tags: None,
         bindings: &[(
             "LicenseAssetGroupArn",
             "ListLicenseAssetGroups",
             "LicenseAssetGroupArn",
         )],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetLicenseAssetGroup",
+            "LicenseAssetGroup",
+            Id::Arn("LicenseAssetGroupArn"),
+            None,
+            &["LicenseAssetGroupArn", "Name", "Status"],
+            None,
+        )
     },
     Resource {
-        operation: "GetLicenseManagerReportGenerator",
-        items: "ReportGenerator",
-        id: Id::Arn("LicenseManagerReportGeneratorArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "LicenseManagerReportGeneratorArn",
-            "ReportGeneratorName",
-            "LastRunStatus",
-        ],
-        tags: Some("Tags"),
         bindings: &[(
             "LicenseManagerReportGeneratorArn",
             "ListLicenseManagerReportGenerators",
             "LicenseManagerReportGeneratorArn",
         )],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetLicenseManagerReportGenerator",
+            "ReportGenerator",
+            Id::Arn("LicenseManagerReportGeneratorArn"),
+            None,
+            &[
+                "LicenseManagerReportGeneratorArn",
+                "ReportGeneratorName",
+                "LastRunStatus",
+            ],
+            Some("Tags"),
+        )
     },
 ];
 

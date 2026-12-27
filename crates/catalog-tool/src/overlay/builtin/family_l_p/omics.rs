@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Input, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -67,22 +66,13 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &["GetAnnotationImportJob", "GetVariantImportJob"],
-        "Expansion requires request context (jobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetAnnotationImportJob", "GetVariantImportJob"], "jobId"),
+    Group::context(
         &["GetAnnotationStore", "GetConfiguration", "GetVariantStore"],
-        "Expansion requires request context (name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "name",
     ),
-    Group::defer(
-        &["GetAnnotationStoreVersion"],
-        "Expansion requires request context (name, versionName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetBatch", "ListRunsInBatch"],
-        "Expansion requires request context (batchId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["GetAnnotationStoreVersion"], "name, versionName"),
+    Group::context(&["GetBatch", "ListRunsInBatch"], "batchId"),
     Group::deny(
         &[
             "GetReadSet",
@@ -93,23 +83,20 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Content,
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetReadSetActivationJob",
             "GetReadSetImportJob",
             "GetReadSetMetadata",
         ],
-        "Expansion requires request context (id, sequenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "id, sequenceStoreId",
     ),
-    Group::defer(
-        &["GetReadSetExportJob"],
-        "Expansion requires request context (sequenceStoreId, id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetReadSetExportJob"], "sequenceStoreId, id"),
+    Group::context(
         &["GetReferenceImportJob", "GetReferenceMetadata"],
-        "Expansion requires request context (id, referenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "id, referenceStoreId",
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetReferenceStore",
             "GetRun",
@@ -118,41 +105,26 @@ const GROUPS: &[Group] = &[
             "GetSequenceStore",
             "ListRunTasks",
         ],
-        "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "id",
     ),
-    Group::defer(
-        &["GetS3AccessPolicy"],
-        "Expansion requires request context (s3AccessPointArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetShare"],
-        "Expansion requires request context (shareId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetS3AccessPolicy"], "s3AccessPointArn"),
+    Group::context(&["GetShare"], "shareId"),
+    Group::context(
         &[
             "ListMultipartReadSetUploads",
             "ListReadSetActivationJobs",
             "ListReadSetExportJobs",
             "ListReadSetImportJobs",
         ],
-        "Expansion requires request context (sequenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "sequenceStoreId",
     ),
-    Group::defer(
+    Group::context(
         &["ListReadSetUploadParts"],
-        "Expansion requires request context (sequenceStoreId, uploadId, partSource); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "sequenceStoreId, uploadId, partSource",
     ),
-    Group::defer(
-        &["ListReferenceImportJobs"],
-        "Expansion requires request context (referenceStoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListShares"],
-        "Expansion requires request context (resourceOwner); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["ListReferenceImportJobs"], "referenceStoreId"),
+    Group::context(&["ListShares"], "resourceOwner"),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
     Group::deny(&["ListReadSets"], DenyReason::Content),
     Group::defer(
         &["ListRuns"],
@@ -206,15 +178,15 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "ListWorkflows",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("startingToken", "nextToken")),
-        query: &["arn", "id", "name", "status", "type"],
-        tags: None,
-        bindings: &[],
         fixed: &[Input::String("type", "PRIVATE")],
+        ..Resource::regional_inventory(
+            "ListWorkflows",
+            "items",
+            Id::Arn("arn"),
+            Some(("startingToken", "nextToken")),
+            &["arn", "id", "name", "status", "type"],
+            None,
+        )
     },
     Resource::regional_inventory(
         "ListRunGroups",
@@ -233,37 +205,38 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "ListAnnotationStoreVersions",
-        items: "annotationStoreVersions",
-        id: Id::Arn("versionArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["versionArn", "id", "name", "versionName", "status"],
-        tags: None,
         bindings: &[("name", "ListAnnotationStores", "name")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListAnnotationStoreVersions",
+            "annotationStoreVersions",
+            Id::Arn("versionArn"),
+            Some(("nextToken", "nextToken")),
+            &["versionArn", "id", "name", "versionName", "status"],
+            None,
+        )
     },
     Resource {
-        operation: "ListReferences",
-        items: "references",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "id", "referenceStoreId", "status"],
-        tags: None,
         bindings: &[("referenceStoreId", "ListReferenceStores", "id")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListReferences",
+            "references",
+            Id::Arn("arn"),
+            Some(("nextToken", "nextToken")),
+            &["arn", "id", "referenceStoreId", "status"],
+            None,
+        )
     },
     Resource {
-        operation: "ListWorkflowVersions",
-        items: "items",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("startingToken", "nextToken")),
-        query: &["arn", "workflowId", "versionName", "status"],
-        tags: None,
         bindings: &[("workflowId", "ListWorkflows", "id")],
         fixed: &[Input::String("type", "PRIVATE")],
+        ..Resource::regional_inventory(
+            "ListWorkflowVersions",
+            "items",
+            Id::Arn("arn"),
+            Some(("startingToken", "nextToken")),
+            &["arn", "workflowId", "versionName", "status"],
+            None,
+        )
     },
     Resource::regional_inventory(
         "ListConfigurations",

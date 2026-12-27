@@ -1,17 +1,10 @@
 use super::MappingSource;
 
-#[path = "family_t_z/api_only_0.rs"]
-mod api_only_0;
-#[path = "family_t_z/api_only_1.rs"]
-mod api_only_1;
-#[path = "family_t_z/cfn_0.rs"]
-mod cfn_0;
-#[path = "family_t_z/cfn_1.rs"]
-mod cfn_1;
-#[path = "family_t_z/cfn_2.rs"]
-mod cfn_2;
-#[path = "family_t_z/cfn_3.rs"]
-mod cfn_3;
+#[path = "family_t_z/api_only.rs"]
+mod api_only;
+#[path = "family_t_z/cfn.rs"]
+mod cfn;
+
 #[path = "family_t_z/completion.rs"]
 mod completion;
 #[path = "family_t_z/completion_relations.rs"]
@@ -38,12 +31,8 @@ mod operations_8;
 mod relations_0;
 
 pub(super) const SOURCES: &[MappingSource<'static>] = &[
-    MappingSource::only_cfn(cfn_0::ENTRIES),
-    MappingSource::only_cfn(cfn_1::ENTRIES),
-    MappingSource::only_cfn(cfn_2::ENTRIES),
-    MappingSource::only_cfn(cfn_3::ENTRIES),
-    MappingSource::only_api_only(api_only_0::ENTRIES),
-    MappingSource::only_api_only(api_only_1::ENTRIES),
+    MappingSource::only_cfn(cfn::ENTRIES),
+    MappingSource::only_api_only(api_only::ENTRIES),
     MappingSource::only_operations(operations_0::ENTRIES),
     MappingSource::only_operations(operations_1::ENTRIES),
     MappingSource::only_operations(operations_2::ENTRIES),

@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -42,44 +41,26 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetCentralizationRuleForOrganization",
             "GetTelemetryRule",
             "GetTelemetryRuleForOrganization",
         ],
-        "Expansion requires request context (RuleIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "RuleIdentifier",
     ),
-    Group::defer(
-        &["GetDatasetIntegration", "GetS3TableIntegration"],
-        "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &[
-            "GetTelemetryEnrichmentStatus",
-            "GetTelemetryEvaluationStatus",
-            "GetTelemetryEvaluationStatusForOrganization",
-            "ListResourceTelemetry",
-            "ListResourceTelemetryForOrganization",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["GetTelemetryPipeline"],
-        "Expansion requires request context (PipelineIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (ResourceARN); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["TestTelemetryPipeline"],
-        "Expansion requires request context (Records, Configuration); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ValidateTelemetryPipelineConfiguration"],
-        "Expansion requires request context (Configuration); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["GetDatasetIntegration", "GetS3TableIntegration"], "Arn"),
+    Group::summary(&[
+        "GetTelemetryEnrichmentStatus",
+        "GetTelemetryEvaluationStatus",
+        "GetTelemetryEvaluationStatusForOrganization",
+        "ListResourceTelemetry",
+        "ListResourceTelemetryForOrganization",
+    ]),
+    Group::context(&["GetTelemetryPipeline"], "PipelineIdentifier"),
+    Group::context(&["ListTagsForResource"], "ResourceARN"),
+    Group::context(&["TestTelemetryPipeline"], "Records, Configuration"),
+    Group::context(&["ValidateTelemetryPipelineConfiguration"], "Configuration"),
     Group::defer(
         &[
             "GetConnector",
@@ -95,13 +76,12 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListCentralizationRulesForOrganization",
-        items: "CentralizationRuleSummaries",
-        id: Id::Arn("RuleArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListCentralizationRulesForOrganization",
+        "CentralizationRuleSummaries",
+        Id::Arn("RuleArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "RuleArn",
             "RuleName",
             "CreatorAccountId",
@@ -111,65 +91,48 @@ const RESOURCES: &[Resource] = &[
             "DestinationAccountId",
             "DestinationRegion",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListTelemetryRules",
-        items: "TelemetryRuleSummaries",
-        id: Id::Arn("RuleArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["RuleArn", "RuleName", "ResourceType", "TelemetryType"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListTelemetryRulesForOrganization",
-        items: "TelemetryRuleSummaries",
-        id: Id::Arn("RuleArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["RuleArn", "RuleName", "ResourceType", "TelemetryType"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListTelemetryPipelines",
-        items: "PipelineSummaries",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Name", "Status"],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListS3TableIntegrations",
-        items: "IntegrationSummaries",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListDatasetIntegrations",
-        items: "DatasetIntegrationSummaries",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "RoleArn"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListTelemetryRules",
+        "TelemetryRuleSummaries",
+        Id::Arn("RuleArn"),
+        Some(("NextToken", "NextToken")),
+        &["RuleArn", "RuleName", "ResourceType", "TelemetryType"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListTelemetryRulesForOrganization",
+        "TelemetryRuleSummaries",
+        Id::Arn("RuleArn"),
+        Some(("NextToken", "NextToken")),
+        &["RuleArn", "RuleName", "ResourceType", "TelemetryType"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListTelemetryPipelines",
+        "PipelineSummaries",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "Name", "Status"],
+        Some("Tags"),
+    ),
+    Resource::regional_inventory(
+        "ListS3TableIntegrations",
+        "IntegrationSummaries",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "Status"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListDatasetIntegrations",
+        "DatasetIntegrationSummaries",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "RoleArn"],
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

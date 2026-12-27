@@ -2,24 +2,11 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "DeleteReportDefinition",
-            &["reportId"],
-            "Deletes the specified report definition in AWS Application Cost Profiler. This stops the report from being generated.",
-        ),
         (
             "GetReportDefinition",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("reportId")?,
-                    Binding::From {
-                        operation: name("ListReportDefinitions")?,
-                        path: path("reportId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("reportId", "ListReportDefinitions", "reportId")?,
                 queryable: vec![path("reportId")?],
                 ..read(
                     "$",
@@ -29,44 +16,18 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        reviewed_missing_binding(
-            "ImportApplicationUsage",
-            &["sourceS3Location"],
-            "Ingests application usage data from Amazon Simple Storage Service (Amazon S3). The data must already exist in the S3 location. As part of the action, AWS Application Cost Profiler copies the object from your S3 bucket to an S3…",
-        ),
-        (
+        key_listing(
             "ListReportDefinitions",
-            OperationOverlay {
-                queryable: vec![path("reportId")?],
-                ..read(
-                    "reportDefinitions",
-                    Identity::Key(vec![path("reportId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        reviewed_missing_binding(
-            "PutReportDefinition",
-            &[
-                "reportId",
-                "reportDescription",
-                "reportFrequency",
-                "format",
-                "destinationS3Location",
-            ],
-            "Creates the report definition for a report in Application Cost Profiler.",
-        ),
-        reviewed_missing_binding(
-            "UpdateReportDefinition",
-            &[
-                "reportId",
-                "reportDescription",
-                "reportFrequency",
-                "format",
-                "destinationS3Location",
-            ],
-            "Updates existing report in AWS Application Cost Profiler.",
-        ),
+            "reportDefinitions",
+            "reportId",
+            "nextToken",
+        )?,
     ])
+}
+
+reviewed_deferrals! {
+    "DeleteReportDefinition" => Requires(&["reportId"], "Deletes the specified report definition in AWS Application Cost Profiler. This stops the report from being generated."),
+    "ImportApplicationUsage" => Requires(&["sourceS3Location"], "Ingests application usage data from Amazon Simple Storage Service (Amazon S3). The data must already exist in the S3 location. As part of the action, AWS Application Cost Profiler copies the object from your S3 bucket to an S3…"),
+    "PutReportDefinition" => Requires(&["reportId", "reportDescription", "reportFrequency", "format", "destinationS3Location"], "Creates the report definition for a report in Application Cost Profiler."),
+    "UpdateReportDefinition" => Requires(&["reportId", "reportDescription", "reportFrequency", "format", "destinationS3Location"], "Updates existing report in AWS Application Cost Profiler."),
 }

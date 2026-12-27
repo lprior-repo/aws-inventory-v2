@@ -1,8 +1,5 @@
-use super::{bind, inventory, path, paths, reviewed, token};
-use crate::{
-    classes::DenyReason,
-    overlay::{Identity, NameError, OperationOverlay, Paginator, Scope, ServiceOverlay},
-};
+use super::{Policy, bind, inventory, path, paths, reviewed, token};
+use crate::overlay::{Identity, NameError, OperationOverlay, Paginator, Scope, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
@@ -59,29 +56,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 list_db(parameter_group_identity()?, PARAMETER_GROUP_FIELDS)?,
             ),
         ],
-        &[(
-            DenyReason::Mutating,
-            &[
-                "CreateDbBackup",
-                "CreateDbCluster",
-                "CreateDbInstance",
-                "CreateDbParameterGroup",
-                "DeleteDbBackup",
-                "DeleteDbCluster",
-                "DeleteDbInstance",
-                "RebootDbCluster",
-                "RebootDbInstance",
-                "RestoreFromDbBackup",
-                "TagResource",
-                "UntagResource",
-                "UpdateDbCluster",
-                "UpdateDbInstance",
-            ],
-        )],
-        &[(
-            "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
-            &["ListTagsForResource"],
-        )],
+        &[
+            (
+                "CreateDbBackup CreateDbCluster CreateDbInstance CreateDbParameterGroup DeleteDbBackup DeleteDbCluster DeleteDbInstance RebootDbCluster RebootDbInstance RestoreFromDbBackup TagResource UntagResource UpdateDbCluster UpdateDbInstance",
+                Policy::Mutating,
+            ),
+            ("ListTagsForResource", Policy::TagOnly),
+        ],
     )
 }
 

@@ -8,6 +8,211 @@ use crate::{
 };
 
 pub(super) type Entry = (&'static str, OperationOverlay);
+pub(super) type Query = &'static [&'static str];
+pub(super) type Bindings = &'static [(&'static str, &'static str, &'static str)];
+
+#[derive(Clone, Copy)]
+pub(super) enum K {
+    Arn(&'static str),
+    Key(&'static [&'static str]),
+    Correlated(&'static [&'static str], &'static [&'static str]),
+    RequestInteger(&'static str, &'static str),
+}
+#[derive(Clone, Copy)]
+pub(super) enum P {
+    None,
+    Token(&'static str, &'static str),
+    Truncated(&'static str, &'static str, &'static str),
+}
+#[derive(Clone, Copy)]
+pub(super) struct Op {
+    pub operation: &'static str,
+    pub items: &'static str,
+    pub identity: K,
+    pub paginator: P,
+    pub query: Query,
+    pub bind: Bindings,
+    pub inherited: &'static [(&'static str, &'static str, &'static str)],
+    pub tags: Option<&'static str>,
+    pub excluded: &'static [&'static str],
+    pub account: bool,
+    pub without_settings: bool,
+    pub fixed: Option<(&'static str, &'static str)>,
+    pub fixed_integer: Option<(&'static str, i64)>,
+    pub timestamp: Option<&'static str>,
+}
+
+pub(super) const fn op(
+    operation: &'static str,
+    items: &'static str,
+    identity: K,
+    paginator: P,
+) -> Op {
+    Op {
+        operation,
+        items,
+        identity,
+        paginator,
+        query: &[],
+        bind: &[],
+        inherited: &[],
+        tags: None,
+        excluded: &[],
+        account: false,
+        without_settings: false,
+        fixed: None,
+        fixed_integer: None,
+        timestamp: None,
+    }
+}
+pub(super) const fn karn(member: &'static str) -> K {
+    K::Arn(member)
+}
+pub(super) const fn kkey(members: &'static [&'static str]) -> K {
+    K::Key(members)
+}
+pub(super) const fn corr(request: &'static [&'static str], selected: &'static [&'static str]) -> K {
+    K::Correlated(request, selected)
+}
+pub(super) const fn corr_int(request: &'static str, selected: &'static str) -> K {
+    K::RequestInteger(request, selected)
+}
+pub(super) const fn page() -> P {
+    P::None
+}
+pub(super) const fn tok(output: &'static str) -> P {
+    P::Token("nextToken", output)
+}
+pub(super) const fn tok2(input: &'static str, output: &'static str) -> P {
+    P::Token(input, output)
+}
+pub(super) const fn trunc(input: &'static str, output: &'static str, more: &'static str) -> P {
+    P::Truncated(input, output, more)
+}
+
+impl Op {
+    pub(super) const fn query(mut self, values: Query) -> Self {
+        self.query = values;
+        self
+    }
+    pub(super) const fn bind(mut self, values: Bindings) -> Self {
+        self.bind = values;
+        self
+    }
+    pub(super) const fn inherit(
+        mut self,
+        values: &'static [(&'static str, &'static str, &'static str)],
+    ) -> Self {
+        self.inherited = values;
+        self
+    }
+    pub(super) const fn tags(mut self, member: &'static str) -> Self {
+        self.tags = Some(member);
+        self
+    }
+    pub(super) const fn exclude(mut self, values: &'static [&'static str]) -> Self {
+        self.excluded = values;
+        self
+    }
+    pub(super) const fn account(mut self) -> Self {
+        self.account = true;
+        self
+    }
+    pub(super) const fn no_settings(mut self) -> Self {
+        self.without_settings = true;
+        self
+    }
+    pub(super) const fn string(mut self, input: &'static str, value: &'static str) -> Self {
+        self.fixed = Some((input, value));
+        self
+    }
+    pub(super) const fn integer(mut self, input: &'static str, value: i64) -> Self {
+        self.fixed_integer = Some((input, value));
+        self
+    }
+    pub(super) const fn timestamp(mut self, input: &'static str) -> Self {
+        self.timestamp = Some(input);
+        self
+    }
+    pub(super) fn entry(self) -> Result<Entry, NameError> {
+        let identity = match self.identity {
+            K::Arn(member) => lowering::identity_arn(path, member)?,
+            K::Key(members) => lowering::identity_key(path, members)?,
+            K::Correlated(request, selected) => {
+                lowering::identity_correlated(MemberPath::new, request, selected)?
+            }
+            K::RequestInteger(request, selected) => Identity::CorrelatedKey(vec![
+                crate::overlay::IdentityField::Request(MemberPath::new(request)?),
+                crate::overlay::IdentityField::SelectedInteger {
+                    path: MemberPath::new(selected)?,
+                    minimum: i64::from(i32::MIN),
+                    maximum: i64::from(i32::MAX),
+                },
+            ]),
+        };
+        let paginator = match self.paginator {
+            P::None => Paginator::None,
+            P::Token(input, output) => lowering::token(MemberPath::new, input, output)?,
+            P::Truncated(input, output, more) => {
+                lowering::truncated(MemberPath::new, input, output, more)?
+            }
+        };
+        let scope = if self.account {
+            Scope::Account
+        } else {
+            Scope::Region
+        };
+        let mut plan = lowering::operation(
+            OverlayClass::Enumerate,
+            scope,
+            self.items,
+            identity,
+            paginator,
+        )?;
+        plan.queryable = lowering::members(path, self.query)?;
+        plan.bind = lowering::from_entries(MemberPath::new, path, self.bind)?;
+        for (input, operation, member) in self.inherited {
+            let (input, binding) =
+                lowering::context_entry(MemberPath::new, input, operation, member)?;
+            plan.bind.insert(input, binding);
+        }
+        if let Some(tags) = self.tags {
+            plan.tags = Some(MemberPath::selected(tags)?);
+        }
+        plan.exclude_response_members = lowering::members(path, self.excluded)?;
+        if let Some((input, value)) = self.fixed {
+            plan.fixed.insert(
+                MemberPath::new(input)?,
+                FixedValue::String(value.to_owned()),
+            );
+        }
+        if let Some((input, value)) = self.fixed_integer {
+            plan.fixed
+                .insert(MemberPath::new(input)?, FixedValue::Integer(value));
+        }
+        if self.without_settings {
+            plan.fixed.insert(
+                MemberPath::new("WithoutSettings")?,
+                FixedValue::Boolean(true),
+            );
+        }
+        if let Some(input) = self.timestamp {
+            let time = inventory_core::record::Time::new(0, 0).map_err(|_| NameError {
+                value: "epoch timestamp".to_owned(),
+            })?;
+            plan.fixed
+                .insert(MemberPath::new(input)?, FixedValue::Timestamp(time));
+        }
+        if !self.bind.is_empty() || !self.inherited.is_empty() {
+            plan.class = Some(OverlayClass::Expand);
+        }
+        Ok((self.operation, plan))
+    }
+}
+
+pub(super) fn entries(values: &[Op]) -> Result<Vec<Entry>, NameError> {
+    values.iter().map(|value| value.entry()).collect()
+}
 
 pub(super) fn inventory(
     operation: &'static str,
@@ -27,108 +232,9 @@ pub(super) fn inventory(
     ))
 }
 
-pub(super) fn arn_paged(
-    operation: &'static str,
-    items: &str,
-    member: &str,
-    cursor: &str,
-) -> Result<Entry, NameError> {
-    inventory(operation, items, arn(member)?, token(cursor, cursor)?)
-}
-
-pub(super) fn key_paged(
-    operation: &'static str,
-    items: &str,
-    members: &[&str],
-    cursor: &str,
-) -> Result<Entry, NameError> {
-    inventory(operation, items, key(members)?, token(cursor, cursor)?)
-}
-
-pub(super) fn describe(
-    operation: &'static str,
-    items: &str,
-    identity: Identity,
-) -> Result<Entry, NameError> {
-    inventory(operation, items, identity, Paginator::None)
-}
-
-pub(super) fn arn(member: &str) -> Result<Identity, NameError> {
-    lowering::identity_arn(path, member)
-}
-
-pub(super) fn key(members: &[&str]) -> Result<Identity, NameError> {
-    lowering::identity_key(path, members)
-}
-
-pub(super) fn correlated(request: &[&str], selected: &[&str]) -> Result<Identity, NameError> {
-    lowering::identity_correlated(MemberPath::new, request, selected)
-}
-
-pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
-    lowering::token(MemberPath::new, input, output)
-}
-
-pub(super) fn truncated(input: &str, output: &str, more: &str) -> Result<Paginator, NameError> {
-    lowering::truncated(MemberPath::new, input, output, more)
-}
-
-pub(super) fn bound(mut entry: Entry, bindings: &[(&str, &str, &str)]) -> Result<Entry, NameError> {
-    entry.1.class = Some(OverlayClass::Expand);
-    entry.1.bind = lowering::from_entries(MemberPath::new, path, bindings)?;
-    Ok(entry)
-}
-
-pub(super) fn inherited(
-    mut entry: Entry,
-    input: &str,
-    operation: &str,
-    member: &str,
-) -> Result<Entry, NameError> {
-    let (input, binding) = lowering::context_entry(MemberPath::new, input, operation, member)?;
-    entry.1.bind.insert(input, binding);
-    Ok(entry)
-}
-
-pub(super) fn fixed_value(
-    mut entry: Entry,
-    input: &str,
-    value: FixedValue,
-) -> Result<Entry, NameError> {
-    entry.1.fixed.insert(MemberPath::new(input)?, value);
-    Ok(entry)
-}
-
-pub(super) fn fixed_integer(entry: Entry, input: &str, value: i64) -> Result<Entry, NameError> {
-    fixed_value(entry, input, FixedValue::Integer(value))
-}
-
-pub(super) fn fixed_boolean(entry: Entry, input: &str, value: bool) -> Result<Entry, NameError> {
-    fixed_value(entry, input, FixedValue::Boolean(value))
-}
-
-pub(super) fn without_settings(entry: Entry) -> Result<Entry, NameError> {
-    fixed_boolean(entry, "WithoutSettings", true)
-}
-
-pub(super) fn tagged(mut entry: Entry, member: &str) -> Result<Entry, NameError> {
-    entry.1.tags = Some(MemberPath::selected(member)?);
-    Ok(entry)
-}
-
 pub(super) fn queried(mut entry: Entry, members: &[&str]) -> Result<Entry, NameError> {
     entry.1.queryable = lowering::members(path, members)?;
     Ok(entry)
-}
-
-pub(super) fn excluded(mut entry: Entry, members: &[&str]) -> Result<Entry, NameError> {
-    entry.1.exclude_response_members = lowering::members(path, members)?;
-    Ok(entry)
-}
-
-pub(super) fn scoped(mut entry: Entry, scope: Scope) -> Entry {
-    entry.1.scope = Some(scope);
-    entry
 }
 
 pub(super) fn deferred(operation: &'static str, reason: &str) -> Entry {

@@ -26,41 +26,35 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
+    Group::context(
         &[
             "DescribeAgreement",
             "GetAgreementEntitlements",
             "GetAgreementTerms",
         ],
-        "Expansion requires request context (agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "agreementId",
     ),
-    Group::defer(
+    Group::context(
         &["GetAgreementCancellationRequest"],
-        "Expansion requires request context (agreementCancellationRequestId, agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "agreementCancellationRequestId, agreementId",
     ),
-    Group::defer(
+    Group::context(
         &["GetAgreementPaymentRequest"],
-        "Expansion requires request context (paymentRequestId, agreementId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "paymentRequestId, agreementId",
     ),
-    Group::defer(
+    Group::context(
         &["GetBillingAdjustmentRequest"],
-        "Expansion requires request context (agreementId, billingAdjustmentRequestId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "agreementId, billingAdjustmentRequestId",
     ),
-    Group::defer(
+    Group::context(
         &[
             "ListAgreementCancellationRequests",
             "ListAgreementPaymentRequests",
         ],
-        "Expansion requires request context (partyType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "partyType",
     ),
-    Group::defer(
-        &["ListAgreementCharges", "ListBillingAdjustmentRequests"],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["ListAgreementInvoiceLineItems"],
-        "Expansion requires request context (agreementId, groupBy); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::summary(&["ListAgreementCharges", "ListBillingAdjustmentRequests"]),
+    Group::context(&["ListAgreementInvoiceLineItems"], "agreementId, groupBy"),
     Group::defer(
         &[
             "GetAgreementApproval",
@@ -77,23 +71,20 @@ const GROUPS: &[Group] = &[
     ),
 ];
 
-const RESOURCES: &[Resource] = &[Resource {
-    operation: "SearchAgreements",
-    items: "agreementViewSummaries",
-    id: Id::Key(&["agreementId"]),
-    scope: Scope::Account,
-    tokens: Some(("nextToken", "nextToken")),
-    query: &[
+const RESOURCES: &[Resource] = &[Resource::account_inventory(
+    "SearchAgreements",
+    "agreementViewSummaries",
+    Id::Key(&["agreementId"]),
+    Some(("nextToken", "nextToken")),
+    &[
         "agreementId",
         "agreementType",
         "status",
         "initialAgreementId",
         "endTimeBehaviorType",
     ],
-    tags: None,
-    bindings: &[],
-    fixed: &[],
-}];
+    None,
+)];
 
 fn filter(key: &str, value: &str) -> Result<FixedValue, NameError> {
     FixedValue::structure([

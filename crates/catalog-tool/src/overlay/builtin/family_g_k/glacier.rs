@@ -42,40 +42,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeJob",
-    "DescribeVault",
-    "GetDataRetrievalPolicy",
-    "GetVaultAccessPolicy",
-    "GetVaultLock",
-    "GetVaultNotifications",
-    "ListJobs",
-    "ListMultipartUploads",
-    "ListParts",
-    "ListTagsForVault",
+const DEFERRED: &[&str] = ops![
+    DescribeJob DescribeVault GetDataRetrievalPolicy GetVaultAccessPolicy GetVaultLock GetVaultNotifications
+    ListJobs ListMultipartUploads ListParts ListTagsForVault
 ];
 
-const MUTATING: &[&str] = &[
-    "AbortMultipartUpload",
-    "AbortVaultLock",
-    "AddTagsToVault",
-    "CompleteMultipartUpload",
-    "CompleteVaultLock",
-    "CreateVault",
-    "DeleteArchive",
-    "DeleteVault",
-    "DeleteVaultAccessPolicy",
-    "DeleteVaultNotifications",
-    "InitiateJob",
-    "InitiateMultipartUpload",
-    "InitiateVaultLock",
-    "PurchaseProvisionedCapacity",
-    "RemoveTagsFromVault",
-    "SetDataRetrievalPolicy",
-    "SetVaultAccessPolicy",
-    "SetVaultNotifications",
-    "UploadArchive",
-    "UploadMultipartPart",
+const MUTATING: &[&str] = ops![
+    AbortMultipartUpload AbortVaultLock AddTagsToVault CompleteMultipartUpload CompleteVaultLock CreateVault
+    DeleteArchive DeleteVault DeleteVaultAccessPolicy DeleteVaultNotifications InitiateJob InitiateMultipartUpload
+    InitiateVaultLock PurchaseProvisionedCapacity RemoveTagsFromVault SetDataRetrievalPolicy SetVaultAccessPolicy SetVaultNotifications
+    UploadArchive UploadMultipartPart
 ];
 
-const CONTENT: &[&str] = &["GetJobOutput"];
+const CONTENT: &[&str] = ops![GetJobOutput];

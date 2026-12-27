@@ -1,14 +1,13 @@
 use super::super::exclude_members;
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "ActivateEmailContact",
             "CreateEmailContact",
             "DeleteEmailContact",
@@ -16,40 +15,30 @@ const GROUPS: &[Group] = &[
             "TagResource",
             "UntagResource",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(&["ListTagsForResource"], "arn"),
 ];
 
 const RESOURCES: &[Resource] = &[
+    Resource::account_inventory(
+        "ListEmailContacts",
+        "emailContacts",
+        Id::Arn("arn"),
+        Some(("nextToken", "nextToken")),
+        &["arn", "name", "status"],
+        None,
+    ),
     Resource {
-        operation: "ListEmailContacts",
-        items: "emailContacts",
-        id: Id::Arn("arn"),
-        scope: Scope::Account,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "name", "status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "GetEmailContact",
-        items: "emailContact",
-        id: Id::Arn("arn"),
-        scope: Scope::Account,
-        tokens: None,
-        query: &["arn", "name", "status"],
-        tags: None,
         bindings: &[("arn", "ListEmailContacts", "arn")],
-        fixed: &[],
+        ..Resource::account_inventory(
+            "GetEmailContact",
+            "emailContact",
+            Id::Arn("arn"),
+            None,
+            &["arn", "name", "status"],
+            None,
+        )
     },
 ];
 

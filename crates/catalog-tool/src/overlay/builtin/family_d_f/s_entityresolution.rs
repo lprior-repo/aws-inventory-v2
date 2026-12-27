@@ -1,68 +1,55 @@
-use super::support::{
-    arn_paged, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
-};
+use super::support::{corr, entries, karn, op, reviewed_with_model_deferrals, tok};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "entityresolution",
-        vec![
-            queried(
-                arn_paged(
-                    "ListIdMappingWorkflows",
-                    "workflowSummaries",
-                    "workflowArn",
-                    "nextToken",
-                )?,
-                &["workflowArn", "workflowName"],
-            )?,
-            queried(
-                arn_paged(
-                    "ListIdNamespaces",
-                    "idNamespaceSummaries",
-                    "idNamespaceArn",
-                    "nextToken",
-                )?,
-                &["idNamespaceArn", "idNamespaceName", "type"],
-            )?,
-            queried(
-                arn_paged(
-                    "ListMatchingWorkflows",
-                    "workflowSummaries",
-                    "workflowArn",
-                    "nextToken",
-                )?,
-                &["workflowArn", "workflowName", "resolutionType"],
-            )?,
-            queried(
-                arn_paged("ListSchemaMappings", "schemaList", "schemaArn", "nextToken")?,
-                &["schemaArn", "schemaName"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListIdMappingJobs",
-                        "jobs",
-                        correlated(&["workflowName"], &["jobId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("workflowName", "ListIdMappingWorkflows", "workflowName")],
-                )?,
-                &["jobId", "status"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListMatchingJobs",
-                        "jobs",
-                        correlated(&["workflowName"], &["jobId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("workflowName", "ListMatchingWorkflows", "workflowName")],
-                )?,
-                &["jobId", "status"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListIdMappingWorkflows",
+                "workflowSummaries",
+                karn("workflowArn"),
+                tok("nextToken"),
+            )
+            .query(&["workflowArn", "workflowName"]),
+            op(
+                "ListIdNamespaces",
+                "idNamespaceSummaries",
+                karn("idNamespaceArn"),
+                tok("nextToken"),
+            )
+            .query(&["idNamespaceArn", "idNamespaceName", "type"]),
+            op(
+                "ListMatchingWorkflows",
+                "workflowSummaries",
+                karn("workflowArn"),
+                tok("nextToken"),
+            )
+            .query(&["workflowArn", "workflowName", "resolutionType"]),
+            op(
+                "ListSchemaMappings",
+                "schemaList",
+                karn("schemaArn"),
+                tok("nextToken"),
+            )
+            .query(&["schemaArn", "schemaName"]),
+            op(
+                "ListIdMappingJobs",
+                "jobs",
+                corr(&["workflowName"], &["jobId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("workflowName", "ListIdMappingWorkflows", "workflowName")])
+            .query(&["jobId", "status"]),
+            op(
+                "ListMatchingJobs",
+                "jobs",
+                corr(&["workflowName"], &["jobId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("workflowName", "ListMatchingWorkflows", "workflowName")])
+            .query(&["jobId", "status"]),
+        ])?,
         &[super::s_entityresolution_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,

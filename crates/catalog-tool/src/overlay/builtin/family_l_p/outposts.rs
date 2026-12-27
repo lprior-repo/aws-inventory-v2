@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -32,27 +31,15 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &["GetCapacityTask"],
-        "Expansion requires request context (CapacityTaskId, OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetCatalogItem"],
-        "Expansion requires request context (CatalogItemId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetConnection"],
-        "Expansion requires request context (ConnectionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetOrder"],
-        "Expansion requires request context (OrderId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetCapacityTask"], "CapacityTaskId, OutpostIdentifier"),
+    Group::context(&["GetCatalogItem"], "CatalogItemId"),
+    Group::context(&["GetConnection"], "ConnectionId"),
+    Group::context(&["GetOrder"], "OrderId"),
+    Group::context(
         &["GetOutpostInstanceTypes", "GetPrivateConnectivityConfig"],
-        "Expansion requires request context (OutpostId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "OutpostId",
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetOutpostBillingInformation",
             "GetOutpostSupportedInstanceTypes",
@@ -60,34 +47,22 @@ const GROUPS: &[Group] = &[
             "ListAssetInstances",
             "ListAssets",
         ],
-        "Expansion requires request context (OutpostIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "OutpostIdentifier",
     ),
-    Group::defer(
-        &["GetQuote"],
-        "Expansion requires request context (QuoteIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetSiteAddress"],
-        "Expansion requires request context (SiteId, AddressType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetQuote"], "QuoteIdentifier"),
+    Group::context(&["GetSiteAddress"], "SiteId, AddressType"),
+    Group::context(
         &["ListBlockingInstancesForCapacityTask"],
-        "Expansion requires request context (OutpostIdentifier, CapacityTaskId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "OutpostIdentifier, CapacityTaskId",
     ),
-    Group::defer(
-        &[
-            "ListCapacityTasks",
-            "ListCatalogItems",
-            "ListOrderableInstanceTypes",
-            "ListOrders",
-            "ListQuotes",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::summary(&[
+        "ListCapacityTasks",
+        "ListCatalogItems",
+        "ListOrderableInstanceTypes",
+        "ListOrders",
+        "ListQuotes",
+    ]),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -125,43 +100,43 @@ const RESOURCES: &[Resource] = &[
         Some("Tags"),
     ),
     Resource {
-        operation: "GetOutpost",
-        items: "Outpost",
-        id: Id::Arn("OutpostArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "OutpostArn",
-            "OutpostId",
-            "OwnerId",
-            "SiteId",
-            "Name",
-            "LifeCycleStatus",
-            "AvailabilityZoneId",
-            "SiteArn",
-            "SupportedHardwareType",
-            "RackScalingType",
-        ],
-        tags: Some("Tags"),
         bindings: &[("OutpostId", "ListOutposts", "OutpostId")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetOutpost",
+            "Outpost",
+            Id::Arn("OutpostArn"),
+            None,
+            &[
+                "OutpostArn",
+                "OutpostId",
+                "OwnerId",
+                "SiteId",
+                "Name",
+                "LifeCycleStatus",
+                "AvailabilityZoneId",
+                "SiteArn",
+                "SupportedHardwareType",
+                "RackScalingType",
+            ],
+            Some("Tags"),
+        )
     },
     Resource {
-        operation: "GetSite",
-        items: "Site",
-        id: Id::Arn("SiteArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "SiteArn",
-            "SiteId",
-            "AccountId",
-            "Name",
-            "OperatingAddressStateOrRegion",
-        ],
-        tags: Some("Tags"),
         bindings: &[("SiteId", "ListSites", "SiteId")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetSite",
+            "Site",
+            Id::Arn("SiteArn"),
+            None,
+            &[
+                "SiteArn",
+                "SiteId",
+                "AccountId",
+                "Name",
+                "OperatingAddressStateOrRegion",
+            ],
+            Some("Tags"),
+        )
     },
 ];
 

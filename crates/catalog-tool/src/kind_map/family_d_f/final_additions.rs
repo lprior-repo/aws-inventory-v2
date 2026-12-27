@@ -1,8 +1,6 @@
+use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::operation;
-use crate::kind_map::{
-    ApiOnlyMapping, CfnMapping, MappingSource, RelationMapping, RelationPath, RelationSource,
-    RelationTarget,
-};
+use crate::kind_map::{ApiOnlyMapping, CfnMapping, MappingSource};
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
     cfn: &[
@@ -218,53 +216,13 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
             "AWS::ApiOnly::DRSRecoveryPlanExecutionStep",
         ),
     ],
-    relations: &[
-        RelationMapping::selected_account_region(
-            "AWS::ApiOnly::DSQLStream",
-            "clusterIdentifier",
-            "AWS::DSQL::Cluster",
-            "identifier",
-            "IN_CLUSTER",
-        ),
-        RelationMapping::selected_account_region(
-            "AWS::ApiOnly::EMRServerlessJobRun",
-            "applicationId",
-            "AWS::EMRServerless::Application",
-            "id",
-            "IN_APPLICATION",
-        ),
-        RelationMapping::selected_account_region(
-            "AWS::ApiOnly::EMRServerlessSession",
-            "applicationId",
-            "AWS::EMRServerless::Application",
-            "id",
-            "IN_APPLICATION",
-        ),
-        RelationMapping::selected_account_region(
-            "AWS::ApiOnly::DetectiveGraphMembership",
-            "GraphArn",
-            "AWS::Detective::Graph",
-            "Arn",
-            "MEMBER_OF",
-        ),
-        RelationMapping {
-            source_kind: "AWS::ApiOnly::EMRServerlessJobRun",
-            source: RelationSource::SelectedOutput(RelationPath::Fields("executionRole")),
-            target_kind: "AWS::IAM::Role",
-            target: RelationTarget::SelectedOutput(RelationPath::Fields("Arn")),
-            relation: "ASSUMES_ROLE",
-            scope: "account",
-            guard: None,
-        },
-        RelationMapping {
-            source_kind: "AWS::ApiOnly::EMRServerlessSession",
-            source: RelationSource::SelectedOutput(RelationPath::Fields("executionRoleArn")),
-            target_kind: "AWS::IAM::Role",
-            target: RelationTarget::SelectedOutput(RelationPath::Fields("Arn")),
-            relation: "ASSUMES_ROLE",
-            scope: "account",
-            guard: None,
-        },
+    relations: relation_rows![
+        selected_account_region => "AWS::ApiOnly::DSQLStream" => "clusterIdentifier" => "AWS::DSQL::Cluster" => "identifier" => "IN_CLUSTER",
+        selected_account_region => "AWS::ApiOnly::EMRServerlessJobRun" => "applicationId" => "AWS::EMRServerless::Application" => "id" => "IN_APPLICATION",
+        selected_account_region => "AWS::ApiOnly::EMRServerlessSession" => "applicationId" => "AWS::EMRServerless::Application" => "id" => "IN_APPLICATION",
+        selected_account_region => "AWS::ApiOnly::DetectiveGraphMembership" => "GraphArn" => "AWS::Detective::Graph" => "Arn" => "MEMBER_OF",
+        selected_account => "AWS::ApiOnly::EMRServerlessJobRun" => "executionRole" => "AWS::IAM::Role" => "Arn" => "ASSUMES_ROLE",
+        selected_account => "AWS::ApiOnly::EMRServerlessSession" => "executionRoleArn" => "AWS::IAM::Role" => "Arn" => "ASSUMES_ROLE",
     ],
     ..super::super::EMPTY
 };

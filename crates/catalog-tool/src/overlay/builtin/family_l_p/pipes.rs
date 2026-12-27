@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreatePipe",
             "DeletePipe",
             "StartPipe",
@@ -16,36 +15,20 @@ const GROUPS: &[Group] = &[
             "UntagResource",
             "UpdatePipe",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribePipe"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(&["DescribePipe"], "Name"),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
 ];
 
-const RESOURCES: &[Resource] = &[Resource {
-    operation: "ListPipes",
-    items: "Pipes",
-    id: Id::Arn("Arn"),
-    scope: Scope::Region,
-    tokens: Some(("NextToken", "NextToken")),
-    query: &["Arn", "Name", "DesiredState", "CurrentState"],
-    tags: None,
-    bindings: &[],
-    fixed: &[],
-}];
+const RESOURCES: &[Resource] = &[Resource::regional_inventory(
+    "ListPipes",
+    "Pipes",
+    Id::Arn("Arn"),
+    Some(("NextToken", "NextToken")),
+    &["Arn", "Name", "DesiredState", "CurrentState"],
+    None,
+)];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     compile("pipes", GROUPS, RESOURCES)

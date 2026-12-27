@@ -1,81 +1,72 @@
-use super::support::{excluded, inventory, key, key_paged, queried, reviewed_with_model_deferrals};
-use crate::overlay::{NameError, Paginator, ServiceOverlay};
+use super::support::{entries, kkey, op, page, reviewed_with_model_deferrals, tok2};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "directory-service",
-        vec![
-            queried(
-                excluded(
-                    key_paged(
-                        "DescribeDirectories",
-                        "DirectoryDescriptions",
-                        &["DirectoryId"],
-                        "NextToken",
-                    )?,
-                    &[
-                        "DirectoryDescriptions.ShareNotes",
-                        "DirectoryDescriptions.RadiusSettings.SharedSecret",
-                        "DirectoryDescriptions.OwnerDirectoryDescription.RadiusSettings.SharedSecret",
-                    ],
-                )?,
-                &["DirectoryId", "Name", "Type", "Stage", "ShortName"],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeSnapshots",
-                    "Snapshots",
-                    &["SnapshotId"],
-                    "NextToken",
-                )?,
-                &["SnapshotId", "DirectoryId", "Type", "Name", "Status"],
-            )?,
-            queried(
-                key_paged("DescribeTrusts", "Trusts", &["TrustId"], "NextToken")?,
-                &[
-                    "TrustId",
-                    "DirectoryId",
-                    "RemoteDomainName",
-                    "TrustType",
-                    "TrustState",
-                    "StateLastUpdatedDateTime",
-                    "TrustStateReason",
-                ],
-            )?,
-            queried(
-                key_paged(
-                    "ListADAssessments",
-                    "Assessments",
-                    &["AssessmentId"],
-                    "NextToken",
-                )?,
-                &[
-                    "AssessmentId",
-                    "DirectoryId",
-                    "DnsName",
-                    "Status",
-                    "ReportType",
-                ],
-            )?,
-            queried(
-                key_paged(
-                    "ListLogSubscriptions",
-                    "LogSubscriptions",
-                    &["DirectoryId", "LogGroupName"],
-                    "NextToken",
-                )?,
-                &["DirectoryId", "LogGroupName"],
-            )?,
-            queried(
-                inventory(
-                    "DescribeEventTopics",
-                    "EventTopics",
-                    key(&["DirectoryId", "TopicName"])?,
-                    Paginator::None,
-                )?,
-                &["DirectoryId", "TopicName", "TopicArn", "Status"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "DescribeDirectories",
+                "DirectoryDescriptions",
+                kkey(&["DirectoryId"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .exclude(&[
+                "DirectoryDescriptions.ShareNotes",
+                "DirectoryDescriptions.RadiusSettings.SharedSecret",
+                "DirectoryDescriptions.OwnerDirectoryDescription.RadiusSettings.SharedSecret",
+            ])
+            .query(&["DirectoryId", "Name", "Type", "Stage", "ShortName"]),
+            op(
+                "DescribeSnapshots",
+                "Snapshots",
+                kkey(&["SnapshotId"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["SnapshotId", "DirectoryId", "Type", "Name", "Status"]),
+            op(
+                "DescribeTrusts",
+                "Trusts",
+                kkey(&["TrustId"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&[
+                "TrustId",
+                "DirectoryId",
+                "RemoteDomainName",
+                "TrustType",
+                "TrustState",
+                "StateLastUpdatedDateTime",
+                "TrustStateReason",
+            ]),
+            op(
+                "ListADAssessments",
+                "Assessments",
+                kkey(&["AssessmentId"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&[
+                "AssessmentId",
+                "DirectoryId",
+                "DnsName",
+                "Status",
+                "ReportType",
+            ]),
+            op(
+                "ListLogSubscriptions",
+                "LogSubscriptions",
+                kkey(&["DirectoryId", "LogGroupName"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["DirectoryId", "LogGroupName"]),
+            op(
+                "DescribeEventTopics",
+                "EventTopics",
+                kkey(&["DirectoryId", "TopicName"]),
+                page(),
+            )
+            .query(&["DirectoryId", "TopicName", "TopicArn", "Status"]),
+        ])?,
         &[super::s_directory_service_decisions_1::ENTRIES],
         &[],
         MODEL_DEFERRALS,

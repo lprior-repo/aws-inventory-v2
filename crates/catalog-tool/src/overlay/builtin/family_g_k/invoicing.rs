@@ -10,7 +10,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "InvoiceUnits",
                         policy::arn("InvoiceUnitArn")?,
-                        Some(("NextToken", "NextToken")),
+                        policy::NEXT,
                     )?,
                     crate::overlay::Scope::Account,
                 ),
@@ -24,7 +24,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "ProcurementPortalPreferences",
                         policy::arn("ProcurementPortalPreferenceArn")?,
-                        Some(("NextToken", "NextToken")),
+                        policy::NEXT,
                     )?,
                     crate::overlay::Scope::Account,
                 ),
@@ -41,27 +41,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "BatchGetInvoiceProfile",
-    "GetInvoicePDF",
-    "GetInvoiceUnit",
-    "GetProcurementPortalPreference",
-    "ListInvoiceSummaries",
-    "ListProcurementPortalSuppliers",
-    "ListProcurementPortals",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    BatchGetInvoiceProfile GetInvoicePDF GetInvoiceUnit GetProcurementPortalPreference ListInvoiceSummaries ListProcurementPortalSuppliers
+    ListProcurementPortals ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "CreateInvoiceUnit",
-    "CreateProcurementPortalPreference",
-    "DeleteInvoiceUnit",
-    "DeleteProcurementPortalPreference",
-    "PutProcurementPortalPreference",
-    "SendProcurementPortalValidation",
-    "TagResource",
-    "UntagResource",
-    "UpdateInvoiceUnit",
-    "UpdateProcurementPortalPreferenceStatus",
-    "VerifyProcurementPortalValidation",
+const MUTATING: &[&str] = ops![
+    CreateInvoiceUnit CreateProcurementPortalPreference DeleteInvoiceUnit DeleteProcurementPortalPreference PutProcurementPortalPreference SendProcurementPortalValidation
+    TagResource UntagResource UpdateInvoiceUnit UpdateProcurementPortalPreferenceStatus VerifyProcurementPortalValidation
 ];

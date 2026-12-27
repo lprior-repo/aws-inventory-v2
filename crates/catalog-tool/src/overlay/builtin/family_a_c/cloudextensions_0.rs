@@ -12,15 +12,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListProfileEntries",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("profileIdentifier")?,
-                    Binding::From {
-                        operation: name("ListProfiles")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("profileIdentifier", "ListProfiles", "id")?,
                 queryable: vec![path("arn")?, path("name")?],
                 ..super::regional_arn("items", "arn", Some(("nextToken", "nextToken")))?
             },

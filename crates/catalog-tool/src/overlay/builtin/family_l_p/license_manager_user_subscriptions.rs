@@ -1,12 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AssociateUser",
             "CreateLicenseServerEndpoint",
             "DeleteLicenseServerEndpoint",
@@ -19,30 +19,11 @@ const GROUPS: &[Group] = &[
             "UntagResource",
             "UpdateIdentityProviderSettings",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["ListProductSubscriptions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (IdentityProvider); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListUserAssociations"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (InstanceId, IdentityProvider); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(&["ListProductSubscriptions"], "IdentityProvider"),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
+    Group::context(&["ListUserAssociations"], "InstanceId, IdentityProvider"),
 ];
 
 const RESOURCES: &[Resource] = &[

@@ -1,80 +1,57 @@
 use super::super::construction::{Input, Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListCodeRepositories",
         items: "CodeRepositorySummaryList",
         identity: ResourceIdentity::Arn("CodeRepositoryArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListInferenceRecommendationsJobs",
         items: "InferenceRecommendationsJobs",
         identity: ResourceIdentity::Arn("JobArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListApps",
         items: "Apps",
         identity: ResourceIdentity::Key(&["DomainId", "AppType", "AppName"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
         queryable: &["DomainId", "UserProfileName", "SpaceName"],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListAliases",
         items: "SageMakerImageVersionAliases",
         identity: ResourceIdentity::Correlated("ImageName", &["$"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent("ImageName", "ListImages", "ImageName")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListCandidatesForAutoMLJob",
         items: "Candidates",
         identity: ResourceIdentity::Correlated("AutoMLJobName", &["CandidateName"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent(
             "AutoMLJobName",
             "ListAutoMLJobs",
             "AutoMLJobName",
         )],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListClusterEvents",
         items: "Events",
         identity: ResourceIdentity::Key(&["ClusterName", "EventId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent("ClusterName", "ListClusters", "ClusterName")],
-        tags: None,
         queryable: &["ClusterName"],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListClusterExtensions",
         items: "Extensions",
         identity: ResourceIdentity::Key(&["ExtensionArn"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent("ClusterArn", "ListClusters", "ClusterArn")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "DescribeTrainingPlanExtensionHistory",
@@ -83,24 +60,18 @@ pub(super) const CALLS: &[Inventory] = &[
             "TrainingPlanArn",
             &["TrainingPlanExtensionOfferingId"],
         ),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent(
             "TrainingPlanArn",
             "ListTrainingPlans",
             "TrainingPlanArn",
         )],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListClusterNodes",
         items: "ClusterNodeSummaries",
         identity: ResourceIdentity::Correlated("ClusterName", &["InstanceId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent("ClusterName", "ListClusters", "ClusterName")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
 ];

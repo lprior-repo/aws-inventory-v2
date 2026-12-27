@@ -1,12 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "ConfigureLogs",
             "CreateAsset",
             "CreatePackagingConfiguration",
@@ -18,27 +18,17 @@ const GROUPS: &[Group] = &[
             "UntagResource",
             "UpdatePackagingGroup",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::context(
+        &[
             "DescribeAsset",
             "DescribePackagingConfiguration",
             "DescribePackagingGroup",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Id",
+    ),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[

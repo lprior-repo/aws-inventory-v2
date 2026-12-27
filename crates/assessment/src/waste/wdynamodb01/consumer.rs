@@ -550,7 +550,7 @@ pub struct SavingsRecommendation<'view> {
 
 impl<'view> SavingsRecommendation<'view> {
     pub fn subject_id(&self) -> &str {
-        self.finding.resource().id.as_str()
+        live_consumer::subject_id(&self.finding)
     }
 
     pub fn check_id(&self) -> &'static str {
@@ -558,30 +558,19 @@ impl<'view> SavingsRecommendation<'view> {
     }
 
     pub fn evidence_reference(&self) -> EvidenceReference {
-        self.finding
-            .finding()
-            .selected_provenance()
-            .evidence_reference()
+        live_consumer::evidence_reference(&self.finding)
     }
 
     pub fn evidence_period(&self) -> u64 {
-        self.finding.finding().period()
+        live_consumer::evidence_period(&self.finding)
     }
 
     pub fn rule_id(&self) -> &[u8] {
-        self.finding.finding().rule_id()
+        live_consumer::rule_id(&self.finding)
     }
 
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
-        match self.outcome {
-            SavingsOutcome::Priced {
-                monthly_savings_micros,
-            } if monthly_savings_micros > 0 => Some(monthly_savings_micros),
-            SavingsOutcome::Priced { .. }
-            | SavingsOutcome::NotPriced { .. }
-            | SavingsOutcome::NotEligible
-            | SavingsOutcome::BelowThreshold => None,
-        }
+        live_consumer::priced_micros(&self.outcome)
     }
 }
 
@@ -642,19 +631,17 @@ pub fn recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &DynamoDbAssessment,
 ) -> Vec<SavingsRecommendation<'view>> {
-    assessment
-        .items
-        .iter()
-        .filter(|result| !matches!(result.classification, Classification::NotEligible))
-        .filter_map(|result| {
-            let finding = finding_for_result(view, result)?;
-            Some(SavingsRecommendation {
-                check: result.check,
-                finding,
-                outcome: outcome_from_classification(result.classification),
-            })
-        })
-        .collect()
+    live_consumer::project_recommendations(
+        view,
+        &assessment.items,
+        |result| !matches!(result.classification, Classification::NotEligible),
+        finding_for_result,
+        |result, finding| SavingsRecommendation {
+            check: result.check,
+            finding,
+            outcome: outcome_from_classification(result.classification),
+        },
+    )
 }
 
 #[cfg(not(inventory_verus))]
@@ -695,30 +682,26 @@ where
     if recommendation.finding.coverage_class() != crate::evidence::fact::CoverageClass::Fresh {
         return Ok(None);
     }
-    let Some((result, expected_finding)) = live_consumer::verified_result(
-        view,
-        recommendation.finding,
-        assessment.items(),
-        |result| {
-            (result.check == recommendation.check
-                && result_evidence_matches(result, &recommendation.finding))
-            .then(|| result.binding.source.as_bytes())
-        },
-        finding_for_result,
+    let Some(validated) = live_consumer::validated_savings(
+        live_consumer::verified_result(
+            view,
+            recommendation.finding,
+            assessment.items(),
+            |result| {
+                (result.check == recommendation.check
+                    && result_evidence_matches(result, &recommendation.finding))
+                .then_some(result.binding.source.as_bytes())
+            },
+            finding_for_result,
+        )?,
+        |result| outcome_from_classification(result.classification),
+        &recommendation.outcome,
+        |outcome: &SavingsOutcome| outcome.amount_text(),
+        amount,
+        |_| Ok(()),
     )?
     else {
         return Ok(None);
     };
-    let actual_outcome = outcome_from_classification(result.classification);
-    if recommendation.outcome != actual_outcome {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let expected_amount = actual_outcome.amount_text()?;
-    if amount != expected_amount.as_deref() {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    if expected_amount.is_none() {
-        return Ok(None);
-    }
-    SavingsRecommendationInput::new(expected_finding, amount, currency, billing_period).map(Some)
+    live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
 }

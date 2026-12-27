@@ -3,42 +3,11 @@ use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "BatchGetDeploymentTargets",
-            &["deploymentId", "targetIds"],
-            "Returns an array of one or more targets associated with a deployment. This method works with all compute types and should be used instead of the deprecated BatchGetDeploymentInstances . The maximum number of targets that can be…",
-        ),
-        (
-            "ContinueDeployment",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: For a blue/green deployment, starts the process of rerouting traffic from instances in the original environment to instances in the replacement environment without waiting for a specified wait time to elapse. (Traffic rerouting,…",
-            ),
-        ),
-        (
-            "DeleteGitHubAccountToken",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Deletes a GitHub account connection.",
-            ),
-        ),
-        (
-            "DeleteResourcesByExternalId",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Deletes resources linked to an external ID. This action only applies if you have configured blue/green deployments through CloudFormation. It is not necessary to call this action directly. CloudFormation calls it on your behalf…",
-            ),
-        ),
         (
             "GetApplication",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("applicationName")?,
-                    Binding::From {
-                        operation: name("ListApplications")?,
-                        path: path("$")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("applicationName", "ListApplications", "$")?,
                 queryable: vec![path("applicationName")?],
                 ..read(
                     "application",
@@ -52,15 +21,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetDeploymentConfig",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("deploymentConfigName")?,
-                    Binding::From {
-                        operation: name("ListDeploymentConfigs")?,
-                        path: path("$")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("deploymentConfigName", "ListDeploymentConfigs", "$")?,
                 queryable: vec![path("deploymentConfigName")?],
                 ..read(
                     "deploymentConfigInfo",
@@ -84,15 +45,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDeploymentGroups",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("applicationName")?,
-                    Binding::From {
-                        operation: name("ListApplications")?,
-                        path: path("$")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("applicationName", "ListApplications", "$")?,
                 queryable: vec![path("$")?],
                 ..read(
                     "deploymentGroups",
@@ -107,32 +60,8 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ),
         ("ListDeployments", list_string_items("deployments")?),
         (
-            "ListGitHubAccountTokenNames",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the names of stored connections to GitHub accounts.",
-            ),
-        ),
-        (
             "ListOnPremisesInstances",
             list_string_items("instanceNames")?,
-        ),
-        (
-            "PutLifecycleEventHookExecutionStatus",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is lifecycleEventHookExecutionId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Sets the result of a Lambda validation function. The function validates lifecycle hooks during a deployment that uses the Lambda or Amazon ECS compute platform. For Lambda deployments, the available lifecycle hooks are…",
-            ),
-        ),
-        (
-            "SkipWaitTimeForInstanceTermination",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: In a blue/green deployment, overrides any specified wait time and starts terminating instances immediately after the traffic routing is complete.",
-            ),
-        ),
-        (
-            "UpdateApplication",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Changes the name of an application.",
-            ),
         ),
     ])
 }
@@ -183,3 +112,14 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UntagResource",
     "UpdateDeploymentGroup",
 ];
+
+reviewed_deferrals! {
+    "BatchGetDeploymentTargets" => Requires(&["deploymentId", "targetIds"], "Returns an array of one or more targets associated with a deployment. This method works with all compute types and should be used instead of the deprecated BatchGetDeploymentInstances . The maximum number of targets that can be…"),
+    "ContinueDeployment" => Output("not an inventory record", "For a blue/green deployment, starts the process of rerouting traffic from instances in the original environment to instances in the replacement environment without waiting for a specified wait time to elapse. (Traffic rerouting,…"),
+    "DeleteGitHubAccountToken" => Output("not an inventory record", "Deletes a GitHub account connection."),
+    "DeleteResourcesByExternalId" => Output("not an inventory record", "Deletes resources linked to an external ID. This action only applies if you have configured blue/green deployments through CloudFormation. It is not necessary to call this action directly. CloudFormation calls it on your behalf…"),
+    "ListGitHubAccountTokenNames" => Output("not an inventory record", "Lists the names of stored connections to GitHub accounts."),
+    "PutLifecycleEventHookExecutionStatus" => Output("lifecycleEventHookExecutionId", "Sets the result of a Lambda validation function. The function validates lifecycle hooks during a deployment that uses the Lambda or Amazon ECS compute platform. For Lambda deployments, the available lifecycle hooks are…"),
+    "SkipWaitTimeForInstanceTermination" => Output("not an inventory record", "In a blue/green deployment, overrides any specified wait time and starts terminating instances immediately after the traffic routing is complete."),
+    "UpdateApplication" => Output("not an inventory record", "Changes the name of an application."),
+}

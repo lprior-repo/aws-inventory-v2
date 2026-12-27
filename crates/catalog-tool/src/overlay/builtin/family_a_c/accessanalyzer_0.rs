@@ -3,24 +3,11 @@ use crate::overlay::{ContextSource, IdentityField};
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "CreateServiceLinkedAnalyzer",
-            &["type"],
-            "Creates a service-linked analyzer managed by an Amazon Web Services service. This operation can only be invoked by authorized Amazon Web Services services. Direct customer invocation returns AccessDeniedException . Service-linked…",
-        ),
         (
             "GetAnalyzer",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("analyzerName")?,
-                    Binding::From {
-                        operation: name("ListAnalyzers")?,
-                        path: path("name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("analyzerName", "ListAnalyzers", "name")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("analyzer", "arn", None)?
@@ -61,11 +48,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        reviewed_missing_binding(
-            "GetGeneratedPolicy",
-            &["jobId"],
-            "Retrieves the policy that was generated using StartPolicyGeneration .",
-        ),
         (
             "ListAnalyzers",
             OperationOverlay {
@@ -78,15 +60,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListArchiveRules",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("analyzerName")?,
-                    Binding::From {
-                        operation: name("ListAnalyzers")?,
-                        path: path("name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("analyzerName", "ListAnalyzers", "name")?,
                 queryable: vec![path("ruleName")?],
                 ..read(
                     "archiveRules",
@@ -99,17 +73,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListPolicyGenerations",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is policyGenerations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all of the policy generations requested in the last seven days.",
-            ),
-        ),
     ])
-}
-
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![])
 }
 
 pub(super) const MODEL_DEFERRALS: &[&str] = &[
@@ -146,3 +110,9 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateFindings",
     "ValidatePolicy",
 ];
+
+reviewed_deferrals! {
+    "CreateServiceLinkedAnalyzer" => Requires(&["type"], "Creates a service-linked analyzer managed by an Amazon Web Services service. This operation can only be invoked by authorized Amazon Web Services services. Direct customer invocation returns AccessDeniedException . Service-linked…"),
+    "GetGeneratedPolicy" => Requires(&["jobId"], "Retrieves the policy that was generated using StartPolicyGeneration ."),
+    "ListPolicyGenerations" => Output("policyGenerations", "Lists all of the policy generations requested in the last seven days."),
+}

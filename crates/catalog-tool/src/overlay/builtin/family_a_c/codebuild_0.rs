@@ -5,36 +5,8 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
         ("BatchGetBuildBatches", denied(DenyReason::Secret)),
         ("BatchGetBuilds", denied(DenyReason::Secret)),
         ("BatchGetProjects", denied(DenyReason::Secret)),
-        (
-            "ListBuildBatches",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "ids",
-                    Identity::Key(vec![path("$")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListBuildBatchesForProject",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ids; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the identifiers of the build batches for a specific project.",
-            ),
-        ),
-        (
-            "ListBuilds",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "ids",
-                    Identity::Key(vec![path("$")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+        key_listing("ListBuildBatches", "ids", "$", "nextToken")?,
+        key_listing("ListBuilds", "ids", "$", "nextToken")?,
     ])
 }
 
@@ -44,24 +16,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListCommandExecutionsForSandbox",
             denied(DenyReason::Content),
         ),
-        (
-            "ListCuratedEnvironmentImages",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is platforms; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets information about Docker images that are managed by CodeBuild.",
-            ),
-        ),
-        (
-            "ListFleets",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "fleets",
-                    Identity::Key(vec![path("$")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+        key_listing("ListFleets", "fleets", "$", "nextToken")?,
         (
             "ListProjects",
             OperationOverlay {
@@ -76,73 +31,15 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListReportGroups",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..super::regional_arn("reportGroups", "$", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListReports",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..super::regional_arn("reports", "$", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        reviewed_missing_binding(
-            "ListReportsForReportGroup",
-            &["reportGroupArn"],
-            "Returns a list of ARNs for the reports that belong to a ReportGroup .",
-        ),
-        (
-            "ListSandboxes",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "ids",
-                    Identity::Key(vec![path("$")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListSharedProjects",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is projects; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets a list of projects that are shared with other Amazon Web Services accounts or users.",
-            ),
-        ),
-        (
-            "ListSharedReportGroups",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is reportGroups; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets a list of report groups that are shared with other Amazon Web Services accounts or users.",
-            ),
-        ),
+        arn_listing("ListReportGroups", "reportGroups", "$", "nextToken")?,
+        arn_listing("ListReports", "reports", "$", "nextToken")?,
+        key_listing("ListSandboxes", "ids", "$", "nextToken")?,
         (
             "ListSourceCredentials",
             OperationOverlay {
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("sourceCredentialsInfos", "arn", None)?
             },
-        ),
-        (
-            "RetryBuild",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is build; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Restarts a build.",
-            ),
-        ),
-        (
-            "RetryBuildBatch",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is buildBatch; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Restarts a failed batch build. Only batch builds that have failed can be retried.",
-            ),
-        ),
-        (
-            "StartSandbox",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is sandbox; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Starts a sandbox.",
-            ),
         ),
     ])
 }
@@ -197,3 +94,14 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateReportGroup",
     "UpdateWebhook",
 ];
+
+reviewed_deferrals! {
+    "ListBuildBatchesForProject" => Output("ids", "Retrieves the identifiers of the build batches for a specific project."),
+    "ListCuratedEnvironmentImages" => Output("platforms", "Gets information about Docker images that are managed by CodeBuild."),
+    "ListReportsForReportGroup" => Requires(&["reportGroupArn"], "Returns a list of ARNs for the reports that belong to a ReportGroup ."),
+    "ListSharedProjects" => Output("projects", "Gets a list of projects that are shared with other Amazon Web Services accounts or users."),
+    "ListSharedReportGroups" => Output("reportGroups", "Gets a list of report groups that are shared with other Amazon Web Services accounts or users."),
+    "RetryBuild" => Output("build", "Restarts a build."),
+    "RetryBuildBatch" => Output("buildBatch", "Restarts a failed batch build. Only batch builds that have failed can be retried."),
+    "StartSandbox" => Output("sandbox", "Starts a sandbox."),
+}

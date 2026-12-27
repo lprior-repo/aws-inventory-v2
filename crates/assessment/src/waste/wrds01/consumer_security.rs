@@ -116,7 +116,10 @@ fn historical_finding_never_prices_even_when_still_current()
         .find(|finding| finding.finding().period() == 17)
         .ok_or_else(|| std::io::Error::other("old finding is not historical"))?;
     assert_ne!(stale_finding.rank(), historical_finding.rank());
-    assert!(is_historical(&view, &stale_finding));
+    assert!(crate::waste::live_consumer::is_historical(
+        &view,
+        &stale_finding
+    ));
     let stale = SavingsRecommendation {
         check: CheckId::ZeroConnectionInstance,
         finding: stale_finding,

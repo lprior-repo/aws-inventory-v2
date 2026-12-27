@@ -1,44 +1,16 @@
 use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "CreateChannelNamespace",
-            &["apiId", "name"],
-            "Creates a ChannelNamespace for an Api .",
-        ),
-        (
-            "DeleteChannelNamespace",
-            deferred_missing_binding(&["apiId", "name"], "Deletes a ChannelNamespace ."),
-        ),
-        (
-            "DeleteFunction",
-            deferred_missing_binding(&["apiId", "functionId"], "Deletes a Function ."),
-        ),
-        (
-            "GetApi",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("apiId")?,
-                    Binding::From {
-                        operation: name("ListApis")?,
-                        path: path("apiId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                tags: Some(path("tags")?),
-                queryable: vec![path("apiArn")?],
-                ..super::regional_arn("api", "apiArn", None)?
-            },
-        ),
-        reviewed_missing_binding(
-            "GetChannelNamespace",
-            &["apiId", "name"],
-            "Retrieves the channel namespace for a specified Api .",
-        ),
-    ])
+    Ok(vec![(
+        "GetApi",
+        OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("apiId", "ListApis", "apiId")?,
+            tags: Some(path("tags")?),
+            queryable: vec![path("apiArn")?],
+            ..super::regional_arn("api", "apiArn", None)?
+        },
+    )])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -47,15 +19,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetDomainName",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("domainName")?,
-                    Binding::From {
-                        operation: name("ListDomainNames")?,
-                        path: path("domainName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("domainName", "ListDomainNames", "domainName")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("domainName")?],
                 ..read(
@@ -71,15 +35,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetGraphqlApi",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("apiId")?,
-                    Binding::From {
-                        operation: name("ListGraphqlApis")?,
-                        path: path("apiId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("apiId", "ListGraphqlApis", "apiId")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("graphqlApi", "arn", None)?
@@ -98,15 +54,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListChannelNamespaces",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("apiId")?,
-                    Binding::From {
-                        operation: name("ListApis")?,
-                        path: path("apiId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("apiId", "ListApis", "apiId")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("channelNamespaceArn")?],
                 ..super::regional_arn(
@@ -120,15 +68,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDataSources",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("apiId")?,
-                    Binding::From {
-                        operation: name("ListGraphqlApis")?,
-                        path: path("apiId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("apiId", "ListGraphqlApis", "apiId")?,
                 ..super::regional_arn(
                     "dataSources",
                     "dataSourceArn",
@@ -158,15 +98,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListFunctions",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("apiId")?,
-                    Binding::From {
-                        operation: name("ListGraphqlApis")?,
-                        path: path("apiId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("apiId", "ListGraphqlApis", "apiId")?,
                 exclude_response_members: vec![
                     path("functions.code")?,
                     path("functions.requestMappingTemplate")?,
@@ -223,35 +155,12 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListTypes",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("apiId")?,
-                    Binding::From {
-                        operation: name("ListGraphqlApis")?,
-                        path: path("apiId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("apiId", "ListGraphqlApis", "apiId")?,
                 fixed: [(path("format")?, FixedValue::String("SDL".to_owned()))]
                     .into_iter()
                     .collect(),
                 ..super::regional_arn("types", "arn", Some(("nextToken", "nextToken")))?
             },
-        ),
-        (
-            "StartDataSourceIntrospection",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is introspectionId, introspectionStatus, introspectionStatusDetail; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Creates a new introspection. Returns the introspectionId of the new introspection after its creation.",
-            ),
-        ),
-        (
-            "UpdateApi",
-            deferred_missing_binding(&["apiId", "name", "eventConfig"], "Updates an Api ."),
-        ),
-        reviewed_missing_binding(
-            "UpdateChannelNamespace",
-            &["apiId", "name"],
-            "Updates a ChannelNamespace associated with an Api .",
         ),
     ])
 }
@@ -313,3 +222,13 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateSourceApiAssociation",
     "UpdateType",
 ];
+
+reviewed_deferrals! {
+    "CreateChannelNamespace" => Requires(&["apiId", "name"], "Creates a ChannelNamespace for an Api ."),
+    "DeleteChannelNamespace" => Requires(&["apiId", "name"], "Deletes a ChannelNamespace ."),
+    "DeleteFunction" => Requires(&["apiId", "functionId"], "Deletes a Function ."),
+    "GetChannelNamespace" => Requires(&["apiId", "name"], "Retrieves the channel namespace for a specified Api ."),
+    "StartDataSourceIntrospection" => Output("introspectionId, introspectionStatus, introspectionStatusDetail", "Creates a new introspection. Returns the introspectionId of the new introspection after its creation."),
+    "UpdateApi" => Requires(&["apiId", "name", "eventConfig"], "Updates an Api ."),
+    "UpdateChannelNamespace" => Requires(&["apiId", "name"], "Updates a ChannelNamespace associated with an Api ."),
+}

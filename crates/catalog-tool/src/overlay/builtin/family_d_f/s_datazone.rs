@@ -1,105 +1,90 @@
-use super::support::{
-    arn_paged, bound, correlated, inventory, key_paged, queried, reviewed_with_model_deferrals,
-    token,
-};
+use super::support::{corr, entries, karn, kkey, op, reviewed_with_model_deferrals, tok};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "datazone",
-        vec![
-            queried(
-                arn_paged("ListDomains", "items", "arn", "nextToken")?,
-                &["arn", "id", "name", "managedAccountId", "status"],
-            )?,
-            queried(
-                bound(
-                    key_paged("ListProjects", "items", &["domainId", "id"], "nextToken")?,
-                    &[("domainIdentifier", "ListDomains", "id")],
-                )?,
-                &["domainId", "id", "name", "projectStatus", "domainUnitId"],
-            )?,
-            queried(
-                bound(
-                    key_paged(
-                        "ListEnvironments",
-                        "items",
-                        &["domainId", "id"],
-                        "nextToken",
-                    )?,
-                    &[
-                        ("domainIdentifier", "ListProjects", "domainId"),
-                        ("projectIdentifier", "ListProjects", "id"),
-                    ],
-                )?,
-                &[
-                    "domainId",
-                    "id",
-                    "projectId",
-                    "name",
-                    "environmentProfileId",
-                    "awsAccountId",
-                    "status",
-                    "environmentConfigurationId",
-                    "environmentConfigurationName",
-                ],
-            )?,
-            queried(
-                bound(
-                    key_paged(
-                        "ListEnvironmentProfiles",
-                        "items",
-                        &["domainId", "id"],
-                        "nextToken",
-                    )?,
-                    &[("domainIdentifier", "ListDomains", "id")],
-                )?,
-                &[
-                    "domainId",
-                    "id",
-                    "awsAccountId",
-                    "name",
-                    "environmentBlueprintId",
-                    "projectId",
-                ],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListProjectProfiles",
-                        "items",
-                        correlated(&["domainIdentifier"], &["id"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("domainIdentifier", "ListDomains", "id")],
-                )?,
-                &["domainId", "id", "name", "status", "domainUnitId"],
-            )?,
-            queried(
-                bound(
-                    key_paged(
-                        "ListDataSources",
-                        "items",
-                        &["domainId", "dataSourceId"],
-                        "nextToken",
-                    )?,
-                    &[
-                        ("domainIdentifier", "ListProjects", "domainId"),
-                        ("projectIdentifier", "ListProjects", "id"),
-                    ],
-                )?,
-                &[
-                    "domainId",
-                    "dataSourceId",
-                    "environmentId",
-                    "connectionId",
-                    "name",
-                    "type",
-                    "status",
-                    "lastRunStatus",
-                ],
-            )?,
-        ],
+        entries(&[
+            op("ListDomains", "items", karn("arn"), tok("nextToken")).query(&[
+                "arn",
+                "id",
+                "name",
+                "managedAccountId",
+                "status",
+            ]),
+            op(
+                "ListProjects",
+                "items",
+                kkey(&["domainId", "id"]),
+                tok("nextToken"),
+            )
+            .bind(&[("domainIdentifier", "ListDomains", "id")])
+            .query(&["domainId", "id", "name", "projectStatus", "domainUnitId"]),
+            op(
+                "ListEnvironments",
+                "items",
+                kkey(&["domainId", "id"]),
+                tok("nextToken"),
+            )
+            .bind(&[
+                ("domainIdentifier", "ListProjects", "domainId"),
+                ("projectIdentifier", "ListProjects", "id"),
+            ])
+            .query(&[
+                "domainId",
+                "id",
+                "projectId",
+                "name",
+                "environmentProfileId",
+                "awsAccountId",
+                "status",
+                "environmentConfigurationId",
+                "environmentConfigurationName",
+            ]),
+            op(
+                "ListEnvironmentProfiles",
+                "items",
+                kkey(&["domainId", "id"]),
+                tok("nextToken"),
+            )
+            .bind(&[("domainIdentifier", "ListDomains", "id")])
+            .query(&[
+                "domainId",
+                "id",
+                "awsAccountId",
+                "name",
+                "environmentBlueprintId",
+                "projectId",
+            ]),
+            op(
+                "ListProjectProfiles",
+                "items",
+                corr(&["domainIdentifier"], &["id"]),
+                tok("nextToken"),
+            )
+            .bind(&[("domainIdentifier", "ListDomains", "id")])
+            .query(&["domainId", "id", "name", "status", "domainUnitId"]),
+            op(
+                "ListDataSources",
+                "items",
+                kkey(&["domainId", "dataSourceId"]),
+                tok("nextToken"),
+            )
+            .bind(&[
+                ("domainIdentifier", "ListProjects", "domainId"),
+                ("projectIdentifier", "ListProjects", "id"),
+            ])
+            .query(&[
+                "domainId",
+                "dataSourceId",
+                "environmentId",
+                "connectionId",
+                "name",
+                "type",
+                "status",
+                "lastRunStatus",
+            ]),
+        ])?,
         &[],
         &[],
         MODEL_DEFERRALS,

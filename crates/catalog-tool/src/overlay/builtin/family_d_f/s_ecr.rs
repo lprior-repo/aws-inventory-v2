@@ -1,7 +1,4 @@
-use super::support::{
-    arn_paged, bound, correlated, inventory, key_paged, queried, reviewed_with_model_deferrals,
-    token,
-};
+use super::support::{corr, karn, kkey, op, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{ExecutionBranch, FixedValue, MemberPath, NameError, Scope, ServiceOverlay};
 
@@ -9,72 +6,65 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "ecr",
         vec![
-            queried(
-                arn_paged(
-                    "DescribeRepositories",
-                    "repositories",
-                    "repositoryArn",
-                    "nextToken",
-                )?,
-                &["repositoryArn", "registryId", "repositoryName"],
-            )?,
-            queried(
-                key_paged(
-                    "DescribePullThroughCacheRules",
-                    "pullThroughCacheRules",
-                    &["registryId", "ecrRepositoryPrefix"],
-                    "nextToken",
-                )?,
-                &[
-                    "registryId",
-                    "ecrRepositoryPrefix",
-                    "credentialArn",
-                    "customRoleArn",
-                ],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeRepositoryCreationTemplates",
-                    "repositoryCreationTemplates",
-                    &["prefix"],
-                    "nextToken",
-                )?,
-                &["prefix", "customRoleArn"],
-            )?,
-            queried(
-                key_paged(
-                    "ListReplicationBackfills",
-                    "backfills",
+            op(
+                "DescribeRepositories",
+                "repositories",
+                karn("repositoryArn"),
+                tok("nextToken"),
+            )
+            .query(&["repositoryArn", "registryId", "repositoryName"])
+            .entry()?,
+            op(
+                "DescribePullThroughCacheRules",
+                "pullThroughCacheRules",
+                kkey(&["registryId", "ecrRepositoryPrefix"]),
+                tok("nextToken"),
+            )
+            .query(&[
+                "registryId",
+                "ecrRepositoryPrefix",
+                "credentialArn",
+                "customRoleArn",
+            ])
+            .entry()?,
+            op(
+                "DescribeRepositoryCreationTemplates",
+                "repositoryCreationTemplates",
+                kkey(&["prefix"]),
+                tok("nextToken"),
+            )
+            .query(&["prefix", "customRoleArn"])
+            .entry()?,
+            op(
+                "ListReplicationBackfills",
+                "backfills",
+                kkey(&["replicationBackfillId"]),
+                tok("nextToken"),
+            )
+            .query(&["replicationBackfillId", "status"])
+            .entry()?,
+            op(
+                "DescribeReplicationBackfillResults",
+                "results",
+                corr(
                     &["replicationBackfillId"],
-                    "nextToken",
-                )?,
-                &["replicationBackfillId", "status"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "DescribeReplicationBackfillResults",
-                        "results",
-                        correlated(
-                            &["replicationBackfillId"],
-                            &["repositoryName", "imageId.imageDigest", "imageId.imageTag"],
-                        )?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[(
-                        "replicationBackfillId",
-                        "ListReplicationBackfills",
-                        "replicationBackfillId",
-                    )],
-                )?,
-                &[
-                    "repositoryName",
-                    "imageId.imageDigest",
-                    "imageId.imageTag",
-                    "status",
-                    "failureCode",
-                ],
-            )?,
+                    &["repositoryName", "imageId.imageDigest", "imageId.imageTag"],
+                ),
+                tok("nextToken"),
+            )
+            .bind(&[(
+                "replicationBackfillId",
+                "ListReplicationBackfills",
+                "replicationBackfillId",
+            )])
+            .query(&[
+                "repositoryName",
+                "imageId.imageDigest",
+                "imageId.imageTag",
+                "status",
+                "failureCode",
+            ])
+            .entry()?,
             images()?,
         ],
         &[
@@ -91,18 +81,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 fn images() -> Result<super::support::Entry, NameError> {
-    let mut entry = queried(
-        bound(
-            key_paged(
-                "DescribeImages",
-                "imageDetails",
-                &["registryId", "repositoryName", "imageDigest"],
-                "nextToken",
-            )?,
-            &[("repositoryName", "DescribeRepositories", "repositoryName")],
-        )?,
-        &["registryId", "repositoryName", "imageDigest", "imageStatus"],
-    )?;
+    let mut entry = op(
+        "DescribeImages",
+        "imageDetails",
+        kkey(&["registryId", "repositoryName", "imageDigest"]),
+        tok("nextToken"),
+    )
+    .bind(&[("repositoryName", "DescribeRepositories", "repositoryName")])
+    .query(&["registryId", "repositoryName", "imageDigest", "imageStatus"])
+    .entry()?;
     entry.1.branches = ["ACTIVE", "ARCHIVED", "ACTIVATING"]
         .into_iter()
         .map(|status| {

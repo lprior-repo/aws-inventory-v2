@@ -257,34 +257,38 @@ fn backup_price_index(amount: &str) -> Result<PriceIndex, Box<dyn Error>> {
 
 fn backup_price_index_with_tiers(
     amount: &str,
-    additional_tier: Option<(&str, &str, &str)>,
+    additional_tier: Option<(&str, &str)>,
 ) -> Result<PriceIndex, Box<dyn Error>> {
-    let mut dimensions = serde_json::Map::new();
-    dimensions.insert(
-        BACKUP_DIMENSION.to_owned(),
-        json!({
-            "rateCode": BACKUP_DIMENSION,
-            "description": "AWS Backup warm storage",
-            "unit": "GB-Mo",
-            "beginRange": "0",
-            "endRange": additional_tier.map_or("Inf", |(_, begin, _)| begin),
-            "appliesTo": [],
-            "pricePerUnit": {"USD": amount}
-        }),
-    );
-    if let Some((code, begin, tier_amount)) = additional_tier {
-        dimensions.insert(
-            code.to_owned(),
+    let mut terms = serde_json::Map::new();
+    let mut add_tier = |term: &str, begin: &str, end: &str, price: &str| {
+        let code = format!("{BACKUP_SKU}.{term}.MONTH");
+        terms.insert(
+            format!("{BACKUP_SKU}.{term}"),
             json!({
-                "rateCode": code,
-                "description": "AWS Backup warm storage tier",
-                "unit": "GB-Mo",
-                "beginRange": begin,
-                "endRange": "Inf",
-                "appliesTo": [],
-                "pricePerUnit": {"USD": tier_amount}
+                "sku": BACKUP_SKU,
+                "offerTermCode": term,
+                "effectiveDate": "2026-01-01T00:00:00Z",
+                "termAttributes": {},
+                "priceDimensions": {(code.as_str()): {
+                    "rateCode": code,
+                    "description": "AWS Backup warm storage",
+                    "unit": "GB-Mo",
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": price}
+                }}
             }),
         );
+    };
+    add_tier(
+        "TERM",
+        "0",
+        additional_tier.map_or("Inf", |(begin, _)| begin),
+        amount,
+    );
+    if let Some((begin, price)) = additional_tier {
+        add_tier("TERM2", begin, "Inf", price);
     }
     let source = serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -298,13 +302,7 @@ fn backup_price_index_with_tiers(
                 "storagetype": "Warm"
             }
         }},
-            "terms": {"OnDemand": {(BACKUP_SKU): {(format!("{BACKUP_SKU}.TERM")): {
-            "sku": BACKUP_SKU,
-            "offerTermCode": "TERM",
-            "effectiveDate": "2026-01-01T00:00:00Z",
-            "termAttributes": {},
-            "priceDimensions": dimensions
-        }}}}
+        "terms": {"OnDemand": {(BACKUP_SKU): terms}}
     }))?;
     Ok(ingest_offer_file(
         Partition::Aws,
@@ -415,10 +413,7 @@ fn public_batch_recovers_after_rejected_evidence_without_inventing_price_or_savi
     };
     let price_index = backup_price_index("0.25")?;
     let lookup = monthly_price_lookup();
-    let progressive_index = backup_price_index_with_tiers(
-        "0.05",
-        Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "100", "0.03")),
-    )?;
+    let progressive_index = backup_price_index_with_tiers("0.05", Some(("100", "0.03")))?;
     let progressive_rows = [(
         CheckId::OrphanedClusterSnapshot,
         finding_view,
@@ -1722,8 +1717,6 @@ proptest! {
         } else if lock == 1 {
             Classification::Excluded
         } else {
-            // 500 GiB at the scaled 2_500_000_000 rate costs 13_422 minor units, the
-            // same value priced_orphan() carries as its measured charge.
             Classification::Priced { monthly_savings: 13_422 }
         };
         let finding = if check == CheckId::VaultLockExcludedCleanup {
@@ -2071,10 +2064,7 @@ fn tiered_price_cannot_promote_hygiene_to_a_billing_claim() -> Result<(), Box<dy
     evidence.measured_monthly_charge_minor = None;
     evidence.measured_monthly_charge_ref = None;
     evidence.binding_quote_ref = None;
-    let index = backup_price_index_with_tiers(
-        "0.01",
-        Some(("BACKUP-WARM-STORAGE.TERM.TIER2", "0.0107374182", "1.00")),
-    )?;
+    let index = backup_price_index_with_tiers("0.01", Some(("0.0107374182", "1.00")))?;
     let lookup = monthly_price_lookup();
     let rows = [(
         CheckId::OrphanedClusterSnapshot,
@@ -2397,33 +2387,66 @@ fn fully_priced_batch_publishes_gib_converted_savings() -> Result<(), Box<dyn Er
         observed_at_ms: 1_772_323_200_000,
     });
     evidence.stored_gib = Some(78_125);
-    evidence.measured_monthly_charge_minor = Some(2_097_152);
     evidence.rate = None;
-    let index = backup_price_index("0.25")?;
-    let rows = [(
-        CheckId::OrphanedClusterSnapshot,
-        finding_view,
-        evidence,
-        Some((&index, monthly_price_lookup())),
-        THRESHOLD,
-        LOOKBACK,
-    )];
-    let result = assess_current_batch(&view, &safe, &rows)?;
-    let orphan = result
-        .assessments
-        .first()
-        .and_then(|assessment| assessment.findings.get(1))
-        .ok_or("public assessment has no orphan finding")?;
-    assert_eq!(orphan.recovery_point_id.as_deref(), Some("22"));
-    assert_eq!(
-        orphan.outcome,
-        Classification::Priced {
-            monthly_savings: 2_097_152
-        }
-    );
-    assert_eq!(
-        result.savings_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,20971.52,USD,monthly,known\r\n"),
-    );
+    let lookup = monthly_price_lookup();
+    let flat = backup_price_index("0.25")?;
+    let matching_tiered = backup_price_index_with_tiers("0.25", Some(("100", "0.25")))?;
+    let higher_tier = backup_price_index_with_tiers("0.25", Some(("100", "1.00")))?;
+    let lower_tier = backup_price_index_with_tiers("0.25", Some(("100", "0.125")))?;
+    let priced = Classification::Priced {
+        monthly_savings: 2_097_152,
+    };
+    let priced_csv = format!("{SAVINGS_CSV_HEADER}123456789012,20971.52,USD,monthly,known\r\n");
+    let unavailable = Classification::NotAssessed(EvidenceUnavailable::MissingPrice);
+    let invalid = Classification::NotAssessed(EvidenceUnavailable::InvalidPricingEvidence);
+    let cases = [
+        (&flat, Some(2_097_152), priced, priced_csv.as_str()),
+        (
+            &matching_tiered,
+            Some(2_097_152),
+            priced,
+            priced_csv.as_str(),
+        ),
+        (
+            &higher_tier,
+            Some(2_097_152),
+            unavailable,
+            SAVINGS_CSV_HEADER,
+        ),
+        (
+            &lower_tier,
+            Some(2_097_152),
+            unavailable,
+            SAVINGS_CSV_HEADER,
+        ),
+        (&higher_tier, Some(8_381_108), invalid, SAVINGS_CSV_HEADER),
+        (&matching_tiered, Some(-1), invalid, SAVINGS_CSV_HEADER),
+        (
+            &matching_tiered,
+            None,
+            Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge),
+            SAVINGS_CSV_HEADER,
+        ),
+    ];
+    for (index, measured, expected_outcome, expected_csv) in cases {
+        evidence.measured_monthly_charge_minor = measured;
+        let rows = [(
+            CheckId::OrphanedClusterSnapshot,
+            finding_view,
+            evidence,
+            Some((index, lookup)),
+            THRESHOLD,
+            LOOKBACK,
+        )];
+        let result = assess_current_batch(&view, &safe, &rows)?;
+        let orphan = result
+            .assessments
+            .first()
+            .and_then(|assessment| assessment.findings.get(1))
+            .ok_or("public assessment has no orphan finding")?;
+        assert_eq!(orphan.recovery_point_id.as_deref(), Some("22"));
+        assert_eq!(orphan.outcome, expected_outcome);
+        assert_eq!(result.savings_csv, expected_csv);
+    }
     Ok(())
 }

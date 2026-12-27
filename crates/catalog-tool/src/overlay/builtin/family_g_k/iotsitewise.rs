@@ -11,7 +11,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListAssetModels",
             "assetModelSummaries",
             policy::arn("arn")?,
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
             &["arn", "id"],
         )?,
         (
@@ -22,7 +22,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                         policy::enumerate(
                             "assetSummaries",
                             policy::arn("arn")?,
-                            Some(("nextToken", "nextToken")),
+                            policy::NEXT_LOWER,
                         )?,
                         "assetModelId",
                         "ListAssetModels",
@@ -68,21 +68,21 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListGateways",
             "gatewaySummaries",
             policy::key("gatewayId")?,
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
             &["gatewayId"],
         )?,
         policy::regional_query(
             "ListPortals",
             "portalSummaries",
             policy::key("id")?,
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
             &["id"],
         )?,
         policy::regional_arn_query(
             "ListComputationModels",
             "computationModelSummaries",
             "arn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         (
             "ListProjects",
@@ -97,14 +97,14 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListWorkspaces",
             "workspaceSummaries",
             policy::arn("arn")?,
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
             &["arn", "name"],
         )?,
         policy::regional_query(
             "ListApplications",
             "applications",
             policy::arn("arn")?,
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
             &["arn", "id", "workspaceName"],
         )?,
         ("ListDatasets", datasets()?),
@@ -117,7 +117,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListTimeSeries",
             "TimeSeriesSummaries",
             policy::arn("timeSeriesArn")?,
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
             &["timeSeriesArn", "timeSeriesId", "assetId", "propertyId"],
         )?,
     ];
@@ -142,7 +142,7 @@ fn monitor_child(items: &str, input: &str, parent: &str) -> Result<OperationOver
                     IdentityField::Request(MemberPath::new(input)?),
                     IdentityField::Selected(MemberPath::new("id")?),
                 ]),
-                Some(("nextToken", "nextToken")),
+                policy::NEXT_LOWER,
             )?,
             input,
             parent,
@@ -155,7 +155,7 @@ fn monitor_child(items: &str, input: &str, parent: &str) -> Result<OperationOver
 fn workspace_child(items: &str, arn: &str) -> Result<OperationOverlay, NameError> {
     policy::query(
         policy::bind(
-            policy::enumerate(items, policy::arn(arn)?, Some(("nextToken", "nextToken")))?,
+            policy::enumerate(items, policy::arn(arn)?, policy::NEXT_LOWER)?,
             "workspaceName",
             "ListWorkspaces",
             "name",
@@ -173,7 +173,7 @@ fn access_policies() -> Result<OperationOverlay, NameError> {
                 IdentityField::Request(MemberPath::new("resourceId")?),
                 IdentityField::Selected(MemberPath::new("id")?),
             ]),
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         &[
             "id",
@@ -256,11 +256,7 @@ fn access_policy_branch(
 
 fn datasets() -> Result<OperationOverlay, NameError> {
     let mut value = policy::query(
-        policy::enumerate(
-            "datasetSummaries",
-            policy::arn("arn")?,
-            Some(("nextToken", "nextToken")),
-        )?,
+        policy::enumerate("datasetSummaries", policy::arn("arn")?, policy::NEXT_LOWER)?,
         &["arn", "id", "sourceType"],
     )?;
     value.class = Some(OverlayClass::Expand);
@@ -312,7 +308,7 @@ fn asset_child(
                 IdentityField::Request(MemberPath::new(parent_input)?),
                 IdentityField::Selected(MemberPath::new("id")?),
             ]),
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         parent_input,
         parent_operation,
@@ -324,143 +320,34 @@ fn asset_child(
     policy::query(operation, members)
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeAccessPolicy",
-    "DescribeAction",
-    "DescribeApplication",
-    "DescribeAsset",
-    "DescribeAssetCompositeModel",
-    "DescribeAssetModel",
-    "DescribeAssetModelCompositeModel",
-    "DescribeAssetModelInterfaceRelationship",
-    "DescribeAssetProperty",
-    "DescribeBulkImportJob",
-    "DescribeComputationModel",
-    "DescribeComputationModelExecutionSummary",
-    "DescribeDashboard",
-    "DescribeDataset",
-    "DescribeDatasetExportJob",
-    "DescribeDefaultEncryptionConfiguration",
-    "DescribeEnrichmentJob",
-    "DescribeExecution",
-    "DescribeGateway",
-    "DescribeGatewayCapabilityConfiguration",
-    "DescribeLoggingOptions",
-    "DescribePipeline",
-    "DescribePipelineExecution",
-    "DescribePortal",
-    "DescribeProject",
-    "DescribeQuery",
-    "DescribeSearch",
-    "DescribeStorageConfiguration",
-    "DescribeTask",
-    "DescribeTimeSeries",
-    "DescribeWorkspace",
-    "GetCaptureData",
-    "GetSearchResults",
-    "ListActions",
-    "ListAssetRelationships",
-    "ListAssociatedAssets",
-    "ListBulkImportJobs",
-    "ListCompositionRelationships",
-    "ListComputationModelDataBindingUsages",
-    "ListComputationModelResolveToResources",
-    "ListDatasetDataSegmentRelationships",
-    "ListDatasetDataSegments",
-    "ListDatasetExportJobs",
-    "ListEnrichmentJobs",
-    "ListExecutions",
-    "ListInterfaceRelationships",
-    "ListPipelineExecutions",
-    "ListProjectAssets",
-    "ListQueries",
-    "ListSearches",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    DescribeAccessPolicy DescribeAction DescribeApplication DescribeAsset DescribeAssetCompositeModel DescribeAssetModel
+    DescribeAssetModelCompositeModel DescribeAssetModelInterfaceRelationship DescribeAssetProperty DescribeBulkImportJob DescribeComputationModel DescribeComputationModelExecutionSummary
+    DescribeDashboard DescribeDataset DescribeDatasetExportJob DescribeDefaultEncryptionConfiguration DescribeEnrichmentJob DescribeExecution
+    DescribeGateway DescribeGatewayCapabilityConfiguration DescribeLoggingOptions DescribePipeline DescribePipelineExecution DescribePortal
+    DescribeProject DescribeQuery DescribeSearch DescribeStorageConfiguration DescribeTask DescribeTimeSeries
+    DescribeWorkspace GetCaptureData GetSearchResults ListActions ListAssetRelationships ListAssociatedAssets
+    ListBulkImportJobs ListCompositionRelationships ListComputationModelDataBindingUsages ListComputationModelResolveToResources ListDatasetDataSegmentRelationships ListDatasetDataSegments
+    ListDatasetExportJobs ListEnrichmentJobs ListExecutions ListInterfaceRelationships ListPipelineExecutions ListProjectAssets
+    ListQueries ListSearches ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateAssets",
-    "AssociateTimeSeriesToAssetProperty",
-    "BatchAssociateDataSegmentsToDataset",
-    "BatchAssociateProjectAssets",
-    "BatchDeleteDatasetDataSegments",
-    "BatchDisassociateDataSegmentsFromDataset",
-    "BatchDisassociateProjectAssets",
-    "BatchPutAssetPropertyValue",
-    "CancelEnrichmentJob",
-    "CancelPipelineExecution",
-    "CancelQuery",
-    "CreateAccessPolicy",
-    "CreateApplication",
-    "CreateAsset",
-    "CreateAssetModel",
-    "CreateAssetModelCompositeModel",
-    "CreateBulkImportJob",
-    "CreateComputationModel",
-    "CreateDashboard",
-    "CreateDataset",
-    "CreateDatasetExportJob",
-    "CreateEnrichmentJob",
-    "CreateGateway",
-    "CreatePipeline",
-    "CreatePortal",
-    "CreateProject",
-    "CreateTask",
-    "CreateWorkspace",
-    "DeleteAccessPolicy",
-    "DeleteApplication",
-    "DeleteAsset",
-    "DeleteAssetModel",
-    "DeleteAssetModelCompositeModel",
-    "DeleteAssetModelInterfaceRelationship",
-    "DeleteComputationModel",
-    "DeleteDashboard",
-    "DeleteDataset",
-    "DeleteGateway",
-    "DeletePipeline",
-    "DeletePortal",
-    "DeleteProject",
-    "DeleteTask",
-    "DeleteTimeSeries",
-    "DeleteWorkspace",
-    "DisassociateAssets",
-    "DisassociateTimeSeriesFromAssetProperty",
-    "ExecuteAction",
-    "PutAssetModelInterfaceRelationship",
-    "PutDefaultEncryptionConfiguration",
-    "PutLoggingOptions",
-    "PutStorageConfiguration",
-    "StartPipelineExecution",
-    "StartQuery",
-    "StartSearch",
-    "TagResource",
-    "UntagResource",
-    "UpdateAccessPolicy",
-    "UpdateAsset",
-    "UpdateAssetModel",
-    "UpdateAssetModelCompositeModel",
-    "UpdateAssetProperty",
-    "UpdateComputationModel",
-    "UpdateDashboard",
-    "UpdateDataset",
-    "UpdateGateway",
-    "UpdateGatewayCapabilityConfiguration",
-    "UpdatePipeline",
-    "UpdatePortal",
-    "UpdateProject",
-    "UpdateTask",
-    "UpdateWorkspace",
+const MUTATING: &[&str] = ops![
+    AssociateAssets AssociateTimeSeriesToAssetProperty BatchAssociateDataSegmentsToDataset BatchAssociateProjectAssets BatchDeleteDatasetDataSegments BatchDisassociateDataSegmentsFromDataset
+    BatchDisassociateProjectAssets BatchPutAssetPropertyValue CancelEnrichmentJob CancelPipelineExecution CancelQuery CreateAccessPolicy
+    CreateApplication CreateAsset CreateAssetModel CreateAssetModelCompositeModel CreateBulkImportJob CreateComputationModel
+    CreateDashboard CreateDataset CreateDatasetExportJob CreateEnrichmentJob CreateGateway CreatePipeline
+    CreatePortal CreateProject CreateTask CreateWorkspace DeleteAccessPolicy DeleteApplication
+    DeleteAsset DeleteAssetModel DeleteAssetModelCompositeModel DeleteAssetModelInterfaceRelationship DeleteComputationModel DeleteDashboard
+    DeleteDataset DeleteGateway DeletePipeline DeletePortal DeleteProject DeleteTask
+    DeleteTimeSeries DeleteWorkspace DisassociateAssets DisassociateTimeSeriesFromAssetProperty ExecuteAction PutAssetModelInterfaceRelationship
+    PutDefaultEncryptionConfiguration PutLoggingOptions PutStorageConfiguration StartPipelineExecution StartQuery StartSearch
+    TagResource UntagResource UpdateAccessPolicy UpdateAsset UpdateAssetModel UpdateAssetModelCompositeModel
+    UpdateAssetProperty UpdateComputationModel UpdateDashboard UpdateDataset UpdateGateway UpdateGatewayCapabilityConfiguration
+    UpdatePipeline UpdatePortal UpdateProject UpdateTask UpdateWorkspace
 ];
 
-const CONTENT: &[&str] = &[
-    "BatchGetAssetPropertyAggregates",
-    "BatchGetAssetPropertyValue",
-    "BatchGetAssetPropertyValueHistory",
-    "ExecuteQuery",
-    "GetAssetPropertyAggregates",
-    "GetAssetPropertyValue",
-    "GetAssetPropertyValueHistory",
-    "GetInterpolatedAssetPropertyValues",
-    "GetQueryResults",
-    "InvokeAssistant",
+const CONTENT: &[&str] = ops![
+    BatchGetAssetPropertyAggregates BatchGetAssetPropertyValue BatchGetAssetPropertyValueHistory ExecuteQuery GetAssetPropertyAggregates GetAssetPropertyValue
+    GetAssetPropertyValueHistory GetInterpolatedAssetPropertyValues GetQueryResults InvokeAssistant
 ];

@@ -2,59 +2,18 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "GetEnrollmentConfiguration",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is status, statusReason, organizationRuleMode, lastUpdatedTimestamp; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the current enrollment configuration for Compute Optimizer Automation.",
-            ),
-        ),
-        (
-            "ListAccounts",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is accounts; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the accounts in your organization that are enrolled in Compute Optimizer and whether they have enabled Automation. Only the management account or a delegated administrator can perform this action.",
-            ),
-        ),
-        (
-            "ListAutomationEventSummaries",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is automationEventSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Provides a summary of automation events based on specified filters. Only events created within the past year will be included in the summary.",
-            ),
-        ),
-        (
+        key_listing(
             "ListAutomationEvents",
-            OperationOverlay {
-                queryable: vec![path("eventId")?],
-                ..read(
-                    "automationEvents",
-                    Identity::Key(vec![path("eventId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
+            "automationEvents",
+            "eventId",
+            "nextToken",
+        )?,
+        arn_listing(
             "ListAutomationRules",
-            OperationOverlay {
-                queryable: vec![path("ruleArn")?],
-                ..super::regional_arn(
-                    "automationRules",
-                    "ruleArn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
-        (
-            "ListRecommendedActionSummaries",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is recommendedActionSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Provides a summary of recommended actions based on specified filters. Management accounts and delegated administrators can retrieve recommended actions that include associated member accounts. You can associate a member account…",
-            ),
-        ),
-        (
-            "ListRecommendedActions",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is recommendedActions; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the recommended actions based that match specified filters. Management accounts and delegated administrators can retrieve recommended actions that include associated member accounts. You can associate a member account using…",
-            ),
-        ),
+            "automationRules",
+            "ruleArn",
+            "nextToken",
+        )?,
         (
             "ListOrganizationEnrollmentConfigurations",
             deferred(
@@ -89,3 +48,11 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateAutomationRule",
     "UpdateEnrollmentConfiguration",
 ];
+
+reviewed_deferrals! {
+    "GetEnrollmentConfiguration" => Output("status, statusReason, organizationRuleMode, lastUpdatedTimestamp", "Retrieves the current enrollment configuration for Compute Optimizer Automation."),
+    "ListAccounts" => Output("accounts", "Lists the accounts in your organization that are enrolled in Compute Optimizer and whether they have enabled Automation. Only the management account or a delegated administrator can perform this action."),
+    "ListAutomationEventSummaries" => Output("automationEventSummaries", "Provides a summary of automation events based on specified filters. Only events created within the past year will be included in the summary."),
+    "ListRecommendedActionSummaries" => Output("recommendedActionSummaries", "Provides a summary of recommended actions based on specified filters. Management accounts and delegated administrators can retrieve recommended actions that include associated member accounts. You can associate a member account…"),
+    "ListRecommendedActions" => Output("recommendedActions", "Lists the recommended actions based that match specified filters. Management accounts and delegated administrators can retrieve recommended actions that include associated member accounts. You can associate a member account using…"),
+}

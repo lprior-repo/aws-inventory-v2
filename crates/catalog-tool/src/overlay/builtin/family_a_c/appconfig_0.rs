@@ -2,35 +2,11 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "DeleteConfigurationProfile",
-            &["ApplicationId", "ConfigurationProfileId"],
-            "Deletes a configuration profile. To prevent users from unintentionally deleting actively-used configuration profiles, enable deletion protection .",
-        ),
-        reviewed_missing_binding(
-            "DeleteEnvironment",
-            &["EnvironmentId", "ApplicationId"],
-            "Deletes an environment. To prevent users from unintentionally deleting actively-used environments, enable deletion protection .",
-        ),
-        (
-            "GetAccountSettings",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is DeletionProtection, VendedMetrics; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns information about the status of the DeletionProtection parameter.",
-            ),
-        ),
         (
             "GetApplication",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ApplicationId")?,
-                    Binding::From {
-                        operation: name("ListApplications")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ApplicationId", "ListApplications", "Id")?,
                 queryable: vec![path("Id")?],
                 ..read(
                     "$",
@@ -44,15 +20,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetDeploymentStrategy",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("DeploymentStrategyId")?,
-                    Binding::From {
-                        operation: name("ListDeploymentStrategies")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("DeploymentStrategyId", "ListDeploymentStrategies", "Id")?,
                 queryable: vec![path("Id")?],
                 ..read(
                     "$",
@@ -77,15 +45,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetExtensionAssociation",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ExtensionAssociationId")?,
-                    Binding::From {
-                        operation: name("ListExtensionAssociations")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ExtensionAssociationId", "ListExtensionAssociations", "Id")?,
                 queryable: vec![path("Id")?, path("Arn")?],
                 ..read(
                     "$",
@@ -111,27 +71,6 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             deferred(
                 "Includes AWS-authored reference extensions without an account-owner request filter; the mixed collection is not customer-owned inventory.",
             ),
-        ),
-        reviewed_missing_binding(
-            "StopDeployment",
-            &["ApplicationId", "EnvironmentId", "DeploymentNumber"],
-            "Stops a deployment. This API action works only on deployments that have a status of DEPLOYING , unless an AllowRevert parameter is supplied. If the AllowRevert parameter is supplied, the status of an in-progress deployment will…",
-        ),
-        (
-            "UpdateAccountSettings",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is DeletionProtection, VendedMetrics; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates the value of the DeletionProtection parameter.",
-            ),
-        ),
-        reviewed_missing_binding(
-            "UpdateExtension",
-            &["ExtensionIdentifier"],
-            "Updates an AppConfig extension. For more information about extensions, see Extending workflows in the AppConfig User Guide .",
-        ),
-        reviewed_missing_binding(
-            "UpdateExtensionAssociation",
-            &["ExtensionAssociationId"],
-            "Updates an association. For more information about extensions and associations, see Extending workflows in the AppConfig User Guide .",
         ),
     ])
 }
@@ -211,3 +150,13 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateExperimentRun",
     "ValidateConfiguration",
 ];
+
+reviewed_deferrals! {
+    "DeleteConfigurationProfile" => Requires(&["ApplicationId", "ConfigurationProfileId"], "Deletes a configuration profile. To prevent users from unintentionally deleting actively-used configuration profiles, enable deletion protection ."),
+    "DeleteEnvironment" => Requires(&["EnvironmentId", "ApplicationId"], "Deletes an environment. To prevent users from unintentionally deleting actively-used environments, enable deletion protection ."),
+    "GetAccountSettings" => Output("DeletionProtection, VendedMetrics", "Returns information about the status of the DeletionProtection parameter."),
+    "StopDeployment" => Requires(&["ApplicationId", "EnvironmentId", "DeploymentNumber"], "Stops a deployment. This API action works only on deployments that have a status of DEPLOYING , unless an AllowRevert parameter is supplied. If the AllowRevert parameter is supplied, the status of an in-progress deployment will…"),
+    "UpdateAccountSettings" => Output("DeletionProtection, VendedMetrics", "Updates the value of the DeletionProtection parameter."),
+    "UpdateExtension" => Requires(&["ExtensionIdentifier"], "Updates an AppConfig extension. For more information about extensions, see Extending workflows in the AppConfig User Guide ."),
+    "UpdateExtensionAssociation" => Requires(&["ExtensionAssociationId"], "Updates an association. For more information about extensions and associations, see Extending workflows in the AppConfig User Guide ."),
+}

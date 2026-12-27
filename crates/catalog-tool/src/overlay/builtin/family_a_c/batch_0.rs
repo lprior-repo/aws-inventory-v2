@@ -2,90 +2,6 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "CancelJob",
-            &["jobId", "reason"],
-            "Cancels a job in an Batch job queue. Jobs that are in a SUBMITTED , PENDING , or RUNNABLE state are cancelled and the job status is updated to FAILED . A PENDING job is cancelled after all dependency jobs are completed.…",
-        ),
-        reviewed_missing_binding(
-            "CancelJobs",
-            &["jobs", "reason"],
-            "Cancels up to 50 jobs in an Batch job queue. This is a bulk version of CancelJob . Jobs that are in a SUBMITTED , PENDING , or RUNNABLE state are cancelled and the job status is updated to FAILED . A PENDING job is cancelled…",
-        ),
-        reviewed_missing_binding(
-            "CreateComputeEnvironment",
-            &["computeEnvironmentName", "type"],
-            "Creates an Batch compute environment. You can create MANAGED or UNMANAGED compute environments. MANAGED compute environments can use Amazon EC2 or Fargate resources. UNMANAGED compute environments can only use EC2 resources. In a…",
-        ),
-        reviewed_missing_binding(
-            "CreateConsumableResource",
-            &["consumableResourceName"],
-            "Creates an Batch consumable resource.",
-        ),
-        reviewed_missing_binding(
-            "CreateJobQueue",
-            &["jobQueueName", "priority"],
-            "Creates an Batch job queue. When you create a job queue, you associate one or more compute environments to the queue and assign an order of preference for the compute environments. You also set a priority to the job queue that…",
-        ),
-        reviewed_missing_binding(
-            "CreateQuotaShare",
-            &[
-                "quotaShareName",
-                "jobQueue",
-                "capacityLimits",
-                "resourceSharingConfiguration",
-                "preemptionConfiguration",
-            ],
-            "Creates an Batch quota share. Each quota share operates as a virtual queue with a configured compute capacity, resource sharing strategy, and borrow limits.",
-        ),
-        (
-            "CreateSchedulingPolicy",
-            deferred_missing_binding(&["name"], "Creates an Batch scheduling policy."),
-        ),
-        reviewed_missing_binding(
-            "CreateServiceEnvironment",
-            &[
-                "serviceEnvironmentName",
-                "serviceEnvironmentType",
-                "capacityLimits",
-            ],
-            "Creates a service environment for running service jobs. Service environments define capacity limits for specific service types such as SageMaker Training jobs.",
-        ),
-        reviewed_missing_binding(
-            "DeleteComputeEnvironment",
-            &["computeEnvironment"],
-            "Deletes an Batch compute environment. Before you can delete a compute environment, you must set its state to DISABLED with the UpdateComputeEnvironment API operation and disassociate it from any job queues with the UpdateJobQueue…",
-        ),
-        reviewed_missing_binding(
-            "DeleteConsumableResource",
-            &["consumableResource"],
-            "Deletes the specified consumable resource.",
-        ),
-        reviewed_missing_binding(
-            "DeleteJobQueue",
-            &["jobQueue"],
-            "Deletes the specified job queue. You must first disable submissions for a queue with the UpdateJobQueue operation. All jobs in the queue are eventually terminated when you delete a job queue. It's not necessary to disassociate…",
-        ),
-        reviewed_missing_binding(
-            "DeleteQuotaShare",
-            &["quotaShareArn"],
-            "Deletes the specified quota share. You must first disable submissions for the share by updating the state to DISABLED using the UpdateQuotaShare operation. All jobs in the share are eventually terminated when you delete a quota…",
-        ),
-        reviewed_missing_binding(
-            "DeleteSchedulingPolicy",
-            &["arn"],
-            "Deletes the specified scheduling policy. You can't delete a scheduling policy that's used in any job queues.",
-        ),
-        reviewed_missing_binding(
-            "DeleteServiceEnvironment",
-            &["serviceEnvironment"],
-            "Deletes a Service environment. Before you can delete a service environment, you must first set its state to DISABLED with the UpdateServiceEnvironment API operation and disassociate it from any job queues with the UpdateJobQueue…",
-        ),
-        reviewed_missing_binding(
-            "DeregisterJobDefinition",
-            &["jobDefinition"],
-            "Deregisters an Batch job definition. Job definitions are permanently deleted after 180 days.",
-        ),
         (
             "DescribeComputeEnvironments",
             OperationOverlay {
@@ -98,11 +14,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        reviewed_missing_binding(
-            "DescribeConsumableResource",
-            &["consumableResource"],
-            "Returns a description of the specified consumable resource.",
-        ),
         ("DescribeJobDefinitions", denied(DenyReason::Secret)),
         (
             "DescribeJobQueues",
@@ -111,20 +22,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 queryable: vec![path("jobQueueArn")?],
                 ..super::regional_arn("jobQueues", "jobQueueArn", Some(("nextToken", "nextToken")))?
             },
-        ),
-        (
-            "DescribeJobs",
-            deferred_missing_binding(&["jobs"], "Describes a list of Batch jobs."),
-        ),
-        reviewed_missing_binding(
-            "DescribeQuotaShare",
-            &["quotaShareArn"],
-            "Returns a description of the specified quota share.",
-        ),
-        reviewed_missing_binding(
-            "DescribeSchedulingPolicies",
-            &["arns"],
-            "Describes one or more of your scheduling policies.",
         ),
         (
             "DescribeServiceEnvironments",
@@ -138,14 +35,29 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "DescribeServiceJob",
-            deferred_missing_binding(&["jobId"], "The details of a service job."),
-        ),
-        reviewed_missing_binding(
-            "GetJobQueueSnapshot",
-            &["jobQueue"],
-            "Provides a snapshot of job queue state, including ordering of RUNNABLE jobs, as well as capacity utilization for already dispatched jobs. The first 100 RUNNABLE jobs in the job queue are listed in order of dispatch. For job…",
-        ),
     ])
+}
+
+reviewed_deferrals! {
+    "CancelJob" => Requires(&["jobId", "reason"], "Cancels a job in an Batch job queue. Jobs that are in a SUBMITTED , PENDING , or RUNNABLE state are cancelled and the job status is updated to FAILED . A PENDING job is cancelled after all dependency jobs are completed.…"),
+    "CancelJobs" => Requires(&["jobs", "reason"], "Cancels up to 50 jobs in an Batch job queue. This is a bulk version of CancelJob . Jobs that are in a SUBMITTED , PENDING , or RUNNABLE state are cancelled and the job status is updated to FAILED . A PENDING job is cancelled…"),
+    "CreateComputeEnvironment" => Requires(&["computeEnvironmentName", "type"], "Creates an Batch compute environment. You can create MANAGED or UNMANAGED compute environments. MANAGED compute environments can use Amazon EC2 or Fargate resources. UNMANAGED compute environments can only use EC2 resources. In a…"),
+    "CreateConsumableResource" => Requires(&["consumableResourceName"], "Creates an Batch consumable resource."),
+    "CreateJobQueue" => Requires(&["jobQueueName", "priority"], "Creates an Batch job queue. When you create a job queue, you associate one or more compute environments to the queue and assign an order of preference for the compute environments. You also set a priority to the job queue that…"),
+    "CreateQuotaShare" => Requires(&["quotaShareName", "jobQueue", "capacityLimits", "resourceSharingConfiguration", "preemptionConfiguration"], "Creates an Batch quota share. Each quota share operates as a virtual queue with a configured compute capacity, resource sharing strategy, and borrow limits."),
+    "CreateSchedulingPolicy" => Requires(&["name"], "Creates an Batch scheduling policy."),
+    "CreateServiceEnvironment" => Requires(&["serviceEnvironmentName", "serviceEnvironmentType", "capacityLimits"], "Creates a service environment for running service jobs. Service environments define capacity limits for specific service types such as SageMaker Training jobs."),
+    "DeleteComputeEnvironment" => Requires(&["computeEnvironment"], "Deletes an Batch compute environment. Before you can delete a compute environment, you must set its state to DISABLED with the UpdateComputeEnvironment API operation and disassociate it from any job queues with the UpdateJobQueue…"),
+    "DeleteConsumableResource" => Requires(&["consumableResource"], "Deletes the specified consumable resource."),
+    "DeleteJobQueue" => Requires(&["jobQueue"], "Deletes the specified job queue. You must first disable submissions for a queue with the UpdateJobQueue operation. All jobs in the queue are eventually terminated when you delete a job queue. It's not necessary to disassociate…"),
+    "DeleteQuotaShare" => Requires(&["quotaShareArn"], "Deletes the specified quota share. You must first disable submissions for the share by updating the state to DISABLED using the UpdateQuotaShare operation. All jobs in the share are eventually terminated when you delete a quota…"),
+    "DeleteSchedulingPolicy" => Requires(&["arn"], "Deletes the specified scheduling policy. You can't delete a scheduling policy that's used in any job queues."),
+    "DeleteServiceEnvironment" => Requires(&["serviceEnvironment"], "Deletes a Service environment. Before you can delete a service environment, you must first set its state to DISABLED with the UpdateServiceEnvironment API operation and disassociate it from any job queues with the UpdateJobQueue…"),
+    "DeregisterJobDefinition" => Requires(&["jobDefinition"], "Deregisters an Batch job definition. Job definitions are permanently deleted after 180 days."),
+    "DescribeConsumableResource" => Requires(&["consumableResource"], "Returns a description of the specified consumable resource."),
+    "DescribeJobs" => Requires(&["jobs"], "Describes a list of Batch jobs."),
+    "DescribeQuotaShare" => Requires(&["quotaShareArn"], "Returns a description of the specified quota share."),
+    "DescribeSchedulingPolicies" => Requires(&["arns"], "Describes one or more of your scheduling policies."),
+    "DescribeServiceJob" => Requires(&["jobId"], "The details of a service job."),
+    "GetJobQueueSnapshot" => Requires(&["jobQueue"], "Provides a snapshot of job queue state, including ordering of RUNNABLE jobs, as well as capacity utilization for already dispatched jobs. The first 100 RUNNABLE jobs in the job queue are listed in order of dispatch. For job…"),
 }

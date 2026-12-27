@@ -15,25 +15,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &["ListApplications", "ListTagsForResource"];
-
-const MUTATING: &[&str] = &[
-    "AddApplicationCloudWatchLoggingOption",
-    "AddApplicationInput",
-    "AddApplicationInputProcessingConfiguration",
-    "AddApplicationOutput",
-    "AddApplicationReferenceDataSource",
-    "CreateApplication",
-    "DeleteApplication",
-    "DeleteApplicationCloudWatchLoggingOption",
-    "DeleteApplicationInputProcessingConfiguration",
-    "DeleteApplicationOutput",
-    "DeleteApplicationReferenceDataSource",
-    "StartApplication",
-    "StopApplication",
-    "TagResource",
-    "UntagResource",
-    "UpdateApplication",
+const DEFERRED: &[&str] = ops![
+    ListApplications ListTagsForResource
 ];
 
-const CONTENT: &[&str] = &["DescribeApplication", "DiscoverInputSchema"];
+const MUTATING: &[&str] = ops![
+    AddApplicationCloudWatchLoggingOption AddApplicationInput AddApplicationInputProcessingConfiguration AddApplicationOutput AddApplicationReferenceDataSource CreateApplication
+    DeleteApplication DeleteApplicationCloudWatchLoggingOption DeleteApplicationInputProcessingConfiguration DeleteApplicationOutput DeleteApplicationReferenceDataSource StartApplication
+    StopApplication TagResource UntagResource UpdateApplication
+];
+
+const CONTENT: &[&str] = ops![
+    DescribeApplication DiscoverInputSchema
+];

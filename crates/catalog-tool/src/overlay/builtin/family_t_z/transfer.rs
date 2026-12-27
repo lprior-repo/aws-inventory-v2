@@ -1,8 +1,5 @@
-use super::{reviewed, transfer_plans_1, transfer_plans_2};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::{Policy, reviewed, transfer_plans_1, transfer_plans_2};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
@@ -30,95 +27,32 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ],
         &[
             (
-                DenyReason::Mutating,
-                &[
-                    "CreateAccess",
-                    "CreateAgreement",
-                    "CreateConnector",
-                    "CreateProfile",
-                    "CreateServer",
-                    "CreateUser",
-                    "CreateWebApp",
-                    "CreateWorkflow",
-                    "DeleteAccess",
-                    "DeleteAgreement",
-                    "DeleteCertificate",
-                    "DeleteConnector",
-                    "DeleteHostKey",
-                    "DeleteProfile",
-                    "DeleteServer",
-                    "DeleteSshPublicKey",
-                    "DeleteUser",
-                    "DeleteWebApp",
-                    "DeleteWebAppCustomization",
-                    "DeleteWorkflow",
-                    "ImportCertificate",
-                    "ImportHostKey",
-                    "ImportSshPublicKey",
-                    "SendWorkflowStepState",
-                    "StartDirectoryListing",
-                    "StartFileTransfer",
-                    "StartRemoteDelete",
-                    "StartRemoteMove",
-                    "StartServer",
-                    "StopServer",
-                    "TagResource",
-                    "UntagResource",
-                    "UpdateAccess",
-                    "UpdateAgreement",
-                    "UpdateCertificate",
-                    "UpdateConnector",
-                    "UpdateHostKey",
-                    "UpdateProfile",
-                    "UpdateServer",
-                    "UpdateUser",
-                    "UpdateWebApp",
-                    "UpdateWebAppCustomization",
-                ],
+                "CreateAccess CreateAgreement CreateConnector CreateProfile CreateServer CreateUser CreateWebApp CreateWorkflow DeleteAccess DeleteAgreement DeleteCertificate DeleteConnector DeleteHostKey DeleteProfile DeleteServer DeleteSshPublicKey DeleteUser DeleteWebApp DeleteWebAppCustomization DeleteWorkflow ImportCertificate ImportHostKey ImportSshPublicKey SendWorkflowStepState StartDirectoryListing StartFileTransfer StartRemoteDelete StartRemoteMove StartServer StopServer TagResource UntagResource UpdateAccess UpdateAgreement UpdateCertificate UpdateConnector UpdateHostKey UpdateProfile UpdateServer UpdateUser UpdateWebApp UpdateWebAppCustomization",
+                Policy::Mutating,
             ),
             (
-                DenyReason::ReferenceData,
-                &["DescribeSecurityPolicy", "ListSecurityPolicies"],
+                "DescribeSecurityPolicy ListSecurityPolicies",
+                Policy::ReferenceData,
             ),
-            (DenyReason::Content, &["DescribeWebAppCustomization"]),
-        ],
-        &[
+            ("DescribeWebAppCustomization", Policy::Content),
+            ("DescribeAccess", Policy::Missing("ServerId, ExternalId")),
             (
-                "Missing executable inventory binding for ServerId, ExternalId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["DescribeAccess"],
+                "DescribeExecution",
+                Policy::Missing("ExecutionId, WorkflowId"),
             ),
+            ("DescribeHostKey", Policy::Missing("ServerId, HostKeyId")),
             (
-                "Missing executable inventory binding for ExecutionId, WorkflowId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["DescribeExecution"],
+                "DescribeUser TestIdentityProvider",
+                Policy::Missing("ServerId, UserName"),
             ),
+            ("ListAccesses", Policy::Missing("ServerId")),
+            ("ListExecutions", Policy::Missing("WorkflowId")),
             (
-                "Missing executable inventory binding for ServerId, HostKeyId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["DescribeHostKey"],
+                "ListFileTransferResults",
+                Policy::Missing("ConnectorId, TransferId"),
             ),
-            (
-                "Missing executable inventory binding for ServerId, UserName: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["DescribeUser", "TestIdentityProvider"],
-            ),
-            (
-                "Missing executable inventory binding for ServerId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["ListAccesses"],
-            ),
-            (
-                "Missing executable inventory binding for WorkflowId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["ListExecutions"],
-            ),
-            (
-                "Missing executable inventory binding for ConnectorId, TransferId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["ListFileTransferResults"],
-            ),
-            (
-                "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
-                &["ListTagsForResource"],
-            ),
-            (
-                "Missing executable inventory binding for ConnectorId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["TestConnection"],
-            ),
+            ("ListTagsForResource", Policy::TagOnly),
+            ("TestConnection", Policy::Missing("ConnectorId")),
         ],
     )
 }

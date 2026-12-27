@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Input, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -40,32 +39,32 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
+    Group::context(
         &["GetAwsOpportunitySummary"],
-        "Expansion requires request context (Catalog, RelatedOpportunityIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "Catalog, RelatedOpportunityIdentifier",
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetEngagement",
             "GetEngagementInvitation",
             "GetOpportunity",
             "ListEngagementMembers",
         ],
-        "Expansion requires request context (Catalog, Identifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "Catalog, Identifier",
     ),
-    Group::defer(
+    Group::context(
         &["GetProspectingFromEngagementTask"],
-        "Expansion requires request context (Catalog, TaskIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "Catalog, TaskIdentifier",
     ),
-    Group::defer(
+    Group::context(
         &["GetResourceSnapshot"],
-        "Expansion requires request context (Catalog, EngagementIdentifier, ResourceType, ResourceIdentifier, ResourceSnapshotTemplateIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "Catalog, EngagementIdentifier, ResourceType, ResourceIdentifier, ResourceSnapshotTemplateIdentifier",
     ),
-    Group::defer(
+    Group::context(
         &["GetResourceSnapshotJob"],
-        "Expansion requires request context (Catalog, ResourceSnapshotJobIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "Catalog, ResourceSnapshotJobIdentifier",
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetSellingSystemSettings",
             "ListEngagementByAcceptingInvitationTasks",
@@ -76,20 +75,11 @@ const GROUPS: &[Group] = &[
             "ListProspectingFromEngagementTasks",
             "ListResourceSnapshotJobs",
         ],
-        "Expansion requires request context (Catalog); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "Catalog",
     ),
-    Group::defer(
-        &["ListEngagementInvitations"],
-        "Expansion requires request context (Catalog, ParticipantType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListResourceSnapshots"],
-        "Expansion requires request context (Catalog, EngagementIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["ListEngagementInvitations"], "Catalog, ParticipantType"),
+    Group::context(&["ListResourceSnapshots"], "Catalog, EngagementIdentifier"),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
     Group::defer(
         &[
             "GetCustomerAccount",
@@ -112,26 +102,26 @@ const GROUPS: &[Group] = &[
 
 const RESOURCES: &[Resource] = &[
     Resource {
-        operation: "ListSolutions",
-        items: "SolutionSummaries",
-        id: Id::Arn("Arn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Id", "Name", "Status", "AwsMarketplaceSolutionArn"],
-        tags: None,
-        bindings: &[],
         fixed: &[Input::String("Catalog", "AWS")],
+        ..Resource::account_inventory(
+            "ListSolutions",
+            "SolutionSummaries",
+            Id::Arn("Arn"),
+            Some(("NextToken", "NextToken")),
+            &["Arn", "Id", "Name", "Status", "AwsMarketplaceSolutionArn"],
+            None,
+        )
     },
     Resource {
-        operation: "ListEngagements",
-        items: "EngagementSummaryList",
-        id: Id::Arn("Arn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Id"],
-        tags: None,
-        bindings: &[],
         fixed: &[Input::String("Catalog", "AWS")],
+        ..Resource::account_inventory(
+            "ListEngagements",
+            "EngagementSummaryList",
+            Id::Arn("Arn"),
+            Some(("NextToken", "NextToken")),
+            &["Arn", "Id"],
+            None,
+        )
     },
 ];
 

@@ -1,19 +1,17 @@
-use super::support::{inventory, key, queried, reviewed_with_model_deferrals, truncated};
+use super::support::{entries, kkey, op, reviewed_with_model_deferrals, trunc};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "data-pipeline",
-        vec![queried(
-            inventory(
-                "ListPipelines",
-                "pipelineIdList",
-                key(&["id"])?,
-                truncated("marker", "marker", "hasMoreResults")?,
-            )?,
-            &["id", "name"],
-        )?],
+        entries(&[op(
+            "ListPipelines",
+            "pipelineIdList",
+            kkey(&["id"]),
+            trunc("marker", "marker", "hasMoreResults"),
+        )
+        .query(&["id", "name"])])?,
         &[],
         &[
             ("GetPipelineDefinition", DenyReason::Content),

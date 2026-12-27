@@ -2,60 +2,22 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "CreateAlertManagerDefinition",
-            &["workspaceId", "data"],
-            "The CreateAlertManagerDefinition operation creates the alert manager definition in a workspace. If a workspace already has an alert manager definition, don't use this operation to update it. Instead, use PutAlertManagerDefinition…",
-        ),
-        (
-            "CreateWorkspace",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is workspaceId, arn, status, tags, kmsKeyArn; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Creates a Prometheus workspace. A workspace is a logical space dedicated to the storage and querying of Prometheus metrics. You can have one or more workspaces in each Region in your account.",
-            ),
-        ),
-        reviewed_missing_binding(
-            "DescribeRuleGroupsNamespace",
-            &["workspaceId", "name"],
-            "Returns complete information about one rule groups namespace. To retrieve a list of rule groups namespaces, use ListRuleGroupsNamespaces .",
-        ),
         ("DescribeScraper", denied(DenyReason::Content)),
         (
             "DescribeWorkspace",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("workspaceId")?,
-                    Binding::From {
-                        operation: name("ListWorkspaces")?,
-                        path: path("workspaceId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("workspace", "arn", None)?
             },
         ),
         (
-            "GetDefaultScraperConfiguration",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is configuration; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: The GetDefaultScraperConfiguration operation returns the default scraper configuration used when Amazon EKS creates a scraper for you.",
-            ),
-        ),
-        (
             "ListAnomalyDetectors",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("workspaceId")?,
-                    Binding::From {
-                        operation: name("ListWorkspaces")?,
-                        path: path("workspaceId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("anomalyDetectors", "arn", Some(("nextToken", "nextToken")))?
@@ -70,15 +32,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListRuleGroupsNamespaces",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("workspaceId")?,
-                    Binding::From {
-                        operation: name("ListWorkspaces")?,
-                        path: path("workspaceId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("workspaceId", "ListWorkspaces", "workspaceId")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
                 ..super::regional_arn(
@@ -103,16 +57,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("workspaces", "arn", Some(("nextToken", "nextToken")))?
             },
-        ),
-        reviewed_missing_binding(
-            "PutAlertManagerDefinition",
-            &["workspaceId", "data"],
-            "Updates an existing alert manager definition in a workspace. If the workspace does not already have an alert manager definition, don't use this operation to create it. Instead, use CreateAlertManagerDefinition .",
-        ),
-        reviewed_missing_binding(
-            "PutAnomalyDetector",
-            &["workspaceId", "anomalyDetectorId", "configuration"],
-            "When you call PutAnomalyDetector , the operation creates a new anomaly detector if one doesn't exist, or updates an existing one. Each call to this operation triggers a complete retraining of the detector, which includes querying…",
         ),
     ])
 }
@@ -151,3 +95,12 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateWorkspaceAlias",
     "UpdateWorkspaceConfiguration",
 ];
+
+reviewed_deferrals! {
+    "CreateAlertManagerDefinition" => Requires(&["workspaceId", "data"], "The CreateAlertManagerDefinition operation creates the alert manager definition in a workspace. If a workspace already has an alert manager definition, don't use this operation to update it. Instead, use PutAlertManagerDefinition…"),
+    "CreateWorkspace" => Output("workspaceId, arn, status, tags, kmsKeyArn", "Creates a Prometheus workspace. A workspace is a logical space dedicated to the storage and querying of Prometheus metrics. You can have one or more workspaces in each Region in your account."),
+    "DescribeRuleGroupsNamespace" => Requires(&["workspaceId", "name"], "Returns complete information about one rule groups namespace. To retrieve a list of rule groups namespaces, use ListRuleGroupsNamespaces ."),
+    "GetDefaultScraperConfiguration" => Output("configuration", "The GetDefaultScraperConfiguration operation returns the default scraper configuration used when Amazon EKS creates a scraper for you."),
+    "PutAlertManagerDefinition" => Requires(&["workspaceId", "data"], "Updates an existing alert manager definition in a workspace. If the workspace does not already have an alert manager definition, don't use this operation to create it. Instead, use CreateAlertManagerDefinition ."),
+    "PutAnomalyDetector" => Requires(&["workspaceId", "anomalyDetectorId", "configuration"], "When you call PutAnomalyDetector , the operation creates a new anomaly detector if one doesn't exist, or updates an existing one. Each call to this operation triggers a complete retraining of the detector, which includes querying…"),
+}

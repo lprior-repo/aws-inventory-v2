@@ -21,43 +21,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeAssessmentRuns",
-    "DescribeAssessmentTargets",
-    "DescribeAssessmentTemplates",
-    "DescribeCrossAccountAccessRole",
-    "DescribeExclusions",
-    "DescribeFindings",
-    "DescribeResourceGroups",
-    "DescribeRulesPackages",
-    "GetAssessmentReport",
-    "GetExclusionsPreview",
-    "GetTelemetryMetadata",
-    "ListAssessmentRunAgents",
-    "ListAssessmentRuns",
-    "ListEventSubscriptions",
-    "ListExclusions",
-    "ListFindings",
-    "ListRulesPackages",
-    "ListTagsForResource",
-    "PreviewAgents",
+const DEFERRED: &[&str] = ops![
+    DescribeAssessmentRuns DescribeAssessmentTargets DescribeAssessmentTemplates DescribeCrossAccountAccessRole DescribeExclusions DescribeFindings
+    DescribeResourceGroups DescribeRulesPackages GetAssessmentReport GetExclusionsPreview GetTelemetryMetadata ListAssessmentRunAgents
+    ListAssessmentRuns ListEventSubscriptions ListExclusions ListFindings ListRulesPackages ListTagsForResource
+    PreviewAgents
 ];
 
-const MUTATING: &[&str] = &[
-    "AddAttributesToFindings",
-    "CreateAssessmentTarget",
-    "CreateAssessmentTemplate",
-    "CreateExclusionsPreview",
-    "CreateResourceGroup",
-    "DeleteAssessmentRun",
-    "DeleteAssessmentTarget",
-    "DeleteAssessmentTemplate",
-    "RegisterCrossAccountAccessRole",
-    "RemoveAttributesFromFindings",
-    "SetTagsForResource",
-    "StartAssessmentRun",
-    "StopAssessmentRun",
-    "SubscribeToEvent",
-    "UnsubscribeFromEvent",
-    "UpdateAssessmentTarget",
+const MUTATING: &[&str] = ops![
+    AddAttributesToFindings CreateAssessmentTarget CreateAssessmentTemplate CreateExclusionsPreview CreateResourceGroup DeleteAssessmentRun
+    DeleteAssessmentTarget DeleteAssessmentTemplate RegisterCrossAccountAccessRole RemoveAttributesFromFindings SetTagsForResource StartAssessmentRun
+    StopAssessmentRun SubscribeToEvent UnsubscribeFromEvent UpdateAssessmentTarget
 ];

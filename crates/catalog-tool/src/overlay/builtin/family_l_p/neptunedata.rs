@@ -1,12 +1,12 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CancelGremlinQuery",
             "CancelIndexRebuild",
             "CancelLoaderJob",
@@ -32,11 +32,10 @@ const GROUPS: &[Group] = &[
             "StartMLModelTrainingJob",
             "StartMLModelTransformJob",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetEngineStatus",
             "GetGremlinQueryStatus",
             "GetIndexRebuildStatus",
@@ -60,16 +59,12 @@ const GROUPS: &[Group] = &[
             "ListMLModelTransformJobs",
             "ListOpenCypherQueries",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Database data plane requires a discovered per-cluster endpoint and query/job context; regional control-plane endpoints cannot execute these operations safely.",
-        ),
-    },
-    Group {
-        operations: &["GetPropertygraphStream", "GetSparqlStream"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
+        "Database data plane requires a discovered per-cluster endpoint and query/job context; regional control-plane endpoints cannot execute these operations safely.",
+    ),
+    Group::deny(
+        &["GetPropertygraphStream", "GetSparqlStream"],
+        DenyReason::Content,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

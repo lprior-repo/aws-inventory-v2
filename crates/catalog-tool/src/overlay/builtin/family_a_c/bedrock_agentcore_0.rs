@@ -11,20 +11,8 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "ListBatchEvaluations",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is batchEvaluations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all batch evaluations in the account, providing summary information about each evaluation's status and configuration.",
-            ),
-        ),
         ("ListEvents", denied(DenyReason::Content)),
         ("ListMemoryRecords", denied(DenyReason::Content)),
-        (
-            "ListRecommendations",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is recommendationSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all recommendations in the account, with optional filtering by status.",
-            ),
-        ),
         (
             "GetAgentInsight",
             deferred(
@@ -118,3 +106,8 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateABTest",
     "UpdateBrowserStream",
 ];
+
+reviewed_deferrals! {
+    "ListBatchEvaluations" => Output("batchEvaluations", "Lists all batch evaluations in the account, providing summary information about each evaluation's status and configuration."),
+    "ListRecommendations" => Output("recommendationSummaries", "Lists all recommendations in the account, with optional filtering by status."),
+}

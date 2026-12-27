@@ -1,75 +1,47 @@
 use super::super::construction::{Input, Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListConnectors",
         items: "Connectors",
         identity: ResourceIdentity::Arn("ConnectorArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListConnectorsV2",
         items: "Connectors",
         identity: ResourceIdentity::Arn("ConnectorArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListAutomationRulesV2",
         items: "Rules",
         identity: ResourceIdentity::Arn("RuleArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListExportJobsV2",
         items: "Items",
         identity: ResourceIdentity::Key(&["ExportJobId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListFreeTrialStatusesV2",
         items: "AccountFreeTrialStatuses",
         identity: ResourceIdentity::Key(&["AccountId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::AccountList("AccountIds")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListInvitations",
         items: "Invitations",
         identity: ResourceIdentity::Key(&["AccountId", "InvitationId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListOrganizationAdminAccounts",
         items: "AdminAccounts",
         identity: ResourceIdentity::Key(&["AccountId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
 ];

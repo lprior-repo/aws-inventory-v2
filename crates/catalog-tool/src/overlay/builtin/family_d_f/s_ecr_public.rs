@@ -1,69 +1,46 @@
-use super::support::{
-    arn_paged, bound, correlated, inventory, key_paged, queried, reviewed_with_model_deferrals,
-    scoped, token,
-};
+use super::support::{corr, entries, karn, kkey, op, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, Scope, ServiceOverlay};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "ecr-public",
-        vec![
-            queried(
-                scoped(
-                    arn_paged(
-                        "DescribeRegistries",
-                        "registries",
-                        "registryArn",
-                        "nextToken",
-                    )?,
-                    Scope::Account,
-                ),
-                &["registryArn", "registryId"],
-            )?,
-            queried(
-                scoped(
-                    arn_paged(
-                        "DescribeRepositories",
-                        "repositories",
-                        "repositoryArn",
-                        "nextToken",
-                    )?,
-                    Scope::Account,
-                ),
-                &["repositoryArn", "registryId", "repositoryName"],
-            )?,
-            queried(
-                scoped(
-                    bound(
-                        key_paged(
-                            "DescribeImages",
-                            "imageDetails",
-                            &["registryId", "repositoryName", "imageDigest"],
-                            "nextToken",
-                        )?,
-                        &[("repositoryName", "DescribeRepositories", "repositoryName")],
-                    )?,
-                    Scope::Account,
-                ),
-                &["registryId", "repositoryName", "imageDigest"],
-            )?,
-            queried(
-                scoped(
-                    bound(
-                        inventory(
-                            "DescribeImageTags",
-                            "imageTagDetails",
-                            correlated(&["repositoryName"], &["imageTag"])?,
-                            token("nextToken", "nextToken")?,
-                        )?,
-                        &[("repositoryName", "DescribeRepositories", "repositoryName")],
-                    )?,
-                    Scope::Account,
-                ),
-                &["imageTag", "createdAt", "imageDetail.imageDigest"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "DescribeRegistries",
+                "registries",
+                karn("registryArn"),
+                tok("nextToken"),
+            )
+            .account()
+            .query(&["registryArn", "registryId"]),
+            op(
+                "DescribeRepositories",
+                "repositories",
+                karn("repositoryArn"),
+                tok("nextToken"),
+            )
+            .account()
+            .query(&["repositoryArn", "registryId", "repositoryName"]),
+            op(
+                "DescribeImages",
+                "imageDetails",
+                kkey(&["registryId", "repositoryName", "imageDigest"]),
+                tok("nextToken"),
+            )
+            .bind(&[("repositoryName", "DescribeRepositories", "repositoryName")])
+            .account()
+            .query(&["registryId", "repositoryName", "imageDigest"]),
+            op(
+                "DescribeImageTags",
+                "imageTagDetails",
+                corr(&["repositoryName"], &["imageTag"]),
+                tok("nextToken"),
+            )
+            .bind(&[("repositoryName", "DescribeRepositories", "repositoryName")])
+            .account()
+            .query(&["imageTag", "createdAt", "imageDetail.imageDigest"]),
+        ])?,
         &[super::s_ecr_public_decisions_0::ENTRIES],
         &[
             ("GetAuthorizationToken", DenyReason::Secret),

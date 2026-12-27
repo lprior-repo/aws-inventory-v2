@@ -1,85 +1,37 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![])
-}
-
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "GetDomain",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("DomainName")?,
-                    Binding::From {
-                        operation: name("ListDomains")?,
-                        path: path("DomainName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                tags: Some(path("Tags")?),
-                queryable: vec![path("DomainName")?],
-                ..read(
-                    "$",
-                    Identity::Key(vec![path("DomainName")?]),
-                    Scope::Region,
-                    Paginator::None,
-                )?
-            },
-        ),
-        reviewed_missing_binding(
-            "GetSimilarProfiles",
-            &["DomainName", "MatchType", "SearchKey", "SearchValue"],
-            "Returns a set of profiles that belong to the same matching group using the matchId or profileId . You can also specify the type of matching that you want for finding similar profiles using either RULE_BASED_MATCHING or…",
-        ),
-    ])
+    Ok(vec![(
+        "GetDomain",
+        OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("DomainName", "ListDomains", "DomainName")?,
+            tags: Some(path("Tags")?),
+            queryable: vec![path("DomainName")?],
+            ..read(
+                "$",
+                Identity::Key(vec![path("DomainName")?]),
+                Scope::Region,
+                Paginator::None,
+            )?
+        },
+    )])
 }
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListDomains",
-            OperationOverlay {
-                tags: Some(path("Tags")?),
-                queryable: vec![path("DomainName")?],
-                ..read(
-                    "Items",
-                    Identity::Key(vec![path("DomainName")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        reviewed_missing_binding(
-            "ListIdentityResolutionJobs",
-            &["DomainName"],
-            "Lists all of the Identity Resolution Jobs in your domain. The response sorts the list by JobStartTime .",
-        ),
-        (
-            "ListProfileObjectTypeTemplates",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all of the template information for object types.",
-            ),
-        ),
-        (
-            "ListRecommenderRecipes",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is RecommenderRecipes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of available recommender recipes that can be used to create recommenders.",
-            ),
-        ),
-        reviewed_missing_binding(
-            "PutProfileObjectType",
-            &["DomainName", "ObjectTypeName", "Description"],
-            "Defines a ProfileObjectType. To add or remove tags on an existing ObjectType, see TagResource / UntagResource .",
-        ),
-        reviewed_missing_binding(
-            "SearchRecommendations",
-            &["DomainName", "KeyName", "KeyValues", "Recommender"],
-            "Retrieves recommendations for a profile in a specific domain. The profile is identified using a search key, which consists of a KeyName and a KeyValues list. The KeyName can be a predefined key (for example, _profileId , _phone ,…",
-        ),
-    ])
+    Ok(vec![(
+        "ListDomains",
+        OperationOverlay {
+            tags: Some(path("Tags")?),
+            queryable: vec![path("DomainName")?],
+            ..read(
+                "Items",
+                Identity::Key(vec![path("DomainName")?]),
+                Scope::Region,
+                token("NextToken", "NextToken")?,
+            )?
+        },
+    )])
 }
 
 pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -201,3 +153,12 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateProfile",
     "UpdateRecommender",
 ];
+
+reviewed_deferrals! {
+    "GetSimilarProfiles" => Requires(&["DomainName", "MatchType", "SearchKey", "SearchValue"], "Returns a set of profiles that belong to the same matching group using the matchId or profileId . You can also specify the type of matching that you want for finding similar profiles using either RULE_BASED_MATCHING or…"),
+    "ListIdentityResolutionJobs" => Requires(&["DomainName"], "Lists all of the Identity Resolution Jobs in your domain. The response sorts the list by JobStartTime ."),
+    "ListProfileObjectTypeTemplates" => Output("Items", "Lists all of the template information for object types."),
+    "ListRecommenderRecipes" => Output("RecommenderRecipes", "Returns a list of available recommender recipes that can be used to create recommenders."),
+    "PutProfileObjectType" => Requires(&["DomainName", "ObjectTypeName", "Description"], "Defines a ProfileObjectType. To add or remove tags on an existing ObjectType, see TagResource / UntagResource ."),
+    "SearchRecommendations" => Requires(&["DomainName", "KeyName", "KeyValues", "Recommender"], "Retrieves recommendations for a profile in a specific domain. The profile is identified using a search key, which consists of a KeyName and a KeyValues list. The KeyName can be a predefined key (for example, _profileId , _phone ,…"),
+}

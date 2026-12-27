@@ -7,6 +7,10 @@ use crate::overlay::{
 
 type NamedOperation = (&'static str, OperationOverlay);
 
+pub(super) const NEXT: Option<(&str, &str)> = Some(("NextToken", "NextToken"));
+pub(super) const NEXT_LOWER: Option<(&str, &str)> = Some(("nextToken", "nextToken"));
+pub(super) const MARKER: Option<(&str, &str)> = Some(("marker", "nextMarker"));
+
 pub(super) fn finish(
     service_name: &str,
     approved: Vec<NamedOperation>,

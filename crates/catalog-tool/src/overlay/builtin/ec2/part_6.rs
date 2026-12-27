@@ -1,63 +1,25 @@
-use super::super::{empty, lowering::denied, path};
-use crate::classes::DenyReason;
+use super::super::lowering::{cursor, keys, operations, plan};
+use super::super::path;
 use crate::overlay::{
-    Binding, BindingTransform, Identity, ItemSelector, NameError, OperationName, OperationOverlay,
-    OverlayClass, Paginator, Scope,
+    Binding, BindingTransform, NameError, OperationName, OperationOverlay, Paginator,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-("DescribeNetworkingFlexCostAllocationPolicyAssociations", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("FcaPolicyAssociations")?),
-        identity: Some(Identity::Key(vec![path("FcaPolicyAssociationId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeOutpostLags", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("OutpostLags")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("OutpostLagId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribePlacementGroups", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("PlacementGroups")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("GroupId")?])),
-        paginator: Some(Paginator::None),
-        ..empty()
-    }),
-("DescribePrefixLists", denied(DenyReason::ReferenceData)),
-("DescribePrincipalIdFormat", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Principals")?),
-        identity: Some(Identity::Key(vec![path("Arn")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribePublicIpv4Pools", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("PublicIpv4Pools")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("PoolId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeReplaceRootVolumeTasks", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("ReplaceRootVolumeTasks")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("ReplaceRootVolumeTaskId")?])),
-        bind: [(
+    Ok(operations! {
+        "DescribeNetworkingFlexCostAllocationPolicyAssociations" => plan!(
+            Enumerate Region "FcaPolicyAssociations", keys(&["FcaPolicyAssociationId"])?, cursor("NextToken", "NextToken")?),
+        "DescribeOutpostLags" => plan!(
+            Enumerate Region "OutpostLags", keys(&["OutpostLagId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribePlacementGroups" => plan!(
+            Enumerate Region "PlacementGroups", keys(&["GroupId"])?, Paginator::None, tags: Some(path("Tags")?)),
+        "DescribePrincipalIdFormat" => plan!(
+            Enumerate Region "Principals", keys(&["Arn"])?, cursor("NextToken", "NextToken")?),
+        "DescribePublicIpv4Pools" => plan!(
+            Enumerate Region "PublicIpv4Pools", keys(&["PoolId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeReplaceRootVolumeTasks" => plan!(
+            Enumerate Region "ReplaceRootVolumeTasks", keys(&["ReplaceRootVolumeTaskId"])?, cursor("NextToken", "NextToken")?,
+            tags: Some(path("Tags")?),
+            bind: [(
             path("Filters")?,
             Binding::Transformed {
                 binding: Box::new(Binding::From {
@@ -68,104 +30,26 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
             },
         )]
         .into_iter()
-        .collect(),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeReservedInstances", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("ReservedInstances")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("ReservedInstancesId")?])),
-        paginator: Some(Paginator::None),
-        ..empty()
-    }),
-("DescribeReservedInstancesListings", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("ReservedInstancesListings")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("ReservedInstancesListingId")?])),
-        paginator: Some(Paginator::None),
-        ..empty()
-    }),
-("DescribeReservedInstancesModifications", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("ReservedInstancesModifications")?),
-        identity: Some(Identity::Key(vec![path("ReservedInstancesModificationId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeReservedInstancesOfferings", denied(DenyReason::ReferenceData)),
-("DescribeRouteServerEndpoints", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("RouteServerEndpoints")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("RouteServerEndpointId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeRouteServerPeers", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("RouteServerPeers")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("RouteServerPeerId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeRouteServers", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("RouteServers")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("RouteServerId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeScheduledInstanceAvailability", denied(DenyReason::ReferenceData)),
-("DescribeScheduledInstances", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("ScheduledInstanceSet")?),
-        identity: Some(Identity::Key(vec![path("ScheduledInstanceId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeSecondaryInterfaces", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("SecondaryInterfaces")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("SecondaryInterfaceId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeSecondaryNetworks", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("SecondaryNetworks")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("SecondaryNetworkId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeSecondarySubnets", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("SecondarySubnets")?),
-        tags: Some(path("Tags")?),
-        identity: Some(Identity::Key(vec![path("SecondarySubnetId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("DescribeSecurityGroupReferences", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Required GroupId is a list of group IDs; SecurityGroupReferenceSet[] also needs referencing VPC/peering/transit gateway conditional identity and source-to-list batching.".to_owned()),
-        ..empty()
+        .collect()),
+        "DescribeReservedInstances" => plan!(
+            Enumerate Region "ReservedInstances", keys(&["ReservedInstancesId"])?, Paginator::None, tags: Some(path("Tags")?)),
+        "DescribeReservedInstancesListings" => plan!(
+            Enumerate Region "ReservedInstancesListings", keys(&["ReservedInstancesListingId"])?, Paginator::None, tags: Some(path("Tags")?)),
+        "DescribeReservedInstancesModifications" => plan!(
+            Enumerate Region "ReservedInstancesModifications", keys(&["ReservedInstancesModificationId"])?, cursor("NextToken", "NextToken")?),
+        "DescribeRouteServerEndpoints" => plan!(
+            Enumerate Region "RouteServerEndpoints", keys(&["RouteServerEndpointId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeRouteServerPeers" => plan!(
+            Enumerate Region "RouteServerPeers", keys(&["RouteServerPeerId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeRouteServers" => plan!(
+            Enumerate Region "RouteServers", keys(&["RouteServerId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeScheduledInstances" => plan!(
+            Enumerate Region "ScheduledInstanceSet", keys(&["ScheduledInstanceId"])?, cursor("NextToken", "NextToken")?),
+        "DescribeSecondaryInterfaces" => plan!(
+            Enumerate Region "SecondaryInterfaces", keys(&["SecondaryInterfaceId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeSecondaryNetworks" => plan!(
+            Enumerate Region "SecondaryNetworks", keys(&["SecondaryNetworkId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
+        "DescribeSecondarySubnets" => plan!(
+            Enumerate Region "SecondarySubnets", keys(&["SecondarySubnetId"])?, cursor("NextToken", "NextToken")?, tags: Some(path("Tags")?)),
     })
-    ])
 }

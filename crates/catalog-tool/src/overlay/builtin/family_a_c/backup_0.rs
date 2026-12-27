@@ -1,40 +1,15 @@
 use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "CreateBackupSelection",
-            &["BackupPlanId", "BackupSelection"],
-            "Creates a JSON document that specifies a set of resources to assign to a backup plan. For examples, see Assigning resources programmatically .",
-        ),
-        reviewed_missing_binding(
-            "DeleteBackupSelection",
-            &["BackupPlanId", "SelectionId"],
-            "Deletes the resource selection associated with a backup plan that is specified by the SelectionId .",
-        ),
-        reviewed_missing_binding(
-            "DescribeBackupJob",
-            &["BackupJobId"],
-            "Returns backup job details for the specified BackupJobId .",
-        ),
-        (
-            "DescribeBackupVault",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("BackupVaultName")?,
-                    Binding::From {
-                        operation: name("ListBackupVaults")?,
-                        path: path("BackupVaultName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("BackupVaultArn")?],
-                ..super::regional_arn("$", "BackupVaultArn", None)?
-            },
-        ),
-    ])
+    Ok(vec![(
+        "DescribeBackupVault",
+        OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("BackupVaultName", "ListBackupVaults", "BackupVaultName")?,
+            queryable: vec![path("BackupVaultArn")?],
+            ..super::regional_arn("$", "BackupVaultArn", None)?
+        },
+    )])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -43,138 +18,43 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeFramework",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("FrameworkName")?,
-                    Binding::From {
-                        operation: name("ListFrameworks")?,
-                        path: path("FrameworkName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("FrameworkName", "ListFrameworks", "FrameworkName")?,
                 queryable: vec![path("FrameworkArn")?],
                 ..super::regional_arn("$", "FrameworkArn", None)?
             },
         ),
         (
-            "DescribeGlobalSettings",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is GlobalSettings, LastUpdateTime; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes whether the Amazon Web Services account has enabled different cross-account management options, including cross-account backup, multi-party approval, and delegated administrator. Returns an error if the account is not a…",
-            ),
-        ),
-        (
-            "DescribeRegionSettings",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ResourceTypeOptInPreference, ResourceTypeManagementPreference; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the current service opt-in settings for the Region. If service opt-in is enabled for a service, Backup tries to protect that service's resources in this Region, when the resource is included in an on-demand backup or…",
-            ),
-        ),
-        reviewed_missing_binding(
-            "DescribeReportJob",
-            &["ReportJobId"],
-            "Returns the details associated with creating a report as specified by its ReportJobId .",
-        ),
-        (
             "DescribeReportPlan",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ReportPlanName")?,
-                    Binding::From {
-                        operation: name("ListReportPlans")?,
-                        path: path("ReportPlanName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ReportPlanName", "ListReportPlans", "ReportPlanName")?,
                 queryable: vec![path("ReportPlanArn")?],
                 ..super::regional_arn("ReportPlan", "ReportPlanArn", None)?
             },
-        ),
-        reviewed_missing_binding(
-            "GetBackupPlan",
-            &["BackupPlanId"],
-            "Returns BackupPlan details for the specified BackupPlanId . The details are the body of a backup plan in JSON format, in addition to plan metadata.",
-        ),
-        reviewed_missing_binding(
-            "GetRestoreTestingPlan",
-            &["RestoreTestingPlanName"],
-            "Returns RestoreTestingPlan details for the specified RestoreTestingPlanName . The details are the body of a restore testing plan in JSON format, in addition to plan metadata.",
-        ),
-        (
-            "GetSupportedResourceTypes",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ResourceTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the Amazon Web Services resource types supported by Backup.",
-            ),
-        ),
-        reviewed_missing_binding(
-            "GetTieringConfiguration",
-            &["TieringConfigurationName"],
-            "Returns TieringConfiguration details for the specified TieringConfigurationName . The details are the body of a tiering configuration in JSON format, in addition to configuration metadata.",
         ),
     ])
 }
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        arn_listing(
             "ListBackupAccessPoints",
-            OperationOverlay {
-                queryable: vec![path("AccessPointArn")?],
-                ..super::regional_arn(
-                    "BackupAccessPoints",
-                    "AccessPointArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "ListBackupJobSummaries",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is BackupJobSummaries, AggregationPeriod; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This is a request for a summary of backup jobs created or running within the most recent 14 days. You can include parameters AccountID, State, ResourceType, MessageCategory, AggregationPeriod, MaxResults, or NextToken to filter…",
-            ),
-        ),
-        (
-            "ListBackupJobs",
-            OperationOverlay {
-                queryable: vec![path("BackupJobId")?],
-                ..read(
-                    "BackupJobs",
-                    Identity::Key(vec![path("BackupJobId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListBackupPlanTemplates",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is BackupPlanTemplatesList; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the backup plan templates.",
-            ),
-        ),
-        (
+            "BackupAccessPoints",
+            "AccessPointArn",
+            "NextToken",
+        )?,
+        key_listing("ListBackupJobs", "BackupJobs", "BackupJobId", "NextToken")?,
+        arn_listing(
             "ListBackupPlans",
-            OperationOverlay {
-                queryable: vec![path("BackupPlanArn")?],
-                ..super::regional_arn(
-                    "BackupPlansList",
-                    "BackupPlanArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
+            "BackupPlansList",
+            "BackupPlanArn",
+            "NextToken",
+        )?,
         (
             "ListBackupSelections",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("BackupPlanId")?,
-                    Binding::From {
-                        operation: name("ListBackupPlans")?,
-                        path: path("BackupPlanId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("BackupPlanId", "ListBackupPlans", "BackupPlanId")?,
                 queryable: vec![path("BackupPlanId")?, path("SelectionId")?],
                 ..read(
                     "BackupSelectionsList",
@@ -184,93 +64,37 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        arn_listing(
             "ListBackupVaults",
-            OperationOverlay {
-                queryable: vec![path("BackupVaultArn")?],
-                ..super::regional_arn(
-                    "BackupVaultList",
-                    "BackupVaultArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "ListCopyJobSummaries",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is CopyJobSummaries, AggregationPeriod; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This request obtains a list of copy jobs created or running within the the most recent 14 days. You can include parameters AccountID, State, ResourceType, MessageCategory, AggregationPeriod, MaxResults, or NextToken to filter…",
-            ),
-        ),
-        (
-            "ListCopyJobs",
-            OperationOverlay {
-                queryable: vec![path("CopyJobId")?],
-                ..read(
-                    "CopyJobs",
-                    Identity::Key(vec![path("CopyJobId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "ListFrameworks",
-            OperationOverlay {
-                queryable: vec![path("FrameworkArn")?],
-                ..super::regional_arn(
-                    "Frameworks",
-                    "FrameworkArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
+            "BackupVaultList",
+            "BackupVaultArn",
+            "NextToken",
+        )?,
+        key_listing("ListCopyJobs", "CopyJobs", "CopyJobId", "NextToken")?,
+        arn_listing("ListFrameworks", "Frameworks", "FrameworkArn", "NextToken")?,
+        arn_listing(
             "ListIndexedRecoveryPoints",
-            OperationOverlay {
-                queryable: vec![path("RecoveryPointArn")?],
-                ..super::regional_arn(
-                    "IndexedRecoveryPoints",
-                    "RecoveryPointArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
+            "IndexedRecoveryPoints",
+            "RecoveryPointArn",
+            "NextToken",
+        )?,
     ])
 }
 
 pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "ListLegalHolds",
-            OperationOverlay {
-                queryable: vec![path("LegalHoldArn")?],
-                ..super::regional_arn(
-                    "LegalHolds",
-                    "LegalHoldArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
+        arn_listing("ListLegalHolds", "LegalHolds", "LegalHoldArn", "NextToken")?,
+        arn_listing(
             "ListProtectedResources",
-            OperationOverlay {
-                queryable: vec![path("ResourceArn")?],
-                ..super::regional_arn("Results", "ResourceArn", Some(("NextToken", "NextToken")))?
-            },
-        ),
+            "Results",
+            "ResourceArn",
+            "NextToken",
+        )?,
         (
             "ListRecoveryPointsByBackupVault",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("BackupVaultName")?,
-                    Binding::From {
-                        operation: name("ListBackupVaults")?,
-                        path: path("BackupVaultName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("BackupVaultName", "ListBackupVaults", "BackupVaultName")?,
                 queryable: vec![path("RecoveryPointArn")?],
                 ..super::regional_arn(
                     "RecoveryPoints",
@@ -279,81 +103,39 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListReportJobs",
-            OperationOverlay {
-                queryable: vec![path("ReportJobId")?],
-                ..read(
-                    "ReportJobs",
-                    Identity::Key(vec![path("ReportJobId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
+        key_listing("ListReportJobs", "ReportJobs", "ReportJobId", "NextToken")?,
+        arn_listing(
             "ListReportPlans",
-            OperationOverlay {
-                queryable: vec![path("ReportPlanArn")?],
-                ..super::regional_arn(
-                    "ReportPlans",
-                    "ReportPlanArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "ListRestoreJobSummaries",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is RestoreJobSummaries, AggregationPeriod; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This request obtains a summary of restore jobs created or running within the the most recent 14 days. You can include parameters AccountID, State, ResourceType, AggregationPeriod, MaxResults, or NextToken to filter results. This…",
-            ),
-        ),
-        (
+            "ReportPlans",
+            "ReportPlanArn",
+            "NextToken",
+        )?,
+        key_listing(
             "ListRestoreJobs",
-            OperationOverlay {
-                queryable: vec![path("RestoreJobId")?],
-                ..read(
-                    "RestoreJobs",
-                    Identity::Key(vec![path("RestoreJobId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        reviewed_missing_binding(
-            "ListRestoreJobsByProtectedResource",
-            &["ResourceArn"],
-            "This returns restore jobs that contain the specified protected resource. You must include ResourceArn . You can optionally include NextToken , ByStatus , MaxResults , ByRecoveryPointCreationDateAfter , and…",
-        ),
+            "RestoreJobs",
+            "RestoreJobId",
+            "NextToken",
+        )?,
     ])
 }
 
 pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        arn_listing(
             "ListRestoreTestingPlans",
-            OperationOverlay {
-                queryable: vec![path("RestoreTestingPlanArn")?],
-                ..super::regional_arn(
-                    "RestoreTestingPlans",
-                    "RestoreTestingPlanArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
+            "RestoreTestingPlans",
+            "RestoreTestingPlanArn",
+            "NextToken",
+        )?,
         (
             "ListRestoreTestingSelections",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("RestoreTestingPlanName")?,
-                    Binding::From {
-                        operation: name("ListRestoreTestingPlans")?,
-                        path: path("RestoreTestingPlanName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding(
+                    "RestoreTestingPlanName",
+                    "ListRestoreTestingPlans",
+                    "RestoreTestingPlanName",
+                )?,
                 queryable: vec![
                     path("RestoreTestingPlanName")?,
                     path("RestoreTestingSelectionName")?,
@@ -369,57 +151,13 @@ pub(super) fn part_4() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListScanJobSummaries",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ScanJobSummaries, AggregationPeriod; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: This is a request for a summary of scan jobs created or running within the most recent 14 days.",
-            ),
-        ),
-        (
-            "ListScanJobs",
-            OperationOverlay {
-                queryable: vec![path("ScanJobId")?],
-                ..read(
-                    "ScanJobs",
-                    Identity::Key(vec![path("ScanJobId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        reviewed_missing_binding(
-            "ListTags",
-            &["ResourceArn"],
-            "Returns the tags assigned to the resource, such as a target recovery point, backup plan, or backup vault. This operation returns results depending on the resource type used in the value for resourceArn . For example, recovery…",
-        ),
-        (
+        key_listing("ListScanJobs", "ScanJobs", "ScanJobId", "NextToken")?,
+        arn_listing(
             "ListTieringConfigurations",
-            OperationOverlay {
-                queryable: vec![path("TieringConfigurationArn")?],
-                ..super::regional_arn(
-                    "TieringConfigurations",
-                    "TieringConfigurationArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        reviewed_missing_binding(
-            "PutRestoreValidationResult",
-            &["RestoreJobId", "ValidationStatus"],
-            "This request allows you to send your independent self-run restore test validation results. RestoreJobId and ValidationStatus are required. Optionally, you can input a ValidationStatusMessage .",
-        ),
-        (
-            "UpdateGlobalSettings",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates whether the Amazon Web Services account has enabled different cross-account management options, including cross-account backup, multi-party approval, and delegated administrator. Returns an error if the account is not an…",
-            ),
-        ),
-        (
-            "UpdateRegionSettings",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates the current service opt-in settings for the Region. Use the DescribeRegionSettings API to determine the resource types that are supported.",
-            ),
-        ),
+            "TieringConfigurations",
+            "TieringConfigurationArn",
+            "NextToken",
+        )?,
     ])
 }
 
@@ -500,3 +238,26 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateRestoreTestingSelection",
     "UpdateTieringConfiguration",
 ];
+
+reviewed_deferrals! {
+    "CreateBackupSelection" => Requires(&["BackupPlanId", "BackupSelection"], "Creates a JSON document that specifies a set of resources to assign to a backup plan. For examples, see Assigning resources programmatically ."),
+    "DeleteBackupSelection" => Requires(&["BackupPlanId", "SelectionId"], "Deletes the resource selection associated with a backup plan that is specified by the SelectionId ."),
+    "DescribeBackupJob" => Requires(&["BackupJobId"], "Returns backup job details for the specified BackupJobId ."),
+    "DescribeGlobalSettings" => Output("GlobalSettings, LastUpdateTime", "Describes whether the Amazon Web Services account has enabled different cross-account management options, including cross-account backup, multi-party approval, and delegated administrator. Returns an error if the account is not a…"),
+    "DescribeRegionSettings" => Output("ResourceTypeOptInPreference, ResourceTypeManagementPreference", "Returns the current service opt-in settings for the Region. If service opt-in is enabled for a service, Backup tries to protect that service's resources in this Region, when the resource is included in an on-demand backup or…"),
+    "DescribeReportJob" => Requires(&["ReportJobId"], "Returns the details associated with creating a report as specified by its ReportJobId ."),
+    "GetBackupPlan" => Requires(&["BackupPlanId"], "Returns BackupPlan details for the specified BackupPlanId . The details are the body of a backup plan in JSON format, in addition to plan metadata."),
+    "GetRestoreTestingPlan" => Requires(&["RestoreTestingPlanName"], "Returns RestoreTestingPlan details for the specified RestoreTestingPlanName . The details are the body of a restore testing plan in JSON format, in addition to plan metadata."),
+    "GetSupportedResourceTypes" => Output("ResourceTypes", "Returns the Amazon Web Services resource types supported by Backup."),
+    "GetTieringConfiguration" => Requires(&["TieringConfigurationName"], "Returns TieringConfiguration details for the specified TieringConfigurationName . The details are the body of a tiering configuration in JSON format, in addition to configuration metadata."),
+    "ListBackupJobSummaries" => Output("BackupJobSummaries, AggregationPeriod", "This is a request for a summary of backup jobs created or running within the most recent 14 days. You can include parameters AccountID, State, ResourceType, MessageCategory, AggregationPeriod, MaxResults, or NextToken to filter…"),
+    "ListBackupPlanTemplates" => Output("BackupPlanTemplatesList", "Lists the backup plan templates."),
+    "ListCopyJobSummaries" => Output("CopyJobSummaries, AggregationPeriod", "This request obtains a list of copy jobs created or running within the the most recent 14 days. You can include parameters AccountID, State, ResourceType, MessageCategory, AggregationPeriod, MaxResults, or NextToken to filter…"),
+    "ListRestoreJobSummaries" => Output("RestoreJobSummaries, AggregationPeriod", "This request obtains a summary of restore jobs created or running within the the most recent 14 days. You can include parameters AccountID, State, ResourceType, AggregationPeriod, MaxResults, or NextToken to filter results. This…"),
+    "ListRestoreJobsByProtectedResource" => Requires(&["ResourceArn"], "This returns restore jobs that contain the specified protected resource. You must include ResourceArn . You can optionally include NextToken , ByStatus , MaxResults , ByRecoveryPointCreationDateAfter , and…"),
+    "ListScanJobSummaries" => Output("ScanJobSummaries, AggregationPeriod", "This is a request for a summary of scan jobs created or running within the most recent 14 days."),
+    "ListTags" => Requires(&["ResourceArn"], "Returns the tags assigned to the resource, such as a target recovery point, backup plan, or backup vault. This operation returns results depending on the resource type used in the value for resourceArn . For example, recovery…"),
+    "PutRestoreValidationResult" => Requires(&["RestoreJobId", "ValidationStatus"], "This request allows you to send your independent self-run restore test validation results. RestoreJobId and ValidationStatus are required. Optionally, you can input a ValidationStatusMessage ."),
+    "UpdateGlobalSettings" => Output("not an inventory record", "Updates whether the Amazon Web Services account has enabled different cross-account management options, including cross-account backup, multi-party approval, and delegated administrator. Returns an error if the account is not an…"),
+    "UpdateRegionSettings" => Output("not an inventory record", "Updates the current service opt-in settings for the Region. Use the DescribeRegionSettings API to determine the resource types that are supported."),
+}

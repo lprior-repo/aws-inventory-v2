@@ -7,19 +7,19 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "SearchFlowTemplates",
             "summaries",
             "arn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         policy::regional_arn_query(
             "SearchSystemTemplates",
             "summaries",
             "arn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         policy::regional_arn_query(
             "SearchSystemInstances",
             "summaries",
             "arn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
     ];
     policy::finish(
@@ -34,43 +34,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeNamespace",
-    "GetFlowTemplateRevisions",
-    "GetNamespaceDeletionStatus",
-    "GetSystemTemplateRevisions",
-    "GetUploadStatus",
-    "ListTagsForResource",
-    "SearchEntities",
-    "SearchFlowExecutions",
-    "SearchThings",
+const DEFERRED: &[&str] = ops![
+    DescribeNamespace GetFlowTemplateRevisions GetNamespaceDeletionStatus GetSystemTemplateRevisions GetUploadStatus ListTagsForResource
+    SearchEntities SearchFlowExecutions SearchThings
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateEntityToThing",
-    "CreateFlowTemplate",
-    "CreateSystemInstance",
-    "CreateSystemTemplate",
-    "DeleteFlowTemplate",
-    "DeleteNamespace",
-    "DeleteSystemInstance",
-    "DeleteSystemTemplate",
-    "DeploySystemInstance",
-    "DeprecateFlowTemplate",
-    "DeprecateSystemTemplate",
-    "DissociateEntityFromThing",
-    "TagResource",
-    "UndeploySystemInstance",
-    "UntagResource",
-    "UpdateFlowTemplate",
-    "UpdateSystemTemplate",
-    "UploadEntityDefinitions",
+const MUTATING: &[&str] = ops![
+    AssociateEntityToThing CreateFlowTemplate CreateSystemInstance CreateSystemTemplate DeleteFlowTemplate DeleteNamespace
+    DeleteSystemInstance DeleteSystemTemplate DeploySystemInstance DeprecateFlowTemplate DeprecateSystemTemplate DissociateEntityFromThing
+    TagResource UndeploySystemInstance UntagResource UpdateFlowTemplate UpdateSystemTemplate UploadEntityDefinitions
 ];
 
-const CONTENT: &[&str] = &[
-    "GetEntities",
-    "GetFlowTemplate",
-    "GetSystemInstance",
-    "GetSystemTemplate",
-    "ListFlowExecutionMessages",
+const CONTENT: &[&str] = ops![
+    GetEntities GetFlowTemplate GetSystemInstance GetSystemTemplate ListFlowExecutionMessages
 ];

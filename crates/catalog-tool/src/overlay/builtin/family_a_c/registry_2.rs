@@ -1,74 +1,84 @@
 use super::support::{NameError, ServiceOverlay, reviewed_service};
+use super::{
+    appflow_0, appintegrations_0, application_auto_scaling_0, application_discovery_service_0,
+    application_insights_0, application_signals_0, applicationcostprofiler_0, appmonetization_0,
+    apprunner_0, appstream_0, appsync_0,
+};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        super::support::model_deferred_service(
+        reviewed_service(
             "appflow",
-            [super::appflow_0::part_0()?, super::appflow_0::part_1()?],
-            super::appflow_0::MODEL_DEFERRALS,
+            &[appflow_0::part_0],
+            &[appflow_0::REVIEWS],
+            appflow_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "appintegrations",
-            [
-                super::appintegrations_0::part_0()?,
-                super::appintegrations_0::part_1()?,
-            ],
-            super::appintegrations_0::MODEL_DEFERRALS,
+            &[appintegrations_0::part_0, appintegrations_0::part_1],
+            &[],
+            appintegrations_0::MODEL_DEFERRALS,
         )?,
         reviewed_service(
             "application-auto-scaling",
-            [super::application_auto_scaling_0::part_0()?],
+            &[application_auto_scaling_0::part_0],
+            &[application_auto_scaling_0::REVIEWS],
+            &[],
         )?,
         reviewed_service(
             "application-discovery-service",
-            [super::application_discovery_service_0::part_0()?],
+            &[application_discovery_service_0::part_0],
+            &[application_discovery_service_0::REVIEWS],
+            &[],
         )?,
         reviewed_service(
             "application-insights",
-            [
-                super::application_insights_0::part_0()?,
-                super::application_insights_0::part_1()?,
+            &[
+                application_insights_0::part_0,
+                application_insights_0::part_1,
             ],
+            &[application_insights_0::REVIEWS],
+            &[],
         )?,
         reviewed_service(
             "application-signals",
-            [super::application_signals_0::part_0()?],
+            &[application_signals_0::part_0],
+            &[application_signals_0::REVIEWS],
+            &[],
         )?,
         reviewed_service(
             "applicationcostprofiler",
-            [super::applicationcostprofiler_0::part_0()?],
+            &[applicationcostprofiler_0::part_0],
+            &[applicationcostprofiler_0::REVIEWS],
+            &[],
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "appmonetization",
-            [super::appmonetization_0::part_0()?],
-            super::appmonetization_0::MODEL_DEFERRALS,
+            &[appmonetization_0::part_0],
+            &[],
+            appmonetization_0::MODEL_DEFERRALS,
         )?,
         reviewed_service(
             "apprunner",
-            [
-                super::apprunner_0::part_0()?,
-                super::apprunner_0::part_1()?,
-                super::apprunner_0::part_2()?,
+            &[
+                apprunner_0::part_0,
+                apprunner_0::part_1,
+                apprunner_0::part_2,
             ],
+            &[apprunner_0::REVIEWS],
+            &[],
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "appstream",
-            [
-                super::appstream_0::part_0()?,
-                super::appstream_0::part_1()?,
-                super::appstream_0::part_2()?,
-                super::appstream_0::part_3()?,
-            ],
-            super::appstream_0::MODEL_DEFERRALS,
+            &[appstream_0::part_1, appstream_0::part_2],
+            &[appstream_0::REVIEWS],
+            appstream_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "appsync",
-            [
-                super::appsync_0::part_0()?,
-                super::appsync_0::part_1()?,
-                super::appsync_0::part_2()?,
-            ],
-            super::appsync_0::MODEL_DEFERRALS,
+            &[appsync_0::part_0, appsync_0::part_1, appsync_0::part_2],
+            &[appsync_0::REVIEWS],
+            appsync_0::MODEL_DEFERRALS,
         )?,
     ])
 }

@@ -3,12 +3,7 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_arn_query(
-            "ListMonitors",
-            "Monitors",
-            "MonitorArn",
-            Some(("NextToken", "NextToken")),
-        )?,
+        policy::regional_arn_query("ListMonitors", "Monitors", "MonitorArn", policy::NEXT)?,
         (
             "GetMonitor",
             policy::query(
@@ -37,23 +32,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetHealthEvent",
-    "GetInternetEvent",
-    "GetQueryStatus",
-    "ListHealthEvents",
-    "ListInternetEvents",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    GetHealthEvent GetInternetEvent GetQueryStatus ListHealthEvents ListInternetEvents ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "CreateMonitor",
-    "DeleteMonitor",
-    "StartQuery",
-    "StopQuery",
-    "TagResource",
-    "UntagResource",
-    "UpdateMonitor",
+const MUTATING: &[&str] = ops![
+    CreateMonitor DeleteMonitor StartQuery StopQuery TagResource UntagResource
+    UpdateMonitor
 ];
 
-const CONTENT: &[&str] = &["GetQueryResults"];
+const CONTENT: &[&str] = ops![GetQueryResults];

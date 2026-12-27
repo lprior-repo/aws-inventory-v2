@@ -43,24 +43,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
         (
-            "ListTypeRegistrations",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of registration tokens for the specified extension(s).",
-            ),
-        ),
-        (
             "ListTypeVersions",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("Arn")?,
-                    Binding::From {
-                        operation: name("ListTypes")?,
-                        path: path("TypeArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("Arn", "ListTypes", "TypeArn")?,
                 queryable: vec![path("Arn")?],
                 ..read(
                     "TypeVersionSummaries",
@@ -88,51 +74,17 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "PublishType",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is PublicTypeArn; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Publishes the specified extension to the CloudFormation registry as a public extension in this Region. Public extensions are available for use by all CloudFormation users. For more information about publishing extensions, see…",
-            ),
-        ),
-        reviewed_missing_binding(
-            "RecordHandlerProgress",
-            &["BearerToken", "OperationStatus"],
-            "Reports progress of a resource handler to CloudFormation. Reserved for use by the CloudFormation CLI . Don't use this API in your code.",
-        ),
-        (
-            "RegisterPublisher",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is PublisherId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Registers your account as a publisher of public extensions in the CloudFormation registry. Public extensions are available for use by all CloudFormation users. This publisher ID applies to your account in all Amazon Web Services…",
-            ),
-        ),
-        reviewed_missing_binding(
-            "RollbackStack",
-            &["StackName"],
-            "When specifying RollbackStack , you preserve the state of previously provisioned resources when an operation fails. You can check the status of the stack through the DescribeStacks operation. Rolls back the specified stack to the…",
-        ),
-        (
-            "SetTypeDefaultVersion",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Specify the default version of an extension. The default version of an extension will be used in CloudFormation operations.",
-            ),
-        ),
-        (
-            "StartResourceScan",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ResourceScanId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Starts a scan of the resources in this account in this Region. You can the status of a scan using the ListResourceScans API action.",
-            ),
-        ),
-        (
-            "TestType",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is TypeVersionArn; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Tests a registered extension to make sure it meets all necessary requirements for being published in the CloudFormation registry. For resource types, this includes passing all contracts tests defined for the type. For modules,…",
-            ),
-        ),
-        (
-            "ValidateTemplate",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Parameters, Description, Capabilities, CapabilitiesReason, DeclaredTransforms; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Validates a specified template. CloudFormation first checks if the template is valid JSON. If it isn't, CloudFormation checks if the template is valid YAML. If both these checks fail, CloudFormation returns a template validation…",
-            ),
-        ),
     ])
+}
+
+reviewed_deferrals! {
+    "ListTypeRegistrations" => Output("not an inventory record", "Returns a list of registration tokens for the specified extension(s)."),
+    "PublishType" => Output("PublicTypeArn", "Publishes the specified extension to the CloudFormation registry as a public extension in this Region. Public extensions are available for use by all CloudFormation users. For more information about publishing extensions, see…"),
+    "RecordHandlerProgress" => Requires(&["BearerToken", "OperationStatus"], "Reports progress of a resource handler to CloudFormation. Reserved for use by the CloudFormation CLI . Don't use this API in your code."),
+    "RegisterPublisher" => Output("PublisherId", "Registers your account as a publisher of public extensions in the CloudFormation registry. Public extensions are available for use by all CloudFormation users. This publisher ID applies to your account in all Amazon Web Services…"),
+    "RollbackStack" => Requires(&["StackName"], "When specifying RollbackStack , you preserve the state of previously provisioned resources when an operation fails. You can check the status of the stack through the DescribeStacks operation. Rolls back the specified stack to the…"),
+    "SetTypeDefaultVersion" => Output("not an inventory record", "Specify the default version of an extension. The default version of an extension will be used in CloudFormation operations."),
+    "StartResourceScan" => Output("ResourceScanId", "Starts a scan of the resources in this account in this Region. You can the status of a scan using the ListResourceScans API action."),
+    "TestType" => Output("TypeVersionArn", "Tests a registered extension to make sure it meets all necessary requirements for being published in the CloudFormation registry. For resource types, this includes passing all contracts tests defined for the type. For modules,…"),
+    "ValidateTemplate" => Output("Parameters, Description, Capabilities, CapabilitiesReason, DeclaredTransforms", "Validates a specified template. CloudFormation first checks if the template is valid JSON. If it isn't, CloudFormation checks if the template is valid YAML. If both these checks fail, CloudFormation returns a template validation…"),
 }

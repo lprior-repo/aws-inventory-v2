@@ -1,191 +1,153 @@
-use super::support::{
-    bound, correlated, excluded, inventory, key, key_paged, queried, reviewed_with_model_deferrals,
-    token,
-};
+use super::support::{corr, entries, kkey, op, page, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
-use crate::overlay::{NameError, Paginator, ServiceOverlay};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "devops-agent",
-        vec![
-            queried(
-                key_paged(
-                    "ListAgentSpaces",
-                    "agentSpaces",
-                    &["agentSpaceId"],
-                    "nextToken",
-                )?,
-                &["agentSpaceId", "name"],
-            )?,
-            queried(
-                inventory(
-                    "ListPrivateConnections",
-                    "privateConnections",
-                    key(&["name"])?,
-                    Paginator::None,
-                )?,
-                &[
-                    "name",
-                    "type",
-                    "resourceGatewayId",
-                    "vpcId",
-                    "resourceConfigurationId",
-                    "status",
-                ],
-            )?,
-            queried(
-                excluded(
-                    key_paged("ListServices", "services", &["serviceId"], "nextToken")?,
-                    &[
-                        "services.additionalServiceDetails.mcpserverdatadog.description",
-                        "services.additionalServiceDetails.mcpserver.description",
-                        "services.additionalServiceDetails.mcpserversplunk.description",
-                        "services.additionalServiceDetails.mcpservernewrelic.description",
-                        "services.additionalServiceDetails.mcpserversigv4.description",
-                        "services.additionalServiceDetails.mcpserversigv4.customHeaders",
-                        "services.additionalServiceDetails.remoteagent.description",
-                        "services.additionalServiceDetails.remoteagentsigv4.description",
-                    ],
-                )?,
-                &[
-                    "serviceId",
-                    "name",
-                    "serviceType",
-                    "privateConnectionName",
-                    "createdAt",
-                    "updatedAt",
-                ],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListAssets",
-                        "items",
-                        correlated(&["agentSpaceId"], &["assetId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
-                )?,
-                &["assetId", "assetType", "version", "createdAt", "updatedAt"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListAssetFiles",
-                        "items",
-                        correlated(&["agentSpaceId", "assetId"], &["path", "version"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[
-                        ("agentSpaceId", "ListAgentSpaces", "agentSpaceId"),
-                        ("assetId", "ListAssets", "assetId"),
-                    ],
-                )?,
-                &["path", "version", "createdAt", "updatedAt"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListAssetVersions",
-                        "items",
-                        correlated(&["agentSpaceId", "assetId"], &["version"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[
-                        ("agentSpaceId", "ListAgentSpaces", "agentSpaceId"),
-                        ("assetId", "ListAssets", "assetId"),
-                    ],
-                )?,
-                &["version", "createdAt", "updatedAt"],
-            )?,
-            excluded(
-                queried(
-                    bound(
-                        inventory(
-                            "ListAssociations",
-                            "associations",
-                            correlated(&["agentSpaceId"], &["associationId"])?,
-                            token("nextToken", "nextToken")?,
-                        )?,
-                        &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
-                    )?,
-                    &[
-                        "agentSpaceId",
-                        "associationId",
-                        "serviceId",
-                        "status",
-                        "createdAt",
-                        "updatedAt",
-                    ],
-                )?,
-                &["associations.configuration"],
-            )?,
-            queried(
-                bound(
-                    key_paged(
-                        "ListBacklogTasks",
-                        "tasks",
-                        &["agentSpaceId", "taskId"],
-                        "nextToken",
-                    )?,
-                    &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
-                )?,
-                &[
-                    "agentSpaceId",
-                    "taskId",
-                    "title",
-                    "taskType",
-                    "priority",
-                    "status",
-                    "createdAt",
-                    "updatedAt",
-                ],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListGoals",
-                        "goals",
-                        correlated(&["agentSpaceId"], &["goalId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
-                )?,
-                &[
-                    "goalId",
-                    "title",
-                    "status",
-                    "goalType",
-                    "createdAt",
-                    "updatedAt",
-                    "lastEvaluatedAt",
-                    "version",
-                ],
-            )?,
-            excluded(
-                queried(
-                    bound(
-                        inventory(
-                            "ListTriggers",
-                            "items",
-                            correlated(&["agentSpaceId"], &["triggerId"])?,
-                            token("nextToken", "nextToken")?,
-                        )?,
-                        &[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")],
-                    )?,
-                    &[
-                        "triggerId",
-                        "agentSpaceId",
-                        "type",
-                        "status",
-                        "createdAt",
-                        "updatedAt",
-                    ],
-                )?,
-                &["items.condition", "items.action"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListAgentSpaces",
+                "agentSpaces",
+                kkey(&["agentSpaceId"]),
+                tok("nextToken"),
+            )
+            .query(&["agentSpaceId", "name"]),
+            op(
+                "ListPrivateConnections",
+                "privateConnections",
+                kkey(&["name"]),
+                page(),
+            )
+            .query(&[
+                "name",
+                "type",
+                "resourceGatewayId",
+                "vpcId",
+                "resourceConfigurationId",
+                "status",
+            ]),
+            op(
+                "ListServices",
+                "services",
+                kkey(&["serviceId"]),
+                tok("nextToken"),
+            )
+            .exclude(&[
+                "services.additionalServiceDetails.mcpserverdatadog.description",
+                "services.additionalServiceDetails.mcpserver.description",
+                "services.additionalServiceDetails.mcpserversplunk.description",
+                "services.additionalServiceDetails.mcpservernewrelic.description",
+                "services.additionalServiceDetails.mcpserversigv4.description",
+                "services.additionalServiceDetails.mcpserversigv4.customHeaders",
+                "services.additionalServiceDetails.remoteagent.description",
+                "services.additionalServiceDetails.remoteagentsigv4.description",
+            ])
+            .query(&[
+                "serviceId",
+                "name",
+                "serviceType",
+                "privateConnectionName",
+                "createdAt",
+                "updatedAt",
+            ]),
+            op(
+                "ListAssets",
+                "items",
+                corr(&["agentSpaceId"], &["assetId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")])
+            .query(&["assetId", "assetType", "version", "createdAt", "updatedAt"]),
+            op(
+                "ListAssetFiles",
+                "items",
+                corr(&["agentSpaceId", "assetId"], &["path", "version"]),
+                tok("nextToken"),
+            )
+            .bind(&[
+                ("agentSpaceId", "ListAgentSpaces", "agentSpaceId"),
+                ("assetId", "ListAssets", "assetId"),
+            ])
+            .query(&["path", "version", "createdAt", "updatedAt"]),
+            op(
+                "ListAssetVersions",
+                "items",
+                corr(&["agentSpaceId", "assetId"], &["version"]),
+                tok("nextToken"),
+            )
+            .bind(&[
+                ("agentSpaceId", "ListAgentSpaces", "agentSpaceId"),
+                ("assetId", "ListAssets", "assetId"),
+            ])
+            .query(&["version", "createdAt", "updatedAt"]),
+            op(
+                "ListAssociations",
+                "associations",
+                corr(&["agentSpaceId"], &["associationId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")])
+            .query(&[
+                "agentSpaceId",
+                "associationId",
+                "serviceId",
+                "status",
+                "createdAt",
+                "updatedAt",
+            ])
+            .exclude(&["associations.configuration"]),
+            op(
+                "ListBacklogTasks",
+                "tasks",
+                kkey(&["agentSpaceId", "taskId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")])
+            .query(&[
+                "agentSpaceId",
+                "taskId",
+                "title",
+                "taskType",
+                "priority",
+                "status",
+                "createdAt",
+                "updatedAt",
+            ]),
+            op(
+                "ListGoals",
+                "goals",
+                corr(&["agentSpaceId"], &["goalId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")])
+            .query(&[
+                "goalId",
+                "title",
+                "status",
+                "goalType",
+                "createdAt",
+                "updatedAt",
+                "lastEvaluatedAt",
+                "version",
+            ]),
+            op(
+                "ListTriggers",
+                "items",
+                corr(&["agentSpaceId"], &["triggerId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("agentSpaceId", "ListAgentSpaces", "agentSpaceId")])
+            .query(&[
+                "triggerId",
+                "agentSpaceId",
+                "type",
+                "status",
+                "createdAt",
+                "updatedAt",
+            ])
+            .exclude(&["items.condition", "items.action"]),
+        ])?,
         &[super::s_devops_agent_decisions_0::ENTRIES],
         &[("GetChat", DenyReason::Content)],
         MODEL_DEFERRALS,

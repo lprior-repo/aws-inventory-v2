@@ -1,21 +1,21 @@
-use super::support::{arn_paged, bound, queried, reviewed_with_model_deferrals};
+use super::support::{entries, karn, op, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "emr-serverless",
-        vec![
-            queried(
-                arn_paged("ListApplications", "applications", "arn", "nextToken")?,
-                &["arn", "id", "name", "type", "state", "stateDetails"],
-            )?,
-            queried(
-                bound(
-                    arn_paged("ListJobRuns", "jobRuns", "arn", "nextToken")?,
-                    &[("applicationId", "ListApplications", "id")],
-                )?,
-                &[
+        entries(&[
+            op(
+                "ListApplications",
+                "applications",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&["arn", "id", "name", "type", "state", "stateDetails"]),
+            op("ListJobRuns", "jobRuns", karn("arn"), tok("nextToken"))
+                .bind(&[("applicationId", "ListApplications", "id")])
+                .query(&[
                     "arn",
                     "applicationId",
                     "id",
@@ -23,23 +23,18 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     "executionRole",
                     "state",
                     "type",
-                ],
-            )?,
-            queried(
-                bound(
-                    arn_paged("ListSessions", "sessions", "arn", "nextToken")?,
-                    &[("applicationId", "ListApplications", "id")],
-                )?,
-                &[
+                ]),
+            op("ListSessions", "sessions", karn("arn"), tok("nextToken"))
+                .bind(&[("applicationId", "ListApplications", "id")])
+                .query(&[
                     "arn",
                     "applicationId",
                     "sessionId",
                     "name",
                     "executionRoleArn",
                     "state",
-                ],
-            )?,
-        ],
+                ]),
+        ])?,
         &[super::s_emr_serverless_decisions_0::ENTRIES],
         &[("GetSessionEndpoint", DenyReason::Secret)],
         MODEL_DEFERRALS,

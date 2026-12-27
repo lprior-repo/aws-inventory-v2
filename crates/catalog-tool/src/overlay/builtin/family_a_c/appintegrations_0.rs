@@ -6,15 +6,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetApplication",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("Arn")?,
-                    Binding::From {
-                        operation: name("ListApplications")?,
-                        path: path("Arn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("Arn", "ListApplications", "Arn")?,
                 tags: Some(path("Tags")?),
                 queryable: vec![path("Arn")?],
                 ..super::regional_arn("$", "Arn", None)?
@@ -24,15 +16,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetEventIntegration",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("Name")?,
-                    Binding::From {
-                        operation: name("ListEventIntegrations")?,
-                        path: path("Name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("Name", "ListEventIntegrations", "Name")?,
                 tags: Some(path("Tags")?),
                 queryable: vec![path("EventIntegrationArn")?],
                 ..super::regional_arn("$", "EventIntegrationArn", None)?
@@ -42,15 +26,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListApplicationAssociations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ApplicationId")?,
-                    Binding::From {
-                        operation: name("ListApplications")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ApplicationId", "ListApplications", "Id")?,
                 queryable: vec![path("ApplicationAssociationArn")?],
                 ..super::regional_arn(
                     "ApplicationAssociations",
@@ -59,13 +35,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListApplications",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("Applications", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
+        arn_listing("ListApplications", "Applications", "Arn", "NextToken")?,
     ])
 }
 
@@ -75,15 +45,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDataIntegrationAssociations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("DataIntegrationIdentifier")?,
-                    Binding::From {
-                        operation: name("ListDataIntegrations")?,
-                        path: path("Arn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("DataIntegrationIdentifier", "ListDataIntegrations", "Arn")?,
                 queryable: vec![path("DataIntegrationAssociationArn")?],
                 ..super::regional_arn(
                     "DataIntegrationAssociations",
@@ -92,26 +54,17 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        arn_listing(
             "ListDataIntegrations",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("DataIntegrations", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
+            "DataIntegrations",
+            "Arn",
+            "NextToken",
+        )?,
         (
             "ListEventIntegrationAssociations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("EventIntegrationName")?,
-                    Binding::From {
-                        operation: name("ListEventIntegrations")?,
-                        path: path("Name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("EventIntegrationName", "ListEventIntegrations", "Name")?,
                 queryable: vec![path("EventIntegrationAssociationArn")?],
                 ..super::regional_arn(
                     "EventIntegrationAssociations",

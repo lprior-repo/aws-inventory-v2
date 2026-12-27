@@ -6,11 +6,7 @@ use crate::overlay::{
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut groups = policy::query(
         policy::bind(
-            policy::enumerate(
-                "Groups",
-                policy::arn("GroupArn")?,
-                Some(("NextToken", "NextToken")),
-            )?,
+            policy::enumerate("Groups", policy::arn("GroupArn")?, policy::NEXT)?,
             "IdentityStoreId",
             "ListIdentityStores",
             "IdentityStoreId",
@@ -31,7 +27,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListIdentityStores",
             "IdentityStores",
             "IdentityStoreArn",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         (
             "DescribeIdentityStore",
@@ -59,27 +55,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeGroup",
-    "DescribeGroupMembership",
-    "GetGroupId",
-    "GetGroupMembershipId",
-    "GetUserId",
-    "IsMemberInGroups",
-    "ListGroupMemberships",
-    "ListGroupMembershipsForMember",
+const DEFERRED: &[&str] = ops![
+    DescribeGroup DescribeGroupMembership GetGroupId GetGroupMembershipId GetUserId IsMemberInGroups
+    ListGroupMemberships ListGroupMembershipsForMember
 ];
 
-const MUTATING: &[&str] = &[
-    "CreateGroup",
-    "CreateGroupMembership",
-    "CreateUser",
-    "DeleteGroup",
-    "DeleteGroupMembership",
-    "DeleteUser",
-    "UpdateGroup",
-    "UpdateIdentityStore",
-    "UpdateUser",
+const MUTATING: &[&str] = ops![
+    CreateGroup CreateGroupMembership CreateUser DeleteGroup DeleteGroupMembership DeleteUser
+    UpdateGroup UpdateIdentityStore UpdateUser
 ];
 
-const CONTENT: &[&str] = &["DescribeUser", "ListUsers"];
+const CONTENT: &[&str] = ops![
+    DescribeUser ListUsers
+];

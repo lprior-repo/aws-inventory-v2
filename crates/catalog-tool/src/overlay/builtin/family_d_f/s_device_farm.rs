@@ -1,48 +1,45 @@
-use super::support::{arn_paged, queried, reviewed_with_model_deferrals};
+use super::support::{entries, karn, op, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "device-farm",
-        vec![
-            queried(
-                arn_paged("ListDeviceInstances", "deviceInstances", "arn", "nextToken")?,
-                &["arn", "status", "udid"],
-            )?,
-            queried(
-                arn_paged(
-                    "ListInstanceProfiles",
-                    "instanceProfiles",
-                    "arn",
-                    "nextToken",
-                )?,
-                &["arn", "name"],
-            )?,
-            queried(
-                arn_paged(
-                    "ListTestGridProjects",
-                    "testGridProjects",
-                    "arn",
-                    "nextToken",
-                )?,
-                &["arn", "name"],
-            )?,
-            queried(
-                arn_paged(
-                    "ListVPCEConfigurations",
-                    "vpceConfigurations",
-                    "arn",
-                    "nextToken",
-                )?,
-                &[
-                    "arn",
-                    "vpceConfigurationName",
-                    "vpceServiceName",
-                    "serviceDnsName",
-                ],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListDeviceInstances",
+                "deviceInstances",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&["arn", "status", "udid"]),
+            op(
+                "ListInstanceProfiles",
+                "instanceProfiles",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&["arn", "name"]),
+            op(
+                "ListTestGridProjects",
+                "testGridProjects",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&["arn", "name"]),
+            op(
+                "ListVPCEConfigurations",
+                "vpceConfigurations",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&[
+                "arn",
+                "vpceConfigurationName",
+                "vpceServiceName",
+                "serviceDnsName",
+            ]),
+        ])?,
         &[
             super::s_device_farm_decisions_0::ENTRIES,
             super::s_device_farm_decisions_1::ENTRIES,

@@ -42,30 +42,18 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &["GetAddonInstance"],
-        "Expansion requires request context (AddonInstanceId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetAddonSubscription"],
-        "Expansion requires request context (AddonSubscriptionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetAddonInstance"], "AddonInstanceId"),
+    Group::context(&["GetAddonSubscription"], "AddonSubscriptionId"),
+    Group::context(
         &["GetAddressList", "ListAddressListImportJobs"],
-        "Expansion requires request context (AddressListId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "AddressListId",
     ),
-    Group::defer(
-        &["GetAddressListImportJob"],
-        "Expansion requires request context (JobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetAddressListImportJob"], "JobId"),
+    Group::context(
         &["GetArchive", "ListArchiveExports", "ListArchiveSearches"],
-        "Expansion requires request context (ArchiveId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ArchiveId",
     ),
-    Group::defer(
-        &["GetArchiveExport"],
-        "Expansion requires request context (ExportId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["GetArchiveExport"], "ExportId"),
     Group::deny(
         &[
             "GetArchiveMessage",
@@ -75,27 +63,12 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Content,
     ),
-    Group::defer(
-        &["GetArchiveSearch"],
-        "Expansion requires request context (SearchId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["GetArchiveSearch"], "SearchId"),
     Group::deny(&["GetIngressPoint", "GetRelay"], DenyReason::Secret),
-    Group::defer(
-        &["GetMemberOfAddressList"],
-        "Expansion requires request context (AddressListId, Address); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetRuleSet"],
-        "Expansion requires request context (RuleSetId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetTrafficPolicy"],
-        "Expansion requires request context (TrafficPolicyId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["GetMemberOfAddressList"], "AddressListId, Address"),
+    Group::context(&["GetRuleSet"], "RuleSetId"),
+    Group::context(&["GetTrafficPolicy"], "TrafficPolicyId"),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[

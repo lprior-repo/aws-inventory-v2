@@ -1,8 +1,6 @@
+use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::operation;
-use crate::kind_map::{
-    ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
-    RelationTarget,
-};
+use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::IoTSiteWise::Project"),
@@ -56,90 +54,18 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
     operation("iottwinmaker", "ListSyncJobs", "AWS::IoTTwinMaker::SyncJob"),
 ];
 
-pub(super) const RELATIONS: &[RelationMapping<'static>] = &[
-    RelationMapping::selected_account_region(
-        "AWS::IoTSiteWise::Application",
-        "workspaceName",
-        "AWS::IoTSiteWise::Workspace",
-        "name",
-        "IN_WORKSPACE",
-    ),
-    RelationMapping::selected_account_region(
-        "AWS::ApiOnly::IoTSiteWiseTimeSeries",
-        "assetId",
-        "AWS::IoTSiteWise::Asset",
-        "id",
-        "IN_ASSET",
-    ),
-    RelationMapping::selected_account_region(
-        "AWS::IoTSiteWise::AccessPolicy",
-        "resource.portal.id",
-        "AWS::IoTSiteWise::Portal",
-        "id",
-        "IN_PORTAL",
-    ),
-    RelationMapping::selected_account_region(
-        "AWS::IoTSiteWise::AccessPolicy",
-        "resource.project.id",
-        "AWS::IoTSiteWise::Project",
-        "id",
-        "IN_PROJECT",
-    ),
+pub(super) const RELATIONS: &[RelationMapping<'static>] = relation_rows![
+    selected_account_region => "AWS::IoTSiteWise::Application" => "workspaceName" => "AWS::IoTSiteWise::Workspace" => "name" => "IN_WORKSPACE",
+    selected_account_region => "AWS::ApiOnly::IoTSiteWiseTimeSeries" => "assetId" => "AWS::IoTSiteWise::Asset" => "id" => "IN_ASSET",
+    selected_account_region => "AWS::IoTSiteWise::AccessPolicy" => "resource.portal.id" => "AWS::IoTSiteWise::Portal" => "id" => "IN_PORTAL",
+    selected_account_region => "AWS::IoTSiteWise::AccessPolicy" => "resource.project.id" => "AWS::IoTSiteWise::Project" => "id" => "IN_PROJECT",
 ];
 
-pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = &[
-    RelationMapping {
-        source_kind: "AWS::IoTSiteWise::Project",
-        source: RelationSource::Request(RelationPath::Fields("portalId")),
-        target_kind: "AWS::IoTSiteWise::Portal",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("id")),
-        relation: "IN_PORTAL",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::IoTSiteWise::Dashboard",
-        source: RelationSource::Request(RelationPath::Fields("projectId")),
-        target_kind: "AWS::IoTSiteWise::Project",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("id")),
-        relation: "IN_PROJECT",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::IoTSiteWise::Pipeline",
-        source: RelationSource::Request(RelationPath::Fields("workspaceName")),
-        target_kind: "AWS::IoTSiteWise::Workspace",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("name")),
-        relation: "IN_WORKSPACE",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::IoTSiteWise::Task",
-        source: RelationSource::Request(RelationPath::Fields("workspaceName")),
-        target_kind: "AWS::IoTSiteWise::Workspace",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("name")),
-        relation: "IN_WORKSPACE",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::IoTTwinMaker::Scene",
-        source: RelationSource::Request(RelationPath::Fields("workspaceId")),
-        target_kind: "AWS::IoTTwinMaker::Workspace",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("workspaceId")),
-        relation: "IN_WORKSPACE",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::IoTTwinMaker::SyncJob",
-        source: RelationSource::Request(RelationPath::Fields("workspaceId")),
-        target_kind: "AWS::IoTTwinMaker::Workspace",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("workspaceId")),
-        relation: "IN_WORKSPACE",
-        scope: "account_region",
-        guard: None,
-    },
+pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = relation_rows![
+    request_account_region => "AWS::IoTSiteWise::Project" => "portalId" => "AWS::IoTSiteWise::Portal" => "id" => "IN_PORTAL",
+    request_account_region => "AWS::IoTSiteWise::Dashboard" => "projectId" => "AWS::IoTSiteWise::Project" => "id" => "IN_PROJECT",
+    request_account_region => "AWS::IoTSiteWise::Pipeline" => "workspaceName" => "AWS::IoTSiteWise::Workspace" => "name" => "IN_WORKSPACE",
+    request_account_region => "AWS::IoTSiteWise::Task" => "workspaceName" => "AWS::IoTSiteWise::Workspace" => "name" => "IN_WORKSPACE",
+    request_account_region => "AWS::IoTTwinMaker::Scene" => "workspaceId" => "AWS::IoTTwinMaker::Workspace" => "workspaceId" => "IN_WORKSPACE",
+    request_account_region => "AWS::IoTTwinMaker::SyncJob" => "workspaceId" => "AWS::IoTTwinMaker::Workspace" => "workspaceId" => "IN_WORKSPACE",
 ];

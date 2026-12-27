@@ -1,5 +1,4 @@
 use super::super::construction::{Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
@@ -9,31 +8,19 @@ pub(super) const CALLS: &[Inventory] = &[
             "arn:{partition}:ses:{region}:{account}:configuration-set/{$}",
             &["$"],
         ),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListContactLists",
         items: "ContactLists",
         identity: ResourceIdentity::Key(&["ContactListName"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListDedicatedIpPools",
         items: "DedicatedIpPools",
         identity: ResourceIdentity::Key(&["$"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListEmailIdentities",
@@ -42,11 +29,7 @@ pub(super) const CALLS: &[Inventory] = &[
             "arn:{partition}:ses:{region}:{account}:identity/{IdentityName}",
             &["IdentityName"],
         ),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListEmailTemplates",
@@ -55,60 +38,36 @@ pub(super) const CALLS: &[Inventory] = &[
             "arn:{partition}:ses:{region}:{account}:template/{TemplateName}",
             &["TemplateName"],
         ),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListMultiRegionEndpoints",
         items: "MultiRegionEndpoints",
         identity: ResourceIdentity::Key(&["EndpointId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListTenants",
         items: "Tenants",
         identity: ResourceIdentity::Arn("TenantArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "GetDedicatedIps",
         items: "DedicatedIps",
         identity: ResourceIdentity::Key(&["Ip"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListExportJobs",
         items: "ExportJobs",
         identity: ResourceIdentity::Key(&["JobId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListImportJobs",
         items: "ImportJobs",
         identity: ResourceIdentity::Key(&["JobId"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
 ];

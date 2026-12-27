@@ -1,23 +1,6 @@
 use super::support::*;
 use crate::overlay::IdentityField;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "CreateApiKey",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is id, value, name, customerId, description, enabled, createdDate, lastUpdatedDate, stageKeys, tags; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Create an ApiKey resource.",
-            ),
-        ),
-        (
-            "GenerateClientCertificate",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is clientCertificateId, description, pemEncodedCertificate, createdDate, expirationDate, tags; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Generates a ClientCertificate resource.",
-            ),
-        ),
-    ])
-}
-
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
@@ -53,15 +36,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetAuthorizers",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("restApiId")?,
-                    Binding::From {
-                        operation: name("GetRestApis")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("restApiId", "GetRestApis", "id")?,
                 ..read(
                     "items",
                     Identity::CorrelatedKey(vec![
@@ -96,15 +71,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetDomainName",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("domainName")?,
-                    Binding::From {
-                        operation: name("GetDomainNames")?,
-                        path: path("domainName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("domainName", "GetDomainNames", "domainName")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("domainNameArn")?],
                 ..super::regional_arn("$", "domainNameArn", None)?
@@ -139,15 +106,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetRequestValidators",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("restApiId")?,
-                    Binding::From {
-                        operation: name("GetRestApis")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("restApiId", "GetRestApis", "id")?,
                 ..read(
                     "items",
                     Identity::CorrelatedKey(vec![
@@ -163,15 +122,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetResources",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("restApiId")?,
-                    Binding::From {
-                        operation: name("GetRestApis")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("restApiId", "GetRestApis", "id")?,
                 ..read(
                     "items",
                     Identity::CorrelatedKey(vec![
@@ -187,15 +138,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetRestApi",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("restApiId")?,
-                    Binding::From {
-                        operation: name("GetRestApis")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("restApiId", "GetRestApis", "id")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("id")?],
                 ..read(
@@ -223,15 +166,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetModels",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("restApiId")?,
-                    Binding::From {
-                        operation: name("GetRestApis")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("restApiId", "GetRestApis", "id")?,
                 exclude_response_members: vec![path("items.schema")?],
                 queryable: vec![path("name")?],
                 ..read(
@@ -252,24 +187,10 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
-            "GetSdkTypes",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets SDK types",
-            ),
-        ),
-        (
             "GetUsagePlan",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("usagePlanId")?,
-                    Binding::From {
-                        operation: name("GetUsagePlans")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("usagePlanId", "GetUsagePlans", "id")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("id")?],
                 ..read(
@@ -297,15 +218,7 @@ pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetVpcLink",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("vpcLinkId")?,
-                    Binding::From {
-                        operation: name("GetVpcLinks")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("vpcLinkId", "GetVpcLinks", "id")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("id")?],
                 ..read(
@@ -446,3 +359,9 @@ pub(in crate::overlay) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateUsagePlan",
     "UpdateVpcLink",
 ];
+
+reviewed_deferrals! {
+    "CreateApiKey" => Output("id, value, name, customerId, description, enabled, createdDate, lastUpdatedDate, stageKeys, tags", "Create an ApiKey resource."),
+    "GenerateClientCertificate" => Output("clientCertificateId, description, pemEncodedCertificate, createdDate, expirationDate, tags", "Generates a ClientCertificate resource."),
+    "GetSdkTypes" => Output("items", "Gets SDK types"),
+}

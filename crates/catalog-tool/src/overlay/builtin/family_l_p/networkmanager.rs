@@ -1,6 +1,5 @@
 use super::super::name;
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -81,7 +80,7 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetConnectAttachment",
             "GetDirectConnectGatewayAttachment",
@@ -89,13 +88,10 @@ const GROUPS: &[Group] = &[
             "GetTransitGatewayRouteTableAttachment",
             "GetVpcAttachment",
         ],
-        "Expansion requires request context (AttachmentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "AttachmentId",
     ),
-    Group::defer(
-        &["GetConnectPeer"],
-        "Expansion requires request context (ConnectPeerId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetConnectPeer"], "ConnectPeerId"),
+    Group::context(
         &[
             "GetConnectPeerAssociations",
             "GetCustomerGatewayAssociations",
@@ -107,9 +103,9 @@ const GROUPS: &[Group] = &[
             "GetTransitGatewayConnectPeerAssociations",
             "GetTransitGatewayRegistrations",
         ],
-        "Expansion requires request context (GlobalNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "GlobalNetworkId",
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetCoreNetwork",
             "GetCoreNetworkPolicy",
@@ -117,38 +113,26 @@ const GROUPS: &[Group] = &[
             "ListCoreNetworkPolicyVersions",
             "ListCoreNetworkPrefixListAssociations",
         ],
-        "Expansion requires request context (CoreNetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "CoreNetworkId",
     ),
-    Group::defer(
+    Group::context(
         &["GetCoreNetworkChangeEvents", "GetCoreNetworkChangeSet"],
-        "Expansion requires request context (CoreNetworkId, PolicyVersionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "CoreNetworkId, PolicyVersionId",
     ),
-    Group::defer(
+    Group::context(
         &["GetNetworkRoutes"],
-        "Expansion requires request context (GlobalNetworkId, RouteTableIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "GlobalNetworkId, RouteTableIdentifier",
     ),
-    Group::defer(
-        &["GetResourcePolicy", "ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetRouteAnalysis"],
-        "Expansion requires request context (GlobalNetworkId, RouteAnalysisId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetTransitGatewayPeering"],
-        "Expansion requires request context (PeeringId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &[
-            "ListAttachmentNatConfigurations",
-            "ListOrganizationServiceAccessStatus",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
+    Group::context(&["GetResourcePolicy", "ListTagsForResource"], "ResourceArn"),
+    Group::context(&["GetRouteAnalysis"], "GlobalNetworkId, RouteAnalysisId"),
+    Group::context(&["GetTransitGatewayPeering"], "PeeringId"),
+    Group::summary(&[
+        "ListAttachmentNatConfigurations",
+        "ListOrganizationServiceAccessStatus",
+    ]),
+    Group::context(
         &["ListCoreNetworkRoutingInformation"],
-        "Expansion requires request context (CoreNetworkId, SegmentName, EdgeLocation); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "CoreNetworkId, SegmentName, EdgeLocation",
     ),
     Group::defer(
         &["ListCoreNetworks"],
@@ -179,24 +163,20 @@ const GLOBAL_NETWORK_BINDING: &[(&str, &str, &str)] = &[(
 )];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "DescribeGlobalNetworks",
-        items: "GlobalNetworks",
-        id: Id::Arn("GlobalNetworkArn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["GlobalNetworkArn", "GlobalNetworkId", "State"],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListAttachments",
-        items: "Attachments",
-        id: Id::Key(&["AttachmentId"]),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::account_inventory(
+        "DescribeGlobalNetworks",
+        "GlobalNetworks",
+        Id::Arn("GlobalNetworkArn"),
+        Some(("NextToken", "NextToken")),
+        &["GlobalNetworkArn", "GlobalNetworkId", "State"],
+        Some("Tags"),
+    ),
+    Resource::account_inventory(
+        "ListAttachments",
+        "Attachments",
+        Id::Key(&["AttachmentId"]),
+        Some(("NextToken", "NextToken")),
+        &[
             "AttachmentId",
             "CoreNetworkId",
             "CoreNetworkArn",
@@ -207,34 +187,28 @@ const RESOURCES: &[Resource] = &[
             "SegmentName",
             "NetworkFunctionGroupName",
         ],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListConnectPeers",
-        items: "ConnectPeers",
-        id: Id::Key(&["ConnectPeerId"]),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+        Some("Tags"),
+    ),
+    Resource::account_inventory(
+        "ListConnectPeers",
+        "ConnectPeers",
+        Id::Key(&["ConnectPeerId"]),
+        Some(("NextToken", "NextToken")),
+        &[
             "ConnectPeerId",
             "CoreNetworkId",
             "ConnectAttachmentId",
             "ConnectPeerState",
             "SubnetArn",
         ],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListPeerings",
-        items: "Peerings",
-        id: Id::Key(&["PeeringId"]),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+        Some("Tags"),
+    ),
+    Resource::account_inventory(
+        "ListPeerings",
+        "Peerings",
+        Id::Key(&["PeeringId"]),
+        Some(("NextToken", "NextToken")),
+        &[
             "PeeringId",
             "CoreNetworkId",
             "CoreNetworkArn",
@@ -243,115 +217,104 @@ const RESOURCES: &[Resource] = &[
             "State",
             "ResourceArn",
         ],
-        tags: Some("Tags"),
-        bindings: &[],
-        fixed: &[],
-    },
+        Some("Tags"),
+    ),
     Resource {
-        operation: "GetSites",
-        items: "Sites",
-        id: Id::Arn("SiteArn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["SiteArn", "SiteId", "GlobalNetworkId", "State"],
-        tags: Some("Tags"),
         bindings: GLOBAL_NETWORK_BINDING,
-        fixed: &[],
+        ..Resource::account_inventory(
+            "GetSites",
+            "Sites",
+            Id::Arn("SiteArn"),
+            Some(("NextToken", "NextToken")),
+            &["SiteArn", "SiteId", "GlobalNetworkId", "State"],
+            Some("Tags"),
+        )
     },
     Resource {
-        operation: "GetDevices",
-        items: "Devices",
-        id: Id::Arn("DeviceArn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
-            "DeviceArn",
-            "DeviceId",
-            "GlobalNetworkId",
-            "Type",
-            "SiteId",
-            "State",
-        ],
-        tags: Some("Tags"),
         bindings: GLOBAL_NETWORK_BINDING,
-        fixed: &[],
+        ..Resource::account_inventory(
+            "GetDevices",
+            "Devices",
+            Id::Arn("DeviceArn"),
+            Some(("NextToken", "NextToken")),
+            &[
+                "DeviceArn",
+                "DeviceId",
+                "GlobalNetworkId",
+                "Type",
+                "SiteId",
+                "State",
+            ],
+            Some("Tags"),
+        )
     },
     Resource {
-        operation: "GetLinks",
-        items: "Links",
-        id: Id::Arn("LinkArn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
-            "LinkArn",
-            "LinkId",
-            "GlobalNetworkId",
-            "SiteId",
-            "Type",
-            "State",
-        ],
-        tags: Some("Tags"),
         bindings: GLOBAL_NETWORK_BINDING,
-        fixed: &[],
+        ..Resource::account_inventory(
+            "GetLinks",
+            "Links",
+            Id::Arn("LinkArn"),
+            Some(("NextToken", "NextToken")),
+            &[
+                "LinkArn",
+                "LinkId",
+                "GlobalNetworkId",
+                "SiteId",
+                "Type",
+                "State",
+            ],
+            Some("Tags"),
+        )
     },
     Resource {
-        operation: "GetConnections",
-        items: "Connections",
-        id: Id::Arn("ConnectionArn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
-            "ConnectionArn",
-            "ConnectionId",
-            "GlobalNetworkId",
-            "DeviceId",
-            "ConnectedDeviceId",
-            "LinkId",
-            "ConnectedLinkId",
-            "State",
-        ],
-        tags: Some("Tags"),
         bindings: GLOBAL_NETWORK_BINDING,
-        fixed: &[],
+        ..Resource::account_inventory(
+            "GetConnections",
+            "Connections",
+            Id::Arn("ConnectionArn"),
+            Some(("NextToken", "NextToken")),
+            &[
+                "ConnectionArn",
+                "ConnectionId",
+                "GlobalNetworkId",
+                "DeviceId",
+                "ConnectedDeviceId",
+                "LinkId",
+                "ConnectedLinkId",
+                "State",
+            ],
+            Some("Tags"),
+        )
     },
-    Resource {
-        operation: "ListContextStores",
-        items: "ContextStores",
-        id: Id::Arn("ContextStoreArn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["ContextStoreArn", "ContextStoreId", "GlobalNetworkId"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListSseConnectTransitGatewayAttachments",
-        items: "SseConnectTransitGatewayAttachments",
-        id: Id::Arn("SseConnectTransitGatewayAttachmentArn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &[
+    Resource::account_inventory(
+        "ListContextStores",
+        "ContextStores",
+        Id::Arn("ContextStoreArn"),
+        Some(("NextToken", "NextToken")),
+        &["ContextStoreArn", "ContextStoreId", "GlobalNetworkId"],
+        None,
+    ),
+    Resource::account_inventory(
+        "ListSseConnectTransitGatewayAttachments",
+        "SseConnectTransitGatewayAttachments",
+        Id::Arn("SseConnectTransitGatewayAttachmentArn"),
+        Some(("NextToken", "NextToken")),
+        &[
             "SseConnectTransitGatewayAttachmentArn",
             "SseConnectTransitGatewayAttachmentId",
             "SseConnectId",
             "State",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListSseConnects",
-        items: "SseConnects",
-        id: Id::Arn("SseConnectArn"),
-        scope: Scope::Account,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["SseConnectArn", "SseConnectId", "Description", "State"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
+    Resource::account_inventory(
+        "ListSseConnects",
+        "SseConnects",
+        Id::Arn("SseConnectArn"),
+        Some(("NextToken", "NextToken")),
+        &["SseConnectArn", "SseConnectId", "Description", "State"],
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

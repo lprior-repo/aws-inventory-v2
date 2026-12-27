@@ -1,62 +1,15 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "CreateImageBuilder",
-            &["Name", "InstanceType"],
-            "Creates an image builder. An image builder is a virtual machine that is used to create an image. The initial state of the builder is PENDING . When it is ready, the state is RUNNING .",
-        ),
-        (
-            "CreateUsageReportSubscription",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is S3BucketName, Schedule; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Creates a usage report subscription. Usage reports are generated daily.",
-            ),
-        ),
-        (
-            "DeleteUsageReportSubscription",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Disables usage report generation.",
-            ),
-        ),
-        (
-            "DescribeAppBlockBuilderAppBlockAssociations",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is AppBlockBuilderAppBlockAssociations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list that describes one or more app block builder associations.",
-            ),
-        ),
-    ])
-}
-
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        arn_listing(
             "DescribeAppBlockBuilders",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("AppBlockBuilders", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-        (
-            "DescribeAppBlocks",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("AppBlocks", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-        (
-            "DescribeApplicationFleetAssociations",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ApplicationFleetAssociations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list that describes one or more application fleet associations. Either ApplicationArn or FleetName must be specified.",
-            ),
-        ),
-        (
-            "DescribeApplications",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("Applications", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
+            "AppBlockBuilders",
+            "Arn",
+            "NextToken",
+        )?,
+        arn_listing("DescribeAppBlocks", "AppBlocks", "Arn", "NextToken")?,
+        arn_listing("DescribeApplications", "Applications", "Arn", "NextToken")?,
         (
             "DescribeDirectoryConfigs",
             OperationOverlay {
@@ -76,15 +29,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeEntitlements",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("StackName")?,
-                    Binding::From {
-                        operation: name("DescribeStacks")?,
-                        path: path("Name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("StackName", "DescribeStacks", "Name")?,
                 queryable: vec![path("StackName")?, path("Name")?],
                 ..read(
                     "Entitlements",
@@ -94,20 +39,8 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "DescribeFleets",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("Fleets", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-        (
-            "DescribeImageBuilders",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("ImageBuilders", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
+        arn_listing("DescribeFleets", "Fleets", "Arn", "NextToken")?,
+        arn_listing("DescribeImageBuilders", "ImageBuilders", "Arn", "NextToken")?,
     ])
 }
 
@@ -123,65 +56,19 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("Images", "Arn", Some(("NextToken", "NextToken")))?
             },
         ),
-        (
-            "DescribeStacks",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("Stacks", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-        (
+        arn_listing("DescribeStacks", "Stacks", "Arn", "NextToken")?,
+        key_listing(
             "DescribeUsageReportSubscriptions",
-            OperationOverlay {
-                queryable: vec![path("S3BucketName")?],
-                ..read(
-                    "UsageReportSubscriptions",
-                    Identity::Key(vec![path("S3BucketName")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
-            "DescribeUserStackAssociations",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is UserStackAssociations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list that describes the UserStackAssociation objects. You must specify either or both of the following: The stack name The user name (email address of the user associated with the stack) and the authentication type…",
-            ),
-        ),
-        (
-            "GetExportImageTask",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ExportImageTask; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves information about an export image task, including its current state, progress, and any error details.",
-            ),
-        ),
-        (
+            "UsageReportSubscriptions",
+            "S3BucketName",
+            "NextToken",
+        )?,
+        key_listing(
             "ListExportImageTasks",
-            OperationOverlay {
-                queryable: vec![path("TaskId")?],
-                ..read(
-                    "ExportImageTasks",
-                    Identity::Key(vec![path("TaskId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-    ])
-}
-
-pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "UntagResource",
-            &["ResourceArn", "TagKeys"],
-            "Disassociates one or more specified tags from the specified WorkSpaces Applications resource. To list the current tags for your resources, use ListTagsForResource . For more information about tags, see Tagging Your Resources in…",
-        ),
-        (
-            "UpdateFleet",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Fleet; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates the specified fleet. If the fleet is in the STOPPED state, you can update any attribute except the fleet name. If the fleet is in the RUNNING state, you can update the following based on the fleet type: Always-On and…",
-            ),
-        ),
+            "ExportImageTasks",
+            "TaskId",
+            "NextToken",
+        )?,
     ])
 }
 
@@ -258,3 +145,15 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateStack",
     "UpdateThemeForStack",
 ];
+
+reviewed_deferrals! {
+    "CreateImageBuilder" => Requires(&["Name", "InstanceType"], "Creates an image builder. An image builder is a virtual machine that is used to create an image. The initial state of the builder is PENDING . When it is ready, the state is RUNNING ."),
+    "CreateUsageReportSubscription" => Output("S3BucketName, Schedule", "Creates a usage report subscription. Usage reports are generated daily."),
+    "DeleteUsageReportSubscription" => Output("not an inventory record", "Disables usage report generation."),
+    "DescribeAppBlockBuilderAppBlockAssociations" => Output("AppBlockBuilderAppBlockAssociations", "Retrieves a list that describes one or more app block builder associations."),
+    "DescribeApplicationFleetAssociations" => Output("ApplicationFleetAssociations", "Retrieves a list that describes one or more application fleet associations. Either ApplicationArn or FleetName must be specified."),
+    "DescribeUserStackAssociations" => Output("UserStackAssociations", "Retrieves a list that describes the UserStackAssociation objects. You must specify either or both of the following: The stack name The user name (email address of the user associated with the stack) and the authentication type…"),
+    "GetExportImageTask" => Output("ExportImageTask", "Retrieves information about an export image task, including its current state, progress, and any error details."),
+    "UntagResource" => Requires(&["ResourceArn", "TagKeys"], "Disassociates one or more specified tags from the specified WorkSpaces Applications resource. To list the current tags for your resources, use ListTagsForResource . For more information about tags, see Tagging Your Resources in…"),
+    "UpdateFleet" => Output("Fleet", "Updates the specified fleet. If the fleet is in the STOPPED state, you can update any attribute except the fleet name. If the fleet is in the RUNNING state, you can update the following based on the fleet type: Always-On and…"),
+}

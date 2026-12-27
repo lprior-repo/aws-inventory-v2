@@ -1,149 +1,93 @@
 use super::super::construction::{Input, Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListOptimizationJobs",
         items: "OptimizationJobSummaries",
         identity: ResourceIdentity::Arn("OptimizationJobArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListPartnerApps",
         items: "Summaries",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListProcessingJobs",
         items: "ProcessingJobSummaries",
         identity: ResourceIdentity::Arn("ProcessingJobArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListProjects",
         items: "ProjectSummaryList",
         identity: ResourceIdentity::Arn("ProjectArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListResourceCatalogs",
         items: "ResourceCatalogs",
         identity: ResourceIdentity::Arn("ResourceCatalogArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListStudioLifecycleConfigs",
         items: "StudioLifecycleConfigs",
         identity: ResourceIdentity::Arn("StudioLifecycleConfigArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListTrainingJobs",
         items: "TrainingJobSummaries",
         identity: ResourceIdentity::Arn("TrainingJobArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListTrainingPlans",
         items: "TrainingPlanSummaries",
         identity: ResourceIdentity::Arn("TrainingPlanArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListTrainingSessions",
         items: "TrainingSessionSummaries",
         identity: ResourceIdentity::Arn("TrainingSessionArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListTransformJobs",
         items: "TransformJobSummaries",
         identity: ResourceIdentity::Arn("TransformJobArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListCapacityReservations",
         items: "CapacityReservationSummaries",
         identity: ResourceIdentity::Arn("SMCapacityReservationArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListGlobalInferenceGateways",
         items: "GlobalInferenceGatewaySummaries",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListInferenceRouters",
         items: "InferenceRouters",
         identity: ResourceIdentity::Arn("InferenceRouterArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListInferenceGateways",
         items: "InferenceGatewaySummaries",
         identity: ResourceIdentity::Correlated("Identifier", &["ClusterArn", "Namespace", "Name"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent(
             "Identifier",
             "ListGlobalInferenceGateways",
             "Arn",
         )],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
 ];

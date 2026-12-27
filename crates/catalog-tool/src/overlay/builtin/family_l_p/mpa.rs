@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -21,67 +20,40 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &["GetApprovalTeam"],
-        "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetIdentitySource"],
-        "Expansion requires request context (IdentitySourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetPolicyVersion"],
-        "Expansion requires request context (PolicyVersionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetApprovalTeam"], "Arn"),
+    Group::context(&["GetIdentitySource"], "IdentitySourceArn"),
+    Group::context(&["GetPolicyVersion"], "PolicyVersionArn"),
+    Group::context(
         &["GetResourcePolicy"],
-        "Expansion requires request context (ResourceArn, PolicyName, PolicyType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ResourceArn, PolicyName, PolicyType",
     ),
-    Group::defer(
-        &["GetSession"],
-        "Expansion requires request context (SessionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListPolicies"],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["ListPolicyVersions"],
-        "Expansion requires request context (PolicyArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetSession"], "SessionArn"),
+    Group::summary(&["ListPolicies"]),
+    Group::context(&["ListPolicyVersions"], "PolicyArn"),
+    Group::context(
         &["ListResourcePolicies", "ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "ResourceArn",
     ),
-    Group::defer(
-        &["ListSessions"],
-        "Expansion requires request context (ApprovalTeamArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["ListSessions"], "ApprovalTeamArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListApprovalTeams",
-        items: "ApprovalTeams",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Name", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListIdentitySources",
-        items: "IdentitySources",
-        id: Id::Arn("IdentitySourceArn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["IdentitySourceArn", "IdentitySourceType", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::regional_inventory(
+        "ListApprovalTeams",
+        "ApprovalTeams",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "Name", "Status"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListIdentitySources",
+        "IdentitySources",
+        Id::Arn("IdentitySourceArn"),
+        Some(("NextToken", "NextToken")),
+        &["IdentitySourceArn", "IdentitySourceType", "Status"],
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

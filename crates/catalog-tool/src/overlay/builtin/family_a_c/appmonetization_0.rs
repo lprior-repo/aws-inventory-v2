@@ -14,15 +14,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListOneTimePrices",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("appId")?,
-                    Binding::From {
-                        operation: name("ListApps")?,
-                        path: path("appId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("appId", "ListApps", "appId")?,
                 fixed: [(path("scope")?, FixedValue::String("live".to_owned()))]
                     .into_iter()
                     .collect(),
@@ -41,15 +33,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListPlans",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("appId")?,
-                    Binding::From {
-                        operation: name("ListApps")?,
-                        path: path("appId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("appId", "ListApps", "appId")?,
                 fixed: [(path("scope")?, FixedValue::String("live".to_owned()))]
                     .into_iter()
                     .collect(),

@@ -1,163 +1,118 @@
-use super::support::{
-    bound, correlated, inherited, inventory, key_paged, queried, reviewed_with_model_deferrals,
-    token,
-};
+use super::support::{corr, entries, kkey, op, reviewed_with_model_deferrals, tok};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "deadline",
-        vec![
-            queried(
-                key_paged("ListFarms", "farms", &["farmId"], "nextToken")?,
-                &["farmId", "kmsKeyArn", "displayName"],
-            )?,
-            queried(
-                key_paged(
-                    "ListLicenseEndpoints",
-                    "licenseEndpoints",
-                    &["licenseEndpointId"],
-                    "nextToken",
-                )?,
-                &["licenseEndpointId", "status", "statusMessage", "vpcId"],
-            )?,
-            queried(
-                key_paged("ListMonitors", "monitors", &["monitorId"], "nextToken")?,
-                &["monitorId", "roleArn", "displayName"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListFleets",
-                        "fleets",
-                        correlated(&["farmId"], &["fleetId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("farmId", "ListFarms", "farmId")],
-                )?,
-                &[
-                    "farmId",
-                    "fleetId",
-                    "displayName",
-                    "status",
-                    "statusMessage",
-                    "autoScalingStatus",
-                ],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListQueues",
-                        "queues",
-                        correlated(&["farmId"], &["queueId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("farmId", "ListFarms", "farmId")],
-                )?,
-                &["farmId", "queueId", "displayName", "status"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListLimits",
-                        "limits",
-                        correlated(&["farmId"], &["limitId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("farmId", "ListFarms", "farmId")],
-                )?,
-                &["farmId", "limitId", "displayName", "amountRequirementName"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListBudgets",
-                        "budgets",
-                        correlated(&["farmId"], &["budgetId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("farmId", "ListFarms", "farmId")],
-                )?,
-                &["budgetId", "displayName", "status"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListStorageProfiles",
-                        "storageProfiles",
-                        correlated(&["farmId"], &["storageProfileId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("farmId", "ListFarms", "farmId")],
-                )?,
-                &["storageProfileId", "displayName", "osFamily"],
-            )?,
-            queried(
-                inherited(
-                    bound(
-                        inventory(
-                            "ListQueueEnvironments",
-                            "environments",
-                            correlated(&["farmId", "queueId"], &["queueEnvironmentId"])?,
-                            token("nextToken", "nextToken")?,
-                        )?,
-                        &[("queueId", "ListQueues", "queueId")],
-                    )?,
-                    "farmId",
-                    "ListQueues",
-                    "farmId",
-                )?,
-                &["queueEnvironmentId", "name", "priority"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListQueueFleetAssociations",
-                        "queueFleetAssociations",
-                        correlated(&["farmId"], &["queueId", "fleetId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("farmId", "ListFarms", "farmId")],
-                )?,
-                &["queueId", "fleetId", "status"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListQueueLimitAssociations",
-                        "queueLimitAssociations",
-                        correlated(&["farmId"], &["queueId", "limitId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("farmId", "ListFarms", "farmId")],
-                )?,
-                &["queueId", "limitId", "status"],
-            )?,
-            queried(
-                inherited(
-                    bound(
-                        inventory(
-                            "ListVolumes",
-                            "volumes",
-                            correlated(&["farmId", "fleetId"], &["volumeId"])?,
-                            token("nextToken", "nextToken")?,
-                        )?,
-                        &[("fleetId", "ListFleets", "fleetId")],
-                    )?,
-                    "farmId",
-                    "ListFleets",
-                    "farmId",
-                )?,
-                &[
-                    "farmId",
-                    "fleetId",
-                    "volumeId",
-                    "state",
-                    "availabilityZoneId",
-                    "attachedWorkerId",
-                ],
-            )?,
-        ],
+        entries(&[
+            op("ListFarms", "farms", kkey(&["farmId"]), tok("nextToken")).query(&[
+                "farmId",
+                "kmsKeyArn",
+                "displayName",
+            ]),
+            op(
+                "ListLicenseEndpoints",
+                "licenseEndpoints",
+                kkey(&["licenseEndpointId"]),
+                tok("nextToken"),
+            )
+            .query(&["licenseEndpointId", "status", "statusMessage", "vpcId"]),
+            op(
+                "ListMonitors",
+                "monitors",
+                kkey(&["monitorId"]),
+                tok("nextToken"),
+            )
+            .query(&["monitorId", "roleArn", "displayName"]),
+            op(
+                "ListFleets",
+                "fleets",
+                corr(&["farmId"], &["fleetId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("farmId", "ListFarms", "farmId")])
+            .query(&[
+                "farmId",
+                "fleetId",
+                "displayName",
+                "status",
+                "statusMessage",
+                "autoScalingStatus",
+            ]),
+            op(
+                "ListQueues",
+                "queues",
+                corr(&["farmId"], &["queueId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("farmId", "ListFarms", "farmId")])
+            .query(&["farmId", "queueId", "displayName", "status"]),
+            op(
+                "ListLimits",
+                "limits",
+                corr(&["farmId"], &["limitId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("farmId", "ListFarms", "farmId")])
+            .query(&["farmId", "limitId", "displayName", "amountRequirementName"]),
+            op(
+                "ListBudgets",
+                "budgets",
+                corr(&["farmId"], &["budgetId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("farmId", "ListFarms", "farmId")])
+            .query(&["budgetId", "displayName", "status"]),
+            op(
+                "ListStorageProfiles",
+                "storageProfiles",
+                corr(&["farmId"], &["storageProfileId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("farmId", "ListFarms", "farmId")])
+            .query(&["storageProfileId", "displayName", "osFamily"]),
+            op(
+                "ListQueueEnvironments",
+                "environments",
+                corr(&["farmId", "queueId"], &["queueEnvironmentId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("queueId", "ListQueues", "queueId")])
+            .inherit(&[("farmId", "ListQueues", "farmId")])
+            .query(&["queueEnvironmentId", "name", "priority"]),
+            op(
+                "ListQueueFleetAssociations",
+                "queueFleetAssociations",
+                corr(&["farmId"], &["queueId", "fleetId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("farmId", "ListFarms", "farmId")])
+            .query(&["queueId", "fleetId", "status"]),
+            op(
+                "ListQueueLimitAssociations",
+                "queueLimitAssociations",
+                corr(&["farmId"], &["queueId", "limitId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("farmId", "ListFarms", "farmId")])
+            .query(&["queueId", "limitId", "status"]),
+            op(
+                "ListVolumes",
+                "volumes",
+                corr(&["farmId", "fleetId"], &["volumeId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("fleetId", "ListFleets", "fleetId")])
+            .inherit(&[("farmId", "ListFleets", "farmId")])
+            .query(&[
+                "farmId",
+                "fleetId",
+                "volumeId",
+                "state",
+                "availabilityZoneId",
+                "attachedWorkerId",
+            ]),
+        ])?,
         &[super::s_deadline_decisions_2::ENTRIES],
         &[],
         MODEL_DEFERRALS,

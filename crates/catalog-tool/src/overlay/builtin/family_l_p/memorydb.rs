@@ -1,12 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "BatchUpdateCluster",
             "CopySnapshot",
             "CreateACL",
@@ -35,58 +35,27 @@ const GROUPS: &[Group] = &[
             "UpdateSubnetGroup",
             "UpdateUser",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
-            "DescribeEngineVersions",
-            "DescribeEvents",
-            "DescribeMultiRegionParameterGroups",
-            "DescribeReservedNodes",
-            "DescribeReservedNodesOfferings",
-            "DescribeServiceUpdates",
-        ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["DescribeMultiRegionParameters"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (MultiRegionParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeParameters"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ParameterGroupName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListAllowedMultiRegionClusterUpdates"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (MultiRegionClusterName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListAllowedNodeTypeUpdates"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ClusterName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTags"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::summary(&[
+        "DescribeEngineVersions",
+        "DescribeEvents",
+        "DescribeMultiRegionParameterGroups",
+        "DescribeReservedNodes",
+        "DescribeReservedNodesOfferings",
+        "DescribeServiceUpdates",
+    ]),
+    Group::context(
+        &["DescribeMultiRegionParameters"],
+        "MultiRegionParameterGroupName",
+    ),
+    Group::context(&["DescribeParameters"], "ParameterGroupName"),
+    Group::context(
+        &["ListAllowedMultiRegionClusterUpdates"],
+        "MultiRegionClusterName",
+    ),
+    Group::context(&["ListAllowedNodeTypeUpdates"], "ClusterName"),
+    Group::context(&["ListTags"], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[

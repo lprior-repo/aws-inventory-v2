@@ -6,7 +6,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "ListTunnels",
         "tunnelSummaries",
         "tunnelArn",
-        Some(("nextToken", "nextToken")),
+        policy::NEXT_LOWER,
     )?];
     policy::finish(
         "iotsecuretunneling",
@@ -17,12 +17,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &["DescribeTunnel", "ListTagsForResource"];
+const DEFERRED: &[&str] = ops![
+    DescribeTunnel ListTagsForResource
+];
 
-const MUTATING: &[&str] = &[
-    "CloseTunnel",
-    "OpenTunnel",
-    "RotateTunnelAccessToken",
-    "TagResource",
-    "UntagResource",
+const MUTATING: &[&str] = ops![
+    CloseTunnel OpenTunnel RotateTunnelAccessToken TagResource UntagResource
 ];

@@ -15,33 +15,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeWorkspaceAuthentication",
-    "DescribeWorkspaceConfiguration",
-    "ListPermissions",
-    "ListTagsForResource",
-    "ListVersions",
-    "ListWorkspaceServiceAccountTokens",
-    "ListWorkspaceServiceAccounts",
+const DEFERRED: &[&str] = ops![
+    DescribeWorkspaceAuthentication DescribeWorkspaceConfiguration ListPermissions ListTagsForResource ListVersions ListWorkspaceServiceAccountTokens
+    ListWorkspaceServiceAccounts
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateLicense",
-    "CreateWorkspace",
-    "CreateWorkspaceApiKey",
-    "CreateWorkspaceServiceAccount",
-    "CreateWorkspaceServiceAccountToken",
-    "DeleteWorkspace",
-    "DeleteWorkspaceApiKey",
-    "DeleteWorkspaceServiceAccount",
-    "DeleteWorkspaceServiceAccountToken",
-    "DisassociateLicense",
-    "TagResource",
-    "UntagResource",
-    "UpdatePermissions",
-    "UpdateWorkspace",
-    "UpdateWorkspaceAuthentication",
-    "UpdateWorkspaceConfiguration",
+const MUTATING: &[&str] = ops![
+    AssociateLicense CreateWorkspace CreateWorkspaceApiKey CreateWorkspaceServiceAccount CreateWorkspaceServiceAccountToken DeleteWorkspace
+    DeleteWorkspaceApiKey DeleteWorkspaceServiceAccount DeleteWorkspaceServiceAccountToken DisassociateLicense TagResource UntagResource
+    UpdatePermissions UpdateWorkspace UpdateWorkspaceAuthentication UpdateWorkspaceConfiguration
 ];
 
-const SECRET: &[&str] = &["DescribeWorkspace", "ListWorkspaces"];
+const SECRET: &[&str] = ops![
+    DescribeWorkspace ListWorkspaces
+];

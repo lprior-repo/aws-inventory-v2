@@ -1,95 +1,59 @@
 use super::super::construction::{Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListGateways",
         items: "Gateways",
         identity: ResourceIdentity::Arn("GatewayARN"),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "ListFileShares",
         items: "FileShareInfoList",
         identity: ResourceIdentity::Arn("FileShareARN"),
-        token: Some(("Marker", "NextMarker")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::MARKER_NEXT_REGION
     },
     Inventory {
         operation: "ListFileSystemAssociations",
         items: "FileSystemAssociationSummaryList",
         identity: ResourceIdentity::Arn("FileSystemAssociationARN"),
-        token: Some(("Marker", "NextMarker")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::MARKER_NEXT_REGION
     },
     Inventory {
         operation: "ListTapePools",
         items: "PoolInfos",
         identity: ResourceIdentity::Arn("PoolARN"),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "ListTapes",
         items: "TapeInfos",
         identity: ResourceIdentity::Arn("TapeARN"),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "ListVolumes",
         items: "VolumeInfos",
         identity: ResourceIdentity::Arn("VolumeARN"),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeTapeArchives",
         items: "TapeArchives",
         identity: ResourceIdentity::Arn("TapeARN"),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "ListAutomaticTapeCreationPolicies",
         items: "AutomaticTapeCreationPolicyInfos",
         identity: ResourceIdentity::Arn("GatewayARN"),
-        token: None,
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NONE_REGION
     },
     Inventory {
         operation: "ListCacheReports",
         items: "CacheReportList",
         identity: ResourceIdentity::Arn("CacheReportARN"),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("Tags"),
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
 ];

@@ -1,8 +1,5 @@
-use super::{reviewed, wickr_plans_1};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::{Policy, reviewed, wickr_plans_1};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
@@ -13,76 +10,32 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ],
         &[
             (
-                DenyReason::Mutating,
-                &[
-                    "BatchCreateUser",
-                    "BatchDeleteUser",
-                    "CreateBot",
-                    "CreateDataRetentionBot",
-                    "CreateDataRetentionBotChallenge",
-                    "CreateNetwork",
-                    "CreateSecurityGroup",
-                    "DeleteBot",
-                    "DeleteDataRetentionBot",
-                    "DeleteNetwork",
-                    "DeleteSecurityGroup",
-                    "RegisterOidcConfig",
-                    "RegisterOidcConfigTest",
-                    "RegisterOpentdfConfig",
-                    "UpdateBot",
-                    "UpdateDataRetention",
-                    "UpdateGuestUser",
-                    "UpdateNetwork",
-                    "UpdateNetworkSettings",
-                    "UpdateSecurityGroup",
-                    "UpdateUser",
-                ],
+                "BatchCreateUser BatchDeleteUser CreateBot CreateDataRetentionBot CreateDataRetentionBotChallenge CreateNetwork CreateSecurityGroup DeleteBot DeleteDataRetentionBot DeleteNetwork DeleteSecurityGroup RegisterOidcConfig RegisterOidcConfigTest RegisterOpentdfConfig UpdateBot UpdateDataRetention UpdateGuestUser UpdateNetwork UpdateNetworkSettings UpdateSecurityGroup UpdateUser",
+                Policy::Mutating,
             ),
-            (DenyReason::Secret, &["GetOidcInfo", "GetOpentdfConfig"]),
-        ],
-        &[
+            ("GetOidcInfo GetOpentdfConfig", Policy::Secret),
+            ("BatchLookupUserUname", Policy::Missing("networkId, unames")),
+            ("BatchReinviteUser", Policy::Missing("networkId, userIds")),
             (
-                "Missing executable inventory binding for networkId, unames: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["BatchLookupUserUname"],
+                "BatchResetDevicesForUser",
+                Policy::Missing("networkId, userId, appIds"),
             ),
             (
-                "Missing executable inventory binding for networkId, userIds: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["BatchReinviteUser"],
+                "BatchToggleUserSuspendStatus",
+                Policy::Missing("networkId, suspend, userIds"),
+            ),
+            ("GetBot", Policy::Missing("networkId, botId")),
+            (
+                "GetBotsCount GetDataRetentionBot GetGuestUserHistoryCount GetNetworkSettings GetUsersCount ListBlockedGuestUsers ListBots ListGuestUsers ListSecurityGroups ListUsers",
+                Policy::Missing("networkId"),
             ),
             (
-                "Missing executable inventory binding for networkId, userId, appIds: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["BatchResetDevicesForUser"],
+                "GetSecurityGroup ListSecurityGroupUsers",
+                Policy::Missing("networkId, groupId"),
             ),
             (
-                "Missing executable inventory binding for networkId, suspend, userIds: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["BatchToggleUserSuspendStatus"],
-            ),
-            (
-                "Missing executable inventory binding for networkId, botId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["GetBot"],
-            ),
-            (
-                "Missing executable inventory binding for networkId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &[
-                    "GetBotsCount",
-                    "GetDataRetentionBot",
-                    "GetGuestUserHistoryCount",
-                    "GetNetworkSettings",
-                    "GetUsersCount",
-                    "ListBlockedGuestUsers",
-                    "ListBots",
-                    "ListGuestUsers",
-                    "ListSecurityGroups",
-                    "ListUsers",
-                ],
-            ),
-            (
-                "Missing executable inventory binding for networkId, groupId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["GetSecurityGroup", "ListSecurityGroupUsers"],
-            ),
-            (
-                "Missing executable inventory binding for networkId, userId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["GetUser", "ListDevicesForUser"],
+                "GetUser ListDevicesForUser",
+                Policy::Missing("networkId, userId"),
             ),
         ],
     )
