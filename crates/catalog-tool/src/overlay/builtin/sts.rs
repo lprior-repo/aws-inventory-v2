@@ -1,6 +1,11 @@
+use super::lowering::{keys, operations, plan};
+use crate::overlay::Paginator;
+
 super::lowering::reviewed_service! {
     "sts", "2026-11-14", "Automated model review; no human approval";
-    plans [part_0];
+    plans operations! {
+        "GetCallerIdentity" => plan!(Enumerate Account "$", keys(&["Account"])?, Paginator::None),
+    }?;
     deny {
         Secret => [
             GetDelegatedAccessToken, GetFederationToken, GetScopedCredentials, GetWebIdentityToken,

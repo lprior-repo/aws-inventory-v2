@@ -18,49 +18,44 @@ macro_rules! plans {
     };
 }
 
+macro_rules! reviewed_service {
+    ($name:literal, $rows:expr; $($kind:ident $(($detail:expr))? => $names:literal;)+) => {
+        pub(super) fn overlay() -> Result<super::ServiceOverlay, super::NameError> {
+            super::reviewed(
+                $name,
+                super::rows::compiled($rows)?,
+                &[$(($names, super::Policy::$kind $(($detail))?)),+],
+            )
+        }
+    };
+}
+
 mod tag_plans;
 mod taxsettings;
 mod textract;
-mod textract_plans_1;
 mod timestream_influxdb;
 mod transcribe;
-mod transcribe_plans_1;
 mod transcribe_streaming;
 mod transfer;
-mod transfer_plans_1;
-mod transfer_plans_2;
 mod translate;
-mod translate_plans_1;
 mod trustedadvisor;
 mod uxc;
 mod verifiedpermissions;
-mod verifiedpermissions_plans_1;
 mod voice_id;
 mod vpc_lattice;
-mod vpc_lattice_plans_1;
-mod vpc_lattice_plans_2;
 mod waf;
 mod wafv2;
 mod wellarchitected;
-mod wellarchitected_plans_1;
 mod wickr;
-mod wickr_plans_1;
 mod wisdom;
-mod wisdom_plans_1;
 mod workdocs;
 mod workmail;
-mod workmail_plans_1;
 mod workmailmessageflow;
 mod workspaces;
 mod workspaces_instances;
-mod workspaces_instances_plans_1;
-mod workspaces_plans_1;
 mod workspaces_thin_client;
-mod workspaces_thin_client_plans_1;
 mod workspaces_web;
-mod workspaces_web_plans_1;
 mod xray;
-mod xray_plans_1;
 
 use super::lowering::{deferred as defer, denied as deny};
 use super::{lowering, name, path};

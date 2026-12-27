@@ -172,6 +172,8 @@ pub enum LifecycleCsvError {
     FutureObservation,
 }
 
+reserve_error!(LifecycleCsvError => Allocation);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LifecycleRow<'resource, 'state> {
     resource_id: &'resource str,
@@ -247,9 +249,7 @@ pub fn encode_lifecycle_csv(
     let rows = project_lifecycle(view, observations, share_safe)?;
     let capacity = output_capacity(&rows)?;
     let mut output = String::new();
-    output
-        .try_reserve_exact(capacity)
-        .map_err(|_| LifecycleCsvError::Allocation)?;
+    output.try_reserve_exact(capacity)?;
     output.push_str(LIFECYCLE_CSV_HEADER);
     for row in &rows {
         append_row(&mut output, row)?;
@@ -263,9 +263,7 @@ fn ordered_observations<'observations, 'resource, 'source, 'state>(
 {
     let mut ordered: Vec<&'observations LifecycleObservation<'resource, 'source, 'state>> =
         Vec::new();
-    ordered
-        .try_reserve_exact(observations.len())
-        .map_err(|_| LifecycleCsvError::Allocation)?;
+    ordered.try_reserve_exact(observations.len())?;
     ordered.extend(observations.iter());
     ordered.sort_unstable_by(|left, right| {
         left.resource
@@ -319,8 +317,7 @@ fn build_rows<'safe, 'state>(
     section_complete: bool,
 ) -> Result<Vec<LifecycleRow<'safe, 'state>>, LifecycleCsvError> {
     let mut rows = Vec::new();
-    rows.try_reserve_exact(resources.len())
-        .map_err(|_| LifecycleCsvError::Allocation)?;
+    rows.try_reserve_exact(resources.len())?;
     let mut next_observation = observations.iter().peekable();
     for (resource, resource_id) in resources.iter().zip(resource_ids) {
         let resource_key = resource.resource();
@@ -428,9 +425,7 @@ fn validate_share_projection<'safe>(
     let mut safe_rows = safe_inventory_rows(share_safe, resources.len())?;
     safe_rows.sort_unstable_by(|left, right| safe_identity(left).cmp(&safe_identity(right)));
     let mut resource_ids = Vec::new();
-    resource_ids
-        .try_reserve_exact(resources.len())
-        .map_err(|_| LifecycleCsvError::Allocation)?;
+    resource_ids.try_reserve_exact(resources.len())?;
     for resource in resources {
         let key = resource.resource();
         let identity = resource_identity(key);
@@ -467,8 +462,7 @@ fn safe_inventory_rows<'safe>(
         });
     }
     let mut rows = Vec::new();
-    rows.try_reserve_exact(expected_len)
-        .map_err(|_| LifecycleCsvError::Allocation)?;
+    rows.try_reserve_exact(expected_len)?;
     for row in share_safe.inventory_resources() {
         if rows.len() == expected_len {
             return Err(LifecycleCsvError::ShareProjectionMismatch);
@@ -516,8 +510,7 @@ fn validate_unique_resource_ids(
     resources: &[ResourceCoverageEvidence<'_>],
 ) -> Result<(), LifecycleCsvError> {
     let mut ids = Vec::new();
-    ids.try_reserve_exact(resources.len())
-        .map_err(|_| LifecycleCsvError::Allocation)?;
+    ids.try_reserve_exact(resources.len())?;
     ids.extend(
         resources
             .iter()

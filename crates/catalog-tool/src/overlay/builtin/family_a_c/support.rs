@@ -245,14 +245,6 @@ pub(super) fn expanded_correlated(
     })
 }
 
-macro_rules! plans {
-    ($part:ident { $($entry:expr,)+ }) => {
-        pub(super) fn $part() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-            Ok(vec![$($entry),+])
-        }
-    };
-}
-
 macro_rules! project {
     ($base:expr, [$($query:expr),*]
         $(, fixed: $fixed:expr)?
@@ -275,35 +267,42 @@ macro_rules! project {
     };
 }
 
-pub(super) use super::super::lowering::model_deferrals;
-pub(super) use {plans, project};
+macro_rules! service_policy {
+    ($name:literal; $(calls $part:ident [$($entry:expr,)+])?
+        $(review { $($operation:literal => $kind:ident($fields:expr, $excerpt:literal),)+ })?
+        $(model [$($model:ident,)+])?
+    ) => {
+        use super::support::*;
+        pub(super) const NAME: &str = $name;
+        pub(super) const MODEL_DEFERRALS: &[&str] = &[$($(stringify!($model)),+)?];
+        $(fn $part() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
+            Ok(vec![$($entry),+])
+        })?
+        pub(super) fn overlay(service_name: &str) -> Result<ServiceOverlay, NameError> {
+            const REVIEWS: &[(&str, Review)] = &[
+                $($(($operation, Review::$kind($fields, $excerpt))),+)?
+            ];
+            reviewed_service(service_name, service_policy!(@plans $($part)?), REVIEWS, MODEL_DEFERRALS)
+        }
+    };
+    (@plans $part:ident) => { $part()? };
+    (@plans) => { Vec::new() };
+}
 
 pub(super) enum Review {
     Requires(&'static [&'static str], &'static str),
     Output(&'static str, &'static str),
 }
 
-macro_rules! reviewed_deferrals {
-    ($($operation:literal => $kind:ident($fields:expr, $excerpt:literal),)+) => {
-        pub(super) const REVIEWS: &[(&str, Review)] = &[
-            $(($operation, Review::$kind($fields, $excerpt)),)+
-        ];
-    };
-}
-
-pub(super) use reviewed_deferrals;
-
-use super::super::lowering::{Operation, Plans};
+use super::super::lowering::Operation;
 
 pub(super) fn reviewed_service(
     name: &str,
-    plans: &[Plans],
-    reviews: &[&[(&'static str, Review)]],
+    mut operations: Vec<Operation>,
+    reviews: &[(&'static str, Review)],
     model_deferrals: &[&'static str],
 ) -> Result<ServiceOverlay, NameError> {
-    let mut operations = lowering::collect_plans(plans)?;
-    for group in reviews {
-        operations.extend(group.iter().map(|&(operation, ref review)| {
+    operations.extend(reviews.iter().map(|&(operation, ref review)| {
             let policy = match review {
                 Review::Requires(fields, excerpt) => deferred_missing_binding(fields, excerpt),
                 Review::Output(fields, excerpt) => OperationOverlay {
@@ -315,8 +314,7 @@ pub(super) fn reviewed_service(
                 },
             };
             (operation, policy)
-        }));
-    }
+    }));
     operations.extend(
         model_deferrals
             .iter()

@@ -2524,12 +2524,9 @@ pub struct ConsumerAssessment {
 
 #[cfg(not(inventory_verus))]
 impl ConsumerAssessment {
-    pub fn items(&self) -> &[AssessmentItem] {
-        &self.items
-    }
-
-    pub fn publication(&self) -> &[AssessmentItem] {
-        &self.publication
+    read_fields! {
+        borrow items: &[AssessmentItem];
+        borrow publication: &[AssessmentItem];
     }
 }
 

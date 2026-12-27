@@ -368,12 +368,9 @@ impl<'key> FinanceAttributionReport<'key> {
         &self.totals
     }
 
-    pub const fn graph_coverage(&self) -> Option<SnapshotCoverage> {
-        self.graph_coverage
-    }
-
-    pub const fn complete_attribution(&self) -> Option<bool> {
-        self.complete_attribution
+    read_fields! {
+        const_value graph_coverage: Option<SnapshotCoverage>;
+        const_value complete_attribution: Option<bool>;
     }
 
     pub fn annualization(&self) -> Option<&Annualization<'key>> {

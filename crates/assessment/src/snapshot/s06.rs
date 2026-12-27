@@ -263,9 +263,9 @@ impl<'a> AuthoritySnapshot<'a> {
         let scope_count = u32::try_from(self.scopes.len())
             .map_err(|_| AuthorityCodecError::Invalid("scope count exceeds index range"))?;
         let mut encoder = Encoder::new(AuthorityWriter(Vec::new()));
-        encoder.array(5).map_err(encode_error)?;
-        encoder.u8(AUTHORITY_WIRE_VERSION).map_err(encode_error)?;
-        encoder.u32(self.resource_count).map_err(encode_error)?;
+        encoder.array(5)?;
+        encoder.u8(AUTHORITY_WIRE_VERSION)?;
+        encoder.u32(self.resource_count)?;
         encode_array(&mut encoder, self.scopes.len())?;
         self.scopes
             .iter()
@@ -275,9 +275,9 @@ impl<'a> AuthoritySnapshot<'a> {
             let wire_link = decision::parent_link_wire_transition(*link, scope_count).ok_or(
                 AuthorityCodecError::Invalid("parent link scope index out of range"),
             )?;
-            encoder.array(2).map_err(encode_error)?;
-            encoder.u32(wire_link.parent_scope).map_err(encode_error)?;
-            encoder.u32(wire_link.child_scope).map_err(encode_error)?;
+            encoder.array(2)?;
+            encoder.u32(wire_link.parent_scope)?;
+            encoder.u32(wire_link.child_scope)?;
             Ok::<(), AuthorityCodecError>(())
         })?;
         encode_array(&mut encoder, self.retirement_members.len())?;
@@ -332,7 +332,7 @@ fn encode_array(
 ) -> Result<(), AuthorityCodecError> {
     let count = u64::try_from(count)
         .map_err(|_| AuthorityCodecError::Invalid("array count exceeds CBOR limit"))?;
-    encoder.array(count).map_err(encode_error)?;
+    encoder.array(count)?;
     Ok(())
 }
 
@@ -351,8 +351,8 @@ fn encode_scope(
     encoder: &mut Encoder<AuthorityWriter>,
     scope: &AuthorityScope<'_>,
 ) -> Result<(), AuthorityCodecError> {
-    encoder.array(4).map_err(encode_error)?;
-    encoder.bytes(scope.key).map_err(encode_error)?;
+    encoder.array(4)?;
+    encoder.bytes(scope.key)?;
     encode_array(encoder, scope.sweeps.len())?;
     scope
         .sweeps
@@ -653,10 +653,12 @@ fn read_array(decoder: &mut Decoder<'_>, expected: u64) -> Result<(), AuthorityC
     }
 }
 
-fn encode_error(error: minicbor::encode::Error<AuthorityCodecError>) -> AuthorityCodecError {
-    match error.into_write() {
-        Some(error) => error,
-        None => AuthorityCodecError::Invalid("CBOR encoding failed"),
+impl From<minicbor::encode::Error<AuthorityCodecError>> for AuthorityCodecError {
+    fn from(error: minicbor::encode::Error<Self>) -> Self {
+        match error.into_write() {
+            Some(error) => error,
+            None => Self::Invalid("CBOR encoding failed"),
+        }
     }
 }
 

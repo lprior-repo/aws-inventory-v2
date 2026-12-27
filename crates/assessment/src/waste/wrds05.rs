@@ -605,26 +605,14 @@ pub struct AssessmentRow {
 
 #[cfg(not(inventory_verus))]
 impl AssessmentRow {
-    pub const fn subject(&self) -> &[u8; 32] {
-        &self.subject
-    }
-    pub const fn check(&self) -> CheckId {
-        self.check
-    }
-    pub const fn evidence(&self) -> DbEvidence {
-        self.evidence
-    }
-    pub const fn rates(&self) -> Rates {
-        self.rates
-    }
-    pub const fn savings_threshold(&self) -> i128 {
-        self.savings_threshold
-    }
-    pub const fn cleanup_guards(&self) -> CleanupGuards {
-        self.cleanup_guards
-    }
-    pub const fn classification(&self) -> Classification {
-        self.classification
+    read_fields! {
+        const_borrow subject: &[u8; 32];
+        const_value check: CheckId;
+        const_value evidence: DbEvidence;
+        const_value rates: Rates;
+        const_value savings_threshold: i128;
+        const_value cleanup_guards: CleanupGuards;
+        const_value classification: Classification;
     }
 }
 

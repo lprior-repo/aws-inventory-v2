@@ -668,26 +668,14 @@ impl<'a> ClassifiedResource<'a> {
         classified
     }
 
-    pub fn subject(&self) -> &'a [u8] {
-        self.subject
-    }
-    pub fn resource(&self) -> Option<&'a ResourceKey> {
-        self.resource
-    }
-    pub fn period(&self) -> u64 {
-        self.period
-    }
-    pub fn check(&self) -> CheckId {
-        self.check
-    }
-    pub fn evidence(&self) -> Wec204Evidence {
-        self.evidence
-    }
-    pub fn evidence_reference(&self) -> EvidenceReference {
-        self.evidence_reference
-    }
-    pub fn classification(&self) -> Classification {
-        self.classification
+    read_fields! {
+        value subject: &'a [u8];
+        value resource: Option<&'a ResourceKey>;
+        value period: u64;
+        value check: CheckId;
+        value evidence: Wec204Evidence;
+        value evidence_reference: EvidenceReference;
+        value classification: Classification;
     }
 
     pub fn publish(&self) -> Publication<'a> {
@@ -717,26 +705,14 @@ pub struct Wec204SavingsRow<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> Wec204SavingsRow<'a> {
-    pub fn subject(&self) -> &'a [u8] {
-        self.subject
-    }
-    pub fn resource(&self) -> Option<&'a ResourceKey> {
-        self.resource
-    }
-    pub fn period(&self) -> u64 {
-        self.period
-    }
-    pub fn check(&self) -> CheckId {
-        self.check
-    }
-    pub fn evidence(&self) -> Wec204Evidence {
-        self.evidence
-    }
-    pub fn evidence_reference(&self) -> EvidenceReference {
-        self.evidence_reference
-    }
-    pub fn monthly_savings(&self) -> i128 {
-        self.monthly_savings
+    read_fields! {
+        value subject: &'a [u8];
+        value resource: Option<&'a ResourceKey>;
+        value period: u64;
+        value check: CheckId;
+        value evidence: Wec204Evidence;
+        value evidence_reference: EvidenceReference;
+        value monthly_savings: i128;
     }
 }
 
@@ -777,26 +753,14 @@ pub struct Unpriced<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> Unpriced<'a> {
-    pub fn subject(&self) -> &'a [u8] {
-        self.subject
-    }
-    pub fn resource(&self) -> Option<&'a ResourceKey> {
-        self.resource
-    }
-    pub fn period(&self) -> u64 {
-        self.period
-    }
-    pub fn check(&self) -> CheckId {
-        self.check
-    }
-    pub fn evidence(&self) -> Wec204Evidence {
-        self.evidence
-    }
-    pub fn evidence_reference(&self) -> EvidenceReference {
-        self.evidence_reference
-    }
-    pub fn reason(&self) -> UnpricedReason {
-        self.reason
+    read_fields! {
+        value subject: &'a [u8];
+        value resource: Option<&'a ResourceKey>;
+        value period: u64;
+        value check: CheckId;
+        value evidence: Wec204Evidence;
+        value evidence_reference: EvidenceReference;
+        value reason: UnpricedReason;
     }
 }
 

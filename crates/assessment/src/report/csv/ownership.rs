@@ -44,6 +44,8 @@ pub enum OwnershipCsvError {
     Field(#[from] FieldError),
 }
 
+reserve_error!(OwnershipCsvError => Allocation);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrivateExportAuthorization(PrivateExportSelection);
 
@@ -359,9 +361,7 @@ fn encode_share_safe_ownership_csv_with_capacity(
     capacity: usize,
 ) -> Result<String, OwnershipCsvError> {
     let mut output = String::new();
-    output
-        .try_reserve_exact(capacity)
-        .map_err(|_| OwnershipCsvError::Allocation)?;
+    output.try_reserve_exact(capacity)?;
     output.push_str(OWNERSHIP_CSV_HEADER);
     for safe in report.inventory_resources() {
         let resource = SafeCsvResource {
@@ -400,9 +400,7 @@ fn safe_output_capacity(
         let output_id = safe.resource_id();
         let resource_id = output_id.unwrap_or("");
         if !resource_id.is_empty() {
-            identities
-                .try_reserve(1)
-                .map_err(|_| OwnershipCsvError::Allocation)?;
+            identities.try_reserve(1)?;
             identities.push(resource_id);
         }
         let coverage = safe_coverage(safe);
@@ -486,9 +484,7 @@ fn order_assignments<'a>(
 ) -> Result<Vec<OwnershipAssignment<'a>>, OwnershipCsvError> {
     validate_owner_assignments(assignments)?;
     let mut ordered = Vec::new();
-    ordered
-        .try_reserve_exact(assignments.len())
-        .map_err(|_| OwnershipCsvError::Allocation)?;
+    ordered.try_reserve_exact(assignments.len())?;
     ordered.extend(assignments.iter().copied());
     ordered.sort_unstable_by(compare_assignments);
     ordered.dedup();
@@ -503,9 +499,7 @@ fn encode_ordered_resources(
     capacity: usize,
 ) -> Result<String, OwnershipCsvError> {
     let mut output = String::new();
-    output
-        .try_reserve_exact(capacity)
-        .map_err(|_| OwnershipCsvError::Allocation)?;
+    output.try_reserve_exact(capacity)?;
     output.push_str(OWNERSHIP_CSV_HEADER);
     write_rows(&mut output, resources, assignments, policy.expose_owners)?;
     Ok(output)
@@ -552,9 +546,7 @@ fn collect_resources<'a>(
         return Err(OwnershipCsvError::TooManyResources);
     }
     let mut resources = Vec::new();
-    resources
-        .try_reserve_exact(evidence_count)
-        .map_err(|_| OwnershipCsvError::Allocation)?;
+    resources.try_reserve_exact(evidence_count)?;
     for evidence in section.resource_coverage() {
         resources.push(ResourceRow {
             resource: evidence.resource(),

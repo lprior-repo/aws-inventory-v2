@@ -1,6 +1,6 @@
 use super::{
     AuthorityCodecError as Error, AuthoritySnapshot, AuthorityWriter, MAX_AUTHORITY_PREFIXES,
-    MAX_SCOPES, RecordOutcome, decision, encode_error, outcome_code,
+    MAX_SCOPES, RecordOutcome, decision, outcome_code,
 };
 use minicbor::{Decoder, Encoder};
 
@@ -78,20 +78,20 @@ impl<'a> SweepOutcome<'a> {
     }
 
     pub(super) fn encode(&self, out: &mut Encoder<AuthorityWriter>) -> Result<(), Error> {
-        out.array(7).map_err(encode_error)?;
-        out.str(self.sweep_id).map_err(encode_error)?;
-        out.u8(outcome_code(self.outcome)).map_err(encode_error)?;
-        out.bool(self.authority_complete).map_err(encode_error)?;
+        out.array(7)?;
+        out.str(self.sweep_id)?;
+        out.u8(outcome_code(self.outcome))?;
+        out.bool(self.authority_complete)?;
         let count = u64::try_from(self.selected_prefixes.len())
             .map_err(|_| Error::Invalid("array count exceeds CBOR limit"))?;
-        out.array(count).map_err(encode_error)?;
+        out.array(count)?;
         self.selected_prefixes.iter().try_for_each(|prefix| {
-            out.str(prefix).map_err(encode_error)?;
+            out.str(prefix)?;
             Ok::<(), Error>(())
         })?;
-        out.u64(self.generation).map_err(encode_error)?;
-        out.u64(self.authority_generation).map_err(encode_error)?;
-        out.u64(self.sequence).map_err(encode_error)?;
+        out.u64(self.generation)?;
+        out.u64(self.authority_generation)?;
+        out.u64(self.sequence)?;
         Ok(())
     }
 
@@ -567,15 +567,15 @@ impl<'a> SweepEvidence<'a> {
     }
 
     fn encode(&self, out: &mut Encoder<AuthorityWriter>) -> Result<(), Error> {
-        out.str(self.observed_sweep).map_err(encode_error)?;
+        out.str(self.observed_sweep)?;
         let count = u64::try_from(self.completed_sweeps.len())
             .map_err(|_| Error::Invalid("array count exceeds CBOR limit"))?;
-        out.array(count).map_err(encode_error)?;
+        out.array(count)?;
         self.completed_sweeps.iter().try_for_each(|sweep| {
-            out.str(sweep).map_err(encode_error)?;
+            out.str(sweep)?;
             Ok::<(), Error>(())
         })?;
-        out.u8(self.missing_complete).map_err(encode_error)?;
+        out.u8(self.missing_complete)?;
         Ok(())
     }
 
@@ -632,10 +632,10 @@ impl<'a> ScopeMember<'a> {
     }
 
     pub(super) fn encode(&self, out: &mut Encoder<AuthorityWriter>) -> Result<(), Error> {
-        out.array(6).map_err(encode_error)?;
-        out.u32(self.child_scope).map_err(encode_error)?;
-        out.str(self.member_id).map_err(encode_error)?;
-        out.str(self.activated_sweep).map_err(encode_error)?;
+        out.array(6)?;
+        out.u32(self.child_scope)?;
+        out.str(self.member_id)?;
+        out.str(self.activated_sweep)?;
         self.evidence.encode(out)
     }
 
@@ -702,16 +702,15 @@ impl<'a> ResourceScope<'a> {
     pub(super) fn encode(&self, out: &mut Encoder<AuthorityWriter>) -> Result<(), Error> {
         out.array(
             u64::try_from(self.wire_fields()).map_err(|_| Error::Invalid("row size overflow"))?,
-        )
-        .map_err(encode_error)?;
-        out.u32(self.scope).map_err(encode_error)?;
-        out.u32(self.resource).map_err(encode_error)?;
-        out.i64(self.last_seen).map_err(encode_error)?;
+        )?;
+        out.u32(self.scope)?;
+        out.u32(self.resource)?;
+        out.i64(self.last_seen)?;
         self.evidence.encode(out)?;
         if let Some(edge) = &self.edge_retirement {
             edge.encode(out)?;
         } else if self.parent_identity.is_some() {
-            out.null().map_err(encode_error)?;
+            out.null()?;
         }
         if let Some(identity) = &self.parent_identity {
             identity.encode(out)?;

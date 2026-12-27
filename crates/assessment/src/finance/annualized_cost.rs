@@ -1,7 +1,7 @@
 use crate::finance::cost_trend::{
     CostTrend, PeriodCoverage, PointValue, TrendPoint, TrendScope, TrendSeries,
 };
-use crate::finance::cur_line::BillingPeriod;
+use crate::finance::cur_line::{BillingPeriod, month_from_ordinal, month_ordinal};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
 use std::ops::{AddAssign, Mul, Neg};
 use thiserror::Error;
@@ -37,11 +37,9 @@ impl<'a> ObservationWindow<'a> {
         }
     }
 
-    pub const fn start(self) -> BillingPeriod<'a> {
-        self.start
-    }
-    pub const fn end(self) -> BillingPeriod<'a> {
-        self.end
+    read_fields! {
+        const_take start: BillingPeriod<'a>;
+        const_take end: BillingPeriod<'a>;
     }
 
     pub const fn is_zero_duration(self) -> bool {
@@ -639,14 +637,9 @@ fn verified_period_rate(
 }
 
 fn period_at(start: BillingPeriod<'_>, offset: u8) -> Option<(u16, u8)> {
-    let month_index = u32::from(start.year())
-        .checked_mul(12)?
-        .checked_add(u32::from(start.month().checked_sub(1)?))?
-        .checked_add(u32::from(offset))?;
-    Some((
-        u16::try_from(month_index / 12).ok()?,
-        u8::try_from(month_index.checked_rem(12)?.checked_add(1)?).ok()?,
-    ))
+    month_ordinal(start.year(), start.month())?
+        .checked_add(u32::from(offset))
+        .and_then(month_from_ordinal)
 }
 
 fn classify_unavailability<'a>(

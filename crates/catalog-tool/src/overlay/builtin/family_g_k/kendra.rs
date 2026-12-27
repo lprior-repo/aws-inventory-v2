@@ -44,16 +44,12 @@ reviewed_service! {
 }
 
 fn child(items: &str, id: &str) -> Result<OperationOverlay, NameError> {
-    policy::bound_listing(
-        items,
-        Identity::CorrelatedKey(vec![
+    listing!(
+        items, Identity::CorrelatedKey(vec![
             IdentityField::Request(MemberPath::new("IndexId")?),
             IdentityField::Selected(MemberPath::selected(id)?),
-        ]),
-        policy::NEXT,
-        "IndexId",
-        "ListIndices",
-        "Id",
+        ]), policy::NEXT,
         &[id],
+        bind: ("IndexId", "ListIndices", "Id"),
     )
 }

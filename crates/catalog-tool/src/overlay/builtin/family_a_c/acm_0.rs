@@ -1,99 +1,104 @@
-use super::support::*;
 use crate::overlay::{
     ExecutionBranch, TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndpointSelector,
 };
 
-plans! { part_0 {
-    ("DescribeCertificate", project!(
-            super::regional_arn("Certificate", "CertificateArn", None)?, ["CertificateArn"],
-            exclude: paths(&["Certificate.DomainValidationOptions.ValidationEmails", "Certificate.RenewalSummary.DomainValidationOptions.ValidationEmails"])?,
-            expand: from_binding("CertificateArn", "ListCertificates", "CertificateArn")?)),
-    ("GetAcmeExternalAccountBindingCredentials", denied(DenyReason::Secret)),
-    ("GetInventoryConfiguration", deferred("No reviewed inventory identity or safe configuration read binding is available.")),
-    ("GetInventoryInsights", deferred("No reviewed inventory root or endpoint contract is available.")),
-    ("ListAcmeDomainValidations", arn_expanded("AcmeDomainValidations", "AcmeDomainValidationArn", NEXT_TOKEN_UPPER, &["AcmeDomainValidationArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
-    arn_listing("ListAcmeEndpoints", "AcmeEndpoints", "AcmeEndpointArn", "NextToken")?,
-}}
-
-plans! { part_1 {
-    ("ListAcmeExternalAccountBindings", arn_expanded("ExternalAccountBindings", "AcmeExternalAccountBindingArn", NEXT_TOKEN_UPPER, &["AcmeExternalAccountBindingArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
-    ("ListInventoryFindings", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable finding identity is available.")),
-    ("ListInventoryRelatedResources", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable related-resource identity is available.")),
-    ("ListInventoryUsages", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable usage identity is available.")),
-    ("ListCertificates", project!(
-            super::regional_arn("CertificateSummaryList", "CertificateArn", NEXT_TOKEN_UPPER)?, ["CertificateArn"],
-            fixed: fixed([
-                (
-                    "Includes.keyTypes",
-                    FixedValue::Strings(owned_strings(&[
-                        "RSA_1024",
-                        "RSA_2048",
-                        "RSA_3072",
-                        "RSA_4096",
-                        "EC_prime256v1",
-                        "EC_secp384r1",
-                        "EC_secp521r1",
-                    ])),
-                ),
-                (
-                    "CertificateKeyPairOrigins",
-                    FixedValue::Strings(owned_strings(&[
-                        "AWS_MANAGED",
-                        "CUSTOMER_PROVIDED",
-                        "ACME",
-                    ])),
-                ),
-            ])?,
-            branches: vec![
-                ExecutionBranch {
-                    discriminator: "default_hierarchy".to_owned(),
-                    fixed: Default::default(),
-                    bind: Default::default(),
-                    emission: None,
-                    row_policy: None,
-                    scope: Scope::Region,
-                    request_region: None,
+service_policy! { "acm";
+    calls part_1 [
+        ("DescribeCertificate", project!(
+                super::regional_arn("Certificate", "CertificateArn", None)?, ["CertificateArn"],
+                exclude: paths(&["Certificate.DomainValidationOptions.ValidationEmails", "Certificate.RenewalSummary.DomainValidationOptions.ValidationEmails"])?,
+                expand: from_binding("CertificateArn", "ListCertificates", "CertificateArn")?)),
+        ("GetAcmeExternalAccountBindingCredentials", denied(DenyReason::Secret)),
+        ("GetInventoryConfiguration", deferred("No reviewed inventory identity or safe configuration read binding is available.")),
+        ("GetInventoryInsights", deferred("No reviewed inventory root or endpoint contract is available.")),
+        ("ListAcmeDomainValidations", arn_expanded("AcmeDomainValidations", "AcmeDomainValidationArn", NEXT_TOKEN_UPPER, &["AcmeDomainValidationArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
+        arn_listing("ListAcmeEndpoints", "AcmeEndpoints", "AcmeEndpointArn", "NextToken")?,
+        ("ListAcmeExternalAccountBindings", arn_expanded("ExternalAccountBindings", "AcmeExternalAccountBindingArn", NEXT_TOKEN_UPPER, &["AcmeExternalAccountBindingArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
+        ("ListInventoryFindings", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable finding identity is available.")),
+        ("ListInventoryRelatedResources", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable related-resource identity is available.")),
+        ("ListInventoryUsages", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable usage identity is available.")),
+        ("ListCertificates", project!(
+                super::regional_arn("CertificateSummaryList", "CertificateArn", NEXT_TOKEN_UPPER)?, ["CertificateArn"],
+                fixed: fixed([
+                    (
+                        "Includes.keyTypes",
+                        FixedValue::Strings(owned_strings(&[
+                            "RSA_1024",
+                            "RSA_2048",
+                            "RSA_3072",
+                            "RSA_4096",
+                            "EC_prime256v1",
+                            "EC_secp384r1",
+                            "EC_secp521r1",
+                        ])),
+                    ),
+                    (
+                        "CertificateKeyPairOrigins",
+                        FixedValue::Strings(owned_strings(&[
+                            "AWS_MANAGED",
+                            "CUSTOMER_PROVIDED",
+                            "ACME",
+                        ])),
+                    ),
+                ])?,
+                branches: vec![
+                    ExecutionBranch {
+                        discriminator: "default_hierarchy".to_owned(),
+                        fixed: Default::default(),
+                        bind: Default::default(),
+                        emission: None,
+                        row_policy: None,
+                        scope: Scope::Region,
+                        request_region: None,
+                    },
+                    ExecutionBranch {
+                        discriminator: "amazon_n2".to_owned(),
+                        fixed: fixed_strings(
+                            "RootHierarchyTypes",
+                            &["N2_AMAZON_MANAGED", "N2_SFG2_AMAZON_MANAGED"],
+                        )?,
+                        bind: Default::default(),
+                        emission: None,
+                        row_policy: None,
+                        scope: Scope::Region,
+                        request_region: None,
+                    },
+                ])),
+        ("ListTagsForCertificate", TagEndpoint {
+                parents: vec![TagEndpointParent {
+                    operation: name("ListCertificates")?,
+                    request: TagEndpointRequest::Member {
+                        input: path("CertificateArn")?,
+                        parent: path("CertificateArn")?,
+                    },
+                }],
+                selector: TagEndpointSelector::List {
+                    path: path("Tags")?,
+                    key: path("Key")?,
+                    value: path("Value")?,
                 },
-                ExecutionBranch {
-                    discriminator: "amazon_n2".to_owned(),
-                    fixed: fixed_strings(
-                        "RootHierarchyTypes",
-                        &["N2_AMAZON_MANAGED", "N2_SFG2_AMAZON_MANAGED"],
-                    )?,
-                    bind: Default::default(),
-                    emission: None,
-                    row_policy: None,
-                    scope: Scope::Region,
-                    request_region: None,
-                },
-            ])),
-    ("ListTagsForCertificate", TagEndpoint {
-            parents: vec![TagEndpointParent {
-                operation: name("ListCertificates")?,
-                request: TagEndpointRequest::Member {
-                    input: path("CertificateArn")?,
-                    parent: path("CertificateArn")?,
-                },
-            }],
-            selector: TagEndpointSelector::List {
-                path: path("Tags")?,
-                key: path("Key")?,
-                value: path("Value")?,
-            },
-        }
-        .operation(Scope::Region, Paginator::None)?),
-    ("SearchInventory", deferred("No reviewed inventory root or stable search-result identity is available.")),
-}}
-
-model_deferrals! { pub(super),
-    CreateAcmeDomainValidation, CreateAcmeEndpoint, CreateAcmeExternalAccountBinding,
-    DeleteAcmeDomainValidation, DeleteAcmeEndpoint, DeleteAcmeExternalAccountBinding,
-    DeleteCertificate, DescribeAcmeAccount, DescribeAcmeDomainValidation, DescribeAcmeEndpoint,
-    DescribeAcmeExternalAccountBinding, ExportCertificate, GetCertificate, ImportCertificate,
-    ListAcmeAccounts, ListCertificateDomainValidations, ListTagsForResource,
-    RemoveTagsFromCertificate, RequestCertificate, ResendValidationEmail, RevokeAcmeAccount,
-    RevokeAcmeExternalAccountBinding, RevokeCertificate, UntagResource, UpdateAcmeDomainValidation,
-    UpdateAcmeEndpoint, UpdateCertificateOptions,
+            }
+            .operation(Scope::Region, Paginator::None)?),
+        ("SearchInventory", deferred("No reviewed inventory root or stable search-result identity is available.")),
+    ]
+    review {
+        "AddTagsToCertificate" => Requires(&["CertificateArn", "Tags"], "Adds one or more tags to an ACM certificate. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . You specify the certificate on input by…"),
+        "GetAccountConfiguration" => Output("ExpiryEvents", "Returns the account configuration options associated with an Amazon Web Services account."),
+        "PutAccountConfiguration" => Requires(&["IdempotencyToken"], "Adds or modifies account-level configurations in ACM. The supported configuration option is DaysBeforeExpiry . This option specifies the number of days prior to certificate expiration when ACM starts generating EventBridge…"),
+        "RenewCertificate" => Requires(&["CertificateArn"], "Renews an eligible ACM certificate . In order to renew your Amazon Web Services Private CA certificates with ACM, you must first grant the ACM service principal permission to do so . For more information, see Testing Managed…"),
+        "SearchCertificates" => Output("Results", "Retrieves a list of certificates matching search criteria. You can filter certificates by X.509 attributes and ACM specific properties like certificate status, type and renewal eligibility. This operation provides more flexible…"),
+        "TagResource" => Requires(&["ResourceArn", "Tags"], "Adds one or more tags to an ACM resource. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . Use this action for all ACM resource types…"),
+    }
+    model [
+        CreateAcmeDomainValidation, CreateAcmeEndpoint, CreateAcmeExternalAccountBinding,
+        DeleteAcmeDomainValidation, DeleteAcmeEndpoint, DeleteAcmeExternalAccountBinding,
+        DeleteCertificate, DescribeAcmeAccount, DescribeAcmeDomainValidation, DescribeAcmeEndpoint,
+        DescribeAcmeExternalAccountBinding, ExportCertificate, GetCertificate, ImportCertificate,
+        ListAcmeAccounts, ListCertificateDomainValidations, ListTagsForResource,
+        RemoveTagsFromCertificate, RequestCertificate, ResendValidationEmail, RevokeAcmeAccount,
+        RevokeAcmeExternalAccountBinding, RevokeCertificate, UntagResource, UpdateAcmeDomainValidation,
+        UpdateAcmeEndpoint, UpdateCertificateOptions,
+    ]
 }
 
 #[cfg(test)]
@@ -180,13 +185,4 @@ mod tests {
         assert_eq!(default.scope, Scope::Region);
         Ok(())
     }
-}
-
-reviewed_deferrals! {
-    "AddTagsToCertificate" => Requires(&["CertificateArn", "Tags"], "Adds one or more tags to an ACM certificate. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . You specify the certificate on input by…"),
-    "GetAccountConfiguration" => Output("ExpiryEvents", "Returns the account configuration options associated with an Amazon Web Services account."),
-    "PutAccountConfiguration" => Requires(&["IdempotencyToken"], "Adds or modifies account-level configurations in ACM. The supported configuration option is DaysBeforeExpiry . This option specifies the number of days prior to certificate expiration when ACM starts generating EventBridge…"),
-    "RenewCertificate" => Requires(&["CertificateArn"], "Renews an eligible ACM certificate . In order to renew your Amazon Web Services Private CA certificates with ACM, you must first grant the ACM service principal permission to do so . For more information, see Testing Managed…"),
-    "SearchCertificates" => Output("Results", "Retrieves a list of certificates matching search criteria. You can filter certificates by X.509 attributes and ACM specific properties like certificate status, type and renewal eligibility. This operation provides more flexible…"),
-    "TagResource" => Requires(&["ResourceArn", "Tags"], "Adds one or more tags to an ACM resource. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . Use this action for all ACM resource types…"),
 }

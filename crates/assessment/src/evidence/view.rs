@@ -166,13 +166,7 @@ pub struct ScopeOutcomeEvidence<'a> {
 }
 
 impl<'a> ScopeOutcomeEvidence<'a> {
-    pub fn new(scope: &'a ScopeKey, outcome: ScopeOutcome, evidence_source: &'a [u8]) -> Self {
-        Self {
-            scope,
-            outcome,
-            evidence_source,
-        }
-    }
+    new_from_fields!(pub (scope: &'a ScopeKey, outcome: ScopeOutcome, evidence_source: &'a [u8]));
 
     read_fields! {
         value scope: &'a ScopeKey;
@@ -190,19 +184,12 @@ pub struct ScopeExplanation<'a> {
 }
 
 impl<'a> ScopeExplanation<'a> {
-    pub fn new(
+    new_from_fields!(pub (
         outcome: ScopeOutcome,
         scope: &'a ScopeKey,
         evidence_source: &'a [u8],
         explanation: &'a [u8],
-    ) -> Self {
-        Self {
-            outcome,
-            scope,
-            evidence_source,
-            explanation,
-        }
-    }
+    ));
 
     read_fields! {
         value outcome: ScopeOutcome;
@@ -228,19 +215,12 @@ pub struct ResourceCoverageEvidence<'a> {
 }
 
 impl<'a> ResourceCoverageEvidence<'a> {
-    pub fn new(
+    new_from_fields!(pub (
         resource: &'a ResourceKey,
         eligibility: Eligibility,
         observed: bool,
         evidence_source: &'a [u8],
-    ) -> Self {
-        Self {
-            resource,
-            eligibility,
-            observed,
-            evidence_source,
-        }
-    }
+    ));
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures
@@ -312,12 +292,9 @@ impl<'a> SectionView<'a> {
         self.status
     }
 
-    pub fn findings(&self) -> &[FindingView<'a>] {
-        &self.findings
-    }
-
-    pub fn eligible_resources(&self) -> ResourceDenominator {
-        self.eligible_resources
+    read_fields! {
+        borrow findings: &[FindingView<'a>];
+        value eligible_resources: ResourceDenominator;
     }
 
     pub fn observed_resources(&self) -> Option<u32> {

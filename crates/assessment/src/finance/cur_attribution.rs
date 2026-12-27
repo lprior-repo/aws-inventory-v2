@@ -49,12 +49,9 @@ pub struct AttributedContribution<'bill, 'line, 'data> {
 }
 
 impl<'bill, 'line, 'data> AttributedContribution<'bill, 'line, 'data> {
-    pub const fn contribution(&self) -> &'bill BillContribution<'bill, 'line> {
-        self.contribution
-    }
-
-    pub const fn attribution(&self) -> &Attribution<'data> {
-        &self.attribution
+    read_fields! {
+        const_value contribution: &'bill BillContribution<'bill, 'line>;
+        const_borrow attribution: &Attribution<'data>;
     }
 
     pub fn key(&self) -> BillKey<'line> {
@@ -95,12 +92,9 @@ pub struct AttributionReport<'bill, 'line, 'data> {
 }
 
 impl<'bill, 'line, 'data> AttributionReport<'bill, 'line, 'data> {
-    pub fn source_bill(&self) -> &'bill BillReconciliation<'bill, 'line> {
-        self.source_bill
-    }
-
-    pub fn contributions(&self) -> &[AttributedContribution<'bill, 'line, 'data>] {
-        &self.contributions
+    read_fields! {
+        value source_bill: &'bill BillReconciliation<'bill, 'line>;
+        borrow contributions: &[AttributedContribution<'bill, 'line, 'data>];
     }
 
     pub fn totals(&self) -> &[BillTotal<'line>] {
@@ -111,12 +105,9 @@ impl<'bill, 'line, 'data> AttributionReport<'bill, 'line, 'data> {
         self.contributions.len()
     }
 
-    pub const fn matched_count(&self) -> usize {
-        self.matched_count
-    }
-
-    pub const fn unresolved_count(&self) -> usize {
-        self.unresolved_count
+    read_fields! {
+        const_value matched_count: usize;
+        const_value unresolved_count: usize;
     }
 
     pub fn is_complete_attribution(&self) -> bool {
@@ -137,12 +128,9 @@ impl<'bill, 'line, 'data> AttributionReport<'bill, 'line, 'data> {
         self.source_bill.source_evidence()
     }
 
-    pub const fn graph_coverage(&self) -> SnapshotCoverage {
-        self.graph_coverage
-    }
-
-    pub const fn inventory_generation(&self) -> Option<[u8; 32]> {
-        self.inventory_generation
+    read_fields! {
+        const_value graph_coverage: SnapshotCoverage;
+        const_value inventory_generation: Option<[u8; 32]>;
     }
 
     pub const fn is_provisional(&self) -> bool {
@@ -341,12 +329,9 @@ impl InventoryFreshness {
         }
     }
 
-    pub const fn report_as_of(&self) -> EpochMillis {
-        self.report_as_of
-    }
-
-    pub const fn max_age_ms(&self) -> u64 {
-        self.max_age_ms
+    read_fields! {
+        const_value report_as_of: EpochMillis;
+        const_value max_age_ms: u64;
     }
 
     fn max_age_within_epoch_range(&self) -> i64 {

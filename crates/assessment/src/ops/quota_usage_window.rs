@@ -30,12 +30,9 @@ impl UtcWindow {
         Ok(Self { start, end })
     }
 
-    pub fn start(&self) -> OffsetDateTime {
-        self.start
-    }
-
-    pub fn end(&self) -> OffsetDateTime {
-        self.end
+    read_fields! {
+        value start: OffsetDateTime;
+        value end: OffsetDateTime;
     }
 }
 
@@ -50,12 +47,9 @@ impl QuotaUsagePoint {
         Self { timestamp, usage }
     }
 
-    pub const fn timestamp(&self) -> OffsetDateTime {
-        self.timestamp
-    }
-
-    pub const fn usage(&self) -> Option<QuotaQuantity> {
-        self.usage
+    read_fields! {
+        const_value timestamp: OffsetDateTime;
+        const_value usage: Option<QuotaQuantity>;
     }
 }
 
@@ -116,12 +110,9 @@ impl<'rows, 'points> Iterator for ObservationIter<'rows, 'points> {
 }
 
 impl<'a> QuotaUsageWindow<'a> {
-    pub const fn window(&self) -> &UtcWindow {
-        &self.window
-    }
-
-    pub const fn unit(&self) -> &'a QuotaUnit {
-        self.unit
+    read_fields! {
+        const_borrow window: &UtcWindow;
+        const_value unit: &'a QuotaUnit;
     }
 
     pub fn observation_count(&self) -> usize {

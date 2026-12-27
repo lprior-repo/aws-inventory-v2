@@ -1,6 +1,5 @@
 use super::{
     AuthorityWriter, Error, MembershipInterval, ResourceScope, RetirementIndex, SweepIndex,
-    encode_error,
 };
 use crate::snapshot::codec::resource_key_valid;
 use crate::snapshot::s06::{
@@ -34,9 +33,9 @@ impl<'a> ParentResourceIdentity<'a> {
     }
 
     pub(super) fn encode(&self, out: &mut Encoder<AuthorityWriter>) -> Result<(), Error> {
-        out.array(4).map_err(encode_error)?;
+        out.array(4)?;
         for field in self.fields() {
-            out.str(field).map_err(encode_error)?;
+            out.str(field)?;
         }
         Ok(())
     }
@@ -119,14 +118,14 @@ impl<'a> EdgeOwnerCensus<'a> {
     }
 
     fn encode(&self, out: &mut Encoder<AuthorityWriter>) -> Result<(), Error> {
-        out.array(11).map_err(encode_error)?;
+        out.array(11)?;
         for value in self.texts() {
-            out.str(value).map_err(encode_error)?;
+            out.str(value)?;
         }
         for value in self.counts_and_indices() {
-            out.u32(value).map_err(encode_error)?;
+            out.u32(value)?;
         }
-        out.bool(self.complete_at_drain).map_err(encode_error)?;
+        out.bool(self.complete_at_drain)?;
         Ok(())
     }
 
@@ -193,10 +192,10 @@ impl<'a> EdgeRetirement<'a> {
     }
 
     pub(super) fn encode(&self, out: &mut Encoder<AuthorityWriter>) -> Result<(), Error> {
-        out.array(7).map_err(encode_error)?;
-        out.u32(self.parent_scope).map_err(encode_error)?;
+        out.array(7)?;
+        out.u32(self.parent_scope)?;
         for field in self.text_fields() {
-            out.str(field).map_err(encode_error)?;
+            out.str(field)?;
         }
         self.owner_census.encode(out)
     }

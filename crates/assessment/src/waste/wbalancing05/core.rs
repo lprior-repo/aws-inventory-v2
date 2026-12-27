@@ -249,26 +249,14 @@ pub struct RateProvenance {
 
 #[cfg(not(inventory_verus))]
 impl RateProvenance {
-    pub const fn source_sha256(&self) -> &[u8; 32] {
-        &self.source_sha256
-    }
-    pub const fn product(&self) -> PriceUnit {
-        self.product
-    }
-    pub const fn verification(&self) -> RateVerification {
-        self.verification
-    }
-    pub const fn currency(&self) -> [u8; 3] {
-        self.currency
-    }
-    pub const fn rate_date(&self) -> RateDate {
-        self.rate_date
-    }
-    pub const fn interval(&self) -> Interval {
-        self.interval
-    }
-    pub const fn region(&self) -> RegionBinding {
-        self.region
+    read_fields! {
+        const_borrow source_sha256: &[u8; 32];
+        const_value product: PriceUnit;
+        const_value verification: RateVerification;
+        const_value currency: [u8; 3];
+        const_value rate_date: RateDate;
+        const_value interval: Interval;
+        const_value region: RegionBinding;
     }
 }
 

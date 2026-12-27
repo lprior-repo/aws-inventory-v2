@@ -105,6 +105,8 @@ pub enum PdfError {
     InvalidOffset,
 }
 
+reserve_error!(PdfError => Allocation);
+
 #[derive(Clone, Copy)]
 struct FindingLine<'a> {
     rank: u32,
@@ -747,9 +749,7 @@ fn safe_byte_text(values: &[serde_json::Value], field: &'static str) -> Result<S
     }
     let capacity = values.len().checked_mul(4).ok_or(PdfError::TooManyBytes)?;
     let mut output = String::new();
-    output
-        .try_reserve_exact(capacity)
-        .map_err(|_| PdfError::Allocation)?;
+    output.try_reserve_exact(capacity)?;
     for value in values {
         let byte = value
             .as_u64()
@@ -863,7 +863,7 @@ fn retain_key_finding<'a>(
             .pop()
             .ok_or(PdfError::MalformedField { field: "finding" })?;
     } else {
-        findings.try_reserve(1).map_err(|_| PdfError::Allocation)?;
+        findings.try_reserve(1)?;
     }
     findings.insert(position, candidate);
     Ok(())
@@ -946,8 +946,7 @@ fn append_finding(lines: &mut Vec<String>, finding: &FindingLine<'_>) -> Result<
         .len()
         .checked_mul(4)
         .ok_or(PdfError::TooManyBytes)?;
-    rule.try_reserve_exact(rule_bytes)
-        .map_err(|_| PdfError::Allocation)?;
+    rule.try_reserve_exact(rule_bytes)?;
     for byte in finding.rule_id {
         let value = byte
             .as_u64()

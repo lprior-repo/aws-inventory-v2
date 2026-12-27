@@ -44,12 +44,9 @@ pub struct EksMilestone {
 }
 
 impl EksMilestone {
-    pub fn version(&self) -> EksVersion {
-        self.version
-    }
-
-    pub fn standard_end(&self) -> &StandardSupportEnd {
-        &self.standard_end
+    read_fields! {
+        value version: EksVersion;
+        borrow standard_end: &StandardSupportEnd;
     }
 
     pub fn extended_end(&self) -> Option<&ExtendedSupportEnd> {

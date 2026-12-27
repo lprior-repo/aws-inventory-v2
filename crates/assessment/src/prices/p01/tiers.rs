@@ -107,17 +107,11 @@ pub struct TierCharge<'a> {
 }
 
 impl<'a> TierCharge<'a> {
-    pub const fn unit(&self) -> Unit {
-        self.unit
-    }
-    pub const fn amount(&self) -> Money {
-        self.amount
-    }
-    pub const fn rate_date(&self) -> PriceDate {
-        self.rate_date
-    }
-    pub const fn tiers(&self) -> &'a [RateTier] {
-        self.tiers
+    read_fields! {
+        const_value unit: Unit;
+        const_value amount: Money;
+        const_value rate_date: PriceDate;
+        const_value tiers: &'a [RateTier];
     }
 }
 

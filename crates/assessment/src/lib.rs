@@ -18,6 +18,24 @@ fn try_vec<T, E>(capacity: usize, allocation_error: E) -> Result<Vec<T>, E> {
     Ok(values)
 }
 
+macro_rules! reserve_error {
+    ($error:ident => $variant:ident) => {
+        impl From<std::collections::TryReserveError> for $error {
+            fn from(_: std::collections::TryReserveError) -> Self {
+                Self::$variant
+            }
+        }
+    };
+}
+
+macro_rules! new_from_fields {
+    ($vis:vis $($qualifier:ident)? ($($field:ident: $ty:ty),+ $(,)?)) => {
+        $vis $($qualifier)? fn new($($field: $ty),+) -> Self {
+            Self { $($field),+ }
+        }
+    };
+}
+
 macro_rules! read_fields {
     ($($mode:ident $field:ident: $ty:ty;)+) => {
         $(read_fields!(@$mode $field: $ty);)+

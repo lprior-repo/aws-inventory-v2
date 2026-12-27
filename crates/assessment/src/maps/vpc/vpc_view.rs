@@ -8,7 +8,9 @@ use super::route_facts::{
 };
 use std::collections::HashSet;
 
-use crate::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence};
+use crate::maps::graph::{
+    CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence, endpoint_matches_key,
+};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use crate::snapshot::s18::{CompleteInventory, InventoryMembership, SnapshotError};
 use inventory_core::catalog::runtime::RuntimeCatalog;
@@ -80,13 +82,6 @@ fn endpoint_for_key(key: &ResourceKey) -> Result<Endpoint<'_>, VpcError> {
     .map_err(|_| GraphError::InvalidEndpoint.into())
 }
 
-fn endpoint_matches_key(endpoint: Endpoint<'_>, key: &ResourceKey) -> bool {
-    endpoint.account() == key.account.as_str()
-        && endpoint.region() == key.region.as_str()
-        && endpoint.kind() == key.kind.as_str()
-        && endpoint.id() == key.id.as_str()
-}
-
 fn same_scope(left: Endpoint<'_>, right: Endpoint<'_>) -> bool {
     left.account() == right.account() && left.region() == right.region()
 }
@@ -124,12 +119,9 @@ pub struct VpcEdge<'a> {
 }
 
 impl<'a> VpcEdge<'a> {
-    pub fn verified(self) -> bool {
-        self.verified
-    }
-
-    pub fn outcome(self) -> &'a ReferenceOutcome<'a> {
-        self.outcome
+    read_fields! {
+        take verified: bool;
+        take outcome: &'a ReferenceOutcome<'a>;
     }
 }
 

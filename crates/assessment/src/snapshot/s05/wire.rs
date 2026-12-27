@@ -48,20 +48,16 @@ pub(super) fn write_endpoint<W: Write>(
     encoder: &mut Encoder<W>,
     endpoint: &Endpoint<'_>,
 ) -> Result<(), CodecError> {
-    encoder.array(4).map_err(|_| CodecError::Encode)?;
-    encoder
-        .str(endpoint.account)
-        .map_err(|_| CodecError::Encode)?;
-    encoder
-        .str(endpoint.region)
-        .map_err(|_| CodecError::Encode)?;
-    encoder.str(endpoint.kind).map_err(|_| CodecError::Encode)?;
-    encoder.str(endpoint.id).map_err(|_| CodecError::Encode)?;
+    encoder.array(4)?;
+    encoder.str(endpoint.account)?;
+    encoder.str(endpoint.region)?;
+    encoder.str(endpoint.kind)?;
+    encoder.str(endpoint.id)?;
     Ok(())
 }
 
 pub(super) fn decode_endpoint<'a>(decoder: &mut Decoder<'a>) -> Result<Endpoint<'a>, CodecError> {
-    if decoder.array().map_err(|_| CodecError::Malformed)? != Some(4) {
+    if decoder.array()? != Some(4) {
         return Err(CodecError::Malformed);
     }
     let account = read_text(decoder, 12, CodecError::Endpoint)?;
@@ -74,29 +70,23 @@ pub(super) fn decode_endpoint<'a>(decoder: &mut Decoder<'a>) -> Result<Endpoint<
 pub(super) fn decode_outcome<'a>(
     decoder: &mut Decoder<'a>,
 ) -> Result<ReferenceOutcome<'a>, CodecError> {
-    if decoder.array().map_err(|_| CodecError::Malformed)? != Some(8) {
+    if decoder.array()? != Some(8) {
         return Err(CodecError::Malformed);
     }
-    if decoder.u8().map_err(|_| CodecError::Malformed)? != VERSION {
+    if decoder.u8()? != VERSION {
         return Err(CodecError::Version);
     }
-    let status = decoder.u8().map_err(|_| CodecError::Malformed)?;
+    let status = decoder.u8()?;
     if !status_admitted(status) {
         return Err(CodecError::Resolution);
     }
     let from = decode_endpoint(decoder)?;
     let relation = read_text(decoder, 128, CodecError::Relation)?;
-    let provenance = provenance_from_code(decoder.u8().map_err(|_| CodecError::Malformed)?)
-        .ok_or(CodecError::Provenance)?;
+    let provenance = provenance_from_code(decoder.u8()?).ok_or(CodecError::Provenance)?;
     let target = decode_reference(decoder)?;
     let resolution = decode_resolution(decoder, &target, status)?;
-    let evidence_count = usize::try_from(
-        decoder
-            .array()
-            .map_err(|_| CodecError::Malformed)?
-            .ok_or(CodecError::Malformed)?,
-    )
-    .map_err(|_| CodecError::Evidence)?;
+    let evidence_count = usize::try_from(decoder.array()?.ok_or(CodecError::Malformed)?)
+        .map_err(|_| CodecError::Evidence)?;
     if !evidence_count_admitted(evidence_count) {
         return Err(CodecError::Evidence);
     }
@@ -128,13 +118,8 @@ pub(super) fn decode_resolution<'a>(
     target: &Reference<'_>,
     status: u8,
 ) -> Result<Resolution<'a>, CodecError> {
-    let count = usize::try_from(
-        decoder
-            .array()
-            .map_err(|_| CodecError::Malformed)?
-            .ok_or(CodecError::Malformed)?,
-    )
-    .map_err(|_| CodecError::Resolution)?;
+    let count = usize::try_from(decoder.array()?.ok_or(CodecError::Malformed)?)
+        .map_err(|_| CodecError::Resolution)?;
     if !resolution_shape_admitted(status, count) {
         return Err(CodecError::Resolution);
     }

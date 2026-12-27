@@ -1,4 +1,4 @@
-use super::p01::{Currency, DecimalScaled, Money, PriceError, Unit, UsageQuantity};
+use super::p01::{Currency, DecimalScaled, Money, PriceError, Unit, UsageQuantity, decimal_units};
 use super::p02::{MAX_RATES, PriceIndex, PriceInstant, SkuOffer};
 use super::p03::{TieredPrice, TieredPriceError, price_tiered_usage};
 use super::rate::{RateQuery, RateResolveError, ResolvedRate, resolve_rate};
@@ -172,12 +172,9 @@ impl StoragePrice<'_> {
             && attribute(self.capacity_offer, CUR_USAGE_TYPE_ATTRIBUTE) == Some(usage)
     }
 
-    pub const fn effective_interval(&self) -> (PriceInstant, Option<PriceInstant>) {
-        self.effective_interval
-    }
-
-    pub const fn total(&self) -> Money {
-        self.total
+    read_fields! {
+        const_value effective_interval: (PriceInstant, Option<PriceInstant>);
+        const_value total: Money;
     }
 }
 
@@ -576,9 +573,9 @@ fn price_dimension<'a>(
             if rates.len() >= MAX_RATES {
                 return Err(StoragePricingError::Pricing(TieredPriceError::TooManyTiers));
             }
-            let begin = DecimalScaled::parse(rate.begin_range())
-                .map_err(StoragePricingError::Arithmetic)?;
-            rates.push((begin.scaled_units(), resolved));
+            let begin =
+                decimal_units(rate.begin_range()).map_err(StoragePricingError::Arithmetic)?;
+            rates.push((begin, resolved));
         }
     }
     rates.sort_unstable_by_key(|(begin, _)| *begin);

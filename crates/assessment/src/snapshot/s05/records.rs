@@ -441,20 +441,18 @@ pub(in crate::snapshot) fn validate_records(
     region_valid: impl Fn(&str) -> bool,
 ) -> Result<(), CodecError> {
     let mut decoder = Decoder::new(bytes);
-    let grants = match decoder.array().map_err(|_| CodecError::Malformed)? {
+    let grants = match decoder.array()? {
         Some(2) => false,
         Some(3) => true,
         _ => return Err(CodecError::Malformed),
     };
-    decoder.bool().map_err(|_| CodecError::Malformed)?;
-    if count > MAX_RESOURCE_COUNT
-        || decoder.array().map_err(|_| CodecError::Malformed)? != Some(u64::from(count))
-    {
+    decoder.bool()?;
+    if count > MAX_RESOURCE_COUNT || decoder.array()? != Some(u64::from(count)) {
         return Err(CodecError::Bound);
     }
     let mut previous = None;
     for _ in 0..count {
-        if decoder.array().map_err(|_| CodecError::Malformed)? != Some(3) {
+        if decoder.array()? != Some(3) {
             return Err(CodecError::Malformed);
         }
         let endpoint = decode_endpoint(&mut decoder)?;
@@ -463,13 +461,12 @@ pub(in crate::snapshot) fn validate_records(
         }
         previous = Some(endpoint);
         validate_map(&mut decoder)?;
-        match decoder.datatype().map_err(|_| CodecError::Malformed)? {
-            minicbor::data::Type::Null => decoder.null().map_err(|_| CodecError::Malformed)?,
+        match decoder.datatype()? {
+            minicbor::data::Type::Null => decoder.null()?,
             minicbor::data::Type::Bytes => validate_map(&mut decoder)?,
             minicbor::data::Type::Array => {
                 let contexts = decoder
-                    .array()
-                    .map_err(|_| CodecError::Malformed)?
+                    .array()?
                     .and_then(|n| usize::try_from(n).ok())
                     .ok_or(CodecError::Bound)?;
                 if contexts == 1 || contexts > MAX_BOUND_CONTEXTS {
@@ -492,7 +489,7 @@ pub(in crate::snapshot) fn validate_records(
 }
 
 fn validate_map(decoder: &mut Decoder<'_>) -> Result<(), CodecError> {
-    let bytes = decoder.bytes().map_err(|_| CodecError::Malformed)?;
+    let bytes = decoder.bytes()?;
     MapRef::from_bytes_bounded(bytes).map_err(|_| CodecError::Malformed)?;
     Ok(())
 }
@@ -510,8 +507,7 @@ fn write_records_census<W: Write>(
     encoder
         .array(if has_grants { 3 } else { 2 })
         .and_then(|out| out.bool(coverage == RecordOutcome::Complete))
-        .and_then(|out| out.array(u64::from(count)))
-        .map_err(|_| CodecError::Encode)?;
+        .and_then(|out| out.array(u64::from(count)))?;
     let mut previous = None;
     let mut emitted_count = 0u32;
     for entry in entries {
@@ -521,11 +517,9 @@ fn write_records_census<W: Write>(
             return Err(CodecError::Resolution);
         }
         previous = Some(endpoint);
-        encoder.array(3).map_err(|_| CodecError::Encode)?;
+        encoder.array(3)?;
         write_endpoint(encoder, &endpoint)?;
-        encoder
-            .bytes(entry.observation.record().as_bytes())
-            .map_err(|_| CodecError::Encode)?;
+        encoder.bytes(entry.observation.record().as_bytes())?;
         write_contexts(entry, encoder)?;
     }
     Ok(emitted_count)
@@ -867,7 +861,7 @@ fn write_contexts<W: Write>(
     encoder: &mut Encoder<W>,
 ) -> Result<(), CodecError> {
     let Some(contexts) = entry.bound_contexts else {
-        encoder.null().map_err(|_| CodecError::Encode)?;
+        encoder.null()?;
         return Ok(());
     };
     if contexts.len() > MAX_BOUND_CONTEXTS {
@@ -881,21 +875,15 @@ fn write_contexts<W: Write>(
     }
     match contexts {
         [] => {
-            encoder.array(0).map_err(|_| CodecError::Encode)?;
+            encoder.array(0)?;
         }
         [context] => {
-            encoder
-                .bytes(context.bytes)
-                .map_err(|_| CodecError::Encode)?;
+            encoder.bytes(context.bytes)?;
         }
         multiple => {
-            encoder
-                .array(u64::try_from(multiple.len()).map_err(|_| CodecError::Bound)?)
-                .map_err(|_| CodecError::Encode)?;
+            encoder.array(u64::try_from(multiple.len()).map_err(|_| CodecError::Bound)?)?;
             for context in multiple {
-                encoder
-                    .bytes(context.bytes)
-                    .map_err(|_| CodecError::Encode)?;
+                encoder.bytes(context.bytes)?;
             }
         }
     }

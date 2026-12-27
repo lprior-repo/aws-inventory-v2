@@ -336,26 +336,15 @@ pub struct DynamoDbAssessment {
 
 #[cfg(not(inventory_verus))]
 impl DynamoDbAssessment {
-    pub fn items(&self) -> &[DynamoDbResult] {
-        &self.items
-    }
-
-    pub fn priced_total_monthly_savings(&self) -> i128 {
-        self.priced_total_monthly_savings
-    }
-
-    pub fn publication(&self) -> &[DynamoDbResult] {
-        &self.publication
+    read_fields! {
+        borrow items: &[DynamoDbResult];
+        value priced_total_monthly_savings: i128;
+        borrow publication: &[DynamoDbResult];
     }
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Debug, PartialEq)]
-pub struct SavingsRecommendation<'view> {
-    pub check: CheckId,
-    pub finding: FindingView<'view>,
-    pub outcome: SavingsOutcome,
-}
+crate::waste::live_consumer::savings_recommendation!();
 
 #[cfg(not(inventory_verus))]
 pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;

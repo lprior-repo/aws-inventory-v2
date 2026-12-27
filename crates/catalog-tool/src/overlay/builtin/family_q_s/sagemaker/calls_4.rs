@@ -1,68 +1,44 @@
-use super::super::construction::{Input, Inventory, arn, correlated};
+use super::super::construction::{Input, Inventory};
 
-pub(super) const CALLS: &[Inventory] = &[
-    arn(
+pub(super) const CALLS: &[Inventory] = inventory_calls! {
+    Arn(
         "ListOptimizationJobs",
         "OptimizationJobSummaries",
-        "OptimizationJobArn",
+        "OptimizationJobArn"
     ),
-    arn("ListPartnerApps", "Summaries", "Arn"),
-    arn(
-        "ListProcessingJobs",
-        "ProcessingJobSummaries",
-        "ProcessingJobArn",
-    ),
-    arn("ListProjects", "ProjectSummaryList", "ProjectArn"),
-    arn(
-        "ListResourceCatalogs",
-        "ResourceCatalogs",
-        "ResourceCatalogArn",
-    ),
-    arn(
+    Arn("ListPartnerApps", "Summaries", "Arn"),
+    Arn("ListProcessingJobs", "ProcessingJobSummaries", "ProcessingJobArn"),
+    Arn("ListProjects", "ProjectSummaryList", "ProjectArn"),
+    Arn("ListResourceCatalogs", "ResourceCatalogs", "ResourceCatalogArn"),
+    Arn(
         "ListStudioLifecycleConfigs",
         "StudioLifecycleConfigs",
-        "StudioLifecycleConfigArn",
+        "StudioLifecycleConfigArn"
     ),
-    arn("ListTrainingJobs", "TrainingJobSummaries", "TrainingJobArn"),
-    arn(
-        "ListTrainingPlans",
-        "TrainingPlanSummaries",
-        "TrainingPlanArn",
-    ),
-    arn(
-        "ListTrainingSessions",
-        "TrainingSessionSummaries",
-        "TrainingSessionArn",
-    ),
-    arn(
-        "ListTransformJobs",
-        "TransformJobSummaries",
-        "TransformJobArn",
-    ),
-    arn(
+    Arn("ListTrainingJobs", "TrainingJobSummaries", "TrainingJobArn"),
+    Arn("ListTrainingPlans", "TrainingPlanSummaries", "TrainingPlanArn"),
+    Arn("ListTrainingSessions", "TrainingSessionSummaries", "TrainingSessionArn"),
+    Arn("ListTransformJobs", "TransformJobSummaries", "TransformJobArn"),
+    Arn(
         "ListCapacityReservations",
         "CapacityReservationSummaries",
-        "SMCapacityReservationArn",
+        "SMCapacityReservationArn"
     ),
-    arn(
+    Arn(
         "ListGlobalInferenceGateways",
         "GlobalInferenceGatewaySummaries",
-        "Arn",
+        "Arn"
     ),
-    arn(
-        "ListInferenceRouters",
-        "InferenceRouters",
-        "InferenceRouterArn",
-    ),
-    correlated(
+    Arn("ListInferenceRouters", "InferenceRouters", "InferenceRouterArn"),
+    Correlated(
         "ListInferenceGateways",
         "InferenceGatewaySummaries",
         "Identifier",
-        &["ClusterArn", "Namespace", "Name"],
+        &["ClusterArn", "Namespace", "Name"]
     )
     .input(&[Input::Parent(
         "Identifier",
         "ListGlobalInferenceGateways",
-        "Arn",
+        "Arn"
     )]),
-];
+};

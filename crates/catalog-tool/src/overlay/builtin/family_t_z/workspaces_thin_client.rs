@@ -1,17 +1,31 @@
-use super::{Policy, reviewed};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::rows::{BindingSpec, NEXT_LOWER, Row};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
-        "workspaces-thin-client",
-        super::rows::compiled(super::workspaces_thin_client_plans_1::ROWS)?,
+const ROWS: &[Row] = plans! {
+    GetDevice => "device", Arn("arn"),
         &[
-            (
-                "CreateEnvironment DeleteDevice DeleteEnvironment DeregisterDevice TagResource UntagResource UpdateDevice UpdateEnvironment UpdateSoftwareSet",
-                Policy::Mutating,
-            ),
-            ("GetSoftwareSet ListSoftwareSets", Policy::ReferenceData),
-            ("ListTagsForResource", Policy::TagOnly),
-        ],
-    )
+            "id", "serialNumber", "name", "model", "environmentId", "status", "currentSoftwareSetId",
+            "currentSoftwareSetVersion", "desiredSoftwareSetId", "pendingSoftwareSetId",
+            "pendingSoftwareSetVersion", "softwareSetUpdateSchedule", "softwareSetComplianceStatus",
+            "softwareSetUpdateStatus", "arn", "kmsKeyArn", "lastUserId",
+        ], bindings: &[BindingSpec::same("id", "ListDevices")];
+    GetEnvironment => "environment", Arn("arn"), ENVIRONMENT_FIELDS,
+        bindings: &[BindingSpec::same("id", "ListEnvironments")],
+        excluded: &["environment.activationCode"];
+    ListDevices => "devices", Arn("arn"),
+        &[
+            "id", "serialNumber", "name", "model", "environmentId", "status", "currentSoftwareSetId",
+            "desiredSoftwareSetId", "pendingSoftwareSetId", "softwareSetUpdateSchedule", "arn",
+            "lastUserId",
+        ], tokens: NEXT_LOWER, page_size: Some(50);
+    ListEnvironments => "environments", Arn("arn"), ENVIRONMENT_FIELDS, tokens: NEXT_LOWER,
+        page_size: Some(50), excluded: &["environments.activationCode"];
+};
+
+reviewed_service! {
+    "workspaces-thin-client", ROWS;
+    Mutating => "CreateEnvironment DeleteDevice DeleteEnvironment DeregisterDevice TagResource UntagResource UpdateDevice UpdateEnvironment UpdateSoftwareSet";
+    ReferenceData => "GetSoftwareSet ListSoftwareSets";
+    TagOnly => "ListTagsForResource";
 }
+
+const ENVIRONMENT_FIELDS: &[&str] = &["id", "name", "desktopArn", "desktopType", "arn"];

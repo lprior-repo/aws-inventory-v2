@@ -114,14 +114,7 @@ fn apply_binding(operation: &mut OperationOverlay, binding: BindingSpec) -> Resu
 }
 
 pub(super) fn compiled(rows: &[Row]) -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    compiled_all(&[rows])
-}
-
-pub(super) fn compiled_all(
-    parts: &[&[Row]],
-) -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    parts
-        .iter()
-        .flat_map(|part| part.iter().map(|row| Ok((row.operation, row.build()?))))
+    rows.iter()
+        .map(|row| Ok((row.operation, row.build()?)))
         .collect()
 }

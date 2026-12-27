@@ -76,19 +76,12 @@ verus! {
 }
 
 impl<'a> Line<'a> {
-    pub fn new(
+    new_from_fields!(pub (
         resource_id: &'a str,
         ownership: OwnerResolution<'a>,
         application: Option<&'a str>,
         amount_cents: i64,
-    ) -> Self {
-        Self {
-            resource_id,
-            ownership,
-            application,
-            amount_cents,
-        }
-    }
+    ));
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

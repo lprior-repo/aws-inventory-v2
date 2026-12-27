@@ -276,23 +276,14 @@ pub struct ContainerObservation<'a> {
 }
 
 impl<'a> ContainerObservation<'a> {
-    pub fn new(
+    new_from_fields!(pub (
         resource: &'a ResourceKey,
         check: CheckId,
         evidence: super::ContainerEvidence,
         source: &'a [u8],
         evidence_reference: EvidenceReference,
         period: u64,
-    ) -> Self {
-        Self {
-            resource,
-            check,
-            evidence,
-            source,
-            evidence_reference,
-            period,
-        }
-    }
+    ));
 }
 
 #[derive(Clone, Copy, Debug)]

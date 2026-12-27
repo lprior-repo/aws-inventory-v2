@@ -3,14 +3,10 @@ use crate::overlay::{MemberPath, MissingSelected, RowPredicate, RowValueType};
 
 reviewed_service! {
     "identitystore", {
-        let mut groups = policy::bound_listing(
-            "Groups",
-            policy::arn("GroupArn")?,
-            policy::NEXT,
-            "IdentityStoreId",
-            "ListIdentityStores",
-            "IdentityStoreId",
+        let mut groups = listing!(
+            "Groups", policy::arn("GroupArn")?, policy::NEXT,
             &["GroupArn", "GroupId", "IdentityStoreId"],
+            bind: ("IdentityStoreId", "ListIdentityStores", "IdentityStoreId"),
         )?;
         groups
             .row_policy
@@ -23,17 +19,9 @@ reviewed_service! {
             });
         let approved = vec![
             regional!(ListIdentityStores => "IdentityStores", arn("IdentityStoreArn"), policy::NEXT)?,
-            (
-                "DescribeIdentityStore",
-                policy::bound_listing(
-                    "$",
-                    policy::arn("IdentityStoreArn")?,
-                    None,
-                    "IdentityStoreId",
-                    "ListIdentityStores",
-                    "IdentityStoreId",
-                    &["IdentityStoreArn"],
-                )?,
+            listing!(DescribeIdentityStore =>
+                "$", policy::arn("IdentityStoreArn")?, None, &["IdentityStoreArn"],
+                bind: ("IdentityStoreId", "ListIdentityStores", "IdentityStoreId"),
             ),
             ("ListGroups", groups),
         ];

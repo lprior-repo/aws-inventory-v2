@@ -36,6 +36,8 @@ pub enum FilterError {
     Allocation,
 }
 
+reserve_error!(FilterError => Allocation);
+
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum LifecycleStateError {
     #[error("lifecycle state must not be empty")]
@@ -82,17 +84,11 @@ pub struct ResourceMetadata<'a> {
 }
 
 impl<'a> ResourceMetadata<'a> {
-    pub fn new(
+    new_from_fields!(pub (
         resource: &'a ResourceKey,
         service: Option<&'a ServiceId>,
         lifecycle: Option<LifecycleState<'a>>,
-    ) -> Self {
-        Self {
-            resource,
-            service,
-            lifecycle,
-        }
-    }
+    ));
 
     read_fields! {
         value resource: &'a ResourceKey;
@@ -447,12 +443,8 @@ impl<'data> UnknownRows<'data> {
             existing.dimensions.extend(dimensions);
             return Ok(());
         }
-        self.resources
-            .try_reserve(1)
-            .map_err(|_| FilterError::Allocation)?;
-        self.resource_positions
-            .try_reserve(1)
-            .map_err(|_| FilterError::Allocation)?;
+        self.resources.try_reserve(1)?;
+        self.resource_positions.try_reserve(1)?;
         self.resource_positions
             .insert((section_id, resource), self.resources.len());
         self.resources.push(UnknownResource {
@@ -477,12 +469,8 @@ impl<'data> UnknownRows<'data> {
             existing.dimensions.extend(dimensions);
             return Ok(());
         }
-        self.scopes
-            .try_reserve(1)
-            .map_err(|_| FilterError::Allocation)?;
-        self.scope_positions
-            .try_reserve(1)
-            .map_err(|_| FilterError::Allocation)?;
+        self.scopes.try_reserve(1)?;
+        self.scope_positions.try_reserve(1)?;
         self.scope_positions
             .insert((section_id, scope), self.scopes.len());
         self.scopes.push(UnknownScope {

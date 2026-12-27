@@ -103,20 +103,11 @@ pub struct NetworkPricing {
 
 #[cfg(not(inventory_verus))]
 impl NetworkPricing {
-    pub const fn amount_minor(self) -> i128 {
-        self.amount_minor
-    }
-
-    pub const fn currency(self) -> Currency {
-        self.currency
-    }
-
-    pub const fn unit(self) -> Unit {
-        self.unit
-    }
-
-    pub const fn source(self) -> PriceSource {
-        self.source
+    read_fields! {
+        const_take amount_minor: i128;
+        const_take currency: Currency;
+        const_take unit: Unit;
+        const_take source: PriceSource;
     }
 }
 

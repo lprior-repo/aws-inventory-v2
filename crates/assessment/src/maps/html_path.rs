@@ -1,9 +1,9 @@
-use super::graph::{CanonicalGraph, SnapshotCoverage};
+use super::graph::{ByteCounter, CanonicalGraph, SnapshotCoverage};
 use super::path::decision::{RouteEdge, RouteIdentity, RoutePath, RoutePublication, publish_route};
 use super::path::{Path, PathBound, PathError, PathSearch, UnresolvedStep};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
-use std::fmt::{self, Write as FmtWrite};
+use std::fmt::Write as FmtWrite;
 
 #[path = "html_path/decision.rs"]
 mod decision;
@@ -666,15 +666,5 @@ const fn bound_label(bound: PathBound) -> &'static str {
         PathBound::Edges => "edge",
         PathBound::Visits => "visit",
         PathBound::Results => "result",
-    }
-}
-
-#[derive(Default)]
-struct ByteCounter(usize);
-
-impl FmtWrite for ByteCounter {
-    fn write_str(&mut self, value: &str) -> fmt::Result {
-        self.0 = self.0.checked_add(value.len()).ok_or(fmt::Error)?;
-        Ok(())
     }
 }

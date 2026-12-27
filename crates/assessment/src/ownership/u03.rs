@@ -51,21 +51,13 @@ pub struct InheritanceEdge {
 }
 
 impl InheritanceEdge {
-    pub fn new(
+    new_from_fields!(pub (
         from: ResourceKey,
         to: ResourceKey,
         relation: InheritanceRelation,
         source: EdgeSource,
         coverage: ScopeOutcome,
-    ) -> Self {
-        Self {
-            from,
-            to,
-            relation,
-            source,
-            coverage,
-        }
-    }
+    ));
 
     pub fn endpoints(&self) -> (&ResourceKey, &ResourceKey) {
         (&self.from, &self.to)
@@ -344,6 +336,8 @@ pub enum InheritanceError {
     Allocation,
 }
 
+reserve_error!(InheritanceError => Allocation);
+
 pub struct InheritanceQuery<'a> {
     pub resource: &'a ResourceKey,
     pub account_class: AccountClass,
@@ -451,9 +445,7 @@ fn query_work(query: &InheritanceQuery<'_>) -> Result<usize, InheritanceError> {
 
 fn walk(query: &InheritanceQuery<'_>) -> Result<WalkResult, InheritanceError> {
     let mut queue = VecDeque::new();
-    queue
-        .try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    queue.try_reserve(1)?;
     let mut path = crate::try_vec(1, InheritanceError::Allocation)?;
     path.push(query.resource.clone());
     queue.push_back(WalkState {
@@ -508,10 +500,7 @@ fn add_graph_unknown(
     if query.graph_coverage == ScopeOutcome::Complete {
         return Ok(());
     }
-    result
-        .evidence
-        .try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    result.evidence.try_reserve(1)?;
     result.evidence.push(UnknownEvidence {
         resource: query.resource.clone(),
         kind: UnknownEvidenceKind::Relation {
@@ -528,10 +517,7 @@ fn record_visited(result: &mut WalkResult, resource: &ResourceKey) -> Result<(),
         if result.visited.len() >= MAX_INHERITANCE_STATES {
             return Err(InheritanceError::WorkLimit);
         }
-        result
-            .visited
-            .try_reserve(1)
-            .map_err(|_| InheritanceError::Allocation)?;
+        result.visited.try_reserve(1)?;
         result.visited.push(resource.clone());
     }
     Ok(())
@@ -639,10 +625,7 @@ fn push_direct_unknown(
     if result.evidence.len() >= MAX_INHERITANCE_OUTPUT_ITEMS {
         return Err(InheritanceError::WorkLimit);
     }
-    result
-        .evidence
-        .try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    result.evidence.try_reserve(1)?;
     result.evidence.push(UnknownEvidence {
         resource: state.resource.clone(),
         kind: UnknownEvidenceKind::Direct {
@@ -677,10 +660,7 @@ fn add_direct_candidate(
     if result.candidates.len() >= MAX_INHERITANCE_OUTPUT_ITEMS {
         return Err(InheritanceError::WorkLimit);
     }
-    result
-        .candidates
-        .try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    result.candidates.try_reserve(1)?;
     result.candidates.push(InheritanceCandidate {
         owner: candidate.owner.clone(),
         source_strategy: candidate.strategy,
@@ -802,8 +782,7 @@ fn add_directory_candidate(
 ) -> Result<(), InheritanceError> {
     let priority = owner_priority(query.policy, OwnershipStrategy::Directory)?;
     let mut hops = state.hops.clone();
-    hops.try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    hops.try_reserve(1)?;
     hops.push(InheritanceHop {
         depth,
         from: edge.from.clone(),
@@ -815,10 +794,7 @@ fn add_directory_candidate(
     if result.candidates.len() >= MAX_INHERITANCE_OUTPUT_ITEMS {
         return Err(InheritanceError::WorkLimit);
     }
-    result
-        .candidates
-        .try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    result.candidates.try_reserve(1)?;
     result.candidates.push(InheritanceCandidate {
         owner: fact.owner.clone(),
         source_strategy: OwnershipStrategy::Directory,
@@ -879,10 +855,7 @@ fn add_shared_opt_in(
     if result.candidates.len() >= MAX_INHERITANCE_OUTPUT_ITEMS {
         return Err(InheritanceError::WorkLimit);
     }
-    result
-        .candidates
-        .try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    result.candidates.try_reserve(1)?;
     result.candidates.push(InheritanceCandidate {
         owner: opt_in.owner.clone(),
         source_strategy: OwnershipStrategy::OptInNaming,
@@ -1021,9 +994,7 @@ fn chain_candidates(
         .checked_add(right.len())
         .ok_or(InheritanceError::WorkLimit)?;
     let mut combined = left.into_vec();
-    combined
-        .try_reserve(capacity.saturating_sub(combined.len()))
-        .map_err(|_| InheritanceError::Allocation)?;
+    combined.try_reserve(capacity.saturating_sub(combined.len()))?;
     combined.extend(right);
     Ok(combined.into_boxed_slice())
 }

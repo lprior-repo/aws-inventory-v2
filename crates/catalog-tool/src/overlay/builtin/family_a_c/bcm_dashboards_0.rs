@@ -1,23 +1,22 @@
-use super::support::*;
-
-plans! { part_0 {
-    ("ListDashboards", project!(read("dashboards", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),
-    ("ListScheduledReports", project!(
-            read("scheduledReports", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),
-}}
-
-reviewed_deferrals! {
-    "CreateDashboard" => Requires(&["name", "widgets"], "Creates a new dashboard that can contain multiple widgets displaying cost and usage data. You can add custom widgets or use predefined widgets, arranging them in your preferred layout."),
-    "CreateScheduledReport" => Requires(&["scheduledReport"], "Creates a new scheduled report for a dashboard. A scheduled report automatically generates and delivers dashboard snapshots on a recurring schedule. Reports are delivered within 15 minutes of the scheduled delivery time."),
-    "DeleteDashboard" => Requires(&["arn"], "Deletes a specified dashboard. This action cannot be undone."),
-    "DeleteScheduledReport" => Requires(&["arn"], "Deletes a specified scheduled report. This is an irreversible operation."),
-    "ExecuteScheduledReport" => Requires(&["arn"], "Triggers an immediate execution of a scheduled report, outside of its regular schedule. The scheduled report must be in ENABLED state. Calling this operation on a DISABLED scheduled report returns a ValidationException . If a…"),
-    "GetDashboard" => Requires(&["arn"], "Retrieves the configuration and metadata of a specified dashboard, including its widgets and layout settings."),
-    "GetResourcePolicy" => Requires(&["resourceArn"], "Retrieves the resource-based policy attached to a dashboard, showing sharing configurations and permissions."),
-    "GetScheduledReport" => Requires(&["arn"], "Retrieves the configuration and metadata of a specified scheduled report."),
-    "ListTagsForResource" => Requires(&["resourceArn"], "Returns a list of all tags associated with a specified dashboard resource."),
-    "TagResource" => Requires(&["resourceArn", "resourceTags"], "Adds or updates tags for a specified dashboard resource."),
-    "UntagResource" => Requires(&["resourceArn", "resourceTagKeys"], "Removes specified tags from a dashboard resource."),
-    "UpdateDashboard" => Requires(&["arn", "name"], "Updates an existing dashboard's properties, including its name, description, and widget configurations."),
-    "UpdateScheduledReport" => Requires(&["arn"], "Updates an existing scheduled report's properties, including its name, description, schedule configuration, and widget settings. Only the parameters included in the request are updated; all other properties remain unchanged."),
+service_policy! { "bcm-dashboards";
+    calls plans [
+        ("ListDashboards", project!(read("dashboards", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),
+        ("ListScheduledReports", project!(
+                read("scheduledReports", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),
+    ]
+    review {
+        "CreateDashboard" => Requires(&["name", "widgets"], "Creates a new dashboard that can contain multiple widgets displaying cost and usage data. You can add custom widgets or use predefined widgets, arranging them in your preferred layout."),
+        "CreateScheduledReport" => Requires(&["scheduledReport"], "Creates a new scheduled report for a dashboard. A scheduled report automatically generates and delivers dashboard snapshots on a recurring schedule. Reports are delivered within 15 minutes of the scheduled delivery time."),
+        "DeleteDashboard" => Requires(&["arn"], "Deletes a specified dashboard. This action cannot be undone."),
+        "DeleteScheduledReport" => Requires(&["arn"], "Deletes a specified scheduled report. This is an irreversible operation."),
+        "ExecuteScheduledReport" => Requires(&["arn"], "Triggers an immediate execution of a scheduled report, outside of its regular schedule. The scheduled report must be in ENABLED state. Calling this operation on a DISABLED scheduled report returns a ValidationException . If a…"),
+        "GetDashboard" => Requires(&["arn"], "Retrieves the configuration and metadata of a specified dashboard, including its widgets and layout settings."),
+        "GetResourcePolicy" => Requires(&["resourceArn"], "Retrieves the resource-based policy attached to a dashboard, showing sharing configurations and permissions."),
+        "GetScheduledReport" => Requires(&["arn"], "Retrieves the configuration and metadata of a specified scheduled report."),
+        "ListTagsForResource" => Requires(&["resourceArn"], "Returns a list of all tags associated with a specified dashboard resource."),
+        "TagResource" => Requires(&["resourceArn", "resourceTags"], "Adds or updates tags for a specified dashboard resource."),
+        "UntagResource" => Requires(&["resourceArn", "resourceTagKeys"], "Removes specified tags from a dashboard resource."),
+        "UpdateDashboard" => Requires(&["arn", "name"], "Updates an existing dashboard's properties, including its name, description, and widget configurations."),
+        "UpdateScheduledReport" => Requires(&["arn"], "Updates an existing scheduled report's properties, including its name, description, schedule configuration, and widget settings. Only the parameters included in the request are updated; all other properties remain unchanged."),
+    }
 }

@@ -1,9 +1,153 @@
-use super::path;
-use crate::overlay::{NameError, Paginator, TokenPair};
+use super::lowering::{arn, from_binding, keys, operations, plan};
+use super::{name, path};
+use crate::overlay::{
+    FixedValue, Identity, IdentityField, NameError, Paginator, ResourceProjection, Scope,
+    TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndpointSelector, TokenPair,
+};
 
 super::lowering::reviewed_service! {
     "iam", "2026-11-15", "Automated Sol model review; no human approval";
-    plans [part_3, part_4, part_5, part_6];
+    plans operations! {
+        "GetInstanceProfile" => plan!(Expand Account "InstanceProfile", arn("Arn")?, Paginator::None,
+            exclude_response_members: vec![path(
+                    "InstanceProfile.Roles.AssumeRolePolicyDocument",
+                )?],
+            tags: Some(path("Tags")?),
+            bind: from_binding("InstanceProfileName", "ListInstanceProfiles", "InstanceProfileName")?),
+        "GetLoginProfile" => plan!(Expand Account "$", keys(&["LoginProfile.UserName"])?, Paginator::None,
+            bind: from_binding("UserName", "ListUsers", "UserName")?),
+        "GetPolicy" => plan!(Expand Account "Policy", arn("Arn")?, Paginator::None,
+            exclude_from_hash: vec![
+                path("AttachmentCount")?,
+                path("PermissionsBoundaryUsageCount")?,
+            ],
+            tags: Some(path("Tags")?),
+            bind: from_binding("PolicyArn", "ListPolicies", "Arn")?),
+        "GetRole" => plan!(Expand Account "Role", arn("Arn")?, Paginator::None,
+            projection: Some(ResourceProjection::IamTrustSummary(path(
+                    "AssumeRolePolicyDocument",
+                )?)),
+            exclude_from_hash: vec![path("RoleLastUsed")?],
+            tags: Some(path("Tags")?),
+            queryable: vec![
+                path("Arn")?,
+                path("RoleName")?,
+                path("PermissionsBoundary.PermissionsBoundaryArn")?,
+            ],
+            bind: from_binding("RoleName", "ListRoles", "RoleName")?),
+        "GetUser" => plan!(Expand Account "User", arn("Arn")?, Paginator::None,
+            exclude_from_hash: vec![path("PasswordLastUsed")?],
+            tags: Some(path("Tags")?),
+            bind: from_binding("UserName", "ListUsers", "UserName")?),
+        "ListAccessKeys" => plan!(
+            Expand Account "AccessKeyMetadata", keys(&["AccessKeyId"])?, marker_paginator()?,
+            page_size: Some(1000),
+            bind: from_binding("UserName", "ListUsers", "UserName")?),
+        "ListAccountAliases" => plan!(
+            Enumerate Account "AccountAliases", keys(&["$"])?, marker_paginator()?),
+        "ListGroupPolicies" => plan!(Expand Account "PolicyNames", Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("GroupName")?),
+                    IdentityField::Selected(path("$")?),
+                ]), marker_paginator()?,
+            bind: from_binding("GroupName", "ListGroups", "GroupName")?),
+        "ListGroups" => plan!(Enumerate Account "Groups", arn("Arn")?, marker_paginator()?,
+            page_size: Some(1000)),
+        "ListInstanceProfiles" => plan!(
+            Enumerate Account "InstanceProfiles", arn("Arn")?, marker_paginator()?,
+            exclude_response_members: vec![path(
+                    "InstanceProfiles.Roles.AssumeRolePolicyDocument",
+                )?],
+            page_size: Some(1000)),
+        "ListInstanceProfilesForRole" => plan!(Expand Account "InstanceProfiles", arn("Arn")?, marker_paginator()?,
+            exclude_response_members: vec![path(
+                    "InstanceProfiles.Roles.AssumeRolePolicyDocument",
+                )?],
+            bind: from_binding("RoleName", "ListRoles", "RoleName")?,
+            page_size: Some(1000)),
+        "ListMFADevices" => plan!(
+            Expand Account "MFADevices", keys(&["SerialNumber"])?, marker_paginator()?,
+            page_size: Some(1000),
+            bind: from_binding("UserName", "ListUsers", "UserName")?),
+        "ListOpenIDConnectProviders" => plan!(Enumerate Account "OpenIDConnectProviderList", arn("Arn")?, Paginator::None),
+        "ListPolicies" => plan!(Enumerate Account "Policies", arn("Arn")?, marker_paginator()?,
+            page_size: Some(1000),
+            exclude_from_hash: vec![
+                path("AttachmentCount")?,
+                path("PermissionsBoundaryUsageCount")?,
+            ],
+            fixed: [
+                    (path("Scope")?, FixedValue::String("Local".to_owned())),
+                    (path("OnlyAttached")?, FixedValue::Boolean(false)),
+                ]
+                .into_iter()
+                .collect()),
+        "ListPolicyVersions" => plan!(Expand Account "Versions", Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("PolicyArn")?),
+                    IdentityField::Selected(path("VersionId")?),
+                ]), marker_paginator()?,
+            bind: from_binding("PolicyArn", "ListPolicies", "Arn")?,
+            queryable: vec![path("VersionId")?]),
+        "ListRolePolicies" => plan!(Expand Account "PolicyNames", Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("RoleName")?),
+                    IdentityField::Selected(path("$")?),
+                ]), marker_paginator()?,
+            bind: from_binding("RoleName", "ListRoles", "RoleName")?),
+        "ListRoleTags" => TagEndpoint {
+                parents: vec![TagEndpointParent {
+                    operation: name("ListRoles")?,
+                    request: TagEndpointRequest::Member {
+                        input: path("RoleName")?,
+                        parent: path("RoleName")?,
+                    },
+                }],
+                selector: TagEndpointSelector::List {
+                    path: path("Tags")?,
+                    key: path("Key")?,
+                    value: path("Value")?,
+                },
+            }
+            .operation(Scope::Account, marker_paginator()?)?,
+        "ListRoles" => plan!(Enumerate Account "Roles", arn("Arn")?, marker_paginator()?,
+            projection: Some(ResourceProjection::IamTrustSummary(path(
+                    "AssumeRolePolicyDocument",
+                )?)),
+            exclude_from_hash: vec![path("RoleLastUsed")?],
+            queryable: vec![
+                path("Arn")?,
+                path("RoleName")?,
+                path("PermissionsBoundary.PermissionsBoundaryArn")?,
+            ],
+            page_size: Some(1000)),
+        "ListSAMLProviders" => plan!(Enumerate Account "SAMLProviderList", arn("Arn")?, Paginator::None),
+        "ListSSHPublicKeys" => plan!(
+            Expand Account "SSHPublicKeys", keys(&["UserName", "SSHPublicKeyId"])?, marker_paginator()?,
+            page_size: Some(1000),
+            bind: from_binding("UserName", "ListUsers", "UserName")?),
+        "ListServerCertificates" => plan!(
+            Enumerate Account "ServerCertificateMetadataList", arn("Arn")?, marker_paginator()?,
+            page_size: Some(1000)),
+        "ListServiceSpecificCredentials" => plan!(
+            Enumerate Account "ServiceSpecificCredentials", keys(&["UserName", "ServiceSpecificCredentialId"])?, marker_paginator()?,
+            fixed: [(path("AllUsers")?, FixedValue::Boolean(true))]
+                    .into_iter()
+                    .collect(),
+            queryable: vec![path("UserName")?, path("ServiceSpecificCredentialId")?]),
+        "ListUserPolicies" => plan!(Expand Account "PolicyNames", Identity::CorrelatedKey(vec![
+                    IdentityField::Request(path("UserName")?),
+                    IdentityField::Selected(path("$")?),
+                ]), marker_paginator()?,
+            bind: from_binding("UserName", "ListUsers", "UserName")?),
+        "ListUsers" => plan!(Enumerate Account "Users", arn("Arn")?, marker_paginator()?,
+            page_size: Some(1000),
+            exclude_from_hash: vec![path("PasswordLastUsed")?]),
+        "ListVirtualMFADevices" => plan!(
+            Enumerate Account "VirtualMFADevices", keys(&["SerialNumber"])?, marker_paginator()?,
+            exclude_response_members: vec![
+                path("VirtualMFADevices.Base32StringSeed")?,
+                path("VirtualMFADevices.QRCodePNG")?,
+            ],
+            page_size: Some(1000)),
+    }?;
     deny {
         Content => [
             GetCredentialReport, GetHumanReadableSummary, GetSSHPublicKey, GetServerCertificate,

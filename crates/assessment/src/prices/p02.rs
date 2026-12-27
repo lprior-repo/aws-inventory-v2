@@ -8,7 +8,9 @@ use thiserror::Error;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-use super::p01::{Currency, DecimalScaled, Money, PriceDate, PriceError, Rate, Unit};
+#[cfg(test)]
+use super::p01::DecimalScaled;
+use super::p01::{Currency, Money, PriceDate, PriceError, Rate, decimal_units, indexed_unit};
 
 mod decision;
 mod intervals;
@@ -191,31 +193,13 @@ impl IndexedRate {
         {
             return None;
         }
-        let unit = match self.unit() {
-            "Hrs" | "Hours" | "hours" => Unit::Hours,
-            "GB-Mo" => Unit::GBMonth,
-            "Requests" => Unit::Requests,
-            "Concurrency" => Unit::ProvisionedConcurrency,
-            "Cache" => Unit::CacheUnits,
-            "Inference" => Unit::InferenceUnits,
-            "DatabaseThroughput" => Unit::DatabaseThroughputUnits,
-            "IOPS" => Unit::IOPS,
-            "IOPS-Mo" => Unit::MonthlyIOPS,
-            "Throughput" => Unit::Throughput,
-            "MBps-Mo" => Unit::MonthlyThroughput,
-            "Bytes" => Unit::Bytes,
-            "vCPU-hour" => Unit::VcpuHours,
-            _ => return None,
-        };
+        let unit = indexed_unit(self.unit())?;
         Some(Rate::new(self.amount, unit, self.effective.starts_on()))
     }
 
-    pub fn begin_range(&self) -> &str {
-        &self.begin_range
-    }
-
-    pub fn end_range(&self) -> &str {
-        &self.end_range
+    read_fields! {
+        borrow begin_range: &str;
+        borrow end_range: &str;
     }
 
     pub(crate) fn is_untiered(&self) -> bool {
@@ -244,12 +228,9 @@ pub struct RateMetadata<'a> {
 }
 
 impl<'a> RateMetadata<'a> {
-    pub const fn term_attributes(&self) -> &'a [(String, String)] {
-        self.term_attributes
-    }
-
-    pub const fn applies_to(&self) -> &'a [String] {
-        self.applies_to
+    read_fields! {
+        const_value term_attributes: &'a [(String, String)];
+        const_value applies_to: &'a [String];
     }
 }
 
@@ -309,12 +290,9 @@ impl SkuOffer {
         self.product_family.as_deref()
     }
 
-    pub fn dimensions(&self) -> &[(String, String)] {
-        &self.dimensions
-    }
-
-    pub fn rates(&self) -> &[IndexedRate] {
-        &self.rates
+    read_fields! {
+        borrow dimensions: &[(String, String)];
+        borrow rates: &[IndexedRate];
     }
 
     pub fn rate_metadata(&self, position: usize) -> Option<RateMetadata<'_>> {
@@ -795,7 +773,7 @@ impl<'a> RateDimension<'a> {
         for (currency_text, amount_value) in self.prices {
             let currency = Currency::parse(currency_text)?;
             let amount_text = string(amount_value)?;
-            let amount = DecimalScaled::parse(amount_text)?.scaled_units();
+            let amount = decimal_units(amount_text)?;
             if !decision::price_amount_valid(amount) {
                 return Err(OfferListError::NegativePrice);
             }
@@ -1149,9 +1127,7 @@ fn attribute<'a>(key: &str, value: &'a Value) -> Result<&'a str, OfferListError>
 }
 
 fn parse_tier_bound(value: &str) -> Result<i128, OfferListError> {
-    DecimalScaled::parse(value)
-        .map(DecimalScaled::scaled_units)
-        .map_err(|_| OfferListError::InvalidRange)
+    decimal_units(value).map_err(|_| OfferListError::InvalidRange)
 }
 
 #[derive(Default)]

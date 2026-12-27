@@ -142,12 +142,9 @@ impl<'a> ScopeCoverageSource<'a> {
         })
     }
 
-    pub fn scope(&self) -> &ScopeKey {
-        self.scope
-    }
-
-    pub fn outcome(&self) -> ScopeOutcome {
-        self.outcome
+    read_fields! {
+        value scope: &ScopeKey;
+        value outcome: ScopeOutcome;
     }
 
     fn matches_sweep(&self, sweep_digest: &[u8; 32]) -> bool {
@@ -167,12 +164,9 @@ impl<'a> ScopeCoverageSource<'a> {
         )
     }
 
-    pub fn observed_at_ms(&self) -> i64 {
-        self.observed_at_ms
-    }
-
-    pub fn last_complete_at_ms(&self) -> Option<i64> {
-        self.last_complete_at_ms
+    read_fields! {
+        value observed_at_ms: i64;
+        value last_complete_at_ms: Option<i64>;
     }
 }
 

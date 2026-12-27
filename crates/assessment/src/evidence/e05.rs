@@ -296,12 +296,9 @@ impl Assessment {
         basis.unwrap_or(EstimateBasis::Mixed)
     }
 
-    pub fn scopes(&self) -> &[ScopeEvidence] {
-        &self.scopes
-    }
-
-    pub fn unknown_scopes(&self) -> &[UnknownScope] {
-        &self.unknown_scopes
+    read_fields! {
+        borrow scopes: &[ScopeEvidence];
+        borrow unknown_scopes: &[UnknownScope];
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -28,11 +28,9 @@ impl FieldRef {
         Ok(Self { relation, column })
     }
 
-    pub fn relation(&self) -> &str {
-        &self.relation
-    }
-    pub fn column(&self) -> &str {
-        &self.column
+    read_fields! {
+        borrow relation: &str;
+        borrow column: &str;
     }
 }
 
@@ -79,17 +77,11 @@ pub struct OwnershipMapping {
 }
 
 impl OwnershipMapping {
-    pub fn new(
+    new_from_fields!(pub (
         resource_key: FieldRef,
         owner_absent: FieldRef,
         evidence_complete: FieldRef,
-    ) -> Self {
-        Self {
-            resource_key,
-            owner_absent,
-            evidence_complete,
-        }
-    }
+    ));
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,19 +93,12 @@ pub struct BillingMapping {
 }
 
 impl BillingMapping {
-    pub fn new(
+    new_from_fields!(pub (
         resource_key: FieldRef,
         amount_minor: FieldRef,
         currency: FieldRef,
         period: FieldRef,
-    ) -> Self {
-        Self {
-            resource_key,
-            amount_minor,
-            currency,
-            period,
-        }
-    }
+    ));
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -251,11 +236,9 @@ impl BillingPeriod {
         Ok(Self { year, month })
     }
 
-    pub const fn year(self) -> u16 {
-        self.year
-    }
-    pub const fn month(self) -> u8 {
-        self.month
+    read_fields! {
+        const_take year: u16;
+        const_take month: u8;
     }
 }
 

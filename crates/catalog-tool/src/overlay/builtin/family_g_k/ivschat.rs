@@ -2,25 +2,12 @@ use super::policy;
 
 reviewed_service! {
     "ivschat", vec![
-        (
-            "ListRooms",
-            policy::tagged_listing_for(
-                "rooms",
-                policy::arn("arn")?,
-                policy::NEXT_LOWER,
-                "tags",
-                &["arn"],
-            )?,
+        listing!(ListRooms =>
+            "rooms", policy::arn("arn")?, policy::NEXT_LOWER, &["arn"], tags: "tags",
         ),
-        (
-            "ListLoggingConfigurations",
-            policy::tagged_listing_for(
-                "loggingConfigurations",
-                policy::arn("arn")?,
-                policy::NEXT_LOWER,
-                "tags",
-                &["arn"],
-            )?,
+        listing!(ListLoggingConfigurations =>
+            "loggingConfigurations", policy::arn("arn")?, policy::NEXT_LOWER, &["arn"],
+            tags: "tags",
         ),
     ];
     defer "Room and logging-configuration summaries are metadata. Messaging, user disconnect and token creation mutate/disclose capabilities. Remaining detail paths are not approved." => [GetLoggingConfiguration GetRoom ListTagsForResource];

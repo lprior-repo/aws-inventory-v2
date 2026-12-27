@@ -218,11 +218,9 @@ impl SubjectFieldPath {
         }
     }
 
-    pub const fn subject(&self) -> Subject {
-        self.subject
-    }
-    pub fn path(&self) -> &[FieldId] {
-        &self.path
+    read_fields! {
+        const_value subject: Subject;
+        borrow path: &[FieldId];
     }
 }
 
@@ -249,14 +247,7 @@ pub struct CapturedScope {
 }
 
 impl CapturedScope {
-    pub fn new(account: AccountId, region: Region, kind: Kind, coverage: CapturedCoverage) -> Self {
-        Self {
-            account,
-            region,
-            kind,
-            coverage,
-        }
-    }
+    new_from_fields!(pub (account: AccountId, region: Region, kind: Kind, coverage: CapturedCoverage));
 
     read_fields! {
         borrow account: &AccountId;
@@ -274,13 +265,7 @@ pub struct CapturedResource {
 }
 
 impl CapturedResource {
-    pub fn new(key: ResourceKey, record: Record, detail: CapturedDetail) -> Self {
-        Self {
-            key,
-            record,
-            detail,
-        }
-    }
+    new_from_fields!(pub (key: ResourceKey, record: Record, detail: CapturedDetail));
 
     read_fields! {
         borrow key: &ResourceKey;
@@ -346,14 +331,7 @@ pub struct ScopeCoverage {
 }
 
 impl ScopeCoverage {
-    pub fn new(account: AccountId, region: Region, kind: Kind, status: ScopeStatus) -> Self {
-        Self {
-            account,
-            region,
-            kind,
-            status,
-        }
-    }
+    new_from_fields!(pub (account: AccountId, region: Region, kind: Kind, status: ScopeStatus));
 
     read_fields! {
         borrow account: &AccountId;
@@ -441,12 +419,9 @@ impl BoundProjection {
         }
     }
 
-    pub const fn tables(&self) -> &SnapshotTables {
-        &self.tables
-    }
-
-    pub const fn coverage(&self) -> &CoverageReport {
-        &self.coverage
+    read_fields! {
+        const_borrow tables: &SnapshotTables;
+        const_borrow coverage: &CoverageReport;
     }
 }
 
@@ -492,9 +467,7 @@ fn canonical_resources(
     subject: Subject,
 ) -> Result<Vec<&CapturedResource>, ProjectionError> {
     let mut ordered = Vec::new();
-    ordered
-        .try_reserve(capture.resources.len())
-        .map_err(|_| ProjectionError::Allocation)?;
+    ordered.try_reserve(capture.resources.len())?;
     ordered.extend(
         capture
             .resources
@@ -503,9 +476,7 @@ fn canonical_resources(
     );
     ordered.sort_unstable_by(|left, right| left.key.cmp(&right.key));
     let mut unique: Vec<&CapturedResource> = Vec::new();
-    unique
-        .try_reserve(ordered.len())
-        .map_err(|_| ProjectionError::Allocation)?;
+    unique.try_reserve(ordered.len())?;
     for resource in ordered {
         let prior = unique.last().copied();
         let same_identity = prior.is_some_and(|value| value.key == resource.key);
@@ -530,9 +501,7 @@ struct ScopeCompleteness<'a> {
 impl<'a> ScopeCompleteness<'a> {
     fn index(coverage: &'a CoverageReport, subject: Subject) -> Result<Self, ProjectionError> {
         let mut by_scope = std::collections::HashMap::new();
-        by_scope
-            .try_reserve(coverage.scopes().len())
-            .map_err(|_| ProjectionError::Allocation)?;
+        by_scope.try_reserve(coverage.scopes().len())?;
         for scope in coverage.scopes() {
             if !decision::subject_kind_matches(subject, scope.kind()) {
                 continue;
@@ -563,8 +532,7 @@ fn project_rows(
     resources: &[&CapturedResource],
 ) -> Result<Vec<Vec<Scalar>>, ProjectionError> {
     let mut rows = Vec::new();
-    rows.try_reserve(resources.len())
-        .map_err(|_| ProjectionError::Allocation)?;
+    rows.try_reserve(resources.len())?;
     let contract_valid = validate_contract(&capture.contract).map(|()| true)?;
     let identity_consistent = true;
     let completeness = ScopeCompleteness::index(coverage, subject)?;
@@ -630,6 +598,8 @@ pub enum ProjectionError {
     #[error("captured record field identifier is malformed")]
     Record(#[from] RecordError),
 }
+
+reserve_error!(ProjectionError => Allocation);
 
 impl From<decision::ScopeLookupError> for ProjectionError {
     fn from(error: decision::ScopeLookupError) -> Self {
@@ -884,9 +854,7 @@ fn canonical_scope_list<T>(
 ) -> Result<Vec<T>, ProjectionError> {
     scopes.sort_unstable_by(&compare_key);
     let mut unique: Vec<T> = Vec::new();
-    unique
-        .try_reserve(scopes.len())
-        .map_err(|_| ProjectionError::Allocation)?;
+    unique.try_reserve(scopes.len())?;
     for scope in scopes {
         if let Some(prior) = unique.last()
             && compare_key(prior, &scope).is_eq()
@@ -965,9 +933,7 @@ fn coverage_report(
     subject: Subject,
 ) -> Result<CoverageReport, ProjectionError> {
     let mut scopes = Vec::new();
-    scopes
-        .try_reserve(capture.scopes.len())
-        .map_err(|_| ProjectionError::Allocation)?;
+    scopes.try_reserve(capture.scopes.len())?;
     for scope in &capture.scopes {
         if !decision::subject_kind_matches(subject, &scope.kind) {
             continue;
@@ -1015,8 +981,7 @@ fn project_row<'a>(
 
 fn scalar_row(projected: InventoryRow<'_>) -> Result<Vec<Scalar>, ProjectionError> {
     let mut row = Vec::new();
-    row.try_reserve(8)
-        .map_err(|_| ProjectionError::Allocation)?;
+    row.try_reserve(8)?;
     row.push(Scalar::Text(projected.account_id.into()));
     row.push(Scalar::Text(projected.region.into()));
     row.push(Scalar::Text(projected.kind.into()));

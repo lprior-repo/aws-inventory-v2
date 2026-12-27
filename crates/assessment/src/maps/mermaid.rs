@@ -7,6 +7,7 @@ use vstd::prelude::*;
 
 use super::budget::{BudgetError, BudgetInput, BudgetLimits, BudgetResource, estimate_budget};
 use super::financial::{FinancialAvailability, FinancialNode, FinancialView};
+use super::graph::ByteCounter;
 use super::layout::{MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
 use super::scene::{ExportScene, SceneRoute};
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
@@ -742,15 +743,5 @@ const fn status_label(status: ResolutionStatus) -> &'static str {
         ResolutionStatus::UnverifiedClaim => "unverified-claim",
         ResolutionStatus::VerifiedResolved => "verified-resolved",
         ResolutionStatus::VerifiedAmbiguous => "verified-ambiguous",
-    }
-}
-
-#[derive(Default)]
-struct ByteCounter(usize);
-
-impl FmtWrite for ByteCounter {
-    fn write_str(&mut self, value: &str) -> fmt::Result {
-        self.0 = self.0.checked_add(value.len()).ok_or(fmt::Error)?;
-        Ok(())
     }
 }

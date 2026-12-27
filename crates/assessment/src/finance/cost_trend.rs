@@ -1,5 +1,5 @@
 use crate::finance::bill::BillReconciliation;
-use crate::finance::cur_line::BillingPeriod;
+use crate::finance::cur_line::{BillingPeriod, next_month};
 use crate::prices::p01::{Currency, Money, PriceError};
 use std::cmp::Ordering;
 use thiserror::Error;
@@ -24,17 +24,11 @@ pub struct CoverageEvidence<'a> {
 }
 
 impl<'a> CoverageEvidence<'a> {
-    pub const fn new(
+    new_from_fields!(pub const (
         scope: TrendScope<'a>,
         period: BillingPeriod<'a>,
         status: CoverageStatus,
-    ) -> Self {
-        Self {
-            scope,
-            period,
-            status,
-        }
-    }
+    ));
 
     read_fields! {
         const_take scope: TrendScope<'a>;
@@ -86,12 +80,9 @@ pub struct ExactRatio {
 }
 
 impl ExactRatio {
-    pub const fn numerator(self) -> i128 {
-        self.numerator
-    }
-
-    pub const fn denominator(self) -> u128 {
-        self.denominator
+    read_fields! {
+        const_take numerator: i128;
+        const_take denominator: u128;
     }
 }
 
@@ -139,7 +130,7 @@ pub struct TrendScope<'a> {
 }
 
 impl<'a> TrendScope<'a> {
-    pub const fn new(
+    new_from_fields!(pub const (
         payer_account: &'a str,
         usage_account: Option<&'a str>,
         region: &'a str,
@@ -147,17 +138,7 @@ impl<'a> TrendScope<'a> {
         usage: &'a str,
         resource_id: Option<&'a str>,
         currency: Currency,
-    ) -> Self {
-        Self {
-            payer_account,
-            usage_account,
-            region,
-            service,
-            usage,
-            resource_id,
-            currency,
-        }
-    }
+    ));
 
     read_fields! {
         const_take payer_account: &'a str;
@@ -206,12 +187,9 @@ pub struct TrendSeries<'a> {
 }
 
 impl<'a> TrendSeries<'a> {
-    pub const fn scope(&self) -> TrendScope<'a> {
-        self.scope
-    }
-
-    pub fn points(&self) -> &[TrendPoint<'a>] {
-        &self.points
+    read_fields! {
+        const_value scope: TrendScope<'a>;
+        borrow points: &[TrendPoint<'a>];
     }
 }
 
@@ -237,12 +215,9 @@ pub struct CostTrend<'a> {
 }
 
 impl<'a> CostTrend<'a> {
-    pub fn coverage(&self) -> &[TrendPeriodCoverage<'a>] {
-        &self.coverage
-    }
-
-    pub fn series(&self) -> &[TrendSeries<'a>] {
-        &self.series
+    read_fields! {
+        borrow coverage: &[TrendPeriodCoverage<'a>];
+        borrow series: &[TrendSeries<'a>];
     }
 }
 
@@ -751,12 +726,7 @@ fn coverage_entry<'a>(
 }
 
 fn periods_are_adjacent(previous: BillingPeriod<'_>, current: BillingPeriod<'_>) -> bool {
-    if previous.month() < 12 {
-        previous.year() == current.year()
-            && previous.month().checked_add(1) == Some(current.month())
-    } else {
-        previous.year().checked_add(1) == Some(current.year()) && current.month() == 1
-    }
+    next_month(previous.year(), previous.month()) == Some((current.year(), current.month()))
 }
 
 fn period_index(periods: &[BillingPeriod<'_>], target: BillingPeriod<'_>) -> Option<usize> {

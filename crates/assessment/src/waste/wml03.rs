@@ -507,12 +507,7 @@ pub fn assess_ml(view: &AssessmentView<'_>, request: &MlRequest) -> MlAssessment
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Debug, PartialEq)]
-pub struct SavingsRecommendation<'view> {
-    pub check: CheckId,
-    pub finding: FindingView<'view>,
-    pub outcome: SavingsOutcome,
-}
+crate::waste::live_consumer::savings_recommendation!();
 
 #[cfg(not(inventory_verus))]
 pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;
@@ -546,43 +541,13 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &MlAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    live_consumer::project_recommendations(
-        view,
-        &assessment.items,
-        |result| !matches!(result.classification, Classification::NotEligible),
-        finding_for_result,
-        |result, finding| SavingsRecommendation {
-            check: result.check,
-            finding,
-            outcome: outcome_from_classification(result.classification),
-        },
-    )
-}
-
-#[cfg(not(inventory_verus))]
-pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
-    recommendation
-        .priced_monthly_savings_micros()
-        .map(format_priced_amount)
-}
+live_consumer::impl_recommendations!(MlAssessment);
 
 #[cfg(not(inventory_verus))]
 live_consumer::impl_savings_input!(MlAssessment);
 
 #[cfg(not(inventory_verus))]
-pub fn current_recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &MlAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    recommendations(view, assessment)
-}
-
-#[cfg(not(inventory_verus))]
-use super::live_consumer::{self, format_priced_amount};
+use super::live_consumer;
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
 #[cfg(not(inventory_verus))]

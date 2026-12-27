@@ -96,9 +96,7 @@ fn census_members_match(
         .len()
         .checked_add(observed.len())
         .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-    unresolved
-        .try_reserve(additional)
-        .map_err(|_| CapacityInventoryError::Allocation)?;
+    unresolved.try_reserve(additional)?;
     let (mut expected_index, mut observed_index) = (0, 0);
     let mut matches = true;
     while expected_index < expected.len() || observed_index < observed.len() {
@@ -183,9 +181,7 @@ fn capacity_census_members<'a>(
         {
             members_match_scope = false;
             if key.account.as_str() == account && key.region.as_str() == region {
-                unresolved
-                    .try_reserve(1)
-                    .map_err(|_| CapacityInventoryError::Allocation)?;
+                unresolved.try_reserve(1)?;
                 let unit = (key.kind.as_str() == ATHENA_KIND).then_some(CapacityUnit::Dpus);
                 unresolved.push(unresolved_resource(
                     key,
@@ -199,9 +195,7 @@ fn capacity_census_members<'a>(
             return Err(CapacityInventoryError::InputLimitExceeded);
         }
         if expected.len() == expected.capacity() {
-            expected
-                .try_reserve(1)
-                .map_err(|_| CapacityInventoryError::Allocation)?;
+            expected.try_reserve(1)?;
         }
         expected.push(observation);
     }

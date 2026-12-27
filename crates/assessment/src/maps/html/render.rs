@@ -496,13 +496,3 @@ pub(super) const fn status_class(status: ResolutionStatus) -> &'static str {
         ResolutionStatus::VerifiedAmbiguous => "verified-ambiguous",
     }
 }
-
-#[derive(Default)]
-pub(super) struct ByteCounter(pub(super) usize);
-
-impl FmtWrite for ByteCounter {
-    fn write_str(&mut self, value: &str) -> fmt::Result {
-        self.0 = self.0.checked_add(value.len()).ok_or(fmt::Error)?;
-        Ok(())
-    }
-}

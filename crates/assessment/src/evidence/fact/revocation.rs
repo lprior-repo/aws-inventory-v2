@@ -190,9 +190,7 @@ impl FindingLog {
                 capacity: super::MAX_INVALID_REPLAYS,
             });
         }
-        self.invalid_replays
-            .try_reserve(1)
-            .map_err(|_| FactError::AllocationFailed)?;
+        self.invalid_replays.try_reserve(1)?;
         self.invalid_replays.push((key, fingerprint));
         Ok(true)
     }
@@ -288,11 +286,9 @@ impl FindingLog {
                 });
             }
             self.entries
-                .try_reserve(self.revoked.len().saturating_add(1))
-                .map_err(|_| FactError::AllocationFailed)?;
+                .try_reserve(self.revoked.len().saturating_add(1))?;
             self.revoked
-                .try_reserve(self.entries.len().saturating_add(1))
-                .map_err(|_| FactError::AllocationFailed)?;
+                .try_reserve(self.entries.len().saturating_add(1))?;
             #[cfg(inventory_verus)]
             proof! {
                 assert forall|i: int| 0 <= i < self.entries@.len()

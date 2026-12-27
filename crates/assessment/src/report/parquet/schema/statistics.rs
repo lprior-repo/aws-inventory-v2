@@ -30,12 +30,9 @@ pub struct ParquetFamilyStatistics {
 }
 
 impl ParquetFamilyStatistics {
-    pub const fn family(&self) -> SchemaFamily {
-        self.family
-    }
-
-    pub const fn row_count(&self) -> usize {
-        self.row_count
+    read_fields! {
+        const_value family: SchemaFamily;
+        const_value row_count: usize;
     }
 
     pub fn columns(&self) -> &[ColumnStatistics] {

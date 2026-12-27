@@ -349,50 +349,22 @@ impl LambdaRates {
 
 #[cfg(not(inventory_verus))]
 impl LambdaRateQuote {
-    pub const fn check(&self) -> CheckId {
-        self.check
-    }
-    pub fn dimensions(&self) -> &[(String, String)] {
-        &self.dimensions
-    }
-    pub const fn usd_scaled_units_per_gb_second(&self) -> i128 {
-        self.usd_scaled_units_per_gb_second
-    }
-    pub fn sku(&self) -> &str {
-        &self.sku
-    }
-    pub fn dimension_code(&self) -> &str {
-        &self.dimension_code
-    }
-    pub fn dimension_description(&self) -> &str {
-        &self.dimension_description
-    }
-    pub fn region(&self) -> &Region {
-        &self.region
-    }
-    pub const fn at(&self) -> PriceInstant {
-        self.at
-    }
-    pub const fn published_on(&self) -> crate::prices::p01::PriceDate {
-        self.published_on
-    }
-    pub const fn source_sha256(&self) -> &[u8; 32] {
-        &self.source_sha256
-    }
-    pub const fn partition(&self) -> inventory_fleet_core::Partition {
-        self.partition
-    }
-    pub fn unit(&self) -> &str {
-        &self.unit
-    }
-    pub const fn currency(&self) -> Currency {
-        self.currency
-    }
-    pub fn term_type(&self) -> &str {
-        &self.term_type
-    }
-    pub const fn tier(&self) -> u64 {
-        self.tier
+    read_fields! {
+        const_value check: CheckId;
+        borrow dimensions: &[(String, String)];
+        const_value usd_scaled_units_per_gb_second: i128;
+        borrow sku: &str;
+        borrow dimension_code: &str;
+        borrow dimension_description: &str;
+        borrow region: &Region;
+        const_value at: PriceInstant;
+        const_value published_on: crate::prices::p01::PriceDate;
+        const_borrow source_sha256: &[u8; 32];
+        const_value partition: inventory_fleet_core::Partition;
+        borrow unit: &str;
+        const_value currency: Currency;
+        borrow term_type: &str;
+        const_value tier: u64;
     }
     pub const fn effective_interval(&self) -> crate::prices::p02::EffectiveInterval {
         self.effective
@@ -833,12 +805,9 @@ pub struct LambdaResult {
 
 #[cfg(not(inventory_verus))]
 impl LambdaResult {
-    pub fn input(&self) -> &LambdaInput {
-        &self.input
-    }
-
-    pub fn classification(&self) -> Classification {
-        self.classification
+    read_fields! {
+        borrow input: &LambdaInput;
+        value classification: Classification;
     }
 
     pub fn monthly_savings(&self) -> Option<i128> {

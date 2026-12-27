@@ -96,12 +96,9 @@ impl HistoryPolicy {
         })
     }
 
-    pub const fn timezone(self) -> FixedOffset {
-        self.timezone
-    }
-
-    pub const fn retention_start_utc_ms(self) -> i64 {
-        self.retention_start_utc_ms
+    read_fields! {
+        const_take timezone: FixedOffset;
+        const_take retention_start_utc_ms: i64;
     }
 }
 
@@ -164,12 +161,9 @@ pub struct SnapshotMetadata {
 }
 
 impl SnapshotMetadata {
-    pub const fn id(self) -> SnapshotId {
-        self.id
-    }
-
-    pub const fn created_at_ms(self) -> i64 {
-        self.created_at_ms
+    read_fields! {
+        const_take id: SnapshotId;
+        const_take created_at_ms: i64;
     }
 }
 
@@ -184,12 +178,9 @@ impl std::fmt::Debug for SnapshotSelection<'_> {
 }
 
 impl SnapshotSelection<'_> {
-    pub const fn id(&self) -> SnapshotId {
-        self.id
-    }
-
-    pub const fn created_at_ms(&self) -> i64 {
-        self.created_at_ms
+    read_fields! {
+        const_value id: SnapshotId;
+        const_value created_at_ms: i64;
     }
 }
 

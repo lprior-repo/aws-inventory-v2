@@ -3,7 +3,7 @@ use super::super::path;
 use crate::overlay::{Identity, IdentityField, NameError, OperationOverlay, Paginator, TokenPair};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(operations! {
+    operations! {
         "ListKeys" => plan!(
             Enumerate Region "Keys", arn("KeyArn")?, Paginator::Tokens { pairs: vec![TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false }], truncated: Some(path("Truncated")?) },
             page_size: Some(100)),
@@ -20,7 +20,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         "ListKeyPolicies" => plan!(
             Expand Region "PolicyNames", Identity::CorrelatedKey(vec![IdentityField::Request(path("KeyId")?), IdentityField::Selected(path("$")?)]), Paginator::Tokens { pairs: vec![TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false }], truncated: Some(path("Truncated")?) },
             bind: from_binding("KeyId", "ListKeys", "KeyArn")?),
-    })
+    }
 }
 
 #[cfg(test)]

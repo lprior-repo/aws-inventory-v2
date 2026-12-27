@@ -244,16 +244,10 @@ pub struct ContainersAssessment {
 
 #[cfg(not(inventory_verus))]
 impl ContainersAssessment {
-    pub fn items(&self) -> &[ContainersResult] {
-        &self.items
-    }
-
-    pub fn priced_total_monthly_savings(&self) -> i128 {
-        self.priced_total_monthly_savings
-    }
-
-    pub fn publication(&self) -> &[ContainersResult] {
-        &self.publication
+    read_fields! {
+        borrow items: &[ContainersResult];
+        value priced_total_monthly_savings: i128;
+        borrow publication: &[ContainersResult];
     }
 }
 
@@ -509,12 +503,7 @@ pub fn assess_containers(
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Debug, PartialEq)]
-pub struct SavingsRecommendation<'view> {
-    pub check: CheckId,
-    pub finding: FindingView<'view>,
-    pub outcome: SavingsOutcome,
-}
+crate::waste::live_consumer::savings_recommendation!();
 
 #[cfg(not(inventory_verus))]
 pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;
@@ -548,43 +537,13 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &ContainersAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    live_consumer::project_recommendations(
-        view,
-        &assessment.items,
-        |result| !matches!(result.classification, Classification::NotEligible),
-        finding_for_result,
-        |result, finding| SavingsRecommendation {
-            check: result.check,
-            finding,
-            outcome: outcome_from_classification(result.classification),
-        },
-    )
-}
-
-#[cfg(not(inventory_verus))]
-pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
-    recommendation
-        .priced_monthly_savings_micros()
-        .map(format_priced_amount)
-}
+live_consumer::impl_recommendations!(ContainersAssessment);
 
 #[cfg(not(inventory_verus))]
 live_consumer::impl_savings_input!(ContainersAssessment);
 
 #[cfg(not(inventory_verus))]
-pub fn current_recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &ContainersAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    recommendations(view, assessment)
-}
-
-#[cfg(not(inventory_verus))]
-use super::live_consumer::{self, format_priced_amount};
+use super::live_consumer;
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
 #[cfg(not(inventory_verus))]

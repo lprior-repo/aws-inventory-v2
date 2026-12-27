@@ -65,12 +65,9 @@ impl PngDimensions {
         Ok(Self { width, height })
     }
 
-    pub fn width(self) -> usize {
-        self.width
-    }
-
-    pub fn height(self) -> usize {
-        self.height
+    read_fields! {
+        take width: usize;
+        take height: usize;
     }
 }
 

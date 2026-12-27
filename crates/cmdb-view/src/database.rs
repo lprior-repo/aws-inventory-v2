@@ -42,52 +42,6 @@ impl Database {
         Ok(DatabaseSnapshot { inner })
     }
 
-    pub async fn counts(&self) -> Result<DatabaseCounts, ViewError> {
-        self.read(async |snapshot| snapshot.counts().await).await
-    }
-
-    pub async fn page(
-        &self,
-        filter: &ResourceFilter,
-        request: PageRequest,
-    ) -> Result<ResourcePage, ViewError> {
-        self.read(async |snapshot| snapshot.page(filter, request).await)
-            .await
-    }
-
-    pub async fn page_rows(
-        &self,
-        filter: &ResourceFilter,
-        request: PageRequest,
-    ) -> Result<ResourceRowPage, ViewError> {
-        self.read(async |snapshot| snapshot.page_rows(filter, request).await)
-            .await
-    }
-
-    pub async fn detail(&self, node: &GraphNode) -> Result<Option<StoredResource>, ViewError> {
-        self.read(async |snapshot| snapshot.detail(node).await)
-            .await
-    }
-
-    pub async fn edges_page(
-        &self,
-        node: &GraphNode,
-        request: EdgePageRequest,
-    ) -> Result<EdgePage, ViewError> {
-        self.read(async |snapshot| snapshot.edges_page(node, request).await)
-            .await
-    }
-
-    pub async fn lod_summary(&self) -> Result<LodSummary, ViewError> {
-        self.read(async |snapshot| snapshot.lod_summary().await)
-            .await
-    }
-
-    pub async fn reviewed_catalog(&self) -> Result<Option<Vec<u8>>, ViewError> {
-        self.read(async |snapshot| snapshot.reviewed_catalog().await)
-            .await
-    }
-
     pub async fn scope_freshness(
         &self,
         now_ms: i64,
@@ -108,76 +62,8 @@ impl Database {
 }
 
 impl DatabaseSnapshot {
-    pub async fn edge_frontier(
-        &mut self,
-        nodes: &[GraphNode],
-        limit: usize,
-        direction: EdgeDirection,
-    ) -> Result<Vec<(Vec<GraphEdge>, bool)>, ViewError> {
-        Ok(self.inner.edge_frontier(nodes, limit, direction).await?)
-    }
-
     pub async fn finish(self) -> Result<(), ViewError> {
         Ok(self.inner.finish().await?)
-    }
-
-    pub async fn counts(&mut self) -> Result<DatabaseCounts, ViewError> {
-        Ok(self.inner.counts().await?)
-    }
-
-    pub async fn page(
-        &mut self,
-        filter: &ResourceFilter,
-        request: PageRequest,
-    ) -> Result<ResourcePage, ViewError> {
-        Ok(self.inner.page(filter, request).await?)
-    }
-
-    pub async fn page_rows(
-        &mut self,
-        filter: &ResourceFilter,
-        request: PageRequest,
-    ) -> Result<ResourceRowPage, ViewError> {
-        Ok(self.inner.page_rows(filter, request).await?)
-    }
-
-    pub async fn page_row_slice(
-        &mut self,
-        filter: &ResourceFilter,
-        request: PageRequest,
-    ) -> Result<ResourceRowSlice, ViewError> {
-        Ok(self.inner.page_row_slice(filter, request).await?)
-    }
-
-    pub async fn rows_for_keys(
-        &mut self,
-        keys: &[ResourceKey],
-    ) -> Result<Vec<ResourceRow>, ViewError> {
-        Ok(self.inner.rows_for_keys(keys).await?)
-    }
-
-    pub async fn detail(&mut self, node: &GraphNode) -> Result<Option<StoredResource>, ViewError> {
-        Ok(self.inner.detail(node).await?)
-    }
-
-    pub async fn reviewed_catalog(&mut self) -> Result<Option<Vec<u8>>, ViewError> {
-        Ok(self.inner.reviewed_catalog().await?)
-    }
-
-    pub async fn cache_generation(&mut self) -> Result<Option<pg::SnapshotGeneration>, ViewError> {
-        Ok(self.inner.cache_generation().await?)
-    }
-
-    pub async fn revision(&mut self) -> Result<pg::Revision, ViewError> {
-        Ok(self.inner.revision().await?)
-    }
-
-    pub async fn visit_records(
-        &mut self,
-        batch: usize,
-        visit: impl FnMut(pg::RecordRef<'_>),
-    ) -> Result<u64, ViewError> {
-        Ok(self.inner.visit_records(batch, visit).await?)
     }
 
     pub async fn visit_records_bounded<E: std::fmt::Debug>(
@@ -192,101 +78,55 @@ impl DatabaseSnapshot {
             .visit_records_bounded(batch, max_rows, max_bytes, max_record_bytes, visit)
             .await
     }
+}
 
-    pub async fn visit_records_where(
-        &mut self,
-        batch: usize,
-        include: impl Fn(&str) -> bool,
-        visit: impl FnMut(pg::RecordRef<'_>),
-    ) -> Result<u64, ViewError> {
-        Ok(self
-            .inner
-            .visit_records_where(batch, include, visit)
-            .await?)
-    }
+macro_rules! snapshot_queries {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $result:ty;)+) => {
+        impl DatabaseSnapshot {
+            $(pub async fn $name(&mut self, $($arg: $ty),*) -> Result<$result, ViewError> {
+                Ok(self.inner.$name($($arg),*).await?)
+            })+
+        }
+    };
+}
 
-    pub async fn visit_parent_links(
-        &mut self,
-        batch: usize,
-        visit: impl FnMut(&pg::ParentLink) -> bool,
-    ) -> Result<(), ViewError> {
-        Ok(self.inner.visit_parent_links(batch, visit).await?)
-    }
+macro_rules! shared_queries {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $result:ty;)+) => {
+        snapshot_queries! { $($name($($arg: $ty),*) -> $result;)+ }
+        impl Database {
+            $(pub async fn $name(&self, $($arg: $ty),*) -> Result<$result, ViewError> {
+                self.read(async |snapshot| snapshot.$name($($arg),*).await).await
+            })+
+        }
+    };
+}
 
-    pub async fn visit_edges(
-        &mut self,
-        batch: usize,
-        visit: impl FnMut(&GraphEdge) -> bool,
-    ) -> Result<(), ViewError> {
-        Ok(self.inner.visit_edges(batch, visit).await?)
-    }
+shared_queries! {
+    counts() -> DatabaseCounts;
+    page(filter: &ResourceFilter, request: PageRequest) -> ResourcePage;
+    page_rows(filter: &ResourceFilter, request: PageRequest) -> ResourceRowPage;
+    detail(node: &GraphNode) -> Option<StoredResource>;
+    edges_page(node: &GraphNode, request: EdgePageRequest) -> EdgePage;
+    lod_summary() -> LodSummary;
+    reviewed_catalog() -> Option<Vec<u8>>;
+}
 
-    pub async fn outgoing_edges(
-        &mut self,
-        node: &GraphNode,
-        limit: usize,
-    ) -> Result<(Vec<GraphEdge>, bool), ViewError> {
-        Ok(self.inner.outgoing_edges(node, limit).await?)
-    }
-
-    pub async fn outgoing_edges_bounded(
-        &mut self,
-        node: &GraphNode,
-        limit: usize,
-    ) -> Result<(Vec<GraphEdge>, bool), ViewError> {
-        Ok(self.inner.outgoing_edges_bounded(node, limit).await?)
-    }
-
-    pub async fn incoming_edges(
-        &mut self,
-        node: &GraphNode,
-        limit: usize,
-    ) -> Result<(Vec<GraphEdge>, bool), ViewError> {
-        Ok(self.inner.incoming_edges(node, limit).await?)
-    }
-
-    pub async fn incoming_edges_bounded(
-        &mut self,
-        node: &GraphNode,
-        limit: usize,
-    ) -> Result<(Vec<GraphEdge>, bool), ViewError> {
-        Ok(self.inner.incoming_edges_bounded(node, limit).await?)
-    }
-
-    pub async fn edges_page(
-        &mut self,
-        node: &GraphNode,
-        request: EdgePageRequest,
-    ) -> Result<EdgePage, ViewError> {
-        Ok(self.inner.edges_page(node, request).await?)
-    }
-
-    pub async fn lod_summary(&mut self) -> Result<LodSummary, ViewError> {
-        Ok(self.inner.lod_summary().await?)
-    }
-
-    pub async fn scope_freshness_matching_before(
-        &mut self,
-        now_ms: i64,
-        limit: usize,
-        query: &ScopeFreshnessQuery,
-        before_ms: Option<i64>,
-    ) -> Result<ScopeFreshnessReport, ViewError> {
-        Ok(self
-            .inner
-            .scope_freshness_matching_before(now_ms, limit, query, before_ms)
-            .await?)
-    }
-
-    pub async fn scope_freshness_matching(
-        &mut self,
-        now_ms: i64,
-        limit: usize,
-        query: &ScopeFreshnessQuery,
-    ) -> Result<ScopeFreshnessReport, ViewError> {
-        Ok(self
-            .inner
-            .scope_freshness_matching(now_ms, limit, query)
-            .await?)
-    }
+snapshot_queries! {
+    edge_frontier(nodes: &[GraphNode], limit: usize, direction: EdgeDirection) -> Vec<(Vec<GraphEdge>, bool)>;
+    page_row_slice(filter: &ResourceFilter, request: PageRequest) -> ResourceRowSlice;
+    rows_for_keys(keys: &[ResourceKey]) -> Vec<ResourceRow>;
+    cache_generation() -> Option<pg::SnapshotGeneration>;
+    revision() -> pg::Revision;
+    visit_records(batch: usize, visit: impl FnMut(pg::RecordRef<'_>)) -> u64;
+    visit_records_where(batch: usize, include: impl Fn(&str) -> bool, visit: impl FnMut(pg::RecordRef<'_>)) -> u64;
+    visit_parent_links(batch: usize, visit: impl FnMut(&pg::ParentLink) -> bool) -> ();
+    visit_edges(batch: usize, visit: impl FnMut(&GraphEdge) -> bool) -> ();
+    outgoing_edges(node: &GraphNode, limit: usize) -> (Vec<GraphEdge>, bool);
+    outgoing_edges_bounded(node: &GraphNode, limit: usize) -> (Vec<GraphEdge>, bool);
+    incoming_edges(node: &GraphNode, limit: usize) -> (Vec<GraphEdge>, bool);
+    incoming_edges_bounded(node: &GraphNode, limit: usize) -> (Vec<GraphEdge>, bool);
+    scope_freshness_matching_before(
+        now_ms: i64, limit: usize, query: &ScopeFreshnessQuery, before_ms: Option<i64>
+    ) -> ScopeFreshnessReport;
+    scope_freshness_matching(now_ms: i64, limit: usize, query: &ScopeFreshnessQuery) -> ScopeFreshnessReport;
 }

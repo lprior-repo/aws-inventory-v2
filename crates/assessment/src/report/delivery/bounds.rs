@@ -29,12 +29,9 @@ impl OutputLimits {
         }
     }
 
-    pub const fn max_bytes(self) -> u128 {
-        self.max_bytes
-    }
-
-    pub const fn max_files(self) -> usize {
-        self.max_files
+    read_fields! {
+        const_take max_bytes: u128;
+        const_take max_files: usize;
     }
 
     fn allocation_limit(self) -> usize {
@@ -64,12 +61,9 @@ pub struct DeliveryPlan {
 }
 
 impl DeliveryPlan {
-    pub const fn expected_bytes(self) -> u128 {
-        self.expected_bytes
-    }
-
-    pub const fn file_count(self) -> usize {
-        self.file_count
+    read_fields! {
+        const_take expected_bytes: u128;
+        const_take file_count: usize;
     }
 }
 

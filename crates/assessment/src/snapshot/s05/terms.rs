@@ -62,27 +62,22 @@ impl<'a> ReferenceTerm<'a> {
     }
 
     fn write<W: Write>(&self, encoder: &mut Encoder<W>) -> Result<(), CodecError> {
-        encoder
-            .u8(mode_code(self.mode))
-            .map_err(|_| CodecError::Encode)?;
-        encoder
-            .array(u64::try_from(self.path_len).map_err(|_| CodecError::Encode)?)
-            .map_err(|_| CodecError::Encode)?;
+        encoder.u8(mode_code(self.mode))?;
+        encoder.array(u64::try_from(self.path_len).map_err(|_| CodecError::Encode)?)?;
         for id in self.path() {
-            encoder.u32(*id).map_err(|_| CodecError::Encode)?;
+            encoder.u32(*id)?;
         }
-        encoder.str(self.value).map_err(|_| CodecError::Encode)?;
+        encoder.str(self.value)?;
         Ok(())
     }
 
     fn decode(decoder: &mut Decoder<'a>) -> Result<Self, CodecError> {
-        let mode = mode_from_code(decoder.u8().map_err(|_| CodecError::Malformed)?)
-            .ok_or(CodecError::Target)?;
+        let mode = mode_from_code(decoder.u8()?).ok_or(CodecError::Target)?;
         let count = array_len(decoder, MAX_PATH_FIELDS)?;
         let mut path = [0; MAX_PATH_FIELDS];
         let fields = path.get_mut(..count).ok_or(CodecError::Target)?;
         for field in fields.iter_mut() {
-            *field = decoder.u32().map_err(|_| CodecError::Malformed)?;
+            *field = decoder.u32()?;
         }
         Self::new(mode, fields, read_text(decoder, 4096, CodecError::Target)?)
     }
@@ -133,10 +128,7 @@ pub(super) fn read_text<'a>(
 }
 
 fn array_len(decoder: &mut Decoder<'_>, max: usize) -> Result<usize, CodecError> {
-    let len = decoder
-        .array()
-        .map_err(|_| CodecError::Malformed)?
-        .ok_or(CodecError::Malformed)?;
+    let len = decoder.array()?.ok_or(CodecError::Malformed)?;
     usize::try_from(len)
         .ok()
         .filter(|size| *size <= max)
@@ -148,27 +140,19 @@ pub(super) fn write_reference<W: Write>(
     target: &Reference<'_>,
 ) -> Result<(), CodecError> {
     let compound = !target.components.is_empty();
-    encoder
-        .array(if compound { 8 } else { 7 })
-        .map_err(|_| CodecError::Encode)?;
-    encoder
-        .str(target.account)
-        .map_err(|_| CodecError::Encode)?;
-    encoder.str(target.region).map_err(|_| CodecError::Encode)?;
-    encoder.str(target.kind).map_err(|_| CodecError::Encode)?;
+    encoder.array(if compound { 8 } else { 7 })?;
+    encoder.str(target.account)?;
+    encoder.str(target.region)?;
+    encoder.str(target.kind)?;
     target.primary.write(encoder)?;
-    encoder
-        .array(u64::try_from(target.candidate_kinds.len()).map_err(|_| CodecError::Encode)?)
-        .map_err(|_| CodecError::Encode)?;
+    encoder.array(u64::try_from(target.candidate_kinds.len()).map_err(|_| CodecError::Encode)?)?;
     for kind in &target.candidate_kinds {
-        encoder.str(kind).map_err(|_| CodecError::Encode)?;
+        encoder.str(kind)?;
     }
     if compound {
-        encoder
-            .array(u64::try_from(target.components.len()).map_err(|_| CodecError::Encode)?)
-            .map_err(|_| CodecError::Encode)?;
+        encoder.array(u64::try_from(target.components.len()).map_err(|_| CodecError::Encode)?)?;
         for term in &target.components {
-            encoder.array(3).map_err(|_| CodecError::Encode)?;
+            encoder.array(3)?;
             term.write(encoder)?;
         }
     }
@@ -176,7 +160,7 @@ pub(super) fn write_reference<W: Write>(
 }
 
 pub(super) fn decode_reference<'a>(decoder: &mut Decoder<'a>) -> Result<Reference<'a>, CodecError> {
-    let compound = match decoder.array().map_err(|_| CodecError::Malformed)? {
+    let compound = match decoder.array()? {
         Some(7) => false,
         Some(8) => true,
         _ => return Err(CodecError::Malformed),
@@ -201,7 +185,7 @@ pub(super) fn decode_reference<'a>(decoder: &mut Decoder<'a>) -> Result<Referenc
             .try_reserve_exact(count)
             .map_err(|_| CodecError::Bound)?;
         for _ in 0..count {
-            if decoder.array().map_err(|_| CodecError::Malformed)? != Some(3) {
+            if decoder.array()? != Some(3) {
                 return Err(CodecError::Malformed);
             }
             terms.push(ReferenceTerm::decode(decoder)?);

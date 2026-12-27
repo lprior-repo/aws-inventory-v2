@@ -2,6 +2,7 @@ use crate::finance::cost_explorer_adapter::{
     CeDimension, CeError, CeMetric, CeObservation, CeResponse, MAX_CE_PERIODS, PeriodField,
     adapt_ce_response,
 };
+use crate::finance::cur_line::{month_from_ordinal, month_ordinal};
 use crate::prices::p01::PriceDate;
 use thiserror::Error;
 
@@ -17,8 +18,10 @@ impl RequestedMonthRange {
         if start.day() != 1 || end.day() != 1 || start >= end {
             return Err(RequestedRangeError::InvalidRange);
         }
-        let start_month = month_ordinal(start).ok_or(RequestedRangeError::InvalidRange)?;
-        let end_month = month_ordinal(end).ok_or(RequestedRangeError::InvalidRange)?;
+        let start_month =
+            month_ordinal(start.year(), start.month()).ok_or(RequestedRangeError::InvalidRange)?;
+        let end_month =
+            month_ordinal(end.year(), end.month()).ok_or(RequestedRangeError::InvalidRange)?;
         let maximum =
             u32::try_from(MAX_CE_PERIODS).map_err(|_| RequestedRangeError::InvalidRange)?;
         let months = end_month
@@ -37,9 +40,9 @@ impl RequestedMonthRange {
         if index >= self.months {
             return None;
         }
-        let ordinal = month_ordinal(self.start)?;
+        let ordinal = month_ordinal(self.start.year(), self.start.month())?;
         let start = month_date(ordinal.checked_add(u32::try_from(index).ok()?)?)?;
-        let end = month_date(month_ordinal(start)?.checked_add(1)?)?;
+        let end = month_date(month_ordinal(start.year(), start.month())?.checked_add(1)?)?;
         Some((start, end))
     }
 }
@@ -171,13 +174,7 @@ fn range_coverage<'a>(
     })
 }
 
-fn month_ordinal(date: PriceDate) -> Option<u32> {
-    u32::from(date.year())
-        .checked_mul(12)?
-        .checked_add(u32::from(date.month()).checked_sub(1)?)
-}
 fn month_date(ordinal: u32) -> Option<PriceDate> {
-    let year = u16::try_from(ordinal / 12).ok()?;
-    let month = u8::try_from(ordinal % 12).ok()?.checked_add(1)?;
+    let (year, month) = month_from_ordinal(ordinal)?;
     PriceDate::new(year, month, 1).ok()
 }

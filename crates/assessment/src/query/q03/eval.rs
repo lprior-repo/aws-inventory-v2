@@ -62,6 +62,8 @@ pub enum EvalError {
     WorkerUnavailable,
 }
 
+reserve_error!(EvalError => Allocation);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Evaluation {
     rows: Vec<EvalRow>,
@@ -533,7 +535,7 @@ fn load_source(
         state.pause_after_batch()?;
         let mut row = crate::try_vec(input.len(), EvalError::Allocation)?;
         row.extend(input.iter().cloned());
-        rows.try_reserve(1).map_err(|_| EvalError::Allocation)?;
+        rows.try_reserve(1)?;
         rows.push(WorkRow(row));
     }
     Ok(rows)
@@ -588,7 +590,7 @@ fn apply_join(
             };
             if include {
                 matched = true;
-                output.try_reserve(1).map_err(|_| EvalError::Allocation)?;
+                output.try_reserve(1)?;
                 output.push(joined_work);
             } else {
                 state.release_storage(joined_cells, joined_bytes)?;
@@ -606,11 +608,9 @@ fn apply_join(
                 return Ok(output);
             }
             let mut joined = left.0.clone();
-            joined
-                .try_reserve(null_cells)
-                .map_err(|_| EvalError::Allocation)?;
+            joined.try_reserve(null_cells)?;
             joined.extend((0..null_cells).map(|_| Scalar::Null));
-            output.try_reserve(1).map_err(|_| EvalError::Allocation)?;
+            output.try_reserve(1)?;
             output.push(WorkRow(joined));
         }
         state.release_storage(left_cells, left_bytes)?;
@@ -703,9 +703,7 @@ fn project_rows(
         if !state.reserve_or_limit(values.len(), output_bytes) {
             break;
         }
-        projected
-            .try_reserve(1)
-            .map_err(|_| EvalError::Allocation)?;
+        projected.try_reserve(1)?;
         projected.push(WorkRow(values));
     }
     Ok(projected)
@@ -740,7 +738,7 @@ fn project_aggregates(
         if state.reason.is_some() {
             return Ok(Vec::new());
         }
-        values.try_reserve(1).map_err(|_| EvalError::Allocation)?;
+        values.try_reserve(1)?;
         values.push(accumulator.finish()?);
     }
     let bytes = row_encoded_bytes(&values)?;
@@ -785,9 +783,7 @@ fn group_rows<'a>(
             return Ok(BTreeMap::new());
         }
         let mut key = GroupKey(Vec::new());
-        key.0
-            .try_reserve(plan.group_by.len())
-            .map_err(|_| EvalError::Allocation)?;
+        key.0.try_reserve(plan.group_by.len())?;
         let mut key_bytes = 0usize;
         for expression in &plan.group_by {
             let value = eval_expr(expression, row, plan, tables.schema())?;
@@ -804,7 +800,7 @@ fn group_rows<'a>(
             state.release_storage(key.0.len(), key_bytes)?;
         }
         let group = groups.entry(key).or_default();
-        group.try_reserve(1).map_err(|_| EvalError::Allocation)?;
+        group.try_reserve(1)?;
         group.push(row);
     }
     Ok(groups)
@@ -846,9 +842,7 @@ fn project_group(
                         }
                     }
                 }
-                projected
-                    .try_reserve(1)
-                    .map_err(|_| EvalError::Allocation)?;
+                projected.try_reserve(1)?;
                 projected.push(accumulator.finish()?);
             }
             expression => projected.push(eval_expr(expression, first, plan, tables.schema())?),
@@ -1193,7 +1187,7 @@ fn limit_output(
         cells = cells
             .checked_add(row_cells)
             .ok_or(EvalError::WorkOverflow)?;
-        output.try_reserve(1).map_err(|_| EvalError::Allocation)?;
+        output.try_reserve(1)?;
         output.push(EvalRow(row.0.clone()));
     }
     Ok((output, reason))

@@ -2,7 +2,9 @@
 mod decision;
 
 use crate::evidence::edge::{EdgeIndex, EdgeIndexError, NeighborhoodAssessment};
-use crate::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence};
+use crate::maps::graph::{
+    CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence, endpoint_matches_key,
+};
 use crate::snapshot::s05::{
     Endpoint, EvidenceEdge, ReferenceOutcome, Resolution, ResolutionStatus,
 };
@@ -53,12 +55,9 @@ impl<'a> TriggerCoverageEvidence<'a> {
         Self { function, coverage }
     }
 
-    pub fn function(&self) -> crate::snapshot::s05::Endpoint<'a> {
-        self.function
-    }
-
-    pub fn coverage(&self) -> SnapshotCoverage {
-        self.coverage
+    read_fields! {
+        value function: crate::snapshot::s05::Endpoint<'a>;
+        value coverage: SnapshotCoverage;
     }
 }
 
@@ -470,13 +469,6 @@ fn validate_trigger_coverage(
         }
     }
     Ok(())
-}
-
-fn endpoint_matches_key(endpoint: crate::snapshot::s05::Endpoint<'_>, key: &ResourceKey) -> bool {
-    endpoint.account() == key.account.as_str()
-        && endpoint.region() == key.region.as_str()
-        && endpoint.kind() == key.kind.as_str()
-        && endpoint.id() == key.id.as_str()
 }
 
 fn trigger_target_matches(

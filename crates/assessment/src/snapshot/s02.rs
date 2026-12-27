@@ -142,21 +142,13 @@ impl SweepIdentity {
 }
 
 impl ScopeCoverage {
-    pub fn new(
+    new_from_fields!(pub (
         account: AccountId,
         region: Region,
         service: ServiceId,
         operation: OperationId,
         outcome: ScopeOutcome,
-    ) -> Self {
-        Self {
-            account,
-            region,
-            service,
-            operation,
-            outcome,
-        }
-    }
+    ));
 
     read_fields! {
         borrow account: &AccountId;

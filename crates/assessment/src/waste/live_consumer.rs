@@ -194,6 +194,44 @@ pub(crate) fn priced_micros<Reason>(outcome: &SavingsOutcome<Reason>) -> Option<
     }
 }
 
+macro_rules! impl_recommendations {
+    ($assessment:ty $(, publication: $publication:ident)?) => {
+        pub fn recommendations<'view>(
+            view: &'view AssessmentView<'view>,
+            assessment: &$assessment,
+        ) -> Vec<SavingsRecommendation<'view>> {
+            live_consumer::project_recommendations(
+                view,
+                &assessment.items,
+                |result| {
+                    !matches!(result.classification, Classification::NotEligible)
+                        $(&& (!matches!(result.classification, Classification::Priced { .. })
+                            || assessment.$publication.contains(result)))?
+                },
+                finding_for_result,
+                |result, finding| SavingsRecommendation {
+                    check: result.check,
+                    finding,
+                    outcome: outcome_from_classification(result.classification),
+                },
+            )
+        }
+
+        pub fn current_recommendations<'view>(
+            view: &'view AssessmentView<'view>,
+            assessment: &$assessment,
+        ) -> Vec<SavingsRecommendation<'view>> {
+            recommendations(view, assessment)
+        }
+
+        pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
+            recommendation.priced_monthly_savings_micros().map(live_consumer::format_priced_amount)
+        }
+    };
+}
+
+pub(crate) use impl_recommendations;
+
 macro_rules! impl_savings_input {
     ($assessment:ty $(, coverage: $coverage:path)? $(, currency: $currency:literal)? $(, publication: $publication:ident)?) => {
         pub fn savings_input<'view, 'data>(
@@ -259,6 +297,19 @@ macro_rules! impl_savings_input {
 }
 
 pub(crate) use impl_savings_input;
+
+macro_rules! savings_recommendation {
+    () => {
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct SavingsRecommendation<'view> {
+            pub check: CheckId,
+            pub finding: FindingView<'view>,
+            pub outcome: SavingsOutcome,
+        }
+    };
+}
+
+pub(crate) use savings_recommendation;
 
 macro_rules! impl_savings_recommendation_accessors {
     ($name:ident, priced) => {

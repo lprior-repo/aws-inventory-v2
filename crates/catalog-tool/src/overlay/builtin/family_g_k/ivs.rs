@@ -3,13 +3,9 @@ use crate::overlay::{MemberPath, MissingSelected, RowPredicate, RowValueType};
 
 reviewed_service! {
     "ivs", {
-        let mut stream_keys = policy::tagged_bound_listing(
-            "streamKeys",
-            policy::arn("arn")?,
-            policy::NEXT_LOWER,
-            ("channelArn", "ListChannels", "arn"),
-            "tags",
-            &["arn", "channelArn"],
+        let mut stream_keys = listing!(
+            "streamKeys", policy::arn("arn")?, policy::NEXT_LOWER, &["arn", "channelArn"],
+            bind: ("channelArn", "ListChannels", "arn"), tags: "tags",
         )?;
         stream_keys
             .row_policy

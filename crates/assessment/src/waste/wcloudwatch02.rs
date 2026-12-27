@@ -1316,12 +1316,9 @@ pub struct CloudWatchQuoteOutcome {
 
 #[cfg(not(inventory_verus))]
 impl CloudWatchQuoteOutcome {
-    pub const fn classification(self) -> Classification {
-        self.classification
-    }
-
-    pub const fn currency(self) -> Currency {
-        self.currency
+    read_fields! {
+        const_take classification: Classification;
+        const_take currency: Currency;
     }
 }
 

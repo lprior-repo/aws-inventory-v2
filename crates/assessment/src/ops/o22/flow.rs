@@ -151,12 +151,8 @@ fn build_queries(
     }
     let mut queries = Vec::new();
     let mut needs = Vec::new();
-    queries
-        .try_reserve_exact(eligible)
-        .map_err(|_| OrganizationHealthError::Allocation)?;
-    needs
-        .try_reserve_exact(eligible)
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    queries.try_reserve_exact(eligible)?;
+    needs.try_reserve_exact(eligible)?;
     for (scope_index, scope) in scopes.iter().enumerate() {
         if scope.outcome != ScopeOutcome::Complete {
             continue;
@@ -299,10 +295,7 @@ fn collect_event_batch(
             return Err(OrganizationHealthError::InvalidResponse);
         }
         last_status = Some(entry.status);
-        state
-            .pages
-            .try_reserve(1)
-            .map_err(|_| OrganizationHealthError::Allocation)?;
+        state.pages.try_reserve(1)?;
         state.pages.push(OrganizationHealthPage {
             scope_index: query.scope_index,
             query_index: index,
@@ -441,9 +434,7 @@ fn retain_event_values(
         }
         let total = bounded_total(*retained_events, 1, MAX_ORGANIZATION_HEALTH_EVENTS)
             .ok_or(OrganizationHealthError::EventLimit)?;
-        events
-            .try_reserve(1)
-            .map_err(|_| OrganizationHealthError::Allocation)?;
+        events.try_reserve(1)?;
         events.push(record);
         *retained_events = total;
     }
@@ -495,15 +486,9 @@ fn entity_queries(
             };
             let mut rule_needs = crate::try_vec_exact(1, OrganizationHealthError::Allocation)?;
             rule_needs.push(RuleNeed::new(String::from(ENTITIES_RULE_ID)));
-            queries
-                .try_reserve(1)
-                .map_err(|_| OrganizationHealthError::Allocation)?;
-            needs
-                .try_reserve(1)
-                .map_err(|_| OrganizationHealthError::Allocation)?;
-            changes
-                .try_reserve(1)
-                .map_err(|_| OrganizationHealthError::Allocation)?;
+            queries.try_reserve(1)?;
+            needs.try_reserve(1)?;
+            changes.try_reserve(1)?;
             needs.push(ReadNeed::new(query.clone(), rule_needs));
             queries.push(query);
             changes.push(change);
@@ -622,9 +607,7 @@ fn collect_entity_batch(
             return Err(OrganizationHealthError::InvalidResponse);
         }
         last_status = Some(entry.status);
-        pages
-            .try_reserve(1)
-            .map_err(|_| OrganizationHealthError::Allocation)?;
+        pages.try_reserve(1)?;
         pages.push(OrganizationHealthPage {
             scope_index: query.scope_index,
             query_index: index,
@@ -773,9 +756,7 @@ fn collect_entity_values(
             target.clear();
             return Ok(());
         }
-        target
-            .try_reserve(1)
-            .map_err(|_| OrganizationHealthError::Allocation)?;
+        target.try_reserve(1)?;
         target.push(entity);
     }
     Ok(())
@@ -940,9 +921,7 @@ where
         entity_report.entities,
     )?;
     let mut pages = event_report.pages;
-    pages
-        .try_reserve(entity_report.pages.len())
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    pages.try_reserve(entity_report.pages.len())?;
     pages.extend(entity_report.pages);
     Ok(OrganizationHealthResult {
         scopes,

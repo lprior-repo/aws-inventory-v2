@@ -9,7 +9,6 @@ use inventory_core::inventory::{AccountId, OperationId, Region, ResourceKey, Sco
 use inventory_core::record::ContentHash;
 use minicbor::{Decoder, Encoder, data::Type};
 use sha2::{Digest, Sha256};
-use std::convert::Infallible;
 
 const VERSION: u8 = 1;
 pub const MAX_SNAPSHOT_CHECKPOINT_BYTES: usize = 24 * 1024 * 1024;
@@ -32,6 +31,8 @@ pub enum SnapshotCheckpointCodecError {
     #[error("snapshot checkpoint allocation failed")]
     Allocation,
 }
+
+cbor_errors!(SnapshotCheckpointCodecError, InvalidCheckpoint);
 
 impl SnapshotCheckpoint {
     pub fn to_bytes(&self) -> Result<Vec<u8>, SnapshotCheckpointCodecError> {
@@ -62,9 +63,7 @@ impl SnapshotCheckpoint {
             return Err(SnapshotCheckpointCodecError::DigestMismatch);
         }
         let mut decoder = Decoder::new(bytes);
-        if decoder.array().map_err(|_| invalid())? != Some(FIELDS)
-            || decoder.u8().map_err(|_| invalid())? != VERSION
-        {
+        if decoder.array()? != Some(FIELDS) || decoder.u8()? != VERSION {
             return Err(invalid());
         }
         let source = decode_source(&mut decoder)?;
@@ -73,8 +72,8 @@ impl SnapshotCheckpoint {
         let current_cursor = decode_cursor(&mut decoder)?;
         let current_continuation_digest = decode_optional_digest(&mut decoder)?;
         let seen_continuation_digests = decode_history(&mut decoder)?;
-        let publication_offered = decoder.bool().map_err(|_| invalid())?;
-        let publication_acknowledged = decoder.bool().map_err(|_| invalid())?;
+        let publication_offered = decoder.bool()?;
+        let publication_acknowledged = decoder.bool()?;
         let progress = decode_progress(&mut decoder)?;
         if decoder.position() != bytes.len() {
             return Err(invalid());
@@ -113,39 +112,24 @@ fn encode_fields(
     checkpoint: &SnapshotCheckpoint,
     encoder: &mut Encoder<Vec<u8>>,
 ) -> Result<(), SnapshotCheckpointCodecError> {
-    encoder
-        .array(FIELDS)
-        .map_err(encode_error)?
-        .u8(VERSION)
-        .map_err(encode_error)?;
+    encoder.array(FIELDS)?.u8(VERSION)?;
     encode_source(encoder, &checkpoint.source)?;
     encode_children(encoder, &checkpoint.children)?;
     encode_request_tokens(encoder, checkpoint.request_tokens)?;
-    encoder
-        .bytes(&checkpoint.current_cursor)
-        .map_err(encode_error)?;
+    encoder.bytes(&checkpoint.current_cursor)?;
     encode_optional_digest(encoder, checkpoint.current_continuation_digest)?;
-    encoder
-        .array(array_len(checkpoint.seen_continuation_digests.len())?)
-        .map_err(encode_error)?;
+    encoder.array(array_len(checkpoint.seen_continuation_digests.len())?)?;
     for digest in &checkpoint.seen_continuation_digests {
-        encoder.bytes(digest).map_err(encode_error)?;
+        encoder.bytes(digest)?;
     }
     encoder
-        .bool(checkpoint.publication_offered)
-        .map_err(encode_error)?
-        .bool(checkpoint.publication_acknowledged)
-        .map_err(encode_error)?
-        .array(PROGRESS_FIELDS)
-        .map_err(encode_error)?
-        .u64(u64::try_from(checkpoint.progress.accepted_pages).map_err(|_| invalid())?)
-        .map_err(encode_error)?
-        .u8(checkpoint.progress.retries_remaining)
-        .map_err(encode_error)?
-        .bool(checkpoint.progress.terminal)
-        .map_err(encode_error)?
-        .bool(checkpoint.progress.blocked)
-        .map_err(encode_error)?;
+        .bool(checkpoint.publication_offered)?
+        .bool(checkpoint.publication_acknowledged)?
+        .array(PROGRESS_FIELDS)?
+        .u64(u64::try_from(checkpoint.progress.accepted_pages).map_err(|_| invalid())?)?
+        .u8(checkpoint.progress.retries_remaining)?
+        .bool(checkpoint.progress.terminal)?
+        .bool(checkpoint.progress.blocked)?;
     Ok(())
 }
 
@@ -153,11 +137,9 @@ fn encode_source(
     encoder: &mut Encoder<Vec<u8>>,
     source: &SourceObservationKey,
 ) -> Result<(), SnapshotCheckpointCodecError> {
-    encoder.array(2).map_err(encode_error)?;
+    encoder.array(2)?;
     encode_resource(encoder, &source.resource)?;
-    encoder
-        .bytes(source.content_hash.as_bytes())
-        .map_err(encode_error)?;
+    encoder.bytes(source.content_hash.as_bytes())?;
     Ok(())
 }
 
@@ -166,16 +148,11 @@ fn encode_resource(
     resource: &ResourceKey,
 ) -> Result<(), SnapshotCheckpointCodecError> {
     encoder
-        .array(RESOURCE_FIELDS)
-        .map_err(encode_error)?
-        .str(resource.account.as_str())
-        .map_err(encode_error)?
-        .str(resource.region.as_str())
-        .map_err(encode_error)?
-        .str(resource.kind.as_str())
-        .map_err(encode_error)?
-        .str(resource.id.as_str())
-        .map_err(encode_error)?;
+        .array(RESOURCE_FIELDS)?
+        .str(resource.account.as_str())?
+        .str(resource.region.as_str())?
+        .str(resource.kind.as_str())?
+        .str(resource.id.as_str())?;
     Ok(())
 }
 
@@ -183,15 +160,11 @@ fn encode_children(
     encoder: &mut Encoder<Vec<u8>>,
     children: &[super::ChildState],
 ) -> Result<(), SnapshotCheckpointCodecError> {
-    encoder
-        .array(array_len(children.len())?)
-        .map_err(encode_error)?;
+    encoder.array(array_len(children.len())?)?;
     for child in children {
-        encoder.array(CHILD_FIELDS).map_err(encode_error)?;
+        encoder.array(CHILD_FIELDS)?;
         encode_scope(encoder, &child.key)?;
-        encoder
-            .u8(readiness_code(child.readiness))
-            .map_err(encode_error)?;
+        encoder.u8(readiness_code(child.readiness))?;
     }
     Ok(())
 }
@@ -201,36 +174,31 @@ fn encode_scope(
     scope: &ScopeKey,
 ) -> Result<(), SnapshotCheckpointCodecError> {
     encoder
-        .array(SCOPE_FIELDS)
-        .map_err(encode_error)?
-        .str(scope.account().as_str())
-        .map_err(encode_error)?
-        .str(scope.region().as_str())
-        .map_err(encode_error)?
-        .str(scope.service().as_str())
-        .map_err(encode_error)?
-        .str(scope.operation().as_str())
-        .map_err(encode_error)?;
+        .array(SCOPE_FIELDS)?
+        .str(scope.account().as_str())?
+        .str(scope.region().as_str())?
+        .str(scope.service().as_str())?
+        .str(scope.operation().as_str())?;
     match scope.parent() {
         Some(parent) => encode_resource(encoder, parent)?,
         None => {
-            encoder.null().map_err(encode_error)?;
+            encoder.null()?;
         }
     }
     match scope.branch() {
         Some(branch) => {
-            encoder.str(branch).map_err(encode_error)?;
+            encoder.str(branch)?;
         }
         None => {
-            encoder.null().map_err(encode_error)?;
+            encoder.null()?;
         }
     }
     match scope.context() {
         Some(context) => {
-            encoder.bytes(context.as_bytes()).map_err(encode_error)?;
+            encoder.bytes(context.as_bytes())?;
         }
         None => {
-            encoder.null().map_err(encode_error)?;
+            encoder.null()?;
         }
     }
     Ok(())
@@ -241,26 +209,18 @@ fn encode_request_tokens(
     tokens: Option<RequestTokenPlans>,
 ) -> Result<(), SnapshotCheckpointCodecError> {
     let Some(tokens) = tokens else {
-        encoder.null().map_err(encode_error)?;
+        encoder.null()?;
         return Ok(());
     };
-    encoder
-        .array(array_len(tokens.len)?)
-        .map_err(encode_error)?;
+    encoder.array(array_len(tokens.len)?)?;
     for token in tokens.entries.iter().flatten() {
-        encoder
-            .array(3)
-            .map_err(encode_error)?
-            .array(array_len(token.path_len)?)
-            .map_err(encode_error)?;
+        encoder.array(3)?.array(array_len(token.path_len)?)?;
         for field in token.path.iter().flatten() {
-            encoder.u32(field.value()).map_err(encode_error)?;
+            encoder.u32(field.value())?;
         }
         encoder
-            .u8(token_type_code(token.value_type))
-            .map_err(encode_error)?
-            .bool(token.optional)
-            .map_err(encode_error)?;
+            .u8(token_type_code(token.value_type))?
+            .bool(token.optional)?;
     }
     Ok(())
 }
@@ -271,10 +231,10 @@ fn encode_optional_digest(
 ) -> Result<(), SnapshotCheckpointCodecError> {
     match digest {
         Some(value) => {
-            encoder.bytes(&value).map_err(encode_error)?;
+            encoder.bytes(&value)?;
         }
         None => {
-            encoder.null().map_err(encode_error)?;
+            encoder.null()?;
         }
     }
     Ok(())
@@ -294,10 +254,10 @@ fn decode_source(
 
 fn decode_resource(decoder: &mut Decoder<'_>) -> Result<ResourceKey, SnapshotCheckpointCodecError> {
     read_array(decoder, RESOURCE_FIELDS)?;
-    let account = decoder.str().map_err(|_| invalid())?;
-    let region = decoder.str().map_err(|_| invalid())?;
-    let kind = decoder.str().map_err(|_| invalid())?;
-    let id = decoder.str().map_err(|_| invalid())?;
+    let account = decoder.str()?;
+    let region = decoder.str()?;
+    let kind = decoder.str()?;
+    let id = decoder.str()?;
     parse_resource_key(account, region, kind, id).ok_or_else(invalid)
 }
 
@@ -309,7 +269,7 @@ fn decode_children(
     for _ in 0..count {
         read_array(decoder, CHILD_FIELDS)?;
         let key = decode_scope(decoder)?;
-        let readiness = readiness_from_code(decoder.u8().map_err(|_| invalid())?)?;
+        let readiness = readiness_from_code(decoder.u8()?)?;
         children.push(super::ChildState { key, readiness });
     }
     Ok(children)
@@ -317,11 +277,10 @@ fn decode_children(
 
 fn decode_scope(decoder: &mut Decoder<'_>) -> Result<ScopeKey, SnapshotCheckpointCodecError> {
     read_array(decoder, SCOPE_FIELDS)?;
-    let account = AccountId::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
-    let region = Region::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
-    let service = ServiceId::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
-    let operation =
-        OperationId::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
+    let account = AccountId::parse(decoder.str()?).map_err(|_| invalid())?;
+    let region = Region::parse(decoder.str()?).map_err(|_| invalid())?;
+    let service = ServiceId::parse(decoder.str()?).map_err(|_| invalid())?;
+    let operation = OperationId::parse(decoder.str()?).map_err(|_| invalid())?;
     let parent = decode_optional_resource(decoder)?;
     let branch = decode_optional_text(decoder)?;
     let context = decode_optional_digest(decoder)?;
@@ -339,8 +298,8 @@ fn decode_scope(decoder: &mut Decoder<'_>) -> Result<ScopeKey, SnapshotCheckpoin
 fn decode_optional_resource(
     decoder: &mut Decoder<'_>,
 ) -> Result<Option<ResourceKey>, SnapshotCheckpointCodecError> {
-    if decoder.datatype().map_err(|_| invalid())? == Type::Null {
-        decoder.null().map_err(|_| invalid())?;
+    if decoder.datatype()? == Type::Null {
+        decoder.null()?;
         Ok(None)
     } else {
         decode_resource(decoder).map(Some)
@@ -350,11 +309,11 @@ fn decode_optional_resource(
 fn decode_optional_text(
     decoder: &mut Decoder<'_>,
 ) -> Result<Option<String>, SnapshotCheckpointCodecError> {
-    if decoder.datatype().map_err(|_| invalid())? == Type::Null {
-        decoder.null().map_err(|_| invalid())?;
+    if decoder.datatype()? == Type::Null {
+        decoder.null()?;
         return Ok(None);
     }
-    let text = decoder.str().map_err(|_| invalid())?;
+    let text = decoder.str()?;
     if text.len() > 64 {
         return Err(invalid());
     }
@@ -369,8 +328,8 @@ fn decode_optional_text(
 fn decode_request_tokens(
     decoder: &mut Decoder<'_>,
 ) -> Result<Option<RequestTokenPlans>, SnapshotCheckpointCodecError> {
-    if decoder.datatype().map_err(|_| invalid())? == Type::Null {
-        decoder.null().map_err(|_| invalid())?;
+    if decoder.datatype()? == Type::Null {
+        decoder.null()?;
         return Ok(None);
     }
     let count = read_count(decoder, 8)?;
@@ -383,11 +342,11 @@ fn decode_request_tokens(
         }
         let mut path = [None; 8];
         for field in path.iter_mut().take(path_len) {
-            let value = decoder.u32().map_err(|_| invalid())?;
+            let value = decoder.u32()?;
             *field = Some(inventory_core::record::FieldId::new(value).map_err(|_| invalid())?);
         }
-        let value_type = token_type_from_code(decoder.u8().map_err(|_| invalid())?)?;
-        let optional = decoder.bool().map_err(|_| invalid())?;
+        let value_type = token_type_from_code(decoder.u8()?)?;
+        let optional = decoder.bool()?;
         *entry = Some(RequestTokenPlan {
             path,
             path_len,
@@ -414,7 +373,7 @@ fn decode_request_tokens(
 }
 
 fn decode_cursor(decoder: &mut Decoder<'_>) -> Result<Vec<u8>, SnapshotCheckpointCodecError> {
-    let cursor = decoder.bytes().map_err(|_| invalid())?;
+    let cursor = decoder.bytes()?;
     if cursor.len() > MAX_CONTINUATION_BYTES {
         return Err(invalid());
     }
@@ -426,19 +385,15 @@ fn decode_cursor(decoder: &mut Decoder<'_>) -> Result<Vec<u8>, SnapshotCheckpoin
 fn decode_optional_digest(
     decoder: &mut Decoder<'_>,
 ) -> Result<Option<[u8; 32]>, SnapshotCheckpointCodecError> {
-    if decoder.datatype().map_err(|_| invalid())? == Type::Null {
-        decoder.null().map_err(|_| invalid())?;
+    if decoder.datatype()? == Type::Null {
+        decoder.null()?;
         return Ok(None);
     }
     decode_digest(decoder).map(Some)
 }
 
 fn decode_digest(decoder: &mut Decoder<'_>) -> Result<[u8; 32], SnapshotCheckpointCodecError> {
-    decoder
-        .bytes()
-        .map_err(|_| invalid())?
-        .try_into()
-        .map_err(|_| invalid())
+    decoder.bytes()?.try_into().map_err(|_| invalid())
 }
 
 fn decode_history(
@@ -454,11 +409,10 @@ fn decode_history(
 
 fn decode_progress(decoder: &mut Decoder<'_>) -> Result<Progress, SnapshotCheckpointCodecError> {
     read_array(decoder, PROGRESS_FIELDS)?;
-    let accepted_pages =
-        usize::try_from(decoder.u64().map_err(|_| invalid())?).map_err(|_| invalid())?;
-    let retries_remaining = decoder.u8().map_err(|_| invalid())?;
-    let terminal = decoder.bool().map_err(|_| invalid())?;
-    let blocked = decoder.bool().map_err(|_| invalid())?;
+    let accepted_pages = usize::try_from(decoder.u64()?).map_err(|_| invalid())?;
+    let retries_remaining = decoder.u8()?;
+    let terminal = decoder.bool()?;
+    let blocked = decoder.bool()?;
     if accepted_pages > MAX_ACCEPTED_PAGES || retries_remaining > MAX_PAGE_RETRIES {
         return Err(invalid());
     }
@@ -474,7 +428,7 @@ fn read_array(
     decoder: &mut Decoder<'_>,
     expected: u64,
 ) -> Result<(), SnapshotCheckpointCodecError> {
-    if decoder.array().map_err(|_| invalid())? == Some(expected) {
+    if decoder.array()? == Some(expected) {
         Ok(())
     } else {
         Err(invalid())
@@ -486,8 +440,7 @@ fn read_count(
     maximum: usize,
 ) -> Result<usize, SnapshotCheckpointCodecError> {
     decoder
-        .array()
-        .map_err(|_| invalid())?
+        .array()?
         .and_then(|count| usize::try_from(count).ok())
         .filter(|count| *count <= maximum)
         .ok_or_else(invalid)
@@ -531,10 +484,6 @@ fn token_type_from_code(code: u8) -> Result<TokenType, SnapshotCheckpointCodecEr
 
 fn array_len(length: usize) -> Result<u64, SnapshotCheckpointCodecError> {
     u64::try_from(length).map_err(|_| invalid())
-}
-
-fn encode_error(_: minicbor::encode::Error<Infallible>) -> SnapshotCheckpointCodecError {
-    SnapshotCheckpointCodecError::Encode
 }
 
 fn add_resource_size(

@@ -61,17 +61,11 @@ pub struct QuotaPressureInput<'a> {
 }
 
 impl<'a> QuotaPressureInput<'a> {
-    pub const fn new(
+    new_from_fields!(pub const (
         quota: Option<&'a QuotaValue>,
         coverage: CoverageClass,
         forecast: Option<QuotaForecastDerivation<'a>>,
-    ) -> Self {
-        Self {
-            quota,
-            coverage,
-            forecast,
-        }
-    }
+    ));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

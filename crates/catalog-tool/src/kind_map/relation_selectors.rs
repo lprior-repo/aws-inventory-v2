@@ -83,174 +83,46 @@ pub struct RelationMapping<'a> {
     pub guard: Option<RelationGuardMapping<'a>>,
 }
 
-impl<'a> RelationMapping<'a> {
-    pub(in crate::kind_map) const fn selected_account_region(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        target_path: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::SelectedOutput(RelationPath::Fields(target_path)),
-            relation,
-            scope: "account_region",
-            guard: None,
-        }
-    }
-    pub(in crate::kind_map) const fn request_account_region(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        target_path: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::Request(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::SelectedOutput(RelationPath::Fields(target_path)),
-            relation,
-            scope: "account_region",
-            guard: None,
-        }
-    }
-    pub(in crate::kind_map) const fn request_account(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        target_path: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::Request(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::SelectedOutput(RelationPath::Fields(target_path)),
-            relation,
-            scope: "account",
-            guard: None,
-        }
-    }
-    pub(in crate::kind_map) const fn selected_account(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        target_path: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::SelectedOutput(RelationPath::Fields(target_path)),
-            relation,
-            scope: "account",
-            guard: None,
-        }
-    }
-    pub(in crate::kind_map) const fn selected_canonical_account_region(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::CanonicalId,
-            relation,
-            scope: "account_region",
-            guard: None,
-        }
-    }
-    pub(in crate::kind_map) const fn selected_canonical_account(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::CanonicalId,
-            relation,
-            scope: "account",
-            guard: None,
-        }
-    }
-    pub(in crate::kind_map) const fn selected_canonical_arn_region(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::CanonicalId,
-            relation,
-            scope: "arn_region",
-            guard: None,
-        }
-    }
-    pub(in crate::kind_map) const fn selected_arn_region(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        target_path: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            scope: "arn_region",
-            ..Self::selected_account_region(
+const fn selected_field(path: &str) -> RelationTarget<'_> {
+    RelationTarget::SelectedOutput(RelationPath::Fields(path))
+}
+
+macro_rules! relation_constructors {
+    ($($name:ident($($path:ident)?) => $source:ident, $target:expr, $scope:literal;)+) => {
+        $(pub(in crate::kind_map) const fn $name(
+            source_kind: &'a str,
+            source_path: &'a str,
+            target_kind: &'a str,
+            $($path: &'a str,)?
+            relation: &'a str,
+        ) -> Self {
+            Self {
                 source_kind,
-                source_path,
+                source: RelationSource::$source(RelationPath::Fields(source_path)),
                 target_kind,
-                target_path,
+                target: $target,
                 relation,
-            )
-        }
+                scope: $scope,
+                guard: None,
+            }
+        })+
+    };
+}
+
+impl<'a> RelationMapping<'a> {
+    relation_constructors! {
+        selected_account_region(path) => SelectedOutput, selected_field(path), "account_region";
+        request_account_region(path) => Request, selected_field(path), "account_region";
+        request_account(path) => Request, selected_field(path), "account";
+        selected_account(path) => SelectedOutput, selected_field(path), "account";
+        selected_canonical_account_region() => SelectedOutput, RelationTarget::CanonicalId, "account_region";
+        selected_canonical_account() => SelectedOutput, RelationTarget::CanonicalId, "account";
+        selected_canonical_arn_region() => SelectedOutput, RelationTarget::CanonicalId, "arn_region";
+        selected_arn_region(path) => SelectedOutput, selected_field(path), "arn_region";
+        selected_arn_account_region(path) => SelectedOutput, selected_field(path), "arn_account_region";
+        request_root_text_account_region() => Request, RelationTarget::SelectedOutput(RelationPath::RootText), "account_region";
     }
-    pub(in crate::kind_map) const fn selected_arn_account_region(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        target_path: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::SelectedOutput(RelationPath::Fields(target_path)),
-            relation,
-            scope: "arn_account_region",
-            guard: None,
-        }
-    }
-    pub(in crate::kind_map) const fn request_root_text_account_region(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        relation: &'a str,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::Request(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::SelectedOutput(RelationPath::RootText),
-            relation,
-            scope: "account_region",
-            guard: None,
-        }
-    }
+
     pub(in crate::kind_map) const fn selected_guarded_account_region(
         source_kind: &'a str,
         source_path: &'a str,
@@ -261,16 +133,17 @@ impl<'a> RelationMapping<'a> {
         equals: &'a str,
     ) -> Self {
         Self {
-            source_kind,
-            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
-            target_kind,
-            target: RelationTarget::SelectedOutput(RelationPath::Fields(target_path)),
-            relation,
-            scope: "account_region",
             guard: Some(RelationGuardMapping {
                 source: RelationSource::SelectedOutput(RelationPath::Fields(guard_path)),
                 equals,
             }),
+            ..Self::selected_account_region(
+                source_kind,
+                source_path,
+                target_kind,
+                target_path,
+                relation,
+            )
         }
     }
 }

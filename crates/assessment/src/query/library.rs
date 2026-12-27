@@ -101,90 +101,31 @@ pub struct QuestionDocumentation {
     pub result_schema: &'static [ResultColumn],
 }
 
-const ID_COLUMNS: [ResultColumn; 3] = [
+const fn text_column(name: &'static str, nullable: bool) -> ResultColumn {
     ResultColumn {
-        name: "account_id",
+        name,
         scalar_type: "text",
-        nullable: false,
-    },
-    ResultColumn {
-        name: "region",
-        scalar_type: "text",
-        nullable: false,
-    },
-    ResultColumn {
-        name: "resource_id",
-        scalar_type: "text",
-        nullable: false,
-    },
-];
-const ACCOUNT_COUNT_COLUMNS: [ResultColumn; 2] = [
-    ResultColumn {
-        name: "account_id",
-        scalar_type: "text",
-        nullable: false,
-    },
-    ResultColumn {
-        name: "resource_count",
-        scalar_type: "integer",
-        nullable: false,
-    },
-];
-const REGION_COUNT_COLUMNS: [ResultColumn; 2] = [
-    ResultColumn {
-        name: "region",
-        scalar_type: "text",
-        nullable: false,
-    },
-    ResultColumn {
-        name: "resource_count",
-        scalar_type: "integer",
-        nullable: false,
-    },
-];
-const STATE_COLUMNS: [ResultColumn; 4] = [
-    ResultColumn {
-        name: "account_id",
-        scalar_type: "text",
-        nullable: false,
-    },
-    ResultColumn {
-        name: "region",
-        scalar_type: "text",
-        nullable: false,
-    },
-    ResultColumn {
-        name: "state",
-        scalar_type: "text",
-        nullable: true,
-    },
-    ResultColumn {
-        name: "resource_count",
-        scalar_type: "integer",
-        nullable: false,
-    },
-];
+        nullable,
+    }
+}
+
+const ACCOUNT: ResultColumn = text_column("account_id", false);
+const REGION: ResultColumn = text_column("region", false);
+const RESOURCE: ResultColumn = text_column("resource_id", false);
+const COUNT: ResultColumn = ResultColumn {
+    name: "resource_count",
+    scalar_type: "integer",
+    nullable: false,
+};
+const ID_COLUMNS: [ResultColumn; 3] = [ACCOUNT, REGION, RESOURCE];
+const ACCOUNT_COUNT_COLUMNS: [ResultColumn; 2] = [ACCOUNT, COUNT];
+const REGION_COUNT_COLUMNS: [ResultColumn; 2] = [REGION, COUNT];
+const STATE_COLUMNS: [ResultColumn; 4] = [ACCOUNT, REGION, text_column("state", true), COUNT];
 const MISSING_COLUMNS: [ResultColumn; 4] = [
-    ResultColumn {
-        name: "account_id",
-        scalar_type: "text",
-        nullable: false,
-    },
-    ResultColumn {
-        name: "region",
-        scalar_type: "text",
-        nullable: false,
-    },
-    ResultColumn {
-        name: "resource_id",
-        scalar_type: "text",
-        nullable: false,
-    },
-    ResultColumn {
-        name: "detail_missing_reason",
-        scalar_type: "text",
-        nullable: true,
-    },
+    ACCOUNT,
+    REGION,
+    RESOURCE,
+    text_column("detail_missing_reason", true),
 ];
 
 impl Question {

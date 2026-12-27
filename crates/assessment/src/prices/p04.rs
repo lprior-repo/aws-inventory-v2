@@ -1,4 +1,4 @@
-use super::p01::{Currency, DecimalScaled, Money, PriceDate, PriceError, Unit, UsageQuantity};
+use super::p01::{Currency, Money, PriceDate, PriceError, Unit, UsageQuantity, decimal_units};
 use super::p02::{IndexedRate, PriceIndex, PriceInstant, SkuOffer};
 use super::p03::TieredPriceError;
 use super::quote::{
@@ -152,11 +152,9 @@ impl<'a> Ec2Price<'a> {
     pub const fn hourly_rate(self) -> Money {
         self.priced_rate
     }
-    pub const fn rate_date(self) -> PriceDate {
-        self.rate_date
-    }
-    pub const fn hours(self) -> UsageQuantity {
-        self.hours
+    read_fields! {
+        const_take rate_date: PriceDate;
+        const_take hours: UsageQuantity;
     }
 }
 
@@ -434,9 +432,7 @@ fn hourly_anchor<'offer>(
         ) {
             return Err(Ec2PriceError::MissingOperatingSystem);
         }
-        let begin = DecimalScaled::parse(rate.begin_range())
-            .map_err(|_| Ec2PriceError::Unpriced)?
-            .scaled_units();
+        let begin = decimal_units(rate.begin_range()).map_err(|_| Ec2PriceError::Unpriced)?;
         if begin == 0 {
             if anchor_candidate.is_some() {
                 return Err(Ec2PriceError::AmbiguousRate);

@@ -742,24 +742,12 @@ pub struct AssessmentItem<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> AssessmentItem<'a> {
-    pub const fn subject(&self) -> &'a str {
-        self.subject
-    }
-
-    pub const fn check(&self) -> CheckId {
-        self.check
-    }
-
-    pub const fn evidence(&self) -> OtherEvidence {
-        self.evidence
-    }
-
-    pub fn rate(&self) -> &UnitRate {
-        &self.rate
-    }
-
-    pub const fn classification(&self) -> Classification {
-        self.classification
+    read_fields! {
+        const_value subject: &'a str;
+        const_value check: CheckId;
+        const_value evidence: OtherEvidence;
+        borrow rate: &UnitRate;
+        const_value classification: Classification;
     }
 
     fn same_observation(&self, other: &Self) -> bool {

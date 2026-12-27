@@ -150,6 +150,8 @@ pub enum AccountAllocationError {
     Overflow,
 }
 
+reserve_error!(AccountAllocationError => AllocationFailure);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountCategoryTotal<'data, 'source> {
     period: BillingPeriod<'data>,
@@ -392,7 +394,7 @@ fn aggregate_entries<'data, 'source>(
     let mut categories = Vec::new();
     let mut start = 0;
     while start < entries.len() {
-        let end = bucket_end(&entries, start)?;
+        let end = group_end(&entries, start, |left, right| left.key == right.key)?;
         let group = entries
             .get(start..end)
             .ok_or(AccountAllocationError::Overflow)?;
@@ -409,13 +411,22 @@ fn aggregate_entries<'data, 'source>(
     })
 }
 
-fn bucket_end(entries: &[Entry<'_, '_>], start: usize) -> Result<usize, AccountAllocationError> {
-    let first = entries.get(start).ok_or(AccountAllocationError::Overflow)?;
-    let key = first.key;
+fn group_end<T>(
+    items: &[T],
+    start: usize,
+    same_group: impl Fn(&T, &T) -> bool,
+) -> Result<usize, AccountAllocationError> {
+    let first = items.get(start).ok_or(AccountAllocationError::Overflow)?;
     let mut end = start
         .checked_add(1)
         .ok_or(AccountAllocationError::Overflow)?;
-    while end < entries.len() && entries.get(end).is_some_and(|entry| entry.key == key) {
+    while end < items.len() {
+        let Some(next) = items.get(end) else {
+            break;
+        };
+        if !same_group(first, next) {
+            break;
+        }
         end = end.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
     }
     Ok(end)
@@ -426,9 +437,7 @@ fn push_category<'data, 'source>(
     entries: &[Entry<'data, 'source>],
 ) -> Result<(), AccountAllocationError> {
     let first = entries.first().ok_or(AccountAllocationError::Overflow)?;
-    output
-        .try_reserve(1)
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    output.try_reserve(1)?;
     let mut source_ids =
         crate::try_vec_exact(entries.len(), AccountAllocationError::AllocationFailure)?;
     for entry in entries {
@@ -457,20 +466,16 @@ fn aggregate_accounts<'data, 'source>(
     let mut output = Vec::new();
     let mut start = 0;
     while start < categories.len() {
-        let end = account_end(categories, start)?;
+        let end = group_end(categories, start, |left, right| {
+            account_scope_key(left) == account_scope_key(right) && left.account == right.account
+        })?;
         let group = categories
             .get(start..end)
             .ok_or(AccountAllocationError::Overflow)?;
         let first = group.first().ok_or(AccountAllocationError::Overflow)?;
         let amount = checked_sum(group.iter().map(|total| total.amount.scaled_units()))?;
-        let line_count = group.iter().try_fold(0usize, |count, total| {
-            count
-                .checked_add(total.line_count)
-                .ok_or(AccountAllocationError::Overflow)
-        })?;
-        output
-            .try_reserve(1)
-            .map_err(|_| AccountAllocationError::AllocationFailure)?;
+        let line_count = checked_line_count(group.iter().map(|total| total.line_count))?;
+        output.try_reserve(1)?;
         output.push(AccountTotal {
             period: first.period,
             payer_account: first.payer_account,
@@ -486,35 +491,15 @@ fn aggregate_accounts<'data, 'source>(
     Ok(output)
 }
 
-fn account_end(
-    categories: &[AccountCategoryTotal<'_, '_>],
-    start: usize,
-) -> Result<usize, AccountAllocationError> {
-    let first = categories
-        .get(start)
-        .ok_or(AccountAllocationError::Overflow)?;
-    let mut end = start
-        .checked_add(1)
-        .ok_or(AccountAllocationError::Overflow)?;
-    while end < categories.len() {
-        let Some(next) = categories.get(end) else {
-            break;
-        };
-        if account_scope_key(next) != account_scope_key(first) || next.account != first.account {
-            break;
-        }
-        end = end.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
-    }
-    Ok(end)
-}
-
 fn aggregate_scopes<'data, 'source>(
     categories: &[AccountCategoryTotal<'data, 'source>],
 ) -> Result<Vec<AccountScopeTotal<'data>>, AccountAllocationError> {
     let mut output = Vec::new();
     let mut start = 0;
     while start < categories.len() {
-        let end = scope_end(categories, start)?;
+        let end = group_end(categories, start, |left, right| {
+            account_scope_key(left) == account_scope_key(right)
+        })?;
         let group = categories
             .get(start..end)
             .ok_or(AccountAllocationError::Overflow)?;
@@ -522,28 +507,6 @@ fn aggregate_scopes<'data, 'source>(
         start = end;
     }
     Ok(output)
-}
-
-fn scope_end(
-    categories: &[AccountCategoryTotal<'_, '_>],
-    start: usize,
-) -> Result<usize, AccountAllocationError> {
-    let first = categories
-        .get(start)
-        .ok_or(AccountAllocationError::Overflow)?;
-    let mut end = start
-        .checked_add(1)
-        .ok_or(AccountAllocationError::Overflow)?;
-    while end < categories.len() {
-        let Some(next) = categories.get(end) else {
-            break;
-        };
-        if account_scope_key(next) != account_scope_key(first) {
-            break;
-        }
-        end = end.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
-    }
-    Ok(end)
 }
 
 fn account_scope_key<'data>(total: &AccountCategoryTotal<'data, '_>) -> ScopeKey<'data> {
@@ -577,25 +540,20 @@ fn push_scope<'data, 'source>(
     if !decision::scope_totals_conserve(attributed_total, unallocated_total, source_total) {
         return Err(AccountAllocationError::Overflow);
     }
-    let mut source_line_count = 0usize;
-    let mut attributed_line_count = 0usize;
-    let mut unallocated_line_count = 0usize;
-    for total in categories {
-        source_line_count = source_line_count
-            .checked_add(total.line_count)
-            .ok_or(AccountAllocationError::Overflow)?;
-        let count = if total.account.is_unallocated() {
-            &mut unallocated_line_count
-        } else {
-            &mut attributed_line_count
-        };
-        *count = count
-            .checked_add(total.line_count)
-            .ok_or(AccountAllocationError::Overflow)?;
-    }
-    output
-        .try_reserve(1)
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    let source_line_count = checked_line_count(categories.iter().map(|total| total.line_count))?;
+    let attributed_line_count = checked_line_count(
+        categories
+            .iter()
+            .filter(|total| !total.account.is_unallocated())
+            .map(|total| total.line_count),
+    )?;
+    let unallocated_line_count = checked_line_count(
+        categories
+            .iter()
+            .filter(|total| total.account.is_unallocated())
+            .map(|total| total.line_count),
+    )?;
+    output.try_reserve(1)?;
     output.push(AccountScopeTotal {
         period: first.period,
         payer_account: first.payer_account,
@@ -614,6 +572,14 @@ fn push_scope<'data, 'source>(
 
 fn checked_sum(values: impl Iterator<Item = i128>) -> Result<i128, AccountAllocationError> {
     decision::checked_sum(values).ok_or(AccountAllocationError::Overflow)
+}
+
+fn checked_line_count(
+    mut values: impl Iterator<Item = usize>,
+) -> Result<usize, AccountAllocationError> {
+    values
+        .try_fold(0usize, usize::checked_add)
+        .ok_or(AccountAllocationError::Overflow)
 }
 
 fn compare_entries(left: &Entry<'_, '_>, right: &Entry<'_, '_>) -> Ordering {

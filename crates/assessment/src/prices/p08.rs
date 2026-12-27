@@ -87,15 +87,10 @@ pub struct ProvisionedCapacityQuery<'reservations, 'resource, 'sku> {
 }
 
 impl<'reservations, 'resource, 'sku> ProvisionedCapacityQuery<'reservations, 'resource, 'sku> {
-    pub const fn new(
+    new_from_fields!(pub const (
         conversion: UnitConversion<'sku>,
         reservations: &'reservations [ReservedHours<'resource>],
-    ) -> Self {
-        Self {
-            conversion,
-            reservations,
-        }
-    }
+    ));
 }
 
 pub struct CapacityCharge<'rates, 'input> {
@@ -105,12 +100,9 @@ pub struct CapacityCharge<'rates, 'input> {
 }
 
 impl<'rates, 'input> CapacityCharge<'rates, 'input> {
-    pub const fn resource_id(&self) -> &'input str {
-        self.resource_id
-    }
-
-    pub const fn quantity(&self) -> UsageQuantity {
-        self.quantity
+    read_fields! {
+        const_value resource_id: &'input str;
+        const_value quantity: UsageQuantity;
     }
 
     pub const fn amount(&self) -> Money {

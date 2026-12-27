@@ -66,6 +66,25 @@ pub enum Unit {
     VcpuHours,
 }
 
+pub(crate) fn indexed_unit(unit: &str) -> Option<Unit> {
+    match unit {
+        "Hrs" | "Hours" | "hours" => Some(Unit::Hours),
+        "GB-Mo" => Some(Unit::GBMonth),
+        "Requests" => Some(Unit::Requests),
+        "Concurrency" => Some(Unit::ProvisionedConcurrency),
+        "Cache" => Some(Unit::CacheUnits),
+        "Inference" => Some(Unit::InferenceUnits),
+        "DatabaseThroughput" => Some(Unit::DatabaseThroughputUnits),
+        "IOPS" => Some(Unit::IOPS),
+        "IOPS-Mo" => Some(Unit::MonthlyIOPS),
+        "Throughput" => Some(Unit::Throughput),
+        "MBps-Mo" => Some(Unit::MonthlyThroughput),
+        "Bytes" => Some(Unit::Bytes),
+        "vCPU-hour" => Some(Unit::VcpuHours),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct UsageQuantity {
@@ -234,6 +253,10 @@ impl DecimalScaled {
     }
 }
 
+pub(crate) fn decimal_units(value: &str) -> Result<i128, PriceError> {
+    DecimalScaled::parse(value).map(DecimalScaled::scaled_units)
+}
+
 #[cfg(inventory_verus)]
 verus! {
     impl Money {
@@ -296,12 +319,9 @@ impl UsageQuantity {
         Ok(Self { unit, amount })
     }
 
-    pub const fn unit(self) -> Unit {
-        self.unit
-    }
-
-    pub const fn amount(self) -> DecimalScaled {
-        self.amount
+    read_fields! {
+        const_take unit: Unit;
+        const_take amount: DecimalScaled;
     }
 }
 impl PriceDate {
@@ -335,37 +355,20 @@ impl PriceDate {
 }
 
 impl Rate {
-    pub const fn new(amount: Money, unit: Unit, rate_date: PriceDate) -> Self {
-        Self {
-            amount,
-            unit,
-            rate_date,
-        }
-    }
+    new_from_fields!(pub const (amount: Money, unit: Unit, rate_date: PriceDate));
 
-    pub const fn amount(self) -> Money {
-        self.amount
-    }
-
-    pub const fn unit(self) -> Unit {
-        self.unit
-    }
-
-    pub const fn rate_date(self) -> PriceDate {
-        self.rate_date
+    read_fields! {
+        const_take amount: Money;
+        const_take unit: Unit;
+        const_take rate_date: PriceDate;
     }
 }
 
 impl PricedAmount {
-    pub const fn unit(self) -> Unit {
-        self.unit
-    }
-    pub const fn amount(self) -> Money {
-        self.amount
-    }
-
-    pub const fn rate_date(self) -> PriceDate {
-        self.rate_date
+    read_fields! {
+        const_take unit: Unit;
+        const_take amount: Money;
+        const_take rate_date: PriceDate;
     }
 }
 

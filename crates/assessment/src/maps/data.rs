@@ -12,6 +12,7 @@ mod topology;
 
 use crate::maps::graph::{
     CanonicalGraph, GraphError, GraphPublication, SnapshotCoverage, SnapshotEvidence,
+    endpoint_matches_key,
 };
 use crate::snapshot::s05::{
     Endpoint, EvidenceEdge, Reference, ReferenceOutcome, Resolution, ResolutionStatus,
@@ -184,12 +185,9 @@ impl<'a> DataView<'a> {
         )
     }
 
-    pub fn stores(&self) -> &[&'a ResourceKey] {
-        &self.stores
-    }
-
-    pub fn links(&self) -> &[DataLink<'a>] {
-        &self.links
+    read_fields! {
+        borrow stores: &[&'a ResourceKey];
+        borrow links: &[DataLink<'a>];
     }
 
     pub fn access_links(&self) -> impl Iterator<Item = &DataLink<'a>> {
@@ -260,13 +258,6 @@ pub fn project_data<'a>(
         stores,
         links,
     })
-}
-
-fn endpoint_matches_key(endpoint: Endpoint<'_>, key: &ResourceKey) -> bool {
-    endpoint.account() == key.account.as_str()
-        && endpoint.region() == key.region.as_str()
-        && endpoint.kind() == key.kind.as_str()
-        && endpoint.id() == key.id.as_str()
 }
 
 fn configured_data_relations<'catalog>(

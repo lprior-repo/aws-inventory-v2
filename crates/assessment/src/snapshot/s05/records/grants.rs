@@ -38,8 +38,7 @@ impl ReferenceGrantKey {
         write_endpoint(&mut encoder, &from)?;
         encoder
             .str(relation)
-            .and_then(|out| out.u8(provenance_code(source)))
-            .map_err(|_| CodecError::Encode)?;
+            .and_then(|out| out.u8(provenance_code(source)))?;
         write_reference(&mut encoder, target)?;
         Ok(Self(hash.finalize().into()))
     }
@@ -336,12 +335,12 @@ impl<'a> GrantSet<'a> {
     }
 
     fn decode(decoder: &mut Decoder<'a>, totals: &mut GrantTotals) -> Result<Self, CodecError> {
-        if decoder.array().map_err(|_| CodecError::Malformed)? != Some(3) {
+        if decoder.array()? != Some(3) {
             return Err(CodecError::Malformed);
         }
-        let key = decoder.bytes().map_err(|_| CodecError::Malformed)?;
+        let key = decoder.bytes()?;
         let key = ReferenceGrantKey(key.try_into().map_err(|_| CodecError::Malformed)?);
-        let kinds = decoder.u64().map_err(|_| CodecError::Malformed)?;
+        let kinds = decoder.u64()?;
         let count = read_count(decoder, MAX_GRANTS_PER_REFERENCE)?;
         totals.admit(kinds, count)?;
         let mut expected = crate::try_vec_exact(count, CodecError::Bound)?;
@@ -361,8 +360,8 @@ impl<'a> GrantSet<'a> {
 }
 
 fn read_id<'a>(decoder: &mut Decoder<'a>) -> Result<Option<&'a str>, CodecError> {
-    if decoder.datatype().map_err(|_| CodecError::Malformed)? == minicbor::data::Type::Null {
-        decoder.null().map_err(|_| CodecError::Malformed)?;
+    if decoder.datatype()? == minicbor::data::Type::Null {
+        decoder.null()?;
         return Ok(None);
     }
     let id = read_text(decoder, 4_096, CodecError::Target)?;
@@ -373,10 +372,7 @@ fn read_id<'a>(decoder: &mut Decoder<'a>) -> Result<Option<&'a str>, CodecError>
 }
 
 fn read_count(decoder: &mut Decoder<'_>, maximum: usize) -> Result<usize, CodecError> {
-    let count = decoder
-        .array()
-        .map_err(|_| CodecError::Malformed)?
-        .ok_or(CodecError::Malformed)?;
+    let count = decoder.array()?.ok_or(CodecError::Malformed)?;
     let count = usize::try_from(count).map_err(|_| CodecError::Bound)?;
     if count > maximum {
         return Err(CodecError::Bound);
@@ -418,7 +414,7 @@ pub(super) fn write_grants<W: Write>(
         return Err(CodecError::Bound);
     }
     let count = u64::try_from(rows.len()).map_err(|_| CodecError::Bound)?;
-    encoder.array(count).map_err(|_| CodecError::Encode)?;
+    encoder.array(count)?;
     let mut previous = None;
     let mut totals = GrantTotals::default();
     for row in rows {
@@ -441,8 +437,7 @@ fn write_grant<W: Write>(
         .array(3)
         .and_then(|out| out.bytes(&row.key.0))
         .and_then(|out| out.u64(row.kind_mask))
-        .and_then(|out| out.array(count))
-        .map_err(|_| CodecError::Encode)?;
+        .and_then(|out| out.array(count))?;
     let mut previous = None;
     for &id in row.expected {
         if previous.is_some_and(|value| value >= id) {
@@ -452,8 +447,7 @@ fn write_grant<W: Write>(
         match id {
             None => encoder.null(),
             Some(id) => encoder.str(id.as_str()),
-        }
-        .map_err(|_| CodecError::Encode)?;
+        }?;
     }
     Ok(())
 }

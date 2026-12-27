@@ -1,3 +1,4 @@
+use crate::maps::graph::endpoint_matches_key;
 use crate::snapshot::s05::{ReferenceOutcome, Resolution};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::ResourceKey;
@@ -19,11 +20,4 @@ pub(crate) fn target_may_match(outcome: &ReferenceOutcome<'_>, key: &ResourceKey
             target.mode() != RelationTargetMode::CanonicalId || target.value() == key.id.as_str()
         }
     }
-}
-
-fn endpoint_matches_key(endpoint: crate::snapshot::s05::Endpoint<'_>, key: &ResourceKey) -> bool {
-    endpoint.account() == key.account.as_str()
-        && endpoint.region() == key.region.as_str()
-        && endpoint.kind() == key.kind.as_str()
-        && endpoint.id() == key.id.as_str()
 }

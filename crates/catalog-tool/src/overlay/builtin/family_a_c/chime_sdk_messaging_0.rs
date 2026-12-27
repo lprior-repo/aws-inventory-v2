@@ -1,36 +1,34 @@
-use super::support::*;
-
-plans! { part_0 {
-    ("ListChannelMessages", denied(DenyReason::Content)),
-}}
-
-model_deferrals! { pub(super),
-    AssociateChannelFlow, BatchCreateChannelMembership, ChannelFlowCallback, CreateChannelFlow,
-    CreateChannelMembership, DeleteChannel, DeleteChannelBan, DeleteChannelFlow,
-    DeleteChannelMembership, DeleteChannelModerator, DescribeChannelBan, DescribeChannelMembership,
-    DescribeChannelModerator, DisassociateChannelFlow, GetChannelMembershipPreferences,
-    GetChannelMessage, ListChannelBans, ListChannelFlows, ListChannelMemberships,
-    ListChannelMembershipsForAppInstanceUser, ListChannelModerators, ListChannels,
-    ListChannelsAssociatedWithChannelFlow, ListSubChannels, ListTagsForResource,
-    PutChannelExpirationSettings, PutChannelMembershipPreferences, RedactChannelMessage,
-    SearchChannels, SendChannelMessage, TagResource, UntagResource, UpdateChannelFlow,
-    UpdateChannelMessage, UpdateChannelReadMarker,
-}
-
-reviewed_deferrals! {
-    "CreateChannel" => Requires(&["AppInstanceArn", "Name", "ClientRequestToken", "ChimeBearer"], "Creates a channel to which you can add users and send messages. Restriction : You can't change a channel's privacy. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that…"),
-    "CreateChannelBan" => Requires(&["ChannelArn", "MemberArn", "ChimeBearer"], "Permanently bans a member from a channel. Moderators can't add banned members to a channel. To undo a ban, you first have to DeleteChannelBan , and then CreateChannelMembership . Bans are cleaned up when you delete users or…"),
-    "CreateChannelModerator" => Requires(&["ChannelArn", "ChannelModeratorArn", "ChimeBearer"], "Creates a new ChannelModerator . A channel moderator can: Add and remove other members of the channel. Add and remove other moderators of the channel. Add and remove user bans for the channel. Redact messages in the channel. List…"),
-    "DeleteChannelMessage" => Requires(&["ChannelArn", "MessageId", "ChimeBearer"], "Deletes a channel message. Only admins can perform this action. Deletion makes messages inaccessible immediately. A background process deletes any revisions created by UpdateChannelMessage . The x-amz-chime-bearer request header…"),
-    "DeleteMessagingStreamingConfigurations" => Requires(&["AppInstanceArn"], "Deletes the streaming configurations for an AppInstance . For more information, see Streaming messaging data in the Amazon Chime SDK Developer Guide ."),
-    "DescribeChannel" => Requires(&["ChannelArn", "ChimeBearer"], "Returns the full details of a channel in an Amazon Chime AppInstance . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."),
-    "DescribeChannelFlow" => Requires(&["ChannelFlowArn"], "Returns the full details of a channel flow in an Amazon Chime AppInstance . This is a developer API."),
-    "DescribeChannelMembershipForAppInstanceUser" => Requires(&["ChannelArn", "AppInstanceUserArn", "ChimeBearer"], "Returns the details of a channel based on the membership of the specified AppInstanceUser or AppInstanceBot . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the…"),
-    "DescribeChannelModeratedByAppInstanceUser" => Requires(&["ChannelArn", "AppInstanceUserArn", "ChimeBearer"], "Returns the full details of a channel moderated by the specified AppInstanceUser or AppInstanceBot . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call…"),
-    "GetChannelMessageStatus" => Requires(&["ChannelArn", "MessageId", "ChimeBearer"], "Gets message status for a specified messageId . Use this API to determine the intermediate status of messages going through channel flow processing. The API provides an alternative to retrieving message status if the event was…"),
-    "GetMessagingSessionEndpoint" => Output("Endpoint", "The details of the endpoint for the messaging session."),
-    "GetMessagingStreamingConfigurations" => Requires(&["AppInstanceArn"], "Retrieves the data streaming configuration for an AppInstance . For more information, see Streaming messaging data in the Amazon Chime SDK Developer Guide ."),
-    "ListChannelsModeratedByAppInstanceUser" => Requires(&["ChimeBearer"], "A list of the channels moderated by an AppInstanceUser . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."),
-    "PutMessagingStreamingConfigurations" => Requires(&["AppInstanceArn", "StreamingConfigurations"], "Sets the data streaming configuration for an AppInstance . For more information, see Streaming messaging data in the Amazon Chime SDK Developer Guide ."),
-    "UpdateChannel" => Requires(&["ChannelArn", "ChimeBearer"], "Update a channel's attributes. Restriction : You can't change a channel's privacy. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in…"),
+service_policy! { "chime-sdk-messaging";
+    calls plans [
+        ("ListChannelMessages", denied(DenyReason::Content)),
+    ]
+    review {
+        "CreateChannel" => Requires(&["AppInstanceArn", "Name", "ClientRequestToken", "ChimeBearer"], "Creates a channel to which you can add users and send messages. Restriction : You can't change a channel's privacy. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that…"),
+        "CreateChannelBan" => Requires(&["ChannelArn", "MemberArn", "ChimeBearer"], "Permanently bans a member from a channel. Moderators can't add banned members to a channel. To undo a ban, you first have to DeleteChannelBan , and then CreateChannelMembership . Bans are cleaned up when you delete users or…"),
+        "CreateChannelModerator" => Requires(&["ChannelArn", "ChannelModeratorArn", "ChimeBearer"], "Creates a new ChannelModerator . A channel moderator can: Add and remove other members of the channel. Add and remove other moderators of the channel. Add and remove user bans for the channel. Redact messages in the channel. List…"),
+        "DeleteChannelMessage" => Requires(&["ChannelArn", "MessageId", "ChimeBearer"], "Deletes a channel message. Only admins can perform this action. Deletion makes messages inaccessible immediately. A background process deletes any revisions created by UpdateChannelMessage . The x-amz-chime-bearer request header…"),
+        "DeleteMessagingStreamingConfigurations" => Requires(&["AppInstanceArn"], "Deletes the streaming configurations for an AppInstance . For more information, see Streaming messaging data in the Amazon Chime SDK Developer Guide ."),
+        "DescribeChannel" => Requires(&["ChannelArn", "ChimeBearer"], "Returns the full details of a channel in an Amazon Chime AppInstance . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."),
+        "DescribeChannelFlow" => Requires(&["ChannelFlowArn"], "Returns the full details of a channel flow in an Amazon Chime AppInstance . This is a developer API."),
+        "DescribeChannelMembershipForAppInstanceUser" => Requires(&["ChannelArn", "AppInstanceUserArn", "ChimeBearer"], "Returns the details of a channel based on the membership of the specified AppInstanceUser or AppInstanceBot . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the…"),
+        "DescribeChannelModeratedByAppInstanceUser" => Requires(&["ChannelArn", "AppInstanceUserArn", "ChimeBearer"], "Returns the full details of a channel moderated by the specified AppInstanceUser or AppInstanceBot . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call…"),
+        "GetChannelMessageStatus" => Requires(&["ChannelArn", "MessageId", "ChimeBearer"], "Gets message status for a specified messageId . Use this API to determine the intermediate status of messages going through channel flow processing. The API provides an alternative to retrieving message status if the event was…"),
+        "GetMessagingSessionEndpoint" => Output("Endpoint", "The details of the endpoint for the messaging session."),
+        "GetMessagingStreamingConfigurations" => Requires(&["AppInstanceArn"], "Retrieves the data streaming configuration for an AppInstance . For more information, see Streaming messaging data in the Amazon Chime SDK Developer Guide ."),
+        "ListChannelsModeratedByAppInstanceUser" => Requires(&["ChimeBearer"], "A list of the channels moderated by an AppInstanceUser . The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in the header."),
+        "PutMessagingStreamingConfigurations" => Requires(&["AppInstanceArn", "StreamingConfigurations"], "Sets the data streaming configuration for an AppInstance . For more information, see Streaming messaging data in the Amazon Chime SDK Developer Guide ."),
+        "UpdateChannel" => Requires(&["ChannelArn", "ChimeBearer"], "Update a channel's attributes. Restriction : You can't change a channel's privacy. The x-amz-chime-bearer request header is mandatory. Use the ARN of the AppInstanceUser or AppInstanceBot that makes the API call as the value in…"),
+    }
+    model [
+        AssociateChannelFlow, BatchCreateChannelMembership, ChannelFlowCallback, CreateChannelFlow,
+        CreateChannelMembership, DeleteChannel, DeleteChannelBan, DeleteChannelFlow,
+        DeleteChannelMembership, DeleteChannelModerator, DescribeChannelBan, DescribeChannelMembership,
+        DescribeChannelModerator, DisassociateChannelFlow, GetChannelMembershipPreferences,
+        GetChannelMessage, ListChannelBans, ListChannelFlows, ListChannelMemberships,
+        ListChannelMembershipsForAppInstanceUser, ListChannelModerators, ListChannels,
+        ListChannelsAssociatedWithChannelFlow, ListSubChannels, ListTagsForResource,
+        PutChannelExpirationSettings, PutChannelMembershipPreferences, RedactChannelMessage,
+        SearchChannels, SendChannelMessage, TagResource, UntagResource, UpdateChannelFlow,
+        UpdateChannelMessage, UpdateChannelReadMarker,
+    ]
 }

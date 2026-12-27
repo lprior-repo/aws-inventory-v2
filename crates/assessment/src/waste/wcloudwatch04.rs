@@ -918,16 +918,10 @@ pub enum CloudWatchAssessmentError {
 
 #[cfg(not(inventory_verus))]
 impl CloudWatchAssessment {
-    pub fn finding(&self) -> &Finding {
-        &self.finding
-    }
-
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub fn classification(&self) -> Classification {
-        self.classification
+    read_fields! {
+        borrow finding: &Finding;
+        borrow resource: &ResourceKey;
+        value classification: Classification;
     }
 
     pub fn amount(&self) -> Option<&str> {

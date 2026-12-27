@@ -107,14 +107,10 @@ impl<'a> ReferenceSection<'a> {
     }
 
     fn write<W: Write>(&self, encoder: &mut Encoder<W>) -> Result<(), CodecError> {
-        encoder.array(3).map_err(|_| CodecError::Encode)?;
-        encoder.u8(VERSION).map_err(|_| CodecError::Encode)?;
-        encoder
-            .u32(u32::try_from(self.entries.len()).map_err(|_| CodecError::Bound)?)
-            .map_err(|_| CodecError::Encode)?;
-        encoder
-            .array(u64::try_from(self.entries.len()).map_err(|_| CodecError::Encode)?)
-            .map_err(|_| CodecError::Encode)?;
+        encoder.array(3)?;
+        encoder.u8(VERSION)?;
+        encoder.u32(u32::try_from(self.entries.len()).map_err(|_| CodecError::Bound)?)?;
+        encoder.array(u64::try_from(self.entries.len()).map_err(|_| CodecError::Encode)?)?;
         for entry in self.entries.iter() {
             entry.write(encoder)?;
         }
@@ -201,19 +197,18 @@ impl<'a> ReferenceSection<'a> {
     pub fn decode(input: &'a [u8]) -> Result<Self, CodecError> {
         check_size(input.len())?;
         let mut decoder = Decoder::new(input);
-        if decoder.array().map_err(|_| CodecError::Malformed)? != Some(3) {
+        if decoder.array()? != Some(3) {
             return Err(CodecError::Malformed);
         }
-        if decoder.u8().map_err(|_| CodecError::Malformed)? != VERSION {
+        if decoder.u8()? != VERSION {
             return Err(CodecError::Version);
         }
-        let count = usize::try_from(decoder.u32().map_err(|_| CodecError::Malformed)?)
-            .map_err(|_| CodecError::Bound)?;
+        let count = usize::try_from(decoder.u32()?).map_err(|_| CodecError::Bound)?;
         if count > MAX_SECTION_ENTRIES {
             return Err(CodecError::Bound);
         }
         let declared = u64::try_from(count).map_err(|_| CodecError::Bound)?;
-        if decoder.array().map_err(|_| CodecError::Malformed)? != Some(declared) {
+        if decoder.array()? != Some(declared) {
             return Err(CodecError::Malformed);
         }
         let mut entries = crate::try_vec_exact(count, CodecError::Bound)?;

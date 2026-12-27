@@ -232,6 +232,8 @@ pub enum RedactionError {
     FindingBindingLimit,
 }
 
+reserve_error!(RedactionError => ReportTooLarge);
+
 #[derive(Debug, PartialEq)]
 pub struct ShareSafeReport<'a> {
     json: String,
@@ -244,7 +246,7 @@ pub struct ShareSafeReport<'a> {
 }
 
 impl<'a> ShareSafeReport<'a> {
-    fn new(
+    new_from_fields!((
         json: String,
         applied: AppliedRedactions,
         safe_view: Value,
@@ -252,17 +254,7 @@ impl<'a> ShareSafeReport<'a> {
         owner_bindings: Vec<Vec<OwnerBinding>>,
         finding_bindings: Vec<FindingView<'a>>,
         unique_finding_bindings: Vec<bool>,
-    ) -> Self {
-        Self {
-            json,
-            applied,
-            safe_view,
-            cost_consent,
-            owner_bindings,
-            finding_bindings,
-            unique_finding_bindings,
-        }
-    }
+    ));
 
     pub fn json(&self) -> &str {
         &self.json
@@ -272,12 +264,9 @@ impl<'a> ShareSafeReport<'a> {
         self.applied
     }
 
-    pub const fn cost_consent(&self) -> bool {
-        self.cost_consent
-    }
-
-    pub fn safe_view(&self) -> &Value {
-        &self.safe_view
+    read_fields! {
+        const_value cost_consent: bool;
+        borrow safe_view: &Value;
     }
 
     pub fn resources(&self) -> SafeResourceIter<'_, '_> {
@@ -426,9 +415,7 @@ impl Hash for FindingIdentity<'_> {
 
 fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, RedactionError> {
     let mut first_seen = HashMap::new();
-    first_seen
-        .try_reserve(bindings.len())
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    first_seen.try_reserve(bindings.len())?;
     let mut unique = crate::try_vec(bindings.len(), RedactionError::ReportTooLarge)?;
     unique.resize(bindings.len(), true);
     for (ordinal, binding) in bindings.iter().enumerate() {
@@ -495,9 +482,7 @@ fn collect_owner_bindings(
                 .filter(|next| *next <= MAX_REPORT_RESOURCE_ROWS)
         })
         .ok_or(RedactionError::OwnerBindingLimit)?;
-    inventory_keys
-        .try_reserve(row_count)
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    inventory_keys.try_reserve(row_count)?;
     inventory_keys.extend(
         view.sections()
             .iter()
@@ -559,16 +544,14 @@ fn collect_owner_bindings(
             .ok_or(RedactionError::OwnerBindingLimit)?;
     }
     let mut output = Vec::new();
-    output
-        .try_reserve(
-            MAX_REPORT_RESOURCE_ROWS.min(
-                view.sections()
-                    .iter()
-                    .map(|section| section.resource_coverage().len())
-                    .sum(),
-            ),
-        )
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    output.try_reserve(
+        MAX_REPORT_RESOURCE_ROWS.min(
+            view.sections()
+                .iter()
+                .map(|section| section.resource_coverage().len())
+                .sum(),
+        ),
+    )?;
     for section in view.sections() {
         if section.id() != "inventory" {
             output.extend(section.resource_coverage().iter().map(|_| Vec::new()));
@@ -602,9 +585,7 @@ fn collect_owner_bindings(
                     continue;
                 };
                 let mut sanitized = String::new();
-                sanitized
-                    .try_reserve(owner.len())
-                    .map_err(|_| RedactionError::ReportTooLarge)?;
+                sanitized.try_reserve(owner.len())?;
                 sanitized.push_str(owner);
                 let had_sensitive_value = redact_text(&mut sanitized, tracker)?;
                 safe_group.push(OwnerBinding {
@@ -689,12 +670,9 @@ pub struct SafeOwnerBinding<'a> {
 }
 
 impl<'a> SafeOwnerBinding<'a> {
-    pub const fn resolved(self) -> bool {
-        self.resolved
-    }
-
-    pub const fn owner(self) -> Option<&'a str> {
-        self.owner
+    read_fields! {
+        const_take resolved: bool;
+        const_take owner: Option<&'a str>;
     }
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -1082,9 +1060,7 @@ impl IdentifierMatcher {
                 found.start = found.start.min(earlier.start);
                 found.categories |= earlier.categories;
             }
-            spans
-                .try_reserve(1)
-                .map_err(|_| RedactionError::ReportTooLarge)?;
+            spans.try_reserve(1)?;
             spans.push(found);
         }
         Ok(spans)
@@ -1184,15 +1160,11 @@ fn value_sensitive_categories(
                 categories |= matcher.matching_categories(&byte_array_bytes(items)?)?;
             }
             Value::Array(items) => {
-                pending
-                    .try_reserve(items.len())
-                    .map_err(|_| RedactionError::ReportTooLarge)?;
+                pending.try_reserve(items.len())?;
                 pending.extend(items.iter().map(|item| (item, None)));
             }
             Value::Object(fields) => {
-                pending
-                    .try_reserve(fields.len())
-                    .map_err(|_| RedactionError::ReportTooLarge)?;
+                pending.try_reserve(fields.len())?;
                 pending.extend(
                     fields
                         .iter()
@@ -1245,9 +1217,7 @@ fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), R
                 redact_byte_array(items, tracker)?;
             }
             Value::Array(items) => {
-                pending
-                    .try_reserve(items.len())
-                    .map_err(|_| RedactionError::ReportTooLarge)?;
+                pending.try_reserve(items.len())?;
                 pending.extend(items.iter_mut().map(|item| (item, None)));
             }
             Value::Object(fields) => {
@@ -1270,9 +1240,7 @@ fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), R
                         );
                     }
                 }
-                pending
-                    .try_reserve(fields.len())
-                    .map_err(|_| RedactionError::ReportTooLarge)?;
+                pending.try_reserve(fields.len())?;
                 for (key, child) in fields.iter_mut() {
                     if fixed_code_field(key) && child.as_str().is_some_and(fixed_code_value) {
                         continue;
@@ -1295,21 +1263,15 @@ fn redact_text(text: &mut String, tracker: &mut RedactionTracker) -> Result<bool
         return Ok(false);
     }
     let mut redacted = String::new();
-    redacted
-        .try_reserve(text.len())
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    redacted.try_reserve(text.len())?;
     let mut cursor = 0;
     for found in spans {
         let unchanged = text
             .get(cursor..found.start)
             .ok_or(RedactionError::ReportEncoding)?;
-        redacted
-            .try_reserve(unchanged.len())
-            .map_err(|_| RedactionError::ReportTooLarge)?;
+        redacted.try_reserve(unchanged.len())?;
         redacted.push_str(unchanged);
-        redacted
-            .try_reserve(REDACTED.len())
-            .map_err(|_| RedactionError::ReportTooLarge)?;
+        redacted.try_reserve(REDACTED.len())?;
         redacted.push_str(REDACTED);
         let removed = found
             .end
@@ -1328,9 +1290,7 @@ pub(crate) fn redact_ownership_label(
     tracker: &mut RedactionTracker,
 ) -> Result<String, RedactionError> {
     let mut redacted = String::new();
-    redacted
-        .try_reserve_exact(label.len())
-        .map_err(|_| RedactionError::ReportTooLarge)?;
+    redacted.try_reserve_exact(label.len())?;
     redacted.push_str(label);
     redact_text(&mut redacted, tracker)?;
     verify_ownership_label(&redacted, &tracker.matcher)?;
@@ -1368,13 +1328,9 @@ fn redact_byte_array(
             .start
             .checked_sub(cursor)
             .ok_or(RedactionError::ReportEncoding)?;
-        redacted
-            .try_reserve(unchanged)
-            .map_err(|_| RedactionError::ReportTooLarge)?;
+        redacted.try_reserve(unchanged)?;
         redacted.extend(items.iter().skip(cursor).take(unchanged).cloned());
-        redacted
-            .try_reserve(REDACTED_BYTES.len())
-            .map_err(|_| RedactionError::ReportTooLarge)?;
+        redacted.try_reserve(REDACTED_BYTES.len())?;
         redacted.extend(REDACTED_BYTES.iter().copied().map(Value::from));
         let removed = found
             .end

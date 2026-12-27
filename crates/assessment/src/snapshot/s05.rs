@@ -85,6 +85,8 @@ pub enum CodecError {
     Encode,
 }
 
+cbor_errors!(CodecError, Malformed);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Endpoint<'a> {
     account: &'a str,
@@ -843,39 +845,32 @@ impl<'a> ReferenceOutcome<'a> {
     }
 
     fn write<W: Write>(&self, encoder: &mut Encoder<W>) -> Result<(), CodecError> {
-        encoder.array(8).map_err(|_| CodecError::Encode)?;
-        encoder.u8(VERSION).map_err(|_| CodecError::Encode)?;
-        encoder
-            .u8(self.resolution.status_code())
-            .map_err(|_| CodecError::Encode)?;
+        encoder.array(8)?;
+        encoder.u8(VERSION)?;
+        encoder.u8(self.resolution.status_code())?;
         write_endpoint(encoder, &self.from)?;
-        encoder.str(self.relation).map_err(|_| CodecError::Encode)?;
-        encoder
-            .u8(provenance_code(self.provenance))
-            .map_err(|_| CodecError::Encode)?;
+        encoder.str(self.relation)?;
+        encoder.u8(provenance_code(self.provenance))?;
         write_reference(encoder, &self.target)?;
         match &self.resolution {
             Resolution::Resolved(endpoint) => {
-                encoder.array(1).map_err(|_| CodecError::Encode)?;
+                encoder.array(1)?;
                 write_endpoint(encoder, endpoint)?;
             }
             Resolution::Ambiguous(candidates) => {
-                encoder
-                    .array(u64::try_from(candidates.len()).map_err(|_| CodecError::Encode)?)
-                    .map_err(|_| CodecError::Encode)?;
+                encoder.array(u64::try_from(candidates.len()).map_err(|_| CodecError::Encode)?)?;
                 for candidate in candidates.iter() {
                     write_endpoint(encoder, candidate)?;
                 }
             }
             Resolution::Unresolved => {
-                encoder.array(0).map_err(|_| CodecError::Encode)?;
+                encoder.array(0)?;
             }
         }
         encoder
-            .array(u64::try_from(self.evidence_keys().len()).map_err(|_| CodecError::Encode)?)
-            .map_err(|_| CodecError::Encode)?;
+            .array(u64::try_from(self.evidence_keys().len()).map_err(|_| CodecError::Encode)?)?;
         for key in self.evidence_keys() {
-            encoder.str(key).map_err(|_| CodecError::Encode)?;
+            encoder.str(key)?;
         }
         Ok(())
     }

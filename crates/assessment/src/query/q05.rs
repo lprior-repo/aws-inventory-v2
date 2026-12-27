@@ -78,11 +78,9 @@ impl<'a> SourceProvenance<'a> {
         })
     }
 
-    pub const fn source(self) -> &'a str {
-        self.source
-    }
-    pub const fn evidence_id(self) -> &'a str {
-        self.evidence_id
+    read_fields! {
+        const_take source: &'a str;
+        const_take evidence_id: &'a str;
     }
 }
 

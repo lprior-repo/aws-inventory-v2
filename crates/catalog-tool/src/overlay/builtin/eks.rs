@@ -1,6 +1,72 @@
+use super::lowering::{arn, cursor, from_binding, keys, operations, plan};
+use super::{name, path};
+use crate::overlay::{Binding, ContextSource, FixedValue, Identity, IdentityField, Paginator};
+
 super::lowering::reviewed_service! {
     "eks", "2026-11-15", "Automated Sol model review";
-    plans [part_1, part_2];
+    plans operations! {
+        "DescribeAccessEntry" => plan!(Expand Region "accessEntry", arn("accessEntryArn")?, Paginator::None,
+            bind: [(path("clusterName")?, Binding::Context { operation: name("ListAccessEntries")?, source: ContextSource::Request, path: path("clusterName")? }), (path("principalArn")?, Binding::From { operation: name("ListAccessEntries")?, path: path("$")? })].into_iter().collect()),
+        "DescribeAddon" => plan!(Expand Region "addon", arn("addonArn")?, Paginator::None,
+            bind: [(path("clusterName")?, Binding::Context { operation: name("ListAddons")?, source: ContextSource::Request, path: path("clusterName")? }), (path("addonName")?, Binding::From { operation: name("ListAddons")?, path: path("$")? })].into_iter().collect(),
+            exclude_response_members: vec![path("addon.configurationValues")?]),
+        "DescribeCluster" => plan!(Enumerate Region "cluster", arn("arn")?, Paginator::None,
+            exclude_response_members: vec![path("cluster.connectorConfig.activationCode")?],
+            bind: from_binding("name", "ListClusters", "$")?),
+        "DescribeEksAnywhereSubscription" => plan!(Expand Region "subscription", arn("arn")?, Paginator::None,
+            bind: from_binding("id", "ListEksAnywhereSubscriptions", "id")?,
+            queryable: vec![path("id")?],
+            exclude_response_members: vec![path("subscription.licenses.token")?]),
+        "DescribeFargateProfile" => plan!(Expand Region "fargateProfile", arn("fargateProfileArn")?, Paginator::None,
+            bind: [(path("clusterName")?, Binding::Context { operation: name("ListFargateProfiles")?, source: ContextSource::Request, path: path("clusterName")? }), (path("fargateProfileName")?, Binding::From { operation: name("ListFargateProfiles")?, path: path("$")? })].into_iter().collect()),
+        "DescribeIdentityProviderConfig" => plan!(
+            Expand Region "identityProviderConfig", arn("oidc.identityProviderConfigArn")?, Paginator::None,
+            bind: [(path("clusterName")?, Binding::Context { operation: name("ListIdentityProviderConfigs")?, source: ContextSource::Request, path: path("clusterName")? }), (path("identityProviderConfig.type")?, Binding::From { operation: name("ListIdentityProviderConfigs")?, path: path("type")? }), (path("identityProviderConfig.name")?, Binding::From { operation: name("ListIdentityProviderConfigs")?, path: path("name")? })].into_iter().collect()),
+        "DescribeNodegroup" => plan!(Expand Region "nodegroup", arn("nodegroupArn")?, Paginator::None,
+            bind: [(path("clusterName")?, Binding::Context { operation: name("ListNodegroups")?, source: ContextSource::Request, path: path("clusterName")? }), (path("nodegroupName")?, Binding::From { operation: name("ListNodegroups")?, path: path("$")? })].into_iter().collect()),
+        "DescribePodIdentityAssociation" => plan!(Expand Region "association", arn("associationArn")?, Paginator::None,
+            tags: Some(path("tags")?),
+            bind: [(path("clusterName")?, Binding::From { operation: name("ListPodIdentityAssociations")?, path: path("clusterName")? }), (path("associationId")?, Binding::From { operation: name("ListPodIdentityAssociations")?, path: path("associationId")? })].into_iter().collect()),
+        "ListAccessEntries" => plan!(
+            Enumerate Region "accessEntries", keys(&["$"])?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100),
+            bind: from_binding("clusterName", "ListClusters", "$")?),
+        "ListAddons" => plan!(Enumerate Region "addons", keys(&["$"])?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100),
+            bind: from_binding("clusterName", "ListClusters", "$")?),
+        "ListAssociatedAccessPolicies" => plan!(
+            Expand Region "associatedAccessPolicies", Identity::CorrelatedKey(vec![IdentityField::Request(path("clusterName")?), IdentityField::Request(path("principalArn")?), IdentityField::Selected(path("policyArn")?)]), cursor("nextToken", "nextToken")?,
+            bind: [(path("clusterName")?, Binding::Context { operation: name("ListAccessEntries")?, source: ContextSource::Request, path: path("clusterName")? }), (path("principalArn")?, Binding::From { operation: name("ListAccessEntries")?, path: path("$")? })].into_iter().collect()),
+        "ListCapabilities" => plan!(Expand Region "capabilities", arn("arn")?, cursor("nextToken", "nextToken")?,
+            page_size: Some(5),
+            bind: from_binding("clusterName", "ListClusters", "$")?),
+        "ListCertificateAuthorities" => plan!(
+            Expand Region "certificateAuthorities", Identity::CorrelatedKey(vec![IdentityField::Request(path("clusterName")?), IdentityField::Selected(path("id")?)]), cursor("nextToken", "nextToken")?,
+            bind: from_binding("clusterName", "ListClusters", "$")?),
+        "ListClusters" => plan!(
+            Enumerate Region "clusters", Identity::Template("arn:{partition}:eks:{region}:{account}:cluster/{$}".to_owned()), cursor("nextToken", "nextToken")?,
+            page_size: Some(5),
+            fixed: [(path("include")?, FixedValue::Strings(vec!["all".to_owned()]))].into_iter().collect()),
+        "ListEksAnywhereSubscriptions" => plan!(
+            Enumerate Region "subscriptions", arn("arn")?, cursor("nextToken", "nextToken")?,
+            exclude_response_members: vec![path("subscriptions.licenses.token")?]),
+        "ListFargateProfiles" => plan!(
+            Enumerate Region "fargateProfileNames", keys(&["$"])?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100),
+            bind: from_binding("clusterName", "ListClusters", "$")?),
+        "ListIdentityProviderConfigs" => plan!(
+            Enumerate Region "identityProviderConfigs", keys(&["type", "name"])?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100),
+            bind: from_binding("clusterName", "ListClusters", "$")?),
+        "ListNodegroups" => plan!(
+            Enumerate Region "nodegroups", keys(&["$"])?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100),
+            bind: from_binding("clusterName", "ListClusters", "$")?),
+        "ListPodIdentityAssociations" => plan!(
+            Expand Region "associations", arn("associationArn")?, cursor("nextToken", "nextToken")?,
+            page_size: Some(5),
+            bind: from_binding("clusterName", "ListClusters", "$")?),
+    }?;
     deny {
         Mutating => [
             ActivateCertificateAuthority, AssociateAccessPolicy, AssociateEncryptionConfig,

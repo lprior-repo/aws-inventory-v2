@@ -31,12 +31,9 @@ pub struct UsageInterval<'a> {
 }
 
 impl<'a> UsageInterval<'a> {
-    pub const fn start(self) -> &'a str {
-        self.start
-    }
-
-    pub const fn end(self) -> &'a str {
-        self.end
+    read_fields! {
+        const_take start: &'a str;
+        const_take end: &'a str;
     }
 }
 
@@ -59,12 +56,9 @@ impl<'a> Cur2Line<'a> {
         &self.normalized
     }
 
-    pub const fn row_number(self) -> usize {
-        self.row_number
-    }
-
-    pub const fn line_item_type(self) -> &'a str {
-        self.line_item_type
+    read_fields! {
+        const_take row_number: usize;
+        const_take line_item_type: &'a str;
     }
 
     pub const fn reservation_arn(&self) -> Option<&'a str> {
@@ -78,12 +72,9 @@ impl<'a> Cur2Line<'a> {
         self.interval
     }
 
-    pub const fn usage_amount(self) -> DecimalScaled {
-        self.usage_amount
-    }
-
-    pub const fn bedrock_model(&self) -> Option<&'a str> {
-        self.bedrock_model
+    read_fields! {
+        const_take usage_amount: DecimalScaled;
+        const_value bedrock_model: Option<&'a str>;
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]

@@ -209,6 +209,8 @@ pub enum PlanError {
     DetailRuleMismatch,
 }
 
+reserve_error!(PlanError => Allocation);
+
 pub trait OperationKinds {
     fn supports(&self, scope: &ScopeKey, kind: &Kind) -> bool;
 }
@@ -719,15 +721,9 @@ fn union_requirements<'a>(
     let mut field_candidates = Vec::new();
     let mut operations = Vec::new();
     let mut required_operations = Vec::new();
-    field_candidates
-        .try_reserve_exact(field_capacity)
-        .map_err(|_| PlanError::Allocation)?;
-    operations
-        .try_reserve_exact(operation_capacity)
-        .map_err(|_| PlanError::Allocation)?;
-    required_operations
-        .try_reserve_exact(required_operation_capacity)
-        .map_err(|_| PlanError::Allocation)?;
+    field_candidates.try_reserve_exact(field_capacity)?;
+    operations.try_reserve_exact(operation_capacity)?;
+    required_operations.try_reserve_exact(required_operation_capacity)?;
     for rule in rules {
         field_candidates.extend(rule.fields.iter());
         operations.extend(rule.operations.iter());
@@ -979,9 +975,7 @@ fn assess_scopes<'a>(
         let outcomes_conflict = group.last().map(|item| item.outcome) != outcome;
         let mut distinct = Vec::new();
         if outcomes_conflict {
-            distinct
-                .try_reserve_exact(6)
-                .map_err(|_| PlanError::Allocation)?;
+            distinct.try_reserve_exact(6)?;
             for item in group {
                 if distinct
                     .last()
@@ -1068,9 +1062,7 @@ fn assess_bulk_fields<'a>(
         let conflicting_statuses = group.last().is_some_and(|item| item.status != first.status);
         let mut conflicting_evidence = Vec::new();
         if conflicting_statuses {
-            conflicting_evidence
-                .try_reserve_exact(3)
-                .map_err(|_| PlanError::Allocation)?;
+            conflicting_evidence.try_reserve_exact(3)?;
             for item in group {
                 if conflicting_evidence
                     .last()
@@ -1274,9 +1266,7 @@ fn detail_requests<'a>(
         let mut source_rules = Vec::new();
         for need in group.chunk_by(|left, right| left.rule_id == right.rule_id) {
             if let Some(need) = need.first() {
-                source_rules
-                    .try_reserve(1)
-                    .map_err(|_| PlanError::Allocation)?;
+                source_rules.try_reserve(1)?;
                 source_rules.push(need.rule_id);
             }
         }

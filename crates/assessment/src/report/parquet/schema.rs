@@ -46,26 +46,16 @@ pub struct Column {
 }
 
 impl Column {
-    pub const fn new(
+    new_from_fields!(pub const (
         name: &'static str,
         data_type: ColumnType,
         nullable: bool,
         unknown_capable: bool,
-    ) -> Self {
-        Self {
-            name,
-            data_type,
-            nullable,
-            unknown_capable,
-        }
-    }
+    ));
 
-    pub const fn name(&self) -> &'static str {
-        self.name
-    }
-
-    pub const fn data_type(&self) -> ColumnType {
-        self.data_type
+    read_fields! {
+        const_value name: &'static str;
+        const_value data_type: ColumnType;
     }
 
     pub const fn is_nullable(&self) -> bool {
@@ -624,19 +614,12 @@ pub struct ResourceIdentityMetadata<'a> {
 }
 
 impl<'a> ResourceIdentityMetadata<'a> {
-    pub const fn new(
+    new_from_fields!(pub const (
         account_id: Option<&'a str>,
         region: Option<&'a str>,
         kind: Option<&'a str>,
         id: Option<&'a str>,
-    ) -> Self {
-        Self {
-            account_id,
-            region,
-            kind,
-            id,
-        }
-    }
+    ));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -648,19 +631,12 @@ pub struct ResourceLifecycleMetadata<'a> {
 }
 
 impl<'a> ResourceLifecycleMetadata<'a> {
-    pub const fn new(
+    new_from_fields!(pub const (
         owner: Option<&'a str>,
         ownership_status: Option<&'a str>,
         lifecycle_status: Option<&'a str>,
         lifecycle_observed_at_ms: Option<u64>,
-    ) -> Self {
-        Self {
-            owner,
-            ownership_status,
-            lifecycle_status,
-            lifecycle_observed_at_ms,
-        }
-    }
+    ));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,34 +1,22 @@
-use super::super::construction::{Inventory, arn, key};
+use super::super::construction::Inventory;
 
-pub(super) const CALLS: &[Inventory] = &[
-    arn(
-        "ListTrialComponents",
-        "TrialComponentSummaries",
-        "TrialComponentArn",
-    ),
-    arn("ListWorkforces", "Workforces", "WorkforceArn"),
-    arn("ListWorkteams", "Workteams", "WorkteamArn"),
-    arn("ListActions", "ActionSummaries", "ActionArn"),
-    arn("ListArtifacts", "ArtifactSummaries", "ArtifactArn"),
-    arn("ListContexts", "ContextSummaries", "ContextArn"),
-    key(
+pub(super) const CALLS: &[Inventory] = inventory_calls! {
+    Arn("ListTrialComponents", "TrialComponentSummaries", "TrialComponentArn"),
+    Arn("ListWorkforces", "Workforces", "WorkforceArn"),
+    Arn("ListWorkteams", "Workteams", "WorkteamArn"),
+    Arn("ListActions", "ActionSummaries", "ActionArn"),
+    Arn("ListArtifacts", "ArtifactSummaries", "ArtifactArn"),
+    Arn("ListContexts", "ContextSummaries", "ContextArn"),
+    Key(
         "ListAssociations",
         "AssociationSummaries",
-        &["SourceArn", "DestinationArn", "AssociationType"],
+        &["SourceArn", "DestinationArn", "AssociationType"]
     ),
-    arn(
-        "ListAIBenchmarkJobs",
-        "AIBenchmarkJobs",
-        "AIBenchmarkJobArn",
-    ),
-    arn(
+    Arn("ListAIBenchmarkJobs", "AIBenchmarkJobs", "AIBenchmarkJobArn"),
+    Arn(
         "ListAIRecommendationJobs",
         "AIRecommendationJobs",
-        "AIRecommendationJobArn",
+        "AIRecommendationJobArn"
     ),
-    arn(
-        "ListAIWorkloadConfigs",
-        "AIWorkloadConfigs",
-        "AIWorkloadConfigArn",
-    ),
-];
+    Arn("ListAIWorkloadConfigs", "AIWorkloadConfigs", "AIWorkloadConfigArn"),
+};

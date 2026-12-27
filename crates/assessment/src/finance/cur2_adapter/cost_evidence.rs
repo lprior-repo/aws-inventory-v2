@@ -100,11 +100,9 @@ pub struct Cur2CostEvidence {
 }
 
 impl Cur2CostEvidence {
-    pub fn shards(&self) -> &[Cur2CostShardEvidence] {
-        &self.shards
-    }
-    pub fn rows(&self) -> &[Cur2CostRowEvidence] {
-        &self.rows
+    read_fields! {
+        borrow shards: &[Cur2CostShardEvidence];
+        borrow rows: &[Cur2CostRowEvidence];
     }
 
     pub fn selected_cost_column(&self) -> Option<Cur2CostColumn> {

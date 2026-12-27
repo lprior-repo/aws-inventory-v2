@@ -2,6 +2,7 @@ use crate::finance::cost_explorer_adapter::{
     CeMetric, CeObservation, CePeriod, CostPoint, CoverageStatus, DimensionKind,
 };
 use crate::finance::cost_explorer_query::{CostExplorerQuery, PageCoverage, RangeCoverage};
+use crate::finance::cur_line::next_month;
 use crate::finance::cur2_adapter::{Cur2Line, MAX_CUR2_ROWS};
 use crate::prices::p01::{Currency, Money, PriceDate, PriceError};
 use thiserror::Error;
@@ -25,24 +26,13 @@ impl ComparisonPeriod {
         Ok(Self { year, month })
     }
 
-    pub const fn year(self) -> u16 {
-        self.year
-    }
-
-    pub const fn month(self) -> u8 {
-        self.month
-    }
-
-    fn next_month(self) -> Option<(u16, u8)> {
-        if self.month == 12 {
-            self.year.checked_add(1).map(|year| (year, 1))
-        } else {
-            self.month.checked_add(1).map(|month| (self.year, month))
-        }
+    read_fields! {
+        const_take year: u16;
+        const_take month: u8;
     }
 
     fn bounds(self) -> Option<(PriceDate, PriceDate)> {
-        let (end_year, end_month) = self.next_month()?;
+        let (end_year, end_month) = next_month(self.year, self.month)?;
         Some((
             PriceDate::new(self.year, self.month, 1).ok()?,
             PriceDate::new(end_year, end_month, 1).ok()?,
@@ -55,7 +45,7 @@ impl ComparisonPeriod {
         start.year() == self.year
             && start.month() == self.month
             && start.day() == 1
-            && self.next_month().is_some_and(|(year, month)| {
+            && next_month(self.year, self.month).is_some_and(|(year, month)| {
                 end.year() == year && end.month() == month && end.day() == 1
             })
     }
@@ -340,12 +330,9 @@ impl ComparisonPolicy {
         })
     }
 
-    pub const fn fractional_digits(self) -> u8 {
-        self.fractional_digits
-    }
-
-    pub const fn tolerance(self) -> Money {
-        self.tolerance
+    read_fields! {
+        const_take fractional_digits: u8;
+        const_take tolerance: Money;
     }
 }
 
@@ -543,23 +530,14 @@ pub struct ReconciliationRequest<'a> {
 }
 
 impl<'a> ReconciliationRequest<'a> {
-    pub const fn new(
+    new_from_fields!(pub const (
         cur_scope: ComparisonScope<'a>,
         ce_scope: ComparisonScope<'a>,
         cur_coverage: SourceCoverage,
         cur_precision: SourcePrecision,
         ce_precision: SourcePrecision,
         policy: ComparisonPolicy,
-    ) -> Self {
-        Self {
-            cur_scope,
-            ce_scope,
-            cur_coverage,
-            cur_precision,
-            ce_precision,
-            policy,
-        }
-    }
+    ));
 }
 
 pub fn reconcile_cur_and_cost_explorer(

@@ -99,12 +99,9 @@ pub struct BillRegionSummary<'id, 'data> {
 }
 
 impl<'id, 'data> BillRegionSummary<'id, 'data> {
-    pub fn reconciliation(&self) -> &BillReconciliation<'id, 'data> {
-        &self.reconciliation
-    }
-
-    pub fn regions(&self) -> &RegionTotals<'data> {
-        &self.regions
+    read_fields! {
+        borrow reconciliation: &BillReconciliation<'id, 'data>;
+        borrow regions: &RegionTotals<'data>;
     }
 }
 

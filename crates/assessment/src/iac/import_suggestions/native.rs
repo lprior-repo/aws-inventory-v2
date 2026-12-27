@@ -54,12 +54,9 @@ impl NativeKindMapping {
         })
     }
 
-    pub fn resource_type(&self) -> &str {
-        &self.resource_type
-    }
-
-    pub fn kind(&self) -> &Kind {
-        &self.kind
+    read_fields! {
+        borrow resource_type: &str;
+        borrow kind: &Kind;
     }
 }
 

@@ -2,8 +2,10 @@
 mod decision;
 
 use crate::evidence::fact::Finding;
-use crate::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence};
-use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution};
+use crate::maps::graph::{
+    CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence, endpoint_matches_key,
+};
+use crate::snapshot::s05::{ReferenceOutcome, Resolution};
 use inventory_core::inventory::{EdgeSource, ResourceKey};
 
 pub use decision::{
@@ -29,12 +31,9 @@ pub struct Organization<'a> {
 }
 
 impl<'a> Organization<'a> {
-    pub fn key(&self) -> &'a ResourceKey {
-        self.key
-    }
-
-    pub fn accounts(&self) -> &[&'a ResourceKey] {
-        &self.accounts
+    read_fields! {
+        value key: &'a ResourceKey;
+        borrow accounts: &[&'a ResourceKey];
     }
 }
 
@@ -217,7 +216,7 @@ fn resolve_organization(
     let mut evidence_admitted = true;
 
     for edge in edges {
-        let source_matches = same_resource(edge.from(), account);
+        let source_matches = endpoint_matches_key(edge.from(), account);
         let relation_matches = decision::is_organization_membership_relation(edge.relation());
         let (resolved, target_is_organization) = match edge.claimed_resolution() {
             Resolution::Resolved(target) => (
@@ -276,11 +275,4 @@ fn resolve_organization(
         },
         evidence_admitted,
     }
-}
-
-fn same_resource(endpoint: Endpoint<'_>, key: &ResourceKey) -> bool {
-    endpoint.account() == key.account.as_str()
-        && endpoint.region() == key.region.as_str()
-        && endpoint.kind() == key.kind.as_str()
-        && endpoint.id() == key.id.as_str()
 }

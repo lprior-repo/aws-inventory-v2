@@ -32,19 +32,12 @@ impl<'revision, 'observations, 'catalog> RelationshipRevision<'revision, 'observ
         }
     }
 
-    pub const fn new(
+    new_from_fields!(pub const (
         configuration: ConfigurationSnapshot<'revision, 'observations>,
         tags: &'revision [TagObservation],
         unresolved: &'revision [UnresolvedReference],
         catalog: &'revision RuntimeCatalog<'catalog>,
-    ) -> Self {
-        Self {
-            configuration,
-            tags,
-            unresolved,
-            catalog,
-        }
-    }
+    ));
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

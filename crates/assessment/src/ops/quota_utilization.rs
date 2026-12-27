@@ -21,12 +21,9 @@ pub struct QuotaUtilizationRatio {
 }
 
 impl QuotaUtilizationRatio {
-    pub const fn usage(&self) -> QuotaQuantity {
-        self.usage
-    }
-
-    pub const fn limit(&self) -> QuotaQuantity {
-        self.limit
+    read_fields! {
+        const_value usage: QuotaQuantity;
+        const_value limit: QuotaQuantity;
     }
 }
 
@@ -51,12 +48,9 @@ pub struct QuotaUtilizationAssessment {
 }
 
 impl QuotaUtilizationAssessment {
-    pub const fn coverage(&self) -> CoverageClass {
-        self.coverage
-    }
-
-    pub const fn value(&self) -> QuotaUtilizationValue {
-        self.value
+    read_fields! {
+        const_value coverage: CoverageClass;
+        const_value value: QuotaUtilizationValue;
     }
 }
 
