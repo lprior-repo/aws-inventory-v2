@@ -75,17 +75,12 @@ fn date_millis(date: PriceDate) -> Option<i64> {
     i64::try_from(millis).ok()
 }
 
-struct ResolvedMonthlyPrice<'a> {
-    rate: ScopedMonthlyRate<'a>,
-    total_minor_units: i128,
-}
-
 fn resolve_monthly_rate<'a>(
     index: &'a PriceIndex,
     lookup: BackupPriceLookup<'_>,
     finding: FindingView<'_>,
     evidence: BackupEvidence<'a>,
-) -> Option<ResolvedMonthlyPrice<'a>> {
+) -> Option<ScopedMonthlyRate<'a>> {
     let scope = evidence.dependency_scope?;
     if scope.is_empty()
         || lookup.sku.is_empty()
@@ -158,25 +153,23 @@ fn resolve_monthly_rate<'a>(
         if !super::flux_core::single_charge_product_is_exact(unit_product) {
             return None;
         }
+    } else if evidence.measured_monthly_charge_minor? != scaled_total / 100_000_000 {
+        return None;
     }
-    let total_minor_units = scaled_total / 100_000_000;
     let start = date_millis(rate.effective_interval().starts_on())?;
     let end = match rate.effective_interval().ends_before() {
         Some(date) => date_millis(date)?.checked_sub(1)?,
         None => i64::MAX,
     };
-    Some(ResolvedMonthlyPrice {
-        rate: ScopedMonthlyRate {
-            scaled_usd_per_gigabyte_month: unit_amount,
-            unit: PriceUnit::GigabyteMonth,
-            fractional_digits: 2,
-            currency: "USD",
-            dependency_scope: scope,
-            effective_from_ms: start,
-            effective_through_ms: end,
-            source: index.publication_timestamp(),
-        },
-        total_minor_units,
+    Some(ScopedMonthlyRate {
+        scaled_usd_per_gigabyte_month: unit_amount,
+        unit: PriceUnit::GigabyteMonth,
+        fractional_digits: 2,
+        currency: "USD",
+        dependency_scope: scope,
+        effective_from_ms: start,
+        effective_through_ms: end,
+        source: index.publication_timestamp(),
     })
 }
 
@@ -481,9 +474,8 @@ pub fn assess_current_batch<'data>(
         seen.push((*check, resource));
 
         let mut current_evidence = *evidence;
-        let resolved_price = price
+        current_evidence.rate = price
             .and_then(|(index, lookup)| resolve_monthly_rate(index, lookup, *finding, *evidence));
-        current_evidence.rate = resolved_price.as_ref().map(|resolved| resolved.rate);
         let mut assessment = assess(current_evidence, *threshold, policy(*check).lookback_days);
         assessment.resource = Some(resource.clone());
         let finding_result = assessment
@@ -510,15 +502,11 @@ pub fn assess_current_batch<'data>(
         }
         let outcome = finding_result.outcome;
 
-        if priced_classification(outcome).is_some() {
+        if let Some(amount_to_publish) = priced_classification(outcome) {
             let rate = current_evidence
                 .rate
                 .ok_or(BackupConsumerError::BoundExceeded)?;
             let mut amount = String::new();
-            let amount_to_publish = match resolved_price.as_ref() {
-                Some(resolved) => resolved.total_minor_units,
-                None => return Err(BackupConsumerError::BoundExceeded),
-            };
             let recommendation = priced_recommendation_for_amount(
                 *check,
                 current_evidence,
