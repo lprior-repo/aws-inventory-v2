@@ -16,10 +16,10 @@ mod layout;
 mod measure;
 mod open;
 mod suite;
-#[cfg(feature = "collector")]
+#[cfg(all(feature = "collector", unix))]
 mod sweep;
 
-#[cfg(all(test, not(feature = "collector")))]
+#[cfg(all(test, not(all(feature = "collector", unix))))]
 mod sweep {
     mod args;
     mod gate;
@@ -44,7 +44,7 @@ enum Command {
     Pipeline(pipeline::Workload),
     SqlBatch(pipeline::BatchWorkload),
     SqlTrickle(pipeline::TrickleWorkload),
-    #[cfg(feature = "collector")]
+    #[cfg(all(feature = "collector", unix))]
     Sweep(sweep::args::SweepArgs),
     Suite(suite::Command),
     Open(open::OpenArgs),
@@ -81,8 +81,10 @@ fn parse_command(mut args: impl Iterator<Item = String>) -> Result<Command, Box<
         "pipeline" => parse_pipeline(&mut args),
         "sql-batch" => parse_sql_batch(&mut args),
         "sql-trickle" => parse_sql_trickle(&mut args),
-        #[cfg(feature = "collector")]
+        #[cfg(all(feature = "collector", unix))]
         "sweep" => Ok(Command::Sweep(sweep::args::parse(&mut args)?)),
+        #[cfg(not(unix))]
+        "sweep" => Err("sweep command requires Unix".into()),
         "suite" => Ok(Command::Suite(
             suite::parse(args).map_err(|error| error.to_string())?,
         )),
@@ -214,7 +216,7 @@ async fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
         Err(error) => return Err(error),
     };
     let result = match command {
-        #[cfg(feature = "collector")]
+        #[cfg(all(feature = "collector", unix))]
         Command::Sweep(args) => benchmark_exit(sweep::run(args).await),
         Command::Suite(args) => {
             return suite::run(args)
@@ -254,7 +256,7 @@ async fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
     result.map(|()| std::process::ExitCode::SUCCESS)
 }
 
-#[cfg(feature = "collector")]
+#[cfg(all(feature = "collector", unix))]
 fn benchmark_exit(outcome: Result<bool, String>) -> Result<(), Box<dyn Error>> {
     match outcome? {
         true => Ok(()),

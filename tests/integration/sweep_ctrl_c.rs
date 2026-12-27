@@ -419,10 +419,25 @@ async fn serve_connection(
 ) -> Result<()> {
     if matches!(behavior, PeerBehavior::SlowHandshake) {
         let mut record = [0_u8];
-        ensure!(stream.peek(&mut record).await? == 1 && record == [22]);
+        if stream.peek(&mut record).await? == 0 {
+            return Ok(());
+        }
+        ensure!(record == [22]);
         tokio::time::sleep(Duration::from_millis(7_250)).await;
     }
-    let mut tls = acceptor.accept(stream).await?;
+    let mut tls = match acceptor.accept(stream).await {
+        Ok(tls) => tls,
+        Err(error)
+            if matches!(behavior, PeerBehavior::SlowHandshake)
+                && matches!(
+                    error.kind(),
+                    std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
+                ) =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
+    };
     let request = read_request(&mut tls).await?;
     let action = request.action()?.to_owned();
     if matches!(

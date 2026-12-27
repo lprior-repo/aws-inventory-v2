@@ -274,9 +274,10 @@ fn append_tag_branch(
         return Ok(());
     };
     let tag_context = tag_context(context, child, row, branch);
-    if let Some(work) =
+    if let Some(mut work) =
         super::super::tag_endpoint::child_work(&tag_context, row.row.row, observation, budget)?
     {
+        work.mark_scope_member(observation.id.clone());
         expected.push(work.scope().clone());
         push(children, work)?;
     }

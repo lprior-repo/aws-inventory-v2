@@ -379,7 +379,20 @@ async fn dedicated_producer_scope(
     let child_key = encode_scope(lease.scope())?;
     let Some((_, root_key)) = super::super::load_work_scope_lineage(tx, sweep, &child_key).await?
     else {
-        return Ok(None);
+        let child_source =
+            crate::inventory::work::ownership_scope_bytes(lease.scope(), lease.bindings())?;
+        return Ok(sqlx::query_scalar(
+            "SELECT scope_key FROM inventory.scope_members WHERE account=$1 AND region=$2 \
+             AND child_scope=$3 AND member_id=$4 AND observed_sweep=$5 AND missing_complete<2 \
+             ORDER BY scope_key LIMIT 1",
+        )
+        .bind(owner.account.as_str())
+        .bind(owner.region.as_str())
+        .bind(&child_source)
+        .bind(owner.id.as_str())
+        .bind(sweep.as_str())
+        .fetch_optional(&mut **tx)
+        .await?);
     };
     let root_bindings: Option<Vec<u8>> = sqlx::query_scalar(
         "SELECT bindings FROM inventory.work_queue WHERE sweep_id=$1 AND scope_key=$2",

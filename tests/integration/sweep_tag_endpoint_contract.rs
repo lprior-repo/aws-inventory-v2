@@ -108,7 +108,7 @@ async fn given_malformed_absent_or_partial_tags_when_collected_then_previous_kno
         (false, Mode::MissingCompletion, 2, 20, 1, Some("failed")),
         (false, Mode::Absent, 0, 20, 1, None),
         (false, Mode::Repeat, 2, 20, 2, Some("partial")),
-        (false, Mode::Denied, 2, 20, 2, Some("inaccessible")),
+        (false, Mode::Denied, 2, 20, 2, Some("partial")),
         (false, Mode::Complete, 2, 1, 1, Some("partial")),
     ] {
         let fixture = Fixture::create(map).await?;

@@ -5,7 +5,7 @@ use std::fmt::Write;
 type Field = (&'static str, Option<u64>);
 
 pub(super) fn assert(actual: &str, expected: &Summary) -> Result<()> {
-    ensure!(actual.len() <= 2048, "sweep stdout exceeds golden bound");
+    ensure!(actual.len() <= 8192, "sweep stdout exceeds golden bound");
     let mut lines = actual.lines();
     let summary = lines.next().context("summary line missing")?;
     let metrics = lines.next().context("metrics line missing")?;
@@ -13,6 +13,8 @@ pub(super) fn assert(actual: &str, expected: &Summary) -> Result<()> {
     let mut golden = String::with_capacity(actual.len());
     write_summary(&mut golden, expected)?;
     write_metrics(&mut golden, metrics, expected)?;
+    append_line(&mut golden, &mut lines, "enabled_regions=")?;
+    append_line(&mut golden, &mut lines, "child_scope_census=")?;
     write_timing_diagnostics(&mut golden, &mut lines)?;
     write_throttling_diagnostics(&mut golden, &mut lines, expected)?;
     if lines.clone().next() == Some("collector_writer_synchronous_commit=on") {
@@ -39,21 +41,13 @@ fn write_timing_diagnostics(golden: &mut String, lines: &mut std::str::Lines<'_>
         lines,
         "slowest_scopes service operation region pages wall_ns retries",
     )?;
-    let scope_count = lines
-        .clone()
-        .take_while(|line| line.starts_with("  "))
-        .count();
-    lines
-        .by_ref()
-        .take(scope_count)
-        .try_for_each(|line| -> Result<()> {
-            ensure!(
-                line == "  none" || line.split_whitespace().count() == 6,
-                "malformed slow scope diagnostic"
-            );
-            writeln!(golden, "{line}")?;
-            Ok(())
-        })?;
+    write_rows(golden, lines, 6)?;
+    append_line(
+        golden,
+        lines,
+        "phase_histograms service operation region phase samples p50_ns p99_ns max_ns",
+    )?;
+    write_rows(golden, lines, 8)?;
     ensure!(
         lines.next() == Some("longest_lease_chain=deferred (page hooks are Pipeline-owned)"),
         "lease-chain diagnostic missing or out of order"
@@ -63,6 +57,24 @@ fn write_timing_diagnostics(golden: &mut String, lines: &mut std::str::Lines<'_>
         "longest_lease_chain=deferred (page hooks are Pipeline-owned)"
     )?;
     Ok(())
+}
+
+fn write_rows(golden: &mut String, lines: &mut std::str::Lines<'_>, columns: usize) -> Result<()> {
+    let count = lines
+        .clone()
+        .take_while(|line| line.starts_with("  "))
+        .count();
+    lines
+        .by_ref()
+        .take(count)
+        .try_for_each(|line| -> Result<()> {
+            ensure!(
+                line == "  none" || line.split_whitespace().count() == columns,
+                "malformed diagnostic row"
+            );
+            writeln!(golden, "{line}")?;
+            Ok(())
+        })
 }
 
 fn write_throttling_diagnostics(
@@ -194,10 +206,25 @@ fn is_transport_metric(name: &str) -> bool {
             | "handshake_ns"
             | "hosts"
             | "request_errors"
+            | "connections_closed"
+            | "capacity_evictions"
+            | "idle_gaps"
+            | "idle_gaps_over_timeout"
+            | "idle_gap_reconnects"
+            | "idle_gap_reconnect_rate_ppm"
+            | "dns_ns"
+            | "tcp_ns"
+            | "tls_ns"
+            | "dns_p99_ns"
+            | "dns_max_ns"
+            | "tcp_p99_ns"
+            | "tcp_max_ns"
+            | "tls_p99_ns"
+            | "tls_max_ns"
     )
 }
 
-fn expectations(expected: &Summary) -> [Field; 30] {
+fn expectations(expected: &Summary) -> [Field; 46] {
     [
         ("bootstrap_ms", None),
         ("seed_ms", None),
@@ -206,11 +233,20 @@ fn expectations(expected: &Summary) -> [Field; 30] {
         ("api_retries", Some(0)),
         ("api_throttles", Some(0)),
         ("connections_opened", None),
+        ("connections_closed", None),
+        ("capacity_evictions", None),
+        ("idle_gaps", None),
+        ("idle_gaps_over_timeout", None),
+        ("idle_gap_reconnects", None),
+        ("idle_gap_reconnect_rate_ppm", None),
         ("requests_sent", Some(expected.requests)),
         ("requests_reused", None),
         ("http2_requests", None),
         ("bytes_read", None),
         ("handshake_ns", None),
+        ("dns_ns", None),
+        ("tcp_ns", None),
+        ("tls_ns", None),
         ("hosts", None),
         ("network_timeouts", Some(0)),
         ("dns_deadlines", Some(0)),
@@ -218,12 +254,19 @@ fn expectations(expected: &Summary) -> [Field; 30] {
         ("tls_deadlines", Some(0)),
         ("connection_admission_wait_ns", Some(0)),
         ("handshake_p99_ns", None),
+        ("dns_p99_ns", None),
+        ("dns_max_ns", None),
+        ("tcp_p99_ns", None),
+        ("tcp_max_ns", None),
+        ("tls_p99_ns", None),
+        ("tls_max_ns", None),
         ("request_errors", Some(0)),
         ("pages", Some(expected.pages)),
         ("decode_ns", None),
         ("store_commit_ns", None),
         ("store_commits", Some(expected.pages)),
         ("claims", Some(expected.claims)),
+        ("claim_calls", None),
         ("progress_dropped", Some(0)),
         ("child_requests_skipped", Some(0)),
         ("cpu_user_ms", None),

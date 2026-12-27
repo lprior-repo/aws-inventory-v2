@@ -48,6 +48,12 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
     summary.metrics.bytes_read = Some(800);
     summary.metrics.request_errors = Some(47);
     summary.metrics.connections_opened = Some(25);
+    summary.metrics.connections_closed = Some(0);
+    summary.metrics.capacity_evictions = Some(0);
+    summary.metrics.idle_gaps = Some(0);
+    summary.metrics.idle_gaps_over_timeout = Some(0);
+    summary.metrics.idle_gap_reconnects = Some(0);
+    summary.metrics.idle_gap_reconnect_rate_ppm = Some(0);
     summary.metrics.requests_reused = Some(3);
     summary.metrics.http2_requests = Some(4);
     summary.metrics.handshake_ns = Some(5);
