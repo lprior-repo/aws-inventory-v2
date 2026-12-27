@@ -6,11 +6,7 @@ use crate::overlay::{
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut clusters = policy::query(
         policy::tags(
-            policy::enumerate(
-                "ClusterInfoList",
-                policy::arn("ClusterArn")?,
-                Some(("NextToken", "NextToken")),
-            )?,
+            policy::enumerate("ClusterInfoList", policy::arn("ClusterArn")?, policy::NEXT)?,
             "Tags",
         )?,
         &["ClusterArn", "ClusterType"],
@@ -29,23 +25,18 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     });
     let approved = vec![
         ("ListClustersV2", clusters),
-        policy::regional_arn_query(
-            "ListConfigurations",
-            "Configurations",
-            "Arn",
-            Some(("NextToken", "NextToken")),
-        )?,
+        policy::regional_arn_query("ListConfigurations", "Configurations", "Arn", policy::NEXT)?,
         policy::regional_arn_query(
             "ListReplicators",
             "Replicators",
             "ReplicatorArn",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         policy::regional_query(
             "ListVpcConnections",
             "VpcConnections",
             policy::arn("VpcConnectionArn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["VpcConnectionArn", "TargetClusterArn"],
         )?,
         (
@@ -55,7 +46,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "ClientVpcConnections",
                         policy::arn("VpcConnectionArn")?,
-                        Some(("NextToken", "NextToken")),
+                        policy::NEXT,
                     )?,
                     "ClusterArn",
                     "ListClustersV2",
@@ -71,7 +62,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "ClusterOperationInfoList",
                         policy::arn("OperationArn")?,
-                        Some(("NextToken", "NextToken")),
+                        policy::NEXT,
                     )?,
                     "ClusterArn",
                     "ListClustersV2",
@@ -89,11 +80,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListTopics",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "Topics",
-                        policy::arn("TopicArn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("Topics", policy::arn("TopicArn")?, policy::NEXT)?,
                     "ClusterArn",
                     "ListClustersV2",
                     "ClusterArn",
@@ -105,11 +92,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListChannels",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "Channels",
-                        policy::arn("ChannelArn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("Channels", policy::arn("ChannelArn")?, policy::NEXT)?,
                     "ClusterArn",
                     "ListClustersV2",
                     "ClusterArn",
@@ -127,7 +110,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                             IdentityField::Request(MemberPath::new("Arn")?),
                             IdentityField::Selected(MemberPath::new("Revision")?),
                         ]),
-                        Some(("NextToken", "NextToken")),
+                        policy::NEXT,
                     )?,
                     "Arn",
                     "ListConfigurations",
@@ -149,72 +132,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeChannel",
-    "DescribeCluster",
-    "DescribeClusterOperation",
-    "DescribeAssessment",
-    "DescribeClusterOperationV2",
-    "DescribeClusterV2",
-    "DescribeConfiguration",
-    "DescribeReplicator",
-    "DescribeTopic",
-    "DescribeTopicPartitions",
-    "DescribeTopicReassignment",
-    "DescribeVpcConnection",
-    "GetBootstrapBrokers",
-    "GetClusterPolicy",
-    "GetCompatibleKafkaVersions",
-    "ListAssessments",
-    "ListTopicReassignments",
-    "ListClusterOperations",
-    "ListClusters",
-    "ListKafkaVersions",
-    "ListNodes",
-    "ListScramSecrets",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    DescribeChannel DescribeCluster DescribeClusterOperation DescribeAssessment DescribeClusterOperationV2 DescribeClusterV2
+    DescribeConfiguration DescribeReplicator DescribeTopic DescribeTopicPartitions DescribeTopicReassignment DescribeVpcConnection
+    GetBootstrapBrokers GetClusterPolicy GetCompatibleKafkaVersions ListAssessments ListTopicReassignments ListClusterOperations
+    ListClusters ListKafkaVersions ListNodes ListScramSecrets ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "BatchAssociateScramSecret",
-    "BatchDisassociateScramSecret",
-    "CreateChannel",
-    "CreateCluster",
-    "CreateClusterV2",
-    "CreateConfiguration",
-    "CreateReplicator",
-    "CreateTopic",
-    "CreateVpcConnection",
-    "DeleteChannel",
-    "CreateAssessment",
-    "DeleteCluster",
-    "DeleteClusterPolicy",
-    "DeleteConfiguration",
-    "DeleteAssessment",
-    "DeleteReplicator",
-    "DeleteTopic",
-    "DeleteVpcConnection",
-    "PutClusterPolicy",
-    "RebootBroker",
-    "RejectClientVpcConnection",
-    "TagResource",
-    "StartTopicReassignment",
-    "StopTopicReassignment",
-    "UntagResource",
-    "UpdateBrokerCount",
-    "UpdateBrokerStorage",
-    "UpdateBrokerType",
-    "UpdateChannel",
-    "UpdateClusterConfiguration",
-    "UpdateClusterKafkaVersion",
-    "UpdateConfiguration",
-    "UpdateConnectivity",
-    "UpdateMonitoring",
-    "UpdateRebalancing",
-    "UpdateReplicationInfo",
-    "UpdateSecurity",
-    "UpdateStorage",
-    "UpdateTopic",
+const MUTATING: &[&str] = ops![
+    BatchAssociateScramSecret BatchDisassociateScramSecret CreateChannel CreateCluster CreateClusterV2 CreateConfiguration
+    CreateReplicator CreateTopic CreateVpcConnection DeleteChannel CreateAssessment DeleteCluster
+    DeleteClusterPolicy DeleteConfiguration DeleteAssessment DeleteReplicator DeleteTopic DeleteVpcConnection
+    PutClusterPolicy RebootBroker RejectClientVpcConnection TagResource StartTopicReassignment StopTopicReassignment
+    UntagResource UpdateBrokerCount UpdateBrokerStorage UpdateBrokerType UpdateChannel UpdateClusterConfiguration
+    UpdateClusterKafkaVersion UpdateConfiguration UpdateConnectivity UpdateMonitoring UpdateRebalancing UpdateReplicationInfo
+    UpdateSecurity UpdateStorage UpdateTopic
 ];
 
-const CONTENT: &[&str] = &["DescribeConfigurationRevision", "ListAssessmentFindings"];
+const CONTENT: &[&str] = ops![
+    DescribeConfigurationRevision ListAssessmentFindings
+];

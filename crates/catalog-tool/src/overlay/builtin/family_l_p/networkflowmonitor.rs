@@ -1,12 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateMonitor",
             "CreatePerformanceMonitor",
             "CreateScope",
@@ -27,64 +27,36 @@ const GROUPS: &[Group] = &[
             "UpdatePerformanceMonitor",
             "UpdateScope",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetMonitor"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (monitorName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::context(&["GetMonitor"], "monitorName"),
+    Group::context(
+        &[
             "GetQueryResultsMonitorTopContributors",
             "GetQueryStatusMonitorTopContributors",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (monitorName, queryId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "monitorName, queryId",
+    ),
+    Group::context(
+        &[
             "GetQueryResultsWorkloadInsightsTopContributors",
             "GetQueryResultsWorkloadInsightsTopContributorsData",
             "GetQueryStatusWorkloadInsightsTopContributors",
             "GetQueryStatusWorkloadInsightsTopContributorsData",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (scopeId, queryId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetScope"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (scopeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "scopeId, queryId",
+    ),
+    Group::context(&["GetScope"], "scopeId"),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
+    Group::defer(
+        &[
             "GetMonitorScopeSuggestions",
             "GetPerformanceMonitor",
             "GetQueryResultsPerformanceMonitor",
             "GetQueryStatusPerformanceMonitor",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The modeled performance-monitor operation has no reviewed resource identity and response projection.",
-        ),
-    },
+        "The modeled performance-monitor operation has no reviewed resource identity and response projection.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

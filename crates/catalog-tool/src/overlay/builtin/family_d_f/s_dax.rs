@@ -1,41 +1,40 @@
-use super::support::{arn_paged, key_paged, queried, reviewed_with_model_deferrals};
+use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok2};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "dax",
-        vec![
-            queried(
-                arn_paged("DescribeClusters", "Clusters", "ClusterArn", "NextToken")?,
-                &[
-                    "ClusterArn",
-                    "IamRoleArn",
-                    "ClusterName",
-                    "NodeType",
-                    "Status",
-                    "ClusterEndpointEncryptionType",
-                    "NetworkType",
-                ],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeParameterGroups",
-                    "ParameterGroups",
-                    &["ParameterGroupName"],
-                    "NextToken",
-                )?,
-                &["ParameterGroupName"],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeSubnetGroups",
-                    "SubnetGroups",
-                    &["SubnetGroupName"],
-                    "NextToken",
-                )?,
-                &["SubnetGroupName", "VpcId"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "DescribeClusters",
+                "Clusters",
+                karn("ClusterArn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&[
+                "ClusterArn",
+                "IamRoleArn",
+                "ClusterName",
+                "NodeType",
+                "Status",
+                "ClusterEndpointEncryptionType",
+                "NetworkType",
+            ]),
+            op(
+                "DescribeParameterGroups",
+                "ParameterGroups",
+                kkey(&["ParameterGroupName"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["ParameterGroupName"]),
+            op(
+                "DescribeSubnetGroups",
+                "SubnetGroups",
+                kkey(&["SubnetGroupName"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["SubnetGroupName", "VpcId"]),
+        ])?,
         &[super::s_dax_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,

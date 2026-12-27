@@ -8,11 +8,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut stream_keys = policy::query(
         policy::tags(
             policy::bind(
-                policy::enumerate(
-                    "streamKeys",
-                    policy::arn("arn")?,
-                    Some(("nextToken", "nextToken")),
-                )?,
+                policy::enumerate("streamKeys", policy::arn("arn")?, policy::NEXT_LOWER)?,
                 "channelArn",
                 "ListChannels",
                 "arn",
@@ -84,52 +80,21 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetAdConfiguration",
-    "GetFailoverSlateConfiguration",
-    "GetPlaybackKeyPair",
-    "GetPlaybackRestrictionPolicy",
-    "GetRecordingConfiguration",
-    "GetStream",
-    "ListStreamSessions",
-    "ListStreams",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    GetAdConfiguration GetFailoverSlateConfiguration GetPlaybackKeyPair GetPlaybackRestrictionPolicy GetRecordingConfiguration GetStream
+    ListStreamSessions ListStreams ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "BatchStartViewerSessionRevocation",
-    "CreateAdConfiguration",
-    "CreateChannel",
-    "CreateFailoverSlateConfiguration",
-    "CreatePlaybackRestrictionPolicy",
-    "CreateRecordingConfiguration",
-    "CreateStreamKey",
-    "DeleteAdConfiguration",
-    "DeleteChannel",
-    "DeleteFailoverSlateConfiguration",
-    "DeletePlaybackKeyPair",
-    "DeletePlaybackRestrictionPolicy",
-    "DeleteRecordingConfiguration",
-    "DeleteStreamKey",
-    "ImportPlaybackKeyPair",
-    "InsertAdBreak",
-    "PutMetadata",
-    "StartViewerSessionRevocation",
-    "StopStream",
-    "TagResource",
-    "UntagResource",
-    "UpdateAdConfiguration",
-    "UpdateChannel",
-    "UpdateFailoverSlateConfiguration",
-    "UpdatePlaybackRestrictionPolicy",
+const MUTATING: &[&str] = ops![
+    BatchStartViewerSessionRevocation CreateAdConfiguration CreateChannel CreateFailoverSlateConfiguration CreatePlaybackRestrictionPolicy CreateRecordingConfiguration
+    CreateStreamKey DeleteAdConfiguration DeleteChannel DeleteFailoverSlateConfiguration DeletePlaybackKeyPair DeletePlaybackRestrictionPolicy
+    DeleteRecordingConfiguration DeleteStreamKey ImportPlaybackKeyPair InsertAdBreak PutMetadata StartViewerSessionRevocation
+    StopStream TagResource UntagResource UpdateAdConfiguration UpdateChannel UpdateFailoverSlateConfiguration
+    UpdatePlaybackRestrictionPolicy
 ];
 
-const SECRET: &[&str] = &[
-    "BatchGetChannel",
-    "BatchGetStreamKey",
-    "GetChannel",
-    "GetStreamKey",
-    "GetStreamSession",
+const SECRET: &[&str] = ops![
+    BatchGetChannel BatchGetStreamKey GetChannel GetStreamKey GetStreamSession
 ];
 
 // The two IVS service variants share this exact reviewed listing shape.
@@ -137,6 +102,6 @@ pub(super) fn tagged_listing(
     items: &str,
     queryable: &[&str],
 ) -> Result<OperationOverlay, NameError> {
-    let plan = policy::enumerate(items, policy::arn("arn")?, Some(("nextToken", "nextToken")))?;
+    let plan = policy::enumerate(items, policy::arn("arn")?, policy::NEXT_LOWER)?;
     policy::query(policy::tags(plan, "tags")?, queryable)
 }

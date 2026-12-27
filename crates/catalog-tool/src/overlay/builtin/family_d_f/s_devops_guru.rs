@@ -1,13 +1,16 @@
-use super::support::{key_paged, queried, reviewed_with_model_deferrals};
+use super::support::{entries, kkey, op, reviewed_with_model_deferrals, tok2};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "devops-guru",
-        vec![queried(
-            key_paged("ListNotificationChannels", "Channels", &["Id"], "NextToken")?,
-            &["Id"],
-        )?],
+        entries(&[op(
+            "ListNotificationChannels",
+            "Channels",
+            kkey(&["Id"]),
+            tok2("NextToken", "NextToken"),
+        )
+        .query(&["Id"])])?,
         &[super::s_devops_guru_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,

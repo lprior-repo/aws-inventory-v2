@@ -7,11 +7,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListRooms",
             policy::query(
                 policy::tags(
-                    policy::enumerate(
-                        "rooms",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
+                    policy::enumerate("rooms", policy::arn("arn")?, policy::NEXT_LOWER)?,
                     "tags",
                 )?,
                 &["arn"],
@@ -24,7 +20,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "loggingConfigurations",
                         policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
+                        policy::NEXT_LOWER,
                     )?,
                     "tags",
                 )?,
@@ -41,19 +37,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &["GetLoggingConfiguration", "GetRoom", "ListTagsForResource"];
+const DEFERRED: &[&str] = ops![
+    GetLoggingConfiguration GetRoom ListTagsForResource
+];
 
-const MUTATING: &[&str] = &[
-    "CreateChatToken",
-    "CreateLoggingConfiguration",
-    "CreateRoom",
-    "DeleteLoggingConfiguration",
-    "DeleteMessage",
-    "DeleteRoom",
-    "DisconnectUser",
-    "SendEvent",
-    "TagResource",
-    "UntagResource",
-    "UpdateLoggingConfiguration",
-    "UpdateRoom",
+const MUTATING: &[&str] = ops![
+    CreateChatToken CreateLoggingConfiguration CreateRoom DeleteLoggingConfiguration DeleteMessage DeleteRoom
+    DisconnectUser SendEvent TagResource UntagResource UpdateLoggingConfiguration UpdateRoom
 ];

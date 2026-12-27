@@ -2,68 +2,30 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "DeleteServiceLinkedConfigurationRecorder",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Arn, Name; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Deletes an existing service-linked configuration recorder. This operation does not delete the configuration information that was previously recorded. You will be able to access the previously recorded information by using the…",
-            ),
-        ),
-        (
+        arn_listing(
             "DescribeAggregationAuthorizations",
-            OperationOverlay {
-                queryable: vec![path("AggregationAuthorizationArn")?],
-                ..super::regional_arn(
-                    "AggregationAuthorizations",
-                    "AggregationAuthorizationArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "DescribeComplianceByConfigRule",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ComplianceByConfigRules; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Indicates whether the specified Config rules are compliant. If a rule is noncompliant, this operation returns the number of Amazon Web Services resources that do not comply with the rule. A rule is compliant if all of the…",
-            ),
-        ),
-        (
-            "DescribeComplianceByResource",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ComplianceByResources; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Indicates whether the specified Amazon Web Services resources are compliant. If a resource is noncompliant, this operation returns the number of Config rules that the resource does not comply with. A resource is compliant if it…",
-            ),
-        ),
-        (
+            "AggregationAuthorizations",
+            "AggregationAuthorizationArn",
+            "NextToken",
+        )?,
+        arn_listing(
             "DescribeConfigRuleEvaluationStatus",
-            OperationOverlay {
-                queryable: vec![path("ConfigRuleArn")?],
-                ..super::regional_arn(
-                    "ConfigRulesEvaluationStatus",
-                    "ConfigRuleArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
+            "ConfigRulesEvaluationStatus",
+            "ConfigRuleArn",
+            "NextToken",
+        )?,
+        arn_listing(
             "DescribeConfigRules",
-            OperationOverlay {
-                queryable: vec![path("ConfigRuleArn")?],
-                ..super::regional_arn(
-                    "ConfigRules",
-                    "ConfigRuleArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
+            "ConfigRules",
+            "ConfigRuleArn",
+            "NextToken",
+        )?,
+        arn_listing(
             "DescribeConfigurationAggregators",
-            OperationOverlay {
-                queryable: vec![path("ConfigurationAggregatorArn")?],
-                ..super::regional_arn(
-                    "ConfigurationAggregators",
-                    "ConfigurationAggregatorArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
+            "ConfigurationAggregators",
+            "ConfigurationAggregatorArn",
+            "NextToken",
+        )?,
     ])
 }
 
@@ -83,34 +45,18 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..super::regional_arn("ConfigurationRecorders", "arn", None)?
             },
         ),
-        (
+        arn_listing(
             "DescribeConformancePackStatus",
-            OperationOverlay {
-                queryable: vec![path("ConformancePackArn")?],
-                ..super::regional_arn(
-                    "ConformancePackStatusDetails",
-                    "ConformancePackArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
+            "ConformancePackStatusDetails",
+            "ConformancePackArn",
+            "NextToken",
+        )?,
+        arn_listing(
             "DescribeConformancePacks",
-            OperationOverlay {
-                queryable: vec![path("ConformancePackArn")?],
-                ..super::regional_arn(
-                    "ConformancePackDetails",
-                    "ConformancePackArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "DescribeDeliveryChannelStatus",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is DeliveryChannelsStatus; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the current status of the specified delivery channel. If a delivery channel is not specified, this operation returns the current status of all delivery channels associated with the account. Currently, you can specify only…",
-            ),
-        ),
+            "ConformancePackDetails",
+            "ConformancePackArn",
+            "NextToken",
+        )?,
         (
             "DescribeDeliveryChannels",
             OperationOverlay {
@@ -123,175 +69,48 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "DescribeOrganizationConfigRuleStatuses",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is OrganizationConfigRuleStatuses; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Provides organization Config rule deployment status for an organization. The status is not considered successful until organization Config rule is successfully deployed in all the member accounts with an exception of excluded…",
-            ),
-        ),
-        (
+        arn_listing(
             "DescribeOrganizationConfigRules",
-            OperationOverlay {
-                queryable: vec![path("OrganizationConfigRuleArn")?],
-                ..super::regional_arn(
-                    "OrganizationConfigRules",
-                    "OrganizationConfigRuleArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "DescribeOrganizationConformancePackStatuses",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is OrganizationConformancePackStatuses; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Provides organization conformance pack deployment status for an organization. The status is not considered successful until organization conformance pack is successfully deployed in all the member accounts with an exception of…",
-            ),
-        ),
-        (
+            "OrganizationConfigRules",
+            "OrganizationConfigRuleArn",
+            "NextToken",
+        )?,
+        arn_listing(
             "DescribeOrganizationConformancePacks",
-            OperationOverlay {
-                queryable: vec![path("OrganizationConformancePackArn")?],
-                ..super::regional_arn(
-                    "OrganizationConformancePacks",
-                    "OrganizationConformancePackArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "DescribePendingAggregationRequests",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is PendingAggregationRequests; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of all pending aggregation requests.",
-            ),
-        ),
-        (
+            "OrganizationConformancePacks",
+            "OrganizationConformancePackArn",
+            "NextToken",
+        )?,
+        key_listing(
             "DescribeRetentionConfigurations",
-            OperationOverlay {
-                queryable: vec![path("Name")?],
-                ..read(
-                    "RetentionConfigurations",
-                    Identity::Key(vec![path("Name")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+            "RetentionConfigurations",
+            "Name",
+            "NextToken",
+        )?,
     ])
 }
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "GetComplianceDetailsByResource",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is EvaluationResults; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the evaluation results for the specified Amazon Web Services resource. The results indicate which Config rules were used to evaluate the resource, when each rule was last invoked, and whether the resource complies with…",
-            ),
-        ),
-        (
-            "GetComplianceSummaryByConfigRule",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ComplianceSummary; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the number of Config rules that are compliant and noncompliant, up to a maximum of 25 for each.",
-            ),
-        ),
-        (
-            "GetComplianceSummaryByResourceType",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ComplianceSummariesByResourceType; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the number of resources that are compliant and the number that are noncompliant. You can specify one or more resource types to get these numbers for each resource type. The maximum number returned is 100.",
-            ),
-        ),
-        (
-            "GetCustomRulePolicy",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is PolicyText; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the policy definition containing the logic for your Config Custom Policy rule.",
-            ),
-        ),
-        (
-            "GetDiscoveredResourceCounts",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is totalDiscoveredResources, resourceCounts; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the resource types, the number of each resource type, and the total number of resources that Config is recording in this region for your Amazon Web Services account. Example Config is recording three resource types in the…",
-            ),
-        ),
-        reviewed_missing_binding(
-            "GetResourceConfigHistory",
-            &["resourceType", "resourceId"],
-            "For accurate reporting on the compliance status, you must record the AWS::Config::ResourceCompliance resource type. For more information, see Recording Amazon Web Services Resources in the Config Resources Developer Guide .…",
-        ),
-        (
+        arn_listing(
             "ListConfigurationRecorders",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn(
-                    "ConfigurationRecorderSummaries",
-                    "arn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "ListConformancePackComplianceScores",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ConformancePackComplianceScores; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of conformance pack compliance scores. A compliance score is the percentage of the number of compliant rule-resource combinations in a conformance pack compared to the number of total possible rule-resource…",
-            ),
-        ),
-        (
-            "ListConnectors",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn(
-                    "ConnectorSummaries",
-                    "arn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
+            "ConfigurationRecorderSummaries",
+            "arn",
+            "NextToken",
+        )?,
+        arn_listing("ListConnectors", "ConnectorSummaries", "arn", "NextToken")?,
+        key_listing(
             "ListResourceEvaluations",
-            OperationOverlay {
-                queryable: vec![path("ResourceEvaluationId")?],
-                ..read(
-                    "ResourceEvaluations",
-                    Identity::Key(vec![path("ResourceEvaluationId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
-        (
+            "ResourceEvaluations",
+            "ResourceEvaluationId",
+            "NextToken",
+        )?,
+        arn_listing(
             "ListStoredQueries",
-            OperationOverlay {
-                queryable: vec![path("QueryArn")?],
-                ..super::regional_arn(
-                    "StoredQueryMetadata",
-                    "QueryArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-    ])
-}
-
-pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "PutServiceLinkedConfigurationRecorder",
-            &["ServicePrincipal"],
-            "Creates a service-linked configuration recorder that is linked to a specific Amazon Web Services service based on the ServicePrincipal you specify. The configuration recorder's name , recordingGroup , recordingMode , and…",
-        ),
-        reviewed_missing_binding(
-            "PutThirdPartyServiceLinkedConfigurationRecorder",
-            &["ServicePrincipal", "ConnectorArn", "ScopeConfiguration"],
-            "Creates or updates a service-linked configuration recorder that is linked to a third-party cloud service provider based on the ConnectorArn you specify. The configuration recorder's name , recordingGroup , recordingMode , and…",
-        ),
-        (
-            "StartConfigRulesEvaluation",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Runs an on-demand evaluation for the specified Config rules against the last known configuration state of the resources. Use StartConfigRulesEvaluation when you want to test that a rule you updated is working as expected.…",
-            ),
-        ),
-        reviewed_missing_binding(
-            "TagResource",
-            &["ResourceArn", "Tags"],
-            "Associates the specified tags to a resource with the specified ResourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed. If existing tags are specified, however, then their…",
-        ),
+            "StoredQueryMetadata",
+            "QueryArn",
+            "NextToken",
+        )?,
     ])
 }
 
@@ -366,3 +185,24 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "StopConfigurationRecorder",
     "UntagResource",
 ];
+
+reviewed_deferrals! {
+    "DeleteServiceLinkedConfigurationRecorder" => Output("Arn, Name", "Deletes an existing service-linked configuration recorder. This operation does not delete the configuration information that was previously recorded. You will be able to access the previously recorded information by using the…"),
+    "DescribeComplianceByConfigRule" => Output("ComplianceByConfigRules", "Indicates whether the specified Config rules are compliant. If a rule is noncompliant, this operation returns the number of Amazon Web Services resources that do not comply with the rule. A rule is compliant if all of the…"),
+    "DescribeComplianceByResource" => Output("ComplianceByResources", "Indicates whether the specified Amazon Web Services resources are compliant. If a resource is noncompliant, this operation returns the number of Config rules that the resource does not comply with. A resource is compliant if it…"),
+    "DescribeDeliveryChannelStatus" => Output("DeliveryChannelsStatus", "Returns the current status of the specified delivery channel. If a delivery channel is not specified, this operation returns the current status of all delivery channels associated with the account. Currently, you can specify only…"),
+    "DescribeOrganizationConfigRuleStatuses" => Output("OrganizationConfigRuleStatuses", "Provides organization Config rule deployment status for an organization. The status is not considered successful until organization Config rule is successfully deployed in all the member accounts with an exception of excluded…"),
+    "DescribeOrganizationConformancePackStatuses" => Output("OrganizationConformancePackStatuses", "Provides organization conformance pack deployment status for an organization. The status is not considered successful until organization conformance pack is successfully deployed in all the member accounts with an exception of…"),
+    "DescribePendingAggregationRequests" => Output("PendingAggregationRequests", "Returns a list of all pending aggregation requests."),
+    "GetComplianceDetailsByResource" => Output("EvaluationResults", "Returns the evaluation results for the specified Amazon Web Services resource. The results indicate which Config rules were used to evaluate the resource, when each rule was last invoked, and whether the resource complies with…"),
+    "GetComplianceSummaryByConfigRule" => Output("ComplianceSummary", "Returns the number of Config rules that are compliant and noncompliant, up to a maximum of 25 for each."),
+    "GetComplianceSummaryByResourceType" => Output("ComplianceSummariesByResourceType", "Returns the number of resources that are compliant and the number that are noncompliant. You can specify one or more resource types to get these numbers for each resource type. The maximum number returned is 100."),
+    "GetCustomRulePolicy" => Output("PolicyText", "Returns the policy definition containing the logic for your Config Custom Policy rule."),
+    "GetDiscoveredResourceCounts" => Output("totalDiscoveredResources, resourceCounts", "Returns the resource types, the number of each resource type, and the total number of resources that Config is recording in this region for your Amazon Web Services account. Example Config is recording three resource types in the…"),
+    "GetResourceConfigHistory" => Requires(&["resourceType", "resourceId"], "For accurate reporting on the compliance status, you must record the AWS::Config::ResourceCompliance resource type. For more information, see Recording Amazon Web Services Resources in the Config Resources Developer Guide .…"),
+    "ListConformancePackComplianceScores" => Output("ConformancePackComplianceScores", "Returns a list of conformance pack compliance scores. A compliance score is the percentage of the number of compliant rule-resource combinations in a conformance pack compared to the number of total possible rule-resource…"),
+    "PutServiceLinkedConfigurationRecorder" => Requires(&["ServicePrincipal"], "Creates a service-linked configuration recorder that is linked to a specific Amazon Web Services service based on the ServicePrincipal you specify. The configuration recorder's name , recordingGroup , recordingMode , and…"),
+    "PutThirdPartyServiceLinkedConfigurationRecorder" => Requires(&["ServicePrincipal", "ConnectorArn", "ScopeConfiguration"], "Creates or updates a service-linked configuration recorder that is linked to a third-party cloud service provider based on the ConnectorArn you specify. The configuration recorder's name , recordingGroup , recordingMode , and…"),
+    "StartConfigRulesEvaluation" => Output("not an inventory record", "Runs an on-demand evaluation for the specified Config rules against the last known configuration state of the resources. Use StartConfigRulesEvaluation when you want to test that a rule you updated is working as expected.…"),
+    "TagResource" => Requires(&["ResourceArn", "Tags"], "Associates the specified tags to a resource with the specified ResourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed. If existing tags are specified, however, then their…"),
+}

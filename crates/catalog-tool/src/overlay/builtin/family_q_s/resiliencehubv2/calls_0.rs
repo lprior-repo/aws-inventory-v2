@@ -1,65 +1,44 @@
 use super::super::construction::{Input, Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListSystems",
         items: "systemSummaries",
         identity: ResourceIdentity::Key(&["systemId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListServices",
         items: "serviceSummaries",
         identity: ResourceIdentity::Arn("serviceArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("accountId")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListPolicies",
         items: "policySummaries",
         identity: ResourceIdentity::Arn("policyArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("accountId")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListDependencies",
         items: "dependencySummaries",
         identity: ResourceIdentity::Key(&["serviceArn", "dependencyId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListTests",
         items: "tests",
         identity: ResourceIdentity::Correlated("serviceArn", &["testId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent("serviceArn", "ListServices", "serviceArn")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListInputSources",
         items: "inputSourceSummaries",
         identity: ResourceIdentity::Correlated("serviceArn", &["inputSourceId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent("serviceArn", "ListServices", "serviceArn")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
 ];

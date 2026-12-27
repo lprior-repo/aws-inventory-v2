@@ -1,8 +1,6 @@
+use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::operation;
-use crate::kind_map::{
-    ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping, RelationPath, RelationSource,
-    RelationTarget,
-};
+use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping};
 
 pub(super) const CFN: &[CfnMapping<'static>] = &[
     CfnMapping::canonical("AWS::IoTWireless::NetworkAnalyzerConfiguration"),
@@ -119,47 +117,13 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
     ),
 ];
 
-pub(super) const RELATIONS: &[RelationMapping<'static>] = &[
-    RelationMapping::selected_account_region(
-        "AWS::ApiOnly::IoTManagedIntegrationsNotificationConfiguration",
-        "DestinationName",
-        "AWS::ApiOnly::IoTManagedIntegrationsDestination",
-        "Name",
-        "DELIVERS_TO",
-    ),
-    RelationMapping::selected_account_region(
-        "AWS::ApiOnly::IoTManagedIntegrationsOtaTask",
-        "TaskConfigurationId",
-        "AWS::ApiOnly::IoTManagedIntegrationsOtaTaskConfiguration",
-        "TaskConfigurationId",
-        "USES_CONFIGURATION",
-    ),
-    RelationMapping::selected_account_region(
-        "AWS::ApiOnly::IVSComposition",
-        "stageArn",
-        "AWS::IVS::Stage",
-        "arn",
-        "IN_STAGE",
-    ),
+pub(super) const RELATIONS: &[RelationMapping<'static>] = relation_rows![
+    selected_account_region => "AWS::ApiOnly::IoTManagedIntegrationsNotificationConfiguration" => "DestinationName" => "AWS::ApiOnly::IoTManagedIntegrationsDestination" => "Name" => "DELIVERS_TO",
+    selected_account_region => "AWS::ApiOnly::IoTManagedIntegrationsOtaTask" => "TaskConfigurationId" => "AWS::ApiOnly::IoTManagedIntegrationsOtaTaskConfiguration" => "TaskConfigurationId" => "USES_CONFIGURATION",
+    selected_account_region => "AWS::ApiOnly::IVSComposition" => "stageArn" => "AWS::IVS::Stage" => "arn" => "IN_STAGE",
 ];
 
-pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = &[
-    RelationMapping {
-        source_kind: "AWS::IVS::StreamKey",
-        source: RelationSource::Request(RelationPath::Fields("channelArn")),
-        target_kind: "AWS::IVS::Channel",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("arn")),
-        relation: "IN_CHANNEL",
-        scope: "account_region",
-        guard: None,
-    },
-    RelationMapping {
-        source_kind: "AWS::ApiOnly::HealthLakeDataTransformationProfileVersion",
-        source: RelationSource::Request(RelationPath::Fields("ProfileId")),
-        target_kind: "AWS::HealthLake::DataTransformationProfile",
-        target: RelationTarget::SelectedOutput(RelationPath::Fields("ProfileId")),
-        relation: "VERSION_OF",
-        scope: "account_region",
-        guard: None,
-    },
+pub(super) const REQUEST_RELATIONS: &[RelationMapping<'static>] = relation_rows![
+    request_account_region => "AWS::IVS::StreamKey" => "channelArn" => "AWS::IVS::Channel" => "arn" => "IN_CHANNEL",
+    request_account_region => "AWS::ApiOnly::HealthLakeDataTransformationProfileVersion" => "ProfileId" => "AWS::HealthLake::DataTransformationProfile" => "ProfileId" => "VERSION_OF",
 ];

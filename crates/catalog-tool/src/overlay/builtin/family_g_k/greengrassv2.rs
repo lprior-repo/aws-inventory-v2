@@ -7,11 +7,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListComponents",
             policy::query(
                 policy::fixed(
-                    policy::enumerate(
-                        "components",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
+                    policy::enumerate("components", policy::arn("arn")?, policy::NEXT_LOWER)?,
                     "scope",
                     "PRIVATE",
                 )?,
@@ -25,7 +21,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "componentVersions",
                         policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
+                        policy::NEXT_LOWER,
                     )?,
                     "arn",
                     "ListComponents",
@@ -38,7 +34,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListCoreDevices",
             "coreDevices",
             policy::key("coreDeviceThingName")?,
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
             &["coreDeviceThingName"],
         )?,
         (
@@ -48,7 +44,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "deployments",
                         policy::key("deploymentId")?,
-                        Some(("nextToken", "nextToken")),
+                        policy::NEXT_LOWER,
                     )?,
                     "historyFilter",
                     "ALL",
@@ -66,7 +62,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                             IdentityField::Request(MemberPath::new("coreDeviceThingName")?),
                             IdentityField::Selected(MemberPath::selected("thingName")?),
                         ]),
-                        Some(("nextToken", "nextToken")),
+                        policy::NEXT_LOWER,
                     )?,
                     "coreDeviceThingName",
                     "ListCoreDevices",
@@ -103,31 +99,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetConnectivityInfo",
-    "GetCoreDevice",
-    "GetDeployment",
-    "GetServiceRoleForAccount",
-    "ListEffectiveDeployments",
-    "ListInstalledComponents",
-    "ListTagsForResource",
-    "ResolveComponentCandidates",
+const DEFERRED: &[&str] = ops![
+    GetConnectivityInfo GetCoreDevice GetDeployment GetServiceRoleForAccount ListEffectiveDeployments ListInstalledComponents
+    ListTagsForResource ResolveComponentCandidates
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateServiceRoleToAccount",
-    "BatchAssociateClientDeviceWithCoreDevice",
-    "BatchDisassociateClientDeviceFromCoreDevice",
-    "CancelDeployment",
-    "CreateComponentVersion",
-    "CreateDeployment",
-    "DeleteComponent",
-    "DeleteCoreDevice",
-    "DeleteDeployment",
-    "DisassociateServiceRoleFromAccount",
-    "TagResource",
-    "UntagResource",
-    "UpdateConnectivityInfo",
+const MUTATING: &[&str] = ops![
+    AssociateServiceRoleToAccount BatchAssociateClientDeviceWithCoreDevice BatchDisassociateClientDeviceFromCoreDevice CancelDeployment CreateComponentVersion CreateDeployment
+    DeleteComponent DeleteCoreDevice DeleteDeployment DisassociateServiceRoleFromAccount TagResource UntagResource
+    UpdateConnectivityInfo
 ];
 
-const CONTENT: &[&str] = &["GetComponent", "GetComponentVersionArtifact"];
+const CONTENT: &[&str] = ops![
+    GetComponent GetComponentVersionArtifact
+];

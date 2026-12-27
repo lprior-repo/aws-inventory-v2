@@ -7,11 +7,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListFilters",
             policy::query(
                 policy::tags(
-                    policy::enumerate(
-                        "filters",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
+                    policy::enumerate("filters", policy::arn("arn")?, policy::NEXT_LOWER)?,
                     "tags",
                 )?,
                 &["arn"],
@@ -24,7 +20,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "scanConfigurations",
                         policy::arn("scanConfigurationArn")?,
-                        Some(("nextToken", "nextToken")),
+                        policy::NEXT_LOWER,
                     )?,
                     "tags",
                 )?,
@@ -35,23 +31,19 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListCodeSecurityScanConfigurations",
             "configurations",
             "scanConfigurationArn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         policy::regional_arn_query(
             "ListCodeSecurityIntegrations",
             "integrations",
             "integrationArn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         (
             "ListConnectors",
             policy::query(
                 policy::tags(
-                    policy::enumerate(
-                        "items",
-                        policy::arn("connectorArn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
+                    policy::enumerate("items", policy::arn("connectorArn")?, policy::NEXT_LOWER)?,
                     "tags",
                 )?,
                 &[
@@ -66,7 +58,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListConnectorScanConfigurations",
             "scanConfigurations",
             policy::arn("awsConfigConnectorArn")?,
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
             &[
                 "awsConfigConnectorArn",
                 "connectorArns",
@@ -86,89 +78,26 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "BatchGetAccountStatus",
-    "BatchGetFindingDetails",
-    "BatchGetFreeTrialInfo",
-    "BatchGetMemberEc2DeepInspectionStatus",
-    "DescribeOrganizationConfiguration",
-    "GetCisScanReport",
-    "GetCisScanResultDetails",
-    "GetClustersForImage",
-    "GetCodeSecurityIntegration",
-    "GetCodeSecurityScan",
-    "GetCodeSecurityScanConfiguration",
-    "GetConfiguration",
-    "GetDelegatedAdminAccount",
-    "GetEc2DeepInspectionConfiguration",
-    "GetEncryptionKey",
-    "GetMember",
-    "GetOnDemandScanStatus",
-    "ListAccountPermissions",
-    "ListCisScanResultsAggregatedByChecks",
-    "ListCisScanResultsAggregatedByTargetResource",
-    "ListCisScans",
-    "ListCodeSecurityScanConfigurationAssociations",
-    "ListCoverage",
-    "ListCoverageStatistics",
-    "ListDelegatedAdminAccounts",
-    "ListFindingAggregations",
-    "ListFindings",
-    "ListMembers",
-    "ListOnDemandScans",
-    "ListTagsForResource",
-    "ListUsageTotals",
-    "SearchVulnerabilities",
+const DEFERRED: &[&str] = ops![
+    BatchGetAccountStatus BatchGetFindingDetails BatchGetFreeTrialInfo BatchGetMemberEc2DeepInspectionStatus DescribeOrganizationConfiguration GetCisScanReport
+    GetCisScanResultDetails GetClustersForImage GetCodeSecurityIntegration GetCodeSecurityScan GetCodeSecurityScanConfiguration GetConfiguration
+    GetDelegatedAdminAccount GetEc2DeepInspectionConfiguration GetEncryptionKey GetMember GetOnDemandScanStatus ListAccountPermissions
+    ListCisScanResultsAggregatedByChecks ListCisScanResultsAggregatedByTargetResource ListCisScans ListCodeSecurityScanConfigurationAssociations ListCoverage ListCoverageStatistics
+    ListDelegatedAdminAccounts ListFindingAggregations ListFindings ListMembers ListOnDemandScans ListTagsForResource
+    ListUsageTotals SearchVulnerabilities
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateMember",
-    "BatchAssociateCodeSecurityScanConfiguration",
-    "BatchDisassociateCodeSecurityScanConfiguration",
-    "BatchUpdateMemberEc2DeepInspectionStatus",
-    "CancelFindingsReport",
-    "CancelSbomExport",
-    "CreateCisScanConfiguration",
-    "CreateCodeSecurityIntegration",
-    "CreateCodeSecurityScanConfiguration",
-    "CreateConnector",
-    "CreateFilter",
-    "CreateFindingsReport",
-    "CreateSbomExport",
-    "DeleteCisScanConfiguration",
-    "DeleteCodeSecurityIntegration",
-    "DeleteCodeSecurityScanConfiguration",
-    "DeleteConnector",
-    "DeleteFilter",
-    "Disable",
-    "DisableDelegatedAdminAccount",
-    "DisassociateMember",
-    "Enable",
-    "EnableDelegatedAdminAccount",
-    "ResetEncryptionKey",
-    "SendCisSessionHealth",
-    "SendCisSessionTelemetry",
-    "StartCisSession",
-    "StartCodeSecurityScan",
-    "StartOnDemandScan",
-    "StopCisSession",
-    "TagResource",
-    "UntagResource",
-    "UpdateCisScanConfiguration",
-    "UpdateCodeSecurityIntegration",
-    "UpdateCodeSecurityScanConfiguration",
-    "UpdateConfiguration",
-    "UpdateConnector",
-    "UpdateConnectorScanConfiguration",
-    "UpdateEc2DeepInspectionConfiguration",
-    "UpdateEncryptionKey",
-    "UpdateFilter",
-    "UpdateOrgEc2DeepInspectionConfiguration",
-    "UpdateOrganizationConfiguration",
+const MUTATING: &[&str] = ops![
+    AssociateMember BatchAssociateCodeSecurityScanConfiguration BatchDisassociateCodeSecurityScanConfiguration BatchUpdateMemberEc2DeepInspectionStatus CancelFindingsReport CancelSbomExport
+    CreateCisScanConfiguration CreateCodeSecurityIntegration CreateCodeSecurityScanConfiguration CreateConnector CreateFilter CreateFindingsReport
+    CreateSbomExport DeleteCisScanConfiguration DeleteCodeSecurityIntegration DeleteCodeSecurityScanConfiguration DeleteConnector DeleteFilter
+    Disable DisableDelegatedAdminAccount DisassociateMember Enable EnableDelegatedAdminAccount ResetEncryptionKey
+    SendCisSessionHealth SendCisSessionTelemetry StartCisSession StartCodeSecurityScan StartOnDemandScan StopCisSession
+    TagResource UntagResource UpdateCisScanConfiguration UpdateCodeSecurityIntegration UpdateCodeSecurityScanConfiguration UpdateConfiguration
+    UpdateConnector UpdateConnectorScanConfiguration UpdateEc2DeepInspectionConfiguration UpdateEncryptionKey UpdateFilter UpdateOrgEc2DeepInspectionConfiguration
+    UpdateOrganizationConfiguration
 ];
 
-const CONTENT: &[&str] = &[
-    "BatchGetCodeSnippet",
-    "GetFindingsReportStatus",
-    "GetSbomExport",
+const CONTENT: &[&str] = ops![
+    BatchGetCodeSnippet GetFindingsReportStatus GetSbomExport
 ];

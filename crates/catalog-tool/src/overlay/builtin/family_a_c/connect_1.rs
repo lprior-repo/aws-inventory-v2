@@ -10,11 +10,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListContactFlows",
             list_instance_items("ContactFlowSummaryList")?,
         ),
-        reviewed_missing_binding(
-            "ListContactReferences",
-            &["InstanceId", "ContactId", "ReferenceTypes"],
-            "This API is in preview release for Connect Customer and is subject to change. For the specified referenceTypes , returns a list of references associated with the contact. References are links to documents that are related to a…",
-        ),
         ("ListDataTablePrimaryValues", denied(DenyReason::Content)),
         ("ListDataTableValues", denied(DenyReason::Content)),
         (
@@ -37,11 +32,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("NextToken", "NextToken")?,
                 )?
             },
-        ),
-        reviewed_missing_binding(
-            "ListPhoneNumbers",
-            &["InstanceId"],
-            "Provides information about the phone numbers for the specified Connect Customer instance. For more information about phone numbers, see Set Up Phone Numbers for Your Contact Center in the Connect Customer Administrator Guide . We…",
         ),
         (
             "ListPhoneNumbersV2",
@@ -75,19 +65,9 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListRoutingProfiles",
             list_instance_items("RoutingProfileSummaryList")?,
         ),
-        reviewed_missing_binding(
-            "ListSecurityProfilePermissions",
-            &["SecurityProfileId", "InstanceId"],
-            "Lists the permissions granted to a security profile. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and user interface name of the…",
-        ),
         (
             "ListSecurityProfiles",
             list_instance_items("SecurityProfileSummaryList")?,
-        ),
-        reviewed_missing_binding(
-            "ListTagsForResource",
-            &["resourceArn"],
-            "Lists the tags for the specified resource. For sample policies that use tags, see Connect Customer Identity-Based Policy Examples in the Connect Customer Administrator Guide .",
         ),
         (
             "ListTrafficDistributionGroups",
@@ -110,15 +90,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListViews",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("InstanceId")?,
-                    Binding::From {
-                        operation: name("ListInstances")?,
-                        path: path("Id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("InstanceId", "ListInstances", "Id")?,
                 fixed: [(
                     path("Type")?,
                     FixedValue::String("CUSTOMER_MANAGED".to_owned()),
@@ -133,61 +105,6 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                     token("NextToken", "NextToken")?,
                 )?
             },
-        ),
-    ])
-}
-
-pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "SearchSecurityProfiles",
-            &["InstanceId"],
-            "Searches security profiles in an Connect Customer instance, with optional filtering. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and…",
-        ),
-        reviewed_missing_binding(
-            "SearchVocabularies",
-            &["InstanceId"],
-            "Searches for vocabularies within a specific Connect Customer instance using State , NameStartsWith , and LanguageCode .",
-        ),
-        reviewed_missing_binding(
-            "SendOutboundEmail",
-            &[
-                "InstanceId",
-                "FromEmailAddress",
-                "DestinationEmailAddress",
-                "EmailMessage",
-                "TrafficType",
-            ],
-            "Send outbound email for outbound campaigns. For more information about outbound campaigns, see Set up Connect Customer outbound campaigns . Only the Connect Customer outbound campaigns service principal is allowed to assume a…",
-        ),
-        reviewed_missing_binding(
-            "SendOutboundWebNotification",
-            &[
-                "InstanceId",
-                "BrowserId",
-                "SessionId",
-                "ExpiresAt",
-                "Source",
-                "Destination",
-                "Content",
-            ],
-            "Sends an outbound web notification to a customer's web browser for outbound campaigns. For more information about outbound campaigns, see Set up Connect Customer outbound campaigns . Only the Connect Customer outbound campaigns…",
-        ),
-        reviewed_missing_binding(
-            "StartAssistantContact",
-            &["InstanceId", "AiAgent", "ParticipantDetails"],
-            "Starts a chat contact with an AI agent. Use the returned ParticipantToken with the CreateParticipantConnection operation. For more information about chat, see the following topics in the Connect Customer Administrator Guide :…",
-        ),
-        reviewed_missing_binding(
-            "StartAttachedFileUpload",
-            &[
-                "InstanceId",
-                "FileName",
-                "FileSizeInBytes",
-                "FileUseCaseType",
-                "AssociatedResourceArn",
-            ],
-            "Provides a pre-signed Amazon S3 URL in response for uploading your content. You may only use this API to upload attachments to a Connect Customer Case , Connect Customer Email , or Connect Customer Task .",
         ),
     ])
 }
@@ -212,4 +129,17 @@ fn list_instance_items(items: &str) -> Result<OperationOverlay, NameError> {
             token("NextToken", "NextToken")?,
         )?
     })
+}
+
+reviewed_deferrals! {
+    "ListContactReferences" => Requires(&["InstanceId", "ContactId", "ReferenceTypes"], "This API is in preview release for Connect Customer and is subject to change. For the specified referenceTypes , returns a list of references associated with the contact. References are links to documents that are related to a…"),
+    "ListPhoneNumbers" => Requires(&["InstanceId"], "Provides information about the phone numbers for the specified Connect Customer instance. For more information about phone numbers, see Set Up Phone Numbers for Your Contact Center in the Connect Customer Administrator Guide . We…"),
+    "ListSecurityProfilePermissions" => Requires(&["SecurityProfileId", "InstanceId"], "Lists the permissions granted to a security profile. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and user interface name of the…"),
+    "ListTagsForResource" => Requires(&["resourceArn"], "Lists the tags for the specified resource. For sample policies that use tags, see Connect Customer Identity-Based Policy Examples in the Connect Customer Administrator Guide ."),
+    "SearchSecurityProfiles" => Requires(&["InstanceId"], "Searches security profiles in an Connect Customer instance, with optional filtering. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and…"),
+    "SearchVocabularies" => Requires(&["InstanceId"], "Searches for vocabularies within a specific Connect Customer instance using State , NameStartsWith , and LanguageCode ."),
+    "SendOutboundEmail" => Requires(&["InstanceId", "FromEmailAddress", "DestinationEmailAddress", "EmailMessage", "TrafficType"], "Send outbound email for outbound campaigns. For more information about outbound campaigns, see Set up Connect Customer outbound campaigns . Only the Connect Customer outbound campaigns service principal is allowed to assume a…"),
+    "SendOutboundWebNotification" => Requires(&["InstanceId", "BrowserId", "SessionId", "ExpiresAt", "Source", "Destination", "Content"], "Sends an outbound web notification to a customer's web browser for outbound campaigns. For more information about outbound campaigns, see Set up Connect Customer outbound campaigns . Only the Connect Customer outbound campaigns…"),
+    "StartAssistantContact" => Requires(&["InstanceId", "AiAgent", "ParticipantDetails"], "Starts a chat contact with an AI agent. Use the returned ParticipantToken with the CreateParticipantConnection operation. For more information about chat, see the following topics in the Connect Customer Administrator Guide :…"),
+    "StartAttachedFileUpload" => Requires(&["InstanceId", "FileName", "FileSizeInBytes", "FileUseCaseType", "AssociatedResourceArn"], "Provides a pre-signed Amazon S3 URL in response for uploading your content. You may only use this API to upload attachments to a Connect Customer Case , Connect Customer Email , or Connect Customer Task ."),
 }

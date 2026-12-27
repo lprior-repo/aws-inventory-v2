@@ -1,12 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AddTags",
             "CreateBatchPrediction",
             "CreateDataSourceFromRDS",
@@ -26,56 +26,15 @@ const GROUPS: &[Group] = &[
             "UpdateEvaluation",
             "UpdateMLModel",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeDataSources"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["DescribeTags"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceId, ResourceType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetBatchPrediction"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (BatchPredictionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDataSource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (DataSourceId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetEvaluation"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (EvaluationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetMLModel"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (MLModelId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["Predict"],
-        class: OverlayClass::Deny(DenyReason::Paid),
-        reason: None,
-    },
+        DenyReason::Mutating,
+    ),
+    Group::summary(&["DescribeDataSources"]),
+    Group::context(&["DescribeTags"], "ResourceId, ResourceType"),
+    Group::context(&["GetBatchPrediction"], "BatchPredictionId"),
+    Group::context(&["GetDataSource"], "DataSourceId"),
+    Group::context(&["GetEvaluation"], "EvaluationId"),
+    Group::context(&["GetMLModel"], "MLModelId"),
+    Group::deny(&["Predict"], DenyReason::Paid),
 ];
 
 const RESOURCES: &[Resource] = &[

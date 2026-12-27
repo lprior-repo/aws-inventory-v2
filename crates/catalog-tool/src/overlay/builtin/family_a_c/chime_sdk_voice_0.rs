@@ -1,67 +1,19 @@
 use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "BatchDeletePhoneNumber",
-            &["PhoneNumberIds"],
-            "Moves phone numbers into the Deletion queue . Phone numbers must be disassociated from any users or Amazon Chime SDK Voice Connectors before they can be deleted. Phone numbers remain in the Deletion queue for 7 days before they…",
-        ),
-        reviewed_missing_binding(
-            "BatchUpdatePhoneNumber",
-            &["UpdatePhoneNumberRequestItems"],
-            "Updates phone number product types, calling names, or phone number names. You can update one attribute at a time for each UpdatePhoneNumberRequestItem . For example, you can update the product type, the calling name, or phone…",
-        ),
-        reviewed_missing_binding(
-            "CreateSipMediaApplication",
-            &["AwsRegion", "Name", "Endpoints"],
-            "Creates a SIP media application. For more information about SIP media applications, see Managing SIP media applications and rules in the Amazon Chime SDK Administrator Guide .",
-        ),
-        reviewed_missing_binding(
-            "CreateSipMediaApplicationCall",
-            &["FromPhoneNumber", "ToPhoneNumber", "SipMediaApplicationId"],
-            "Creates an outbound call to a phone number from the phone number specified in the request, and it invokes the endpoint of the specified sipMediaApplicationId .",
-        ),
-        reviewed_missing_binding(
-            "CreateVoiceConnector",
-            &["Name", "RequireEncryption"],
-            "Creates an Amazon Chime SDK Voice Connector. For more information about Voice Connectors, see Managing Amazon Chime SDK Voice Connector groups in the Amazon Chime SDK Administrator Guide .",
-        ),
-        reviewed_missing_binding(
-            "DeletePhoneNumber",
-            &["PhoneNumberId"],
-            "Moves the specified phone number into the Deletion queue . A phone number must be disassociated from any users or Amazon Chime SDK Voice Connectors before it can be deleted. Deleted phone numbers remain in the Deletion queue…",
-        ),
-        (
-            "GetGlobalSettings",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is VoiceConnector; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the global settings for the Amazon Chime SDK Voice Connectors in an AWS account.",
-            ),
-        ),
-        (
-            "GetPhoneNumberSettings",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is CallingName, CallingNameUpdatedTimestamp; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves the phone number settings for the administrator's AWS account, such as the default outbound calling name.",
-            ),
-        ),
-        (
-            "GetSipMediaApplication",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("SipMediaApplicationId")?,
-                    Binding::From {
-                        operation: name("ListSipMediaApplications")?,
-                        path: path("SipMediaApplicationId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("SipMediaApplicationArn")?],
-                ..super::regional_arn("SipMediaApplication", "SipMediaApplicationArn", None)?
-            },
-        ),
-    ])
+    Ok(vec![(
+        "GetSipMediaApplication",
+        OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding(
+                "SipMediaApplicationId",
+                "ListSipMediaApplications",
+                "SipMediaApplicationId",
+            )?,
+            queryable: vec![path("SipMediaApplicationArn")?],
+            ..super::regional_arn("SipMediaApplication", "SipMediaApplicationArn", None)?
+        },
+    )])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -70,15 +22,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetSipRule",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("SipRuleId")?,
-                    Binding::From {
-                        operation: name("ListSipRules")?,
-                        path: path("SipRuleId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("SipRuleId", "ListSipRules", "SipRuleId")?,
                 queryable: vec![path("SipRuleId")?],
                 ..read(
                     "SipRule",
@@ -92,15 +36,11 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetVoiceConnector",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("VoiceConnectorId")?,
-                    Binding::From {
-                        operation: name("ListVoiceConnectors")?,
-                        path: path("VoiceConnectorId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding(
+                    "VoiceConnectorId",
+                    "ListVoiceConnectors",
+                    "VoiceConnectorId",
+                )?,
                 queryable: vec![path("VoiceConnectorArn")?],
                 ..super::regional_arn("VoiceConnector", "VoiceConnectorArn", None)?
             },
@@ -109,30 +49,14 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetVoiceConnectorGroup",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("VoiceConnectorGroupId")?,
-                    Binding::From {
-                        operation: name("ListVoiceConnectorGroups")?,
-                        path: path("VoiceConnectorGroupId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding(
+                    "VoiceConnectorGroupId",
+                    "ListVoiceConnectorGroups",
+                    "VoiceConnectorGroupId",
+                )?,
                 queryable: vec![path("VoiceConnectorGroupArn")?],
                 ..super::regional_arn("VoiceConnectorGroup", "VoiceConnectorGroupArn", None)?
             },
-        ),
-        (
-            "ListAvailableVoiceConnectorRegions",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is VoiceConnectorRegions; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the available AWS Regions in which you can create an Amazon Chime SDK Voice Connector.",
-            ),
-        ),
-        (
-            "ListPhoneNumberOrders",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is PhoneNumberOrders; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists the phone numbers for an administrator's Amazon Chime SDK account.",
-            ),
         ),
         (
             "ListPhoneNumbers",
@@ -152,29 +76,13 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        arn_listing(
             "ListSipMediaApplications",
-            OperationOverlay {
-                queryable: vec![path("SipMediaApplicationArn")?],
-                ..super::regional_arn(
-                    "SipMediaApplications",
-                    "SipMediaApplicationArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "ListSipRules",
-            OperationOverlay {
-                queryable: vec![path("SipRuleId")?],
-                ..read(
-                    "SipRules",
-                    Identity::Key(vec![path("SipRuleId")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+            "SipMediaApplications",
+            "SipMediaApplicationArn",
+            "NextToken",
+        )?,
+        key_listing("ListSipRules", "SipRules", "SipRuleId", "NextToken")?,
         (
             "ListVoiceConnectorGroups",
             OperationOverlay {
@@ -187,44 +95,19 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        arn_listing(
             "ListVoiceConnectors",
-            OperationOverlay {
-                queryable: vec![path("VoiceConnectorArn")?],
-                ..super::regional_arn(
-                    "VoiceConnectors",
-                    "VoiceConnectorArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
+            "VoiceConnectors",
+            "VoiceConnectorArn",
+            "NextToken",
+        )?,
+        arn_listing(
             "ListVoiceProfileDomains",
-            OperationOverlay {
-                queryable: vec![path("VoiceProfileDomainArn")?],
-                ..super::regional_arn(
-                    "VoiceProfileDomains",
-                    "VoiceProfileDomainArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "SearchAvailablePhoneNumbers",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is E164PhoneNumbers; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Searches the provisioned phone numbers in an organization.",
-            ),
-        ),
-        reviewed_missing_binding(
-            "StartVoiceToneAnalysisTask",
-            &["VoiceConnectorId", "TransactionId", "LanguageCode"],
-            "Starts a voice tone analysis task. For more information about voice tone analysis, see Using Amazon Chime SDK voice analytics in the Amazon Chime SDK Developer Guide . Before starting any voice tone analysis tasks, you must…",
-        ),
+            "VoiceProfileDomains",
+            "VoiceProfileDomainArn",
+            "NextToken",
+        )?,
     ])
-}
-
-pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![])
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
@@ -304,3 +187,18 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateVoiceProfileDomain",
     "ValidateE911Address",
 ];
+
+reviewed_deferrals! {
+    "BatchDeletePhoneNumber" => Requires(&["PhoneNumberIds"], "Moves phone numbers into the Deletion queue . Phone numbers must be disassociated from any users or Amazon Chime SDK Voice Connectors before they can be deleted. Phone numbers remain in the Deletion queue for 7 days before they…"),
+    "BatchUpdatePhoneNumber" => Requires(&["UpdatePhoneNumberRequestItems"], "Updates phone number product types, calling names, or phone number names. You can update one attribute at a time for each UpdatePhoneNumberRequestItem . For example, you can update the product type, the calling name, or phone…"),
+    "CreateSipMediaApplication" => Requires(&["AwsRegion", "Name", "Endpoints"], "Creates a SIP media application. For more information about SIP media applications, see Managing SIP media applications and rules in the Amazon Chime SDK Administrator Guide ."),
+    "CreateSipMediaApplicationCall" => Requires(&["FromPhoneNumber", "ToPhoneNumber", "SipMediaApplicationId"], "Creates an outbound call to a phone number from the phone number specified in the request, and it invokes the endpoint of the specified sipMediaApplicationId ."),
+    "CreateVoiceConnector" => Requires(&["Name", "RequireEncryption"], "Creates an Amazon Chime SDK Voice Connector. For more information about Voice Connectors, see Managing Amazon Chime SDK Voice Connector groups in the Amazon Chime SDK Administrator Guide ."),
+    "DeletePhoneNumber" => Requires(&["PhoneNumberId"], "Moves the specified phone number into the Deletion queue . A phone number must be disassociated from any users or Amazon Chime SDK Voice Connectors before it can be deleted. Deleted phone numbers remain in the Deletion queue…"),
+    "GetGlobalSettings" => Output("VoiceConnector", "Retrieves the global settings for the Amazon Chime SDK Voice Connectors in an AWS account."),
+    "GetPhoneNumberSettings" => Output("CallingName, CallingNameUpdatedTimestamp", "Retrieves the phone number settings for the administrator's AWS account, such as the default outbound calling name."),
+    "ListAvailableVoiceConnectorRegions" => Output("VoiceConnectorRegions", "Lists the available AWS Regions in which you can create an Amazon Chime SDK Voice Connector."),
+    "ListPhoneNumberOrders" => Output("PhoneNumberOrders", "Lists the phone numbers for an administrator's Amazon Chime SDK account."),
+    "SearchAvailablePhoneNumbers" => Output("E164PhoneNumbers", "Searches the provisioned phone numbers in an organization."),
+    "StartVoiceToneAnalysisTask" => Requires(&["VoiceConnectorId", "TransactionId", "LanguageCode"], "Starts a voice tone analysis task. For more information about voice tone analysis, see Using Amazon Chime SDK voice analytics in the Amazon Chime SDK Developer Guide . Before starting any voice tone analysis tasks, you must…"),
+}

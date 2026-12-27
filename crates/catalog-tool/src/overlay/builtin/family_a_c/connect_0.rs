@@ -1,95 +1,5 @@
 use super::support::*;
 
-pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "CreateContact",
-            &["InstanceId", "Channel", "InitiationMethod"],
-            "Only the VOICE, EMAIL, and TASK channels are supported. For VOICE: The supported initiation method is TRANSFER . The contacts created with this initiation method have a subtype connect:ExternalAudio . For EMAIL: The supported…",
-        ),
-        reviewed_missing_binding(
-            "CreateContactFlow",
-            &["InstanceId", "Name", "Type", "Content"],
-            "Creates a flow for the specified Connect Customer instance. You can also create and update flows using the Connect Customer Flow language .",
-        ),
-    ])
-}
-
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "CreateParticipant",
-            &["InstanceId", "ContactId", "ParticipantDetails"],
-            "Adds a new participant into an on-going chat contact or webRTC call. For more information, see Customize chat flow experiences by integrating custom participants or Enable multi-user web, in-app, and video calling .",
-        ),
-        reviewed_missing_binding(
-            "CreatePersistentContactAssociation",
-            &[
-                "InstanceId",
-                "InitialContactId",
-                "RehydrationType",
-                "SourceContactId",
-            ],
-            "Enables rehydration of chats for the lifespan of a contact. For more information about chat rehydration, see Enable persistent chat in the Connect Customer Administrator Guide .",
-        ),
-        reviewed_missing_binding(
-            "CreatePredefinedAttribute",
-            &["InstanceId", "Name"],
-            "Creates a new predefined attribute for the specified Connect Customer instance. A predefined attribute is made up of a name and a value. For the predefined attributes per instance quota, see Connect Customer quotas . Use cases…",
-        ),
-        reviewed_missing_binding(
-            "CreatePrompt",
-            &["InstanceId", "Name", "S3Uri"],
-            "Creates a prompt. For more information about prompts, such as supported file types and maximum length, see Create prompts in the Connect Customer Administrator Guide .",
-        ),
-        reviewed_missing_binding(
-            "CreateSecurityProfile",
-            &["SecurityProfileName", "InstanceId"],
-            "Creates a security profile. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and user interface name of the security profile permissions,…",
-        ),
-        reviewed_missing_binding(
-            "CreateUser",
-            &[
-                "Username",
-                "SecurityProfileIds",
-                "RoutingProfileId",
-                "InstanceId",
-            ],
-            "Creates a user account for the specified Connect Customer instance. Certain UserIdentityInfo parameters are required in some situations. For example, Email , FirstName and LastName are required if you are using Connect Customer…",
-        ),
-        reviewed_missing_binding(
-            "CreateView",
-            &["InstanceId", "Status", "Content", "Name"],
-            "Creates a new view with the possible status of SAVED or PUBLISHED . The views will have a unique name for each connect instance. It performs basic content validation if the status is SAVED or full content validation if the status…",
-        ),
-    ])
-}
-
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "DeleteInstance",
-            &["InstanceId"],
-            "This API is in preview release for Connect Customer and is subject to change. Deletes the Connect Customer instance. For more information, see Delete your Connect Customer instance in the Connect Customer Administrator Guide .…",
-        ),
-        reviewed_missing_binding(
-            "DeleteQuickConnect",
-            &["InstanceId", "QuickConnectId"],
-            "Deletes a quick connect. After calling DeleteUser , it's important to call DeleteQuickConnect to delete any records related to the deleted users. This will help you: Avoid dangling resources that impact your service quotas.…",
-        ),
-        reviewed_missing_binding(
-            "DescribeContactFlow",
-            &["InstanceId", "ContactFlowId"],
-            "Describes the specified flow. You can also create and update flows using the Connect Customer Flow language . Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example,…",
-        ),
-        reviewed_missing_binding(
-            "DescribeContactFlowModule",
-            &["InstanceId", "ContactFlowModuleId"],
-            "Describes the specified flow module. Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example, arn:aws:.../contact-flow/{id}:$SAVED . After a flow is published, $SAVED needs to be supplied to view…",
-        ),
-    ])
-}
-
 // Explicit review decisions; Smithy supplies diagnostic text only.
 pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "ActivateEvaluationForm",
@@ -428,3 +338,19 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateWorkspaceTheme",
     "UpdateWorkspaceVisibility",
 ];
+
+reviewed_deferrals! {
+    "CreateContact" => Requires(&["InstanceId", "Channel", "InitiationMethod"], "Only the VOICE, EMAIL, and TASK channels are supported. For VOICE: The supported initiation method is TRANSFER . The contacts created with this initiation method have a subtype connect:ExternalAudio . For EMAIL: The supported…"),
+    "CreateContactFlow" => Requires(&["InstanceId", "Name", "Type", "Content"], "Creates a flow for the specified Connect Customer instance. You can also create and update flows using the Connect Customer Flow language ."),
+    "CreateParticipant" => Requires(&["InstanceId", "ContactId", "ParticipantDetails"], "Adds a new participant into an on-going chat contact or webRTC call. For more information, see Customize chat flow experiences by integrating custom participants or Enable multi-user web, in-app, and video calling ."),
+    "CreatePersistentContactAssociation" => Requires(&["InstanceId", "InitialContactId", "RehydrationType", "SourceContactId"], "Enables rehydration of chats for the lifespan of a contact. For more information about chat rehydration, see Enable persistent chat in the Connect Customer Administrator Guide ."),
+    "CreatePredefinedAttribute" => Requires(&["InstanceId", "Name"], "Creates a new predefined attribute for the specified Connect Customer instance. A predefined attribute is made up of a name and a value. For the predefined attributes per instance quota, see Connect Customer quotas . Use cases…"),
+    "CreatePrompt" => Requires(&["InstanceId", "Name", "S3Uri"], "Creates a prompt. For more information about prompts, such as supported file types and maximum length, see Create prompts in the Connect Customer Administrator Guide ."),
+    "CreateSecurityProfile" => Requires(&["SecurityProfileName", "InstanceId"], "Creates a security profile. For information about security profiles, see Security Profiles in the Connect Customer Administrator Guide . For a mapping of the API name and user interface name of the security profile permissions,…"),
+    "CreateUser" => Requires(&["Username", "SecurityProfileIds", "RoutingProfileId", "InstanceId"], "Creates a user account for the specified Connect Customer instance. Certain UserIdentityInfo parameters are required in some situations. For example, Email , FirstName and LastName are required if you are using Connect Customer…"),
+    "CreateView" => Requires(&["InstanceId", "Status", "Content", "Name"], "Creates a new view with the possible status of SAVED or PUBLISHED . The views will have a unique name for each connect instance. It performs basic content validation if the status is SAVED or full content validation if the status…"),
+    "DeleteInstance" => Requires(&["InstanceId"], "This API is in preview release for Connect Customer and is subject to change. Deletes the Connect Customer instance. For more information, see Delete your Connect Customer instance in the Connect Customer Administrator Guide .…"),
+    "DeleteQuickConnect" => Requires(&["InstanceId", "QuickConnectId"], "Deletes a quick connect. After calling DeleteUser , it's important to call DeleteQuickConnect to delete any records related to the deleted users. This will help you: Avoid dangling resources that impact your service quotas.…"),
+    "DescribeContactFlow" => Requires(&["InstanceId", "ContactFlowId"], "Describes the specified flow. You can also create and update flows using the Connect Customer Flow language . Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example,…"),
+    "DescribeContactFlowModule" => Requires(&["InstanceId", "ContactFlowModuleId"], "Describes the specified flow module. Use the $SAVED alias in the request to describe the SAVED content of a Flow. For example, arn:aws:.../contact-flow/{id}:$SAVED . After a flow is published, $SAVED needs to be supplied to view…"),
+}

@@ -1,151 +1,36 @@
-use super::super::lowering::{deferred, denied};
-use super::super::{empty, name, path};
-use crate::classes::DenyReason;
-use crate::overlay::{
-    Binding, FixedValue, Identity, IdentityField, ItemSelector, NameError, OperationOverlay,
-    OverlayClass, Scope,
-};
+use super::super::lowering::{arn, from_binding, keys, operations, plan};
+use super::super::path;
+use crate::overlay::{FixedValue, Identity, IdentityField, NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "ListSSHPublicKeys",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                scope: Some(Scope::Account),
-                items: Some(ItemSelector::parse("SSHPublicKeys")?),
-                page_size: Some(1000),
-                bind: [(
-                    path("UserName")?,
-                    Binding::From {
-                        operation: name("ListUsers")?,
-                        path: path("UserName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                identity: Some(Identity::Key(vec![
-                    path("UserName")?,
-                    path("SSHPublicKeyId")?,
-                ])),
-                paginator: Some(super::marker_paginator()?),
-                ..empty()
-            },
-        ),
-        (
-            "ListServerCertificateTags",
-            deferred(
-                "Tags contains only Key and Value. Requires owner identity from ListServerCertificates.ServerCertificateName and paginated tag merge into the certificate metadata record.",
-            ),
-        ),
-        (
-            "ListServerCertificates",
-            OperationOverlay {
-                class: Some(OverlayClass::Enumerate),
-                scope: Some(Scope::Account),
-                items: Some(ItemSelector::parse("ServerCertificateMetadataList")?),
-                page_size: Some(1000),
-                identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(super::marker_paginator()?),
-                ..empty()
-            },
-        ),
-        (
-            "ListServiceSpecificCredentials",
-            OperationOverlay {
-                class: Some(OverlayClass::Enumerate),
-                scope: Some(Scope::Account),
-                items: Some(ItemSelector::parse("ServiceSpecificCredentials")?),
-                fixed: [(path("AllUsers")?, FixedValue::Boolean(true))]
+    Ok(operations! {
+        "ListSSHPublicKeys" => plan!(
+            Expand Account "SSHPublicKeys", keys(&["UserName", "SSHPublicKeyId"])?, super::marker_paginator()?,
+            page_size: Some(1000),
+            bind: from_binding("UserName", "ListUsers", "UserName")?),
+        "ListServerCertificates" => plan!(
+            Enumerate Account "ServerCertificateMetadataList", arn("Arn")?, super::marker_paginator()?,
+            page_size: Some(1000)),
+        "ListServiceSpecificCredentials" => plan!(
+            Enumerate Account "ServiceSpecificCredentials", keys(&["UserName", "ServiceSpecificCredentialId"])?, super::marker_paginator()?,
+            fixed: [(path("AllUsers")?, FixedValue::Boolean(true))]
                     .into_iter()
                     .collect(),
-                identity: Some(Identity::Key(vec![
-                    path("UserName")?,
-                    path("ServiceSpecificCredentialId")?,
-                ])),
-                queryable: vec![path("UserName")?, path("ServiceSpecificCredentialId")?],
-                paginator: Some(super::marker_paginator()?),
-                ..empty()
-            },
-        ),
-        ("ListSigningCertificates", denied(DenyReason::Content)),
-        (
-            "ListUserPolicies",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                scope: Some(Scope::Account),
-                items: Some(ItemSelector::parse("PolicyNames")?),
-                bind: [(
-                    path("UserName")?,
-                    Binding::From {
-                        operation: name("ListUsers")?,
-                        path: path("UserName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                identity: Some(Identity::CorrelatedKey(vec![
+            queryable: vec![path("UserName")?, path("ServiceSpecificCredentialId")?]),
+        "ListUserPolicies" => plan!(Expand Account "PolicyNames", Identity::CorrelatedKey(vec![
                     IdentityField::Request(path("UserName")?),
                     IdentityField::Selected(path("$")?),
-                ])),
-                paginator: Some(super::marker_paginator()?),
-                ..empty()
-            },
-        ),
-        (
-            "ListUserTags",
-            deferred(
-                "Tags contains only Key and Value. Requires owner identity from ListUsers.UserName and paginated tag merge into that user.",
-            ),
-        ),
-        (
-            "ListUsers",
-            OperationOverlay {
-                class: Some(OverlayClass::Enumerate),
-                scope: Some(Scope::Account),
-                items: Some(ItemSelector::parse("Users")?),
-                page_size: Some(1000),
-                exclude_from_hash: vec![path("PasswordLastUsed")?],
-                identity: Some(Identity::Arn(path("Arn")?)),
-                paginator: Some(super::marker_paginator()?),
-                ..empty()
-            },
-        ),
-        (
-            "ListVirtualMFADevices",
-            OperationOverlay {
-                class: Some(OverlayClass::Enumerate),
-                scope: Some(Scope::Account),
-                items: Some(ItemSelector::parse("VirtualMFADevices")?),
-                identity: Some(Identity::Key(vec![path("SerialNumber")?])),
-                exclude_response_members: vec![
-                    path("VirtualMFADevices.Base32StringSeed")?,
-                    path("VirtualMFADevices.QRCodePNG")?,
-                ],
-                page_size: Some(1000),
-                paginator: Some(super::marker_paginator()?),
-                ..empty()
-            },
-        ),
-        ("PutAccountProperties", denied(DenyReason::Mutating)),
-        ("PutGroupPolicy", denied(DenyReason::Mutating)),
-        ("PutRolePermissionsBoundary", denied(DenyReason::Mutating)),
-        ("PutRolePolicy", denied(DenyReason::Mutating)),
-        ("PutUserPermissionsBoundary", denied(DenyReason::Mutating)),
-        ("PutUserPolicy", denied(DenyReason::Mutating)),
-        ("RejectDelegationRequest", denied(DenyReason::Mutating)),
-        (
-            "RemoveClientIDFromOpenIDConnectProvider",
-            denied(DenyReason::Mutating),
-        ),
-        (
-            "RemoveRoleFromInstanceProfile",
-            denied(DenyReason::Mutating),
-        ),
-        ("RemoveUserFromGroup", denied(DenyReason::Mutating)),
-        (
-            "ResetServiceSpecificCredential",
-            denied(DenyReason::Mutating),
-        ),
-    ])
+                ]), super::marker_paginator()?,
+            bind: from_binding("UserName", "ListUsers", "UserName")?),
+        "ListUsers" => plan!(Enumerate Account "Users", arn("Arn")?, super::marker_paginator()?,
+            page_size: Some(1000),
+            exclude_from_hash: vec![path("PasswordLastUsed")?]),
+        "ListVirtualMFADevices" => plan!(
+            Enumerate Account "VirtualMFADevices", keys(&["SerialNumber"])?, super::marker_paginator()?,
+            exclude_response_members: vec![
+                path("VirtualMFADevices.Base32StringSeed")?,
+                path("VirtualMFADevices.QRCodePNG")?,
+            ],
+            page_size: Some(1000)),
+    })
 }

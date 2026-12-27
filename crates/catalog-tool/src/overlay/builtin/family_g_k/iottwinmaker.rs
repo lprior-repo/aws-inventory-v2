@@ -7,7 +7,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListWorkspaces",
             "workspaceSummaries",
             "arn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         (
             "GetWorkspace",
@@ -25,11 +25,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListEntities",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "entitySummaries",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
+                    policy::enumerate("entitySummaries", policy::arn("arn")?, policy::NEXT_LOWER)?,
                     "workspaceId",
                     "ListWorkspaces",
                     "workspaceId",
@@ -41,11 +37,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListScenes",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "sceneSummaries",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
+                    policy::enumerate("sceneSummaries", policy::arn("arn")?, policy::NEXT_LOWER)?,
                     "workspaceId",
                     "ListWorkspaces",
                     "workspaceId",
@@ -57,11 +49,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListSyncJobs",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "syncJobSummaries",
-                        policy::arn("arn")?,
-                        Some(("nextToken", "nextToken")),
-                    )?,
+                    policy::enumerate("syncJobSummaries", policy::arn("arn")?, policy::NEXT_LOWER)?,
                     "workspaceId",
                     "ListWorkspaces",
                     "workspaceId",
@@ -82,46 +70,18 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetComponentType",
-    "GetEntity",
-    "GetMetadataTransferJob",
-    "GetPricingPlan",
-    "GetScene",
-    "GetSyncJob",
-    "ListComponentTypes",
-    "ListComponents",
-    "ListMetadataTransferJobs",
-    "ListProperties",
-    "ListSyncResources",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    GetComponentType GetEntity GetMetadataTransferJob GetPricingPlan GetScene GetSyncJob
+    ListComponentTypes ListComponents ListMetadataTransferJobs ListProperties ListSyncResources ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "BatchPutPropertyValues",
-    "CancelMetadataTransferJob",
-    "CreateComponentType",
-    "CreateEntity",
-    "CreateMetadataTransferJob",
-    "CreateScene",
-    "CreateSyncJob",
-    "CreateWorkspace",
-    "DeleteComponentType",
-    "DeleteEntity",
-    "DeleteScene",
-    "DeleteSyncJob",
-    "DeleteWorkspace",
-    "TagResource",
-    "UntagResource",
-    "UpdateComponentType",
-    "UpdateEntity",
-    "UpdatePricingPlan",
-    "UpdateScene",
-    "UpdateWorkspace",
+const MUTATING: &[&str] = ops![
+    BatchPutPropertyValues CancelMetadataTransferJob CreateComponentType CreateEntity CreateMetadataTransferJob CreateScene
+    CreateSyncJob CreateWorkspace DeleteComponentType DeleteEntity DeleteScene DeleteSyncJob
+    DeleteWorkspace TagResource UntagResource UpdateComponentType UpdateEntity UpdatePricingPlan
+    UpdateScene UpdateWorkspace
 ];
 
-const CONTENT: &[&str] = &[
-    "ExecuteQuery",
-    "GetPropertyValue",
-    "GetPropertyValueHistory",
+const CONTENT: &[&str] = ops![
+    ExecuteQuery GetPropertyValue GetPropertyValueHistory
 ];

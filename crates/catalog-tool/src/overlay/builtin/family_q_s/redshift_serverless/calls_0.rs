@@ -1,105 +1,64 @@
 use super::super::construction::{Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListNamespaces",
         items: "namespaces",
         identity: ResourceIdentity::Arn("namespaceArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListWorkgroups",
         items: "workgroups",
         identity: ResourceIdentity::Arn("workgroupArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListSnapshots",
         items: "snapshots",
         identity: ResourceIdentity::Arn("snapshotArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListEndpointAccess",
         items: "endpoints",
         identity: ResourceIdentity::Arn("endpointArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListScheduledActions",
         items: "scheduledActions",
         identity: ResourceIdentity::Key(&["namespaceName", "scheduledActionName"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListUsageLimits",
         items: "usageLimits",
         identity: ResourceIdentity::Arn("usageLimitArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListReservations",
         items: "reservationsList",
         identity: ResourceIdentity::Arn("reservationArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListCustomDomainAssociations",
         items: "associations",
         identity: ResourceIdentity::Key(&["customDomainName", "workgroupName"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListManagedWorkgroups",
         items: "managedWorkgroups",
         identity: ResourceIdentity::Key(&["managedWorkgroupId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListRecoveryPoints",
         items: "recoveryPoints",
         identity: ResourceIdentity::Key(&["recoveryPointId"]),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
 ];

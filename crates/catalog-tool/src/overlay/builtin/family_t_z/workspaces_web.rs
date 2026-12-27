@@ -1,8 +1,5 @@
-use super::{bind, extra_plans, inventory, path, paths, regional_arn, reviewed, token};
-use crate::{
-    classes::DenyReason,
-    overlay::{Identity, NameError, OperationOverlay, Scope, ServiceOverlay},
-};
+use super::{Policy, bind, extra_plans, inventory, path, paths, regional_arn, reviewed, token};
+use crate::overlay::{Identity, NameError, OperationOverlay, Scope, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
@@ -238,80 +235,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ],
         &[
             (
-                DenyReason::Mutating,
-                &[
-                    "AssociateBrowserSettings",
-                    "AssociateDataProtectionSettings",
-                    "AssociateIpAccessSettings",
-                    "AssociateNetworkSettings",
-                    "AssociateSessionLogger",
-                    "AssociateTrustStore",
-                    "AssociateUserAccessLoggingSettings",
-                    "AssociateUserSettings",
-                    "CreateBrowserSettings",
-                    "CreateDataProtectionSettings",
-                    "CreateIdentityProvider",
-                    "CreateIpAccessSettings",
-                    "CreateNetworkSettings",
-                    "CreatePortal",
-                    "CreateSessionLogger",
-                    "CreateTrustStore",
-                    "CreateUserAccessLoggingSettings",
-                    "CreateUserSettings",
-                    "DeleteBrowserSettings",
-                    "DeleteDataProtectionSettings",
-                    "DeleteIdentityProvider",
-                    "DeleteIpAccessSettings",
-                    "DeleteNetworkSettings",
-                    "DeletePortal",
-                    "DeleteSessionLogger",
-                    "DeleteTrustStore",
-                    "DeleteUserAccessLoggingSettings",
-                    "DeleteUserSettings",
-                    "DisassociateBrowserSettings",
-                    "DisassociateDataProtectionSettings",
-                    "DisassociateIpAccessSettings",
-                    "DisassociateNetworkSettings",
-                    "DisassociateSessionLogger",
-                    "DisassociateTrustStore",
-                    "DisassociateUserAccessLoggingSettings",
-                    "DisassociateUserSettings",
-                    "TagResource",
-                    "UntagResource",
-                    "UpdateBrowserSettings",
-                    "UpdateDataProtectionSettings",
-                    "UpdateIdentityProvider",
-                    "UpdateIpAccessSettings",
-                    "UpdateNetworkSettings",
-                    "UpdatePortal",
-                    "UpdateSessionLogger",
-                    "UpdateTrustStore",
-                    "UpdateUserAccessLoggingSettings",
-                    "UpdateUserSettings",
-                ],
+                "AssociateBrowserSettings AssociateDataProtectionSettings AssociateIpAccessSettings AssociateNetworkSettings AssociateSessionLogger AssociateTrustStore AssociateUserAccessLoggingSettings AssociateUserSettings CreateBrowserSettings CreateDataProtectionSettings CreateIdentityProvider CreateIpAccessSettings CreateNetworkSettings CreatePortal CreateSessionLogger CreateTrustStore CreateUserAccessLoggingSettings CreateUserSettings DeleteBrowserSettings DeleteDataProtectionSettings DeleteIdentityProvider DeleteIpAccessSettings DeleteNetworkSettings DeletePortal DeleteSessionLogger DeleteTrustStore DeleteUserAccessLoggingSettings DeleteUserSettings DisassociateBrowserSettings DisassociateDataProtectionSettings DisassociateIpAccessSettings DisassociateNetworkSettings DisassociateSessionLogger DisassociateTrustStore DisassociateUserAccessLoggingSettings DisassociateUserSettings TagResource UntagResource UpdateBrowserSettings UpdateDataProtectionSettings UpdateIdentityProvider UpdateIpAccessSettings UpdateNetworkSettings UpdatePortal UpdateSessionLogger UpdateTrustStore UpdateUserAccessLoggingSettings UpdateUserSettings",
+                Policy::Mutating,
             ),
-            (DenyReason::Secret, &["GetIdentityProvider"]),
-        ],
-        &[
+            ("GetIdentityProvider", Policy::Secret),
             (
-                "Missing executable inventory binding for portalId, sessionId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["ExpireSession", "GetSession"],
+                "ExpireSession GetSession",
+                Policy::Missing("portalId, sessionId"),
             ),
             (
-                "Missing executable inventory binding for trustStoreArn, thumbprint: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["GetTrustStoreCertificate"],
+                "GetTrustStoreCertificate",
+                Policy::Missing("trustStoreArn, thumbprint"),
             ),
+            ("ListSessions", Policy::Missing("portalId")),
+            ("ListTagsForResource", Policy::TagOnly),
             (
-                "Missing executable inventory binding for portalId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["ListSessions"],
-            ),
-            (
-                "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
-                &["ListTagsForResource"],
-            ),
-            (
-                "Missing executable inventory binding for trustStoreArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["ListTrustStoreCertificates"],
+                "ListTrustStoreCertificates",
+                Policy::Missing("trustStoreArn"),
             ),
         ],
     )

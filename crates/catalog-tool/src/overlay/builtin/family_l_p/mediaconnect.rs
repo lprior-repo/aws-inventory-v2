@@ -1,12 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AddBridgeOutputs",
             "AddBridgeSources",
             "AddFlowMediaStreams",
@@ -75,57 +75,23 @@ const GROUPS: &[Group] = &[
             "UpdateRouterOutput",
             "UpdateSourceEndpoint",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeBridge"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (BridgeArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::context(&["DescribeBridge"], "BridgeArn"),
+    Group::context(
+        &[
             "DescribeFlow",
             "DescribeFlowSourceMetadata",
             "DescribeFlowSourceThumbnail",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (FlowArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeGateway"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (GatewayArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeGatewayInstance"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (GatewayInstanceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeOffering"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (OfferingArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeReservation"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ReservationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "FlowArn",
+    ),
+    Group::context(&["DescribeGateway"], "GatewayArn"),
+    Group::context(&["DescribeGatewayInstance"], "GatewayInstanceArn"),
+    Group::context(&["DescribeOffering"], "OfferingArn"),
+    Group::context(&["DescribeReservation"], "ReservationArn"),
+    Group::context(
+        &[
             "GetDestinationEndpoint",
             "GetRouterInput",
             "GetRouterInputSourceMetadata",
@@ -134,25 +100,13 @@ const GROUPS: &[Group] = &[
             "GetRouterOutput",
             "GetSourceEndpoint",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListEntitlements", "ListOfferings", "ListReservations"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForGlobalResource", "ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "Arn",
+    ),
+    Group::summary(&["ListEntitlements", "ListOfferings", "ListReservations"]),
+    Group::context(
+        &["ListTagsForGlobalResource", "ListTagsForResource"],
+        "ResourceArn",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

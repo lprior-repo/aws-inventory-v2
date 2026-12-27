@@ -1,8 +1,5 @@
-use super::reviewed;
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::{Policy, reviewed};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
@@ -10,88 +7,24 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         Vec::new(),
         &[
             (
-                DenyReason::Mutating,
-                &[
-                    "AssociateWebACL",
-                    "CreateAPIKey",
-                    "CreateIPSet",
-                    "CreateRegexPatternSet",
-                    "CreateRuleGroup",
-                    "CreateWebACL",
-                    "DeleteAPIKey",
-                    "DeleteFirewallManagerRuleGroups",
-                    "DeleteIPSet",
-                    "DeleteLoggingConfiguration",
-                    "DeletePermissionPolicy",
-                    "DeleteRegexPatternSet",
-                    "DeleteRuleGroup",
-                    "DeleteWebACL",
-                    "DisassociateWebACL",
-                    "GenerateMobileSdkReleaseUrl",
-                    "PutLoggingConfiguration",
-                    "PutManagedRuleSetVersions",
-                    "PutPermissionPolicy",
-                    "TagResource",
-                    "UntagResource",
-                    "UpdateIPSet",
-                    "UpdateManagedRuleSetVersionExpiryDate",
-                    "UpdateRegexPatternSet",
-                    "UpdateRuleGroup",
-                    "UpdateWebACL",
-                ],
+                "AssociateWebACL CreateAPIKey CreateIPSet CreateRegexPatternSet CreateRuleGroup CreateWebACL DeleteAPIKey DeleteFirewallManagerRuleGroups DeleteIPSet DeleteLoggingConfiguration DeletePermissionPolicy DeleteRegexPatternSet DeleteRuleGroup DeleteWebACL DisassociateWebACL GenerateMobileSdkReleaseUrl PutLoggingConfiguration PutManagedRuleSetVersions PutPermissionPolicy TagResource UntagResource UpdateIPSet UpdateManagedRuleSetVersionExpiryDate UpdateRegexPatternSet UpdateRuleGroup UpdateWebACL",
+                Policy::Mutating,
             ),
             (
-                DenyReason::ReferenceData,
-                &[
-                    "DescribeAllManagedProducts",
-                    "DescribeManagedProductsByVendor",
-                    "DescribeManagedRuleGroup",
-                    "GetMobileSdkRelease",
-                    "ListAvailableManagedRuleGroups",
-                    "ListAvailableManagedRuleGroupVersions",
-                    "ListMobileSdkReleases",
-                ],
+                "DescribeAllManagedProducts DescribeManagedProductsByVendor DescribeManagedRuleGroup GetMobileSdkRelease ListAvailableManagedRuleGroups ListAvailableManagedRuleGroupVersions ListMobileSdkReleases",
+                Policy::ReferenceData,
             ),
-            (DenyReason::Secret, &["GetDecryptedAPIKey", "ListAPIKeys"]),
+            ("GetDecryptedAPIKey ListAPIKeys", Policy::Secret),
             (
-                DenyReason::Content,
-                &[
-                    "GetEvent",
-                    "GetEventActor",
-                    "GetRateBasedStatementManagedKeys",
-                    "GetRevenueStatistics",
-                    "GetRevenueStatisticsSummary",
-                    "GetRevenueStatisticsTimeSeries",
-                    "GetSampledRequests",
-                    "GetTopPathStatisticsByTraffic",
-                    "ListEventActors",
-                    "ListEvents",
-                    "ListEventsByWebACL",
-                    "ListSettlementRecords",
-                ],
+                "GetEvent GetEventActor GetRateBasedStatementManagedKeys GetRevenueStatistics GetRevenueStatisticsSummary GetRevenueStatisticsTimeSeries GetSampledRequests GetTopPathStatisticsByTraffic ListEventActors ListEvents ListEventsByWebACL ListSettlementRecords",
+                Policy::Content,
+            ),
+            (
+                "CheckCapacity GetIPSet GetLoggingConfiguration GetManagedRuleSet GetPermissionPolicy GetRegexPatternSet GetRuleGroup GetWebACL GetWebACLForResource ListIPSets ListLoggingConfigurations ListManagedRuleSets ListRegexPatternSets ListResourcesForWebACL ListRuleGroups ListTagsForResource ListWebACLs",
+                Policy::Custom(
+                    "Resource calls require both REGIONAL and CLOUDFRONT scope variants with different regional dispatch; one operation cannot currently emit both.",
+                ),
             ),
         ],
-        &[(
-            "Resource calls require both REGIONAL and CLOUDFRONT scope variants with different regional dispatch; one operation cannot currently emit both.",
-            &[
-                "CheckCapacity",
-                "GetIPSet",
-                "GetLoggingConfiguration",
-                "GetManagedRuleSet",
-                "GetPermissionPolicy",
-                "GetRegexPatternSet",
-                "GetRuleGroup",
-                "GetWebACL",
-                "GetWebACLForResource",
-                "ListIPSets",
-                "ListLoggingConfigurations",
-                "ListManagedRuleSets",
-                "ListRegexPatternSets",
-                "ListResourcesForWebACL",
-                "ListRuleGroups",
-                "ListTagsForResource",
-                "ListWebACLs",
-            ],
-        )],
     )
 }

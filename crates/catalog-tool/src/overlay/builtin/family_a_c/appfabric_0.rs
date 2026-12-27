@@ -4,24 +4,10 @@ use crate::overlay::ContextSource;
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
         (
-            "CreateAppBundle",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is appBundle; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Creates an app bundle to collect data from an application using AppFabric.",
-            ),
-        ),
-        (
             "GetAppBundle",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("appBundleIdentifier")?,
-                    Binding::From {
-                        operation: name("ListAppBundles")?,
-                        path: path("arn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("appBundleIdentifier", "ListAppBundles", "arn")?,
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("appBundle", "arn", None)?
             },
@@ -30,15 +16,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAppAuthorizations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("appBundleIdentifier")?,
-                    Binding::From {
-                        operation: name("ListAppBundles")?,
-                        path: path("arn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("appBundleIdentifier", "ListAppBundles", "arn")?,
                 queryable: vec![path("appAuthorizationArn")?],
                 ..super::regional_arn(
                     "appAuthorizationSummaryList",
@@ -47,17 +25,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
-            "ListAppBundles",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn(
-                    "appBundleSummaryList",
-                    "arn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
+        arn_listing("ListAppBundles", "appBundleSummaryList", "arn", "nextToken")?,
         (
             "ListIngestionDestinations",
             OperationOverlay {
@@ -93,24 +61,12 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListIngestions",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("appBundleIdentifier")?,
-                    Binding::From {
-                        operation: name("ListAppBundles")?,
-                        path: path("arn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("appBundleIdentifier", "ListAppBundles", "arn")?,
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("ingestions", "arn", Some(("nextToken", "nextToken")))?
             },
         ),
     ])
-}
-
-pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![])
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
@@ -136,3 +92,7 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateAppAuthorization",
     "UpdateIngestionDestination",
 ];
+
+reviewed_deferrals! {
+    "CreateAppBundle" => Output("appBundle", "Creates an app bundle to collect data from an application using AppFabric."),
+}

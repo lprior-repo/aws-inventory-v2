@@ -1,90 +1,67 @@
 use super::super::construction::{Input, Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListInstances",
         items: "Instances",
         identity: ResourceIdentity::Arn("InstanceArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListPermissionSets",
         items: "PermissionSets",
         identity: ResourceIdentity::Arn("$"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent("InstanceArn", "ListInstances", "InstanceArn")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListApplications",
         items: "Applications",
         identity: ResourceIdentity::Arn("ApplicationArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[
             Input::Account("Filter.ApplicationAccount"),
             Input::Parent("InstanceArn", "ListInstances", "InstanceArn"),
         ],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListTrustedTokenIssuers",
         items: "TrustedTokenIssuers",
         identity: ResourceIdentity::Arn("TrustedTokenIssuerArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent("InstanceArn", "ListInstances", "InstanceArn")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListAccountsForProvisionedPermissionSet",
         items: "AccountIds",
         identity: ResourceIdentity::CorrelatedRequest(&["InstanceArn", "PermissionSetArn"], &["$"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[
             Input::Parent("InstanceArn", "ListInstances", "InstanceArn"),
             Input::Parent("PermissionSetArn", "ListPermissionSets", "$"),
         ],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListApplicationAssignments",
         items: "ApplicationAssignments",
         identity: ResourceIdentity::Correlated("ApplicationArn", &["PrincipalId", "PrincipalType"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent(
             "ApplicationArn",
             "ListApplications",
             "ApplicationArn",
         )],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListApplicationAccessScopes",
         items: "Scopes",
         identity: ResourceIdentity::Correlated("ApplicationArn", &["Scope"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent(
             "ApplicationArn",
             "ListApplications",
             "ApplicationArn",
         )],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListAccountAssignments",
@@ -93,8 +70,6 @@ pub(super) const CALLS: &[Inventory] = &[
             &["InstanceArn", "PermissionSetArn", "AccountId"],
             &["PrincipalId", "PrincipalType"],
         ),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[
             Input::Context(
                 "InstanceArn",
@@ -108,21 +83,17 @@ pub(super) const CALLS: &[Inventory] = &[
             ),
             Input::Parent("AccountId", "ListAccountsForProvisionedPermissionSet", "$"),
         ],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListApplicationAuthenticationMethods",
         items: "AuthenticationMethods",
         identity: ResourceIdentity::Correlated("ApplicationArn", &["AuthenticationMethodType"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent(
             "ApplicationArn",
             "ListApplications",
             "ApplicationArn",
         )],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
 ];

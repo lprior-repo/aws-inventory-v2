@@ -14,10 +14,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 
 const DEFERRED: &[&str] = &[];
 
-const PAID: &[&str] = &[
-    "GetGlyphs",
-    "GetSprites",
-    "GetStaticMap",
-    "GetStyleDescriptor",
-    "GetTile",
+const PAID: &[&str] = ops![
+    GetGlyphs GetSprites GetStaticMap GetStyleDescriptor GetTile
 ];

@@ -1,91 +1,73 @@
-use super::support::{
-    arn, arn_paged, bound, inventory, key, queried, reviewed_with_model_deferrals, tagged, token,
-};
+use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok2};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "efs",
-        vec![
-            queried(
-                tagged(
-                    inventory(
-                        "DescribeFileSystems",
-                        "FileSystems",
-                        arn("FileSystemArn")?,
-                        token("Marker", "NextMarker")?,
-                    )?,
-                    "Tags",
-                )?,
-                &[
-                    "FileSystemArn",
-                    "OwnerId",
-                    "FileSystemId",
-                    "LifeCycleState",
-                    "Name",
-                    "KmsKeyId",
-                    "AvailabilityZoneName",
-                    "AvailabilityZoneId",
-                ],
-            )?,
-            queried(
-                tagged(
-                    bound(
-                        arn_paged(
-                            "DescribeAccessPoints",
-                            "AccessPoints",
-                            "AccessPointArn",
-                            "NextToken",
-                        )?,
-                        &[("FileSystemId", "DescribeFileSystems", "FileSystemId")],
-                    )?,
-                    "Tags",
-                )?,
-                &[
-                    "AccessPointArn",
-                    "Name",
-                    "AccessPointId",
-                    "FileSystemId",
-                    "OwnerId",
-                    "LifeCycleState",
-                ],
-            )?,
-            queried(
-                arn_paged(
-                    "DescribeReplicationConfigurations",
-                    "Replications",
-                    "SourceFileSystemArn",
-                    "NextToken",
-                )?,
-                &[
-                    "SourceFileSystemArn",
-                    "SourceFileSystemId",
-                    "SourceFileSystemOwnerId",
-                ],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "DescribeMountTargets",
-                        "MountTargets",
-                        key(&["MountTargetId"])?,
-                        token("Marker", "NextMarker")?,
-                    )?,
-                    &[("FileSystemId", "DescribeFileSystems", "FileSystemId")],
-                )?,
-                &[
-                    "MountTargetId",
-                    "OwnerId",
-                    "FileSystemId",
-                    "SubnetId",
-                    "LifeCycleState",
-                    "NetworkInterfaceId",
-                    "AvailabilityZoneId",
-                    "AvailabilityZoneName",
-                    "VpcId",
-                ],
-            )?,
-        ],
+        entries(&[
+            op(
+                "DescribeFileSystems",
+                "FileSystems",
+                karn("FileSystemArn"),
+                tok2("Marker", "NextMarker"),
+            )
+            .tags("Tags")
+            .query(&[
+                "FileSystemArn",
+                "OwnerId",
+                "FileSystemId",
+                "LifeCycleState",
+                "Name",
+                "KmsKeyId",
+                "AvailabilityZoneName",
+                "AvailabilityZoneId",
+            ]),
+            op(
+                "DescribeAccessPoints",
+                "AccessPoints",
+                karn("AccessPointArn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .bind(&[("FileSystemId", "DescribeFileSystems", "FileSystemId")])
+            .tags("Tags")
+            .query(&[
+                "AccessPointArn",
+                "Name",
+                "AccessPointId",
+                "FileSystemId",
+                "OwnerId",
+                "LifeCycleState",
+            ]),
+            op(
+                "DescribeReplicationConfigurations",
+                "Replications",
+                karn("SourceFileSystemArn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&[
+                "SourceFileSystemArn",
+                "SourceFileSystemId",
+                "SourceFileSystemOwnerId",
+            ]),
+            op(
+                "DescribeMountTargets",
+                "MountTargets",
+                kkey(&["MountTargetId"]),
+                tok2("Marker", "NextMarker"),
+            )
+            .bind(&[("FileSystemId", "DescribeFileSystems", "FileSystemId")])
+            .query(&[
+                "MountTargetId",
+                "OwnerId",
+                "FileSystemId",
+                "SubnetId",
+                "LifeCycleState",
+                "NetworkInterfaceId",
+                "AvailabilityZoneId",
+                "AvailabilityZoneName",
+                "VpcId",
+            ]),
+        ])?,
         &[super::s_efs_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,

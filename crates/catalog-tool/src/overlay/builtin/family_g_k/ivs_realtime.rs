@@ -21,7 +21,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListIngestConfigurations",
             "ingestConfigurations",
             policy::arn("arn")?,
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
             &["arn", "name", "stageArn"],
         )?,
         (
@@ -41,43 +41,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetComposition",
-    "GetEncoderConfiguration",
-    "GetParticipant",
-    "GetPublicKey",
-    "GetStage",
-    "GetStageSession",
-    "GetStorageConfiguration",
-    "ListParticipantEvents",
-    "ListParticipantReplicas",
-    "ListParticipants",
-    "ListStageSessions",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    GetComposition GetEncoderConfiguration GetParticipant GetPublicKey GetStage GetStageSession
+    GetStorageConfiguration ListParticipantEvents ListParticipantReplicas ListParticipants ListStageSessions ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "CreateEncoderConfiguration",
-    "CreateIngestConfiguration",
-    "CreateParticipantToken",
-    "CreateStage",
-    "CreateStorageConfiguration",
-    "DeleteEncoderConfiguration",
-    "DeleteIngestConfiguration",
-    "DeletePublicKey",
-    "DeleteStage",
-    "DeleteStorageConfiguration",
-    "DisconnectParticipant",
-    "ImportPublicKey",
-    "RevokeConnectionToken",
-    "StartComposition",
-    "StartParticipantReplication",
-    "StopComposition",
-    "StopParticipantReplication",
-    "TagResource",
-    "UntagResource",
-    "UpdateIngestConfiguration",
-    "UpdateStage",
+const MUTATING: &[&str] = ops![
+    CreateEncoderConfiguration CreateIngestConfiguration CreateParticipantToken CreateStage CreateStorageConfiguration DeleteEncoderConfiguration
+    DeleteIngestConfiguration DeletePublicKey DeleteStage DeleteStorageConfiguration DisconnectParticipant ImportPublicKey
+    RevokeConnectionToken StartComposition StartParticipantReplication StopComposition StopParticipantReplication TagResource
+    UntagResource UpdateIngestConfiguration UpdateStage
 ];
 
-const SECRET: &[&str] = &["GetIngestConfiguration"];
+const SECRET: &[&str] = ops![GetIngestConfiguration];

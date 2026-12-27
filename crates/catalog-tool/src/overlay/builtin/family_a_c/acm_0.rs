@@ -5,24 +5,11 @@ use crate::overlay::{
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "AddTagsToCertificate",
-            &["CertificateArn", "Tags"],
-            "Adds one or more tags to an ACM certificate. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . You specify the certificate on input by…",
-        ),
         (
             "DescribeCertificate",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("CertificateArn")?,
-                    Binding::From {
-                        operation: name("ListCertificates")?,
-                        path: path("CertificateArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("CertificateArn", "ListCertificates", "CertificateArn")?,
                 queryable: vec![path("CertificateArn")?],
                 exclude_response_members: vec![
                     path("Certificate.DomainValidationOptions.ValidationEmails")?,
@@ -30,12 +17,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ],
                 ..super::regional_arn("Certificate", "CertificateArn", None)?
             },
-        ),
-        (
-            "GetAccountConfiguration",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is ExpiryEvents; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the account configuration options associated with an Amazon Web Services account.",
-            ),
         ),
         (
             "GetAcmeExternalAccountBindingCredentials",
@@ -55,15 +36,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAcmeDomainValidations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("AcmeEndpointArn")?,
-                    Binding::From {
-                        operation: name("ListAcmeEndpoints")?,
-                        path: path("AcmeEndpointArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn")?,
                 queryable: vec![path("AcmeDomainValidationArn")?],
                 ..super::regional_arn(
                     "AcmeDomainValidations",
@@ -72,17 +45,12 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        arn_listing(
             "ListAcmeEndpoints",
-            OperationOverlay {
-                queryable: vec![path("AcmeEndpointArn")?],
-                ..super::regional_arn(
-                    "AcmeEndpoints",
-                    "AcmeEndpointArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
+            "AcmeEndpoints",
+            "AcmeEndpointArn",
+            "NextToken",
+        )?,
     ])
 }
 
@@ -92,15 +60,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAcmeExternalAccountBindings",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("AcmeEndpointArn")?,
-                    Binding::From {
-                        operation: name("ListAcmeEndpoints")?,
-                        path: path("AcmeEndpointArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn")?,
                 queryable: vec![path("AcmeExternalAccountBindingArn")?],
                 ..super::regional_arn(
                     "ExternalAccountBindings",
@@ -208,30 +168,9 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             }
             .operation(Scope::Region, Paginator::None)?,
         ),
-        reviewed_missing_binding(
-            "PutAccountConfiguration",
-            &["IdempotencyToken"],
-            "Adds or modifies account-level configurations in ACM. The supported configuration option is DaysBeforeExpiry . This option specifies the number of days prior to certificate expiration when ACM starts generating EventBridge…",
-        ),
-        reviewed_missing_binding(
-            "RenewCertificate",
-            &["CertificateArn"],
-            "Renews an eligible ACM certificate . In order to renew your Amazon Web Services Private CA certificates with ACM, you must first grant the ACM service principal permission to do so . For more information, see Testing Managed…",
-        ),
-        (
-            "SearchCertificates",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Results; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Retrieves a list of certificates matching search criteria. You can filter certificates by X.509 attributes and ACM specific properties like certificate status, type and renewal eligibility. This operation provides more flexible…",
-            ),
-        ),
         (
             "SearchInventory",
             deferred("No reviewed inventory root or stable search-result identity is available."),
-        ),
-        reviewed_missing_binding(
-            "TagResource",
-            &["ResourceArn", "Tags"],
-            "Adds one or more tags to an ACM resource. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . Use this action for all ACM resource types…",
         ),
     ])
 }
@@ -350,4 +289,13 @@ mod tests {
         assert_eq!(default.scope, Scope::Region);
         Ok(())
     }
+}
+
+reviewed_deferrals! {
+    "AddTagsToCertificate" => Requires(&["CertificateArn", "Tags"], "Adds one or more tags to an ACM certificate. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . You specify the certificate on input by…"),
+    "GetAccountConfiguration" => Output("ExpiryEvents", "Returns the account configuration options associated with an Amazon Web Services account."),
+    "PutAccountConfiguration" => Requires(&["IdempotencyToken"], "Adds or modifies account-level configurations in ACM. The supported configuration option is DaysBeforeExpiry . This option specifies the number of days prior to certificate expiration when ACM starts generating EventBridge…"),
+    "RenewCertificate" => Requires(&["CertificateArn"], "Renews an eligible ACM certificate . In order to renew your Amazon Web Services Private CA certificates with ACM, you must first grant the ACM service principal permission to do so . For more information, see Testing Managed…"),
+    "SearchCertificates" => Output("Results", "Retrieves a list of certificates matching search criteria. You can filter certificates by X.509 attributes and ACM specific properties like certificate status, type and renewal eligibility. This operation provides more flexible…"),
+    "TagResource" => Requires(&["ResourceArn", "Tags"], "Adds one or more tags to an ACM resource. Tags are labels that you can use to identify and organize your Amazon Web Services resources. Each tag consists of a key and an optional value . Use this action for all ACM resource types…"),
 }

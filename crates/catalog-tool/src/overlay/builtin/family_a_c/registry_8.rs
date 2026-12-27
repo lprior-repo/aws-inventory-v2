@@ -1,65 +1,73 @@
 use super::support::{NameError, ServiceOverlay, reviewed_service};
+use super::{
+    cloudwatchomni_0, codeartifact_0, codebuild_0, codecatalyst_0, codecommit_0, codeconnections_0,
+    codedeploy_0, codeguru_reviewer_0, codeguru_security_0, codeguruprofiler_0,
+};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        super::support::model_deferred_service(
+        reviewed_service(
             "cloudwatchomni",
-            [
-                super::cloudwatchomni_0::part_0()?,
-                super::cloudwatchomni_0::part_1()?,
-                super::cloudwatchomni_0::part_2()?,
+            &[
+                cloudwatchomni_0::part_0,
+                cloudwatchomni_0::part_1,
+                cloudwatchomni_0::part_2,
             ],
-            super::cloudwatchomni_0::MODEL_DEFERRALS,
+            &[cloudwatchomni_0::REVIEWS],
+            cloudwatchomni_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "codeartifact",
-            [
-                super::codeartifact_0::part_0()?,
-                super::codeartifact_0::part_1()?,
-            ],
-            super::codeartifact_0::MODEL_DEFERRALS,
+            &[codeartifact_0::part_0, codeartifact_0::part_1],
+            &[codeartifact_0::REVIEWS],
+            codeartifact_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "codebuild",
-            [
-                super::codebuild_0::part_0()?,
-                super::codebuild_0::part_1()?,
-                super::codebuild_0::part_2()?,
+            &[
+                codebuild_0::part_0,
+                codebuild_0::part_1,
+                codebuild_0::part_2,
             ],
-            super::codebuild_0::MODEL_DEFERRALS,
+            &[codebuild_0::REVIEWS],
+            codebuild_0::MODEL_DEFERRALS,
         )?,
-        reviewed_service("codecatalyst", [super::codecatalyst_0::part_0()?])?,
-        super::support::model_deferred_service(
+        reviewed_service("codecatalyst", &[codecatalyst_0::part_0], &[], &[])?,
+        reviewed_service(
             "codecommit",
-            [
-                super::codecommit_0::part_0()?,
-                super::codecommit_0::part_1()?,
-                super::codecommit_0::part_2()?,
-            ],
-            super::codecommit_0::MODEL_DEFERRALS,
+            &[codecommit_0::part_0, codecommit_0::part_1],
+            &[codecommit_0::REVIEWS],
+            codecommit_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "codeconnections",
-            [
-                super::codeconnections_0::part_0()?,
-                super::codeconnections_0::part_1()?,
-            ],
-            super::codeconnections_0::MODEL_DEFERRALS,
+            &[codeconnections_0::part_0],
+            &[],
+            codeconnections_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "codedeploy",
-            [
-                super::codedeploy_0::part_0()?,
-                super::codedeploy_0::part_1()?,
-            ],
-            super::codedeploy_0::MODEL_DEFERRALS,
+            &[codedeploy_0::part_0, codedeploy_0::part_1],
+            &[codedeploy_0::REVIEWS],
+            codedeploy_0::MODEL_DEFERRALS,
         )?,
-        reviewed_service("codeguru-reviewer", [super::codeguru_reviewer_0::part_0()?])?,
-        reviewed_service("codeguru-security", [super::codeguru_security_0::part_0()?])?,
-        super::support::model_deferred_service(
+        reviewed_service(
+            "codeguru-reviewer",
+            &[codeguru_reviewer_0::part_0],
+            &[codeguru_reviewer_0::REVIEWS],
+            &[],
+        )?,
+        reviewed_service(
+            "codeguru-security",
+            &[codeguru_security_0::part_0],
+            &[codeguru_security_0::REVIEWS],
+            &[],
+        )?,
+        reviewed_service(
             "codeguruprofiler",
-            [super::codeguruprofiler_0::part_0()?],
-            super::codeguruprofiler_0::MODEL_DEFERRALS,
+            &[codeguruprofiler_0::part_0],
+            &[codeguruprofiler_0::REVIEWS],
+            codeguruprofiler_0::MODEL_DEFERRALS,
         )?,
     ])
 }

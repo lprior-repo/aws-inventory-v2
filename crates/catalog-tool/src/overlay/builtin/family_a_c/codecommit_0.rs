@@ -1,4 +1,4 @@
-use super::super::{empty, name, path};
+use super::super::{empty, path};
 use super::support::*;
 use crate::overlay::{IdentityField, ItemSelector};
 
@@ -17,15 +17,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetRepository",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("repositoryName")?,
-                    Binding::From {
-                        operation: name("ListRepositories")?,
-                        path: path("repositoryName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("repositoryName", "ListRepositories", "repositoryName")?,
                 queryable: vec![path("repositoryId")?],
                 ..read(
                     "repositoryMetadata",
@@ -35,33 +27,19 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        key_listing(
             "ListApprovalRuleTemplates",
-            OperationOverlay {
-                queryable: vec![path("$")?],
-                ..read(
-                    "approvalRuleTemplateNames",
-                    Identity::Key(vec![path("$")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+            "approvalRuleTemplateNames",
+            "$",
+            "nextToken",
+        )?,
         (
             "ListBranches",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
                 scope: Some(Scope::Region),
                 items: Some(ItemSelector::parse("branches")?),
-                bind: [(
-                    path("repositoryName")?,
-                    Binding::From {
-                        operation: name("ListRepositories")?,
-                        path: path("repositoryName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("repositoryName", "ListRepositories", "repositoryName")?,
                 identity: Some(Identity::CorrelatedKey(vec![
                     IdentityField::Request(path("repositoryName")?),
                     IdentityField::Selected(path("$")?),
@@ -69,38 +47,13 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 ..empty()
             },
         ),
-        (
+        key_listing(
             "ListRepositories",
-            OperationOverlay {
-                queryable: vec![path("repositoryId")?],
-                ..read(
-                    "repositories",
-                    Identity::Key(vec![path("repositoryId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        reviewed_missing_binding(
-            "ListTagsForResource",
-            &["resourceArn"],
-            "Gets information about Amazon Web Servicestags for a specified Amazon Resource Name (ARN) in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide .",
-        ),
-        reviewed_missing_binding(
-            "TagResource",
-            &["resourceArn", "tags"],
-            "Adds or updates tags for a resource in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide .",
-        ),
-        reviewed_missing_binding(
-            "UntagResource",
-            &["resourceArn", "tagKeys"],
-            "Removes tags for a resource in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide .",
-        ),
+            "repositories",
+            "repositoryId",
+            "nextToken",
+        )?,
     ])
-}
-
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![])
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
@@ -178,3 +131,9 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateRepositoryEncryptionKey",
     "UpdateRepositoryName",
 ];
+
+reviewed_deferrals! {
+    "ListTagsForResource" => Requires(&["resourceArn"], "Gets information about Amazon Web Servicestags for a specified Amazon Resource Name (ARN) in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide ."),
+    "TagResource" => Requires(&["resourceArn", "tags"], "Adds or updates tags for a resource in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide ."),
+    "UntagResource" => Requires(&["resourceArn", "tagKeys"], "Removes tags for a resource in CodeCommit. For a list of valid resources in CodeCommit, see CodeCommit Resources and Operations in the CodeCommit User Guide ."),
+}

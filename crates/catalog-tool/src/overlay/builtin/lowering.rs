@@ -175,3 +175,87 @@ pub(super) fn denied(reason: DenyReason) -> OperationOverlay {
         ..empty()
     }
 }
+
+pub(super) type Operation = (&'static str, OperationOverlay);
+pub(super) type Plans = fn() -> Result<Vec<Operation>, NameError>;
+
+pub(super) fn collect_plans(plans: &[Plans]) -> Result<Vec<Operation>, NameError> {
+    plans.iter().try_fold(Vec::new(), |mut entries, build| {
+        entries.extend(build()?);
+        Ok(entries)
+    })
+}
+
+pub(super) fn keys(fields: &[&str]) -> Result<Identity, NameError> {
+    identity_key(path, fields)
+}
+
+pub(super) fn arn(field: &str) -> Result<Identity, NameError> {
+    identity_arn(path, field)
+}
+
+pub(super) fn cursor(input: &str, output: &str) -> Result<Paginator, NameError> {
+    token(path, input, output)
+}
+
+pub(super) fn from_binding(
+    input: &str,
+    operation: &str,
+    member: &str,
+) -> Result<BTreeMap<MemberPath, Binding>, NameError> {
+    from_entries(path, path, &[(input, operation, member)])
+}
+
+macro_rules! operations {
+    ($($name:literal => $policy:expr,)+) => {
+        vec![$(($name, $policy)),+]
+    };
+}
+
+macro_rules! plan {
+    ($class:ident $scope:ident $items:literal, $identity:expr, $paginator:expr $(, $field:ident: $value:expr)* $(,)?) => {
+        $crate::overlay::OperationOverlay {
+            $($field: $value,)*
+            ..$crate::overlay::builtin::lowering::operation(
+                $crate::overlay::OverlayClass::$class,
+                $crate::overlay::Scope::$scope,
+                $items,
+                $identity,
+                $paginator,
+            )?
+        }
+    };
+}
+
+pub(super) use {operations, plan};
+
+macro_rules! deferrals {
+    ($($name:literal => $reason:literal,)+) => {
+        &[$(($name, $reason)),+]
+    };
+}
+
+pub(super) use deferrals;
+
+pub(super) fn reviewed(
+    name: &str,
+    date: &str,
+    reviewer: &str,
+    plans: &[Plans],
+    denials: &[(DenyReason, &[&'static str])],
+    deferrals: &[(&'static str, &str)],
+) -> Result<crate::overlay::ServiceOverlay, NameError> {
+    let mut operations = collect_plans(plans)?;
+    for &(reason, names) in denials {
+        operations.extend(names.iter().map(|&operation| (operation, denied(reason))));
+    }
+    operations.extend(
+        deferrals
+            .iter()
+            .map(|&(operation, reason)| (operation, deferred(reason))),
+    );
+    let mut policy = super::service(name, operations)?;
+    policy.reviewed = date.to_owned();
+    policy.reviewer = reviewer.to_owned();
+    Ok(policy)
+}

@@ -1,66 +1,76 @@
 use super::support::{NameError, ServiceOverlay, reviewed_service};
+use super::{
+    chime_sdk_identity_0, chime_sdk_media_pipelines_0, chime_sdk_meetings_0, chime_sdk_messaging_0,
+    chime_sdk_voice_0, cleanrooms_0, cleanroomsml_0, cloud9_0, cloudcontrol_0, clouddirectory_0,
+};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
         reviewed_service(
             "chime-sdk-identity",
-            [super::chime_sdk_identity_0::part_0()?],
+            &[chime_sdk_identity_0::part_0],
+            &[chime_sdk_identity_0::REVIEWS],
+            &[],
         )?,
         reviewed_service(
             "chime-sdk-media-pipelines",
-            [
-                super::chime_sdk_media_pipelines_0::part_0()?,
-                super::chime_sdk_media_pipelines_0::part_1()?,
+            &[
+                chime_sdk_media_pipelines_0::part_0,
+                chime_sdk_media_pipelines_0::part_1,
             ],
+            &[chime_sdk_media_pipelines_0::REVIEWS],
+            &[],
         )?,
         reviewed_service(
             "chime-sdk-meetings",
-            [super::chime_sdk_meetings_0::part_0()?],
+            &[chime_sdk_meetings_0::part_0],
+            &[chime_sdk_meetings_0::REVIEWS],
+            &[],
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "chime-sdk-messaging",
-            [
-                super::chime_sdk_messaging_0::part_0()?,
-                super::chime_sdk_messaging_0::part_1()?,
-            ],
-            super::chime_sdk_messaging_0::MODEL_DEFERRALS,
+            &[chime_sdk_messaging_0::part_0],
+            &[chime_sdk_messaging_0::REVIEWS],
+            chime_sdk_messaging_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "chime-sdk-voice",
-            [
-                super::chime_sdk_voice_0::part_0()?,
-                super::chime_sdk_voice_0::part_1()?,
-                super::chime_sdk_voice_0::part_2()?,
-                super::chime_sdk_voice_0::part_3()?,
+            &[
+                chime_sdk_voice_0::part_0,
+                chime_sdk_voice_0::part_1,
+                chime_sdk_voice_0::part_2,
             ],
-            super::chime_sdk_voice_0::MODEL_DEFERRALS,
+            &[chime_sdk_voice_0::REVIEWS],
+            chime_sdk_voice_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "cleanrooms",
-            [
-                super::cleanrooms_0::part_0()?,
-                super::cleanrooms_0::part_1()?,
-                super::cleanrooms_0::part_2()?,
-                super::cleanrooms_0::part_3()?,
+            &[
+                cleanrooms_0::part_0,
+                cleanrooms_0::part_1,
+                cleanrooms_0::part_2,
             ],
-            super::cleanrooms_0::MODEL_DEFERRALS,
+            &[cleanrooms_0::REVIEWS],
+            cleanrooms_0::MODEL_DEFERRALS,
         )?,
         reviewed_service(
             "cleanroomsml",
-            [
-                super::cleanroomsml_0::part_0()?,
-                super::cleanroomsml_0::part_1()?,
-            ],
+            &[cleanroomsml_0::part_0, cleanroomsml_0::part_1],
+            &[cleanroomsml_0::REVIEWS],
+            &[],
         )?,
-        reviewed_service("cloud9", [super::cloud9_0::part_0()?])?,
-        reviewed_service("cloudcontrol", [super::cloudcontrol_0::part_0()?])?,
-        super::support::model_deferred_service(
+        reviewed_service("cloud9", &[cloud9_0::part_0], &[cloud9_0::REVIEWS], &[])?,
+        reviewed_service(
+            "cloudcontrol",
+            &[cloudcontrol_0::part_0],
+            &[cloudcontrol_0::REVIEWS],
+            &[],
+        )?,
+        reviewed_service(
             "clouddirectory",
-            [
-                super::clouddirectory_0::part_0()?,
-                super::clouddirectory_0::part_1()?,
-            ],
-            super::clouddirectory_0::MODEL_DEFERRALS,
+            &[clouddirectory_0::part_0, clouddirectory_0::part_1],
+            &[clouddirectory_0::REVIEWS],
+            clouddirectory_0::MODEL_DEFERRALS,
         )?,
     ])
 }

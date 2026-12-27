@@ -1,145 +1,122 @@
-use super::support::{
-    arn_paged, key_paged, queried, reviewed_with_model_deferrals, without_settings,
-};
+use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok2};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "database-migration-service",
-        vec![
-            queried(
-                arn_paged(
-                    "DescribeDataProviders",
-                    "DataProviders",
-                    "DataProviderArn",
-                    "Marker",
-                )?,
-                &["DataProviderArn", "DataProviderName", "Engine"],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeEventSubscriptions",
-                    "EventSubscriptionsList",
-                    &["CustSubscriptionId"],
-                    "Marker",
-                )?,
-                &[
-                    "CustSubscriptionId",
-                    "CustomerAwsId",
-                    "Status",
-                    "SourceType",
-                ],
-            )?,
-            queried(
-                arn_paged(
-                    "DescribeInstanceProfiles",
-                    "InstanceProfiles",
-                    "InstanceProfileArn",
-                    "Marker",
-                )?,
-                &["InstanceProfileArn", "NetworkType", "InstanceProfileName"],
-            )?,
-            queried(
-                arn_paged(
-                    "DescribeMigrationProjects",
-                    "MigrationProjects",
-                    "MigrationProjectArn",
-                    "Marker",
-                )?,
-                &[
-                    "MigrationProjectArn",
-                    "InstanceProfileArn",
-                    "MigrationProjectName",
-                    "InstanceProfileName",
-                ],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeReplicationSubnetGroups",
-                    "ReplicationSubnetGroups",
-                    &["ReplicationSubnetGroupIdentifier"],
-                    "Marker",
-                )?,
-                &[
-                    "ReplicationSubnetGroupIdentifier",
-                    "VpcId",
-                    "SubnetGroupStatus",
-                ],
-            )?,
-            queried(
-                arn_paged(
-                    "DescribeReplications",
-                    "Replications",
-                    "ReplicationConfigArn",
-                    "Marker",
-                )?,
-                &[
-                    "ReplicationConfigArn",
-                    "ReplicationConfigIdentifier",
-                    "ReplicationType",
-                    "Status",
-                ],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeConnections",
-                    "Connections",
-                    &["ReplicationInstanceArn", "EndpointArn"],
-                    "Marker",
-                )?,
-                &["ReplicationInstanceArn", "EndpointArn", "Status"],
-            )?,
-            queried(
-                arn_paged(
-                    "DescribeReplicationTaskAssessmentRuns",
-                    "ReplicationTaskAssessmentRuns",
-                    "ReplicationTaskAssessmentRunArn",
-                    "Marker",
-                )?,
-                &[
-                    "ReplicationTaskAssessmentRunArn",
-                    "ReplicationTaskArn",
-                    "Status",
-                ],
-            )?,
-            queried(
-                arn_paged(
-                    "DescribeReplicationTaskIndividualAssessments",
-                    "ReplicationTaskIndividualAssessments",
-                    "ReplicationTaskIndividualAssessmentArn",
-                    "Marker",
-                )?,
-                &[
-                    "ReplicationTaskIndividualAssessmentArn",
-                    "ReplicationTaskAssessmentRunArn",
-                    "Status",
-                ],
-            )?,
-            queried(
-                without_settings(arn_paged(
-                    "DescribeDataMigrations",
-                    "DataMigrations",
-                    "DataMigrationArn",
-                    "Marker",
-                )?)?,
-                &[
-                    "DataMigrationArn",
-                    "DataMigrationName",
-                    "DataMigrationStatus",
-                    "MigrationProjectArn",
-                ],
-            )?,
-            queried(
-                key_paged(
-                    "DescribePendingMaintenanceActions",
-                    "PendingMaintenanceActions",
-                    &["ResourceIdentifier"],
-                    "Marker",
-                )?,
-                &["ResourceIdentifier"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "DescribeDataProviders",
+                "DataProviders",
+                karn("DataProviderArn"),
+                tok2("Marker", "Marker"),
+            )
+            .query(&["DataProviderArn", "DataProviderName", "Engine"]),
+            op(
+                "DescribeEventSubscriptions",
+                "EventSubscriptionsList",
+                kkey(&["CustSubscriptionId"]),
+                tok2("Marker", "Marker"),
+            )
+            .query(&[
+                "CustSubscriptionId",
+                "CustomerAwsId",
+                "Status",
+                "SourceType",
+            ]),
+            op(
+                "DescribeInstanceProfiles",
+                "InstanceProfiles",
+                karn("InstanceProfileArn"),
+                tok2("Marker", "Marker"),
+            )
+            .query(&["InstanceProfileArn", "NetworkType", "InstanceProfileName"]),
+            op(
+                "DescribeMigrationProjects",
+                "MigrationProjects",
+                karn("MigrationProjectArn"),
+                tok2("Marker", "Marker"),
+            )
+            .query(&[
+                "MigrationProjectArn",
+                "InstanceProfileArn",
+                "MigrationProjectName",
+                "InstanceProfileName",
+            ]),
+            op(
+                "DescribeReplicationSubnetGroups",
+                "ReplicationSubnetGroups",
+                kkey(&["ReplicationSubnetGroupIdentifier"]),
+                tok2("Marker", "Marker"),
+            )
+            .query(&[
+                "ReplicationSubnetGroupIdentifier",
+                "VpcId",
+                "SubnetGroupStatus",
+            ]),
+            op(
+                "DescribeReplications",
+                "Replications",
+                karn("ReplicationConfigArn"),
+                tok2("Marker", "Marker"),
+            )
+            .query(&[
+                "ReplicationConfigArn",
+                "ReplicationConfigIdentifier",
+                "ReplicationType",
+                "Status",
+            ]),
+            op(
+                "DescribeConnections",
+                "Connections",
+                kkey(&["ReplicationInstanceArn", "EndpointArn"]),
+                tok2("Marker", "Marker"),
+            )
+            .query(&["ReplicationInstanceArn", "EndpointArn", "Status"]),
+            op(
+                "DescribeReplicationTaskAssessmentRuns",
+                "ReplicationTaskAssessmentRuns",
+                karn("ReplicationTaskAssessmentRunArn"),
+                tok2("Marker", "Marker"),
+            )
+            .query(&[
+                "ReplicationTaskAssessmentRunArn",
+                "ReplicationTaskArn",
+                "Status",
+            ]),
+            op(
+                "DescribeReplicationTaskIndividualAssessments",
+                "ReplicationTaskIndividualAssessments",
+                karn("ReplicationTaskIndividualAssessmentArn"),
+                tok2("Marker", "Marker"),
+            )
+            .query(&[
+                "ReplicationTaskIndividualAssessmentArn",
+                "ReplicationTaskAssessmentRunArn",
+                "Status",
+            ]),
+            op(
+                "DescribeDataMigrations",
+                "DataMigrations",
+                karn("DataMigrationArn"),
+                tok2("Marker", "Marker"),
+            )
+            .no_settings()
+            .query(&[
+                "DataMigrationArn",
+                "DataMigrationName",
+                "DataMigrationStatus",
+                "MigrationProjectArn",
+            ]),
+            op(
+                "DescribePendingMaintenanceActions",
+                "PendingMaintenanceActions",
+                kkey(&["ResourceIdentifier"]),
+                tok2("Marker", "Marker"),
+            )
+            .query(&["ResourceIdentifier"]),
+        ])?,
         &[
             super::s_database_migration_service_decisions_0::ENTRIES,
             super::s_database_migration_service_decisions_1::ENTRIES,

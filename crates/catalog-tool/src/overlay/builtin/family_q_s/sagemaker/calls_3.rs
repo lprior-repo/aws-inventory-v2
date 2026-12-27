@@ -1,119 +1,76 @@
 use super::super::construction::{Input, Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListHumanTaskUis",
         items: "HumanTaskUiSummaries",
         identity: ResourceIdentity::Arn("HumanTaskUiArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListHyperParameterTuningJobs",
         items: "HyperParameterTuningJobSummaries",
         identity: ResourceIdentity::Arn("HyperParameterTuningJobArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListInferenceExperiments",
         items: "InferenceExperiments",
         identity: ResourceIdentity::Key(&["Name"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListLabelingJobs",
         items: "LabelingJobSummaryList",
         identity: ResourceIdentity::Arn("LabelingJobArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListModelBiasJobDefinitions",
         items: "JobDefinitionSummaries",
         identity: ResourceIdentity::Arn("MonitoringJobDefinitionArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListModelCards",
         items: "ModelCardSummaries",
         identity: ResourceIdentity::Arn("ModelCardArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListModelExplainabilityJobDefinitions",
         items: "JobDefinitionSummaries",
         identity: ResourceIdentity::Arn("MonitoringJobDefinitionArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListModelPackages",
         items: "ModelPackageSummaryList",
         identity: ResourceIdentity::Arn("ModelPackageArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
         queryable: &["ModelPackageGroupName"],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListModelQualityJobDefinitions",
         items: "JobDefinitionSummaries",
         identity: ResourceIdentity::Arn("MonitoringJobDefinitionArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListMonitoringSchedules",
         items: "MonitoringScheduleSummaries",
         identity: ResourceIdentity::Arn("MonitoringScheduleArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListModelCardVersions",
         items: "ModelCardVersionSummaryList",
         identity: ResourceIdentity::Correlated("ModelCardName", &["ModelCardVersion"]),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent(
             "ModelCardName",
             "ListModelCards",
             "ModelCardName",
         )],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
 ];

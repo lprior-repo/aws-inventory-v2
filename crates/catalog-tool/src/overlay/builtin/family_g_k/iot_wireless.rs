@@ -7,63 +7,53 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListWirelessDevices",
             "WirelessDeviceList",
             "Arn",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         policy::regional_arn_query(
             "ListWirelessGateways",
             "WirelessGatewayList",
             "Arn",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         policy::regional_arn_query(
             "ListDeviceProfiles",
             "DeviceProfileList",
             "Arn",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         policy::regional_arn_query(
             "ListServiceProfiles",
             "ServiceProfileList",
             "Arn",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
-        policy::regional_arn_query(
-            "ListDestinations",
-            "DestinationList",
-            "Arn",
-            Some(("NextToken", "NextToken")),
-        )?,
+        policy::regional_arn_query("ListDestinations", "DestinationList", "Arn", policy::NEXT)?,
         policy::regional_arn_query(
             "ListMulticastGroups",
             "MulticastGroupList",
             "Arn",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
-        policy::regional_arn_query(
-            "ListFuotaTasks",
-            "FuotaTaskList",
-            "Arn",
-            Some(("NextToken", "NextToken")),
-        )?,
+        policy::regional_arn_query("ListFuotaTasks", "FuotaTaskList", "Arn", policy::NEXT)?,
         policy::regional_query(
             "ListNetworkAnalyzerConfigurations",
             "NetworkAnalyzerConfigurationList",
             policy::arn("Arn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["Arn", "Name"],
         )?,
         policy::regional_query(
             "ListWirelessDeviceImportTasks",
             "WirelessDeviceImportTaskList",
             policy::arn("Arn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["Arn", "Id"],
         )?,
         policy::regional_query(
             "ListWirelessGatewayTaskDefinitions",
             "TaskDefinitions",
             policy::arn("Arn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["Arn", "Id"],
         )?,
     ];
@@ -79,111 +69,28 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetDestination",
-    "GetDeviceProfile",
-    "GetEventConfigurationByResourceTypes",
-    "GetFuotaTask",
-    "GetLogLevelsByResourceTypes",
-    "GetMetricConfiguration",
-    "GetMetrics",
-    "GetMulticastGroup",
-    "GetMulticastGroupSession",
-    "GetNetworkAnalyzerConfiguration",
-    "GetPartnerAccount",
-    "GetPosition",
-    "GetPositionConfiguration",
-    "GetPositionEstimate",
-    "GetResourceEventConfiguration",
-    "GetResourceLogLevel",
-    "GetResourcePosition",
-    "GetServiceEndpoint",
-    "GetServiceProfile",
-    "GetWirelessDeviceImportTask",
-    "GetWirelessDeviceStatistics",
-    "GetWirelessGateway",
-    "GetWirelessGatewayCertificate",
-    "GetWirelessGatewayFirmwareInformation",
-    "GetWirelessGatewayStatistics",
-    "GetWirelessGatewayTask",
-    "GetWirelessGatewayTaskDefinition",
-    "ListDevicesForWirelessDeviceImportTask",
-    "ListEventConfigurations",
-    "ListMulticastGroupsByFuotaTask",
-    "ListPartnerAccounts",
-    "ListPositionConfigurations",
-    "ListQueuedMessages",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    GetDestination GetDeviceProfile GetEventConfigurationByResourceTypes GetFuotaTask GetLogLevelsByResourceTypes GetMetricConfiguration
+    GetMetrics GetMulticastGroup GetMulticastGroupSession GetNetworkAnalyzerConfiguration GetPartnerAccount GetPosition
+    GetPositionConfiguration GetPositionEstimate GetResourceEventConfiguration GetResourceLogLevel GetResourcePosition GetServiceEndpoint
+    GetServiceProfile GetWirelessDeviceImportTask GetWirelessDeviceStatistics GetWirelessGateway GetWirelessGatewayCertificate GetWirelessGatewayFirmwareInformation
+    GetWirelessGatewayStatistics GetWirelessGatewayTask GetWirelessGatewayTaskDefinition ListDevicesForWirelessDeviceImportTask ListEventConfigurations ListMulticastGroupsByFuotaTask
+    ListPartnerAccounts ListPositionConfigurations ListQueuedMessages ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateAwsAccountWithPartnerAccount",
-    "AssociateMulticastGroupWithFuotaTask",
-    "AssociateWirelessDeviceWithFuotaTask",
-    "AssociateWirelessDeviceWithMulticastGroup",
-    "AssociateWirelessDeviceWithThing",
-    "AssociateWirelessGatewayWithCertificate",
-    "AssociateWirelessGatewayWithThing",
-    "CancelMulticastGroupSession",
-    "CreateDestination",
-    "CreateDeviceProfile",
-    "CreateFuotaTask",
-    "CreateMulticastGroup",
-    "CreateNetworkAnalyzerConfiguration",
-    "CreateServiceProfile",
-    "CreateWirelessDevice",
-    "CreateWirelessGateway",
-    "CreateWirelessGatewayTask",
-    "CreateWirelessGatewayTaskDefinition",
-    "DeleteDestination",
-    "DeleteDeviceProfile",
-    "DeleteFuotaTask",
-    "DeleteMulticastGroup",
-    "DeleteNetworkAnalyzerConfiguration",
-    "DeleteQueuedMessages",
-    "DeleteServiceProfile",
-    "DeleteWirelessDevice",
-    "DeleteWirelessDeviceImportTask",
-    "DeleteWirelessGateway",
-    "DeleteWirelessGatewayTask",
-    "DeleteWirelessGatewayTaskDefinition",
-    "DeregisterWirelessDevice",
-    "DisassociateAwsAccountFromPartnerAccount",
-    "DisassociateMulticastGroupFromFuotaTask",
-    "DisassociateWirelessDeviceFromFuotaTask",
-    "DisassociateWirelessDeviceFromMulticastGroup",
-    "DisassociateWirelessDeviceFromThing",
-    "DisassociateWirelessGatewayFromCertificate",
-    "DisassociateWirelessGatewayFromThing",
-    "PutPositionConfiguration",
-    "PutResourceLogLevel",
-    "ResetAllResourceLogLevels",
-    "ResetResourceLogLevel",
-    "SendDataToMulticastGroup",
-    "SendDataToWirelessDevice",
-    "StartBulkAssociateWirelessDeviceWithMulticastGroup",
-    "StartBulkDisassociateWirelessDeviceFromMulticastGroup",
-    "StartFuotaTask",
-    "StartMulticastGroupSession",
-    "StartSingleWirelessDeviceImportTask",
-    "StartWirelessDeviceImportTask",
-    "TagResource",
-    "TestWirelessDevice",
-    "UntagResource",
-    "UpdateDestination",
-    "UpdateEventConfigurationByResourceTypes",
-    "UpdateFuotaTask",
-    "UpdateLogLevelsByResourceTypes",
-    "UpdateMetricConfiguration",
-    "UpdateMulticastGroup",
-    "UpdateNetworkAnalyzerConfiguration",
-    "UpdatePartnerAccount",
-    "UpdatePosition",
-    "UpdateResourceEventConfiguration",
-    "UpdateResourcePosition",
-    "UpdateWirelessDevice",
-    "UpdateWirelessDeviceImportTask",
-    "UpdateWirelessGateway",
+const MUTATING: &[&str] = ops![
+    AssociateAwsAccountWithPartnerAccount AssociateMulticastGroupWithFuotaTask AssociateWirelessDeviceWithFuotaTask AssociateWirelessDeviceWithMulticastGroup AssociateWirelessDeviceWithThing AssociateWirelessGatewayWithCertificate
+    AssociateWirelessGatewayWithThing CancelMulticastGroupSession CreateDestination CreateDeviceProfile CreateFuotaTask CreateMulticastGroup
+    CreateNetworkAnalyzerConfiguration CreateServiceProfile CreateWirelessDevice CreateWirelessGateway CreateWirelessGatewayTask CreateWirelessGatewayTaskDefinition
+    DeleteDestination DeleteDeviceProfile DeleteFuotaTask DeleteMulticastGroup DeleteNetworkAnalyzerConfiguration DeleteQueuedMessages
+    DeleteServiceProfile DeleteWirelessDevice DeleteWirelessDeviceImportTask DeleteWirelessGateway DeleteWirelessGatewayTask DeleteWirelessGatewayTaskDefinition
+    DeregisterWirelessDevice DisassociateAwsAccountFromPartnerAccount DisassociateMulticastGroupFromFuotaTask DisassociateWirelessDeviceFromFuotaTask DisassociateWirelessDeviceFromMulticastGroup DisassociateWirelessDeviceFromThing
+    DisassociateWirelessGatewayFromCertificate DisassociateWirelessGatewayFromThing PutPositionConfiguration PutResourceLogLevel ResetAllResourceLogLevels ResetResourceLogLevel
+    SendDataToMulticastGroup SendDataToWirelessDevice StartBulkAssociateWirelessDeviceWithMulticastGroup StartBulkDisassociateWirelessDeviceFromMulticastGroup StartFuotaTask StartMulticastGroupSession
+    StartSingleWirelessDeviceImportTask StartWirelessDeviceImportTask TagResource TestWirelessDevice UntagResource UpdateDestination
+    UpdateEventConfigurationByResourceTypes UpdateFuotaTask UpdateLogLevelsByResourceTypes UpdateMetricConfiguration UpdateMulticastGroup UpdateNetworkAnalyzerConfiguration
+    UpdatePartnerAccount UpdatePosition UpdateResourceEventConfiguration UpdateResourcePosition UpdateWirelessDevice UpdateWirelessDeviceImportTask
+    UpdateWirelessGateway
 ];
 
-const SECRET: &[&str] = &["GetWirelessDevice"];
+const SECRET: &[&str] = ops![GetWirelessDevice];

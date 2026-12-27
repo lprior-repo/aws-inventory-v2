@@ -9,27 +9,22 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListAliases",
             "Aliases",
             policy::arn("AliasArn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["AliasArn", "RoutingStrategy.FleetId"],
         )?,
-        policy::regional_arn_query(
-            "ListBuilds",
-            "Builds",
-            "BuildArn",
-            Some(("NextToken", "NextToken")),
-        )?,
+        policy::regional_arn_query("ListBuilds", "Builds", "BuildArn", policy::NEXT)?,
         policy::regional_query(
             "ListScripts",
             "Scripts",
             policy::arn("ScriptArn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["ScriptArn", "ScriptId", "StorageLocation"],
         )?,
         policy::regional_query(
             "ListContainerFleets",
             "ContainerFleets",
             policy::arn("FleetArn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &[
                 "FleetArn",
                 "FleetId",
@@ -48,11 +43,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 .into_iter()
                 .collect(),
                 ..policy::query(
-                    policy::enumerate(
-                        "Locations",
-                        policy::arn("LocationArn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("Locations", policy::arn("LocationArn")?, policy::NEXT)?,
                     &["LocationArn", "LocationName"],
                 )?
             },
@@ -61,14 +52,14 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "DescribeFleetAttributes",
             "FleetAttributes",
             policy::arn("FleetArn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["FleetArn", "FleetId", "BuildArn"],
         )?,
         policy::regional_query(
             "ListGameServerGroups",
             "GameServerGroups",
             policy::arn("GameServerGroupArn")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["GameServerGroupArn", "GameServerGroupName"],
         )?,
         (
@@ -99,7 +90,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "DescribeMatchmakingRuleSets",
             "RuleSets",
             "RuleSetArn",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         (
             "DescribeGameServerInstances",
@@ -108,7 +99,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "GameServerInstances",
                         policy::key("InstanceId")?,
-                        Some(("NextToken", "NextToken")),
+                        policy::NEXT,
                     )?,
                     "GameServerGroupName",
                     "ListGameServerGroups",
@@ -126,11 +117,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "DescribeInstances",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "Instances",
-                        policy::key("InstanceId")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("Instances", policy::key("InstanceId")?, policy::NEXT)?,
                     "FleetId",
                     "DescribeFleetAttributes",
                     "FleetId",
@@ -151,11 +138,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "DescribeScalingPolicies",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "ScalingPolicies",
-                        scaling_policy_identity()?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("ScalingPolicies", scaling_policy_identity()?, policy::NEXT)?,
                     "FleetId",
                     "DescribeFleetAttributes",
                     "FleetId",
@@ -181,11 +164,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListCompute",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "ComputeList",
-                        policy::arn("ComputeArn")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("ComputeList", policy::arn("ComputeArn")?, policy::NEXT)?,
                     "FleetId",
                     "DescribeFleetAttributes",
                     "FleetId",
@@ -208,11 +187,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListGameServers",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "GameServers",
-                        game_server_identity()?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("GameServers", game_server_identity()?, policy::NEXT)?,
                     "GameServerGroupName",
                     "ListGameServerGroups",
                     "GameServerGroupName",
@@ -257,119 +232,33 @@ fn game_server_identity() -> Result<Identity, NameError> {
     ]))
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeCompute",
-    "DescribeContainerFleet",
-    "DescribeContainerGroupDefinition",
-    "DescribeContainerGroupPortMappings",
-    "DescribeEC2InstanceLimits",
-    "DescribeFleetCapacity",
-    "DescribeFleetDeployment",
-    "DescribeFleetLocationAttributes",
-    "DescribeFleetLocationCapacity",
-    "DescribeFleetLocationUtilization",
-    "DescribeFleetPortSettings",
-    "DescribeFleetUtilization",
-    "DescribeGameServer",
-    "DescribeGameServerGroup",
-    "DescribeGameSessionPlacement",
-    "DescribeRuntimeConfiguration",
-    "DescribeScript",
-    "DescribeVpcPeeringAuthorizations",
-    "DescribeVpcPeeringConnections",
-    "GetPlayerConnectionDetails",
-    "ListContainerGroupDefinitionVersions",
-    "ListFleetDeployments",
-    "ListFleets",
-    "ListTagsForResource",
-    "ResolveAlias",
-    "SearchGameSessions",
-    "ValidateMatchmakingRuleSet",
+const DEFERRED: &[&str] = ops![
+    DescribeCompute DescribeContainerFleet DescribeContainerGroupDefinition DescribeContainerGroupPortMappings DescribeEC2InstanceLimits DescribeFleetCapacity
+    DescribeFleetDeployment DescribeFleetLocationAttributes DescribeFleetLocationCapacity DescribeFleetLocationUtilization DescribeFleetPortSettings DescribeFleetUtilization
+    DescribeGameServer DescribeGameServerGroup DescribeGameSessionPlacement DescribeRuntimeConfiguration DescribeScript DescribeVpcPeeringAuthorizations
+    DescribeVpcPeeringConnections GetPlayerConnectionDetails ListContainerGroupDefinitionVersions ListFleetDeployments ListFleets ListTagsForResource
+    ResolveAlias SearchGameSessions ValidateMatchmakingRuleSet
 ];
 
-const MUTATING: &[&str] = &[
-    "AcceptMatch",
-    "ClaimGameServer",
-    "CreateAlias",
-    "CreateBuild",
-    "CreateContainerFleet",
-    "CreateContainerGroupDefinition",
-    "CreateFleet",
-    "CreateFleetLocations",
-    "CreateGameServerGroup",
-    "CreateGameSession",
-    "CreateGameSessionQueue",
-    "CreateLocation",
-    "CreateMatchmakingConfiguration",
-    "CreateMatchmakingRuleSet",
-    "CreatePlayerSession",
-    "CreatePlayerSessions",
-    "CreateScript",
-    "CreateVpcPeeringAuthorization",
-    "CreateVpcPeeringConnection",
-    "DeleteAlias",
-    "DeleteBuild",
-    "DeleteContainerFleet",
-    "DeleteContainerGroupDefinition",
-    "DeleteFleet",
-    "DeleteFleetLocations",
-    "DeleteGameServerGroup",
-    "DeleteGameSessionQueue",
-    "DeleteLocation",
-    "DeleteMatchmakingConfiguration",
-    "DeleteMatchmakingRuleSet",
-    "DeleteScalingPolicy",
-    "DeleteScript",
-    "DeleteVpcPeeringAuthorization",
-    "DeleteVpcPeeringConnection",
-    "DeregisterCompute",
-    "DeregisterGameServer",
-    "PutScalingPolicy",
-    "RegisterCompute",
-    "RegisterGameServer",
-    "ResumeGameServerGroup",
-    "StartFleetActions",
-    "StartGameSessionPlacement",
-    "StartMatchBackfill",
-    "StartMatchmaking",
-    "StopFleetActions",
-    "StopGameSessionPlacement",
-    "StopMatchmaking",
-    "SuspendGameServerGroup",
-    "TagResource",
-    "TerminateGameSession",
-    "UntagResource",
-    "UpdateAlias",
-    "UpdateBuild",
-    "UpdateContainerFleet",
-    "UpdateContainerGroupDefinition",
-    "UpdateFleetAttributes",
-    "UpdateFleetCapacity",
-    "UpdateFleetPortSettings",
-    "UpdateGameServer",
-    "UpdateGameServerGroup",
-    "UpdateGameSession",
-    "UpdateGameSessionQueue",
-    "UpdateMatchmakingConfiguration",
-    "UpdateRuntimeConfiguration",
-    "UpdateScript",
+const MUTATING: &[&str] = ops![
+    AcceptMatch ClaimGameServer CreateAlias CreateBuild CreateContainerFleet CreateContainerGroupDefinition
+    CreateFleet CreateFleetLocations CreateGameServerGroup CreateGameSession CreateGameSessionQueue CreateLocation
+    CreateMatchmakingConfiguration CreateMatchmakingRuleSet CreatePlayerSession CreatePlayerSessions CreateScript CreateVpcPeeringAuthorization
+    CreateVpcPeeringConnection DeleteAlias DeleteBuild DeleteContainerFleet DeleteContainerGroupDefinition DeleteFleet
+    DeleteFleetLocations DeleteGameServerGroup DeleteGameSessionQueue DeleteLocation DeleteMatchmakingConfiguration DeleteMatchmakingRuleSet
+    DeleteScalingPolicy DeleteScript DeleteVpcPeeringAuthorization DeleteVpcPeeringConnection DeregisterCompute DeregisterGameServer
+    PutScalingPolicy RegisterCompute RegisterGameServer ResumeGameServerGroup StartFleetActions StartGameSessionPlacement
+    StartMatchBackfill StartMatchmaking StopFleetActions StopGameSessionPlacement StopMatchmaking SuspendGameServerGroup
+    TagResource TerminateGameSession UntagResource UpdateAlias UpdateBuild UpdateContainerFleet
+    UpdateContainerGroupDefinition UpdateFleetAttributes UpdateFleetCapacity UpdateFleetPortSettings UpdateGameServer UpdateGameServerGroup
+    UpdateGameSession UpdateGameSessionQueue UpdateMatchmakingConfiguration UpdateRuntimeConfiguration UpdateScript
 ];
 
-const CONTENT: &[&str] = &[
-    "DescribeFleetEvents",
-    "DescribeGameSessionDetails",
-    "DescribeGameSessionQueues",
-    "DescribeGameSessions",
-    "DescribeMatchmaking",
-    "DescribeMatchmakingConfigurations",
-    "DescribePlayerSessions",
-    "GetGameSessionLogUrl",
+const CONTENT: &[&str] = ops![
+    DescribeFleetEvents DescribeGameSessionDetails DescribeGameSessionQueues DescribeGameSessions DescribeMatchmaking DescribeMatchmakingConfigurations
+    DescribePlayerSessions GetGameSessionLogUrl
 ];
 
-const SECRET: &[&str] = &[
-    "ListContainerGroupDefinitions",
-    "GetComputeAccess",
-    "GetComputeAuthToken",
-    "GetInstanceAccess",
-    "RequestUploadCredentials",
+const SECRET: &[&str] = ops![
+    ListContainerGroupDefinitions GetComputeAccess GetComputeAuthToken GetInstanceAccess RequestUploadCredentials
 ];

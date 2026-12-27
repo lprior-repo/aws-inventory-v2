@@ -1,38 +1,31 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Deployment creates registration-token access and tag reads require externally supplied resource ARN; no resource discovery operation exists.",
-        ),
-    },
-    Group {
-        operations: &[
+    Group::defer(
+        &["ListTagsForResource"],
+        "Deployment creates registration-token access and tag reads require externally supplied resource ARN; no resource discovery operation exists.",
+    ),
+    Group::deny(
+        &[
             "PutDeploymentParameter",
             "StartDeploymentConfigurationJob",
             "TagResource",
             "UntagResource",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetDeploymentConfiguration",
             "GetDeploymentConfigurationJob",
             "ListDeploymentConfigurationJobs",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Requires deployment-configuration or job identifiers not produced by a reviewed inventory root; returned configuration details are not an approved standalone resource.",
-        ),
-    },
+        "Requires deployment-configuration or job identifiers not produced by a reviewed inventory root; returned configuration details are not an approved standalone resource.",
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

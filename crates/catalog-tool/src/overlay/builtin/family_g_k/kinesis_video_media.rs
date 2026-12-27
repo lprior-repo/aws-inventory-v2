@@ -14,4 +14,4 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 
 const DEFERRED: &[&str] = &[];
 
-const CONTENT: &[&str] = &["GetMedia"];
+const CONTENT: &[&str] = ops![GetMedia];

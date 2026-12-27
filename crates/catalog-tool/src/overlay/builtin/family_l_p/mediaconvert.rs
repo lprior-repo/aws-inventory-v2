@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AssociateCertificate",
             "CancelJob",
             "CreateJob",
@@ -28,24 +27,17 @@ const GROUPS: &[Group] = &[
             "UpdatePreset",
             "UpdateQueue",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
-            "DescribeEndpoints",
-            "GetPolicy",
-            "ListVersions",
-            "Probe",
-            "SearchJobs",
-        ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::summary(&[
+        "DescribeEndpoints",
+        "GetPolicy",
+        "ListVersions",
+        "Probe",
+        "SearchJobs",
+    ]),
+    Group::deny(
+        &[
             "GetJob",
             "GetJobTemplate",
             "GetPreset",
@@ -53,23 +45,10 @@ const GROUPS: &[Group] = &[
             "ListJobs",
             "ListPresets",
         ],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &["GetJobsQueryResults"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Secret,
+    ),
+    Group::context(&["GetJobsQueryResults"], "Id"),
+    Group::context(&["ListTagsForResource"], "Arn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -82,15 +61,15 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "GetQueue",
-        items: "Queue",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &["Arn", "Name", "Status", "Type"],
-        tags: None,
         bindings: &[("Name", "ListQueues", "Name")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetQueue",
+            "Queue",
+            Id::Arn("Arn"),
+            None,
+            &["Arn", "Name", "Status", "Type"],
+            None,
+        )
     },
 ];
 

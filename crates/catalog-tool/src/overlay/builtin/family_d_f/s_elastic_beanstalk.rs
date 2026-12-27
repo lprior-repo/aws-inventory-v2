@@ -1,49 +1,43 @@
-use super::support::{arn, arn_paged, inventory, queried, reviewed_with_model_deferrals};
-use crate::overlay::{NameError, Paginator, ServiceOverlay};
+use super::support::{entries, karn, op, page, reviewed_with_model_deferrals, tok2};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "elastic-beanstalk",
-        vec![
-            queried(
-                inventory(
-                    "DescribeApplications",
-                    "Applications",
-                    arn("ApplicationArn")?,
-                    Paginator::None,
-                )?,
-                &["ApplicationArn", "ApplicationName"],
-            )?,
-            queried(
-                arn_paged(
-                    "DescribeApplicationVersions",
-                    "ApplicationVersions",
-                    "ApplicationVersionArn",
-                    "NextToken",
-                )?,
-                &["ApplicationVersionArn", "ApplicationName", "Status"],
-            )?,
-            queried(
-                arn_paged(
-                    "DescribeEnvironments",
-                    "Environments",
-                    "EnvironmentArn",
-                    "NextToken",
-                )?,
-                &[
-                    "EnvironmentArn",
-                    "OperationsRole",
-                    "EnvironmentName",
-                    "EnvironmentId",
-                    "ApplicationName",
-                    "SolutionStackName",
-                    "TemplateName",
-                    "CNAME",
-                    "Status",
-                    "HealthStatus",
-                ],
-            )?,
-        ],
+        entries(&[
+            op(
+                "DescribeApplications",
+                "Applications",
+                karn("ApplicationArn"),
+                page(),
+            )
+            .query(&["ApplicationArn", "ApplicationName"]),
+            op(
+                "DescribeApplicationVersions",
+                "ApplicationVersions",
+                karn("ApplicationVersionArn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["ApplicationVersionArn", "ApplicationName", "Status"]),
+            op(
+                "DescribeEnvironments",
+                "Environments",
+                karn("EnvironmentArn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&[
+                "EnvironmentArn",
+                "OperationsRole",
+                "EnvironmentName",
+                "EnvironmentId",
+                "ApplicationName",
+                "SolutionStackName",
+                "TemplateName",
+                "CNAME",
+                "Status",
+                "HealthStatus",
+            ]),
+        ])?,
         &[
             super::s_elastic_beanstalk_decisions_0::ENTRIES,
             super::s_elastic_beanstalk_decisions_1::ENTRIES,

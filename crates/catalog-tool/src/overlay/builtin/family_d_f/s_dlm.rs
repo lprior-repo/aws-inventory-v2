@@ -1,21 +1,17 @@
-use super::support::{inventory, key, queried, reviewed_with_model_deferrals, tagged};
-use crate::overlay::{NameError, Paginator, ServiceOverlay};
+use super::support::{entries, kkey, op, page, reviewed_with_model_deferrals};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "dlm",
-        vec![queried(
-            tagged(
-                inventory(
-                    "GetLifecyclePolicies",
-                    "Policies",
-                    key(&["PolicyId"])?,
-                    Paginator::None,
-                )?,
-                "Tags",
-            )?,
-            &["PolicyId", "State", "PolicyType"],
-        )?],
+        entries(&[op(
+            "GetLifecyclePolicies",
+            "Policies",
+            kkey(&["PolicyId"]),
+            page(),
+        )
+        .tags("Tags")
+        .query(&["PolicyId", "State", "PolicyType"])])?,
         &[super::s_dlm_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,

@@ -16,20 +16,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetConnection",
-    "ListNamedShadowsForThing",
-    "ListSubscriptions",
+const DEFERRED: &[&str] = ops![
+    GetConnection ListNamedShadowsForThing ListSubscriptions
 ];
 
-const MUTATING: &[&str] = &[
-    "DeleteConnection",
-    "DeleteThingShadow",
-    "Publish",
-    "SendDirectMessage",
-    "UpdateThingShadow",
+const MUTATING: &[&str] = ops![
+    DeleteConnection DeleteThingShadow Publish SendDirectMessage UpdateThingShadow
 ];
 
-const CONTENT: &[&str] = &["GetRetainedMessage", "GetThingShadow"];
+const CONTENT: &[&str] = ops![
+    GetRetainedMessage GetThingShadow
+];
 
-const PAID: &[&str] = &["ListRetainedMessages"];
+const PAID: &[&str] = ops![ListRetainedMessages];

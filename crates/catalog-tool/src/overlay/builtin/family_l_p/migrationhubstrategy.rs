@@ -1,52 +1,36 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::context(
+        &[
             "GetApplicationComponentDetails",
             "GetApplicationComponentStrategies",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (applicationComponentId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "applicationComponentId",
+    ),
+    Group::context(
+        &[
             "GetAssessment",
             "GetImportFileTask",
             "GetRecommendationReportDetails",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "id",
+    ),
+    Group::defer(
+        &[
             "GetLatestAssessmentId",
             "GetPortfolioPreferences",
             "GetPortfolioSummary",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Settings and reference data, not a resource collection. Pinned operations: Gets settings, references, or state.",
-        ),
-    },
-    Group {
-        operations: &["GetServerDetails", "GetServerStrategies"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (serverId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Settings and reference data, not a resource collection. Pinned operations: Gets settings, references, or state.",
+    ),
+    Group::context(&["GetServerDetails", "GetServerStrategies"], "serverId"),
+    Group::deny(
+        &[
             "PutPortfolioPreferences",
             "StartAssessment",
             "StartImportFileTask",
@@ -55,67 +39,51 @@ const GROUPS: &[Group] = &[
             "UpdateApplicationComponentConfig",
             "UpdateServerConfig",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
+        DenyReason::Mutating,
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListCollectors",
-        items: "Collectors",
-        id: Id::Key(&["collectorId"]),
-        scope: Scope::HomeRegion,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["collectorId", "hostName"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListAnalyzableServers",
-        items: "analyzableServers",
-        id: Id::Key(&["hostname"]),
-        scope: Scope::HomeRegion,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["hostname", "ipAddress"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListServers",
-        items: "serverInfos",
-        id: Id::Key(&["id"]),
-        scope: Scope::HomeRegion,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["id", "name"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListApplicationComponents",
-        items: "applicationComponentInfos",
-        id: Id::Key(&["id"]),
-        scope: Scope::HomeRegion,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["id", "name"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListImportFileTask",
-        items: "taskInfos",
-        id: Id::Key(&["id"]),
-        scope: Scope::HomeRegion,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["id", "status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+    Resource::home_region_inventory(
+        "ListCollectors",
+        "Collectors",
+        Id::Key(&["collectorId"]),
+        Some(("nextToken", "nextToken")),
+        &["collectorId", "hostName"],
+        None,
+    ),
+    Resource::home_region_inventory(
+        "ListAnalyzableServers",
+        "analyzableServers",
+        Id::Key(&["hostname"]),
+        Some(("nextToken", "nextToken")),
+        &["hostname", "ipAddress"],
+        None,
+    ),
+    Resource::home_region_inventory(
+        "ListServers",
+        "serverInfos",
+        Id::Key(&["id"]),
+        Some(("nextToken", "nextToken")),
+        &["id", "name"],
+        None,
+    ),
+    Resource::home_region_inventory(
+        "ListApplicationComponents",
+        "applicationComponentInfos",
+        Id::Key(&["id"]),
+        Some(("nextToken", "nextToken")),
+        &["id", "name"],
+        None,
+    ),
+    Resource::home_region_inventory(
+        "ListImportFileTask",
+        "taskInfos",
+        Id::Key(&["id"]),
+        Some(("nextToken", "nextToken")),
+        &["id", "status"],
+        None,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

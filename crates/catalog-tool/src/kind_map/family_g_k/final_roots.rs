@@ -1,3 +1,4 @@
+use crate::kind_map::relation_selectors::relation_rows;
 use crate::kind_map::source::operation;
 use crate::kind_map::{ApiOnlyMapping, CfnMapping, OperationMapping, RelationMapping};
 
@@ -147,11 +148,4 @@ pub(super) const OPERATIONS: &[OperationMapping<'static>] = &[
     ),
 ];
 
-pub(super) const RELATIONS: &[RelationMapping<'static>] =
-    &[RelationMapping::selected_account_region(
-        "AWS::InspectorV2::Connector",
-        "awsConfigConnectorArn",
-        "AWS::ApiOnly::Inspector2ConnectorScanConfiguration",
-        "awsConfigConnectorArn",
-        "USES_SCAN_CONFIGURATION",
-    )];
+pub(super) const RELATIONS: &[RelationMapping<'static>] = relation_rows![selected_account_region => "AWS::InspectorV2::Connector" => "awsConfigConnectorArn" => "AWS::ApiOnly::Inspector2ConnectorScanConfiguration" => "awsConfigConnectorArn" => "USES_SCAN_CONFIGURATION",];

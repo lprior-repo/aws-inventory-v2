@@ -1,66 +1,70 @@
-use super::support::{
-    arn_paged, bound, excluded, fixed_value, queried, reviewed_with_model_deferrals,
-};
+use super::support::{entries, karn, op, reviewed_with_model_deferrals, tok2};
 use crate::classes::DenyReason;
-use crate::overlay::{FixedValue, NameError, ServiceOverlay};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "dataexchange",
-        vec![
-            queried(
-                arn_paged("ListDataGrants", "DataGrantSummaries", "Arn", "NextToken")?,
-                &[
-                    "Arn",
-                    "Name",
-                    "AcceptanceState",
-                    "DataSetId",
-                    "SourceDataSetId",
-                    "Id",
-                ],
-            )?,
-            fixed_value(
-                queried(
-                    arn_paged("ListDataSets", "DataSets", "Arn", "NextToken")?,
-                    &["Arn", "AssetType", "Id", "Name", "SourceId"],
-                )?,
-                "Origin",
-                FixedValue::String("OWNED".to_owned()),
-            )?,
-            queried(
-                arn_paged(
-                    "ListReceivedDataGrants",
-                    "DataGrantSummaries",
-                    "Arn",
-                    "NextToken",
-                )?,
-                &["Arn", "Name", "AcceptanceState", "DataSetId", "Id"],
-            )?,
-            queried(
-                arn_paged("ListEventActions", "EventActions", "Arn", "NextToken")?,
-                &["Arn", "Id"],
-            )?,
-            queried(
-                bound(
-                    arn_paged("ListDataSetRevisions", "Revisions", "Arn", "NextToken")?,
-                    &[("DataSetId", "ListDataSets", "Id")],
-                )?,
-                &["Arn", "DataSetId", "Id"],
-            )?,
-            excluded(
-                bound(
-                    arn_paged("ListRevisionAssets", "Assets", "Arn", "NextToken")?,
-                    &[
-                        ("DataSetId", "ListDataSets", "Id"),
-                        ("RevisionId", "ListDataSetRevisions", "Id"),
-                    ],
-                )?,
-                &[
-                    "Assets.AssetDetails.ApiGatewayApiAsset.ApiKey",
-                    "Assets.AssetDetails.ApiGatewayApiAsset.ApiSpecificationDownloadUrl",
-                ],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListDataGrants",
+                "DataGrantSummaries",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&[
+                "Arn",
+                "Name",
+                "AcceptanceState",
+                "DataSetId",
+                "SourceDataSetId",
+                "Id",
+            ]),
+            op(
+                "ListDataSets",
+                "DataSets",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["Arn", "AssetType", "Id", "Name", "SourceId"])
+            .string("Origin", "OWNED"),
+            op(
+                "ListReceivedDataGrants",
+                "DataGrantSummaries",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["Arn", "Name", "AcceptanceState", "DataSetId", "Id"]),
+            op(
+                "ListEventActions",
+                "EventActions",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["Arn", "Id"]),
+            op(
+                "ListDataSetRevisions",
+                "Revisions",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .bind(&[("DataSetId", "ListDataSets", "Id")])
+            .query(&["Arn", "DataSetId", "Id"]),
+            op(
+                "ListRevisionAssets",
+                "Assets",
+                karn("Arn"),
+                tok2("NextToken", "NextToken"),
+            )
+            .bind(&[
+                ("DataSetId", "ListDataSets", "Id"),
+                ("RevisionId", "ListDataSetRevisions", "Id"),
+            ])
+            .exclude(&[
+                "Assets.AssetDetails.ApiGatewayApiAsset.ApiKey",
+                "Assets.AssetDetails.ApiGatewayApiAsset.ApiSpecificationDownloadUrl",
+            ]),
+        ])?,
         &[],
         &[("ListJobs", DenyReason::Secret)],
         MODEL_DEFERRALS,

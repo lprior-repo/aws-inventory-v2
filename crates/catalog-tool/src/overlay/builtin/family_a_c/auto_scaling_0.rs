@@ -3,44 +3,6 @@ use crate::overlay::IdentityField;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "AttachLoadBalancerTargetGroups",
-            &["AutoScalingGroupName", "TargetGroupARNs"],
-            "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-        ),
-        reviewed_missing_binding(
-            "AttachLoadBalancers",
-            &["AutoScalingGroupName", "LoadBalancerNames"],
-            "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-        ),
-        reviewed_missing_binding(
-            "DeleteLifecycleHook",
-            &["LifecycleHookName", "AutoScalingGroupName"],
-            "Deletes the specified lifecycle hook. If there are any outstanding lifecycle actions, they are completed first ( ABANDON for launching instances, CONTINUE for terminating instances).",
-        ),
-        reviewed_missing_binding(
-            "DeleteWarmPool",
-            &["AutoScalingGroupName"],
-            "Deletes the warm pool for the specified Auto Scaling group. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
-        ),
-        (
-            "DescribeAccountLimits",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is MaxNumberOfAutoScalingGroups, MaxNumberOfLaunchConfigurations, NumberOfAutoScalingGroups, NumberOfLaunchConfigurations; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the current Amazon EC2 Auto Scaling resource quotas for your account. When you establish an Amazon Web Services account, the account has initial quotas on the maximum number of Auto Scaling groups and launch…",
-            ),
-        ),
-        (
-            "DescribeAccountSettings",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Settings; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the current Amazon EC2 Auto Scaling account settings for your account. Account settings are a framework that allows you to enable or disable features for your account. The framework also gives you visibility into…",
-            ),
-        ),
-        (
-            "DescribeAdjustmentTypes",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is AdjustmentTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the available adjustment types for step scaling and simple scaling policies. The following adjustment types are supported: ChangeInCapacity ExactCapacity PercentChangeInCapacity",
-            ),
-        ),
         (
             "DescribeAutoScalingGroups",
             OperationOverlay {
@@ -59,35 +21,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "This operation returns AutoScalingInstances keyed by InstanceId and maps to AWS::EC2::Instance, duplicating EC2 instance inventory instead of representing an Auto Scaling resource.",
             ),
         ),
-        (
-            "DescribeAutoScalingNotificationTypes",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is AutoScalingNotificationTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the notification types that are supported by Amazon EC2 Auto Scaling.",
-            ),
-        ),
         ("DescribeLaunchConfigurations", denied(DenyReason::Content)),
-        (
-            "DescribeLifecycleHookTypes",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is LifecycleHookTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the available types of lifecycle hooks. The following hook types are supported: autoscaling:EC2_INSTANCE_LAUNCHING autoscaling:EC2_INSTANCE_TERMINATING",
-            ),
-        ),
-        reviewed_missing_binding(
-            "DescribeLoadBalancerTargetGroups",
-            &["AutoScalingGroupName"],
-            "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-        ),
-        reviewed_missing_binding(
-            "DescribeLoadBalancers",
-            &["AutoScalingGroupName"],
-            "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DescribeTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-        ),
-        (
-            "DescribeMetricCollectionTypes",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Metrics, Granularities; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the available CloudWatch metrics for Amazon EC2 Auto Scaling.",
-            ),
-        ),
         (
             "DescribeNotificationConfigurations",
             OperationOverlay {
@@ -112,77 +46,23 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        arn_listing(
             "DescribePolicies",
-            OperationOverlay {
-                queryable: vec![path("PolicyARN")?],
-                ..super::regional_arn(
-                    "ScalingPolicies",
-                    "PolicyARN",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "DescribeScalingActivities",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Activities; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Gets information about the scaling activities in the account and Region. When scaling events occur, you see a record of the scaling activity in the scaling activities. For more information, see Verify a scaling activity for an…",
-            ),
-        ),
-        (
-            "DescribeScalingProcessTypes",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Processes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the scaling process types for use with the ResumeProcesses and SuspendProcesses APIs.",
-            ),
-        ),
-        (
+            "ScalingPolicies",
+            "PolicyARN",
+            "NextToken",
+        )?,
+        arn_listing(
             "DescribeScheduledActions",
-            OperationOverlay {
-                queryable: vec![path("ScheduledActionARN")?],
-                ..super::regional_arn(
-                    "ScheduledUpdateGroupActions",
-                    "ScheduledActionARN",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "DescribeTags",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is Tags; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the specified tags. You can use filters to limit the results. For example, you can query for the tags for a specific Auto Scaling group. You can specify multiple values for a filter. A tag must match at least one of the…",
-            ),
-        ),
-        (
-            "DescribeTerminationPolicyTypes",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is TerminationPolicyTypes; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Describes the termination policies supported by Amazon EC2 Auto Scaling. For more information, see Configure termination policies for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide .",
-            ),
-        ),
+            "ScheduledUpdateGroupActions",
+            "ScheduledActionARN",
+            "NextToken",
+        )?,
         (
             "DescribeWarmPool",
             deferred(
                 "This operation's Instances collection maps to AWS::EC2::Instance by InstanceId and duplicates EC2 runtime instance inventory; no distinct warm-pool configuration kind is available here.",
             ),
-        ),
-        reviewed_missing_binding(
-            "DetachLoadBalancerTargetGroups",
-            &["AutoScalingGroupName", "TargetGroupARNs"],
-            "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-        ),
-        reviewed_missing_binding(
-            "DetachLoadBalancers",
-            &["AutoScalingGroupName", "LoadBalancerNames"],
-            "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…",
-        ),
-        reviewed_missing_binding(
-            "PutScheduledUpdateGroupAction",
-            &["AutoScalingGroupName", "ScheduledActionName"],
-            "Creates or updates a scheduled scaling action for an Auto Scaling group. For more information, see Scheduled scaling in the Amazon EC2 Auto Scaling User Guide . You can view the scheduled actions for an Auto Scaling group using…",
-        ),
-        reviewed_missing_binding(
-            "SetInstanceHealth",
-            &["InstanceId", "HealthStatus"],
-            "Sets the health status of the specified instance. For more information, see Set up a custom health check for your Auto Scaling group in the Amazon EC2 Auto Scaling User Guide .",
         ),
     ])
 }
@@ -240,3 +120,26 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "SuspendProcesses",
     "TerminateInstanceInAutoScalingGroup",
 ];
+
+reviewed_deferrals! {
+    "AttachLoadBalancerTargetGroups" => Requires(&["AutoScalingGroupName", "TargetGroupARNs"], "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…"),
+    "AttachLoadBalancers" => Requires(&["AutoScalingGroupName", "LoadBalancerNames"], "This API operation is superseded by AttachTrafficSources , which can attach multiple traffic sources types. We recommend using AttachTrafficSources to simplify how you manage traffic sources. However, we continue to support…"),
+    "DeleteLifecycleHook" => Requires(&["LifecycleHookName", "AutoScalingGroupName"], "Deletes the specified lifecycle hook. If there are any outstanding lifecycle actions, they are completed first ( ABANDON for launching instances, CONTINUE for terminating instances)."),
+    "DeleteWarmPool" => Requires(&["AutoScalingGroupName"], "Deletes the warm pool for the specified Auto Scaling group. For more information, see Warm pools for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide ."),
+    "DescribeAccountLimits" => Output("MaxNumberOfAutoScalingGroups, MaxNumberOfLaunchConfigurations, NumberOfAutoScalingGroups, NumberOfLaunchConfigurations", "Describes the current Amazon EC2 Auto Scaling resource quotas for your account. When you establish an Amazon Web Services account, the account has initial quotas on the maximum number of Auto Scaling groups and launch…"),
+    "DescribeAccountSettings" => Output("Settings", "Describes the current Amazon EC2 Auto Scaling account settings for your account. Account settings are a framework that allows you to enable or disable features for your account. The framework also gives you visibility into…"),
+    "DescribeAdjustmentTypes" => Output("AdjustmentTypes", "Describes the available adjustment types for step scaling and simple scaling policies. The following adjustment types are supported: ChangeInCapacity ExactCapacity PercentChangeInCapacity"),
+    "DescribeAutoScalingNotificationTypes" => Output("AutoScalingNotificationTypes", "Describes the notification types that are supported by Amazon EC2 Auto Scaling."),
+    "DescribeLifecycleHookTypes" => Output("LifecycleHookTypes", "Describes the available types of lifecycle hooks. The following hook types are supported: autoscaling:EC2_INSTANCE_LAUNCHING autoscaling:EC2_INSTANCE_TERMINATING"),
+    "DescribeLoadBalancerTargetGroups" => Requires(&["AutoScalingGroupName"], "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…"),
+    "DescribeLoadBalancers" => Requires(&["AutoScalingGroupName"], "This API operation is superseded by DescribeTrafficSources , which can describe multiple traffic sources types. We recommend using DescribeTrafficSources to simplify how you manage traffic sources. However, we continue to support…"),
+    "DescribeMetricCollectionTypes" => Output("Metrics, Granularities", "Describes the available CloudWatch metrics for Amazon EC2 Auto Scaling."),
+    "DescribeScalingActivities" => Output("Activities", "Gets information about the scaling activities in the account and Region. When scaling events occur, you see a record of the scaling activity in the scaling activities. For more information, see Verify a scaling activity for an…"),
+    "DescribeScalingProcessTypes" => Output("Processes", "Describes the scaling process types for use with the ResumeProcesses and SuspendProcesses APIs."),
+    "DescribeTags" => Output("Tags", "Describes the specified tags. You can use filters to limit the results. For example, you can query for the tags for a specific Auto Scaling group. You can specify multiple values for a filter. A tag must match at least one of the…"),
+    "DescribeTerminationPolicyTypes" => Output("TerminationPolicyTypes", "Describes the termination policies supported by Amazon EC2 Auto Scaling. For more information, see Configure termination policies for Amazon EC2 Auto Scaling in the Amazon EC2 Auto Scaling User Guide ."),
+    "DetachLoadBalancerTargetGroups" => Requires(&["AutoScalingGroupName", "TargetGroupARNs"], "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…"),
+    "DetachLoadBalancers" => Requires(&["AutoScalingGroupName", "LoadBalancerNames"], "This API operation is superseded by DetachTrafficSources , which can detach multiple traffic sources types. We recommend using DetachTrafficSources to simplify how you manage traffic sources. However, we continue to support…"),
+    "PutScheduledUpdateGroupAction" => Requires(&["AutoScalingGroupName", "ScheduledActionName"], "Creates or updates a scheduled scaling action for an Auto Scaling group. For more information, see Scheduled scaling in the Amazon EC2 Auto Scaling User Guide . You can view the scheduled actions for an Auto Scaling group using…"),
+    "SetInstanceHealth" => Requires(&["InstanceId", "HealthStatus"], "Sets the health status of the specified instance. For more information, see Set up a custom health check for your Auto Scaling group in the Amazon EC2 Auto Scaling User Guide ."),
+}

@@ -7,19 +7,19 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListConnectors",
             "connectors",
             "connectorArn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         policy::regional_arn_query(
             "ListCustomPlugins",
             "customPlugins",
             "customPluginArn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         policy::regional_arn_query(
             "ListWorkerConfigurations",
             "workerConfigurations",
             "workerConfigurationArn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         (
             "DescribeCustomPlugin",
@@ -40,7 +40,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "connectorOperations",
                         policy::arn("connectorOperationArn")?,
-                        Some(("nextToken", "nextToken")),
+                        policy::NEXT_LOWER,
                     )?,
                     "connectorArn",
                     "ListConnectors",
@@ -62,25 +62,13 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeConnector",
-    "DescribeConnectorOperation",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    DescribeConnector DescribeConnectorOperation ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "CreateConnector",
-    "CreateCustomPlugin",
-    "CreateWorkerConfiguration",
-    "DeleteConnector",
-    "DeleteCustomPlugin",
-    "DeleteWorkerConfiguration",
-    "PauseConnector",
-    "RestartConnector",
-    "ResumeConnector",
-    "TagResource",
-    "UntagResource",
-    "UpdateConnector",
+const MUTATING: &[&str] = ops![
+    CreateConnector CreateCustomPlugin CreateWorkerConfiguration DeleteConnector DeleteCustomPlugin DeleteWorkerConfiguration
+    PauseConnector RestartConnector ResumeConnector TagResource UntagResource UpdateConnector
 ];
 
-const SECRET: &[&str] = &["DescribeWorkerConfiguration"];
+const SECRET: &[&str] = ops![DescribeWorkerConfiguration];

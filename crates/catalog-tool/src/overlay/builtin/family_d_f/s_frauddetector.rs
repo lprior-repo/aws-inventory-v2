@@ -1,67 +1,61 @@
-use super::support::{
-    arn_paged, bound, correlated, inventory, queried, reviewed_with_model_deferrals, token,
-};
+use super::support::{corr, entries, karn, op, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "frauddetector",
-        vec![
-            queried(
-                arn_paged("GetDetectors", "detectors", "arn", "nextToken")?,
-                &["arn", "detectorId", "eventTypeName"],
-            )?,
-            queried(
-                arn_paged("GetEntityTypes", "entityTypes", "arn", "nextToken")?,
-                &["arn", "name"],
-            )?,
-            queried(
-                arn_paged("GetEventTypes", "eventTypes", "arn", "nextToken")?,
-                &["arn", "name"],
-            )?,
-            queried(
-                arn_paged("GetLabels", "labels", "arn", "nextToken")?,
-                &["arn", "name"],
-            )?,
-            queried(
-                arn_paged("GetModels", "models", "arn", "nextToken")?,
-                &["arn", "modelId", "modelType", "eventTypeName"],
-            )?,
-            queried(
-                arn_paged("GetOutcomes", "outcomes", "arn", "nextToken")?,
-                &["arn", "name"],
-            )?,
-            queried(
-                arn_paged("GetListsMetadata", "lists", "arn", "nextToken")?,
-                &["arn", "name", "variableType"],
-            )?,
-            queried(
-                arn_paged("GetBatchImportJobs", "batchImports", "arn", "nextToken")?,
-                &["arn", "jobId", "status", "iamRoleArn"],
-            )?,
-            queried(
-                arn_paged(
-                    "GetBatchPredictionJobs",
-                    "batchPredictions",
-                    "arn",
-                    "nextToken",
-                )?,
-                &["arn", "jobId", "status", "iamRoleArn"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "DescribeDetector",
-                        "detectorVersionSummaries",
-                        correlated(&["detectorId"], &["detectorVersionId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("detectorId", "GetDetectors", "detectorId")],
-                )?,
-                &["detectorVersionId", "status"],
-            )?,
-        ],
+        entries(&[
+            op("GetDetectors", "detectors", karn("arn"), tok("nextToken")).query(&[
+                "arn",
+                "detectorId",
+                "eventTypeName",
+            ]),
+            op(
+                "GetEntityTypes",
+                "entityTypes",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&["arn", "name"]),
+            op("GetEventTypes", "eventTypes", karn("arn"), tok("nextToken"))
+                .query(&["arn", "name"]),
+            op("GetLabels", "labels", karn("arn"), tok("nextToken")).query(&["arn", "name"]),
+            op("GetModels", "models", karn("arn"), tok("nextToken")).query(&[
+                "arn",
+                "modelId",
+                "modelType",
+                "eventTypeName",
+            ]),
+            op("GetOutcomes", "outcomes", karn("arn"), tok("nextToken")).query(&["arn", "name"]),
+            op("GetListsMetadata", "lists", karn("arn"), tok("nextToken")).query(&[
+                "arn",
+                "name",
+                "variableType",
+            ]),
+            op(
+                "GetBatchImportJobs",
+                "batchImports",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&["arn", "jobId", "status", "iamRoleArn"]),
+            op(
+                "GetBatchPredictionJobs",
+                "batchPredictions",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .query(&["arn", "jobId", "status", "iamRoleArn"]),
+            op(
+                "DescribeDetector",
+                "detectorVersionSummaries",
+                corr(&["detectorId"], &["detectorVersionId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("detectorId", "GetDetectors", "detectorId")])
+            .query(&["detectorVersionId", "status"]),
+        ])?,
         &[
             super::s_frauddetector_decisions_0::ENTRIES,
             super::s_frauddetector_decisions_1::ENTRIES,

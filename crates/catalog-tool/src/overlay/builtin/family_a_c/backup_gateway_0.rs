@@ -6,15 +6,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetGateway",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("GatewayArn")?,
-                    Binding::From {
-                        operation: name("ListGateways")?,
-                        path: path("GatewayArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("GatewayArn", "ListGateways", "GatewayArn")?,
                 queryable: vec![path("GatewayArn")?],
                 ..super::regional_arn("Gateway", "GatewayArn", None)?
             },
@@ -23,15 +15,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetHypervisor",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("HypervisorArn")?,
-                    Binding::From {
-                        operation: name("ListHypervisors")?,
-                        path: path("HypervisorArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("HypervisorArn", "ListHypervisors", "HypervisorArn")?,
                 queryable: vec![path("HypervisorArn")?],
                 ..super::regional_arn("Hypervisor", "HypervisorArn", None)?
             },
@@ -40,52 +24,28 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetVirtualMachine",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ResourceArn")?,
-                    Binding::From {
-                        operation: name("ListVirtualMachines")?,
-                        path: path("ResourceArn")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ResourceArn", "ListVirtualMachines", "ResourceArn")?,
                 queryable: vec![path("ResourceArn")?],
                 ..super::regional_arn("VirtualMachine", "ResourceArn", None)?
             },
         ),
-        (
-            "ListGateways",
-            OperationOverlay {
-                queryable: vec![path("GatewayArn")?],
-                ..super::regional_arn("Gateways", "GatewayArn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-        (
+        arn_listing("ListGateways", "Gateways", "GatewayArn", "NextToken")?,
+        arn_listing(
             "ListHypervisors",
-            OperationOverlay {
-                queryable: vec![path("HypervisorArn")?],
-                ..super::regional_arn(
-                    "Hypervisors",
-                    "HypervisorArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
+            "Hypervisors",
+            "HypervisorArn",
+            "NextToken",
+        )?,
     ])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![(
+    Ok(vec![arn_listing(
         "ListVirtualMachines",
-        OperationOverlay {
-            queryable: vec![path("ResourceArn")?],
-            ..super::regional_arn(
-                "VirtualMachines",
-                "ResourceArn",
-                Some(("NextToken", "NextToken")),
-            )?
-        },
-    )])
+        "VirtualMachines",
+        "ResourceArn",
+        "NextToken",
+    )?])
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.

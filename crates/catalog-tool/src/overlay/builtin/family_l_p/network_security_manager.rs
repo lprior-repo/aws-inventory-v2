@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -36,30 +35,18 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &["GetAdminAccount"],
-        "Expansion requires request context (accountId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetAdminAccount"], "accountId"),
+    Group::context(
         &["GetTemplate", "ListTemplateSnapshots"],
-        "Expansion requires request context (templateIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "templateIdentifier",
     ),
-    Group::defer(
-        &[
-            "ListAdminAccounts",
-            "ListAggregateResourceSynchronizationStatuses",
-            "ListTemplates",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["ListResourceAssociations"],
-        "Expansion requires request context (resourceIdentifier); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::summary(&[
+        "ListAdminAccounts",
+        "ListAggregateResourceSynchronizationStatuses",
+        "ListTemplates",
+    ]),
+    Group::context(&["ListResourceAssociations"], "resourceIdentifier"),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
     Group::defer(
         &["ListEntityCoverages", "ListProtectedResourceCoverages"],
         "No ARN member or modeled identifiers provide a reviewed inventory identity.",
@@ -87,41 +74,34 @@ const GROUPS: &[Group] = &[
 ];
 
 const RESOURCES: &[Resource] = &[
-    Resource {
-        operation: "ListScopes",
-        items: "scopes",
-        id: Id::Arn("scopeArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["scopeArn", "scopeId", "scopeName", "status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListPolicies",
-        items: "policies",
-        id: Id::Arn("policyArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+    Resource::regional_inventory(
+        "ListScopes",
+        "scopes",
+        Id::Arn("scopeArn"),
+        Some(("nextToken", "nextToken")),
+        &["scopeArn", "scopeId", "scopeName", "status"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListPolicies",
+        "policies",
+        Id::Arn("policyArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "policyArn",
             "policyId",
             "policyName",
             "status",
             "firewallType",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListRules",
-        items: "rules",
-        id: Id::Arn("ruleArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &[
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListRules",
+        "rules",
+        Id::Arn("ruleArn"),
+        Some(("nextToken", "nextToken")),
+        &[
             "ruleArn",
             "ruleId",
             "ruleName",
@@ -129,77 +109,72 @@ const RESOURCES: &[Resource] = &[
             "ruleType",
             "status",
         ],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListDeployments",
+        "deployments",
+        Id::Arn("deploymentArn"),
+        Some(("nextToken", "nextToken")),
+        &["deploymentArn", "deploymentId", "deploymentName", "status"],
+        None,
+    ),
     Resource {
-        operation: "ListDeployments",
-        items: "deployments",
-        id: Id::Arn("deploymentArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["deploymentArn", "deploymentId", "deploymentName", "status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "GetDeployment",
-        items: "$",
-        id: Id::Arn("deploymentArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &["deploymentArn", "deploymentId", "deploymentName", "status"],
-        tags: None,
         bindings: &[("deploymentIdentifier", "ListDeployments", "deploymentArn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetDeployment",
+            "$",
+            Id::Arn("deploymentArn"),
+            None,
+            &["deploymentArn", "deploymentId", "deploymentName", "status"],
+            None,
+        )
     },
     Resource {
-        operation: "GetPolicy",
-        items: "$",
-        id: Id::Arn("policyArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "policyArn",
-            "policyId",
-            "policyName",
-            "status",
-            "firewallType",
-        ],
-        tags: None,
         bindings: &[("policyIdentifier", "ListPolicies", "policyArn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetPolicy",
+            "$",
+            Id::Arn("policyArn"),
+            None,
+            &[
+                "policyArn",
+                "policyId",
+                "policyName",
+                "status",
+                "firewallType",
+            ],
+            None,
+        )
     },
     Resource {
-        operation: "GetRule",
-        items: "$",
-        id: Id::Arn("ruleArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "ruleArn",
-            "ruleId",
-            "ruleName",
-            "firewallType",
-            "ruleType",
-            "status",
-        ],
-        tags: None,
         bindings: &[("ruleIdentifier", "ListRules", "ruleArn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetRule",
+            "$",
+            Id::Arn("ruleArn"),
+            None,
+            &[
+                "ruleArn",
+                "ruleId",
+                "ruleName",
+                "firewallType",
+                "ruleType",
+                "status",
+            ],
+            None,
+        )
     },
     Resource {
-        operation: "GetScope",
-        items: "$",
-        id: Id::Arn("scopeArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &["scopeArn", "scopeId", "scopeName", "status"],
-        tags: None,
         bindings: &[("scopeIdentifier", "ListScopes", "scopeArn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetScope",
+            "$",
+            Id::Arn("scopeArn"),
+            None,
+            &["scopeArn", "scopeId", "scopeName", "status"],
+            None,
+        )
     },
 ];
 

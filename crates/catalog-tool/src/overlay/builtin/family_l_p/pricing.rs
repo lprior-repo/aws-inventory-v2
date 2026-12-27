@@ -1,20 +1,19 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
-const GROUPS: &[Group] = &[Group {
-    operations: &[
+const GROUPS: &[Group] = &[Group::deny(
+    &[
         "DescribeServices",
         "GetAttributeValues",
         "GetPriceListFileUrl",
         "GetProducts",
         "ListPriceLists",
     ],
-    class: OverlayClass::Deny(DenyReason::ReferenceData),
-    reason: None,
-}];
+    DenyReason::ReferenceData,
+)];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     compile("pricing", GROUPS, &[])

@@ -3,18 +3,8 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_arn_query(
-            "ListApplications",
-            "Items",
-            "Arn",
-            Some(("NextToken", "NextToken")),
-        )?,
-        policy::regional_arn_query(
-            "ListStreamGroups",
-            "Items",
-            "Arn",
-            Some(("NextToken", "NextToken")),
-        )?,
+        policy::regional_arn_query("ListApplications", "Items", "Arn", policy::NEXT)?,
+        policy::regional_arn_query("ListStreamGroups", "Items", "Arn", policy::NEXT)?,
     ];
     policy::finish(
         "gameliftstreams",
@@ -28,36 +18,15 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetApplication",
-    "GetStreamGroup",
-    "GetStreamSession",
-    "GetStreamUrl",
-    "ListApplicationShaderCaches",
-    "ListStreamSessions",
-    "ListStreamSessionsByAccount",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    GetApplication GetStreamGroup GetStreamSession GetStreamUrl ListApplicationShaderCaches ListStreamSessions
+    ListStreamSessionsByAccount ListTagsForResource
 ];
-const SECRET: &[&str] = &["ListStreamUrls"];
+const SECRET: &[&str] = ops![ListStreamUrls];
 
-const MUTATING: &[&str] = &[
-    "AddStreamGroupLocations",
-    "AssociateApplications",
-    "CreateApplication",
-    "CreateStreamGroup",
-    "CreateStreamSessionAdminShell",
-    "CreateStreamSessionConnection",
-    "CreateStreamUrl",
-    "DeleteApplication",
-    "DeleteStreamGroup",
-    "DisassociateApplications",
-    "ExportStreamSessionFiles",
-    "RemoveStreamGroupLocations",
-    "RevokeStreamUrl",
-    "StartStreamSession",
-    "TagResource",
-    "TerminateStreamSession",
-    "UntagResource",
-    "UpdateApplication",
-    "UpdateStreamGroup",
+const MUTATING: &[&str] = ops![
+    AddStreamGroupLocations AssociateApplications CreateApplication CreateStreamGroup CreateStreamSessionAdminShell CreateStreamSessionConnection
+    CreateStreamUrl DeleteApplication DeleteStreamGroup DisassociateApplications ExportStreamSessionFiles RemoveStreamGroupLocations
+    RevokeStreamUrl StartStreamSession TagResource TerminateStreamSession UntagResource UpdateApplication
+    UpdateStreamGroup
 ];

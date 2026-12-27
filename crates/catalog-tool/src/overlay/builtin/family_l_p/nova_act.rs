@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateAct",
             "CreateSession",
             "CreateWorkflowDefinition",
@@ -18,43 +17,27 @@ const GROUPS: &[Group] = &[
             "UpdateAct",
             "UpdateWorkflowRun",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetWorkflowDefinition", "ListActs", "ListWorkflowRuns"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (workflowDefinitionName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetWorkflowRun", "ListSessions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (workflowDefinitionName, workflowRunId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListModels"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (clientCompatibilityVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(
+        &["GetWorkflowDefinition", "ListActs", "ListWorkflowRuns"],
+        "workflowDefinitionName",
+    ),
+    Group::context(
+        &["GetWorkflowRun", "ListSessions"],
+        "workflowDefinitionName, workflowRunId",
+    ),
+    Group::context(&["ListModels"], "clientCompatibilityVersion"),
 ];
 
-const RESOURCES: &[Resource] = &[Resource {
-    operation: "ListWorkflowDefinitions",
-    items: "workflowDefinitionSummaries",
-    id: Id::Arn("workflowDefinitionArn"),
-    scope: Scope::Region,
-    tokens: Some(("nextToken", "nextToken")),
-    query: &["workflowDefinitionArn", "workflowDefinitionName", "status"],
-    tags: None,
-    bindings: &[],
-    fixed: &[],
-}];
+const RESOURCES: &[Resource] = &[Resource::regional_inventory(
+    "ListWorkflowDefinitions",
+    "workflowDefinitionSummaries",
+    Id::Arn("workflowDefinitionArn"),
+    Some(("nextToken", "nextToken")),
+    &["workflowDefinitionArn", "workflowDefinitionName", "status"],
+    None,
+)];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     compile("nova-act", GROUPS, RESOURCES)

@@ -14,4 +14,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 
 const DEFERRED: &[&str] = &[];
 
-const MUTATING: &[&str] = &["JoinStorageSession", "JoinStorageSessionAsViewer"];
+const MUTATING: &[&str] = ops![
+    JoinStorageSession JoinStorageSessionAsViewer
+];

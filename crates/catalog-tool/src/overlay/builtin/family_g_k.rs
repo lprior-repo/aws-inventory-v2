@@ -1,3 +1,7 @@
+macro_rules! ops {
+    ($($operation:ident)*) => { &[$(stringify!($operation)),*] };
+}
+
 mod gamelift;
 mod gameliftstreams;
 mod geo_maps;

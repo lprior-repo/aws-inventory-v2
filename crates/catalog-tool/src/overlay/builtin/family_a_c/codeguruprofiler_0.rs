@@ -6,25 +6,11 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeProfilingGroup",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("profilingGroupName")?,
-                    Binding::From {
-                        operation: name("ListProfilingGroups")?,
-                        path: path("name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("profilingGroupName", "ListProfilingGroups", "name")?,
                 tags: Some(path("tags")?),
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("profilingGroup", "arn", None)?
             },
-        ),
-        (
-            "GetFindingsReportAccountSummary",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is reportSummaries; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns a list of FindingsReportSummary objects that contain analysis results for all profiling groups in your AWS account.",
-            ),
         ),
         (
             "ListProfilingGroups",
@@ -63,3 +49,7 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UntagResource",
     "UpdateProfilingGroup",
 ];
+
+reviewed_deferrals! {
+    "GetFindingsReportAccountSummary" => Output("reportSummaries", "Returns a list of FindingsReportSummary objects that contain analysis results for all profiling groups in your AWS account."),
+}

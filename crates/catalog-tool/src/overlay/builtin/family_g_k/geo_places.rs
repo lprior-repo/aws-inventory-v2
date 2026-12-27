@@ -14,12 +14,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 
 const DEFERRED: &[&str] = &[];
 
-const PAID: &[&str] = &[
-    "Autocomplete",
-    "Geocode",
-    "GetPlace",
-    "ReverseGeocode",
-    "SearchNearby",
-    "SearchText",
-    "Suggest",
+const PAID: &[&str] = ops![
+    Autocomplete Geocode GetPlace ReverseGeocode SearchNearby SearchText
+    Suggest
 ];

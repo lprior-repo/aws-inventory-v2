@@ -64,7 +64,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 fn listing(items: &str, members: &[&str]) -> Result<OperationOverlay, NameError> {
-    let mut plan = policy::enumerate(items, policy::arn("arn")?, Some(("nextToken", "nextToken")))?;
+    let mut plan = policy::enumerate(items, policy::arn("arn")?, policy::NEXT_LOWER)?;
     plan.page_size = Some(25);
     policy::query(plan, members)
 }
@@ -81,7 +81,7 @@ fn image_package_listing() -> Result<OperationOverlay, NameError> {
     let mut plan = policy::enumerate(
         "imagePackageList",
         image_package_identity()?,
-        Some(("nextToken", "nextToken")),
+        policy::NEXT_LOWER,
     )?;
     plan.page_size = Some(25);
     let plan = policy::bind(plan, "imageBuildVersionArn", "ListImages", "arn")?;
@@ -96,76 +96,23 @@ fn image_package_identity() -> Result<Identity, NameError> {
     ]))
 }
 
-const DEFERRED: &[&str] = &[
-    "GetComponentPolicy",
-    "GetContainerRecipePolicy",
-    "GetDistributionConfiguration",
-    "GetImage",
-    "GetImagePipeline",
-    "GetImagePolicy",
-    "GetImageRecipePolicy",
-    "GetInfrastructureConfiguration",
-    "GetLifecycleExecution",
-    "GetLifecyclePolicy",
-    "GetMarketplaceResource",
-    "GetWorkflowExecution",
-    "ListImagePipelineImages",
-    "ListImageScanFindingAggregations",
-    "ListImageScanFindings",
-    "ListLifecycleExecutionResources",
-    "ListLifecycleExecutions",
-    "ListTagsForResource",
-    "ListWaitingWorkflowSteps",
-    "ListWorkflowExecutions",
-    "ListWorkflowStepExecutions",
+const DEFERRED: &[&str] = ops![
+    GetComponentPolicy GetContainerRecipePolicy GetDistributionConfiguration GetImage GetImagePipeline GetImagePolicy
+    GetImageRecipePolicy GetInfrastructureConfiguration GetLifecycleExecution GetLifecyclePolicy GetMarketplaceResource GetWorkflowExecution
+    ListImagePipelineImages ListImageScanFindingAggregations ListImageScanFindings ListLifecycleExecutionResources ListLifecycleExecutions ListTagsForResource
+    ListWaitingWorkflowSteps ListWorkflowExecutions ListWorkflowStepExecutions
 ];
 
-const MUTATING: &[&str] = &[
-    "CancelImageCreation",
-    "CancelLifecycleExecution",
-    "CreateComponent",
-    "CreateContainerRecipe",
-    "CreateDistributionConfiguration",
-    "CreateImage",
-    "CreateImagePipeline",
-    "CreateImageRecipe",
-    "CreateInfrastructureConfiguration",
-    "CreateLifecyclePolicy",
-    "CreateWorkflow",
-    "DeleteComponent",
-    "DeleteContainerRecipe",
-    "DeleteDistributionConfiguration",
-    "DeleteImage",
-    "DeleteImagePipeline",
-    "DeleteImageRecipe",
-    "DeleteInfrastructureConfiguration",
-    "DeleteLifecyclePolicy",
-    "DeleteWorkflow",
-    "DistributeImage",
-    "ImportComponent",
-    "ImportDiskImage",
-    "ImportVmImage",
-    "PutComponentPolicy",
-    "PutContainerRecipePolicy",
-    "PutImagePolicy",
-    "PutImageRecipePolicy",
-    "RetryImage",
-    "SendWorkflowStepAction",
-    "StartImagePipelineExecution",
-    "StartResourceStateUpdate",
-    "TagResource",
-    "UntagResource",
-    "UpdateDistributionConfiguration",
-    "UpdateImagePipeline",
-    "UpdateInfrastructureConfiguration",
-    "UpdateLifecyclePolicy",
+const MUTATING: &[&str] = ops![
+    CancelImageCreation CancelLifecycleExecution CreateComponent CreateContainerRecipe CreateDistributionConfiguration CreateImage
+    CreateImagePipeline CreateImageRecipe CreateInfrastructureConfiguration CreateLifecyclePolicy CreateWorkflow DeleteComponent
+    DeleteContainerRecipe DeleteDistributionConfiguration DeleteImage DeleteImagePipeline DeleteImageRecipe DeleteInfrastructureConfiguration
+    DeleteLifecyclePolicy DeleteWorkflow DistributeImage ImportComponent ImportDiskImage ImportVmImage
+    PutComponentPolicy PutContainerRecipePolicy PutImagePolicy PutImageRecipePolicy RetryImage SendWorkflowStepAction
+    StartImagePipelineExecution StartResourceStateUpdate TagResource UntagResource UpdateDistributionConfiguration UpdateImagePipeline
+    UpdateInfrastructureConfiguration UpdateLifecyclePolicy
 ];
 
-const CONTENT: &[&str] = &[
-    "GetComponent",
-    "GetContainerRecipe",
-    "GetImageRecipe",
-    "GetWorkflow",
-    "GetWorkflowStepExecution",
-    "ListImageBuildVersions",
+const CONTENT: &[&str] = ops![
+    GetComponent GetContainerRecipe GetImageRecipe GetWorkflow GetWorkflowStepExecution ListImageBuildVersions
 ];

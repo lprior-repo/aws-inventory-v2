@@ -1,12 +1,12 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "BatchDescribeEntities",
             "CancelChangeSet",
             "DeleteResourcePolicy",
@@ -16,11 +16,10 @@ const GROUPS: &[Group] = &[
             "TagResource",
             "UntagResource",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "DescribeAssessment",
             "DescribeChangeSet",
             "DescribeEntity",
@@ -30,11 +29,8 @@ const GROUPS: &[Group] = &[
             "ListEntities",
             "ListTagsForResource",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families.",
-        ),
-    },
+        "Entity enumeration requires explicit EntityType dispatch across product, offer and authorization variants; a single fixed type would silently omit entity families.",
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

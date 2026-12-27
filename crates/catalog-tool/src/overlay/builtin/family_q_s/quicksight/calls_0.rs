@@ -1,108 +1,78 @@
 use super::super::construction::{Input, Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListAnalyses",
         items: "AnalysisSummaryList",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("AwsAccountId")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListDashboards",
         items: "DashboardSummaryList",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("AwsAccountId")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListDataSets",
         items: "DataSetSummaries",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("AwsAccountId")],
-        tags: None,
         queryable: &["DataSetId"],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListDataSources",
         items: "DataSources",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("AwsAccountId")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListFolders",
         items: "FolderSummaryList",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("AwsAccountId")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListThemes",
         items: "ThemeSummaryList",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[
             Input::Account("AwsAccountId"),
             Input::String("Type", "CUSTOM"),
         ],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListNamespaces",
         items: "Namespaces",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("AwsAccountId")],
-        tags: None,
         queryable: &["Name"],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListVPCConnections",
         items: "VPCConnectionSummaries",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("AwsAccountId")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListCustomPermissions",
         items: "CustomPermissionsList",
         identity: ResourceIdentity::Arn("Arn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
         input: &[Input::Account("AwsAccountId")],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListApprovalPolicies",
         items: "Policies",
         identity: ResourceIdentity::Arn("PolicyArn"),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
 ];

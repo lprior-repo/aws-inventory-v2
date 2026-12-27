@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateContainer",
             "DeleteContainer",
             "DeleteContainerPolicy",
@@ -23,28 +22,18 @@ const GROUPS: &[Group] = &[
             "TagResource",
             "UntagResource",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::context(
+        &[
             "GetContainerPolicy",
             "GetCorsPolicy",
             "GetLifecyclePolicy",
             "GetMetricPolicy",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ContainerName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Resource); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "ContainerName",
+    ),
+    Group::context(&["ListTagsForResource"], "Resource"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -57,15 +46,15 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "DescribeContainer",
-        items: "Container",
-        id: Id::Arn("ARN"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &["ARN", "Name", "Status"],
-        tags: None,
         bindings: &[("ContainerName", "ListContainers", "Name")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "DescribeContainer",
+            "Container",
+            Id::Arn("ARN"),
+            None,
+            &["ARN", "Name", "Status"],
+            None,
+        )
     },
 ];
 

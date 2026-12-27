@@ -3,27 +3,18 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_arn_query(
-            "ListStreams",
-            "StreamSummaries",
-            "StreamARN",
-            Some(("NextToken", "NextToken")),
-        )?,
+        policy::regional_arn_query("ListStreams", "StreamSummaries", "StreamARN", policy::NEXT)?,
         policy::regional_arn_query(
             "ListChannels",
             "ChannelSummaries",
             "ChannelARN",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         (
             "ListStreamConsumers",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "Consumers",
-                        policy::arn("ConsumerARN")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("Consumers", policy::arn("ConsumerARN")?, policy::NEXT)?,
                     "StreamARN",
                     "ListStreams",
                     "StreamARN",
@@ -56,64 +47,21 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeAccountSettings",
-    "DescribeChannel",
-    "DescribeLimits",
-    "DescribeQueue",
-    "DescribeStream",
-    "DescribeStreamConsumer",
-    "GetResourcePolicy",
-    "ListShards",
-    "ListQueues",
-    "ListTagsForResource",
-    "ListTagsForStream",
+const DEFERRED: &[&str] = ops![
+    DescribeAccountSettings DescribeChannel DescribeLimits DescribeQueue DescribeStream DescribeStreamConsumer
+    GetResourcePolicy ListShards ListQueues ListTagsForResource ListTagsForStream
 ];
 
-const MUTATING: &[&str] = &[
-    "AcknowledgeDeadLetterQueueRecords",
-    "AcknowledgeQueueRecords",
-    "AddTagsToStream",
-    "CreateChannel",
-    "CreateQueue",
-    "CreateStream",
-    "DecreaseStreamRetentionPeriod",
-    "DeleteChannel",
-    "DeleteQueue",
-    "DeleteResourcePolicy",
-    "DeleteStream",
-    "DeregisterStreamConsumer",
-    "DisableEnhancedMonitoring",
-    "EnableEnhancedMonitoring",
-    "IncreaseStreamRetentionPeriod",
-    "MergeShards",
-    "PutRecord",
-    "PutRecords",
-    "PutResourcePolicy",
-    "RegisterStreamConsumer",
-    "RemoveTagsFromStream",
-    "RestoreDeadLetterQueueRecords",
-    "SplitShard",
-    "StartStreamEncryption",
-    "StopStreamEncryption",
-    "SubscribeToShard",
-    "TagResource",
-    "UntagResource",
-    "UpdateAccountSettings",
-    "UpdateChannel",
-    "UpdateDeadLetterQueueRecordsVisibility",
-    "UpdateMaxRecordSize",
-    "UpdateQueue",
-    "UpdateQueueRecordsVisibility",
-    "UpdateShardCount",
-    "UpdateStreamMode",
-    "UpdateStreamRecordDistributionStrategy",
-    "UpdateStreamWarmThroughput",
+const MUTATING: &[&str] = ops![
+    AcknowledgeDeadLetterQueueRecords AcknowledgeQueueRecords AddTagsToStream CreateChannel CreateQueue CreateStream
+    DecreaseStreamRetentionPeriod DeleteChannel DeleteQueue DeleteResourcePolicy DeleteStream DeregisterStreamConsumer
+    DisableEnhancedMonitoring EnableEnhancedMonitoring IncreaseStreamRetentionPeriod MergeShards PutRecord PutRecords
+    PutResourcePolicy RegisterStreamConsumer RemoveTagsFromStream RestoreDeadLetterQueueRecords SplitShard StartStreamEncryption
+    StopStreamEncryption SubscribeToShard TagResource UntagResource UpdateAccountSettings UpdateChannel
+    UpdateDeadLetterQueueRecordsVisibility UpdateMaxRecordSize UpdateQueue UpdateQueueRecordsVisibility UpdateShardCount UpdateStreamMode
+    UpdateStreamRecordDistributionStrategy UpdateStreamWarmThroughput
 ];
 
-const CONTENT: &[&str] = &[
-    "GetRecords",
-    "GetShardIterator",
-    "ReceiveDeadLetterQueueRecords",
-    "ReceiveQueueRecords",
+const CONTENT: &[&str] = ops![
+    GetRecords GetShardIterator ReceiveDeadLetterQueueRecords ReceiveQueueRecords
 ];

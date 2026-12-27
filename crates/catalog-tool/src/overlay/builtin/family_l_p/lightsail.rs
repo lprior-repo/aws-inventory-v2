@@ -104,10 +104,7 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &["CheckSubdomainAvailability"],
-        "Expansion requires request context (subdomainName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["CheckSubdomainAvailability"], "subdomainName"),
     Group::deny(
         &[
             "DownloadDefaultKeyPair",
@@ -119,109 +116,85 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Secret,
     ),
-    Group::defer(
-        &[
-            "GetActiveNames",
-            "GetBlueprints",
-            "GetBucketBundles",
-            "GetBundles",
-            "GetCloudFormationStackRecords",
-            "GetContactMethods",
-            "GetContainerAPIMetadata",
-            "GetContainerServicePowers",
-            "GetDistributionBundles",
-            "GetDistributionLatestCacheReset",
-            "GetExportSnapshotRecords",
-            "GetKeyPairs",
-            "GetLoadBalancerTlsPolicies",
-            "GetOperations",
-            "GetProfile",
-            "GetRegions",
-            "GetRelationalDatabaseBlueprints",
-            "GetRelationalDatabaseBundles",
-            "GetSubdomains",
-            "IsVpcPeered",
-            "PeerVpc",
-            "UnpeerVpc",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
+    Group::summary(&[
+        "GetActiveNames",
+        "GetBlueprints",
+        "GetBucketBundles",
+        "GetBundles",
+        "GetCloudFormationStackRecords",
+        "GetContactMethods",
+        "GetContainerAPIMetadata",
+        "GetContainerServicePowers",
+        "GetDistributionBundles",
+        "GetDistributionLatestCacheReset",
+        "GetExportSnapshotRecords",
+        "GetKeyPairs",
+        "GetLoadBalancerTlsPolicies",
+        "GetOperations",
+        "GetProfile",
+        "GetRegions",
+        "GetRelationalDatabaseBlueprints",
+        "GetRelationalDatabaseBundles",
+        "GetSubdomains",
+        "IsVpcPeered",
+        "PeerVpc",
+        "UnpeerVpc",
+    ]),
+    Group::context(
         &[
             "GetAutoSnapshots",
             "GetOperationsForResource",
             "GetSetupHistory",
         ],
-        "Expansion requires request context (resourceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "resourceName",
     ),
-    Group::defer(
+    Group::context(
         &["GetBucketMetricData"],
-        "Expansion requires request context (bucketName, metricName, startTime, endTime, period, statistics, unit); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "bucketName, metricName, startTime, endTime, period, statistics, unit",
     ),
-    Group::defer(
-        &["GetContainerImages"],
-        "Expansion requires request context (serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["GetContainerImages"], "serviceName"),
     Group::deny(
         &["GetContainerLog", "GetRelationalDatabaseLogEvents"],
         DenyReason::Content,
     ),
-    Group::defer(
+    Group::context(
         &["GetContainerServiceMetricData"],
-        "Expansion requires request context (serviceName, metricName, startTime, endTime, period, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "serviceName, metricName, startTime, endTime, period, statistics",
     ),
-    Group::defer(
-        &["GetCostEstimate"],
-        "Expansion requires request context (resourceName, startTime, endTime); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetCostEstimate"], "resourceName, startTime, endTime"),
+    Group::context(
         &["GetDistributionMetricData"],
-        "Expansion requires request context (distributionName, metricName, startTime, endTime, period, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "distributionName, metricName, startTime, endTime, period, unit, statistics",
     ),
-    Group::defer(
+    Group::context(
         &["GetInstancePortStates", "GetInstanceState"],
-        "Expansion requires request context (instanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "instanceName",
     ),
-    Group::defer(
+    Group::context(
         &["GetInstanceMetricData"],
-        "Expansion requires request context (instanceName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "instanceName, metricName, period, startTime, endTime, unit, statistics",
     ),
-    Group::defer(
-        &["GetKeyPair"],
-        "Expansion requires request context (keyPairName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetLoadBalancerTlsCertificates"],
-        "Expansion requires request context (loadBalancerName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetKeyPair"], "keyPairName"),
+    Group::context(&["GetLoadBalancerTlsCertificates"], "loadBalancerName"),
+    Group::context(
         &["GetLoadBalancerMetricData"],
-        "Expansion requires request context (loadBalancerName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "loadBalancerName, metricName, period, startTime, endTime, unit, statistics",
     ),
-    Group::defer(
-        &["GetOperation"],
-        "Expansion requires request context (operationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetOperation"], "operationId"),
+    Group::context(
         &[
             "GetRelationalDatabaseEvents",
             "GetRelationalDatabaseLogStreams",
             "GetRelationalDatabaseParameters",
         ],
-        "Expansion requires request context (relationalDatabaseName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "relationalDatabaseName",
     ),
-    Group::defer(
+    Group::context(
         &["GetRelationalDatabaseMetricData"],
-        "Expansion requires request context (relationalDatabaseName, metricName, period, startTime, endTime, unit, statistics); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "relationalDatabaseName, metricName, period, startTime, endTime, unit, statistics",
     ),
-    Group::defer(
-        &["OpenInstancePublicPorts"],
-        "Expansion requires request context (portInfo, instanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["TestAlarm"],
-        "Expansion requires request context (alarmName, state); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["OpenInstancePublicPorts"], "portInfo, instanceName"),
+    Group::context(&["TestAlarm"], "alarmName, state"),
 ];
 
 #[path = "lightsail_resources.rs"]

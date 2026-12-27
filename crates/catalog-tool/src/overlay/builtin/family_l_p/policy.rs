@@ -19,10 +19,16 @@ pub(super) enum Input {
     Filter(&'static str, &'static str, &'static [&'static str]),
 }
 
+pub(super) enum DeferReason {
+    Context(&'static str),
+    Summary,
+    Detail(&'static str),
+}
+
 pub(super) struct Group {
     pub operations: &'static [&'static str],
     pub class: OverlayClass,
-    pub reason: Option<&'static str>,
+    pub reason: Option<DeferReason>,
 }
 
 impl Group {
@@ -38,7 +44,38 @@ impl Group {
         Self {
             operations,
             class: OverlayClass::Defer,
-            reason: Some(reason),
+            reason: Some(DeferReason::Detail(reason)),
+        }
+    }
+
+    pub(super) const fn context(operations: &'static [&'static str], fields: &'static str) -> Self {
+        Self {
+            operations,
+            class: OverlayClass::Defer,
+            reason: Some(DeferReason::Context(fields)),
+        }
+    }
+
+    pub(super) const fn summary(operations: &'static [&'static str]) -> Self {
+        Self {
+            operations,
+            class: OverlayClass::Defer,
+            reason: Some(DeferReason::Summary),
+        }
+    }
+}
+
+impl DeferReason {
+    fn render(&self) -> String {
+        match self {
+            DeferReason::Context(fields) => format!(
+                "Expansion requires request context ({fields}); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+            ),
+            DeferReason::Summary => {
+                "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract."
+                    .to_owned()
+            }
+            DeferReason::Detail(reason) => (*reason).to_owned(),
         }
     }
 }
@@ -64,11 +101,45 @@ impl Resource {
         query: &'static [&'static str],
         tags: Option<&'static str>,
     ) -> Self {
+        Self::scoped_inventory(operation, items, id, Scope::Region, tokens, query, tags)
+    }
+
+    pub(super) const fn account_inventory(
+        operation: &'static str,
+        items: &'static str,
+        id: Id,
+        tokens: Option<(&'static str, &'static str)>,
+        query: &'static [&'static str],
+        tags: Option<&'static str>,
+    ) -> Self {
+        Self::scoped_inventory(operation, items, id, Scope::Account, tokens, query, tags)
+    }
+
+    pub(super) const fn home_region_inventory(
+        operation: &'static str,
+        items: &'static str,
+        id: Id,
+        tokens: Option<(&'static str, &'static str)>,
+        query: &'static [&'static str],
+        tags: Option<&'static str>,
+    ) -> Self {
+        Self::scoped_inventory(operation, items, id, Scope::HomeRegion, tokens, query, tags)
+    }
+
+    const fn scoped_inventory(
+        operation: &'static str,
+        items: &'static str,
+        id: Id,
+        scope: Scope,
+        tokens: Option<(&'static str, &'static str)>,
+        query: &'static [&'static str],
+        tags: Option<&'static str>,
+    ) -> Self {
         Self {
             operation,
             items,
             id,
-            scope: Scope::Region,
+            scope,
             tokens,
             query,
             tags,
@@ -87,7 +158,7 @@ pub(super) fn compile(
         group.operations.iter().map(|operation| {
             let policy = OperationOverlay {
                 class: Some(group.class),
-                defer_reason: group.reason.map(str::to_owned),
+                defer_reason: group.reason.as_ref().map(DeferReason::render),
                 ..empty()
             };
             Ok((*operation, policy))

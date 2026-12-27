@@ -59,15 +59,12 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &[
-            "GetAccountSettings",
-            "GetResourcesSummary",
-            "ListDeployments",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
+    Group::summary(&[
+        "GetAccountSettings",
+        "GetResourcesSummary",
+        "ListDeployments",
+    ]),
+    Group::context(
         &[
             "GetComponent",
             "GetEnvironment",
@@ -75,75 +72,60 @@ const GROUPS: &[Group] = &[
             "GetService",
             "GetServiceTemplate",
         ],
-        "Expansion requires request context (name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "name",
     ),
-    Group::defer(
-        &["GetDeployment", "GetEnvironmentAccountConnection"],
-        "Expansion requires request context (id); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetDeployment", "GetEnvironmentAccountConnection"], "id"),
+    Group::context(
         &["GetEnvironmentTemplateVersion", "GetServiceTemplateVersion"],
-        "Expansion requires request context (templateName, majorVersion, minorVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "templateName, majorVersion, minorVersion",
     ),
-    Group::defer(
-        &["GetRepository"],
-        "Expansion requires request context (provider, name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetRepository"], "provider, name"),
+    Group::context(
         &["GetRepositorySyncStatus"],
-        "Expansion requires request context (repositoryName, repositoryProvider, branch, syncType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "repositoryName, repositoryProvider, branch, syncType",
     ),
-    Group::defer(
-        &["GetServiceInstance"],
-        "Expansion requires request context (name, serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetServiceInstance"], "name, serviceName"),
+    Group::context(
         &[
             "GetServiceInstanceSyncStatus",
             "ListServiceInstanceProvisionedResources",
         ],
-        "Expansion requires request context (serviceName, serviceInstanceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "serviceName, serviceInstanceName",
     ),
-    Group::defer(
+    Group::context(
         &[
             "GetServiceSyncBlockerSummary",
             "GetServiceSyncConfig",
             "ListServicePipelineOutputs",
             "ListServicePipelineProvisionedResources",
         ],
-        "Expansion requires request context (serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "serviceName",
     ),
-    Group::defer(
-        &["GetTemplateSyncConfig"],
-        "Expansion requires request context (templateName, templateType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetTemplateSyncConfig"], "templateName, templateType"),
+    Group::context(
         &["GetTemplateSyncStatus"],
-        "Expansion requires request context (templateName, templateType, templateVersion); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "templateName, templateType, templateVersion",
     ),
-    Group::defer(
+    Group::context(
         &["ListComponentOutputs", "ListComponentProvisionedResources"],
-        "Expansion requires request context (componentName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "componentName",
     ),
-    Group::defer(
+    Group::context(
         &[
             "ListEnvironmentOutputs",
             "ListEnvironmentProvisionedResources",
         ],
-        "Expansion requires request context (environmentName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "environmentName",
     ),
-    Group::defer(
+    Group::context(
         &["ListRepositorySyncDefinitions"],
-        "Expansion requires request context (repositoryName, repositoryProvider, syncType); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "repositoryName, repositoryProvider, syncType",
     ),
-    Group::defer(
+    Group::context(
         &["ListServiceInstanceOutputs"],
-        "Expansion requires request context (serviceInstanceName, serviceName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "serviceInstanceName, serviceName",
     ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[

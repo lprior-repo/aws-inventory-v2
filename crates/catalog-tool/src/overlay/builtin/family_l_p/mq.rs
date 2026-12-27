@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateBroker",
             "CreateConfiguration",
             "CreateTags",
@@ -22,51 +21,20 @@ const GROUPS: &[Group] = &[
             "UpdateConfiguration",
             "UpdateUser",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["DescribeBrokerEngineTypes", "DescribeBrokerInstanceOptions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["DescribeConfiguration", "ListConfigurationRevisions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ConfigurationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeConfigurationRevision"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ConfigurationId, ConfigurationRevision); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeSharedResources", "ListUsers"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (BrokerId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeUser"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (BrokerId, Username); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTags"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::summary(&["DescribeBrokerEngineTypes", "DescribeBrokerInstanceOptions"]),
+    Group::context(
+        &["DescribeConfiguration", "ListConfigurationRevisions"],
+        "ConfigurationId",
+    ),
+    Group::context(
+        &["DescribeConfigurationRevision"],
+        "ConfigurationId, ConfigurationRevision",
+    ),
+    Group::context(&["DescribeSharedResources", "ListUsers"], "BrokerId"),
+    Group::context(&["DescribeUser"], "BrokerId, Username"),
+    Group::context(&["ListTags"], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -94,24 +62,24 @@ const RESOURCES: &[Resource] = &[
         Some("Tags"),
     ),
     Resource {
-        operation: "DescribeBroker",
-        items: "$",
-        id: Id::Arn("BrokerArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "BrokerArn",
-            "BrokerId",
-            "BrokerName",
-            "BrokerState",
-            "EngineType",
-            "HostInstanceType",
-            "PendingHostInstanceType",
-            "StorageType",
-        ],
-        tags: Some("Tags"),
         bindings: &[("BrokerId", "ListBrokers", "BrokerId")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "DescribeBroker",
+            "$",
+            Id::Arn("BrokerArn"),
+            None,
+            &[
+                "BrokerArn",
+                "BrokerId",
+                "BrokerName",
+                "BrokerState",
+                "EngineType",
+                "HostInstanceType",
+                "PendingHostInstanceType",
+                "StorageType",
+            ],
+            Some("Tags"),
+        )
     },
 ];
 

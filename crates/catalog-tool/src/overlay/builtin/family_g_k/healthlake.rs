@@ -10,7 +10,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListFHIRDatastores",
             "DatastorePropertiesList",
             "DatastoreArn",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         (
             "DescribeFHIRDatastore",
@@ -44,7 +44,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                                 maximum: 99,
                             },
                         ]),
-                        Some(("NextToken", "NextToken")),
+                        policy::NEXT,
                     )?,
                     "ProfileId",
                     "ListDataTransformationProfiles",
@@ -74,7 +74,7 @@ fn profiles() -> Result<crate::overlay::OperationOverlay, NameError> {
                 MemberPath::new("SourceFormat")?,
                 MemberPath::new("ProfileId")?,
             ]),
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         &["SourceFormat", "ProfileId", "Version"],
     )?;
@@ -100,31 +100,15 @@ fn profiles() -> Result<crate::overlay::OperationOverlay, NameError> {
     Ok(value)
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeDataTransformationJob",
-    "DescribeFHIRExportJob",
-    "DescribeFHIRImportJob",
-    "ListFHIRExportJobs",
-    "ListFHIRImportJobs",
-    "ListTagsForResource",
-    "ListDataTransformationJobs",
+const DEFERRED: &[&str] = ops![
+    DescribeDataTransformationJob DescribeFHIRExportJob DescribeFHIRImportJob ListFHIRExportJobs ListFHIRImportJobs ListTagsForResource
+    ListDataTransformationJobs
 ];
 
-const MUTATING: &[&str] = &[
-    "CreateDataTransformationProfile",
-    "CreateFHIRDatastore",
-    "DeleteDataTransformationProfile",
-    "DeleteFHIRDatastore",
-    "PublishDataTransformationProfile",
-    "RestoreFHIRDatastore",
-    "StartDataTransformationJob",
-    "StartFHIRExportJob",
-    "StartFHIRImportJob",
-    "TagResource",
-    "UntagResource",
-    "UpdateDataTransformationProfile",
-    "UpdateFHIRDatastore",
-    "UpdateProfileWithAgent",
+const MUTATING: &[&str] = ops![
+    CreateDataTransformationProfile CreateFHIRDatastore DeleteDataTransformationProfile DeleteFHIRDatastore PublishDataTransformationProfile RestoreFHIRDatastore
+    StartDataTransformationJob StartFHIRExportJob StartFHIRImportJob TagResource UntagResource UpdateDataTransformationProfile
+    UpdateFHIRDatastore UpdateProfileWithAgent
 ];
 
-const CONTENT: &[&str] = &["GetDataTransformationProfile"];
+const CONTENT: &[&str] = ops![GetDataTransformationProfile];

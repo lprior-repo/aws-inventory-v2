@@ -16,38 +16,20 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeAffectedAccountsForOrganization",
-    "DescribeEntityAggregates",
-    "DescribeEntityAggregatesForOrganization",
-    "DescribeEventAggregates",
-    "DescribeHealthServiceStatusForOrganization",
-    "DescribeTagKeys",
-    "DescribeTagKeysForOrganization",
-    "DescribeTags",
-    "DescribeTagsForOrganization",
-    "DescribeTagsOnboardingStatus",
-    "DescribeTagsOnboardingStatusForOrganization",
+const DEFERRED: &[&str] = ops![
+    DescribeAffectedAccountsForOrganization DescribeEntityAggregates DescribeEntityAggregatesForOrganization DescribeEventAggregates DescribeHealthServiceStatusForOrganization DescribeTagKeys
+    DescribeTagKeysForOrganization DescribeTags DescribeTagsForOrganization DescribeTagsOnboardingStatus DescribeTagsOnboardingStatusForOrganization
 ];
 
-const MUTATING: &[&str] = &[
-    "ConfigureTags",
-    "ConfigureTagsForOrganization",
-    "DisableHealthServiceAccessForOrganization",
-    "DisableTags",
-    "DisableTagsForOrganization",
-    "EnableHealthServiceAccessForOrganization",
-    "EnableTags",
-    "EnableTagsForOrganization",
+const MUTATING: &[&str] = ops![
+    ConfigureTags ConfigureTagsForOrganization DisableHealthServiceAccessForOrganization DisableTags DisableTagsForOrganization EnableHealthServiceAccessForOrganization
+    EnableTags EnableTagsForOrganization
 ];
 
-const CONTENT: &[&str] = &[
-    "DescribeAffectedEntities",
-    "DescribeAffectedEntitiesForOrganization",
-    "DescribeEventDetails",
-    "DescribeEventDetailsForOrganization",
-    "DescribeEvents",
-    "DescribeEventsForOrganization",
+const CONTENT: &[&str] = ops![
+    DescribeAffectedEntities DescribeAffectedEntitiesForOrganization DescribeEventDetails DescribeEventDetailsForOrganization DescribeEvents DescribeEventsForOrganization
 ];
 
-const REFERENCEDATA: &[&str] = &["DescribeEventTypes", "DescribeServiceLifecycle"];
+const REFERENCEDATA: &[&str] = ops![
+    DescribeEventTypes DescribeServiceLifecycle
+];

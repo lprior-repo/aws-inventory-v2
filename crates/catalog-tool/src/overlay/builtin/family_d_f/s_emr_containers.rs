@@ -1,31 +1,28 @@
-use super::support::{arn_paged, queried, reviewed_with_model_deferrals, tagged};
+use super::support::{entries, karn, op, reviewed_with_model_deferrals, tok};
 use crate::classes::DenyReason;
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "emr-containers",
-        vec![
-            queried(
-                tagged(
-                    arn_paged("ListVirtualClusters", "virtualClusters", "arn", "nextToken")?,
-                    "tags",
-                )?,
-                &["arn", "id", "name", "state", "securityConfigurationId"],
-            )?,
-            queried(
-                tagged(
-                    arn_paged(
-                        "ListSecurityConfigurations",
-                        "securityConfigurations",
-                        "arn",
-                        "nextToken",
-                    )?,
-                    "tags",
-                )?,
-                &["arn", "id", "name"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListVirtualClusters",
+                "virtualClusters",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&["arn", "id", "name", "state", "securityConfigurationId"]),
+            op(
+                "ListSecurityConfigurations",
+                "securityConfigurations",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&["arn", "id", "name"]),
+        ])?,
         &[],
         &[
             ("ListJobTemplates", DenyReason::Content),

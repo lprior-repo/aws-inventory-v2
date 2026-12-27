@@ -1,18 +1,11 @@
 use super::MappingSource;
 use crate::kind_map::{RelationPath, RelationSource};
 
-#[path = "family_g_k/api_only_0.rs"]
-mod api_only_0;
-#[path = "family_g_k/cfn_0.rs"]
-mod cfn_0;
-#[path = "family_g_k/cfn_1.rs"]
-mod cfn_1;
-#[path = "family_g_k/cfn_2.rs"]
-mod cfn_2;
-#[path = "family_g_k/cfn_3.rs"]
-mod cfn_3;
-#[path = "family_g_k/cfn_4.rs"]
-mod cfn_4;
+#[path = "family_g_k/api_only.rs"]
+mod api_only;
+#[path = "family_g_k/cfn.rs"]
+mod cfn;
+
 #[path = "family_g_k/final_children.rs"]
 mod final_children;
 #[path = "family_g_k/final_gamelift_fleets.rs"]
@@ -55,12 +48,8 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
         relations: iam_profiles::RELATIONS,
         ..super::EMPTY
     },
-    MappingSource::only_cfn(cfn_0::ENTRIES),
-    MappingSource::only_cfn(cfn_1::ENTRIES),
-    MappingSource::only_cfn(cfn_2::ENTRIES),
-    MappingSource::only_cfn(cfn_3::ENTRIES),
-    MappingSource::only_cfn(cfn_4::ENTRIES),
-    MappingSource::only_api_only(api_only_0::ENTRIES),
+    MappingSource::only_cfn(cfn::ENTRIES),
+    MappingSource::only_api_only(api_only::ENTRIES),
     MappingSource::only_operations(operations_0::ENTRIES),
     MappingSource::only_operations(operations_1::ENTRIES),
     MappingSource::only_operations(operations_2::ENTRIES),

@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateChallenge",
             "CreateConnector",
             "DeleteChallenge",
@@ -15,35 +14,12 @@ const GROUPS: &[Group] = &[
             "TagResource",
             "UntagResource",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetChallengeMetadata"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ChallengeArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetChallengePassword"],
-        class: OverlayClass::Deny(DenyReason::Secret),
-        reason: None,
-    },
-    Group {
-        operations: &["GetConnector"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ConnectorArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(&["GetChallengeMetadata"], "ChallengeArn"),
+    Group::deny(&["GetChallengePassword"], DenyReason::Secret),
+    Group::context(&["GetConnector"], "ConnectorArn"),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -56,15 +32,15 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "ListChallengeMetadata",
-        items: "Challenges",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "ConnectorArn"],
-        tags: None,
         bindings: &[("ConnectorArn", "ListConnectors", "Arn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListChallengeMetadata",
+            "Challenges",
+            Id::Arn("Arn"),
+            Some(("NextToken", "NextToken")),
+            &["Arn", "ConnectorArn"],
+            None,
+        )
     },
 ];
 

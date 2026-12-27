@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Input, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -26,65 +25,45 @@ const GROUPS: &[Group] = &[
         DenyReason::Mutating,
     ),
     Group::deny(&["GetAccessor"], DenyReason::Secret),
-    Group::defer(
-        &["GetMember"],
-        "Expansion requires request context (NetworkId, MemberId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetNetwork", "ListNodes", "ListProposals"],
-        "Expansion requires request context (NetworkId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetNode"],
-        "Expansion requires request context (NetworkId, NodeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["GetMember"], "NetworkId, MemberId"),
+    Group::context(&["GetNetwork", "ListNodes", "ListProposals"], "NetworkId"),
+    Group::context(&["GetNode"], "NetworkId, NodeId"),
+    Group::context(
         &["GetProposal", "ListProposalVotes"],
-        "Expansion requires request context (NetworkId, ProposalId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "NetworkId, ProposalId",
     ),
-    Group::defer(
-        &["ListInvitations"],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::summary(&["ListInvitations"]),
+    Group::context(&["ListTagsForResource"], "ResourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
+    Resource::regional_inventory(
+        "ListAccessors",
+        "Accessors",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "Id", "Type", "Status", "NetworkType"],
+        None,
+    ),
+    Resource::regional_inventory(
+        "ListNetworks",
+        "Networks",
+        Id::Arn("Arn"),
+        Some(("NextToken", "NextToken")),
+        &["Arn", "Id", "Name", "Status"],
+        None,
+    ),
     Resource {
-        operation: "ListAccessors",
-        items: "Accessors",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Id", "Type", "Status", "NetworkType"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListNetworks",
-        items: "Networks",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Id", "Name", "Status"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListMembers",
-        items: "Members",
-        id: Id::Arn("Arn"),
-        scope: Scope::Region,
-        tokens: Some(("NextToken", "NextToken")),
-        query: &["Arn", "Id", "Name", "Status"],
-        tags: None,
         bindings: &[("NetworkId", "ListNetworks", "Id")],
         fixed: &[Input::Boolean("IsOwned", true)],
+        ..Resource::regional_inventory(
+            "ListMembers",
+            "Members",
+            Id::Arn("Arn"),
+            Some(("NextToken", "NextToken")),
+            &["Arn", "Id", "Name", "Status"],
+            None,
+        )
     },
 ];
 

@@ -17,6 +17,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
 
 const DEFERRED: &[&str] = &[];
 
-const MUTATING: &[&str] = &["SendAlexaOfferToMaster"];
+const MUTATING: &[&str] = ops![SendAlexaOfferToMaster];
 
-const SECRET: &[&str] = &["GetIceServerConfig"];
+const SECRET: &[&str] = ops![GetIceServerConfig];

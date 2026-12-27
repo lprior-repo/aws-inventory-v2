@@ -23,12 +23,6 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             ),
         ),
         (
-            "GetAccountPreferences",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is AccountPreferences; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns AWS Chatbot account preferences.",
-            ),
-        ),
-        (
             "ListAssociations",
             deferred(
                 "Model requires ChatConfiguration. No reviewed complete parent binding and selected-item resource identity is authorized for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resources associated with a channel configuration, for example, a custom action.",
@@ -65,12 +59,6 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListMicrosoftTeamsUserIdentities",
             deferred(
                 "Microsoft Teams user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.",
-            ),
-        ),
-        (
-            "UpdateAccountPreferences",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is AccountPreferences; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates AWS Chatbot account preferences.",
             ),
         ),
     ])
@@ -115,3 +103,8 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateMicrosoftTeamsChannelConfiguration",
     "UpdateSlackChannelConfiguration",
 ];
+
+reviewed_deferrals! {
+    "GetAccountPreferences" => Output("AccountPreferences", "Returns AWS Chatbot account preferences."),
+    "UpdateAccountPreferences" => Output("AccountPreferences", "Updates AWS Chatbot account preferences."),
+}

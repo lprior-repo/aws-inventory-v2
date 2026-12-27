@@ -3,29 +3,24 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_arn_query(
-            "ListConfigs",
-            "configList",
-            "configArn",
-            Some(("nextToken", "nextToken")),
-        )?,
+        policy::regional_arn_query("ListConfigs", "configList", "configArn", policy::NEXT_LOWER)?,
         policy::regional_arn_query(
             "ListDataflowEndpointGroups",
             "dataflowEndpointGroupList",
             "dataflowEndpointGroupArn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         policy::regional_arn_query(
             "ListMissionProfiles",
             "missionProfileList",
             "missionProfileArn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         policy::regional_arn_query(
             "ListSatellites",
             "satellites",
             "satelliteArn",
-            Some(("nextToken", "nextToken")),
+            policy::NEXT_LOWER,
         )?,
         (
             "GetMissionProfile",
@@ -55,44 +50,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeContact",
-    "DescribeContactVersion",
-    "DescribeEphemeris",
-    "GetAgentConfiguration",
-    "GetConfig",
-    "GetDataflowEndpointGroup",
-    "GetMinuteUsage",
-    "GetSatellite",
-    "ListAntennas",
-    "ListContactVersions",
-    "ListContacts",
-    "ListEphemerides",
-    "ListGroundStationReservations",
-    "ListGroundStations",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    DescribeContact DescribeContactVersion DescribeEphemeris GetAgentConfiguration GetConfig GetDataflowEndpointGroup
+    GetMinuteUsage GetSatellite ListAntennas ListContactVersions ListContacts ListEphemerides
+    ListGroundStationReservations ListGroundStations ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "CancelContact",
-    "CreateConfig",
-    "CreateDataflowEndpointGroup",
-    "CreateDataflowEndpointGroupV2",
-    "CreateEphemeris",
-    "CreateMissionProfile",
-    "DeleteConfig",
-    "DeleteDataflowEndpointGroup",
-    "DeleteEphemeris",
-    "DeleteMissionProfile",
-    "RegisterAgent",
-    "ReserveContact",
-    "TagResource",
-    "UntagResource",
-    "UpdateAgentStatus",
-    "UpdateConfig",
-    "UpdateContact",
-    "UpdateEphemeris",
-    "UpdateMissionProfile",
+const MUTATING: &[&str] = ops![
+    CancelContact CreateConfig CreateDataflowEndpointGroup CreateDataflowEndpointGroupV2 CreateEphemeris CreateMissionProfile
+    DeleteConfig DeleteDataflowEndpointGroup DeleteEphemeris DeleteMissionProfile RegisterAgent ReserveContact
+    TagResource UntagResource UpdateAgentStatus UpdateConfig UpdateContact UpdateEphemeris
+    UpdateMissionProfile
 ];
 
-const SECRET: &[&str] = &["GetAgentTaskResponseUrl"];
+const SECRET: &[&str] = ops![GetAgentTaskResponseUrl];

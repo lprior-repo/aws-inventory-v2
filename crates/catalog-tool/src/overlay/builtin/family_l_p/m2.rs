@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CancelBatchJobExecution",
             "CreateApplication",
             "CreateDataSetExportTask",
@@ -25,48 +24,28 @@ const GROUPS: &[Group] = &[
             "UpdateApplication",
             "UpdateEnvironment",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::deny(
+        &[
             "GetApplication",
             "GetApplicationVersion",
             "GetDataSetDetails",
         ],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["GetBatchJobExecution", "ListBatchJobRestartPoints"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (applicationId, executionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDataSetExportTask", "GetDataSetImportTask"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (applicationId, taskId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetDeployment"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (deploymentId, applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetSignedBluinsightsUrl", "ListEngineVersions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &[
+        DenyReason::Content,
+    ),
+    Group::context(
+        &["GetBatchJobExecution", "ListBatchJobRestartPoints"],
+        "applicationId, executionId",
+    ),
+    Group::context(
+        &["GetDataSetExportTask", "GetDataSetImportTask"],
+        "applicationId, taskId",
+    ),
+    Group::context(&["GetDeployment"], "deploymentId, applicationId"),
+    Group::summary(&["GetSignedBluinsightsUrl", "ListEngineVersions"]),
+    Group::context(
+        &[
             "ListApplicationVersions",
             "ListBatchJobDefinitions",
             "ListBatchJobExecutions",
@@ -75,18 +54,9 @@ const GROUPS: &[Group] = &[
             "ListDataSets",
             "ListDeployments",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (applicationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        "applicationId",
+    ),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -125,26 +95,26 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "GetEnvironment",
-        items: "$",
-        id: Id::Arn("environmentArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "environmentArn",
-            "name",
-            "environmentId",
-            "instanceType",
-            "status",
-            "engineType",
-            "vpcId",
-            "loadBalancerArn",
-            "kmsKeyId",
-            "networkType",
-        ],
-        tags: Some("tags"),
         bindings: &[("environmentId", "ListEnvironments", "environmentId")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetEnvironment",
+            "$",
+            Id::Arn("environmentArn"),
+            None,
+            &[
+                "environmentArn",
+                "name",
+                "environmentId",
+                "instanceType",
+                "status",
+                "engineType",
+                "vpcId",
+                "loadBalancerArn",
+                "kmsKeyId",
+                "networkType",
+            ],
+            Some("tags"),
+        )
     },
 ];
 

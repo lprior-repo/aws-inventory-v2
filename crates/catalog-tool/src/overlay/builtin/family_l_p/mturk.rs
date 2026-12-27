@@ -1,12 +1,12 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptQualificationRequest",
             "AssociateQualificationWithWorker",
             "CreateAdditionalAssignmentsForHIT",
@@ -30,11 +30,10 @@ const GROUPS: &[Group] = &[
             "UpdateNotificationSettings",
             "UpdateQualificationType",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "ApproveAssignment",
             "GetAccountBalance",
             "GetQualificationScore",
@@ -46,13 +45,10 @@ const GROUPS: &[Group] = &[
             "ListWorkerBlocks",
             "ListWorkersWithQualificationType",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Worker/assignment/HIT responses contain task questions, answers or worker records; no metadata-only infrastructure enumeration is available.",
+    ),
+    Group::deny(
+        &[
             "GetAssignment",
             "GetFileUploadURL",
             "GetHIT",
@@ -61,9 +57,8 @@ const GROUPS: &[Group] = &[
             "ListHITsForQualificationType",
             "ListReviewableHITs",
         ],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
+        DenyReason::Content,
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

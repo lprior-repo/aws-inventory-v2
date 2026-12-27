@@ -102,11 +102,7 @@ fn detail_rows() -> Result<Vec<(&'static str, crate::overlay::OperationOverlay)>
             "ListCustomRoutingPortMappings",
             account_query(
                 policy::bind(
-                    policy::enumerate(
-                        "PortMappings",
-                        port_mapping_identity()?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("PortMappings", port_mapping_identity()?, policy::NEXT)?,
                     "AcceleratorArn",
                     "ListCustomRoutingAccelerators",
                     "AcceleratorArn",
@@ -177,10 +173,7 @@ fn account_paginated_query(
     identity: Identity,
     member: &str,
 ) -> Result<crate::overlay::OperationOverlay, NameError> {
-    account_query(
-        policy::enumerate(items, identity, Some(("NextToken", "NextToken")))?,
-        &[member],
-    )
+    account_query(policy::enumerate(items, identity, policy::NEXT)?, &[member])
 }
 
 fn child(
@@ -191,11 +184,7 @@ fn child(
 ) -> Result<crate::overlay::OperationOverlay, NameError> {
     account_query(
         policy::bind(
-            policy::enumerate(
-                items,
-                policy::arn(identity)?,
-                Some(("NextToken", "NextToken")),
-            )?,
+            policy::enumerate(items, policy::arn(identity)?, policy::NEXT)?,
             input,
             parent,
             input,
@@ -211,53 +200,16 @@ fn port_mapping_identity() -> Result<Identity, NameError> {
     ]))
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeAcceleratorAttributes",
-    "DescribeCrossAccountAttachment",
-    "DescribeCustomRoutingAccelerator",
-    "DescribeCustomRoutingAcceleratorAttributes",
-    "DescribeCustomRoutingEndpointGroup",
-    "DescribeCustomRoutingListener",
-    "DescribeEndpointGroup",
-    "DescribeListener",
-    "ListCrossAccountResourceAccounts",
-    "ListCrossAccountResources",
-    "ListCustomRoutingPortMappingsByDestination",
+const DEFERRED: &[&str] = ops![
+    DescribeAcceleratorAttributes DescribeCrossAccountAttachment DescribeCustomRoutingAccelerator DescribeCustomRoutingAcceleratorAttributes DescribeCustomRoutingEndpointGroup DescribeCustomRoutingListener
+    DescribeEndpointGroup DescribeListener ListCrossAccountResourceAccounts ListCrossAccountResources ListCustomRoutingPortMappingsByDestination
 ];
 
-const MUTATING: &[&str] = &[
-    "AddCustomRoutingEndpoints",
-    "AddEndpoints",
-    "AdvertiseByoipCidr",
-    "AllowCustomRoutingTraffic",
-    "CreateAccelerator",
-    "CreateCrossAccountAttachment",
-    "CreateCustomRoutingAccelerator",
-    "CreateCustomRoutingEndpointGroup",
-    "CreateCustomRoutingListener",
-    "CreateEndpointGroup",
-    "CreateListener",
-    "DeleteAccelerator",
-    "DeleteCrossAccountAttachment",
-    "DeleteCustomRoutingAccelerator",
-    "DeleteCustomRoutingEndpointGroup",
-    "DeleteCustomRoutingListener",
-    "DeleteEndpointGroup",
-    "DeleteListener",
-    "DenyCustomRoutingTraffic",
-    "DeprovisionByoipCidr",
-    "ProvisionByoipCidr",
-    "RemoveCustomRoutingEndpoints",
-    "RemoveEndpoints",
-    "TagResource",
-    "UntagResource",
-    "UpdateAccelerator",
-    "UpdateAcceleratorAttributes",
-    "UpdateCrossAccountAttachment",
-    "UpdateCustomRoutingAccelerator",
-    "UpdateCustomRoutingAcceleratorAttributes",
-    "UpdateCustomRoutingListener",
-    "UpdateEndpointGroup",
-    "UpdateListener",
-    "WithdrawByoipCidr",
+const MUTATING: &[&str] = ops![
+    AddCustomRoutingEndpoints AddEndpoints AdvertiseByoipCidr AllowCustomRoutingTraffic CreateAccelerator CreateCrossAccountAttachment
+    CreateCustomRoutingAccelerator CreateCustomRoutingEndpointGroup CreateCustomRoutingListener CreateEndpointGroup CreateListener DeleteAccelerator
+    DeleteCrossAccountAttachment DeleteCustomRoutingAccelerator DeleteCustomRoutingEndpointGroup DeleteCustomRoutingListener DeleteEndpointGroup DeleteListener
+    DenyCustomRoutingTraffic DeprovisionByoipCidr ProvisionByoipCidr RemoveCustomRoutingEndpoints RemoveEndpoints TagResource
+    UntagResource UpdateAccelerator UpdateAcceleratorAttributes UpdateCrossAccountAttachment UpdateCustomRoutingAccelerator UpdateCustomRoutingAcceleratorAttributes
+    UpdateCustomRoutingListener UpdateEndpointGroup UpdateListener WithdrawByoipCidr
 ];

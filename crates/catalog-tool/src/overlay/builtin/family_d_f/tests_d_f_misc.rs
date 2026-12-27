@@ -1,7 +1,7 @@
 use crate::overlay;
 use crate::overlay::{
-    Binding, FixedValue, Identity, ItemSelector, MemberPath, OperationName, OverlayClass,
-    Paginator, Scope, ServiceOverlay,
+    Binding, FixedValue, Identity, ItemSelector, MemberPath, OperationName, OverlayClass, Scope,
+    ServiceOverlay,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -73,14 +73,14 @@ fn databrew_identity_uses_required_unique_names_not_optional_arns() -> TestResul
 
 #[test]
 fn selected_scalar_helpers_preserve_strict_request_domains() -> TestResult {
-    use super::support;
-    let entry = support::inventory(
-        "ListChildren",
-        "names",
-        support::key(&["$"])?,
-        Paginator::None,
-    )?;
-    let bound = support::bound(entry.clone(), &[("parent", "ListParents", "$")])?;
+    use super::support::{corr, karn, kkey, op, page, tok2};
+    let children = |identity, paginator| op("ListChildren", "names", identity, paginator);
+    let entry = children(kkey(&["$"]), page());
+    let bound = entry.bind(&[("parent", "ListParents", "$")]).entry()?;
+    assert_eq!(
+        bound.1.identity,
+        Some(Identity::Key(vec![MemberPath::selected("$")?]))
+    );
     assert_eq!(
         bound.1.bind.get(&MemberPath::new("parent")?),
         Some(&Binding::From {
@@ -89,27 +89,36 @@ fn selected_scalar_helpers_preserve_strict_request_domains() -> TestResult {
         })
     );
     assert_eq!(
-        support::arn("$")?,
-        Identity::Arn(MemberPath::selected("$")?)
+        children(karn("$"), page()).entry()?.1.identity,
+        Some(Identity::Arn(MemberPath::selected("$")?))
     );
     assert_eq!(
-        support::queried(entry.clone(), &["$"])?.1.queryable,
+        entry.query(&["$"]).entry()?.1.queryable,
         vec![MemberPath::selected("$")?]
     );
     let error = overlay::NameError {
         value: "$".to_owned(),
     };
     assert_eq!(
-        support::bound(entry.clone(), &[("$", "ListParents", "$")]),
+        entry.bind(&[("$", "ListParents", "$")]).entry(),
         Err(error.clone())
     );
     assert_eq!(
-        support::inherited(entry.clone(), "parent", "ListParents", "$"),
+        entry.inherit(&[("parent", "ListParents", "$")]).entry(),
         Err(error.clone())
     );
-    assert_eq!(support::fixed_integer(entry, "$", 10), Err(error.clone()));
-    assert_eq!(support::correlated(&["$"], &["$"]), Err(error.clone()));
-    assert_eq!(support::token("$", "nextToken"), Err(error.clone()));
-    assert_eq!(support::token("nextToken", "$"), Err(error));
+    assert_eq!(entry.integer("$", 10).entry(), Err(error.clone()));
+    assert_eq!(
+        children(corr(&["$"], &["$"]), page()).entry(),
+        Err(error.clone())
+    );
+    assert_eq!(
+        children(karn("Arn"), tok2("$", "nextToken")).entry(),
+        Err(error.clone())
+    );
+    assert_eq!(
+        children(karn("Arn"), tok2("nextToken", "$")).entry(),
+        Err(error)
+    );
     Ok(())
 }

@@ -6,7 +6,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "ListStreams",
         "streams",
         "streamArn",
-        Some(("nextToken", "nextToken")),
+        policy::NEXT_LOWER,
     )?];
     policy::finish(
         "keyspacesstreams",
@@ -17,6 +17,8 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &["GetStream"];
+const DEFERRED: &[&str] = ops![GetStream];
 
-const CONTENT: &[&str] = &["GetRecords", "GetShardIterator"];
+const CONTENT: &[&str] = ops![
+    GetRecords GetShardIterator
+];

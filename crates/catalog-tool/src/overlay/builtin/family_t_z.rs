@@ -95,7 +95,7 @@ fn paths(values: &[&str]) -> Result<Vec<MemberPath>, NameError> {
     lowering::members(path, values)
 }
 
-fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
+pub(super) fn token(input: &str, output: &str) -> Result<Paginator, NameError> {
     lowering::token(path, input, output)
 }
 
@@ -123,7 +123,7 @@ fn keyed_listing(
     Ok(operation)
 }
 
-fn regional_arn(items: &str, arn: &str) -> Result<OperationOverlay, NameError> {
+pub(super) fn regional_arn(items: &str, arn: &str) -> Result<OperationOverlay, NameError> {
     inventory(
         items,
         Identity::Arn(path(arn)?),
@@ -132,7 +132,7 @@ fn regional_arn(items: &str, arn: &str) -> Result<OperationOverlay, NameError> {
     )
 }
 
-fn bind(
+pub(super) fn bind(
     operation: &mut OperationOverlay,
     input: &str,
     parent: &str,
@@ -143,99 +143,87 @@ fn bind(
     operation.bind.insert(input, binding);
     Ok(())
 }
+
+pub(super) const TAG_ONLY_DEFERRED: &str = "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.";
+
+pub(super) const AGGREGATE_DEFERRED: &str = "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.";
+
+pub(super) enum Policy {
+    Mutating,
+    Content,
+    Secret,
+    ReferenceData,
+    Missing(&'static str),
+    Aggregate,
+    TagOnly,
+    Custom(&'static str),
+}
+
+impl Policy {
+    fn compile(&self) -> OperationOverlay {
+        match self {
+            Self::Mutating => deny(DenyReason::Mutating),
+            Self::Content => deny(DenyReason::Content),
+            Self::Secret => deny(DenyReason::Secret),
+            Self::ReferenceData => deny(DenyReason::ReferenceData),
+            Self::Missing(fields) => defer(&format!(
+                "Missing executable inventory binding for {fields}: required parent identifiers or request predicates are not present together in a reviewed enumeration item."
+            )),
+            Self::Aggregate => defer(AGGREGATE_DEFERRED),
+            Self::TagOnly => defer(TAG_ONLY_DEFERRED),
+            Self::Custom(reason) => defer(reason),
+        }
+    }
+}
+
 fn reviewed(
     key: &str,
     mut operations: Vec<(&'static str, OperationOverlay)>,
-    denied: &[(DenyReason, &[&'static str])],
-    deferred: &[(&str, &[&'static str])],
+    rules: &[(&'static str, Policy)],
 ) -> Result<ServiceOverlay, NameError> {
-    operations.extend(
-        denied
-            .iter()
-            .flat_map(|(reason, names)| names.iter().map(|name| (*name, deny(*reason)))),
-    );
-    operations.extend(
-        deferred
-            .iter()
-            .flat_map(|(reason, names)| names.iter().map(|name| (*name, defer(reason)))),
-    );
+    operations.extend(rules.iter().flat_map(|(names, policy)| {
+        names
+            .split_whitespace()
+            .map(move |name| (name, policy.compile()))
+    }));
     super::service(key, operations)
 }
 
 const CELL_ENDPOINT_DEFERRED: &str = "This service requires discovered cell endpoints; the current endpoint transport cannot execute required endpoint discovery.";
 
-fn cell_policy(
-    key: &str,
-    denied: &[(DenyReason, &[&'static str])],
-    deferred: &[&'static str],
-) -> Result<ServiceOverlay, NameError> {
-    reviewed(
-        key,
-        Vec::new(),
-        denied,
-        &[(CELL_ENDPOINT_DEFERRED, deferred)],
-    )
-}
-
 fn timestream_query() -> Result<ServiceOverlay, NameError> {
-    cell_policy(
+    reviewed(
         "timestream-query",
+        Vec::new(),
         &[
             (
-                DenyReason::Mutating,
-                &[
-                    "CancelQuery",
-                    "CreateScheduledQuery",
-                    "DeleteScheduledQuery",
-                    "TagResource",
-                    "UntagResource",
-                    "UpdateAccountSettings",
-                    "UpdateScheduledQuery",
-                ],
+                "CancelQuery CreateScheduledQuery DeleteScheduledQuery TagResource UntagResource UpdateAccountSettings UpdateScheduledQuery",
+                Policy::Mutating,
             ),
-            (DenyReason::ReferenceData, &["DescribeEndpoints"]),
-            (DenyReason::Content, &["DescribeScheduledQuery", "Query"]),
-        ],
-        &[
-            "DescribeAccountSettings",
-            "ExecuteScheduledQuery",
-            "ListScheduledQueries",
-            "ListTagsForResource",
-            "PrepareQuery",
+            ("DescribeEndpoints", Policy::ReferenceData),
+            ("DescribeScheduledQuery Query", Policy::Content),
+            (
+                "DescribeAccountSettings ExecuteScheduledQuery ListScheduledQueries ListTagsForResource PrepareQuery",
+                Policy::Custom(CELL_ENDPOINT_DEFERRED),
+            ),
         ],
     )
 }
 
 fn timestream_write() -> Result<ServiceOverlay, NameError> {
-    cell_policy(
+    reviewed(
         "timestream-write",
+        Vec::new(),
         &[
             (
-                DenyReason::Mutating,
-                &[
-                    "CreateBatchLoadTask",
-                    "CreateDatabase",
-                    "CreateTable",
-                    "DeleteDatabase",
-                    "DeleteTable",
-                    "ResumeBatchLoadTask",
-                    "TagResource",
-                    "UntagResource",
-                    "UpdateDatabase",
-                    "UpdateTable",
-                    "WriteRecords",
-                ],
+                "CreateBatchLoadTask CreateDatabase CreateTable DeleteDatabase DeleteTable ResumeBatchLoadTask TagResource UntagResource UpdateDatabase UpdateTable WriteRecords",
+                Policy::Mutating,
             ),
-            (DenyReason::ReferenceData, &["DescribeEndpoints"]),
-        ],
-        &[
-            "DescribeBatchLoadTask",
-            "DescribeDatabase",
-            "DescribeTable",
-            "ListBatchLoadTasks",
-            "ListDatabases",
-            "ListTables",
-            "ListTagsForResource",
+            ("DescribeEndpoints", Policy::ReferenceData),
+            (
+                "DescribeBatchLoadTask DescribeDatabase DescribeTable ListBatchLoadTasks ListDatabases ListTables ListTagsForResource",
+                Policy::Custom(CELL_ENDPOINT_DEFERRED),
+            ),
         ],
     )
 }

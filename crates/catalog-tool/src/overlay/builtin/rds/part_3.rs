@@ -1,9 +1,8 @@
-use super::super::{empty, lowering::denied, name, path};
-use crate::classes::DenyReason;
+use super::super::lowering::{arn, cursor, from_binding, keys, operations, plan};
+use super::super::path;
 use crate::overlay::{
-    Binding, ContextSource, FixedValue, Identity, IdentityField, ItemSelector, NameError,
-    OperationOverlay, OverlayClass, Paginator, RowOperand, RowPolicy, RowPredicate, RowValueType,
-    Scope, TokenPair,
+    ContextSource, FixedValue, Identity, IdentityField, NameError, OperationOverlay, RowOperand,
+    RowPolicy, RowPredicate, RowValueType,
 };
 
 fn owned_rds_engine() -> Result<RowPolicy, NameError> {
@@ -20,183 +19,64 @@ fn owned_rds_engine() -> Result<RowPolicy, NameError> {
     })
 }
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-("DescribeDBCapacityReservations", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBCapacityReservations")?),
-        page_size: Some(100),
-        tags: Some(path("TagList")?),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::Arn(path("DBCapacityReservationArn")?)),
-        ..empty()
-    }),
-("DescribeDBClusterAutomatedBackups", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBClusterAutomatedBackups")?),
-        page_size: Some(100),
-        tags: Some(path("TagList")?),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::Arn(path("DBClusterAutomatedBackupsArn")?)),
-        ..empty()
-    }),
-("DescribeDBClusterBacktracks", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Requires an Aurora-MySQL-capable parent predicate; the API applies only to Aurora MySQL clusters. Backtrack identity must include DBClusterIdentifier and BacktrackIdentifier.".to_owned()),
-        ..empty()
-    }),
-("DescribeDBClusterEndpoints", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBClusterEndpoints")?),
-        page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::Arn(path("DBClusterEndpointArn")?)),
-        ..empty()
-    }),
-("DescribeDBClusterParameterGroups", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBClusterParameterGroups")?),
-        page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::Arn(path("DBClusterParameterGroupArn")?)),
-        ..empty()
-    }),
-("DescribeDBClusterParameters", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: [(
-            path("DBClusterParameterGroupName")?,
-            Binding::From {
-                operation: name("DescribeDBClusterParameterGroups")?,
-                path: path("DBClusterParameterGroupName")?,
-            },
-        )]
-        .into_iter()
-        .collect(),
-        exclude_response_members: vec![path("Parameters.ParameterValue")?],
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Parameters")?),
-        page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::CorrelatedKey(vec![
+    Ok(operations! {
+        "DescribeDBCapacityReservations" => plan!(
+            Enumerate Region "DBCapacityReservations", arn("DBCapacityReservationArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?)),
+        "DescribeDBClusterAutomatedBackups" => plan!(
+            Enumerate Region "DBClusterAutomatedBackups", arn("DBClusterAutomatedBackupsArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?)),
+        "DescribeDBClusterEndpoints" => plan!(
+            Enumerate Region "DBClusterEndpoints", arn("DBClusterEndpointArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBClusterParameterGroups" => plan!(
+            Enumerate Region "DBClusterParameterGroups", arn("DBClusterParameterGroupArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBClusterParameters" => plan!(Expand Region "Parameters", Identity::CorrelatedKey(vec![
             IdentityField::Request(path("DBClusterParameterGroupName")?),
             IdentityField::Selected(path("ParameterName")?),
-        ])),
-        ..empty()
-    }),
-("DescribeDBClusterSnapshotAttributes", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("The API documents attributes for manual cluster snapshots only. DescribeDBClusterSnapshots also returns automated snapshots; the schema has no parent SnapshotType=manual predicate or merge of DBClusterSnapshotAttributesResult onto the snapshot identity.".to_owned()),
-        ..empty()
-    }),
-("DescribeDBClusterSnapshots", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBClusterSnapshots")?),
-        page_size: Some(100),
-        tags: Some(path("TagList")?),
-        fixed: [(path("IncludeShared")?, FixedValue::Boolean(false)), (path("IncludePublic")?, FixedValue::Boolean(false))].into_iter().collect(),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::Arn(path("DBClusterSnapshotArn")?)),
-        ..empty()
-    }),
-("DescribeDBClusters", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBClusters")?),
-        page_size: Some(100),
-        tags: Some(path("TagList")?),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        row_policy: owned_rds_engine()?,
-        identity: Some(Identity::Key(vec![path("DbClusterResourceId")?])),
-        exclude_response_members: vec![path("DBClusters.PendingModifiedValues.MasterUserPassword")?],
-        ..empty()
-    }),
-("DescribeDBEngineVersions", denied(DenyReason::ReferenceData)),
-("DescribeDBInstanceAutomatedBackups", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBInstanceAutomatedBackups")?),
-        page_size: Some(100),
-        tags: Some(path("TagList")?),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::Key(vec![path("Region")?, path("DbiResourceId")?])),
-        ..empty()
-    }),
-("DescribeDBInstances", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBInstances")?),
-        page_size: Some(100),
-        tags: Some(path("TagList")?),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        row_policy: owned_rds_engine()?,
-        identity: Some(Identity::Key(vec![path("DbiResourceId")?])),
-        exclude_response_members: vec![path("DBInstances.PendingModifiedValues.MasterUserPassword")?],
-        ..empty()
-    }),
-("DescribeDBLogFiles", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("The response contains log metadata (LogFileName, LastWritten, Size), not log bytes. Parent-qualified (DBInstanceIdentifier, LogFileName) identity is required; output lacks DBInstanceIdentifier.".to_owned()),
-        ..empty()
-    }),
-("DescribeDBMajorEngineVersions", denied(DenyReason::ReferenceData)),
-("DescribeDBParameterGroups", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBParameterGroups")?),
-        page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::Arn(path("DBParameterGroupArn")?)),
-        ..empty()
-    }),
-("DescribeDBParameters", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: [(
-            path("DBParameterGroupName")?,
-            Binding::From {
-                operation: name("DescribeDBParameterGroups")?,
-                path: path("DBParameterGroupName")?,
-            },
-        )]
-        .into_iter()
-        .collect(),
-        exclude_response_members: vec![path("Parameters.ParameterValue")?],
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Parameters")?),
-        page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::CorrelatedKey(vec![
+        ]), cursor("Marker", "Marker")?,
+            bind: from_binding("DBClusterParameterGroupName", "DescribeDBClusterParameterGroups", "DBClusterParameterGroupName")?,
+            exclude_response_members: vec![path("Parameters.ParameterValue")?],
+            page_size: Some(100)),
+        "DescribeDBClusterSnapshots" => plan!(
+            Enumerate Region "DBClusterSnapshots", arn("DBClusterSnapshotArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?),
+            fixed: [(path("IncludeShared")?, FixedValue::Boolean(false)), (path("IncludePublic")?, FixedValue::Boolean(false))].into_iter().collect()),
+        "DescribeDBClusters" => plan!(
+            Enumerate Region "DBClusters", keys(&["DbClusterResourceId"])?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?),
+            row_policy: owned_rds_engine()?,
+            exclude_response_members: vec![path("DBClusters.PendingModifiedValues.MasterUserPassword")?]),
+        "DescribeDBInstanceAutomatedBackups" => plan!(
+            Enumerate Region "DBInstanceAutomatedBackups", keys(&["Region", "DbiResourceId"])?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?)),
+        "DescribeDBInstances" => plan!(
+            Enumerate Region "DBInstances", keys(&["DbiResourceId"])?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?),
+            row_policy: owned_rds_engine()?,
+            exclude_response_members: vec![path("DBInstances.PendingModifiedValues.MasterUserPassword")?]),
+        "DescribeDBParameterGroups" => plan!(
+            Enumerate Region "DBParameterGroups", arn("DBParameterGroupArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBParameters" => plan!(Expand Region "Parameters", Identity::CorrelatedKey(vec![
             IdentityField::Request(path("DBParameterGroupName")?),
             IdentityField::Selected(path("ParameterName")?),
-        ])),
-        ..empty()
-    }),
-("DescribeDBProxies", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBProxies")?),
-        page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::Arn(path("DBProxyArn")?)),
-        ..empty()
-    }),
-("DescribeDBProxyEndpoints", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("DBProxyEndpoints")?),
-        page_size: Some(100),
-        paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("Marker")?, optional: false })),
-        identity: Some(Identity::Arn(path("DBProxyEndpointArn")?)),
-        ..empty()
-    }),
-("DescribeDBProxyTargetGroups", denied(DenyReason::Content)),
-("DescribeDBProxyTargets", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Targets describe memberships, not unique standalone DB resources. TargetArn is the DB instance/cluster ARN and can occur under multiple proxies. Needs parent-qualified (DBProxyName, TargetGroupName, TargetArn) identity and membership edges; proxy/group context is absent from output.".to_owned()),
-        ..empty()
+        ]), cursor("Marker", "Marker")?,
+            bind: from_binding("DBParameterGroupName", "DescribeDBParameterGroups", "DBParameterGroupName")?,
+            exclude_response_members: vec![path("Parameters.ParameterValue")?],
+            page_size: Some(100)),
+        "DescribeDBProxies" => plan!(
+            Enumerate Region "DBProxies", arn("DBProxyArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBProxyEndpoints" => plan!(
+            Enumerate Region "DBProxyEndpoints", arn("DBProxyEndpointArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
     })
-    ])
 }

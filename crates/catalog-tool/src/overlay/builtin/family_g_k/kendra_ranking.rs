@@ -6,7 +6,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "ListRescoreExecutionPlans",
         "SummaryItems",
         policy::key("Id")?,
-        Some(("NextToken", "NextToken")),
+        policy::NEXT,
         &["Id"],
     )?];
     policy::finish(
@@ -21,14 +21,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &["DescribeRescoreExecutionPlan", "ListTagsForResource"];
-
-const MUTATING: &[&str] = &[
-    "CreateRescoreExecutionPlan",
-    "DeleteRescoreExecutionPlan",
-    "TagResource",
-    "UntagResource",
-    "UpdateRescoreExecutionPlan",
+const DEFERRED: &[&str] = ops![
+    DescribeRescoreExecutionPlan ListTagsForResource
 ];
 
-const PAID: &[&str] = &["Rescore"];
+const MUTATING: &[&str] = ops![
+    CreateRescoreExecutionPlan DeleteRescoreExecutionPlan TagResource UntagResource UpdateRescoreExecutionPlan
+];
+
+const PAID: &[&str] = ops![Rescore];

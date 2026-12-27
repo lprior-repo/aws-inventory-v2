@@ -2,12 +2,12 @@ use super::policy::{Group, Id, Resource, compile};
 use crate::overlay::{RequestRouting, Scope};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AssociateChannel",
             "AssociateManagedNotificationAccountContact",
             "AssociateManagedNotificationAdditionalChannel",
@@ -30,11 +30,10 @@ const GROUPS: &[Group] = &[
             "UpdateManagedNotificationChannelAssociation",
             "UpdateNotificationConfiguration",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::context(
+        &[
             "GetEventRule",
             "GetManagedNotificationChildEvent",
             "GetManagedNotificationConfiguration",
@@ -43,50 +42,29 @@ const GROUPS: &[Group] = &[
             "GetNotificationEvent",
             "ListTagsForResource",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (arn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetNotificationsAccessForOrganization"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &[
+        "arn",
+    ),
+    Group::summary(&["GetNotificationsAccessForOrganization"]),
+    Group::context(
+        &[
             "ListChannels",
             "ListMemberAccounts",
             "ListOrganizationalUnits",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (notificationConfigurationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListManagedNotificationChildEvents"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (aggregateManagedNotificationEventArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListManagedNotificationEvents"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Managed notification events are event history, not durable notification configuration.",
-        ),
-    },
-    Group {
-        operations: &["ListNotificationEvents"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Notification events are event history, not durable notification configuration.",
-        ),
-    },
+        "notificationConfigurationArn",
+    ),
+    Group::context(
+        &["ListManagedNotificationChildEvents"],
+        "aggregateManagedNotificationEventArn",
+    ),
+    Group::defer(
+        &["ListManagedNotificationEvents"],
+        "Managed notification events are event history, not durable notification configuration.",
+    ),
+    Group::defer(
+        &["ListNotificationEvents"],
+        "Notification events are event history, not durable notification configuration.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -106,49 +84,46 @@ const RESOURCES: &[Resource] = &[
         &["arn", "name"],
         None,
     ),
+    Resource::account_inventory(
+        "ListNotificationHubs",
+        "notificationHubs",
+        Id::Key(&["notificationHubRegion"]),
+        Some(("nextToken", "nextToken")),
+        &["notificationHubRegion"],
+        None,
+    ),
     Resource {
-        operation: "ListNotificationHubs",
-        items: "notificationHubs",
-        id: Id::Key(&["notificationHubRegion"]),
-        scope: Scope::Account,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["notificationHubRegion"],
-        tags: None,
-        bindings: &[],
-        fixed: &[],
-    },
-    Resource {
-        operation: "ListEventRules",
-        items: "eventRules",
-        id: Id::Arn("arn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["arn", "notificationConfigurationArn", "source", "eventType"],
-        tags: None,
         bindings: &[(
             "notificationConfigurationArn",
             "ListNotificationConfigurations",
             "arn",
         )],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListEventRules",
+            "eventRules",
+            Id::Arn("arn"),
+            Some(("nextToken", "nextToken")),
+            &["arn", "notificationConfigurationArn", "source", "eventType"],
+            None,
+        )
     },
     Resource {
-        operation: "ListManagedNotificationChannelAssociations",
-        items: "channelAssociations",
-        id: Id::Correlated(
-            &["managedNotificationConfigurationArn"],
-            &["channelIdentifier"],
-        ),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["channelIdentifier", "channelType"],
-        tags: None,
         bindings: &[(
             "managedNotificationConfigurationArn",
             "ListManagedNotificationConfigurations",
             "arn",
         )],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListManagedNotificationChannelAssociations",
+            "channelAssociations",
+            Id::Correlated(
+                &["managedNotificationConfigurationArn"],
+                &["channelIdentifier"],
+            ),
+            Some(("nextToken", "nextToken")),
+            &["channelIdentifier", "channelType"],
+            None,
+        )
     },
 ];
 

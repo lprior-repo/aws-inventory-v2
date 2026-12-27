@@ -2,24 +2,11 @@ use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        reviewed_missing_binding(
-            "DeleteRule",
-            &["Name"],
-            "Deletes the specified rule. Before you can delete the rule, you must remove all targets, using RemoveTargets . When you delete a rule, incoming events might continue to match to the deleted rule. Allow a short period of time for…",
-        ),
         (
             "DescribeApiDestination",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("Name")?,
-                    Binding::From {
-                        operation: name("ListApiDestinations")?,
-                        path: path("Name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("Name", "ListApiDestinations", "Name")?,
                 queryable: vec![path("ApiDestinationArn")?],
                 ..super::regional_arn("$", "ApiDestinationArn", None)?
             },
@@ -28,15 +15,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeArchive",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("ArchiveName")?,
-                    Binding::From {
-                        operation: name("ListArchives")?,
-                        path: path("ArchiveName")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("ArchiveName", "ListArchives", "ArchiveName")?,
                 queryable: vec![path("ArchiveName")?, path("ArchiveArn")?],
                 ..read(
                     "$",
@@ -50,15 +29,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeConnection",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("Name")?,
-                    Binding::From {
-                        operation: name("ListConnections")?,
-                        path: path("Name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("Name", "ListConnections", "Name")?,
                 queryable: vec![path("Name")?],
                 exclude_response_members: vec![
                     path("AuthParameters.InvocationHttpParameters.BodyParameters.Value")?,
@@ -81,40 +52,22 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "DescribeEventBus",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("Name")?,
-                    Binding::From {
-                        operation: name("ListEventBuses")?,
-                        path: path("Name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("Name", "ListEventBuses", "Name")?,
                 queryable: vec![path("Arn")?],
                 ..super::regional_arn("$", "Arn", None)?
             },
-        ),
-        reviewed_missing_binding(
-            "DescribeRule",
-            &["Name"],
-            "Describes the specified rule. DescribeRule does not list the targets of a rule. To see the targets associated with a rule, use ListTargetsByRule .",
         ),
     ])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        arn_listing(
             "ListApiDestinations",
-            OperationOverlay {
-                queryable: vec![path("ApiDestinationArn")?],
-                ..super::regional_arn(
-                    "ApiDestinations",
-                    "ApiDestinationArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
+            "ApiDestinations",
+            "ApiDestinationArn",
+            "NextToken",
+        )?,
         (
             "ListArchives",
             OperationOverlay {
@@ -127,81 +80,23 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 )?
             },
         ),
-        (
+        arn_listing(
             "ListConnections",
-            OperationOverlay {
-                queryable: vec![path("ConnectionArn")?],
-                ..super::regional_arn(
-                    "Connections",
-                    "ConnectionArn",
-                    Some(("NextToken", "NextToken")),
-                )?
-            },
-        ),
-        (
-            "ListEventBuses",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("EventBuses", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-        (
-            "ListEventSources",
-            OperationOverlay {
-                queryable: vec![path("Arn")?],
-                ..super::regional_arn("EventSources", "Arn", Some(("NextToken", "NextToken")))?
-            },
-        ),
-        (
-            "ListReplays",
-            OperationOverlay {
-                queryable: vec![path("ReplayName")?],
-                ..read(
-                    "Replays",
-                    Identity::Key(vec![path("ReplayName")?]),
-                    Scope::Region,
-                    token("NextToken", "NextToken")?,
-                )?
-            },
-        ),
+            "Connections",
+            "ConnectionArn",
+            "NextToken",
+        )?,
+        arn_listing("ListEventBuses", "EventBuses", "Arn", "NextToken")?,
+        arn_listing("ListEventSources", "EventSources", "Arn", "NextToken")?,
+        key_listing("ListReplays", "Replays", "ReplayName", "NextToken")?,
         (
             "ListRules",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("EventBusName")?,
-                    Binding::From {
-                        operation: name("ListEventBuses")?,
-                        path: path("Name")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("EventBusName", "ListEventBuses", "Name")?,
                 queryable: vec![path("Arn")?],
                 ..super::regional_arn("Rules", "Arn", Some(("NextToken", "NextToken")))?
             },
-        ),
-    ])
-}
-
-pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        (
-            "PutPermission",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Running PutPermission permits the specified Amazon Web Services account or Amazon Web Services organization to put events to the specified event bus . Amazon EventBridge (CloudWatch Events) rules in your account are triggered by…",
-            ),
-        ),
-        reviewed_missing_binding(
-            "PutRule",
-            &["Name"],
-            "Creates or updates the specified rule. Rules are enabled by default, or based on value of the state. You can disable a rule using DisableRule . A single rule watches for events from a single event bus. Events generated by Amazon…",
-        ),
-        (
-            "RemovePermission",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Revokes the permission of another Amazon Web Services account to be able to put events to the specified event bus. Specify the account to revoke by the StatementId value that you associated with the account when you granted it…",
-            ),
         ),
     ])
 }
@@ -243,3 +138,11 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateArchive",
     "UpdateConnection",
 ];
+
+reviewed_deferrals! {
+    "DeleteRule" => Requires(&["Name"], "Deletes the specified rule. Before you can delete the rule, you must remove all targets, using RemoveTargets . When you delete a rule, incoming events might continue to match to the deleted rule. Allow a short period of time for…"),
+    "DescribeRule" => Requires(&["Name"], "Describes the specified rule. DescribeRule does not list the targets of a rule. To see the targets associated with a rule, use ListTargetsByRule ."),
+    "PutPermission" => Output("not an inventory record", "Running PutPermission permits the specified Amazon Web Services account or Amazon Web Services organization to put events to the specified event bus . Amazon EventBridge (CloudWatch Events) rules in your account are triggered by…"),
+    "PutRule" => Requires(&["Name"], "Creates or updates the specified rule. Rules are enabled by default, or based on value of the state. You can disable a rule using DisableRule . A single rule watches for events from a single event bus. Events generated by Amazon…"),
+    "RemovePermission" => Output("not an inventory record", "Revokes the permission of another Amazon Web Services account to be able to put events to the specified event bus. Specify the account to revoke by the StatementId value that you associated with the account when you granted it…"),
+}

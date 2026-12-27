@@ -1,22 +1,16 @@
-use super::support::{arn_paged, bound, queried, reviewed};
+use super::support::{entries, karn, op, reviewed, tok};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
         "dsql",
-        vec![
-            queried(
-                arn_paged("ListClusters", "clusters", "arn", "nextToken")?,
-                &["arn", "identifier"],
-            )?,
-            queried(
-                bound(
-                    arn_paged("ListStreams", "streams", "arn", "nextToken")?,
-                    &[("clusterIdentifier", "ListClusters", "identifier")],
-                )?,
-                &["arn", "clusterIdentifier", "streamIdentifier"],
-            )?,
-        ],
+        entries(&[
+            op("ListClusters", "clusters", karn("arn"), tok("nextToken"))
+                .query(&["arn", "identifier"]),
+            op("ListStreams", "streams", karn("arn"), tok("nextToken"))
+                .bind(&[("clusterIdentifier", "ListClusters", "identifier")])
+                .query(&["arn", "clusterIdentifier", "streamIdentifier"]),
+        ])?,
         &[super::s_dsql_decisions_0::ENTRIES],
         &[],
     )

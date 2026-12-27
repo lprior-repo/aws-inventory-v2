@@ -1,74 +1,58 @@
-use super::support::{inventory, key, key_paged, queried, reviewed_with_model_deferrals};
-use crate::overlay::{FixedValue, NameError, Paginator, ServiceOverlay};
+use super::support::{entries, kkey, op, page, reviewed_with_model_deferrals, tok2};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut domains = queried(
-        inventory(
-            "ListDomainNames",
-            "DomainNames",
-            key(&["DomainName"])?,
-            Paginator::None,
-        )?,
-        &["DomainName", "EngineType"],
-    )?;
-    domains.1.fixed.insert(
-        super::super::path("EngineType")?,
-        FixedValue::String("Elasticsearch".to_owned()),
-    );
     reviewed_with_model_deferrals(
         "elasticsearch-service",
-        vec![
-            domains,
-            queried(
-                key_paged(
-                    "ListVpcEndpoints",
-                    "VpcEndpointSummaryList",
-                    &["VpcEndpointId"],
-                    "NextToken",
-                )?,
-                &["VpcEndpointId", "Status"],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeInboundCrossClusterSearchConnections",
-                    "CrossClusterSearchConnections",
-                    &["CrossClusterSearchConnectionId"],
-                    "NextToken",
-                )?,
-                &["CrossClusterSearchConnectionId"],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeOutboundCrossClusterSearchConnections",
-                    "CrossClusterSearchConnections",
-                    &["CrossClusterSearchConnectionId"],
-                    "NextToken",
-                )?,
-                &["CrossClusterSearchConnectionId"],
-            )?,
-            queried(
-                key_paged(
-                    "DescribePackages",
-                    "PackageDetailsList",
-                    &["PackageID"],
-                    "NextToken",
-                )?,
-                &["PackageID", "PackageName", "PackageType", "PackageStatus"],
-            )?,
-            queried(
-                key_paged(
-                    "DescribeReservedElasticsearchInstances",
-                    "ReservedElasticsearchInstances",
-                    &["ReservedElasticsearchInstanceId"],
-                    "NextToken",
-                )?,
-                &[
-                    "ReservedElasticsearchInstanceId",
-                    "ReservationName",
-                    "State",
-                ],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListDomainNames",
+                "DomainNames",
+                kkey(&["DomainName"]),
+                page(),
+            )
+            .query(&["DomainName", "EngineType"])
+            .string("EngineType", "Elasticsearch"),
+            op(
+                "ListVpcEndpoints",
+                "VpcEndpointSummaryList",
+                kkey(&["VpcEndpointId"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["VpcEndpointId", "Status"]),
+            op(
+                "DescribeInboundCrossClusterSearchConnections",
+                "CrossClusterSearchConnections",
+                kkey(&["CrossClusterSearchConnectionId"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["CrossClusterSearchConnectionId"]),
+            op(
+                "DescribeOutboundCrossClusterSearchConnections",
+                "CrossClusterSearchConnections",
+                kkey(&["CrossClusterSearchConnectionId"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["CrossClusterSearchConnectionId"]),
+            op(
+                "DescribePackages",
+                "PackageDetailsList",
+                kkey(&["PackageID"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&["PackageID", "PackageName", "PackageType", "PackageStatus"]),
+            op(
+                "DescribeReservedElasticsearchInstances",
+                "ReservedElasticsearchInstances",
+                kkey(&["ReservedElasticsearchInstanceId"]),
+                tok2("NextToken", "NextToken"),
+            )
+            .query(&[
+                "ReservedElasticsearchInstanceId",
+                "ReservationName",
+                "State",
+            ]),
+        ])?,
         &[super::s_elasticsearch_service_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,

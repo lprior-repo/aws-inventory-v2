@@ -1,12 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreatePipeline",
             "CreatePipelineEndpoint",
             "DeletePipeline",
@@ -20,49 +20,17 @@ const GROUPS: &[Group] = &[
             "UntagResource",
             "UpdatePipeline",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetPipeline", "GetPipelineBlueprint"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["GetPipelineChangeProgress"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (PipelineName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetResourcePolicy"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListPipelineBlueprints", "ListPipelineEndpointConnections"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (Arn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ValidatePipeline"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (PipelineConfigurationBody); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::deny(
+        &["GetPipeline", "GetPipelineBlueprint"],
+        DenyReason::Content,
+    ),
+    Group::context(&["GetPipelineChangeProgress"], "PipelineName"),
+    Group::context(&["GetResourcePolicy"], "ResourceArn"),
+    Group::summary(&["ListPipelineBlueprints", "ListPipelineEndpointConnections"]),
+    Group::context(&["ListTagsForResource"], "Arn"),
+    Group::context(&["ValidatePipeline"], "PipelineConfigurationBody"),
 ];
 
 const RESOURCES: &[Resource] = &[

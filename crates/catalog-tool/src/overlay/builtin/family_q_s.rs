@@ -1,90 +1,397 @@
 use super::{NameError, ServiceOverlay};
-use crate::classes::DenyReason;
 mod construction;
 mod coverage_plans;
 mod model_diagnostics;
 pub(super) use model_diagnostics::groups as model_deferrals;
-mod qapps;
-mod qbusiness;
-mod qconnect;
-mod quicksight;
-mod ram;
-mod rds_data;
-mod redshift;
-mod redshift_data;
-mod redshift_serverless;
-mod rekognition;
-mod repostspace;
-mod resiliencehub;
-mod resiliencehubv2;
-mod resource_explorer_2;
-mod resource_groups;
-mod resource_groups_tagging_api;
-mod rolesanywhere;
-mod route53_recovery_cluster;
-mod route53_recovery_control_config;
-mod route53_recovery_readiness;
-mod route53globalresolver;
-mod route53profiles;
-mod route53resolver;
-mod route_53_domains;
+macro_rules! reviewed_service {
+    ($name:ident, $key:literal, [$($calls:ident),*], [$($decisions:ident),*]) => {
+        reviewed_service!($name, $key, [$($calls),*], [$($decisions),*], []);
+    };
+    ($name:ident, $key:literal, [$($calls:ident),*], [$($decisions:ident),*], [$($adjustment:expr),*]) => {
+        mod $name {
+            use super::{NameError, ServiceOverlay, construction};
+            $(mod $calls;)*
+            $(mod $decisions;)*
+
+            pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+                let mut service = construction::reviewed(
+                    $key,
+                    &[$($calls::CALLS),*],
+                    &[$($decisions::DECISIONS),*],
+                )?;
+                construction::adjust(&mut service, &[$($adjustment),*])?;
+                Ok(service)
+            }
+        }
+    };
+}
+
+macro_rules! denied_service {
+    ($name:ident, $key:literal, $reason:ident, [$($operation:literal),* $(,)?]) => {
+        mod $name {
+            use super::{NameError, ServiceOverlay, construction};
+            use crate::classes::DenyReason;
+
+            pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
+                construction::denied_only(
+                    $key,
+                    &[(DenyReason::$reason, &[$($operation),*])],
+                )
+            }
+        }
+    };
+}
+
+reviewed_service!(qapps, "qapps", [], [decisions_0]);
+reviewed_service!(
+    qbusiness,
+    "qbusiness",
+    [calls_0],
+    [decisions_0, decisions_1]
+);
+reviewed_service!(qconnect, "qconnect", [calls_0], [decisions_0, decisions_1]);
+reviewed_service!(
+    quicksight,
+    "quicksight",
+    [calls_0],
+    [
+        decisions_0,
+        decisions_1,
+        decisions_2,
+        decisions_3,
+        decisions_4,
+        decisions_5
+    ]
+);
+reviewed_service!(ram, "ram", [calls_0], [decisions_0]);
+reviewed_service!(rds_data, "rds-data", [], [decisions_0]);
+reviewed_service!(
+    redshift,
+    "redshift",
+    [calls_0, calls_1, calls_2],
+    [decisions_0, decisions_1, decisions_2]
+);
+reviewed_service!(redshift_data, "redshift-data", [], [decisions_0]);
+reviewed_service!(
+    redshift_serverless,
+    "redshift-serverless",
+    [calls_0, calls_1],
+    [decisions_0]
+);
+reviewed_service!(
+    rekognition,
+    "rekognition",
+    [calls_0],
+    [decisions_0, decisions_1]
+);
+reviewed_service!(repostspace, "repostspace", [calls_0], [decisions_0]);
+reviewed_service!(
+    resiliencehub,
+    "resiliencehub",
+    [calls_0],
+    [decisions_0, decisions_1]
+);
+reviewed_service!(
+    resiliencehubv2,
+    "resiliencehubv2",
+    [calls_0],
+    [decisions_0, decisions_1]
+);
+reviewed_service!(
+    resource_explorer_2,
+    "resource-explorer-2",
+    [calls_0],
+    [decisions_0]
+);
+reviewed_service!(resource_groups, "resource-groups", [calls_0], [decisions_0]);
+reviewed_service!(
+    resource_groups_tagging_api,
+    "resource-groups-tagging-api",
+    [],
+    [decisions_0]
+);
+reviewed_service!(rolesanywhere, "rolesanywhere", [calls_0], [decisions_0]);
+reviewed_service!(
+    route53_recovery_cluster,
+    "route53-recovery-cluster",
+    [],
+    [decisions_0]
+);
+reviewed_service!(
+    route53_recovery_control_config,
+    "route53-recovery-control-config",
+    [calls_0],
+    [decisions_0]
+);
+reviewed_service!(
+    route53_recovery_readiness,
+    "route53-recovery-readiness",
+    [],
+    [decisions_0]
+);
+reviewed_service!(
+    route53globalresolver,
+    "route53globalresolver",
+    [],
+    [decisions_0]
+);
+reviewed_service!(route53profiles, "route53profiles", [calls_0], [decisions_0]);
+reviewed_service!(
+    route53resolver,
+    "route53resolver",
+    [calls_0, calls_1],
+    [decisions_0, decisions_1],
+    [construction::Adjustment::RowPolicy {
+        operation: "ListFirewallDomainLists",
+        field: "ManagedOwnerName"
+    }]
+);
+reviewed_service!(route_53_domains, "route-53-domains", [], [decisions_0]);
 mod routing_plans;
-mod rtbfabric;
-mod rum;
-mod s3_control;
-mod s3files;
-mod s3outposts;
-mod s3tables;
-mod s3vectors;
-mod sagemaker;
-mod sagemaker_a2i_runtime;
-mod sagemaker_featurestore_runtime;
-mod sagemaker_gateway_runtime;
-mod sagemaker_geospatial;
-mod sagemaker_inference_router_runtime;
-mod sagemaker_metrics;
-mod sagemakerjobruntime;
-mod sagemakertrainingsessionruntime;
-mod savingsplans;
-mod scheduler;
-mod schemas;
-mod secrets_manager;
-mod security_ir;
-mod securityagent;
+reviewed_service!(rtbfabric, "rtbfabric", [calls_0], [decisions_0]);
+reviewed_service!(rum, "rum", [calls_0], [decisions_0]);
+reviewed_service!(
+    s3_control,
+    "s3-control",
+    [calls_0],
+    [decisions_0, decisions_1],
+    [construction::Adjustment::Routing]
+);
+reviewed_service!(s3files, "s3files", [calls_0], [decisions_0]);
+reviewed_service!(s3outposts, "s3outposts", [calls_0], [decisions_0]);
+reviewed_service!(s3tables, "s3tables", [calls_0], [decisions_0]);
+reviewed_service!(s3vectors, "s3vectors", [calls_0], [decisions_0]);
+reviewed_service!(
+    sagemaker,
+    "sagemaker",
+    [
+        calls_0, calls_1, calls_2, calls_3, calls_4, calls_5, calls_7
+    ],
+    [
+        decisions_0,
+        decisions_1,
+        decisions_2,
+        decisions_3,
+        decisions_4,
+        decisions_5,
+        decisions_6
+    ]
+);
+reviewed_service!(
+    sagemaker_a2i_runtime,
+    "sagemaker-a2i-runtime",
+    [],
+    [decisions_0]
+);
+reviewed_service!(
+    sagemaker_featurestore_runtime,
+    "sagemaker-featurestore-runtime",
+    [],
+    [decisions_0]
+);
+denied_service!(
+    sagemaker_gateway_runtime,
+    "sagemaker-gateway-runtime",
+    Content,
+    [
+        "InvokeGlobalInferenceGateway",
+        "InvokeGlobalInferenceGatewayWithResponseStream"
+    ]
+);
+reviewed_service!(
+    sagemaker_geospatial,
+    "sagemaker-geospatial",
+    [calls_0],
+    [decisions_0]
+);
+denied_service!(
+    sagemaker_inference_router_runtime,
+    "sagemaker-inference-router-runtime",
+    Content,
+    ["InvokeInferenceRouter", "InvokeInferenceRouterAsync"]
+);
+reviewed_service!(sagemaker_metrics, "sagemaker-metrics", [], [decisions_0]);
+reviewed_service!(
+    sagemakerjobruntime,
+    "sagemakerjobruntime",
+    [],
+    [decisions_0]
+);
+reviewed_service!(
+    sagemakertrainingsessionruntime,
+    "sagemakertrainingsessionruntime",
+    [],
+    [decisions_0]
+);
+reviewed_service!(savingsplans, "savingsplans", [calls_0], [decisions_0]);
+reviewed_service!(scheduler, "scheduler", [calls_0], [decisions_0]);
+reviewed_service!(schemas, "schemas", [calls_0], [decisions_0]);
+reviewed_service!(secrets_manager, "secrets-manager", [calls_0], [decisions_0]);
+reviewed_service!(security_ir, "security-ir", [calls_0], [decisions_0]);
+reviewed_service!(
+    securityagent,
+    "securityagent",
+    [calls_0],
+    [decisions_0, decisions_1]
+);
 mod securityhub;
-mod securitylake;
-mod serverlessapplicationrepository;
-mod service_catalog;
-mod service_catalog_appregistry;
-mod service_quotas;
-mod servicediscovery;
-mod ses;
-mod sesv2;
-mod shield;
-mod signer;
-mod signer_data;
-mod signin;
-mod simpledbv2;
-mod snow_device_management;
-mod snowball;
-mod socialmessaging;
-mod ssm;
-mod ssm_contacts;
-mod ssm_guiconnect;
-mod ssm_incidents;
-mod ssm_quicksetup;
-mod ssm_sap;
-mod sso;
-mod sso_admin;
-mod sso_oidc;
-mod storage_gateway;
-mod supplychain;
-mod support;
-mod support_app;
-mod supportauthz;
-mod swf;
-mod synthetics;
+reviewed_service!(securitylake, "securitylake", [calls_0], [decisions_0]);
+reviewed_service!(
+    serverlessapplicationrepository,
+    "serverlessapplicationrepository",
+    [calls_0],
+    [decisions_0]
+);
+reviewed_service!(
+    service_catalog,
+    "service-catalog",
+    [calls_0],
+    [decisions_0, decisions_1],
+    [construction::Adjustment::PageSize("ListPortfolios", 20)]
+);
+reviewed_service!(
+    service_catalog_appregistry,
+    "service-catalog-appregistry",
+    [calls_0],
+    [decisions_0]
+);
+reviewed_service!(service_quotas, "service-quotas", [calls_0], [decisions_0]);
+reviewed_service!(
+    servicediscovery,
+    "servicediscovery",
+    [calls_0],
+    [decisions_0]
+);
+reviewed_service!(
+    ses,
+    "ses",
+    [calls_0],
+    [decisions_0, decisions_1],
+    [construction::Adjustment::ExcludeMembers(
+        "ListCustomVerificationEmailTemplates",
+        &["CustomVerificationEmailTemplates.FromEmailAddress"]
+    )]
+);
+reviewed_service!(
+    sesv2,
+    "sesv2",
+    [calls_0, calls_1],
+    [decisions_0, decisions_1],
+    [
+        construction::Adjustment::ExcludeMembers(
+            "ListCustomVerificationEmailTemplates",
+            &["CustomVerificationEmailTemplates.FromEmailAddress"]
+        ),
+        construction::Adjustment::ExcludeMembers(
+            "ListDeliverabilityTestReports",
+            &["DeliverabilityTestReports.FromEmailAddress"]
+        ),
+        construction::Adjustment::PageSize("ListMultiRegionEndpoints", 100)
+    ]
+);
+reviewed_service!(shield, "shield", [calls_0], [decisions_0]);
+reviewed_service!(signer, "signer", [calls_0], [decisions_0]);
+reviewed_service!(signer_data, "signer-data", [], [decisions_0]);
+reviewed_service!(signin, "signin", [], [decisions_0]);
+reviewed_service!(simpledbv2, "simpledbv2", [], [decisions_0]);
+reviewed_service!(
+    snow_device_management,
+    "snow-device-management",
+    [calls_0],
+    [decisions_0]
+);
+reviewed_service!(snowball, "snowball", [calls_0], [decisions_0]);
+reviewed_service!(socialmessaging, "socialmessaging", [calls_0], [decisions_0]);
+reviewed_service!(
+    ssm,
+    "ssm",
+    [calls_0, calls_1],
+    [decisions_0, decisions_1, decisions_2],
+    [construction::Adjustment::ExcludeMembers(
+        "ListAssociationVersions",
+        &["AssociationVersions.Parameters"]
+    )]
+);
+reviewed_service!(
+    ssm_contacts,
+    "ssm-contacts",
+    [calls_0],
+    [decisions_0],
+    [construction::Adjustment::ExcludeMembers(
+        "ListContactChannels",
+        &["ContactChannels.DeliveryAddress.SimpleAddress"]
+    )]
+);
+reviewed_service!(ssm_guiconnect, "ssm-guiconnect", [], [decisions_0]);
+reviewed_service!(ssm_incidents, "ssm-incidents", [calls_0], [decisions_0]);
+reviewed_service!(ssm_quicksetup, "ssm-quicksetup", [], [decisions_0]);
+reviewed_service!(ssm_sap, "ssm-sap", [calls_0], [decisions_0]);
+reviewed_service!(sso, "sso", [], [decisions_0]);
+reviewed_service!(
+    sso_admin,
+    "sso-admin",
+    [calls_0],
+    [decisions_0, decisions_1]
+);
+reviewed_service!(sso_oidc, "sso-oidc", [], [decisions_0]);
+reviewed_service!(
+    storage_gateway,
+    "storage-gateway",
+    [calls_0],
+    [decisions_0, decisions_1]
+);
+reviewed_service!(supplychain, "supplychain", [calls_0], [decisions_0]);
+reviewed_service!(support, "support", [], [decisions_0]);
+reviewed_service!(support_app, "support-app", [calls_0], [decisions_0]);
+reviewed_service!(supportauthz, "supportauthz", [], [decisions_0]);
+reviewed_service!(swf, "swf", [], [decisions_0]);
+reviewed_service!(synthetics, "synthetics", [calls_0], [decisions_0]);
 mod tag_plans;
+denied_service!(
+    rbin,
+    "rbin",
+    Mutating,
+    [
+        "CreateRule",
+        "DeleteRule",
+        "TagResource",
+        "UntagResource",
+        "UpdateRule"
+    ]
+);
+denied_service!(
+    sagemaker_edge,
+    "sagemaker-edge",
+    Mutating,
+    ["SendHeartbeat"]
+);
+denied_service!(
+    sagemaker_runtime,
+    "sagemaker-runtime",
+    Paid,
+    [
+        "InvokeEndpoint",
+        "InvokeEndpointAsync",
+        "InvokeEndpointWithResponseStream"
+    ]
+);
+denied_service!(
+    sagemaker_runtime_http2,
+    "sagemaker-runtime-http2",
+    Paid,
+    ["InvokeEndpointWithBidirectionalStream"]
+);
+denied_service!(
+    sustainability,
+    "sustainability",
+    Content,
+    [
+        "GetEstimatedCarbonEmissions",
+        "GetEstimatedCarbonEmissionsDimensionValues",
+        "GetEstimatedWaterAllocation",
+        "GetEstimatedWaterAllocationDimensionValues"
+    ]
+);
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     [
@@ -93,19 +400,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
         qconnect::overlay(),
         quicksight::overlay(),
         ram::overlay(),
-        construction::denied_only(
-            "rbin",
-            &[(
-                DenyReason::Mutating,
-                &[
-                    "CreateRule",
-                    "DeleteRule",
-                    "TagResource",
-                    "UntagResource",
-                    "UpdateRule",
-                ],
-            )],
-        ),
+        rbin::overlay(),
         rds_data::overlay(),
         redshift::overlay(),
         redshift_data::overlay(),
@@ -134,28 +429,12 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
         s3vectors::overlay(),
         sagemaker::overlay(),
         sagemaker_a2i_runtime::overlay(),
-        construction::denied_only(
-            "sagemaker-edge",
-            &[(DenyReason::Mutating, &["SendHeartbeat"])],
-        ),
+        sagemaker_edge::overlay(),
         sagemaker_featurestore_runtime::overlay(),
         sagemaker_geospatial::overlay(),
         sagemaker_metrics::overlay(),
-        construction::denied_only(
-            "sagemaker-runtime",
-            &[(
-                DenyReason::Paid,
-                &[
-                    "InvokeEndpoint",
-                    "InvokeEndpointAsync",
-                    "InvokeEndpointWithResponseStream",
-                ],
-            )],
-        ),
-        construction::denied_only(
-            "sagemaker-runtime-http2",
-            &[(DenyReason::Paid, &["InvokeEndpointWithBidirectionalStream"])],
-        ),
+        sagemaker_runtime::overlay(),
+        sagemaker_runtime_http2::overlay(),
         sagemaker_gateway_runtime::overlay(),
         sagemaker_inference_router_runtime::overlay(),
         sagemakerjobruntime::overlay(),
@@ -197,18 +476,7 @@ pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
         support::overlay(),
         support_app::overlay(),
         supportauthz::overlay(),
-        construction::denied_only(
-            "sustainability",
-            &[(
-                DenyReason::Content,
-                &[
-                    "GetEstimatedCarbonEmissions",
-                    "GetEstimatedCarbonEmissionsDimensionValues",
-                    "GetEstimatedWaterAllocation",
-                    "GetEstimatedWaterAllocationDimensionValues",
-                ],
-            )],
-        ),
+        sustainability::overlay(),
         swf::overlay(),
         synthetics::overlay(),
     ]

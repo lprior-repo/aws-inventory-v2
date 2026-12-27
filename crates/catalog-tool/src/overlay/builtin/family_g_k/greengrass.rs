@@ -13,100 +13,24 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetAssociatedRole",
-    "GetBulkDeploymentStatus",
-    "GetConnectivityInfo",
-    "GetConnectorDefinition",
-    "GetConnectorDefinitionVersion",
-    "GetCoreDefinition",
-    "GetCoreDefinitionVersion",
-    "GetDeploymentStatus",
-    "GetDeviceDefinition",
-    "GetDeviceDefinitionVersion",
-    "GetFunctionDefinition",
-    "GetFunctionDefinitionVersion",
-    "GetGroup",
-    "GetGroupCertificateAuthority",
-    "GetGroupCertificateConfiguration",
-    "GetGroupVersion",
-    "GetLoggerDefinition",
-    "GetLoggerDefinitionVersion",
-    "GetResourceDefinition",
-    "GetResourceDefinitionVersion",
-    "GetServiceRoleForAccount",
-    "GetSubscriptionDefinition",
-    "GetSubscriptionDefinitionVersion",
-    "GetThingRuntimeConfiguration",
-    "ListBulkDeployments",
-    "ListBulkDeploymentDetailedReports",
-    "ListConnectorDefinitions",
-    "ListConnectorDefinitionVersions",
-    "ListCoreDefinitions",
-    "ListCoreDefinitionVersions",
-    "ListDeviceDefinitions",
-    "ListDeviceDefinitionVersions",
-    "ListDeployments",
-    "ListFunctionDefinitions",
-    "ListFunctionDefinitionVersions",
-    "ListGroupCertificateAuthorities",
-    "ListGroups",
-    "ListGroupVersions",
-    "ListLoggerDefinitions",
-    "ListLoggerDefinitionVersions",
-    "ListResourceDefinitions",
-    "ListResourceDefinitionVersions",
-    "ListSubscriptionDefinitions",
-    "ListSubscriptionDefinitionVersions",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    GetAssociatedRole GetBulkDeploymentStatus GetConnectivityInfo GetConnectorDefinition GetConnectorDefinitionVersion GetCoreDefinition
+    GetCoreDefinitionVersion GetDeploymentStatus GetDeviceDefinition GetDeviceDefinitionVersion GetFunctionDefinition GetFunctionDefinitionVersion
+    GetGroup GetGroupCertificateAuthority GetGroupCertificateConfiguration GetGroupVersion GetLoggerDefinition GetLoggerDefinitionVersion
+    GetResourceDefinition GetResourceDefinitionVersion GetServiceRoleForAccount GetSubscriptionDefinition GetSubscriptionDefinitionVersion GetThingRuntimeConfiguration
+    ListBulkDeployments ListBulkDeploymentDetailedReports ListConnectorDefinitions ListConnectorDefinitionVersions ListCoreDefinitions ListCoreDefinitionVersions
+    ListDeviceDefinitions ListDeviceDefinitionVersions ListDeployments ListFunctionDefinitions ListFunctionDefinitionVersions ListGroupCertificateAuthorities
+    ListGroups ListGroupVersions ListLoggerDefinitions ListLoggerDefinitionVersions ListResourceDefinitions ListResourceDefinitionVersions
+    ListSubscriptionDefinitions ListSubscriptionDefinitionVersions ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateRoleToGroup",
-    "AssociateServiceRoleToAccount",
-    "CreateConnectorDefinition",
-    "CreateConnectorDefinitionVersion",
-    "CreateCoreDefinition",
-    "CreateCoreDefinitionVersion",
-    "CreateDeployment",
-    "CreateDeviceDefinition",
-    "CreateDeviceDefinitionVersion",
-    "CreateFunctionDefinition",
-    "CreateFunctionDefinitionVersion",
-    "CreateGroup",
-    "CreateGroupCertificateAuthority",
-    "CreateGroupVersion",
-    "CreateLoggerDefinition",
-    "CreateLoggerDefinitionVersion",
-    "CreateResourceDefinition",
-    "CreateResourceDefinitionVersion",
-    "CreateSoftwareUpdateJob",
-    "CreateSubscriptionDefinition",
-    "CreateSubscriptionDefinitionVersion",
-    "DeleteConnectorDefinition",
-    "DeleteCoreDefinition",
-    "DeleteDeviceDefinition",
-    "DeleteFunctionDefinition",
-    "DeleteGroup",
-    "DeleteLoggerDefinition",
-    "DeleteResourceDefinition",
-    "DeleteSubscriptionDefinition",
-    "DisassociateRoleFromGroup",
-    "DisassociateServiceRoleFromAccount",
-    "ResetDeployments",
-    "StartBulkDeployment",
-    "StopBulkDeployment",
-    "TagResource",
-    "UntagResource",
-    "UpdateConnectivityInfo",
-    "UpdateConnectorDefinition",
-    "UpdateCoreDefinition",
-    "UpdateDeviceDefinition",
-    "UpdateFunctionDefinition",
-    "UpdateGroup",
-    "UpdateGroupCertificateConfiguration",
-    "UpdateLoggerDefinition",
-    "UpdateResourceDefinition",
-    "UpdateSubscriptionDefinition",
-    "UpdateThingRuntimeConfiguration",
+const MUTATING: &[&str] = ops![
+    AssociateRoleToGroup AssociateServiceRoleToAccount CreateConnectorDefinition CreateConnectorDefinitionVersion CreateCoreDefinition CreateCoreDefinitionVersion
+    CreateDeployment CreateDeviceDefinition CreateDeviceDefinitionVersion CreateFunctionDefinition CreateFunctionDefinitionVersion CreateGroup
+    CreateGroupCertificateAuthority CreateGroupVersion CreateLoggerDefinition CreateLoggerDefinitionVersion CreateResourceDefinition CreateResourceDefinitionVersion
+    CreateSoftwareUpdateJob CreateSubscriptionDefinition CreateSubscriptionDefinitionVersion DeleteConnectorDefinition DeleteCoreDefinition DeleteDeviceDefinition
+    DeleteFunctionDefinition DeleteGroup DeleteLoggerDefinition DeleteResourceDefinition DeleteSubscriptionDefinition DisassociateRoleFromGroup
+    DisassociateServiceRoleFromAccount ResetDeployments StartBulkDeployment StopBulkDeployment TagResource UntagResource
+    UpdateConnectivityInfo UpdateConnectorDefinition UpdateCoreDefinition UpdateDeviceDefinition UpdateFunctionDefinition UpdateGroup
+    UpdateGroupCertificateConfiguration UpdateLoggerDefinition UpdateResourceDefinition UpdateSubscriptionDefinition UpdateThingRuntimeConfiguration
 ];

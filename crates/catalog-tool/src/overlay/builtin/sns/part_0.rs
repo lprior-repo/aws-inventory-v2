@@ -1,5 +1,5 @@
-use super::super::{empty, lowering, name, path};
-use crate::classes::DenyReason;
+use super::super::lowering::{arn, cursor, keys, operations, plan};
+use super::super::{empty, name, path};
 use crate::overlay::{
     ArnResourceKind, Binding, Identity, IdentityBranch, IdentityChoice, IdentityField,
     IdentityLeaf, IdentityPredicate, ItemSelector, MapKeyExclusion, NameError, OperationOverlay,
@@ -8,25 +8,13 @@ use crate::overlay::{
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-("ListTopics", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Topics")?),
-        identity: Some(Identity::Arn(path("TopicArn")?)),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
-        ..empty()
-    }),
-("ListOriginationNumbers", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("PhoneNumbers")?),
-        page_size: Some(30),
-        identity: Some(Identity::Key(vec![path("Iso2CountryCode")?, path("PhoneNumber")?])),
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
-        ..empty()
-    }),
-("GetTopicAttributes", OperationOverlay {
+    Ok(operations! {
+        "ListTopics" => plan!(
+            Enumerate Region "Topics", arn("TopicArn")?, cursor("NextToken", "NextToken")?),
+        "ListOriginationNumbers" => plan!(
+            Enumerate Region "PhoneNumbers", keys(&["Iso2CountryCode", "PhoneNumber"])?, cursor("NextToken", "NextToken")?,
+            page_size: Some(30)),
+        "GetTopicAttributes" => OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
         items: Some(ItemSelector::Root),
@@ -37,8 +25,8 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
             .collect::<Result<Vec<_>, NameError>>()?,
         paginator: Some(Paginator::None),
         ..empty()
-    }),
-("GetDataProtectionPolicy", OperationOverlay {
+    },
+        "GetDataProtectionPolicy" => OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
         items: Some(ItemSelector::Root),
@@ -46,14 +34,14 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         bind: std::collections::BTreeMap::from([(path("ResourceArn")?, Binding::From { operation: name("ListTopics")?, path: path("TopicArn")? })]),
         paginator: Some(Paginator::None),
         ..empty()
-    }),
-("ListTagsForResource", TagEndpoint {
+    },
+        "ListTagsForResource" => TagEndpoint {
         parents: vec![TagEndpointParent { operation: name("ListTopics")?, request: TagEndpointRequest::Member { input: path("ResourceArn")?, parent: path("TopicArn")? } }],
         selector: TagEndpointSelector::List { path: path("Tags")?, key: path("Key")?, value: path("Value")? },
-    }.operation(Scope::Region, Paginator::None)?),
-("ListSubscriptions", subscriptions(None)?),
-("ListSubscriptionsByTopic", subscriptions(Some("ListTopics"))?),
-("GetSubscriptionAttributes", OperationOverlay {
+    }.operation(Scope::Region, Paginator::None)?,
+        "ListSubscriptions" => subscriptions(None)?,
+        "ListSubscriptionsByTopic" => subscriptions(Some("ListTopics"))?,
+        "GetSubscriptionAttributes" => OperationOverlay {
         class: Some(OverlayClass::Expand),
         scope: Some(Scope::Region),
         items: Some(ItemSelector::Root),
@@ -62,40 +50,11 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         bind: std::collections::BTreeMap::from([(path("SubscriptionArn")?, Binding::FromArn { operation: name("ListSubscriptions")?, path: path("SubscriptionArn")?, arn_service: "sns".to_owned(), resource_kind: ArnResourceKind::SnsSubscription })]),
         paginator: Some(Paginator::None),
         ..empty()
-    }),
-("GetSMSAttributes", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Safe SMS settings return an attributes map with no stable identity. Needs account-region singleton identity and regional settings kind; runtime compiler rejects Identity::Template. Future request can explicitly select MonthlySpendLimit, DeliveryStatusIAMRole, DeliveryStatusSuccessSamplingRate, DefaultSenderID, DefaultSMSType and UsageReportS3Bucket; bucket names do not authorize reading usage-report content.".to_owned()),
-        ..empty()
-    }),
-("GetSMSSandboxAccountStatus", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Read-only regional account status returns only IsInSandbox. Needs account-region singleton identity and settings kind; IsInSandbox is mutable status, not identity, and runtime compiler rejects Identity::Template.".to_owned()),
-        ..empty()
-    }),
-("ListPlatformApplications", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("PlatformApplications")?),
-        identity: Some(Identity::Arn(path("PlatformApplicationArn")?)),
-        exclude_response_members: vec![path("PlatformApplications.Attributes")?],
-        paginator: Some(Paginator::Token(TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false })),
-        ..empty()
-    }),
-("GetPlatformApplicationAttributes", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("ListPlatformApplications now safely discovers parent ARNs by omitting Attributes. This detail output contains only the open Attributes map: whole-member omission would leave no metadata, while selective map-key allowlisting and request-bound identity/parent enrichment remain unsupported. Arbitrary attribute values are not proven safe.".to_owned()),
-        ..empty()
-    }),
-("GetEndpointAttributes", lowering::denied(DenyReason::Content)),
-("ListEndpointsByPlatformApplication", lowering::denied(DenyReason::Content)),
-("ListPhoneNumbersOptedOut", lowering::denied(DenyReason::Content)),
-("ListSMSSandboxPhoneNumbers", lowering::denied(DenyReason::Content)),
-("CheckIfPhoneNumberIsOptedOut", lowering::denied(DenyReason::Content)),
-("AddPermission", lowering::denied(DenyReason::Mutating)),
-("ConfirmSubscription", lowering::denied(DenyReason::Mutating)),
-("CreatePlatformApplication", lowering::denied(DenyReason::Mutating))
-    ])
+    },
+        "ListPlatformApplications" => plan!(
+            Enumerate Region "PlatformApplications", arn("PlatformApplicationArn")?, cursor("NextToken", "NextToken")?,
+            exclude_response_members: vec![path("PlatformApplications.Attributes")?]),
+    })
 }
 
 fn subscriptions(parent: Option<&str>) -> Result<OperationOverlay, NameError> {

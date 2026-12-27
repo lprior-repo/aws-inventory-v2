@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateNetworkConnector",
             "CreateRuntime",
             "CreateRuntimeAlias",
@@ -22,11 +21,10 @@ const GROUPS: &[Group] = &[
             "UpdateRuntimeAlias",
             "UpdateRuntimeVersion",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetNetworkConnector",
             "GetRuntime",
             "GetRuntimeAlias",
@@ -35,29 +33,19 @@ const GROUPS: &[Group] = &[
             "ListRuntimeAliases",
             "ListRuntimeVersions",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Runtime and connector detail needs a discovered identity/version and a separate output safety/identity contract; only connector summaries are authorized.",
-        ),
-    },
-    Group {
-        operations: &["ListRuntimes"],
-        class: OverlayClass::Deny(DenyReason::ReferenceData),
-        reason: None,
-    },
+        "Runtime and connector detail needs a discovered identity/version and a separate output safety/identity contract; only connector summaries are authorized.",
+    ),
+    Group::deny(&["ListRuntimes"], DenyReason::ReferenceData),
 ];
 
-const RESOURCES: &[Resource] = &[Resource {
-    operation: "ListNetworkConnectors",
-    items: "NetworkConnectors",
-    id: Id::Arn("Arn"),
-    scope: Scope::Region,
-    tokens: Some(("Marker", "NextMarker")),
-    query: &["Arn", "Name", "Id", "Type", "State", "LatestVersionArn"],
-    tags: None,
-    bindings: &[],
-    fixed: &[],
-}];
+const RESOURCES: &[Resource] = &[Resource::regional_inventory(
+    "ListNetworkConnectors",
+    "NetworkConnectors",
+    Id::Arn("Arn"),
+    Some(("Marker", "NextMarker")),
+    &["Arn", "Name", "Id", "Type", "State", "LatestVersionArn"],
+    None,
+)];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     compile("lambda-core", GROUPS, RESOURCES)

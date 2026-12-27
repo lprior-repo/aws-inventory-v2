@@ -1,128 +1,26 @@
-use super::super::{empty, lowering::denied, name, path};
-use crate::classes::DenyReason;
-use crate::overlay::{
-    Binding, Identity, IdentityField, ItemSelector, NameError, OperationOverlay, OverlayClass,
-    Scope,
-};
+use super::super::lowering::{cursor, from_binding, keys, operations, plan};
+use super::super::path;
+use crate::overlay::{Identity, IdentityField, NameError, OperationOverlay};
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-("GetTransitGatewayMeteringPolicyEntries", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Metering policy ID can bind from DescribeTransitGatewayMeteringPolicies, but TransitGatewayMeteringPolicyEntries[] omits the policy parent and needs parent-scoped rule identity.".to_owned()),
-        ..empty()
-    }),
-("GetTransitGatewayMulticastDomainAssociations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Domain ID can bind from DescribeTransitGatewayMulticastDomains, but MulticastDomainAssociations[] omits it and has nested Subnet identity; requires parent-aware association flattening.".to_owned()),
-        ..empty()
-    }),
-("GetTransitGatewayPolicyTableAssociations", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Associations")?),
-        identity: Some(Identity::Key(vec![path("TransitGatewayPolicyTableId")?, path("TransitGatewayAttachmentId")?])),
-        paginator: Some(super::required_next_token()?),
-        bind: [(path("TransitGatewayPolicyTableId")?, Binding::From { operation: name("DescribeTransitGatewayPolicyTables")?, path: path("TransitGatewayPolicyTableId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetTransitGatewayPolicyTableEntries", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Policy table ID can bind from DescribeTransitGatewayPolicyTables, but TransitGatewayPolicyTableEntries[] omits it and has rule-number/match variants requiring contextual identity.".to_owned()),
-        ..empty()
-    }),
-("GetTransitGatewayPrefixListReferences", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("TransitGatewayPrefixListReferences")?),
-        identity: Some(Identity::Key(vec![path("TransitGatewayRouteTableId")?, path("PrefixListId")?])),
-        paginator: Some(super::required_next_token()?),
-        bind: [(path("TransitGatewayRouteTableId")?, Binding::From { operation: name("DescribeTransitGatewayRouteTables")?, path: path("TransitGatewayRouteTableId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetTransitGatewayRouteTableAssociations", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Associations")?),
-        identity: Some(Identity::CorrelatedKey(vec![IdentityField::Request(path("TransitGatewayRouteTableId")?), IdentityField::Selected(path("TransitGatewayAttachmentId")?)])),
-        paginator: Some(super::required_next_token()?),
-        bind: [(path("TransitGatewayRouteTableId")?, Binding::From { operation: name("DescribeTransitGatewayRouteTables")?, path: path("TransitGatewayRouteTableId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetTransitGatewayRouteTablePropagations", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Route table ID can bind from DescribeTransitGatewayRouteTables, but TransitGatewayRouteTablePropagations[] omits the table and includes attachment/announcement variants requiring contextual identity.".to_owned()),
-        ..empty()
-    }),
-("GetVerifiedAccessEndpointPolicy", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Endpoint ID can bind from DescribeVerifiedAccessEndpoints, but PolicyEnabled and PolicyDocument omit it; requires parent-context singleton identity without hashing mutable policy contents.".to_owned()),
-        ..empty()
-    }),
-("GetVerifiedAccessEndpointTargets", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Endpoint ID can bind from DescribeVerifiedAccessEndpoints, but VerifiedAccessEndpointTargets[] contains multiple destination variants; endpoint ID alone would collapse targets and requires variant-aware destination identity.".to_owned()),
-        ..empty()
-    }),
-("GetVerifiedAccessGroupPolicy", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Group ID can bind from DescribeVerifiedAccessGroups, but PolicyEnabled and PolicyDocument omit it; requires parent-context singleton identity without hashing mutable policy contents.".to_owned()),
-        ..empty()
-    }),
-("GetVpcResourcesBlockingEncryptionEnforcement", OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("NonCompliantResources")?),
-        identity: Some(Identity::Key(vec![path("Id")?])),
-        paginator: Some(super::required_next_token()?),
-        bind: [(path("VpcId")?, Binding::From { operation: name("DescribeVpcs")?, path: path("VpcId")? })].into_iter().collect(),
-        ..empty()
-    }),
-("GetVpnConnectionDeviceSampleConfiguration", denied(DenyReason::Secret)),
-("GetVpnConnectionDeviceTypes", denied(DenyReason::ReferenceData)),
-("GetVpnTunnelReplacementStatus", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Requires VpnConnectionId and VpnTunnelOutsideIpAddress; safe DescribeVpnConnections output now discovers the connection, but TunnelOptions lacks stable tunnel outside-IP identity needed for correlated status lookup.".to_owned()),
-        ..empty()
-    }),
-("ListImagesInRecycleBin", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Images")?),
-        identity: Some(Identity::Key(vec![path("ImageId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("ListSnapshotsInRecycleBin", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Snapshots")?),
-        identity: Some(Identity::Key(vec![path("SnapshotId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("ListVolumesInRecycleBin", OperationOverlay {
-        class: Some(OverlayClass::Enumerate),
-        scope: Some(Scope::Region),
-        items: Some(ItemSelector::parse("Volumes")?),
-        identity: Some(Identity::Key(vec![path("VolumeId")?])),
-        paginator: Some(super::required_next_token()?),
-        ..empty()
-    }),
-("SearchLocalGatewayRoutes", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Local gateway route table ID has a source, but Routes[] can use destination CIDR or DestinationPrefixListId and optional next-hop variants; requires conditional route identity, not one arbitrarily selected route form.".to_owned()),
-        ..empty()
-    }),
-("SearchTransitGatewayMulticastGroups", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Domain ID has a source, but MulticastGroups[] omits it and combines group/source/member/network-interface variants; requires parent-aware multicast membership identity.".to_owned()),
-        ..empty()
-    }),
-("SearchTransitGatewayRoutes", OperationOverlay {
-        class: Some(OverlayClass::Defer),
-        defer_reason: Some("Requires TransitGatewayRouteTableId and Filters; a complete unfiltered inventory search is not represented by an arbitrary mandatory filter, and AdditionalRoutesAvailable must be honored independently of NextToken.".to_owned()),
-        ..empty()
+    Ok(operations! {
+        "GetTransitGatewayPolicyTableAssociations" => plan!(
+            Expand Region "Associations", keys(&["TransitGatewayPolicyTableId", "TransitGatewayAttachmentId"])?, cursor("NextToken", "NextToken")?,
+            bind: from_binding("TransitGatewayPolicyTableId", "DescribeTransitGatewayPolicyTables", "TransitGatewayPolicyTableId")?),
+        "GetTransitGatewayPrefixListReferences" => plan!(
+            Expand Region "TransitGatewayPrefixListReferences", keys(&["TransitGatewayRouteTableId", "PrefixListId"])?, cursor("NextToken", "NextToken")?,
+            bind: from_binding("TransitGatewayRouteTableId", "DescribeTransitGatewayRouteTables", "TransitGatewayRouteTableId")?),
+        "GetTransitGatewayRouteTableAssociations" => plan!(
+            Expand Region "Associations", Identity::CorrelatedKey(vec![IdentityField::Request(path("TransitGatewayRouteTableId")?), IdentityField::Selected(path("TransitGatewayAttachmentId")?)]), cursor("NextToken", "NextToken")?,
+            bind: from_binding("TransitGatewayRouteTableId", "DescribeTransitGatewayRouteTables", "TransitGatewayRouteTableId")?),
+        "GetVpcResourcesBlockingEncryptionEnforcement" => plan!(
+            Expand Region "NonCompliantResources", keys(&["Id"])?, cursor("NextToken", "NextToken")?,
+            bind: from_binding("VpcId", "DescribeVpcs", "VpcId")?),
+        "ListImagesInRecycleBin" => plan!(
+            Enumerate Region "Images", keys(&["ImageId"])?, cursor("NextToken", "NextToken")?),
+        "ListSnapshotsInRecycleBin" => plan!(
+            Enumerate Region "Snapshots", keys(&["SnapshotId"])?, cursor("NextToken", "NextToken")?),
+        "ListVolumesInRecycleBin" => plan!(
+            Enumerate Region "Volumes", keys(&["VolumeId"])?, cursor("NextToken", "NextToken")?),
     })
-    ])
 }

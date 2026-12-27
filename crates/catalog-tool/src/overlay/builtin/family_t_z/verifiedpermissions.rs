@@ -1,8 +1,5 @@
-use super::{reviewed, verifiedpermissions_plans_1};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::{Policy, reviewed, verifiedpermissions_plans_1};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed(
@@ -41,53 +38,26 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 verifiedpermissions_plans_1::list_policy_templates()?,
             ),
         ],
-        &[(
-            DenyReason::Mutating,
-            &[
-                "CreateIdentitySource",
-                "CreatePolicy",
-                "CreatePolicyStore",
-                "CreatePolicyStoreAlias",
-                "CreatePolicyTemplate",
-                "DeleteIdentitySource",
-                "DeletePolicy",
-                "DeletePolicyStore",
-                "DeletePolicyStoreAlias",
-                "DeletePolicyTemplate",
-                "PutSchema",
-                "TagResource",
-                "UntagResource",
-                "UpdateIdentitySource",
-                "UpdatePolicy",
-                "UpdatePolicyStore",
-                "UpdatePolicyTemplate",
-            ],
-        )],
         &[
             (
-                "Missing executable inventory binding for requests: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["BatchGetPolicy"],
+                "CreateIdentitySource CreatePolicy CreatePolicyStore CreatePolicyStoreAlias CreatePolicyTemplate DeleteIdentitySource DeletePolicy DeletePolicyStore DeletePolicyStoreAlias DeletePolicyTemplate PutSchema TagResource UntagResource UpdateIdentitySource UpdatePolicy UpdatePolicyStore UpdatePolicyTemplate",
+                Policy::Mutating,
+            ),
+            ("BatchGetPolicy", Policy::Missing("requests")),
+            (
+                "BatchIsAuthorized BatchIsAuthorizedWithToken",
+                Policy::Missing("policyStoreId, requests"),
+            ),
+            ("GetPolicy", Policy::Missing("policyStoreId, policyId")),
+            (
+                "GetPolicyTemplate",
+                Policy::Missing("policyStoreId, policyTemplateId"),
             ),
             (
-                "Missing executable inventory binding for policyStoreId, requests: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["BatchIsAuthorized", "BatchIsAuthorizedWithToken"],
+                "GetSchema IsAuthorized IsAuthorizedWithToken",
+                Policy::Missing("policyStoreId"),
             ),
-            (
-                "Missing executable inventory binding for policyStoreId, policyId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["GetPolicy"],
-            ),
-            (
-                "Missing executable inventory binding for policyStoreId, policyTemplateId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["GetPolicyTemplate"],
-            ),
-            (
-                "Missing executable inventory binding for policyStoreId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                &["GetSchema", "IsAuthorized", "IsAuthorizedWithToken"],
-            ),
-            (
-                "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
-                &["ListTagsForResource"],
-            ),
+            ("ListTagsForResource", Policy::TagOnly),
         ],
     )
 }

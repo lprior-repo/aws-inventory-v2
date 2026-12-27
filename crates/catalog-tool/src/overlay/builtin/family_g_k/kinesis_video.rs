@@ -3,17 +3,12 @@ use crate::overlay::{Identity, IdentityField, MemberPath, NameError, ServiceOver
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let approved = vec![
-        policy::regional_arn_query(
-            "ListStreams",
-            "StreamInfoList",
-            "StreamARN",
-            Some(("NextToken", "NextToken")),
-        )?,
+        policy::regional_arn_query("ListStreams", "StreamInfoList", "StreamARN", policy::NEXT)?,
         policy::regional_arn_query(
             "ListSignalingChannels",
             "ChannelInfoList",
             "ChannelARN",
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
         )?,
         (
             "DescribeMappedResourceConfiguration",
@@ -22,7 +17,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                     policy::enumerate(
                         "MappedResourceConfigurationList",
                         mapped_identity()?,
-                        Some(("NextToken", "NextToken")),
+                        policy::NEXT,
                     )?,
                     &["ARN", "Type"],
                 )?,
@@ -49,37 +44,13 @@ fn mapped_identity() -> Result<Identity, NameError> {
     ]))
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeEdgeConfiguration",
-    "DescribeImageGenerationConfiguration",
-    "DescribeMediaStorageConfiguration",
-    "DescribeNotificationConfiguration",
-    "DescribeSignalingChannel",
-    "DescribeStream",
-    "DescribeStreamStorageConfiguration",
-    "GetDataEndpoint",
-    "GetSignalingChannelEndpoint",
-    "ListEdgeAgentConfigurations",
-    "ListTagsForResource",
-    "ListTagsForStream",
+const DEFERRED: &[&str] = ops![
+    DescribeEdgeConfiguration DescribeImageGenerationConfiguration DescribeMediaStorageConfiguration DescribeNotificationConfiguration DescribeSignalingChannel DescribeStream
+    DescribeStreamStorageConfiguration GetDataEndpoint GetSignalingChannelEndpoint ListEdgeAgentConfigurations ListTagsForResource ListTagsForStream
 ];
 
-const MUTATING: &[&str] = &[
-    "CreateSignalingChannel",
-    "CreateStream",
-    "DeleteEdgeConfiguration",
-    "DeleteSignalingChannel",
-    "DeleteStream",
-    "StartEdgeConfigurationUpdate",
-    "TagResource",
-    "TagStream",
-    "UntagResource",
-    "UntagStream",
-    "UpdateDataRetention",
-    "UpdateImageGenerationConfiguration",
-    "UpdateMediaStorageConfiguration",
-    "UpdateNotificationConfiguration",
-    "UpdateSignalingChannel",
-    "UpdateStream",
-    "UpdateStreamStorageConfiguration",
+const MUTATING: &[&str] = ops![
+    CreateSignalingChannel CreateStream DeleteEdgeConfiguration DeleteSignalingChannel DeleteStream StartEdgeConfigurationUpdate
+    TagResource TagStream UntagResource UntagStream UpdateDataRetention UpdateImageGenerationConfiguration
+    UpdateMediaStorageConfiguration UpdateNotificationConfiguration UpdateSignalingChannel UpdateStream UpdateStreamStorageConfiguration
 ];

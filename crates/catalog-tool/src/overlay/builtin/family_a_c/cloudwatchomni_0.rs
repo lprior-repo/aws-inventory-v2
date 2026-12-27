@@ -17,76 +17,11 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
-            "ListAccessGrants",
-            OperationOverlay {
-                queryable: vec![path("grantArn")?],
-                ..super::regional_arn("items", "grantArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListDomainAccessGrantsForOrganization",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns organization-level domain access grants, with optional filtering by domain, principal, or permission. A grant is returned only when it matches every filter supplied. With no filters, returns the grants for the caller's…",
-            ),
-        ),
-        (
-            "ListDomains",
-            OperationOverlay {
-                queryable: vec![path("domainArn")?],
-                ..super::regional_arn("items", "domainArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListIntegrations",
-            OperationOverlay {
-                queryable: vec![path("integrationArn")?],
-                ..super::regional_arn("items", "integrationArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListSpaces",
-            OperationOverlay {
-                queryable: vec![path("spaceArn")?],
-                ..super::regional_arn("items", "spaceArn", Some(("nextToken", "nextToken")))?
-            },
-        ),
-        (
-            "ListSpacesForOrganization",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is items; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns the spaces across all member accounts in the organization.",
-            ),
-        ),
-        (
-            "ListTelemetryQuerySessions",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is sessions; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists telemetry query sessions. Returns a list of telemetry query sessions owned by the caller.",
-            ),
-        ),
-        (
-            "ListViews",
-            OperationOverlay {
-                queryable: vec![path("name")?],
-                ..read(
-                    "items",
-                    Identity::Key(vec![path("name")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
-        (
-            "PutIntelligenceConfiguration",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is accountId, kmsKeyArn, updatedAt, createdAt; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Creates or updates the intelligence configuration for the calling account. Account is identified via FAS (caller identity).",
-            ),
-        ),
-        (
-            "StartTelemetryQuerySession",
-            deferred(
-                "No safe resource collection plan is approved for this modeled operation. Its output is sessionId; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Starts a new telemetry query session. A session provides a logical grouping for one or more telemetry queries. The returned session ID is required when starting queries via StartTelemetryQuery.",
-            ),
-        ),
+        arn_listing("ListAccessGrants", "items", "grantArn", "nextToken")?,
+        arn_listing("ListDomains", "items", "domainArn", "nextToken")?,
+        arn_listing("ListIntegrations", "items", "integrationArn", "nextToken")?,
+        arn_listing("ListSpaces", "items", "spaceArn", "nextToken")?,
+        key_listing("ListViews", "items", "name", "nextToken")?,
     ])
 }
 
@@ -216,3 +151,11 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateSpace",
     "UpdateView",
 ];
+
+reviewed_deferrals! {
+    "ListDomainAccessGrantsForOrganization" => Output("items", "Returns organization-level domain access grants, with optional filtering by domain, principal, or permission. A grant is returned only when it matches every filter supplied. With no filters, returns the grants for the caller's…"),
+    "ListSpacesForOrganization" => Output("items", "Returns the spaces across all member accounts in the organization."),
+    "ListTelemetryQuerySessions" => Output("sessions", "Lists telemetry query sessions. Returns a list of telemetry query sessions owned by the caller."),
+    "PutIntelligenceConfiguration" => Output("accountId, kmsKeyArn, updatedAt, createdAt", "Creates or updates the intelligence configuration for the calling account. Account is identified via FAS (caller identity)."),
+    "StartTelemetryQuerySession" => Output("sessionId", "Starts a new telemetry query session. A session provides a logical grouping for one or more telemetry queries. The returned session ID is required when starting queries via StartTelemetryQuery."),
+}

@@ -2,7 +2,8 @@ use super::super::{lowering, path, service};
 use crate::classes::DenyReason;
 use crate::overlay::{
     Binding, ContextSource, FixedValue, Identity, MemberPath, NameError, OperationName,
-    OperationOverlay, Scope, ServiceOverlay,
+    OperationOverlay, RequestRouting, RowOperand, RowPredicate, RowValueType, Scope,
+    ServiceOverlay,
 };
 use inventory_core::record::Time;
 
@@ -41,6 +42,47 @@ pub(super) struct Inventory {
     pub input: &'static [Input],
     pub tags: Option<&'static str>,
     pub queryable: &'static [&'static str],
+}
+
+impl Inventory {
+    pub(super) const NEXT_REGION: Self = Self {
+        operation: "",
+        items: "",
+        identity: ResourceIdentity::Arn(""),
+        token: Some(("NextToken", "NextToken")),
+        scope: Scope::Region,
+        input: &[],
+        tags: None,
+        queryable: &[],
+    };
+    pub(super) const LOWER_NEXT_REGION: Self = Self {
+        token: Some(("nextToken", "nextToken")),
+        ..Self::NEXT_REGION
+    };
+    pub(super) const MARKER_REGION: Self = Self {
+        token: Some(("Marker", "Marker")),
+        ..Self::NEXT_REGION
+    };
+    pub(super) const NONE_REGION: Self = Self {
+        token: None,
+        ..Self::NEXT_REGION
+    };
+    pub(super) const PAGE_NEXT_REGION: Self = Self {
+        token: Some(("PageToken", "NextPageToken")),
+        ..Self::NEXT_REGION
+    };
+    pub(super) const CONT_REGION: Self = Self {
+        token: Some(("continuationToken", "continuationToken")),
+        ..Self::NEXT_REGION
+    };
+    pub(super) const MARKER_NEXT_REGION: Self = Self {
+        token: Some(("Marker", "NextMarker")),
+        ..Self::NEXT_REGION
+    };
+    pub(super) const PAGE_REGION: Self = Self {
+        token: Some(("PageToken", "PageToken")),
+        ..Self::NEXT_REGION
+    };
 }
 
 pub(super) struct Decisions {
@@ -201,17 +243,62 @@ fn fixed_input(input: &Input) -> Result<Option<(&str, FixedValue)>, NameError> {
     Ok(Some(value))
 }
 
+pub(super) enum Adjustment {
+    Routing,
+    PageSize(&'static str, i64),
+    ExcludeMembers(&'static str, &'static [&'static str]),
+    RowPolicy {
+        operation: &'static str,
+        field: &'static str,
+    },
+}
+
+pub(super) fn adjust(
+    service: &mut ServiceOverlay,
+    adjustments: &[Adjustment],
+) -> Result<(), NameError> {
+    for adjustment in adjustments {
+        match adjustment {
+            Adjustment::Routing => {
+                service
+                    .operations
+                    .values_mut()
+                    .for_each(|operation| operation.routing = RequestRouting::S3Control);
+            }
+            Adjustment::PageSize(operation, size) => page_size(service, operation, *size)?,
+            Adjustment::ExcludeMembers(operation, members) => {
+                super::super::exclude_members(service, operation, members)?;
+            }
+            Adjustment::RowPolicy { operation, field } => {
+                operation_mut(service, operation)?.row_policy.owned =
+                    Some(RowPredicate::Absent(RowOperand {
+                        source: ContextSource::SelectedItem,
+                        path: MemberPath::selected(field)?,
+                        value_type: RowValueType::String,
+                    }));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn operation_mut<'a>(
+    service: &'a mut ServiceOverlay,
+    operation: &str,
+) -> Result<&'a mut OperationOverlay, NameError> {
+    service
+        .operations
+        .get_mut(&OperationName::new(operation)?)
+        .ok_or_else(|| NameError {
+            value: format!("{}/{operation}: operation absent", service.service),
+        })
+}
+
 pub(super) fn page_size(
     service: &mut ServiceOverlay,
     operation: &str,
     size: i64,
 ) -> Result<(), NameError> {
-    let plan = service
-        .operations
-        .get_mut(&OperationName::new(operation)?)
-        .ok_or_else(|| NameError {
-            value: format!("{}/{operation}: operation absent", service.service),
-        })?;
-    plan.page_size = Some(size);
+    operation_mut(service, operation)?.page_size = Some(size);
     Ok(())
 }

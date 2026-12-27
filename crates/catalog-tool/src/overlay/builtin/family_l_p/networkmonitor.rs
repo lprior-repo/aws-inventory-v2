@@ -1,13 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateMonitor",
             "CreateProbe",
             "DeleteMonitor",
@@ -17,23 +16,10 @@ const GROUPS: &[Group] = &[
             "UpdateMonitor",
             "UpdateProbe",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetProbe"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (monitorName, probeId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(&["GetProbe"], "monitorName, probeId"),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -46,15 +32,15 @@ const RESOURCES: &[Resource] = &[
         Some("tags"),
     ),
     Resource {
-        operation: "GetMonitor",
-        items: "probes",
-        id: Id::Arn("probeArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &["probeArn", "probeId", "sourceArn", "state"],
-        tags: Some("tags"),
         bindings: &[("monitorName", "ListMonitors", "monitorName")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetMonitor",
+            "probes",
+            Id::Arn("probeArn"),
+            None,
+            &["probeArn", "probeId", "sourceArn", "state"],
+            Some("tags"),
+        )
     },
 ];
 

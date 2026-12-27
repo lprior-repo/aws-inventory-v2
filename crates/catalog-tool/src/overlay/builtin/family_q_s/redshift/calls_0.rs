@@ -1,105 +1,73 @@
 use super::super::construction::{Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "DescribeClusterSnapshots",
         items: "Snapshots",
         identity: ResourceIdentity::Arn("SnapshotArn"),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("Tags"),
         queryable: &["ClusterIdentifier"],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeClusterParameterGroups",
         items: "ParameterGroups",
         identity: ResourceIdentity::Key(&["ParameterGroupName"]),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("Tags"),
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeClusterSecurityGroups",
         items: "ClusterSecurityGroups",
         identity: ResourceIdentity::Key(&["ClusterSecurityGroupName"]),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("Tags"),
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeClusterSubnetGroups",
         items: "ClusterSubnetGroups",
         identity: ResourceIdentity::Key(&["ClusterSubnetGroupName"]),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("Tags"),
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeHsmClientCertificates",
         items: "HsmClientCertificates",
         identity: ResourceIdentity::Key(&["HsmClientCertificateIdentifier"]),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("Tags"),
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeHsmConfigurations",
         items: "HsmConfigurations",
         identity: ResourceIdentity::Key(&["HsmConfigurationIdentifier"]),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("Tags"),
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeEventSubscriptions",
         items: "EventSubscriptionsList",
         identity: ResourceIdentity::Key(&["CustSubscriptionId"]),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("Tags"),
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeReservedNodes",
         items: "ReservedNodes",
         identity: ResourceIdentity::Key(&["ReservedNodeId"]),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeEndpointAccess",
         items: "EndpointAccessList",
         identity: ResourceIdentity::Key(&["EndpointName"]),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
     Inventory {
         operation: "DescribeRedshiftIdcApplications",
         items: "RedshiftIdcApplications",
         identity: ResourceIdentity::Arn("RedshiftIdcApplicationArn"),
-        token: Some(("Marker", "Marker")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("Tags"),
-        queryable: &[],
+        ..Inventory::MARKER_REGION
     },
 ];

@@ -1,36 +1,33 @@
-use super::support::{arn_paged, bound, key_paged, queried, reviewed_with_model_deferrals};
+use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "docdb-elastic",
-        vec![
-            queried(
-                arn_paged("ListClusters", "clusters", "clusterArn", "nextToken")?,
-                &["clusterArn", "clusterName", "status"],
-            )?,
-            queried(
-                bound(
-                    arn_paged(
-                        "ListClusterSnapshots",
-                        "snapshots",
-                        "snapshotArn",
-                        "nextToken",
-                    )?,
-                    &[("clusterArn", "ListClusters", "clusterArn")],
-                )?,
-                &["snapshotArn", "snapshotName", "status"],
-            )?,
-            queried(
-                key_paged(
-                    "ListPendingMaintenanceActions",
-                    "resourcePendingMaintenanceActions",
-                    &["resourceArn"],
-                    "nextToken",
-                )?,
-                &["resourceArn"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListClusters",
+                "clusters",
+                karn("clusterArn"),
+                tok("nextToken"),
+            )
+            .query(&["clusterArn", "clusterName", "status"]),
+            op(
+                "ListClusterSnapshots",
+                "snapshots",
+                karn("snapshotArn"),
+                tok("nextToken"),
+            )
+            .bind(&[("clusterArn", "ListClusters", "clusterArn")])
+            .query(&["snapshotArn", "snapshotName", "status"]),
+            op(
+                "ListPendingMaintenanceActions",
+                "resourcePendingMaintenanceActions",
+                kkey(&["resourceArn"]),
+                tok("nextToken"),
+            )
+            .query(&["resourceArn"]),
+        ])?,
         &[],
         &[],
         MODEL_DEFERRALS,

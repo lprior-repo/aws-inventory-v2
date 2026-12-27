@@ -1,12 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreateMicrovmAuthToken",
             "CreateMicrovmImage",
             "CreateMicrovmShellAuthToken",
@@ -21,11 +21,10 @@ const GROUPS: &[Group] = &[
             "UpdateMicrovmImage",
             "UpdateMicrovmImageVersion",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetMicrovm",
             "GetMicrovmImage",
             "GetMicrovmImageBuild",
@@ -34,19 +33,15 @@ const GROUPS: &[Group] = &[
             "ListMicrovmImageVersions",
             "ListTags",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Image builds and versions require image identity/version context; microvm and customer-image summaries are the authorized resources.",
-        ),
-    },
-    Group {
-        operations: &[
+        "Image builds and versions require image identity/version context; microvm and customer-image summaries are the authorized resources.",
+    ),
+    Group::deny(
+        &[
             "ListManagedMicrovmImageVersions",
             "ListManagedMicrovmImages",
         ],
-        class: OverlayClass::Deny(DenyReason::ReferenceData),
-        reason: None,
-    },
+        DenyReason::ReferenceData,
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

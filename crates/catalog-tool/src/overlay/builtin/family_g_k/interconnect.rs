@@ -6,7 +6,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "ListConnections",
         "connections",
         "arn",
-        Some(("nextToken", "nextToken")),
+        policy::NEXT_LOWER,
     )?];
     policy::finish(
         "interconnect",
@@ -17,20 +17,10 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "DescribeConnectionProposal",
-    "GetConnection",
-    "GetEnvironment",
-    "ListAttachPoints",
-    "ListEnvironments",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    DescribeConnectionProposal GetConnection GetEnvironment ListAttachPoints ListEnvironments ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "AcceptConnectionProposal",
-    "CreateConnection",
-    "DeleteConnection",
-    "TagResource",
-    "UntagResource",
-    "UpdateConnection",
+const MUTATING: &[&str] = ops![
+    AcceptConnectionProposal CreateConnection DeleteConnection TagResource UntagResource UpdateConnection
 ];

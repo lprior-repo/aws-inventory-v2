@@ -1,12 +1,12 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptConnectionInvitation",
             "AssociateAwsTrainingCertificationEmailDomain",
             "CancelConnection",
@@ -27,11 +27,10 @@ const GROUPS: &[Group] = &[
             "UntagResource",
             "UpdateConnectionPreferences",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::defer(
+        &[
             "GetAllianceLeadContact",
             "GetConnection",
             "GetConnectionInvitation",
@@ -48,11 +47,8 @@ const GROUPS: &[Group] = &[
             "ListPartners",
             "ListTagsForResource",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory.",
-        ),
-    },
+        "Partner account listing requires a catalog selection whose accepted value set is not pinned by this model; profile/contact bodies are not infrastructure inventory.",
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

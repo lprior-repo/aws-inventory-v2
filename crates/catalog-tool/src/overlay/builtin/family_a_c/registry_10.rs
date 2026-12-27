@@ -1,70 +1,82 @@
 use super::support::{NameError, ServiceOverlay, reviewed_service};
+use super::{
+    config_service_0, connect_0, connect_1, connect_2, connect_3, connect_contact_lens_0,
+    connectcampaigns_0, connectcampaignsv2_0, connectcases_0, connecthealth_0,
+    connectparticipant_0, continuum_0, controlcatalog_0,
+};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        super::support::model_deferred_service(
+        reviewed_service(
             "config-service",
-            [
-                super::config_service_0::part_0()?,
-                super::config_service_0::part_1()?,
-                super::config_service_0::part_2()?,
-                super::config_service_0::part_3()?,
+            &[
+                config_service_0::part_0,
+                config_service_0::part_1,
+                config_service_0::part_2,
             ],
-            super::config_service_0::MODEL_DEFERRALS,
+            &[config_service_0::REVIEWS],
+            config_service_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "connect",
-            [
-                super::connect_0::part_0()?,
-                super::connect_0::part_1()?,
-                super::connect_0::part_2()?,
-                super::connect_3::part_0()?,
-                super::connect_3::part_1()?,
-                super::connect_1::part_0()?,
-                super::connect_1::part_1()?,
-                super::connect_1::part_2()?,
-                super::connect_1::part_3()?,
-                super::connect_3::part_2()?,
-                super::connect_2::part_0()?,
-                super::connect_2::part_1()?,
+            &[
+                connect_3::part_0,
+                connect_3::part_1,
+                connect_1::part_0,
+                connect_1::part_1,
+                connect_1::part_2,
+                connect_2::part_1,
             ],
-            super::connect_0::MODEL_DEFERRALS,
+            &[
+                connect_0::REVIEWS,
+                connect_3::REVIEWS,
+                connect_1::REVIEWS,
+                connect_2::REVIEWS,
+            ],
+            connect_0::MODEL_DEFERRALS,
         )?,
         reviewed_service(
             "connect-contact-lens",
-            [super::connect_contact_lens_0::part_0()?],
+            &[connect_contact_lens_0::part_0],
+            &[],
+            &[],
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "connectcampaigns",
-            [super::connectcampaigns_0::part_0()?],
-            super::connectcampaigns_0::MODEL_DEFERRALS,
+            &[connectcampaigns_0::part_0],
+            &[],
+            connectcampaigns_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "connectcampaignsv2",
-            [
-                super::connectcampaignsv2_0::part_0()?,
-                super::connectcampaignsv2_0::part_1()?,
-            ],
-            super::connectcampaignsv2_0::MODEL_DEFERRALS,
+            &[connectcampaignsv2_0::part_0],
+            &[],
+            connectcampaignsv2_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "connectcases",
-            [
-                super::connectcases_0::part_0()?,
-                super::connectcases_0::part_1()?,
-            ],
-            super::connectcases_0::MODEL_DEFERRALS,
+            &[connectcases_0::part_0, connectcases_0::part_1],
+            &[connectcases_0::REVIEWS],
+            connectcases_0::MODEL_DEFERRALS,
         )?,
-        reviewed_service("connecthealth", [super::connecthealth_0::part_0()?])?,
+        reviewed_service(
+            "connecthealth",
+            &[connecthealth_0::part_0],
+            &[connecthealth_0::REVIEWS],
+            &[],
+        )?,
         reviewed_service(
             "connectparticipant",
-            [super::connectparticipant_0::part_0()?],
+            &[],
+            &[connectparticipant_0::REVIEWS],
+            &[],
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "continuum",
-            [super::continuum_0::part_0()?, super::continuum_0::part_1()?],
-            super::continuum_0::MODEL_DEFERRALS,
+            &[continuum_0::part_0],
+            &[continuum_0::REVIEWS],
+            continuum_0::MODEL_DEFERRALS,
         )?,
-        reviewed_service("controlcatalog", [super::controlcatalog_0::part_0()?])?,
+        reviewed_service("controlcatalog", &[controlcatalog_0::part_0], &[], &[])?,
     ])
 }

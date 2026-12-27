@@ -9,40 +9,30 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListCrawlers",
             "CrawlerNames",
             policy::key("$")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["$"],
         )?,
         policy::regional_query(
             "ListJobs",
             "JobNames",
             policy::key("$")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["$"],
         )?,
-        policy::regional_arn_query(
-            "ListRegistries",
-            "Registries",
-            "RegistryArn",
-            Some(("NextToken", "NextToken")),
-        )?,
-        policy::regional_arn_query(
-            "ListSchemas",
-            "Schemas",
-            "SchemaArn",
-            Some(("NextToken", "NextToken")),
-        )?,
+        policy::regional_arn_query("ListRegistries", "Registries", "RegistryArn", policy::NEXT)?,
+        policy::regional_arn_query("ListSchemas", "Schemas", "SchemaArn", policy::NEXT)?,
         policy::regional_query(
             "ListWorkflows",
             "Workflows",
             policy::key("$")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["$"],
         )?,
         policy::regional_query(
             "ListBlueprints",
             "Blueprints",
             policy::template("arn:{partition}:glue:{region}:{account}:blueprint/{$}")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["$"],
         )?,
         capped_query("ListDevEndpoints", "DevEndpointNames", "$", &["$"], 200)?,
@@ -50,14 +40,14 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListMLTransforms",
             "TransformIds",
             policy::key("$")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["$"],
         )?,
         policy::regional_query(
             "ListDataQualityRulesets",
             "Rulesets",
             policy::key("Name")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["Name", "TargetTable"],
         )?,
         capped_query("ListUsageProfiles", "Profiles", "Name", &["Name"], 25)?,
@@ -72,7 +62,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "GetDatabases",
             "DatabaseList",
             policy::key("Name")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["Name"],
         )?,
         policy::regional_arn_query(
@@ -85,7 +75,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListDataQualityEvaluationConfigs",
             "DataQualityEvaluationConfigs",
             evaluation_config_identity()?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &[
                 "Name",
                 "Level",
@@ -101,18 +91,14 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListGlossaries",
             "Items",
             policy::key("Id")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["Id", "Name", "CreatedAt", "UpdatedAt"],
         )?,
         (
             "ListGlossaryTerms",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "Items",
-                        policy::key("Id")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("Items", policy::key("Id")?, policy::NEXT)?,
                     "GlossaryIdentifier",
                     "ListGlossaries",
                     "Id",
@@ -124,11 +110,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "ListSchemaVersions",
             policy::query(
                 policy::bind(
-                    policy::enumerate(
-                        "Schemas",
-                        policy::key("SchemaVersionId")?,
-                        Some(("NextToken", "NextToken")),
-                    )?,
+                    policy::enumerate("Schemas", policy::key("SchemaVersionId")?, policy::NEXT)?,
                     "SchemaId.SchemaArn",
                     "ListSchemas",
                     "SchemaArn",
@@ -146,7 +128,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             "GetTriggers",
             "Triggers",
             policy::key("Name")?,
-            Some(("NextToken", "NextToken")),
+            policy::NEXT,
             &["Name", "Type", "State", "Schedule", "WorkflowName"],
         )?,
     ];
@@ -171,13 +153,8 @@ fn capped_query(
     members: &[&str],
     max: i64,
 ) -> Result<(&'static str, OperationOverlay), NameError> {
-    let (name, mut plan) = policy::regional_query(
-        name,
-        items,
-        policy::key(key)?,
-        Some(("NextToken", "NextToken")),
-        members,
-    )?;
+    let (name, mut plan) =
+        policy::regional_query(name, items, policy::key(key)?, policy::NEXT, members)?;
     plan.page_size = Some(max);
     Ok((name, plan))
 }
@@ -189,314 +166,65 @@ fn evaluation_config_identity() -> Result<Identity, NameError> {
     ]))
 }
 
-const DEFERRED: &[&str] = &[
-    "BatchGetBlueprints",
-    "BatchGetCrawlers",
-    "BatchGetCustomEntityTypes",
-    "BatchGetDataQualityResult",
-    "BatchGetDataQualityResultV2",
-    "BatchGetDataQualityRulesetEvaluationRun",
-    "BatchGetDevEndpoints",
-    "BatchGetPartition",
-    "BatchGetTableOptimizer",
-    "BatchGetTriggers",
-    "BatchGetWorkflows",
-    "CheckSchemaVersionValidity",
-    "DescribeConnectionType",
-    "DescribeEntity",
-    "DescribeInboundIntegrations",
-    "GetAssetType",
-    "GetBlueprintRuns",
-    "GetCatalog",
-    "GetCatalogDiscovery",
-    "GetCatalogImportStatus",
-    "GetCatalogs",
-    "GetClassifier",
-    "GetClassifiers",
-    "GetColumnStatisticsForPartition",
-    "GetColumnStatisticsForTable",
-    "GetColumnStatisticsTaskRun",
-    "GetColumnStatisticsTaskRuns",
-    "GetColumnStatisticsTaskSettings",
-    "GetCrawler",
-    "GetCrawlerMetrics",
-    "GetCrawlers",
-    "GetCustomEntityType",
-    "GetDashboardUrl",
-    "GetDataCatalogEncryptionSettings",
-    "GetDataCatalogExportConfiguration",
-    "GetDataQualityEvaluationConfig",
-    "GetDataQualityModel",
-    "GetDataQualityModelResult",
-    "GetDataQualityResultV2",
-    "GetDataQualityRuleRecommendationRun",
-    "GetDataQualityRuleset",
-    "GetDataQualityRulesetEvaluationRun",
-    "GetDatabase",
-    "GetDataflowGraph",
-    "GetDevEndpoint",
-    "GetDevEndpoints",
-    "GetEntityRecords",
-    "GetFormType",
-    "GetGlossary",
-    "GetGlossaryTerm",
-    "GetGlueIdentityCenterConfiguration",
-    "GetIntegrationResourceProperty",
-    "GetIntegrationTableProperties",
-    "GetJobBookmark",
-    "GetJobRun",
-    "GetJobRuns",
-    "GetLineageNode",
-    "GetJobUpgradeAnalysis",
-    "GetMLTaskRun",
-    "GetMLTaskRuns",
-    "GetMLTransform",
-    "GetMLTransforms",
-    "GetMapping",
-    "GetMaterializedViewRefreshTaskRun",
-    "GetPartition",
-    "GetPartitionIndexes",
-    "GetPartitions",
-    "GetPlan",
-    "GetRegistry",
-    "GetResourcePolicy",
-    "GetResourcePolicies",
-    "GetSchema",
-    "GetSchemaByDefinition",
-    "GetSecurityConfiguration",
-    "GetSession",
-    "GetSystemLogsForJobRun",
-    "GetSystemLogsForSession",
-    "GetSystemTable",
-    "GetTableOptimizer",
-    "GetTags",
-    "GetTrigger",
-    "GetUnfilteredPartitionMetadata",
-    "GetUnfilteredPartitionsMetadata",
-    "GetUnfilteredTableMetadata",
-    "GetUsageProfile",
-    "GetWorkflow",
-    "GetWorkflowRun",
-    "GetWorkflowRunProperties",
-    "GetWorkflowRuns",
-    "ListAssetTypes",
-    "ListColumnStatisticsTaskRuns",
-    "ListConnectionTypes",
-    "ListCrawls",
-    "ListCustomEntityTypes",
-    "ListDataQualityResults",
-    "ListDataQualityResultsV2",
-    "ListDataQualityRuleRecommendationRuns",
-    "ListDataQualityRulesetEvaluationRuns",
-    "ListDataQualityStatisticAnnotations",
-    "ListDataQualityStatistics",
-    "ListEntities",
-    "ListFormTypes",
-    "ListIntegrationResourceProperties",
-    "ListIntegrationTableProperties",
-    "ListIterableForms",
-    "ListMaterializedViewRefreshTaskRuns",
-    "ListSessions",
-    "ListTableOptimizerRuns",
-    "ListTriggers",
-    "QuerySchemaVersionMetadata",
-    "SearchAssets",
+const DEFERRED: &[&str] = ops![
+    BatchGetBlueprints BatchGetCrawlers BatchGetCustomEntityTypes BatchGetDataQualityResult BatchGetDataQualityResultV2 BatchGetDataQualityRulesetEvaluationRun
+    BatchGetDevEndpoints BatchGetPartition BatchGetTableOptimizer BatchGetTriggers BatchGetWorkflows CheckSchemaVersionValidity
+    DescribeConnectionType DescribeEntity DescribeInboundIntegrations GetAssetType GetBlueprintRuns GetCatalog
+    GetCatalogDiscovery GetCatalogImportStatus GetCatalogs GetClassifier GetClassifiers GetColumnStatisticsForPartition
+    GetColumnStatisticsForTable GetColumnStatisticsTaskRun GetColumnStatisticsTaskRuns GetColumnStatisticsTaskSettings GetCrawler GetCrawlerMetrics
+    GetCrawlers GetCustomEntityType GetDashboardUrl GetDataCatalogEncryptionSettings GetDataCatalogExportConfiguration GetDataQualityEvaluationConfig
+    GetDataQualityModel GetDataQualityModelResult GetDataQualityResultV2 GetDataQualityRuleRecommendationRun GetDataQualityRuleset GetDataQualityRulesetEvaluationRun
+    GetDatabase GetDataflowGraph GetDevEndpoint GetDevEndpoints GetEntityRecords GetFormType
+    GetGlossary GetGlossaryTerm GetGlueIdentityCenterConfiguration GetIntegrationResourceProperty GetIntegrationTableProperties GetJobBookmark
+    GetJobRun GetJobRuns GetLineageNode GetJobUpgradeAnalysis GetMLTaskRun GetMLTaskRuns
+    GetMLTransform GetMLTransforms GetMapping GetMaterializedViewRefreshTaskRun GetPartition GetPartitionIndexes
+    GetPartitions GetPlan GetRegistry GetResourcePolicy GetResourcePolicies GetSchema
+    GetSchemaByDefinition GetSecurityConfiguration GetSession GetSystemLogsForJobRun GetSystemLogsForSession GetSystemTable
+    GetTableOptimizer GetTags GetTrigger GetUnfilteredPartitionMetadata GetUnfilteredPartitionsMetadata GetUnfilteredTableMetadata
+    GetUsageProfile GetWorkflow GetWorkflowRun GetWorkflowRunProperties GetWorkflowRuns ListAssetTypes
+    ListColumnStatisticsTaskRuns ListConnectionTypes ListCrawls ListCustomEntityTypes ListDataQualityResults ListDataQualityResultsV2
+    ListDataQualityRuleRecommendationRuns ListDataQualityRulesetEvaluationRuns ListDataQualityStatisticAnnotations ListDataQualityStatistics ListEntities ListFormTypes
+    ListIntegrationResourceProperties ListIntegrationTableProperties ListIterableForms ListMaterializedViewRefreshTaskRuns ListSessions ListTableOptimizerRuns
+    ListTriggers QuerySchemaVersionMetadata SearchAssets
 ];
 
-const MUTATING: &[&str] = &[
-    "AssociateGlossaryTerms",
-    "BatchCreatePartition",
-    "BatchDeleteConnection",
-    "BatchDeletePartition",
-    "BatchDeleteTable",
-    "BatchDeleteTableVersion",
-    "BatchPutDataQualityStatisticAnnotation",
-    "BatchStopJobRun",
-    "BatchUpdatePartition",
-    "CancelDataQualityRuleRecommendationRun",
-    "CancelDataQualityRulesetEvaluationRun",
-    "CancelMLTaskRun",
-    "CancelStatement",
-    "CreateBlueprint",
-    "CreateCatalog",
-    "CreateClassifier",
-    "CreateColumnStatisticsTaskSettings",
-    "CreateConnection",
-    "CreateCrawler",
-    "CreateCustomEntityType",
-    "CreateDataQualityEvaluationConfig",
-    "CreateDataQualityRuleset",
-    "CreateDatabase",
-    "CreateDevEndpoint",
-    "CreateGlossary",
-    "CreateGlossaryTerm",
-    "CreateGlueIdentityCenterConfiguration",
-    "CreateIntegration",
-    "CreateIntegrationResourceProperty",
-    "CreateIntegrationTableProperties",
-    "CreateJob",
-    "CreateMLTransform",
-    "CreatePartition",
-    "CreatePartitionIndex",
-    "CreateRegistry",
-    "CreateSchema",
-    "CreateScript",
-    "CreateSecurityConfiguration",
-    "CreateSession",
-    "CreateTable",
-    "CreateTableOptimizer",
-    "CreateTrigger",
-    "CreateUsageProfile",
-    "CreateUserDefinedFunction",
-    "CreateWorkflow",
-    "DeleteAsset",
-    "DeleteAttachment",
-    "DeleteBlueprint",
-    "DeleteCatalog",
-    "DeleteClassifier",
-    "DeleteColumnStatisticsForPartition",
-    "DeleteColumnStatisticsForTable",
-    "DeleteColumnStatisticsTaskSettings",
-    "DeleteConnection",
-    "DeleteConnectionType",
-    "DeleteCrawler",
-    "DeleteCustomEntityType",
-    "DeleteDataQualityEvaluationConfig",
-    "DeleteDataQualityRuleset",
-    "DeleteDatabase",
-    "DeleteDevEndpoint",
-    "DeleteFormType",
-    "DeleteGlossary",
-    "DeleteGlossaryTerm",
-    "DeleteGlueIdentityCenterConfiguration",
-    "DeleteIntegration",
-    "DeleteIntegrationResourceProperty",
-    "DeleteIntegrationTableProperties",
-    "DeleteJob",
-    "DeleteMLTransform",
-    "DeletePartition",
-    "DeletePartitionIndex",
-    "DeleteRegistry",
-    "DeleteResourcePolicy",
-    "DeleteSchema",
-    "DeleteSchemaVersions",
-    "DeleteSecurityConfiguration",
-    "DeleteSession",
-    "DeleteTable",
-    "DeleteTableOptimizer",
-    "DeleteTableVersion",
-    "DeleteTrigger",
-    "DeleteUsageProfile",
-    "DeleteUserDefinedFunction",
-    "DeleteWorkflow",
-    "DisassociateGlossaryTerms",
-    "ImportCatalogToGlue",
-    "ModifyIntegration",
-    "PostLineageEvent",
-    "PublishDataQualityResultV2",
-    "PutAsset",
-    "PutAttachment",
-    "PutCatalogDiscovery",
-    "PutDataCatalogEncryptionSettings",
-    "PutDataCatalogExportConfiguration",
-    "PutDataQualityProfileAnnotation",
-    "PutFormType",
-    "PutResourcePolicy",
-    "PutSchemaVersionMetadata",
-    "PutWorkflowRunProperties",
-    "RegisterConnectionType",
-    "RegisterSchemaVersion",
-    "RemoveSchemaVersionMetadata",
-    "ResetJobBookmark",
-    "ResumeWorkflowRun",
-    "RunStatement",
-    "StartBlueprintRun",
-    "StartColumnStatisticsTaskRun",
-    "StartColumnStatisticsTaskRunSchedule",
-    "StartCrawler",
-    "StartCrawlerSchedule",
-    "StartDataQualityRuleRecommendationRun",
-    "StartDataQualityRulesetEvaluationRun",
-    "StartExportLabelsTaskRun",
-    "StartImportLabelsTaskRun",
-    "StartJobRun",
-    "StartJobUpgradeAnalysis",
-    "StartMLEvaluationTaskRun",
-    "StartMLLabelingSetGenerationTaskRun",
-    "StartMaterializedViewRefreshTaskRun",
-    "StartTrigger",
-    "StartWorkflowRun",
-    "StopColumnStatisticsTaskRun",
-    "StopColumnStatisticsTaskRunSchedule",
-    "StopCrawler",
-    "StopCrawlerSchedule",
-    "StopJobUpgradeAnalysis",
-    "StopMaterializedViewRefreshTaskRun",
-    "StopSession",
-    "StopTrigger",
-    "StopWorkflowRun",
-    "TagResource",
-    "TestConnection",
-    "UntagResource",
-    "UpdateAsset",
-    "UpdateBlueprint",
-    "UpdateCatalog",
-    "UpdateClassifier",
-    "UpdateColumnStatisticsForPartition",
-    "UpdateColumnStatisticsForTable",
-    "UpdateColumnStatisticsTaskSettings",
-    "UpdateConnection",
-    "UpdateCrawler",
-    "UpdateCrawlerSchedule",
-    "UpdateDataQualityEvaluationConfig",
-    "UpdateDataQualityRuleset",
-    "UpdateDatabase",
-    "UpdateDevEndpoint",
-    "UpdateGlossary",
-    "UpdateGlossaryTerm",
-    "UpdateGlueIdentityCenterConfiguration",
-    "UpdateIntegrationResourceProperty",
-    "UpdateIntegrationTableProperties",
-    "UpdateJob",
-    "UpdateJobFromSourceControl",
-    "UpdateMLTransform",
-    "UpdatePartition",
-    "UpdateRegistry",
-    "UpdateSchema",
-    "UpdateSourceControlFromJob",
-    "UpdateSystemTable",
-    "UpdateTable",
-    "UpdateTableOptimizer",
-    "UpdateTrigger",
-    "UpdateUsageProfile",
-    "UpdateUserDefinedFunction",
-    "UpdateWorkflow",
+const MUTATING: &[&str] = ops![
+    AssociateGlossaryTerms BatchCreatePartition BatchDeleteConnection BatchDeletePartition BatchDeleteTable BatchDeleteTableVersion
+    BatchPutDataQualityStatisticAnnotation BatchStopJobRun BatchUpdatePartition CancelDataQualityRuleRecommendationRun CancelDataQualityRulesetEvaluationRun CancelMLTaskRun
+    CancelStatement CreateBlueprint CreateCatalog CreateClassifier CreateColumnStatisticsTaskSettings CreateConnection
+    CreateCrawler CreateCustomEntityType CreateDataQualityEvaluationConfig CreateDataQualityRuleset CreateDatabase CreateDevEndpoint
+    CreateGlossary CreateGlossaryTerm CreateGlueIdentityCenterConfiguration CreateIntegration CreateIntegrationResourceProperty CreateIntegrationTableProperties
+    CreateJob CreateMLTransform CreatePartition CreatePartitionIndex CreateRegistry CreateSchema
+    CreateScript CreateSecurityConfiguration CreateSession CreateTable CreateTableOptimizer CreateTrigger
+    CreateUsageProfile CreateUserDefinedFunction CreateWorkflow DeleteAsset DeleteAttachment DeleteBlueprint
+    DeleteCatalog DeleteClassifier DeleteColumnStatisticsForPartition DeleteColumnStatisticsForTable DeleteColumnStatisticsTaskSettings DeleteConnection
+    DeleteConnectionType DeleteCrawler DeleteCustomEntityType DeleteDataQualityEvaluationConfig DeleteDataQualityRuleset DeleteDatabase
+    DeleteDevEndpoint DeleteFormType DeleteGlossary DeleteGlossaryTerm DeleteGlueIdentityCenterConfiguration DeleteIntegration
+    DeleteIntegrationResourceProperty DeleteIntegrationTableProperties DeleteJob DeleteMLTransform DeletePartition DeletePartitionIndex
+    DeleteRegistry DeleteResourcePolicy DeleteSchema DeleteSchemaVersions DeleteSecurityConfiguration DeleteSession
+    DeleteTable DeleteTableOptimizer DeleteTableVersion DeleteTrigger DeleteUsageProfile DeleteUserDefinedFunction
+    DeleteWorkflow DisassociateGlossaryTerms ImportCatalogToGlue ModifyIntegration PostLineageEvent PublishDataQualityResultV2
+    PutAsset PutAttachment PutCatalogDiscovery PutDataCatalogEncryptionSettings PutDataCatalogExportConfiguration PutDataQualityProfileAnnotation
+    PutFormType PutResourcePolicy PutSchemaVersionMetadata PutWorkflowRunProperties RegisterConnectionType RegisterSchemaVersion
+    RemoveSchemaVersionMetadata ResetJobBookmark ResumeWorkflowRun RunStatement StartBlueprintRun StartColumnStatisticsTaskRun
+    StartColumnStatisticsTaskRunSchedule StartCrawler StartCrawlerSchedule StartDataQualityRuleRecommendationRun StartDataQualityRulesetEvaluationRun StartExportLabelsTaskRun
+    StartImportLabelsTaskRun StartJobRun StartJobUpgradeAnalysis StartMLEvaluationTaskRun StartMLLabelingSetGenerationTaskRun StartMaterializedViewRefreshTaskRun
+    StartTrigger StartWorkflowRun StopColumnStatisticsTaskRun StopColumnStatisticsTaskRunSchedule StopCrawler StopCrawlerSchedule
+    StopJobUpgradeAnalysis StopMaterializedViewRefreshTaskRun StopSession StopTrigger StopWorkflowRun TagResource
+    TestConnection UntagResource UpdateAsset UpdateBlueprint UpdateCatalog UpdateClassifier
+    UpdateColumnStatisticsForPartition UpdateColumnStatisticsForTable UpdateColumnStatisticsTaskSettings UpdateConnection UpdateCrawler UpdateCrawlerSchedule
+    UpdateDataQualityEvaluationConfig UpdateDataQualityRuleset UpdateDatabase UpdateDevEndpoint UpdateGlossary UpdateGlossaryTerm
+    UpdateGlueIdentityCenterConfiguration UpdateIntegrationResourceProperty UpdateIntegrationTableProperties UpdateJob UpdateJobFromSourceControl UpdateMLTransform
+    UpdatePartition UpdateRegistry UpdateSchema UpdateSourceControlFromJob UpdateSystemTable UpdateTable
+    UpdateTableOptimizer UpdateTrigger UpdateUsageProfile UpdateUserDefinedFunction UpdateWorkflow
 ];
 
-const CONTENT: &[&str] = &[
-    "BatchGetIterableForms",
-    "GetAsset",
-    "GetBlueprint",
-    "GetBlueprintRun",
-    "GetDataQualityResult",
-    "GetSchemaVersion",
-    "GetSchemaVersionsDiff",
-    "GetStatement",
-    "GetTable",
-    "GetTableVersion",
-    "GetTableVersions",
-    "GetTables",
-    "GetUserDefinedFunction",
-    "GetUserDefinedFunctions",
-    "ListStatements",
-    "SearchTables",
+const CONTENT: &[&str] = ops![
+    BatchGetIterableForms GetAsset GetBlueprint GetBlueprintRun GetDataQualityResult GetSchemaVersion
+    GetSchemaVersionsDiff GetStatement GetTable GetTableVersion GetTableVersions GetTables
+    GetUserDefinedFunction GetUserDefinedFunctions ListStatements SearchTables
 ];
 
-const SECRET: &[&str] = &[
-    "BatchGetJobs",
-    "GetConnection",
-    "GetConnections",
-    "GetJob",
-    "GetJobs",
-    "GetSessionEndpoint",
+const SECRET: &[&str] = ops![
+    BatchGetJobs GetConnection GetConnections GetJob GetJobs GetSessionEndpoint
 ];

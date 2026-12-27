@@ -8,18 +8,12 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "Recommendation, cost-analysis, or enrollment data is not an owned resource enumeration; automatic enrollment, exports, or recommendation generation are not authorized. Model: Deletes a recommendation preference, such as enhanced infrastructure metrics. For more information, see Activating enhanced infrastructure metrics in the Compute Optimizer User Guide .",
             ),
         ),
-        (
+        key_listing(
             "DescribeRecommendationExportJobs",
-            OperationOverlay {
-                queryable: vec![path("jobId")?],
-                ..read(
-                    "recommendationExportJobs",
-                    Identity::Key(vec![path("jobId")?]),
-                    Scope::Region,
-                    token("nextToken", "nextToken")?,
-                )?
-            },
-        ),
+            "recommendationExportJobs",
+            "jobId",
+            "nextToken",
+        )?,
         (
             "ExportAutoScalingGroupRecommendations",
             deferred(

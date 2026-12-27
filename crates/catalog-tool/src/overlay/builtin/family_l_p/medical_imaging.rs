@@ -5,12 +5,12 @@ use crate::overlay::{
 };
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CopyImageSet",
             "CreateDatastore",
             "DeleteDatastore",
@@ -20,35 +20,15 @@ const GROUPS: &[Group] = &[
             "UntagResource",
             "UpdateImageSetMetadata",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &["GetDICOMImportJob"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (datastoreId, jobId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListDICOMImportJobs", "SearchImageSets"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (datastoreId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetImageFrame", "GetImageSet", "GetImageSetMetadata"],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &["ListImageSetVersions"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (datastoreId, imageSetId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::context(&["GetDICOMImportJob"], "datastoreId, jobId"),
+    Group::context(&["ListDICOMImportJobs", "SearchImageSets"], "datastoreId"),
+    Group::deny(
+        &["GetImageFrame", "GetImageSet", "GetImageSetMetadata"],
+        DenyReason::Content,
+    ),
+    Group::context(&["ListImageSetVersions"], "datastoreId, imageSetId"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -70,25 +50,25 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "GetDatastore",
-        items: "datastoreProperties",
-        id: Id::PreferArn(
-            "datastoreArn",
-            "arn:{partition}:medical-imaging:{region}:{account}:datastore/{datastoreId}",
-            "GetDatastore returns the same datastore resource as ListDatastores; when its optional datastoreArn is absent, required datastoreId and trusted context construct its canonical ARN.",
-        ),
-        scope: Scope::Region,
-        tokens: None,
-        query: &[
-            "datastoreId",
-            "datastoreName",
-            "datastoreStatus",
-            "datastoreArn",
-            "kmsKeyArn",
-        ],
-        tags: None,
         bindings: &[("datastoreId", "ListDatastores", "datastoreId")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "GetDatastore",
+            "datastoreProperties",
+            Id::PreferArn(
+                "datastoreArn",
+                "arn:{partition}:medical-imaging:{region}:{account}:datastore/{datastoreId}",
+                "GetDatastore returns the same datastore resource as ListDatastores; when its optional datastoreArn is absent, required datastoreId and trusted context construct its canonical ARN.",
+            ),
+            None,
+            &[
+                "datastoreId",
+                "datastoreName",
+                "datastoreStatus",
+                "datastoreArn",
+                "kmsKeyArn",
+            ],
+            None,
+        )
     },
 ];
 

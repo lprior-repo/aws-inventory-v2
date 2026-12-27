@@ -1,39 +1,15 @@
 use super::support::*;
 
 pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![
-        reviewed_missing_binding(
-            "CreateIntermediateTable",
-            &[
-                "membershipIdentifier",
-                "name",
-                "populationAnalysisConfiguration",
-            ],
-            "Creates an intermediate table in a membership. The intermediate table is owned by the member with the CAN_QUERY ability. To populate the table with results, use PopulateIntermediateTable .",
-        ),
-        reviewed_missing_binding(
-            "GetAnalysisLogExport",
-            &["membershipIdentifier", "analysisLogExportIdentifier"],
-            "Returns information about an analysis log export, including its current status and, if the export failed, the reason for the failure. Poll this operation until the status is SUCCESS or FAILED . An export can't be canceled after…",
-        ),
-        (
-            "GetCollaboration",
-            OperationOverlay {
-                class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("collaborationIdentifier")?,
-                    Binding::From {
-                        operation: name("ListCollaborations")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("collaboration", "arn", None)?
-            },
-        ),
-    ])
+    Ok(vec![(
+        "GetCollaboration",
+        OperationOverlay {
+            class: Some(OverlayClass::Expand),
+            bind: from_binding("collaborationIdentifier", "ListCollaborations", "id")?,
+            queryable: vec![path("arn")?],
+            ..super::regional_arn("collaboration", "arn", None)?
+        },
+    )])
 }
 
 pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -42,15 +18,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetConfiguredTable",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("configuredTableIdentifier")?,
-                    Binding::From {
-                        operation: name("ListConfiguredTables")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("configuredTableIdentifier", "ListConfiguredTables", "id")?,
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("configuredTable", "arn", None)?
             },
@@ -59,15 +27,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetMembership",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("membershipIdentifier")?,
-                    Binding::From {
-                        operation: name("ListMemberships")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("membershipIdentifier", "ListMemberships", "id")?,
                 queryable: vec![path("arn")?],
                 ..super::regional_arn("membership", "arn", None)?
             },
@@ -76,15 +36,7 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListAnalysisTemplates",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("membershipIdentifier")?,
-                    Binding::From {
-                        operation: name("ListMemberships")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("membershipIdentifier", "ListMemberships", "id")?,
                 queryable: vec![path("arn")?],
                 ..super::regional_arn(
                     "analysisTemplateSummaries",
@@ -98,26 +50,17 @@ pub(super) fn part_1() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
 
 pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
     Ok(vec![
-        (
+        arn_listing(
             "ListCollaborations",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn("collaborationList", "arn", Some(("nextToken", "nextToken")))?
-            },
-        ),
+            "collaborationList",
+            "arn",
+            "nextToken",
+        )?,
         (
             "ListConfiguredAudienceModelAssociations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("membershipIdentifier")?,
-                    Binding::From {
-                        operation: name("ListMemberships")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("membershipIdentifier", "ListMemberships", "id")?,
                 queryable: vec![path("arn")?, path("configuredAudienceModelArn")?],
                 ..super::regional_arn(
                     "configuredAudienceModelAssociationSummaries",
@@ -130,15 +73,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListConfiguredTableAssociations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("membershipIdentifier")?,
-                    Binding::From {
-                        operation: name("ListMemberships")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("membershipIdentifier", "ListMemberships", "id")?,
                 queryable: vec![path("arn")?, path("configuredTableId")?],
                 ..super::regional_arn(
                     "configuredTableAssociationSummaries",
@@ -162,15 +97,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListIdMappingTables",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("membershipIdentifier")?,
-                    Binding::From {
-                        operation: name("ListMemberships")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("membershipIdentifier", "ListMemberships", "id")?,
                 queryable: vec![path("arn")?],
                 ..super::regional_arn(
                     "idMappingTableSummaries",
@@ -183,15 +110,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListIdNamespaceAssociations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("membershipIdentifier")?,
-                    Binding::From {
-                        operation: name("ListMemberships")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("membershipIdentifier", "ListMemberships", "id")?,
                 queryable: vec![
                     path("arn")?,
                     path("inputReferenceConfig.inputReferenceArn")?,
@@ -207,15 +126,7 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListIntermediateTables",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("membershipIdentifier")?,
-                    Binding::From {
-                        operation: name("ListMemberships")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("membershipIdentifier", "ListMemberships", "id")?,
                 queryable: vec![path("arn")?],
                 ..super::regional_arn(
                     "intermediateTableSummaries",
@@ -230,30 +141,12 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
                 "ListCollaborations includes collaborations the caller owns, joins, or is invited to; member records expose other accounts in shared collaborations, not caller-owned resources.",
             ),
         ),
-        (
-            "ListMemberships",
-            OperationOverlay {
-                queryable: vec![path("arn")?],
-                ..super::regional_arn(
-                    "membershipSummaries",
-                    "arn",
-                    Some(("nextToken", "nextToken")),
-                )?
-            },
-        ),
+        arn_listing("ListMemberships", "membershipSummaries", "arn", "nextToken")?,
         (
             "ListPrivacyBudgetTemplates",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("membershipIdentifier")?,
-                    Binding::From {
-                        operation: name("ListMemberships")?,
-                        path: path("id")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("membershipIdentifier", "ListMemberships", "id")?,
                 queryable: vec![path("arn")?],
                 ..super::regional_arn(
                     "privacyBudgetTemplateSummaries",
@@ -263,10 +156,6 @@ pub(super) fn part_2() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             },
         ),
     ])
-}
-
-pub(super) fn part_3() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
-    Ok(vec![])
 }
 
 // Explicit review decisions; Smithy supplies diagnostic text only.
@@ -359,3 +248,8 @@ pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "UpdateProtectedJob",
     "UpdateProtectedQuery",
 ];
+
+reviewed_deferrals! {
+    "CreateIntermediateTable" => Requires(&["membershipIdentifier", "name", "populationAnalysisConfiguration"], "Creates an intermediate table in a membership. The intermediate table is owned by the member with the CAN_QUERY ability. To populate the table with results, use PopulateIntermediateTable ."),
+    "GetAnalysisLogExport" => Requires(&["membershipIdentifier", "analysisLogExportIdentifier"], "Returns information about an analysis log export, including its current status and, if the export failed, the reason for the failure. Poll this operation until the status is SUCCESS or FAILED . An export can't be canceled after…"),
+}

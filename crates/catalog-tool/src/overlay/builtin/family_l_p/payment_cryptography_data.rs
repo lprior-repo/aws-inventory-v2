@@ -1,11 +1,11 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
-const GROUPS: &[Group] = &[Group {
-    operations: &[
+const GROUPS: &[Group] = &[Group::deny(
+    &[
         "DecryptData",
         "EncryptData",
         "GenerateAs2805KekValidation",
@@ -22,9 +22,8 @@ const GROUPS: &[Group] = &[Group {
         "VerifyMac",
         "VerifyPinData",
     ],
-    class: OverlayClass::Deny(DenyReason::Paid),
-    reason: None,
-}];
+    DenyReason::Paid,
+)];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     compile("payment-cryptography-data", GROUPS, &[])

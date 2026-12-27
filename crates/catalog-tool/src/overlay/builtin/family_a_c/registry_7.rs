@@ -1,64 +1,85 @@
 use super::support::{NameError, ServiceOverlay, reviewed_service};
+use super::{
+    cloudextensions_0, cloudformation_0, cloudformation_1, cloudformation_2,
+    cloudfront_keyvaluestore_0, cloudhsm_0, cloudhsm_v2_0, cloudsearch_0, cloudsearch_domain_0,
+    cloudtrail_0, cloudtrail_data_0, cloudwatch_events_0, cloudwatch_logs_0,
+};
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
     Ok(vec![
-        super::support::model_deferred_service(
+        reviewed_service(
             "cloudformation",
-            [
-                super::cloudformation_0::part_0()?,
-                super::cloudformation_1::part_1()?,
-                super::cloudformation_2::part_2()?,
+            &[
+                cloudformation_0::part_0,
+                cloudformation_1::part_1,
+                cloudformation_2::part_2,
             ],
-            super::cloudformation_0::MODEL_DEFERRALS,
+            &[
+                cloudformation_0::REVIEWS,
+                cloudformation_1::REVIEWS,
+                cloudformation_2::REVIEWS,
+            ],
+            cloudformation_0::MODEL_DEFERRALS,
         )?,
         reviewed_service(
             "cloudfront-keyvaluestore",
-            [super::cloudfront_keyvaluestore_0::part_0()?],
+            &[cloudfront_keyvaluestore_0::part_0],
+            &[cloudfront_keyvaluestore_0::REVIEWS],
+            &[],
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "cloudextensions",
-            [super::cloudextensions_0::part_0()?],
-            super::cloudextensions_0::MODEL_DEFERRALS,
+            &[cloudextensions_0::part_0],
+            &[],
+            cloudextensions_0::MODEL_DEFERRALS,
         )?,
         reviewed_service(
             "cloudhsm",
-            [super::cloudhsm_0::part_0()?, super::cloudhsm_0::part_1()?],
+            &[cloudhsm_0::part_0, cloudhsm_0::part_1],
+            &[cloudhsm_0::REVIEWS],
+            &[],
         )?,
-        reviewed_service("cloudhsm-v2", [super::cloudhsm_v2_0::part_0()?])?,
-        reviewed_service("cloudsearch", [super::cloudsearch_0::part_0()?])?,
+        reviewed_service(
+            "cloudhsm-v2",
+            &[cloudhsm_v2_0::part_0],
+            &[cloudhsm_v2_0::REVIEWS],
+            &[],
+        )?,
+        reviewed_service(
+            "cloudsearch",
+            &[cloudsearch_0::part_0],
+            &[cloudsearch_0::REVIEWS],
+            &[],
+        )?,
         reviewed_service(
             "cloudsearch-domain",
-            [super::cloudsearch_domain_0::part_0()?],
+            &[],
+            &[cloudsearch_domain_0::REVIEWS],
+            &[],
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "cloudtrail",
-            [
-                super::cloudtrail_0::part_0()?,
-                super::cloudtrail_0::part_1()?,
-                super::cloudtrail_0::part_2()?,
-            ],
-            super::cloudtrail_0::MODEL_DEFERRALS,
+            &[cloudtrail_0::part_0, cloudtrail_0::part_1],
+            &[cloudtrail_0::REVIEWS],
+            cloudtrail_0::MODEL_DEFERRALS,
         )?,
-        reviewed_service("cloudtrail-data", [super::cloudtrail_data_0::part_0()?])?,
-        super::support::model_deferred_service(
+        reviewed_service("cloudtrail-data", &[cloudtrail_data_0::part_0], &[], &[])?,
+        reviewed_service(
             "cloudwatch-events",
-            [
-                super::cloudwatch_events_0::part_0()?,
-                super::cloudwatch_events_0::part_1()?,
-                super::cloudwatch_events_0::part_2()?,
-            ],
-            super::cloudwatch_events_0::MODEL_DEFERRALS,
+            &[cloudwatch_events_0::part_0, cloudwatch_events_0::part_1],
+            &[cloudwatch_events_0::REVIEWS],
+            cloudwatch_events_0::MODEL_DEFERRALS,
         )?,
-        super::support::model_deferred_service(
+        reviewed_service(
             "cloudwatch-logs",
-            [
-                super::cloudwatch_logs_0::part_0()?,
-                super::cloudwatch_logs_0::part_1()?,
-                super::cloudwatch_logs_0::part_2()?,
-                super::cloudwatch_logs_0::part_3()?,
-                super::cloudwatch_logs_0::part_4()?,
+            &[
+                cloudwatch_logs_0::part_0,
+                cloudwatch_logs_0::part_1,
+                cloudwatch_logs_0::part_2,
+                cloudwatch_logs_0::part_3,
             ],
-            super::cloudwatch_logs_0::MODEL_DEFERRALS,
+            &[cloudwatch_logs_0::REVIEWS],
+            cloudwatch_logs_0::MODEL_DEFERRALS,
         )?,
     ])
 }

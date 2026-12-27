@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -59,59 +58,35 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Secret,
     ),
-    Group::defer(
-        &[
-            "DescribeLakeFormationIdentityCenterConfiguration",
-            "GetDataLakePrincipal",
-            "GetDataLakeSettings",
-            "ListDataCellsFilter",
-            "ListLakeFormationOptIns",
-            "ListPermissions",
-            "ListRLSPolicies",
-            "ListRLSPolicyAttachments",
-            "ListTransactions",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["GetEffectivePermissionsForPath"],
-        "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeTransaction"],
-        "Expansion requires request context (TransactionId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::summary(&[
+        "DescribeLakeFormationIdentityCenterConfiguration",
+        "GetDataLakePrincipal",
+        "GetDataLakeSettings",
+        "ListDataCellsFilter",
+        "ListLakeFormationOptIns",
+        "ListPermissions",
+        "ListRLSPolicies",
+        "ListRLSPolicyAttachments",
+        "ListTransactions",
+    ]),
+    Group::context(&["GetEffectivePermissionsForPath"], "ResourceArn"),
+    Group::context(&["DescribeTransaction"], "TransactionId"),
+    Group::context(
         &["GetDataCellsFilter"],
-        "Expansion requires request context (TableCatalogId, DatabaseName, TableName, Name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "TableCatalogId, DatabaseName, TableName, Name",
     ),
-    Group::defer(
-        &["GetLFTag"],
-        "Expansion requires request context (TagKey); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetLFTagExpression", "GetRLSPolicy"],
-        "Expansion requires request context (Name); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetQueryState", "GetQueryStatistics"],
-        "Expansion requires request context (QueryId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["GetResourceLFTags"],
-        "Expansion requires request context (Resource); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["GetLFTag"], "TagKey"),
+    Group::context(&["GetLFTagExpression", "GetRLSPolicy"], "Name"),
+    Group::context(&["GetQueryState", "GetQueryStatistics"], "QueryId"),
+    Group::context(&["GetResourceLFTags"], "Resource"),
     Group::deny(
         &["GetTableObjects", "GetWorkUnitResults", "GetWorkUnits"],
         DenyReason::Content,
     ),
-    Group::defer(
-        &["ListTableStorageOptimizers"],
-        "Expansion requires request context (DatabaseName, TableName); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["ListTableStorageOptimizers"], "DatabaseName, TableName"),
+    Group::context(
         &["SearchDatabasesByLFTags", "SearchTablesByLFTags"],
-        "Expansion requires request context (Expression); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "Expression",
     ),
 ];
 
@@ -141,15 +116,15 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "DescribeResource",
-        items: "ResourceInfo",
-        id: Id::Arn("ResourceArn"),
-        scope: Scope::Region,
-        tokens: None,
-        query: &["ResourceArn", "RoleArn", "VerificationStatus"],
-        tags: None,
         bindings: &[("ResourceArn", "ListResources", "ResourceArn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "DescribeResource",
+            "ResourceInfo",
+            Id::Arn("ResourceArn"),
+            None,
+            &["ResourceArn", "RoleArn", "VerificationStatus"],
+            None,
+        )
     },
 ];
 

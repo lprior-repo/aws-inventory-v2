@@ -1,12 +1,12 @@
 use super::policy::{Group, Id, Resource, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "AcceptNetworkFirewallTransitGatewayAttachment",
             "AssociateAvailabilityZones",
             "AssociateFirewallPolicy",
@@ -52,69 +52,40 @@ const GROUPS: &[Group] = &[
             "UpdateSubnetChangeProtection",
             "UpdateTLSInspectionConfiguration",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
-            "DescribeContainerAssociation",
-            "DescribeFirewall",
-            "DescribeFirewallMetadata",
-            "DescribeFirewallPolicy",
-            "DescribeFirewallPolicyV2",
-            "DescribeLoggingConfiguration",
-            "DescribeProxy",
-            "DescribeRuleGroup",
-            "DescribeRuleGroupMetadata",
-            "DescribeRuleGroupSummary",
-            "DescribeTLSInspectionConfiguration",
-            "ListAnalysisReports",
-        ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-        ),
-    },
-    Group {
-        operations: &["DescribeFlowOperation", "ListFlowOperationResults"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (FirewallArn, FlowOperationId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeResourcePolicy", "ListTagsForResource"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (ResourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["DescribeVpcEndpointAssociation"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (VpcEndpointAssociationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["GetAnalysisReportResults"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (AnalysisReportId); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListFlowOperations"],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Expansion requires request context (FirewallArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-        ),
-    },
-    Group {
-        operations: &["ListContextStores", "ListResourcesInContextStore"],
-        class: OverlayClass::Defer,
-        reason: Some("No ARN member or modeled identifiers provide a reviewed inventory identity."),
-    },
+        DenyReason::Mutating,
+    ),
+    Group::summary(&[
+        "DescribeContainerAssociation",
+        "DescribeFirewall",
+        "DescribeFirewallMetadata",
+        "DescribeFirewallPolicy",
+        "DescribeFirewallPolicyV2",
+        "DescribeLoggingConfiguration",
+        "DescribeProxy",
+        "DescribeRuleGroup",
+        "DescribeRuleGroupMetadata",
+        "DescribeRuleGroupSummary",
+        "DescribeTLSInspectionConfiguration",
+        "ListAnalysisReports",
+    ]),
+    Group::context(
+        &["DescribeFlowOperation", "ListFlowOperationResults"],
+        "FirewallArn, FlowOperationId",
+    ),
+    Group::context(
+        &["DescribeResourcePolicy", "ListTagsForResource"],
+        "ResourceArn",
+    ),
+    Group::context(
+        &["DescribeVpcEndpointAssociation"],
+        "VpcEndpointAssociationArn",
+    ),
+    Group::context(&["GetAnalysisReportResults"], "AnalysisReportId"),
+    Group::context(&["ListFlowOperations"], "FirewallArn"),
+    Group::defer(
+        &["ListContextStores", "ListResourcesInContextStore"],
+        "No ARN member or modeled identifiers provide a reviewed inventory identity.",
+    ),
 ];
 
 const RESOURCES: &[Resource] = &[

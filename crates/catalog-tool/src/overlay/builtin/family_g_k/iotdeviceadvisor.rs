@@ -6,7 +6,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "ListSuiteDefinitions",
         "suiteDefinitionInformationList",
         policy::key("suiteDefinitionId")?,
-        Some(("nextToken", "nextToken")),
+        policy::NEXT_LOWER,
         &["suiteDefinitionId"],
     )?];
     policy::finish(
@@ -18,21 +18,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const DEFERRED: &[&str] = &[
-    "GetEndpoint",
-    "GetSuiteDefinition",
-    "GetSuiteRun",
-    "GetSuiteRunReport",
-    "ListSuiteRuns",
-    "ListTagsForResource",
+const DEFERRED: &[&str] = ops![
+    GetEndpoint GetSuiteDefinition GetSuiteRun GetSuiteRunReport ListSuiteRuns ListTagsForResource
 ];
 
-const MUTATING: &[&str] = &[
-    "CreateSuiteDefinition",
-    "DeleteSuiteDefinition",
-    "StartSuiteRun",
-    "StopSuiteRun",
-    "TagResource",
-    "UntagResource",
-    "UpdateSuiteDefinition",
+const MUTATING: &[&str] = ops![
+    CreateSuiteDefinition DeleteSuiteDefinition StartSuiteRun StopSuiteRun TagResource UntagResource
+    UpdateSuiteDefinition
 ];

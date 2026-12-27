@@ -6,30 +6,21 @@ pub(super) const CALLS: &[Inventory] = &[
         operation: "ListProtectionGroups",
         items: "ProtectionGroups",
         identity: ResourceIdentity::Arn("ProtectionGroupArn"),
-        token: Some(("NextToken", "NextToken")),
         scope: Scope::Account,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListProtections",
         items: "Protections",
         identity: ResourceIdentity::Arn("ProtectionArn"),
-        token: Some(("NextToken", "NextToken")),
         scope: Scope::Account,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
     Inventory {
         operation: "ListAttacks",
         items: "AttackSummaries",
         identity: ResourceIdentity::Key(&["AttackId"]),
-        token: Some(("NextToken", "NextToken")),
         scope: Scope::Account,
-        input: &[],
-        tags: None,
-        queryable: &[],
+        ..Inventory::NEXT_REGION
     },
 ];

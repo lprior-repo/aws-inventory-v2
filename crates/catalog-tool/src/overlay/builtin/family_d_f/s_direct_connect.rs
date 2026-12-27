@@ -1,184 +1,140 @@
-use super::support::{
-    arn_paged, bound, excluded, key_paged, queried, reviewed_with_model_deferrals, scoped, tagged,
-};
-use crate::overlay::{NameError, Scope, ServiceOverlay};
+use super::support::{entries, karn, kkey, op, reviewed_with_model_deferrals, tok};
+use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "direct-connect",
-        vec![
-            queried(
-                tagged(
-                    key_paged(
-                        "DescribeConnections",
-                        "connections",
-                        &["connectionId"],
-                        "nextToken",
-                    )?,
-                    "tags",
-                )?,
-                &[
-                    "connectionId",
-                    "connectionName",
-                    "connectionState",
-                    "partnerName",
-                    "lagId",
-                    "awsLogicalDeviceId",
-                    "providerName",
-                    "portEncryptionStatus",
-                ],
-            )?,
-            queried(
-                scoped(
-                    tagged(
-                        key_paged(
-                            "DescribeDirectConnectGateways",
-                            "directConnectGateways",
-                            &["directConnectGatewayId"],
-                            "nextToken",
-                        )?,
-                        "tags",
-                    )?,
-                    Scope::Account,
-                ),
-                &[
-                    "directConnectGatewayId",
-                    "directConnectGatewayName",
-                    "directConnectGatewayState",
-                    "stateChangeError",
-                ],
-            )?,
-            queried(
-                tagged(
-                    key_paged(
-                        "DescribeInterconnects",
-                        "interconnects",
-                        &["interconnectId"],
-                        "nextToken",
-                    )?,
-                    "tags",
-                )?,
-                &[
-                    "interconnectId",
-                    "interconnectName",
-                    "interconnectState",
-                    "lagId",
-                    "awsLogicalDeviceId",
-                    "providerName",
-                    "portEncryptionStatus",
-                ],
-            )?,
-            queried(
-                tagged(
-                    key_paged("DescribeLags", "lags", &["lagId"], "nextToken")?,
-                    "tags",
-                )?,
-                &[
+        entries(&[
+            op(
+                "DescribeConnections",
+                "connections",
+                kkey(&["connectionId"]),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&[
+                "connectionId",
+                "connectionName",
+                "connectionState",
+                "partnerName",
+                "lagId",
+                "awsLogicalDeviceId",
+                "providerName",
+                "portEncryptionStatus",
+            ]),
+            op(
+                "DescribeDirectConnectGateways",
+                "directConnectGateways",
+                kkey(&["directConnectGatewayId"]),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .account()
+            .query(&[
+                "directConnectGatewayId",
+                "directConnectGatewayName",
+                "directConnectGatewayState",
+                "stateChangeError",
+            ]),
+            op(
+                "DescribeInterconnects",
+                "interconnects",
+                kkey(&["interconnectId"]),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&[
+                "interconnectId",
+                "interconnectName",
+                "interconnectState",
+                "lagId",
+                "awsLogicalDeviceId",
+                "providerName",
+                "portEncryptionStatus",
+            ]),
+            op("DescribeLags", "lags", kkey(&["lagId"]), tok("nextToken"))
+                .tags("tags")
+                .query(&[
                     "lagId",
                     "lagName",
                     "lagState",
                     "awsLogicalDeviceId",
                     "providerName",
-                ],
-            )?,
-            queried(
-                arn_paged(
-                    "ListResiliencyGroups",
-                    "items",
-                    "resiliencyGroupArn",
-                    "nextToken",
-                )?,
-                &[
-                    "resiliencyGroupArn",
-                    "resiliencyGroupId",
-                    "resiliencyGroupName",
-                    "resiliencyGroupType",
-                    "state",
-                ],
-            )?,
-            queried(
-                scoped(
-                    bound(
-                        key_paged(
-                            "DescribeDirectConnectGatewayAssociationProposals",
-                            "directConnectGatewayAssociationProposals",
-                            &["directConnectGatewayId", "proposalId"],
-                            "nextToken",
-                        )?,
-                        &[(
-                            "directConnectGatewayId",
-                            "DescribeDirectConnectGateways",
-                            "directConnectGatewayId",
-                        )],
-                    )?,
-                    Scope::Account,
-                ),
-                &["directConnectGatewayId", "proposalId"],
-            )?,
-            queried(
-                scoped(
-                    bound(
-                        key_paged(
-                            "DescribeDirectConnectGatewayAssociations",
-                            "directConnectGatewayAssociations",
-                            &["directConnectGatewayId", "associationId"],
-                            "nextToken",
-                        )?,
-                        &[(
-                            "directConnectGatewayId",
-                            "DescribeDirectConnectGateways",
-                            "directConnectGatewayId",
-                        )],
-                    )?,
-                    Scope::Account,
-                ),
-                &["directConnectGatewayId", "associationId"],
-            )?,
-            queried(
-                scoped(
-                    bound(
-                        key_paged(
-                            "DescribeDirectConnectGatewayAttachments",
-                            "directConnectGatewayAttachments",
-                            &["directConnectGatewayId", "virtualInterfaceId"],
-                            "nextToken",
-                        )?,
-                        &[(
-                            "directConnectGatewayId",
-                            "DescribeDirectConnectGateways",
-                            "directConnectGatewayId",
-                        )],
-                    )?,
-                    Scope::Account,
-                ),
-                &["directConnectGatewayId", "virtualInterfaceId"],
-            )?,
-            queried(
-                excluded(
-                    key_paged(
-                        "DescribeVirtualInterfaces",
-                        "virtualInterfaces",
-                        &["virtualInterfaceId"],
-                        "nextToken",
-                    )?,
-                    &[
-                        "virtualInterfaces.authKey",
-                        "virtualInterfaces.bgpPeers.authKey",
-                        "virtualInterfaces.customerRouterConfig",
-                    ],
-                )?,
-                &[
-                    "virtualInterfaceId",
-                    "connectionId",
-                    "virtualInterfaceName",
-                    "virtualInterfaceState",
-                    "virtualInterfaceType",
-                    "vlan",
-                    "location",
-                    "directConnectGatewayId",
-                ],
-            )?,
-        ],
+                ]),
+            op(
+                "ListResiliencyGroups",
+                "items",
+                karn("resiliencyGroupArn"),
+                tok("nextToken"),
+            )
+            .query(&[
+                "resiliencyGroupArn",
+                "resiliencyGroupId",
+                "resiliencyGroupName",
+                "resiliencyGroupType",
+                "state",
+            ]),
+            op(
+                "DescribeDirectConnectGatewayAssociationProposals",
+                "directConnectGatewayAssociationProposals",
+                kkey(&["directConnectGatewayId", "proposalId"]),
+                tok("nextToken"),
+            )
+            .bind(&[(
+                "directConnectGatewayId",
+                "DescribeDirectConnectGateways",
+                "directConnectGatewayId",
+            )])
+            .account()
+            .query(&["directConnectGatewayId", "proposalId"]),
+            op(
+                "DescribeDirectConnectGatewayAssociations",
+                "directConnectGatewayAssociations",
+                kkey(&["directConnectGatewayId", "associationId"]),
+                tok("nextToken"),
+            )
+            .bind(&[(
+                "directConnectGatewayId",
+                "DescribeDirectConnectGateways",
+                "directConnectGatewayId",
+            )])
+            .account()
+            .query(&["directConnectGatewayId", "associationId"]),
+            op(
+                "DescribeDirectConnectGatewayAttachments",
+                "directConnectGatewayAttachments",
+                kkey(&["directConnectGatewayId", "virtualInterfaceId"]),
+                tok("nextToken"),
+            )
+            .bind(&[(
+                "directConnectGatewayId",
+                "DescribeDirectConnectGateways",
+                "directConnectGatewayId",
+            )])
+            .account()
+            .query(&["directConnectGatewayId", "virtualInterfaceId"]),
+            op(
+                "DescribeVirtualInterfaces",
+                "virtualInterfaces",
+                kkey(&["virtualInterfaceId"]),
+                tok("nextToken"),
+            )
+            .exclude(&[
+                "virtualInterfaces.authKey",
+                "virtualInterfaces.bgpPeers.authKey",
+                "virtualInterfaces.customerRouterConfig",
+            ])
+            .query(&[
+                "virtualInterfaceId",
+                "connectionId",
+                "virtualInterfaceName",
+                "virtualInterfaceState",
+                "virtualInterfaceType",
+                "vlan",
+                "location",
+                "directConnectGatewayId",
+            ]),
+        ])?,
         &[
             super::s_direct_connect_decisions_0::ENTRIES,
             super::s_direct_connect_decisions_1::ENTRIES,

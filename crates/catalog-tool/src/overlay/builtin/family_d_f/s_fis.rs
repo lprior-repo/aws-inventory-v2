@@ -1,56 +1,43 @@
-use super::support::{
-    arn_paged, bound, correlated, inventory, queried, reviewed_with_model_deferrals, tagged, token,
-};
+use super::support::{corr, entries, karn, op, reviewed_with_model_deferrals, tok};
 use crate::overlay::{NameError, ServiceOverlay};
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     reviewed_with_model_deferrals(
         "fis",
-        vec![
-            queried(
-                tagged(
-                    arn_paged(
-                        "ListExperimentTemplates",
-                        "experimentTemplates",
-                        "arn",
-                        "nextToken",
-                    )?,
-                    "tags",
-                )?,
-                &["arn", "id"],
-            )?,
-            queried(
-                tagged(
-                    arn_paged("ListExperiments", "experiments", "arn", "nextToken")?,
-                    "tags",
-                )?,
-                &["arn", "id", "experimentTemplateId"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListTargetAccountConfigurations",
-                        "targetAccountConfigurations",
-                        correlated(&["experimentTemplateId"], &["accountId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("experimentTemplateId", "ListExperimentTemplates", "id")],
-                )?,
-                &["accountId", "roleArn"],
-            )?,
-            queried(
-                bound(
-                    inventory(
-                        "ListExperimentTargetAccountConfigurations",
-                        "targetAccountConfigurations",
-                        correlated(&["experimentId"], &["accountId"])?,
-                        token("nextToken", "nextToken")?,
-                    )?,
-                    &[("experimentId", "ListExperiments", "id")],
-                )?,
-                &["accountId", "roleArn"],
-            )?,
-        ],
+        entries(&[
+            op(
+                "ListExperimentTemplates",
+                "experimentTemplates",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&["arn", "id"]),
+            op(
+                "ListExperiments",
+                "experiments",
+                karn("arn"),
+                tok("nextToken"),
+            )
+            .tags("tags")
+            .query(&["arn", "id", "experimentTemplateId"]),
+            op(
+                "ListTargetAccountConfigurations",
+                "targetAccountConfigurations",
+                corr(&["experimentTemplateId"], &["accountId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("experimentTemplateId", "ListExperimentTemplates", "id")])
+            .query(&["accountId", "roleArn"]),
+            op(
+                "ListExperimentTargetAccountConfigurations",
+                "targetAccountConfigurations",
+                corr(&["experimentId"], &["accountId"]),
+                tok("nextToken"),
+            )
+            .bind(&[("experimentId", "ListExperiments", "id")])
+            .query(&["accountId", "roleArn"]),
+        ])?,
         &[super::s_fis_decisions_0::ENTRIES],
         &[],
         MODEL_DEFERRALS,

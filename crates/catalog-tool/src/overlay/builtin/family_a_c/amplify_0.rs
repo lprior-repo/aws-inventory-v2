@@ -6,15 +6,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "GetApp",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("appId")?,
-                    Binding::From {
-                        operation: name("ListApps")?,
-                        path: path("appId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("appId", "ListApps", "appId")?,
                 queryable: vec![path("appId")?],
                 exclude_response_members: vec![
                     path("app.basicAuthCredentials")?,
@@ -75,15 +67,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListBranches",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("appId")?,
-                    Binding::From {
-                        operation: name("ListApps")?,
-                        path: path("appId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("appId", "ListApps", "appId")?,
                 tags: Some(path("tags")?),
                 exclude_response_members: vec![
                     path("branches.basicAuthCredentials")?,
@@ -98,15 +82,7 @@ pub(super) fn part_0() -> Result<Vec<(&'static str, OperationOverlay)>, NameErro
             "ListDomainAssociations",
             OperationOverlay {
                 class: Some(OverlayClass::Expand),
-                bind: [(
-                    path("appId")?,
-                    Binding::From {
-                        operation: name("ListApps")?,
-                        path: path("appId")?,
-                    },
-                )]
-                .into_iter()
-                .collect(),
+                bind: from_binding("appId", "ListApps", "appId")?,
                 queryable: vec![path("domainAssociationArn")?, path("domainName")?],
                 ..super::regional_arn(
                     "domainAssociations",

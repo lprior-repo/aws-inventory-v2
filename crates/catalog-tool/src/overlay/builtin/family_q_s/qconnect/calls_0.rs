@@ -1,33 +1,25 @@
 use super::super::construction::{Input, Inventory, ResourceIdentity};
-use crate::overlay::Scope;
 
 pub(super) const CALLS: &[Inventory] = &[
     Inventory {
         operation: "ListAssistants",
         items: "assistantSummaries",
         identity: ResourceIdentity::Arn("assistantArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("tags"),
         queryable: &["assistantId"],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListKnowledgeBases",
         items: "knowledgeBaseSummaries",
         identity: ResourceIdentity::Arn("knowledgeBaseArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
-        input: &[],
         tags: Some("tags"),
-        queryable: &[],
+        ..Inventory::LOWER_NEXT_REGION
     },
     Inventory {
         operation: "ListAssistantAssociations",
         items: "assistantAssociationSummaries",
         identity: ResourceIdentity::Arn("assistantAssociationArn"),
-        token: Some(("nextToken", "nextToken")),
-        scope: Scope::Region,
         input: &[Input::Parent(
             "assistantId",
             "ListAssistants",
@@ -38,5 +30,6 @@ pub(super) const CALLS: &[Inventory] = &[
             "assistantArn",
             "associationData.knowledgeBaseAssociation.knowledgeBaseArn",
         ],
+        ..Inventory::LOWER_NEXT_REGION
     },
 ];

@@ -1,32 +1,30 @@
 use super::policy::{Group, compile};
 use crate::{
     classes::DenyReason,
-    overlay::{NameError, OverlayClass, ServiceOverlay},
+    overlay::{NameError, ServiceOverlay},
 };
 
 const GROUPS: &[Group] = &[
-    Group {
-        operations: &[
+    Group::deny(
+        &[
             "CreatePerformanceAnalysisReport",
             "DeletePerformanceAnalysisReport",
             "TagResource",
             "UntagResource",
         ],
-        class: OverlayClass::Deny(DenyReason::Mutating),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Mutating,
+    ),
+    Group::deny(
+        &[
             "DescribeDimensionKeys",
             "GetDimensionKeyDetails",
             "GetPerformanceAnalysisReport",
             "GetResourceMetrics",
         ],
-        class: OverlayClass::Deny(DenyReason::Content),
-        reason: None,
-    },
-    Group {
-        operations: &[
+        DenyReason::Content,
+    ),
+    Group::defer(
+        &[
             "GetResourceMetadata",
             "ListAvailableResourceDimensions",
             "ListAvailableResourceMetrics",
@@ -34,11 +32,8 @@ const GROUPS: &[Group] = &[
             "ListPerformanceAnalysisReports",
             "ListTagsForResource",
         ],
-        class: OverlayClass::Defer,
-        reason: Some(
-            "Performance Insights reads SQL/dimension values and metrics for an externally supplied database identifier; it is not infrastructure discovery.",
-        ),
-    },
+        "Performance Insights reads SQL/dimension values and metrics for an externally supplied database identifier; it is not infrastructure discovery.",
+    ),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

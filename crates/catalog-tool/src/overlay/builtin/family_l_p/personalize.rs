@@ -1,5 +1,4 @@
 use super::policy::{Group, Id, Resource, compile};
-use crate::overlay::Scope;
 use crate::{
     classes::DenyReason,
     overlay::{NameError, ServiceOverlay},
@@ -45,91 +44,40 @@ const GROUPS: &[Group] = &[
         ],
         DenyReason::Mutating,
     ),
-    Group::defer(
-        &["DescribeAlgorithm"],
-        "Expansion requires request context (algorithmArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeBatchInferenceJob"],
-        "Expansion requires request context (batchInferenceJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeBatchSegmentJob"],
-        "Expansion requires request context (batchSegmentJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeCampaign"],
-        "Expansion requires request context (campaignArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeDataDeletionJob"],
-        "Expansion requires request context (dataDeletionJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeDataset"],
-        "Expansion requires request context (datasetArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeDatasetExportJob"],
-        "Expansion requires request context (datasetExportJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeDatasetGroup"],
-        "Expansion requires request context (datasetGroupArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeDatasetImportJob"],
-        "Expansion requires request context (datasetImportJobArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeEventTracker"],
-        "Expansion requires request context (eventTrackerArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["DescribeAlgorithm"], "algorithmArn"),
+    Group::context(&["DescribeBatchInferenceJob"], "batchInferenceJobArn"),
+    Group::context(&["DescribeBatchSegmentJob"], "batchSegmentJobArn"),
+    Group::context(&["DescribeCampaign"], "campaignArn"),
+    Group::context(&["DescribeDataDeletionJob"], "dataDeletionJobArn"),
+    Group::context(&["DescribeDataset"], "datasetArn"),
+    Group::context(&["DescribeDatasetExportJob"], "datasetExportJobArn"),
+    Group::context(&["DescribeDatasetGroup"], "datasetGroupArn"),
+    Group::context(&["DescribeDatasetImportJob"], "datasetImportJobArn"),
+    Group::context(&["DescribeEventTracker"], "eventTrackerArn"),
+    Group::context(
         &["DescribeFeatureTransformation"],
-        "Expansion requires request context (featureTransformationArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "featureTransformationArn",
     ),
-    Group::defer(
-        &["DescribeFilter"],
-        "Expansion requires request context (filterArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeMetricAttribution"],
-        "Expansion requires request context (metricAttributionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeRecipe"],
-        "Expansion requires request context (recipeArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
-        &["DescribeRecommender"],
-        "Expansion requires request context (recommenderArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::context(&["DescribeFilter"], "filterArn"),
+    Group::context(&["DescribeMetricAttribution"], "metricAttributionArn"),
+    Group::context(&["DescribeRecipe"], "recipeArn"),
+    Group::context(&["DescribeRecommender"], "recommenderArn"),
     Group::deny(&["DescribeSchema"], DenyReason::Content),
-    Group::defer(
-        &["DescribeSolution"],
-        "Expansion requires request context (solutionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
-    Group::defer(
+    Group::context(&["DescribeSolution"], "solutionArn"),
+    Group::context(
         &["DescribeSolutionVersion", "GetSolutionMetrics"],
-        "Expansion requires request context (solutionVersionArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
+        "solutionVersionArn",
     ),
-    Group::defer(
-        &[
-            "ListBatchInferenceJobs",
-            "ListBatchSegmentJobs",
-            "ListDataDeletionJobs",
-            "ListDatasetExportJobs",
-            "ListDatasetImportJobs",
-            "ListMetricAttributionMetrics",
-            "ListRecipes",
-        ],
-        "The authorized metadata summaries are collected separately; this operation has no complete resource identity, safety and discovery contract.",
-    ),
-    Group::defer(
-        &["ListTagsForResource"],
-        "Expansion requires request context (resourceArn); this operation has no complete metadata-only dependency/output contract in the embedded planner.",
-    ),
+    Group::summary(&[
+        "ListBatchInferenceJobs",
+        "ListBatchSegmentJobs",
+        "ListDataDeletionJobs",
+        "ListDatasetExportJobs",
+        "ListDatasetImportJobs",
+        "ListMetricAttributionMetrics",
+        "ListRecipes",
+    ]),
+    Group::context(&["ListTagsForResource"], "resourceArn"),
 ];
 
 const RESOURCES: &[Resource] = &[
@@ -150,37 +98,37 @@ const RESOURCES: &[Resource] = &[
         None,
     ),
     Resource {
-        operation: "ListDatasets",
-        items: "datasets",
-        id: Id::Arn("datasetArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["datasetArn", "name", "datasetType", "status"],
-        tags: None,
         bindings: &[("datasetGroupArn", "ListDatasetGroups", "datasetGroupArn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListDatasets",
+            "datasets",
+            Id::Arn("datasetArn"),
+            Some(("nextToken", "nextToken")),
+            &["datasetArn", "name", "datasetType", "status"],
+            None,
+        )
     },
     Resource {
-        operation: "ListEventTrackers",
-        items: "eventTrackers",
-        id: Id::Arn("eventTrackerArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["eventTrackerArn", "name", "status"],
-        tags: None,
         bindings: &[("datasetGroupArn", "ListDatasetGroups", "datasetGroupArn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListEventTrackers",
+            "eventTrackers",
+            Id::Arn("eventTrackerArn"),
+            Some(("nextToken", "nextToken")),
+            &["eventTrackerArn", "name", "status"],
+            None,
+        )
     },
     Resource {
-        operation: "ListFilters",
-        items: "Filters",
-        id: Id::Arn("filterArn"),
-        scope: Scope::Region,
-        tokens: Some(("nextToken", "nextToken")),
-        query: &["filterArn", "name", "datasetGroupArn", "status"],
-        tags: None,
         bindings: &[("datasetGroupArn", "ListDatasetGroups", "datasetGroupArn")],
-        fixed: &[],
+        ..Resource::regional_inventory(
+            "ListFilters",
+            "Filters",
+            Id::Arn("filterArn"),
+            Some(("nextToken", "nextToken")),
+            &["filterArn", "name", "datasetGroupArn", "status"],
+            None,
+        )
     },
     Resource::regional_inventory(
         "ListRecommenders",
