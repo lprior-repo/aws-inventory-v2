@@ -172,6 +172,17 @@ where
     }
 
     fn call(&mut self, name: Name) -> Self::Future {
+        if name.as_str().ends_with(".localhost") {
+            let addrs: Arc<[SocketAddr]> = Arc::new([
+                SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+                SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+            ]);
+            return Box::pin(async move {
+                super::deadline::dns_result(Duration::ZERO, true);
+                super::deadline::enter(super::deadline::Phase::Tcp);
+                Ok(SharedAddrs { addrs, index: 0 })
+            });
+        }
         let flight = {
             let cache = self
                 .cache

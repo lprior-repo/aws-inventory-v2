@@ -59,7 +59,7 @@ fn bootstrap_deduplicates_structure_union_and_reversed_models()
 fn second_write_preserves_bytes_and_modification_time() -> Result<(), Box<dyn std::error::Error>> {
     let root = field_fixture()?;
     success_silent(&fields(root.path(), &["--write"])?);
-    let file = std::fs::File::open(registry_path(root.path()))?;
+    let file = std::fs::File::options().write(true).open(registry_path(root.path()))?;
     let old = std::time::UNIX_EPOCH
         .checked_add(std::time::Duration::from_secs(1))
         .ok_or("time")?;

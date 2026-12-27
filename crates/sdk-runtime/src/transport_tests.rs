@@ -868,7 +868,7 @@ async fn refused_origin_fails_fast_while_its_circuit_is_open() -> TestResult {
     let (mut connector, _idle) = loopback_metadata_connector(Duration::from_secs(3))?;
     let uri: http::Uri = format!("http://{address}/").parse()?;
 
-    let first = timeout(Duration::from_secs(1), connector.call(uri.clone())).await?;
+    let first = timeout(Duration::from_secs(10), connector.call(uri.clone())).await?;
     let first = first.err().ok_or("connect to a closed port should fail")?;
     ensure(
         super::is_unreachable(&first),

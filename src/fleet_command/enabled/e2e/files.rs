@@ -25,8 +25,7 @@ pub(super) async fn create_directory(path: &Path) -> Result<()> {
         .parent()
         .filter(|value| !value.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    tokio::fs::File::open(parent).await?.sync_all().await?;
-    Ok(())
+    sync(parent).await
 }
 
 pub(super) async fn write_cbor(
@@ -63,8 +62,14 @@ async fn write(directory: &Path, name: &str, bytes: &[u8]) -> Result<FileReceipt
     })
 }
 
+#[cfg(unix)]
 async fn sync(directory: &Path) -> Result<()> {
     tokio::fs::File::open(directory).await?.sync_all().await?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+async fn sync(_directory: &Path) -> Result<()> {
     Ok(())
 }
 

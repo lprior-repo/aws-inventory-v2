@@ -59,7 +59,12 @@ fn collect_names(files: &[PathBuf]) -> Result<BTreeSet<String>, Error> {
 fn read_registry(path: &Path, limit: u64) -> Result<Snapshot, Error> {
     match fs::File::open(path) {
         Ok(file) => read_open_registry(path, file, limit),
-        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(Snapshot::Missing(source)),
+        Err(source)
+            if source.kind() == io::ErrorKind::NotFound
+                && !path.parent().is_some_and(Path::is_file) =>
+        {
+            Ok(Snapshot::Missing(source))
+        }
         Err(source) => Err(io_error(path, source)),
     }
 }

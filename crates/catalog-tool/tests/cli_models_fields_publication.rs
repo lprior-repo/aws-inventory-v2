@@ -30,7 +30,7 @@ fn fields(root: &Path, mode: &str) -> std::io::Result<std::process::Output> {
 }
 
 fn set_old_modified(root: &Path) -> std::io::Result<SystemTime> {
-    let file = std::fs::File::open(registry_path(root))?;
+    let file = std::fs::File::options().write(true).open(registry_path(root))?;
     let old = std::time::UNIX_EPOCH
         .checked_add(std::time::Duration::from_secs(1))
         .ok_or_else(|| std::io::Error::other("old modification time overflow"))?;
