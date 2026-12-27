@@ -159,6 +159,7 @@ pub(super) fn scope_totals_conserve(attributed: i128, unallocated: i128, source:
     result.is_some() ==> result->Some_0 as int
         == left as int - right as int - (if borrow { 1int } else { 0int }),
 ))]
+#[cfg_attr(flux, flux::sig(fn(left: u64, right: u64, borrow: bool) -> Option<u64[left - right - (if borrow { 1 } else { 0 })]>[left >= right + (if borrow { 1 } else { 0 })]))]
 pub(super) fn subtract_high_with_borrow(left: u64, right: u64, borrow: bool) -> Option<u64> {
     match left.checked_sub(right) {
         Some(base) => base.checked_sub(if borrow { 1 } else { 0 }),
