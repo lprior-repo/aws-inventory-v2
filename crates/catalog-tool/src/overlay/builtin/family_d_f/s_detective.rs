@@ -1,24 +1,22 @@
-use super::support::{inventory_rows, karn, kkey, next_token, reviewed_with_model_deferrals};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{Review, inventory_rows, karn, kkey, next_token};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "detective",
-        inventory_rows! {
-            "ListGraphs" => listed("GraphList", karn("Arn"), next_token(), &["Arn"]),
-            "ListInvitations" => listed("Invitations", kkey(&["GraphArn", "AccountId"]),
-                next_token(), &["GraphArn", "AccountId", "Status"])
-                .exclude(&["Invitations.EmailAddress"]),
-            "ListOrganizationAdminAccounts" => listed("Administrators", kkey(&["AccountId"]),
-                next_token(), &["AccountId", "GraphArn"]),
-            "ListMembers" => bound("MemberDetails", kkey(&["GraphArn", "AccountId"]),
-                next_token(), &[("GraphArn", "ListGraphs", "Arn")],
-                &["GraphArn", "AccountId", "Status", "AdministratorId"]).exclude(&["MemberDetails.EmailAddress"]),
-        }?,
-        &[super::s_detective_decisions_0::ENTRIES],
-        &[],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "detective", inventory_rows! {
+        "ListGraphs" => listed("GraphList", karn("Arn"), next_token(), &["Arn"]),
+        "ListInvitations" => listed("Invitations", kkey(&["GraphArn", "AccountId"]),
+            next_token(), &["GraphArn", "AccountId", "Status"])
+            .exclude(&["Invitations.EmailAddress"]),
+        "ListOrganizationAdminAccounts" => listed("Administrators", kkey(&["AccountId"]),
+            next_token(), &["AccountId", "GraphArn"]),
+        "ListMembers" => bound("MemberDetails", kkey(&["GraphArn", "AccountId"]),
+            next_token(), &[("GraphArn", "ListGraphs", "Arn")],
+            &["GraphArn", "AccountId", "Status", "AdministratorId"]).exclude(&["MemberDetails.EmailAddress"]),
+    }?;
+    defer {
+        CreateGraph => Review::Summary("Creates a new behavior graph for the calling account, and sets that account as the administrator account."),
+        DisableOrganizationAdminAccount => Review::Summary("Removes the Detective administrator account in the current Region."),
+    }
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

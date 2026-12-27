@@ -4,16 +4,12 @@ use crate::classes::DenyReason;
 define_overlay! { "pcs", &[
     inventory!(Region "ListClusters", "clusters", Id::Arn("arn"), LowerNext,
         &["arn", "name", "id", "status"]),
-    Resource {
-        bindings: &[("clusterIdentifier", "ListClusters", "id")],
-        ..inventory!(Region "ListComputeNodeGroups", "computeNodeGroups", Id::Arn("arn"), LowerNext,
-            &["arn", "name", "id", "clusterId", "status"])
-    },
-    Resource {
-        bindings: &[("clusterIdentifier", "ListClusters", "id")],
-        ..inventory!(Region "ListQueues", "queues", Id::Arn("arn"), LowerNext,
-            &["arn", "name", "id", "clusterId", "status"])
-    },
+    inventory!(Region "ListComputeNodeGroups", "computeNodeGroups", Id::Arn("arn"), LowerNext,
+        &["arn", "name", "id", "clusterId", "status"],
+        bindings: &[("clusterIdentifier", "ListClusters", "id")]),
+    inventory!(Region "ListQueues", "queues", Id::Arn("arn"), LowerNext,
+        &["arn", "name", "id", "clusterId", "status"],
+        bindings: &[("clusterIdentifier", "ListClusters", "id")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateCluster, CreateComputeNodeGroup, CreateQueue, DeleteCluster, DeleteComputeNodeGroup,

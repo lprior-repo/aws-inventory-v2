@@ -1,40 +1,16 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeCertificateAuthority", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding(
-                "CertificateAuthorityArn",
-                "ListCertificateAuthorities",
-                "Arn",
-            )?,
-            queryable: vec![path("Arn")?],
-            exclude_response_members: paths(&["CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name"])?,
-            ..super::regional_arn("CertificateAuthority", "Arn", None)?
-        }),
-    ("ListCertificateAuthorities", OperationOverlay {
-            queryable: vec![path("Arn")?],
-            exclude_response_members: paths(&["CertificateAuthorities.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name"])?,
-            ..super::regional_arn(
-                "CertificateAuthorities",
-                "Arn",
-                NEXT_TOKEN_UPPER,
-            )?
-        }),
-    ("ListPermissions", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding(
-                "CertificateAuthorityArn",
-                "ListCertificateAuthorities",
-                "Arn",
-            )?,
-            ..read(
-                "Permissions",
-                correlated(&["CertificateAuthorityArn"], &["Principal"])?,
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("DescribeCertificateAuthority", project!(
+            super::regional_arn("CertificateAuthority", "Arn", None)?, ["Arn"],
+            exclude: paths(&["CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name"])?,
+            expand: from_binding("CertificateAuthorityArn", "ListCertificateAuthorities", "Arn")?)),
+    ("ListCertificateAuthorities", project!(
+            super::regional_arn("CertificateAuthorities", "Arn", NEXT_TOKEN_UPPER)?, ["Arn"],
+            exclude: paths(&["CertificateAuthorities.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name"])?)),
+    ("ListPermissions", project!(
+            read("Permissions", correlated(&["CertificateAuthorityArn"], &["Principal"])?, Scope::Region, same_token("NextToken")?)?, [],
+            expand: from_binding("CertificateAuthorityArn", "ListCertificateAuthorities", "Arn")?)),
 }}
 
 reviewed_deferrals! {

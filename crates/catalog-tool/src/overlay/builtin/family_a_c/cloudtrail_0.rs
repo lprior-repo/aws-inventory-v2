@@ -1,11 +1,9 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeTrails", OperationOverlay {
-            fixed: fixed_flag("includeShadowTrails", false)?,
-            queryable: vec![path("TrailARN")?],
-            ..super::regional_arn("trailList", "TrailARN", None)?
-        }),
+    ("DescribeTrails", project!(
+            super::regional_arn("trailList", "TrailARN", None)?, ["TrailARN"],
+            fixed: fixed_flag("includeShadowTrails", false)?)),
     ("GetChannel", arn_expanded("$", "ChannelArn", None, &["ChannelArn"], ("Channel", "ListChannels", "ChannelArn"))?),
     ("GetEventDataStore", arn_expanded("$", "EventDataStoreArn", None, &["EventDataStoreArn"], ("EventDataStore", "ListEventDataStores", "EventDataStoreArn"))?),
 }}
@@ -13,15 +11,9 @@ plans! { part_0 {
 plans! { part_1 {
     ("GetTrail", arn_expanded("Trail", "TrailARN", None, &["TrailARN"], ("Name", "DescribeTrails", "TrailARN"))?),
     arn_listing("ListChannels", "Channels", "ChannelArn", "NextToken")?,
-    ("ListDashboards", OperationOverlay {
-            queryable: vec![path("DashboardArn")?],
-            fixed: fixed_string("Type", "CUSTOM")?,
-            ..super::regional_arn(
-                "Dashboards",
-                "DashboardArn",
-                NEXT_TOKEN_UPPER,
-            )?
-        }),
+    ("ListDashboards", project!(
+            super::regional_arn("Dashboards", "DashboardArn", NEXT_TOKEN_UPPER)?, ["DashboardArn"],
+            fixed: fixed_string("Type", "CUSTOM")?)),
     arn_listing("ListEventDataStores", "EventDataStores", "EventDataStoreArn", "NextToken")?,
     key_listing("ListImports", "Imports", "ImportId", "NextToken")?,
     ("ListTrails", deferred("ListTrails returns only trail name, ARN, and home Region and can include a multi-Region trail's shadow in every Region. DescribeTrails already enumerates full trail records with includeShadowTrails=false, so it is the nonduplicating regional trail source; keep this alias deferred.")),

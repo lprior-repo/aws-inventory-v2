@@ -1,4 +1,4 @@
-use super::rows::{NEXT_LOWER, Row};
+use super::rows::{BindingSpec, NEXT_LOWER, Row};
 use super::{Policy, reviewed};
 use crate::overlay::{NameError, ServiceOverlay};
 
@@ -16,69 +16,23 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-const ROWS: &[Row] = &[
-    Row::get_arn("GetDbBackup", "$", "arn", BACKUP_GET_FIELDS).from(
-        "identifier",
-        "ListDbBackups",
-        "id",
-    ),
-    Row::get_arn("GetDbCluster", "$", "arn", CLUSTER_GET_FIELDS).from(
-        "dbClusterId",
-        "ListDbClusters",
-        "id",
-    ),
-    Row::get_arn("GetDbInstance", "$", "arn", INSTANCE_GET_FIELDS).from(
-        "identifier",
-        "ListDbInstances",
-        "id",
-    ),
-    Row::get_key("GetDbParameterGroup", "$", &["id"], PARAMETER_GROUP_FIELDS).from(
-        "identifier",
-        "ListDbParameterGroups",
-        "id",
-    ),
-    Row::list_arn(
-        "ListDbBackups",
-        "items",
-        "arn",
-        NEXT_LOWER,
-        100,
-        BACKUPS_FIELDS,
-    ),
-    Row::list_arn(
-        "ListDbClusters",
-        "items",
-        "arn",
-        NEXT_LOWER,
-        100,
-        CLUSTERS_FIELDS,
-    ),
-    Row::list_arn(
-        "ListDbInstances",
-        "items",
-        "arn",
-        NEXT_LOWER,
-        100,
-        INSTANCES_FIELDS,
-    ),
-    Row::list_arn(
-        "ListDbInstancesForCluster",
-        "items",
-        "arn",
-        NEXT_LOWER,
-        100,
-        CLUSTER_INSTANCES_FIELDS,
-    )
-    .from("dbClusterId", "ListDbClusters", "id"),
-    Row::list_key(
-        "ListDbParameterGroups",
-        "items",
-        &["id"],
-        NEXT_LOWER,
-        100,
-        PARAMETER_GROUP_FIELDS,
-    ),
-];
+const ROWS: &[Row] = plans! {
+    GetDbBackup => "$", Arn("arn"), BACKUP_GET_FIELDS,
+        bindings: &[BindingSpec::From("identifier", "ListDbBackups", "id")];
+    GetDbCluster => "$", Arn("arn"), CLUSTER_GET_FIELDS,
+        bindings: &[BindingSpec::From("dbClusterId", "ListDbClusters", "id")];
+    GetDbInstance => "$", Arn("arn"), INSTANCE_GET_FIELDS,
+        bindings: &[BindingSpec::From("identifier", "ListDbInstances", "id")];
+    GetDbParameterGroup => "$", Key(&["id"]), PARAMETER_GROUP_FIELDS,
+        bindings: &[BindingSpec::From("identifier", "ListDbParameterGroups", "id")];
+    ListDbBackups => "items", Arn("arn"), BACKUPS_FIELDS, tokens: NEXT_LOWER, page_size: Some(100);
+    ListDbClusters => "items", Arn("arn"), CLUSTERS_FIELDS, tokens: NEXT_LOWER, page_size: Some(100);
+    ListDbInstances => "items", Arn("arn"), INSTANCES_FIELDS, tokens: NEXT_LOWER, page_size: Some(100);
+    ListDbInstancesForCluster => "items", Arn("arn"), CLUSTER_INSTANCES_FIELDS, tokens: NEXT_LOWER,
+        page_size: Some(100), bindings: &[BindingSpec::From("dbClusterId", "ListDbClusters", "id")];
+    ListDbParameterGroups => "items", Key(&["id"]), PARAMETER_GROUP_FIELDS, tokens: NEXT_LOWER,
+        page_size: Some(100);
+};
 const PARAMETER_GROUP_FIELDS: &[&str] = &["id", "name", "arn", "description"];
 
 const BACKUP_GET_FIELDS: &[&str] = &[

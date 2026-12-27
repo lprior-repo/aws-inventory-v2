@@ -6,21 +6,15 @@ define_overlay! { "personalize", &[
         &["campaignArn", "name", "status"]),
     inventory!(Region "ListDatasetGroups", "datasetGroups", Id::Arn("datasetGroupArn"), LowerNext,
         &["datasetGroupArn", "name", "status"]),
-    Resource {
-        bindings: &[("datasetGroupArn", "ListDatasetGroups", "datasetGroupArn")],
-        ..inventory!(Region "ListDatasets", "datasets", Id::Arn("datasetArn"), LowerNext,
-            &["datasetArn", "name", "datasetType", "status"])
-    },
-    Resource {
-        bindings: &[("datasetGroupArn", "ListDatasetGroups", "datasetGroupArn")],
-        ..inventory!(Region "ListEventTrackers", "eventTrackers", Id::Arn("eventTrackerArn"), LowerNext,
-            &["eventTrackerArn", "name", "status"])
-    },
-    Resource {
-        bindings: &[("datasetGroupArn", "ListDatasetGroups", "datasetGroupArn")],
-        ..inventory!(Region "ListFilters", "Filters", Id::Arn("filterArn"), LowerNext,
-            &["filterArn", "name", "datasetGroupArn", "status"])
-    },
+    inventory!(Region "ListDatasets", "datasets", Id::Arn("datasetArn"), LowerNext,
+        &["datasetArn", "name", "datasetType", "status"],
+        bindings: &[("datasetGroupArn", "ListDatasetGroups", "datasetGroupArn")]),
+    inventory!(Region "ListEventTrackers", "eventTrackers", Id::Arn("eventTrackerArn"), LowerNext,
+        &["eventTrackerArn", "name", "status"],
+        bindings: &[("datasetGroupArn", "ListDatasetGroups", "datasetGroupArn")]),
+    inventory!(Region "ListFilters", "Filters", Id::Arn("filterArn"), LowerNext,
+        &["filterArn", "name", "datasetGroupArn", "status"],
+        bindings: &[("datasetGroupArn", "ListDatasetGroups", "datasetGroupArn")]),
     inventory!(Region "ListRecommenders", "recommenders", Id::Arn("recommenderArn"), LowerNext,
         &["recommenderArn", "name", "datasetGroupArn", "recipeArn", "status"]),
     inventory!(Region "ListSchemas", "schemas", Id::Arn("schemaArn"), LowerNext,

@@ -2,24 +2,14 @@ use super::support::*;
 
 plans! { part_0 {
     ("GetRegistry", denied(DenyReason::Content)),
-    ("GetPublisher", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("publisherArn", "ListPublishers", "publisherArn")?,
-            queryable: vec![path("publisherArn")?],
-            exclude_response_members: paths(&["domainChallenge.recordValue"])?,
-            ..super::regional_arn("$", "publisherArn", None)?
-        }),
+    ("GetPublisher", project!(
+            super::regional_arn("$", "publisherArn", None)?, ["publisherArn"],
+            exclude: paths(&["domainChallenge.recordValue"])?,
+            expand: from_binding("publisherArn", "ListPublishers", "publisherArn")?)),
     arn_listing("ListRegistries", "registries", "registryArn", "nextToken")?,
     arn_listing("ListPublishers", "items", "publisherArn", "nextToken")?,
-    ("ListPublisherAssociations", OperationOverlay {
-            queryable: vec![path("recordArn")?],
-            ..read(
-                "items",
-                correlated(&[], &["recordArn", "publisher"])?,
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("ListPublisherAssociations", project!(
+            read("items", correlated(&[], &["recordArn", "publisher"])?, Scope::Region, same_token("nextToken")?)?, ["recordArn"])),
 }}
 
 reviewed_deferrals! {

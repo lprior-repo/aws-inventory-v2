@@ -1,27 +1,17 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("ListAssessmentFrameworks", OperationOverlay {
-            fixed: fixed_string("frameworkType", "Custom")?,
-            ..super::regional_arn(
-                "frameworkMetadataList",
-                "arn",
-                NEXT_TOKEN,
-            )?
-        }),
+    ("ListAssessmentFrameworks", project!(
+            super::regional_arn("frameworkMetadataList", "arn", NEXT_TOKEN)?, [],
+            fixed: fixed_string("frameworkType", "Custom")?)),
 }}
 
 plans! { part_1 {
     key_listing("ListAssessmentReports", "assessmentReports", "id", "nextToken")?,
     key_listing("ListAssessments", "assessmentMetadata", "id", "nextToken")?,
-    ("ListControls", OperationOverlay {
-            fixed: fixed_string("controlType", "Custom")?,
-            ..super::regional_arn(
-                "controlMetadataList",
-                "arn",
-                NEXT_TOKEN,
-            )?
-        }),
+    ("ListControls", project!(
+            super::regional_arn("controlMetadataList", "arn", NEXT_TOKEN)?, [],
+            fixed: fixed_string("controlType", "Custom")?)),
 }}
 
 model_deferrals! { pub(super),

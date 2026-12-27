@@ -1,8 +1,7 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
+reviewed_service! {
+    "glacier", vec![
         (
             "ListVaults",
             policy::fixed_listing(
@@ -26,28 +25,16 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
     ];
-    policy::finish(
-        "glacier",
-        approved,
-        DEFERRED,
-        "ListJobs and ListMultipartUploads require accountId='-' and vaultName from callable ListVaults, but Glacier job and in-progress upload records are transient retrieval/content workflows rather than durable inventory resources. ListParts additionally requires uploadId from the deferred ListMultipartUploads operation and exposes part-level upload state. Vaults and provisioned-capacity units remain approved; purchases, archive retrieval and mutations remain denied.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-        ],
-    )
+    defer "ListJobs and ListMultipartUploads require accountId='-' and vaultName from callable ListVaults, but Glacier job and in-progress upload records are transient retrieval/content workflows rather than durable inventory resources. ListParts additionally requires uploadId from the deferred ListMultipartUploads operation and exposes part-level upload state. Vaults and provisioned-capacity units remain approved; purchases, archive retrieval and mutations remain denied." => [
+        DescribeJob DescribeVault GetDataRetrievalPolicy GetVaultAccessPolicy GetVaultLock
+        GetVaultNotifications ListJobs ListMultipartUploads ListParts ListTagsForVault
+    ];
+    Mutating => [
+        AbortMultipartUpload AbortVaultLock AddTagsToVault CompleteMultipartUpload CompleteVaultLock
+        CreateVault DeleteArchive DeleteVault DeleteVaultAccessPolicy DeleteVaultNotifications
+        InitiateJob InitiateMultipartUpload InitiateVaultLock PurchaseProvisionedCapacity
+        RemoveTagsFromVault SetDataRetrievalPolicy SetVaultAccessPolicy SetVaultNotifications
+        UploadArchive UploadMultipartPart
+    ];
+    Content => [GetJobOutput];
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeJob DescribeVault GetDataRetrievalPolicy GetVaultAccessPolicy GetVaultLock GetVaultNotifications
-    ListJobs ListMultipartUploads ListParts ListTagsForVault
-];
-
-const MUTATING: &[&str] = ops![
-    AbortMultipartUpload AbortVaultLock AddTagsToVault CompleteMultipartUpload CompleteVaultLock CreateVault
-    DeleteArchive DeleteVault DeleteVaultAccessPolicy DeleteVaultNotifications InitiateJob InitiateMultipartUpload
-    InitiateVaultLock PurchaseProvisionedCapacity RemoveTagsFromVault SetDataRetrievalPolicy SetVaultAccessPolicy SetVaultNotifications
-    UploadArchive UploadMultipartPart
-];
-
-const CONTENT: &[&str] = ops![GetJobOutput];

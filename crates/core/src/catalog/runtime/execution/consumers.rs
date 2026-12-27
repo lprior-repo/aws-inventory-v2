@@ -85,13 +85,7 @@ impl Builder<'_, '_, '_> {
         id: PlanId,
         plan: &CallablePlan<'_>,
     ) -> Result<(), ExecutionIndexError> {
-        let bindings = || {
-            plan.bindings().iter().chain(
-                plan.branches()
-                    .iter()
-                    .flat_map(|branch| branch.bindings.iter()),
-            )
-        };
+        let bindings = || plan.all_bindings();
         let wildcard = bindings().try_fold(false, |found, binding| {
             dependency(&binding.source)
                 .map(|source| matches!(source, Dependency::AnyProducer) || found)

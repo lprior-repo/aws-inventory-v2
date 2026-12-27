@@ -11,17 +11,8 @@ plans! { part_0 {
 plans! { part_1 {
     ("ListCommandExecutionsForSandbox", denied(DenyReason::Content)),
     key_listing("ListFleets", "fleets", "$", "nextToken")?,
-    ("ListProjects", OperationOverlay {
-            queryable: vec![path("$")?],
-            ..read(
-                "projects",
-                Identity::Template(
-                    "arn:{partition}:codebuild:{region}:{account}:project/{$}".to_owned(),
-                ),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("ListProjects", project!(
+            read("projects", Identity::Template("arn:{partition}:codebuild:{region}:{account}:project/{$}".to_owned()), Scope::Region, same_token("nextToken")?)?, ["$"])),
     arn_listing("ListReportGroups", "reportGroups", "$", "nextToken")?,
     arn_listing("ListReports", "reports", "$", "nextToken")?,
     key_listing("ListSandboxes", "ids", "$", "nextToken")?,

@@ -4,13 +4,10 @@ use crate::overlay::{
 };
 
 plans! { part_0 {
-    ("DescribeCertificate", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("CertificateArn", "ListCertificates", "CertificateArn")?,
-            queryable: vec![path("CertificateArn")?],
-            exclude_response_members: paths(&["Certificate.DomainValidationOptions.ValidationEmails", "Certificate.RenewalSummary.DomainValidationOptions.ValidationEmails"])?,
-            ..super::regional_arn("Certificate", "CertificateArn", None)?
-        }),
+    ("DescribeCertificate", project!(
+            super::regional_arn("Certificate", "CertificateArn", None)?, ["CertificateArn"],
+            exclude: paths(&["Certificate.DomainValidationOptions.ValidationEmails", "Certificate.RenewalSummary.DomainValidationOptions.ValidationEmails"])?,
+            expand: from_binding("CertificateArn", "ListCertificates", "CertificateArn")?)),
     ("GetAcmeExternalAccountBindingCredentials", denied(DenyReason::Secret)),
     ("GetInventoryConfiguration", deferred("No reviewed inventory identity or safe configuration read binding is available.")),
     ("GetInventoryInsights", deferred("No reviewed inventory root or endpoint contract is available.")),
@@ -23,7 +20,8 @@ plans! { part_1 {
     ("ListInventoryFindings", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable finding identity is available.")),
     ("ListInventoryRelatedResources", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable related-resource identity is available.")),
     ("ListInventoryUsages", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable usage identity is available.")),
-    ("ListCertificates", OperationOverlay {
+    ("ListCertificates", project!(
+            super::regional_arn("CertificateSummaryList", "CertificateArn", NEXT_TOKEN_UPPER)?, ["CertificateArn"],
             fixed: fixed([
                 (
                     "Includes.keyTypes",
@@ -46,7 +44,6 @@ plans! { part_1 {
                     ])),
                 ),
             ])?,
-            queryable: vec![path("CertificateArn")?],
             branches: vec![
                 ExecutionBranch {
                     discriminator: "default_hierarchy".to_owned(),
@@ -69,13 +66,7 @@ plans! { part_1 {
                     scope: Scope::Region,
                     request_region: None,
                 },
-            ],
-            ..super::regional_arn(
-                "CertificateSummaryList",
-                "CertificateArn",
-                NEXT_TOKEN_UPPER,
-            )?
-        }),
+            ])),
     ("ListTagsForCertificate", TagEndpoint {
             parents: vec![TagEndpointParent {
                 operation: name("ListCertificates")?,

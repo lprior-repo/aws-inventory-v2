@@ -1,235 +1,74 @@
-use super::rows::{NEXT_LOWER, Row};
+use super::rows::{BindingSpec, NEXT_LOWER, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_arn(
-        "GetBrowserSettings",
-        "browserSettings",
-        "browserSettingsArn",
+pub(super) const ROWS: &[Row] = plans! {
+    GetBrowserSettings => "browserSettings", Arn("browserSettingsArn"),
         &["browserSettingsArn", "browserPolicy", "customerManagedKey"],
-    )
-    .same("browserSettingsArn", "ListBrowserSettings"),
-    Row::get_arn(
-        "GetDataProtectionSettings",
-        "dataProtectionSettings",
-        "dataProtectionSettingsArn",
+        bindings: &[BindingSpec::same("browserSettingsArn", "ListBrowserSettings")];
+    GetDataProtectionSettings => "dataProtectionSettings", Arn("dataProtectionSettingsArn"),
+        &["dataProtectionSettingsArn", "displayName", "description", "customerManagedKey"],
+        bindings: &[BindingSpec::same("dataProtectionSettingsArn", "ListDataProtectionSettings")];
+    GetIpAccessSettings => "ipAccessSettings", Arn("ipAccessSettingsArn"),
+        &["ipAccessSettingsArn", "displayName", "description", "customerManagedKey"],
+        bindings: &[BindingSpec::same("ipAccessSettingsArn", "ListIpAccessSettings")];
+    GetNetworkSettings => "networkSettings", Arn("networkSettingsArn"), &["networkSettingsArn", "vpcId"],
+        bindings: &[BindingSpec::same("networkSettingsArn", "ListNetworkSettings")];
+    GetPortal => "portal", Arn("portalArn"),
         &[
-            "dataProtectionSettingsArn",
-            "displayName",
-            "description",
-            "customerManagedKey",
-        ],
-    )
-    .same("dataProtectionSettingsArn", "ListDataProtectionSettings"),
-    Row::get_arn(
-        "GetIpAccessSettings",
-        "ipAccessSettings",
-        "ipAccessSettingsArn",
-        &[
-            "ipAccessSettingsArn",
-            "displayName",
-            "description",
-            "customerManagedKey",
-        ],
-    )
-    .same("ipAccessSettingsArn", "ListIpAccessSettings"),
-    Row::get_arn(
-        "GetNetworkSettings",
-        "networkSettings",
-        "networkSettingsArn",
-        &["networkSettingsArn", "vpcId"],
-    )
-    .same("networkSettingsArn", "ListNetworkSettings"),
-    Row::get_arn(
-        "GetPortal",
-        "portal",
-        "portalArn",
-        &[
-            "portalArn",
-            "rendererType",
-            "browserType",
-            "portalStatus",
-            "portalEndpoint",
-            "displayName",
-            "browserSettingsArn",
-            "dataProtectionSettingsArn",
-            "userSettingsArn",
-            "networkSettingsArn",
-            "sessionLoggerArn",
-            "trustStoreArn",
-            "statusReason",
-            "userAccessLoggingSettingsArn",
-            "authenticationType",
-            "ipAccessSettingsArn",
-            "customerManagedKey",
-            "instanceType",
-            "maxConcurrentSessions",
-            "portalCustomDomain",
-        ],
-    )
-    .same("portalArn", "ListPortals"),
-    Row::get_arn(
-        "GetPortalServiceProviderMetadata",
-        "$",
-        "portalArn",
+            "portalArn", "rendererType", "browserType", "portalStatus", "portalEndpoint", "displayName",
+            "browserSettingsArn", "dataProtectionSettingsArn", "userSettingsArn", "networkSettingsArn",
+            "sessionLoggerArn", "trustStoreArn", "statusReason", "userAccessLoggingSettingsArn",
+            "authenticationType", "ipAccessSettingsArn", "customerManagedKey", "instanceType",
+            "maxConcurrentSessions", "portalCustomDomain",
+        ], bindings: &[BindingSpec::same("portalArn", "ListPortals")];
+    GetPortalServiceProviderMetadata => "$", Arn("portalArn"),
         &["portalArn", "serviceProviderSamlMetadata"],
-    )
-    .same("portalArn", "ListPortals"),
-    Row::get_arn(
-        "GetSessionLogger",
-        "sessionLogger",
-        "sessionLoggerArn",
+        bindings: &[BindingSpec::same("portalArn", "ListPortals")];
+    GetSessionLogger => "sessionLogger", Arn("sessionLoggerArn"),
         &["sessionLoggerArn", "customerManagedKey", "displayName"],
-    )
-    .same("sessionLoggerArn", "ListSessionLoggers"),
-    Row::get_arn(
-        "GetTrustStore",
-        "trustStore",
-        "trustStoreArn",
-        &["trustStoreArn"],
-    )
-    .same("trustStoreArn", "ListTrustStores"),
-    Row::get_arn(
-        "GetUserAccessLoggingSettings",
-        "userAccessLoggingSettings",
-        "userAccessLoggingSettingsArn",
-        &["userAccessLoggingSettingsArn", "kinesisStreamArn"],
-    )
-    .same(
-        "userAccessLoggingSettingsArn",
-        "ListUserAccessLoggingSettings",
-    ),
-    Row::get_arn(
-        "GetUserSettings",
-        "userSettings",
-        "userSettingsArn",
+        bindings: &[BindingSpec::same("sessionLoggerArn", "ListSessionLoggers")];
+    GetTrustStore => "trustStore", Arn("trustStoreArn"), &["trustStoreArn"],
+        bindings: &[BindingSpec::same("trustStoreArn", "ListTrustStores")];
+    GetUserAccessLoggingSettings => "userAccessLoggingSettings", Arn("userAccessLoggingSettingsArn"),
+        USER_ACCESS_LOGGING_SETTINGS_FIELDS,
+        bindings: &[BindingSpec::same("userAccessLoggingSettingsArn", "ListUserAccessLoggingSettings")];
+    GetUserSettings => "userSettings", Arn("userSettingsArn"),
         &[
-            "userSettingsArn",
-            "copyAllowed",
-            "pasteAllowed",
-            "downloadAllowed",
-            "uploadAllowed",
-            "printAllowed",
-            "disconnectTimeoutInMinutes",
-            "idleDisconnectTimeoutInMinutes",
-            "customerManagedKey",
-            "deepLinkAllowed",
-            "webAuthnAllowed",
-        ],
-    )
-    .same("userSettingsArn", "ListUserSettings"),
-    Row::list_arn(
-        "ListBrowserSettings",
-        "browserSettings",
-        "browserSettingsArn",
-        NEXT_LOWER,
-        100,
-        &["browserSettingsArn"],
-    ),
-    Row::list_arn(
-        "ListDataProtectionSettings",
-        "dataProtectionSettings",
-        "dataProtectionSettingsArn",
-        NEXT_LOWER,
-        100,
-        &["dataProtectionSettingsArn", "displayName", "description"],
-    ),
-    Row::list_arn(
-        "ListIdentityProviders",
-        "identityProviders",
-        "identityProviderArn",
-        NEXT_LOWER,
-        100,
+            "userSettingsArn", "copyAllowed", "pasteAllowed", "downloadAllowed", "uploadAllowed",
+            "printAllowed", "disconnectTimeoutInMinutes", "idleDisconnectTimeoutInMinutes",
+            "customerManagedKey", "deepLinkAllowed", "webAuthnAllowed",
+        ], bindings: &[BindingSpec::same("userSettingsArn", "ListUserSettings")];
+    ListBrowserSettings => "browserSettings", Arn("browserSettingsArn"), &["browserSettingsArn"],
+        tokens: NEXT_LOWER, page_size: Some(100);
+    ListDataProtectionSettings => "dataProtectionSettings", Arn("dataProtectionSettingsArn"),
+        &["dataProtectionSettingsArn", "displayName", "description"], tokens: NEXT_LOWER,
+        page_size: Some(100);
+    ListIdentityProviders => "identityProviders", Arn("identityProviderArn"),
+        &["identityProviderArn", "identityProviderName", "identityProviderType"], tokens: NEXT_LOWER,
+        page_size: Some(100), bindings: &[BindingSpec::same("portalArn", "ListPortals")];
+    ListIpAccessSettings => "ipAccessSettings", Arn("ipAccessSettingsArn"),
+        &["ipAccessSettingsArn", "displayName", "description"], tokens: NEXT_LOWER, page_size: Some(100);
+    ListNetworkSettings => "networkSettings", Arn("networkSettingsArn"), &["networkSettingsArn", "vpcId"],
+        tokens: NEXT_LOWER, page_size: Some(100);
+    ListPortals => "portals", Arn("portalArn"),
         &[
-            "identityProviderArn",
-            "identityProviderName",
-            "identityProviderType",
-        ],
-    )
-    .same("portalArn", "ListPortals"),
-    Row::list_arn(
-        "ListIpAccessSettings",
-        "ipAccessSettings",
-        "ipAccessSettingsArn",
-        NEXT_LOWER,
-        100,
-        &["ipAccessSettingsArn", "displayName", "description"],
-    ),
-    Row::list_arn(
-        "ListNetworkSettings",
-        "networkSettings",
-        "networkSettingsArn",
-        NEXT_LOWER,
-        100,
-        &["networkSettingsArn", "vpcId"],
-    ),
-    Row::list_arn(
-        "ListPortals",
-        "portals",
-        "portalArn",
-        NEXT_LOWER,
-        100,
+            "portalArn", "rendererType", "browserType", "portalStatus", "portalEndpoint", "displayName",
+            "browserSettingsArn", "dataProtectionSettingsArn", "userSettingsArn", "networkSettingsArn",
+            "sessionLoggerArn", "trustStoreArn", "userAccessLoggingSettingsArn", "authenticationType",
+            "ipAccessSettingsArn", "instanceType", "maxConcurrentSessions", "portalCustomDomain",
+        ], tokens: NEXT_LOWER, page_size: Some(100);
+    ListSessionLoggers => "sessionLoggers", Arn("sessionLoggerArn"), &["sessionLoggerArn", "displayName"],
+        tokens: NEXT_LOWER, page_size: Some(100);
+    ListTrustStores => "trustStores", Arn("trustStoreArn"), &["trustStoreArn"], tokens: NEXT_LOWER,
+        page_size: Some(100);
+    ListUserAccessLoggingSettings => "userAccessLoggingSettings", Arn("userAccessLoggingSettingsArn"),
+        USER_ACCESS_LOGGING_SETTINGS_FIELDS, tokens: NEXT_LOWER, page_size: Some(100);
+    ListUserSettings => "userSettings", Arn("userSettingsArn"),
         &[
-            "portalArn",
-            "rendererType",
-            "browserType",
-            "portalStatus",
-            "portalEndpoint",
-            "displayName",
-            "browserSettingsArn",
-            "dataProtectionSettingsArn",
-            "userSettingsArn",
-            "networkSettingsArn",
-            "sessionLoggerArn",
-            "trustStoreArn",
-            "userAccessLoggingSettingsArn",
-            "authenticationType",
-            "ipAccessSettingsArn",
-            "instanceType",
-            "maxConcurrentSessions",
-            "portalCustomDomain",
-        ],
-    ),
-    Row::list_arn(
-        "ListSessionLoggers",
-        "sessionLoggers",
-        "sessionLoggerArn",
-        NEXT_LOWER,
-        100,
-        &["sessionLoggerArn", "displayName"],
-    ),
-    Row::list_arn(
-        "ListTrustStores",
-        "trustStores",
-        "trustStoreArn",
-        NEXT_LOWER,
-        100,
-        &["trustStoreArn"],
-    ),
-    Row::list_arn(
-        "ListUserAccessLoggingSettings",
-        "userAccessLoggingSettings",
-        "userAccessLoggingSettingsArn",
-        NEXT_LOWER,
-        100,
-        &["userAccessLoggingSettingsArn", "kinesisStreamArn"],
-    ),
-    Row::list_arn(
-        "ListUserSettings",
-        "userSettings",
-        "userSettingsArn",
-        NEXT_LOWER,
-        100,
-        &[
-            "userSettingsArn",
-            "copyAllowed",
-            "pasteAllowed",
-            "downloadAllowed",
-            "uploadAllowed",
-            "printAllowed",
-            "disconnectTimeoutInMinutes",
-            "idleDisconnectTimeoutInMinutes",
-            "deepLinkAllowed",
-            "webAuthnAllowed",
-        ],
-    ),
-];
+            "userSettingsArn", "copyAllowed", "pasteAllowed", "downloadAllowed", "uploadAllowed",
+            "printAllowed", "disconnectTimeoutInMinutes", "idleDisconnectTimeoutInMinutes",
+            "deepLinkAllowed", "webAuthnAllowed",
+        ], tokens: NEXT_LOWER, page_size: Some(100);
+};
+
+const USER_ACCESS_LOGGING_SETTINGS_FIELDS: &[&str] =
+    &["userAccessLoggingSettingsArn", "kinesisStreamArn"];

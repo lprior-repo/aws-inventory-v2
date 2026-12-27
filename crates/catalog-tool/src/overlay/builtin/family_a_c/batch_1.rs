@@ -3,17 +3,10 @@ use super::support::*;
 plans! { part_1 {
     ("ListConsumableResources", project!(
             read("consumableResources", arn("consumableResourceArn")?, Scope::Region, same_token("nextToken")?)?, ["consumableResourceArn"])),
-    ("ListJobs", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?,
+    ("ListJobs", project!(
+            read("jobSummaryList", Identity::Key(vec![path("jobId")?]), Scope::Region, same_token("nextToken")?)?, [],
             fixed: all_jobs_filter()?,
-            ..read(
-                "jobSummaryList",
-                Identity::Key(vec![path("jobId")?]),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+            expand: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?)),
     ("ListQuotaShares", project!(
             read("quotaShares", arn("quotaShareArn")?, Scope::Region, same_token("nextToken")?)?, [],
             expand: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?)),
@@ -23,18 +16,10 @@ plans! { part_1 {
 }}
 
 fn service_jobs() -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?,
-        fixed: all_jobs_filter()?,
-        queryable: vec![path("jobArn")?],
-        ..read(
-            "jobSummaryList",
-            Identity::Arn(path("jobArn")?),
-            Scope::Region,
-            same_token("nextToken")?,
-        )?
-    })
+    Ok(project!(
+            read("jobSummaryList", Identity::Arn(path("jobArn")?), Scope::Region, same_token("nextToken")?)?, ["jobArn"],
+            fixed: all_jobs_filter()?,
+            expand: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?))
 }
 
 fn all_jobs_filter() -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {

@@ -5,6 +5,19 @@ mod completion;
 mod context_plans;
 mod endpoint_plans;
 mod rows;
+
+macro_rules! plans {
+    ($($operation:ident => $items:literal, $id:ident($key:expr), $query:expr $(, $field:ident: $value:expr)*;)*) => {
+        &[$(plans!(@entry super::rows::Row::new(
+            stringify!($operation), $items, super::rows::IdentitySpec::$id($key), $query
+        ) $(, $field: $value)*)),*]
+    };
+    (@entry $base:expr) => { $base };
+    (@entry $base:expr, $($field:ident: $value:expr),+) => {
+        super::rows::Row { $($field: $value,)+ ..$base }
+    };
+}
+
 mod tag_plans;
 mod taxsettings;
 mod textract;

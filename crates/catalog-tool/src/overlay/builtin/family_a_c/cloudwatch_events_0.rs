@@ -3,13 +3,10 @@ use super::support::*;
 plans! { part_0 {
     ("DescribeApiDestination", arn_expanded("$", "ApiDestinationArn", None, &["ApiDestinationArn"], ("Name", "ListApiDestinations", "Name"))?),
     ("DescribeArchive", key_query_cursor("$", &["ArchiveName"], Paginator::None, &["ArchiveName", "ArchiveArn"], None, Some(("ArchiveName", "ListArchives", "ArchiveName")))?),
-    ("DescribeConnection", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("Name", "ListConnections", "Name")?,
-            queryable: vec![path("Name")?],
-            exclude_response_members: paths(&["AuthParameters.InvocationHttpParameters.BodyParameters.Value", "AuthParameters.InvocationHttpParameters.HeaderParameters.Value", "AuthParameters.InvocationHttpParameters.QueryStringParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.BodyParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.HeaderParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.QueryStringParameters.Value"])?,
-            ..super::regional_arn("$", "ConnectionArn", None)?
-        }),
+    ("DescribeConnection", project!(
+            super::regional_arn("$", "ConnectionArn", None)?, ["Name"],
+            exclude: paths(&["AuthParameters.InvocationHttpParameters.BodyParameters.Value", "AuthParameters.InvocationHttpParameters.HeaderParameters.Value", "AuthParameters.InvocationHttpParameters.QueryStringParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.BodyParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.HeaderParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.QueryStringParameters.Value"])?,
+            expand: from_binding("Name", "ListConnections", "Name")?)),
     ("DescribeEventBus", arn_expanded("$", "Arn", None, &["Arn"], ("Name", "ListEventBuses", "Name"))?),
 }}
 

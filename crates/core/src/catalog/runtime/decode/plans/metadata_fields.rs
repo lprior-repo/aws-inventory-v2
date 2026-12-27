@@ -141,22 +141,20 @@ pub(super) fn purpose(
 }
 
 pub(super) fn protocol(value: i64) -> Result<RuntimeProtocol, RuntimeCatalogError> {
-    match value {
-        0 => Ok(RuntimeProtocol::AwsJson10),
-        1 => Ok(RuntimeProtocol::AwsJson11),
-        2 => Ok(RuntimeProtocol::RpcV2Cbor),
-        3 => Ok(RuntimeProtocol::AwsQuery),
-        4 => Ok(RuntimeProtocol::Ec2Query),
-        5 => Ok(RuntimeProtocol::RestJson1),
-        6 => Ok(RuntimeProtocol::RestXml),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    metadata::choose(
+        value,
+        &[
+            (0, RuntimeProtocol::AwsJson10),
+            (1, RuntimeProtocol::AwsJson11),
+            (2, RuntimeProtocol::RpcV2Cbor),
+            (3, RuntimeProtocol::AwsQuery),
+            (4, RuntimeProtocol::Ec2Query),
+            (5, RuntimeProtocol::RestJson1),
+            (6, RuntimeProtocol::RestXml),
+        ],
+    )
 }
 
 fn flag(value: i64) -> Result<bool, RuntimeCatalogError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    metadata::choose(value, &[(0, false), (1, true)])
 }

@@ -1,15 +1,9 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeStacks", OperationOverlay {
-            exclude_response_members: paths(&["Stacks.Parameters.ParameterValue", "Stacks.Outputs.OutputValue"])?,
-            ..read(
-                "Stacks",
-                Identity::Key(vec![path("StackId")?]),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("DescribeStacks", project!(
+            read("Stacks", Identity::Key(vec![path("StackId")?]), Scope::Region, same_token("NextToken")?)?, [],
+            exclude: paths(&["Stacks.Parameters.ParameterValue", "Stacks.Outputs.OutputValue"])?)),
 }}
 
 model_deferrals! { pub(super),

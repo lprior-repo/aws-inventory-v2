@@ -4,19 +4,12 @@ use crate::classes::DenyReason;
 define_overlay! { "mediapackagev2", &[
     inventory!(Region "ListChannelGroups", "Items", Id::Arn("Arn"), Next,
         &["Arn", "ChannelGroupName"]),
-    Resource {
-        bindings: &[("ChannelGroupName", "ListChannelGroups", "ChannelGroupName")],
-        ..inventory!(Region "ListChannels", "Items", Id::Arn("Arn"), Next,
-            &["Arn", "ChannelName", "ChannelGroupName", "InputType"])
-    },
-    Resource {
-        bindings: &[
-            ("ChannelGroupName", "ListChannels", "ChannelGroupName"),
-            ("ChannelName", "ListChannels", "ChannelName"),
-        ],
-        ..inventory!(Region "ListOriginEndpoints", "Items", Id::Arn("Arn"), Next,
-            &["Arn", "ChannelGroupName", "ChannelName", "OriginEndpointName", "ContainerType"])
-    },
+    inventory!(Region "ListChannels", "Items", Id::Arn("Arn"), Next,
+        &["Arn", "ChannelName", "ChannelGroupName", "InputType"],
+        bindings: &[("ChannelGroupName", "ListChannelGroups", "ChannelGroupName")]),
+    inventory!(Region "ListOriginEndpoints", "Items", Id::Arn("Arn"), Next,
+        &["Arn", "ChannelGroupName", "ChannelName", "OriginEndpointName", "ContainerType"],
+        bindings: &[("ChannelGroupName", "ListChannels", "ChannelGroupName"), ("ChannelName", "ListChannels", "ChannelName")]),
 ];
     deny(DenyReason::Mutating) => [
         CancelHarvestJob, CreateChannel, CreateChannelGroup, CreateHarvestJob, CreateOriginEndpoint,

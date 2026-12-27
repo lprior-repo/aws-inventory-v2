@@ -47,47 +47,27 @@ const RESOURCES: &[Resource] = &[
         "LicenseConfigurationArn", "LicenseConfigurationId", "Name", "LicenseCountingType",
         "Status", "OwnerAccountId",
     ]),
-    Resource {
-        bindings: &[(
-            "LicenseConfigurationArn",
-            "ListLicenseConfigurations",
-            "LicenseConfigurationArn",
-        )],
-        ..inventory!(Region "GetLicenseConfiguration", "$", Id::Arn("LicenseConfigurationArn"), None,
-            &[
-                "LicenseConfigurationArn", "LicenseConfigurationId", "Name", "LicenseCountingType",
-                "Status", "OwnerAccountId",
-            ], tags: "Tags")
-    },
+    inventory!(Region "GetLicenseConfiguration", "$", Id::Arn("LicenseConfigurationArn"), None,
+        &[
+            "LicenseConfigurationArn", "LicenseConfigurationId", "Name", "LicenseCountingType",
+            "Status", "OwnerAccountId",
+        ], tags: "Tags",
+        bindings: &[("LicenseConfigurationArn", "ListLicenseConfigurations", "LicenseConfigurationArn")]),
     inventory!(Region "ListLicenses", "Licenses", Id::Arn("LicenseArn"), Next,
         &["LicenseArn", "LicenseName", "ProductName", "HomeRegion", "Status"]),
     inventory!(Region "ListLicenseManagerReportGenerators", "ReportGenerators", Id::Arn("LicenseManagerReportGeneratorArn"), Next,
         &["LicenseManagerReportGeneratorArn", "ReportGeneratorName", "LastRunStatus"], tags: "Tags"),
     inventory!(Region "ListLicenseAssetGroups", "LicenseAssetGroups", Id::Arn("LicenseAssetGroupArn"), Next,
         &["LicenseAssetGroupArn", "Name", "Status"]),
-    Resource {
-        bindings: &[("LicenseArn", "ListLicenses", "LicenseArn")],
-        ..inventory!(Region "GetLicense", "License", Id::Arn("LicenseArn"), None,
-            &["LicenseArn", "LicenseName", "ProductName", "HomeRegion", "Status"])
-    },
-    Resource {
-        bindings: &[(
-            "LicenseAssetGroupArn",
-            "ListLicenseAssetGroups",
-            "LicenseAssetGroupArn",
-        )],
-        ..inventory!(Region "GetLicenseAssetGroup", "LicenseAssetGroup", Id::Arn("LicenseAssetGroupArn"), None,
-            &["LicenseAssetGroupArn", "Name", "Status"])
-    },
-    Resource {
-        bindings: &[(
-            "LicenseManagerReportGeneratorArn",
-            "ListLicenseManagerReportGenerators",
-            "LicenseManagerReportGeneratorArn",
-        )],
-        ..inventory!(Region "GetLicenseManagerReportGenerator", "ReportGenerator", Id::Arn("LicenseManagerReportGeneratorArn"), None,
-            &["LicenseManagerReportGeneratorArn", "ReportGeneratorName", "LastRunStatus"], tags: "Tags")
-    },
+    inventory!(Region "GetLicense", "License", Id::Arn("LicenseArn"), None,
+        &["LicenseArn", "LicenseName", "ProductName", "HomeRegion", "Status"],
+        bindings: &[("LicenseArn", "ListLicenses", "LicenseArn")]),
+    inventory!(Region "GetLicenseAssetGroup", "LicenseAssetGroup", Id::Arn("LicenseAssetGroupArn"), None,
+        &["LicenseAssetGroupArn", "Name", "Status"],
+        bindings: &[("LicenseAssetGroupArn", "ListLicenseAssetGroups", "LicenseAssetGroupArn")]),
+    inventory!(Region "GetLicenseManagerReportGenerator", "ReportGenerator", Id::Arn("LicenseManagerReportGeneratorArn"), None,
+        &["LicenseManagerReportGeneratorArn", "ReportGeneratorName", "LastRunStatus"], tags: "Tags",
+        bindings: &[("LicenseManagerReportGeneratorArn", "ListLicenseManagerReportGenerators", "LicenseManagerReportGeneratorArn")]),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

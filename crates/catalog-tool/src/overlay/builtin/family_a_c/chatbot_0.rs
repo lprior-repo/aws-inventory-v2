@@ -17,16 +17,9 @@ plans! { part_1 {
 }}
 
 fn list_channel_configurations(items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        tags: Some(path("Tags")?),
-        queryable: vec![path("ChatConfigurationArn")?],
-        ..read(
-            items,
-            Identity::Arn(path("ChatConfigurationArn")?),
-            Scope::Account,
-            same_token("NextToken")?,
-        )?
-    })
+    Ok(project!(
+            read(items, Identity::Arn(path("ChatConfigurationArn")?), Scope::Account, same_token("NextToken")?)?, ["ChatConfigurationArn"],
+            tags: Some(path("Tags")?)))
 }
 
 model_deferrals! { pub(super),

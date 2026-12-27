@@ -2,6 +2,7 @@ use minicbor::{Decoder, Encoder};
 
 pub use self::decision::MAX_PROVENANCE_BYTES;
 use self::decision::{digest_admitted, history_admitted, identity_admission, updated_timestamps};
+use super::codec::resource_key_valid;
 
 const VERSION: u8 = 1;
 const FIELDS: u64 = 9;
@@ -26,16 +27,12 @@ impl<'a> ResourceIdentity<'a> {
             .as_bytes()
             .try_into()
             .map_err(|_| CodecError::InvalidKey)?;
-        use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
         identity_admission(
             account_bytes.len(),
             region.len(),
             kind.len(),
             id.len(),
-            AccountId::is_valid(account)
-                && Region::is_valid(region)
-                && Kind::is_valid(kind)
-                && ResourceId::is_valid(id),
+            resource_key_valid(account, region, kind, id),
         )
         .ok_or(CodecError::InvalidKey)?;
         Ok(Self {

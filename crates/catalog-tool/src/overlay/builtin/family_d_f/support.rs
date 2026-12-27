@@ -24,28 +24,6 @@ pub(super) enum Review {
 }
 
 impl Review {
-    pub(super) const fn summary(excerpt: &'static str) -> Self {
-        Self::Summary(excerpt)
-    }
-    pub(super) const fn requires(fields: &'static str, excerpt: &'static str) -> Self {
-        Self::Requires(fields, excerpt)
-    }
-    pub(super) const fn directory(excerpt: &'static str) -> Self {
-        Self::Directory(excerpt)
-    }
-    pub(super) const fn mutating(excerpt: &'static str) -> Self {
-        Self::Mutating(excerpt)
-    }
-    pub(super) const fn free_tier(excerpt: &'static str) -> Self {
-        Self::FreeTier(excerpt)
-    }
-    pub(super) const fn custom(prefix: &'static str, excerpt: &'static str) -> Self {
-        Self::Custom(prefix, excerpt)
-    }
-    pub(super) const fn exact(reason: &'static str) -> Self {
-        Self::Exact(reason)
-    }
-
     fn render(self) -> String {
         const SUMMARY: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection.";
         const DIRECTORY: &str = "These APIs operate on directory users/groups and memberships (directory content), not AWS resource metadata. No directory object content is authorized.";
@@ -311,14 +289,6 @@ macro_rules! inventory_rows {
 
 pub(super) use inventory_rows;
 
-macro_rules! decisions {
-    ($($operation:literal => $reason:expr,)+) => {
-        pub(super) const ENTRIES: &[super::support::Decision] = &[$(($operation, $reason)),+];
-    };
-}
-
-pub(super) use decisions;
-
 pub(super) fn entries(values: &[Op]) -> Result<Vec<Entry>, NameError> {
     values.iter().map(|value| value.entry()).collect()
 }
@@ -346,65 +316,33 @@ pub(super) fn queried(mut entry: Entry, members: &[&str]) -> Result<Entry, NameE
     Ok(entry)
 }
 
-pub(super) fn deferred(operation: &'static str, reason: &str) -> Entry {
-    (operation, lowering::deferred(reason))
-}
-
-pub(super) fn denied(operation: &'static str, reason: DenyReason) -> Entry {
-    (operation, lowering::denied(reason))
-}
-
-pub(super) fn denied_only(
-    service_name: &'static str,
-    denials: &'static [(&'static str, DenyReason)],
-) -> Result<ServiceOverlay, NameError> {
-    reviewed(service_name, Vec::new(), &[], denials)
-}
-
-pub(super) fn deferred_only(
-    service_name: &'static str,
-    dispositions: &'static [&'static [Decision]],
-) -> Result<ServiceOverlay, NameError> {
-    reviewed(service_name, Vec::new(), dispositions, &[])
-}
-
 pub(super) fn reviewed(
     service_name: &str,
-    callable: Vec<Entry>,
-    dispositions: &[&[Decision]],
-    denials: &[(&'static str, DenyReason)],
-) -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(service_name, callable, dispositions, denials, &[])
-}
-
-pub(super) fn reviewed_with_model_deferrals(
-    service_name: &str,
-    callable: Vec<Entry>,
-    dispositions: &[&[Decision]],
+    mut callable: Vec<Entry>,
+    dispositions: &[Decision],
     denials: &[(&'static str, DenyReason)],
     model_deferrals: &[&'static str],
 ) -> Result<ServiceOverlay, NameError> {
     use crate::overlay::model_defer::PARENT_BINDING_REASON;
-    service(
-        service_name,
-        callable
-            .into_iter()
-            .chain(
-                dispositions
-                    .iter()
-                    .flat_map(|chunk| chunk.iter())
-                    .map(|&(operation, reason)| deferred(operation, &reason.render())),
-            )
-            .chain(
-                denials
-                    .iter()
-                    .map(|(operation, reason)| denied(operation, *reason)),
-            )
-            .chain(
-                model_deferrals
-                    .iter()
-                    .map(|operation| deferred(operation, PARENT_BINDING_REASON)),
-            )
-            .collect(),
-    )
+    callable.extend(dispositions.iter().map(|&(operation, reason)| {
+        (
+            operation,
+            OperationOverlay {
+                class: Some(OverlayClass::Defer),
+                defer_reason: Some(reason.render()),
+                ..super::super::empty()
+            },
+        )
+    }));
+    callable.extend(
+        denials
+            .iter()
+            .map(|&(operation, reason)| (operation, lowering::denied(reason))),
+    );
+    callable.extend(
+        model_deferrals
+            .iter()
+            .map(|&operation| (operation, lowering::deferred(PARENT_BINDING_REASON))),
+    );
+    service(service_name, callable)
 }

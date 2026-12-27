@@ -1,19 +1,10 @@
-use super::rows::{NEXT, Row};
+use super::rows::{BindingSpec, NEXT, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_key(
-        "GetWorkspaceInstance",
-        "$",
-        &["WorkspaceInstanceId"],
-        &["ProvisionState", "WorkspaceInstanceId"],
-    )
-    .same("WorkspaceInstanceId", "ListWorkspaceInstances"),
-    Row::list_key(
-        "ListWorkspaceInstances",
-        "WorkspaceInstances",
-        &["WorkspaceInstanceId"],
-        NEXT,
-        25,
-        &["ProvisionState", "WorkspaceInstanceId"],
-    ),
-];
+pub(super) const ROWS: &[Row] = plans! {
+    GetWorkspaceInstance => "$", Key(&["WorkspaceInstanceId"]), WORKSPACE_INSTANCE_FIELDS,
+        bindings: &[BindingSpec::same("WorkspaceInstanceId", "ListWorkspaceInstances")];
+    ListWorkspaceInstances => "WorkspaceInstances", Key(&["WorkspaceInstanceId"]),
+        WORKSPACE_INSTANCE_FIELDS, tokens: NEXT, page_size: Some(25);
+};
+
+const WORKSPACE_INSTANCE_FIELDS: &[&str] = &["ProvisionState", "WorkspaceInstanceId"];

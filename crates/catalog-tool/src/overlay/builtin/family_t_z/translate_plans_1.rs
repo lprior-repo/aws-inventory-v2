@@ -1,72 +1,28 @@
-use super::rows::{NEXT, Row};
+use super::rows::{BindingSpec, NEXT, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_key(
-        "DescribeTextTranslationJob",
-        "TextTranslationJobProperties",
-        &["JobId"],
+pub(super) const ROWS: &[Row] = plans! {
+    DescribeTextTranslationJob => "TextTranslationJobProperties", Key(&["JobId"]),
+        TEXT_TRANSLATION_JOB_FIELDS, bindings: &[BindingSpec::same("JobId", "ListTextTranslationJobs")];
+    ListParallelData => "ParallelDataPropertiesList", Arn("Arn"),
         &[
-            "JobId",
-            "JobName",
-            "JobStatus",
-            "SourceLanguageCode",
-            "Message",
-            "DataAccessRoleArn",
-        ],
-    )
-    .same("JobId", "ListTextTranslationJobs"),
-    Row::list_arn(
-        "ListParallelData",
-        "ParallelDataPropertiesList",
-        "Arn",
-        NEXT,
-        100,
-        &[
-            "Name",
-            "Arn",
-            "Description",
-            "Status",
-            "SourceLanguageCode",
-            "Message",
-            "ImportedDataSize",
-            "ImportedRecordCount",
-            "FailedRecordCount",
-            "SkippedRecordCount",
+            "Name", "Arn", "Description", "Status", "SourceLanguageCode", "Message", "ImportedDataSize",
+            "ImportedRecordCount", "FailedRecordCount", "SkippedRecordCount",
             "LatestUpdateAttemptStatus",
-        ],
-    ),
-    Row::list_arn(
-        "ListTerminologies",
-        "TerminologyPropertiesList",
-        "Arn",
-        NEXT,
-        100,
+        ], tokens: NEXT, page_size: Some(100);
+    ListTerminologies => "TerminologyPropertiesList", Arn("Arn"),
         &[
-            "Name",
-            "Description",
-            "Arn",
-            "SourceLanguageCode",
-            "SizeBytes",
-            "TermCount",
-            "Directionality",
-            "Message",
-            "SkippedTermCount",
-            "Format",
-        ],
-    ),
-    Row::list_key(
-        "ListTextTranslationJobs",
-        "TextTranslationJobPropertiesList",
-        &["JobId"],
-        NEXT,
-        100,
-        &[
-            "JobId",
-            "JobName",
-            "JobStatus",
-            "SourceLanguageCode",
-            "Message",
-            "DataAccessRoleArn",
-        ],
-    ),
+            "Name", "Description", "Arn", "SourceLanguageCode", "SizeBytes", "TermCount",
+            "Directionality", "Message", "SkippedTermCount", "Format",
+        ], tokens: NEXT, page_size: Some(100);
+    ListTextTranslationJobs => "TextTranslationJobPropertiesList", Key(&["JobId"]),
+        TEXT_TRANSLATION_JOB_FIELDS, tokens: NEXT, page_size: Some(100);
+};
+
+const TEXT_TRANSLATION_JOB_FIELDS: &[&str] = &[
+    "JobId",
+    "JobName",
+    "JobStatus",
+    "SourceLanguageCode",
+    "Message",
+    "DataAccessRoleArn",
 ];

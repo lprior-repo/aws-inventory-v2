@@ -4,11 +4,8 @@ use crate::classes::DenyReason;
 define_overlay! { "mediaconvert", &[
     inventory!(Region "ListQueues", "Queues", Id::Arn("Arn"), Next,
         &["Arn", "Name", "Status", "Type"]),
-    Resource {
-        bindings: &[("Name", "ListQueues", "Name")],
-        ..inventory!(Region "GetQueue", "Queue", Id::Arn("Arn"), None,
-            &["Arn", "Name", "Status", "Type"])
-    },
+    inventory!(Region "GetQueue", "Queue", Id::Arn("Arn"), None,
+        &["Arn", "Name", "Status", "Type"], bindings: &[("Name", "ListQueues", "Name")]),
 ];
     deny(DenyReason::Mutating) => [
         AssociateCertificate, CancelJob, CreateJob, CreateJobTemplate, CreatePreset, CreateQueue,

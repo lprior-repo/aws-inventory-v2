@@ -709,19 +709,19 @@ impl<'a> SafeResourceRow<'a> {
     }
 
     pub fn account(&self) -> Option<&'a str> {
-        safe_string(self.row.get("resource")?.get("account")?)
+        resource_safe_string(self.row, "account")
     }
 
     pub fn region(&self) -> Option<&'a str> {
-        safe_string(self.row.get("resource")?.get("region")?)
+        resource_safe_string(self.row, "region")
     }
 
     pub fn resource_type(&self) -> Option<&'a str> {
-        safe_string(self.row.get("resource")?.get("kind")?)
+        resource_safe_string(self.row, "kind")
     }
 
     pub fn resource_id(&self) -> Option<&'a str> {
-        safe_string(self.row.get("resource")?.get("id")?)
+        resource_safe_string(self.row, "id")
     }
 
     pub fn eligibility(&self) -> Option<&str> {
@@ -894,19 +894,19 @@ impl<'a> SafeFindingRow<'a> {
     }
 
     pub fn account(&self) -> Option<&'a str> {
-        safe_string(self.finding.get("resource")?.get("account")?)
+        resource_safe_string(self.finding, "account")
     }
 
     pub fn region(&self) -> Option<&'a str> {
-        safe_string(self.finding.get("resource")?.get("region")?)
+        resource_safe_string(self.finding, "region")
     }
 
     pub fn resource_type(&self) -> Option<&'a str> {
-        safe_string(self.finding.get("resource")?.get("kind")?)
+        resource_safe_string(self.finding, "kind")
     }
 
     pub fn resource_id(&self) -> Option<&'a str> {
-        safe_string(self.finding.get("resource")?.get("id")?)
+        resource_safe_string(self.finding, "id")
     }
 
     pub fn period(&self) -> Option<u64> {
@@ -1008,6 +1008,10 @@ impl<'a> Iterator for SafeFindingIter<'a> {
 
 fn safe_string(value: &Value) -> Option<&str> {
     value.as_str().filter(|text| *text != REDACTED)
+}
+
+fn resource_safe_string<'a>(value: &'a Value, field: &str) -> Option<&'a str> {
+    safe_string(value.get("resource")?.get(field)?)
 }
 
 struct IdentifierMatcher {

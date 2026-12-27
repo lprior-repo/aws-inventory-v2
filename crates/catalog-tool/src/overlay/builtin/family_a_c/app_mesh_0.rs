@@ -13,12 +13,9 @@ fn expand_arn(
         .iter()
         .map(|member| (*member, parent, *member))
         .collect::<Vec<_>>();
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: bindings(&entries)?,
-        queryable: vec![path(arn)?],
-        ..super::regional_arn(items, arn, paging)?
-    })
+    Ok(project!(
+            super::regional_arn(items, arn, paging)?, [arn],
+            expand: bindings(&entries)?))
 }
 
 fn list_children(
@@ -30,10 +27,10 @@ fn list_children(
 }
 
 fn list_arn(items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path("arn")?],
-        ..super::regional_arn(items, "arn", NEXT_TOKEN)?
-    })
+    Ok(project!(
+        super::regional_arn(items, "arn", NEXT_TOKEN)?,
+        ["arn"]
+    ))
 }
 
 plans! { part_0 {

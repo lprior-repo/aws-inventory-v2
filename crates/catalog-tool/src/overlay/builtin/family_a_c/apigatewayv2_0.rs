@@ -21,17 +21,10 @@ plans! { part_2 {
 }}
 
 plans! { part_3 {
-    ("ListProductRestEndpointPages", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("PortalProductId", "ListPortalProducts", "PortalProductId")?,
-            exclude_response_members: paths(&["Items.Endpoint", "Items.StatusException"])?,
-            queryable: vec![path("ProductRestEndpointPageId")?],
-            ..super::regional_arn(
-                "Items",
-                "ProductRestEndpointPageArn",
-                NEXT_TOKEN_UPPER,
-            )?
-        }),
+    ("ListProductRestEndpointPages", project!(
+            super::regional_arn("Items", "ProductRestEndpointPageArn", NEXT_TOKEN_UPPER)?, ["ProductRestEndpointPageId"],
+            exclude: paths(&["Items.Endpoint", "Items.StatusException"])?,
+            expand: from_binding("PortalProductId", "ListPortalProducts", "PortalProductId")?)),
 }}
 
 plans! { part_4 {

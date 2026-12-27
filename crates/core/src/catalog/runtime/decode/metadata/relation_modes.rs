@@ -1,4 +1,7 @@
-use super::{RuntimeCatalogError, integer, list, map, only_fields, selected_path, text};
+use super::{
+    RuntimeCatalogError, choose, integer, list, map, only_fields, optional_choose, selected_path,
+    text,
+};
 use crate::{
     catalog::runtime::{
         RelationGuard, RelationPathMode, RelationSource, RelationTargetMode, RelationshipPlan,
@@ -6,12 +9,26 @@ use crate::{
     record::{FieldId, MapRef, ValueRef},
 };
 
+const SOURCES: [(i64, RelationSource); 2] = [
+    (0, RelationSource::SelectedOutput),
+    (1, RelationSource::Request),
+];
+
+const PATH_MODES: [(i64, RelationPathMode); 2] = [
+    (0, RelationPathMode::Fields),
+    (1, RelationPathMode::RootText),
+];
+
+const TARGET_MODES: [(i64, RelationTargetMode); 5] = [
+    (0, RelationTargetMode::SelectedFields),
+    (1, RelationTargetMode::SelectedRootText),
+    (2, RelationTargetMode::BoundContextFields),
+    (3, RelationTargetMode::BoundContextRootText),
+    (4, RelationTargetMode::CanonicalId),
+];
+
 pub(super) fn source_mode(fields: MapRef<'_>) -> Result<RelationPathMode, RuntimeCatalogError> {
-    match fields.get_field(FieldId::new(11)?)? {
-        None | Some(ValueRef::Int(0)) => Ok(RelationPathMode::Fields),
-        Some(ValueRef::Int(1)) => Ok(RelationPathMode::RootText),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    optional_choose(fields, 11, RelationPathMode::Fields, &PATH_MODES)
 }
 
 pub(super) fn target_mode(fields: MapRef<'_>) -> Result<RelationTargetMode, RuntimeCatalogError> {
@@ -21,11 +38,7 @@ pub(super) fn target_mode(fields: MapRef<'_>) -> Result<RelationTargetMode, Runt
         } else {
             RelationTargetMode::SelectedFields
         }),
-        Some(ValueRef::Int(0)) => Ok(RelationTargetMode::SelectedFields),
-        Some(ValueRef::Int(1)) => Ok(RelationTargetMode::SelectedRootText),
-        Some(ValueRef::Int(2)) => Ok(RelationTargetMode::BoundContextFields),
-        Some(ValueRef::Int(3)) => Ok(RelationTargetMode::BoundContextRootText),
-        Some(ValueRef::Int(4)) => Ok(RelationTargetMode::CanonicalId),
+        Some(ValueRef::Int(value)) => choose(value, &TARGET_MODES),
         _ => Err(RuntimeCatalogError::Capability),
     }
 }
@@ -36,16 +49,8 @@ pub(super) fn guard(fields: MapRef<'_>) -> Result<Option<RelationGuard>, Runtime
     };
     let fields = map(value)?;
     only_fields(fields, &[1, 2, 3, 4])?;
-    let source = match integer(fields, 1)? {
-        0 => RelationSource::SelectedOutput,
-        1 => RelationSource::Request,
-        _ => return Err(RuntimeCatalogError::Capability),
-    };
-    let path_mode = match integer(fields, 2)? {
-        0 => RelationPathMode::Fields,
-        1 => RelationPathMode::RootText,
-        _ => return Err(RuntimeCatalogError::Capability),
-    };
+    let source = choose(integer(fields, 1)?, &SOURCES)?;
+    let path_mode = choose(integer(fields, 2)?, &PATH_MODES)?;
     let path = selected_path(list(fields, 3)?)?;
     if path.is_empty() != (path_mode == RelationPathMode::RootText) {
         return Err(RuntimeCatalogError::Capability);
@@ -104,26 +109,11 @@ fn component(
     use crate::catalog::runtime::RelationshipComponentPlan;
     let fields = map(value)?;
     only_fields(fields, &[1, 2, 3, 4, 5])?;
-    let source = match integer(fields, 1)? {
-        0 => RelationSource::SelectedOutput,
-        1 => RelationSource::Request,
-        _ => return Err(RuntimeCatalogError::Capability),
-    };
+    let source = choose(integer(fields, 1)?, &SOURCES)?;
     let source_path = selected_path(list(fields, 2)?)?;
-    let source_path_mode = match integer(fields, 3)? {
-        0 => RelationPathMode::Fields,
-        1 => RelationPathMode::RootText,
-        _ => return Err(RuntimeCatalogError::Capability),
-    };
+    let source_path_mode = choose(integer(fields, 3)?, &PATH_MODES)?;
     let target_path = selected_path(list(fields, 4)?)?;
-    let target_mode = match integer(fields, 5)? {
-        0 => RelationTargetMode::SelectedFields,
-        1 => RelationTargetMode::SelectedRootText,
-        2 => RelationTargetMode::BoundContextFields,
-        3 => RelationTargetMode::BoundContextRootText,
-        4 => RelationTargetMode::CanonicalId,
-        _ => return Err(RuntimeCatalogError::Capability),
-    };
+    let target_mode = choose(integer(fields, 5)?, &TARGET_MODES)?;
     if source_path.is_empty() != (source_path_mode == RelationPathMode::RootText)
         || target_path.is_empty()
             != matches!(

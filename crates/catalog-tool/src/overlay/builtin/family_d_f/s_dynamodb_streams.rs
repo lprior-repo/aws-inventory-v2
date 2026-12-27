@@ -1,18 +1,15 @@
-use super::support::{inventory_rows, karn, reviewed, tok2};
-use crate::classes::DenyReason;
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{Review, inventory_rows, karn, tok2};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
-        "dynamodb-streams",
-        inventory_rows! {
-            "ListStreams" => listed("Streams", karn("StreamArn"),
-                tok2("ExclusiveStartStreamArn", "LastEvaluatedStreamArn"), &["StreamArn", "TableName"]),
-        }?,
-        &[super::s_dynamodb_streams_decisions_0::ENTRIES],
-        &[
-            ("GetRecords", DenyReason::Content),
-            ("GetShardIterator", DenyReason::Secret),
-        ],
-    )
+service_policy! {
+    "dynamodb-streams", inventory_rows! {
+        "ListStreams" => listed("Streams", karn("StreamArn"),
+            tok2("ExclusiveStartStreamArn", "LastEvaluatedStreamArn"), &["StreamArn", "TableName"]),
+    }?;
+    defer {
+        DescribeStream => Review::Requires("StreamArn", "Returns information about a stream, including the current status of the stream, its Amazon Resource Name (ARN), the composition of its shards, and its corresponding DynamoDB table."),
+    }
+    deny {
+        GetRecords => Content,
+        GetShardIterator => Secret,
+    }
 }

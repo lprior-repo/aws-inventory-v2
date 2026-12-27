@@ -1,28 +1,26 @@
-use super::support::{inventory_rows, kkey, next_token, page, reviewed_with_model_deferrals};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{Review, inventory_rows, kkey, next_token, page};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "directory-service",
-        inventory_rows! {
-            "DescribeDirectories" => listed("DirectoryDescriptions", kkey(&["DirectoryId"]),
-                next_token(), &["DirectoryId", "Name", "Type", "Stage", "ShortName"])
-                .exclude(&["DirectoryDescriptions.ShareNotes", "DirectoryDescriptions.RadiusSettings.SharedSecret", "DirectoryDescriptions.OwnerDirectoryDescription.RadiusSettings.SharedSecret"]),
-            "DescribeSnapshots" => listed("Snapshots", kkey(&["SnapshotId"]), next_token(),
-                &["SnapshotId", "DirectoryId", "Type", "Name", "Status"]),
-            "DescribeTrusts" => listed("Trusts", kkey(&["TrustId"]), next_token(),
-                &["TrustId", "DirectoryId", "RemoteDomainName", "TrustType", "TrustState", "StateLastUpdatedDateTime", "TrustStateReason"]),
-            "ListADAssessments" => listed("Assessments", kkey(&["AssessmentId"]), next_token(),
-                &["AssessmentId", "DirectoryId", "DnsName", "Status", "ReportType"]),
-            "ListLogSubscriptions" => listed("LogSubscriptions", kkey(&["DirectoryId", "LogGroupName"]),
-                next_token(), &["DirectoryId", "LogGroupName"]),
-            "DescribeEventTopics" => listed("EventTopics", kkey(&["DirectoryId", "TopicName"]), page(),
-                &["DirectoryId", "TopicName", "TopicArn", "Status"]),
-        }?,
-        &[super::s_directory_service_decisions_1::ENTRIES],
-        &[],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "directory-service", inventory_rows! {
+        "DescribeDirectories" => listed("DirectoryDescriptions", kkey(&["DirectoryId"]),
+            next_token(), &["DirectoryId", "Name", "Type", "Stage", "ShortName"])
+            .exclude(&["DirectoryDescriptions.ShareNotes", "DirectoryDescriptions.RadiusSettings.SharedSecret", "DirectoryDescriptions.OwnerDirectoryDescription.RadiusSettings.SharedSecret"]),
+        "DescribeSnapshots" => listed("Snapshots", kkey(&["SnapshotId"]), next_token(),
+            &["SnapshotId", "DirectoryId", "Type", "Name", "Status"]),
+        "DescribeTrusts" => listed("Trusts", kkey(&["TrustId"]), next_token(),
+            &["TrustId", "DirectoryId", "RemoteDomainName", "TrustType", "TrustState", "StateLastUpdatedDateTime", "TrustStateReason"]),
+        "ListADAssessments" => listed("Assessments", kkey(&["AssessmentId"]), next_token(),
+            &["AssessmentId", "DirectoryId", "DnsName", "Status", "ReportType"]),
+        "ListLogSubscriptions" => listed("LogSubscriptions", kkey(&["DirectoryId", "LogGroupName"]),
+            next_token(), &["DirectoryId", "LogGroupName"]),
+        "DescribeEventTopics" => listed("EventTopics", kkey(&["DirectoryId", "TopicName"]), page(),
+            &["DirectoryId", "TopicName", "TopicArn", "Status"]),
+    }?;
+    defer {
+        GetDirectoryLimits => Review::Summary("Obtains directory limit information for the current Region."),
+        StartADAssessment => Review::Summary("Initiates a directory assessment to validate your self-managed AD environment for hybrid domain join."),
+    }
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

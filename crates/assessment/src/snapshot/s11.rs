@@ -1,10 +1,11 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+use super::codec::{outcome_code, outcome_from_code, parse_resource_key, resource_key_valid};
 use super::s09::{ScopeExport, ScopeExportError, read_scopes_in_snapshot};
-use inventory_core::inventory::{
-    AccountId, Edge, EdgeSource, Kind, Region, Relation, ResourceId, ResourceKey, ScopeOutcome,
-};
+#[cfg(any(kani, inventory_verus))]
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{Edge, EdgeSource, Relation, ScopeOutcome};
 use inventory_read::StoreError;
 use inventory_read::model::GraphEdge;
 use inventory_read::pg::{Database as PostgresDatabase, Snapshot as PostgresSnapshot};
@@ -433,8 +434,12 @@ impl EdgeFrame {
             let source = source_from_code(identity.source).ok_or(FrameError::Invalid)?;
             let (from_fields, to_fields, relation_field) =
                 decision::edge_wire_key_fields(identity.wire_text_fields());
-            let from = parse_key_parts(from_fields)?;
-            let to = parse_key_parts(to_fields)?;
+            let [from_account, from_region, from_kind, from_id] = from_fields;
+            let [to_account, to_region, to_kind, to_id] = to_fields;
+            let from = parse_resource_key(from_account, from_region, from_kind, from_id)
+                .ok_or(FrameError::Invalid)?;
+            let to = parse_resource_key(to_account, to_region, to_kind, to_id)
+                .ok_or(FrameError::Invalid)?;
             let relation = Relation::parse(relation_field).map_err(|_| FrameError::Invalid)?;
             rows.try_reserve(1).map_err(|_| FrameError::Allocation)?;
             rows.push((
@@ -577,29 +582,6 @@ fn publish_stream_result<E>(
     }
 }
 
-fn outcome_code(outcome: ScopeOutcome) -> u8 {
-    match outcome {
-        ScopeOutcome::Complete => 0,
-        ScopeOutcome::Partial => 1,
-        ScopeOutcome::Inaccessible => 2,
-        ScopeOutcome::Unsupported => 3,
-        ScopeOutcome::Failed => 4,
-        ScopeOutcome::Unobserved => 5,
-    }
-}
-
-fn outcome_from_code(code: u8) -> Option<ScopeOutcome> {
-    match code {
-        0 => Some(ScopeOutcome::Complete),
-        1 => Some(ScopeOutcome::Partial),
-        2 => Some(ScopeOutcome::Inaccessible),
-        3 => Some(ScopeOutcome::Unsupported),
-        4 => Some(ScopeOutcome::Failed),
-        5 => Some(ScopeOutcome::Unobserved),
-        _ => None,
-    }
-}
-
 fn write_status(writer: &mut Writer, status: ReadStatus) -> Result<(), FrameError> {
     let snapshot_bytes = decision::u64_wire_bytes(status.snapshot_id);
     writer.put(&snapshot_bytes)?;
@@ -731,31 +713,23 @@ enum EdgeWireError {
 }
 
 fn edge_wire_len(edge: &Edge) -> Result<usize, EdgeWireError> {
-    if !AccountId::is_valid(edge.from.account.as_str())
-        || !Region::is_valid(edge.from.region.as_str())
-        || !Kind::is_valid(edge.from.kind.as_str())
-        || !ResourceId::is_valid(edge.from.id.as_str())
-        || !AccountId::is_valid(edge.to.account.as_str())
-        || !Region::is_valid(edge.to.region.as_str())
-        || !Kind::is_valid(edge.to.kind.as_str())
-        || !ResourceId::is_valid(edge.to.id.as_str())
-        || !Relation::is_valid(edge.relation.as_str())
+    if !resource_key_valid(
+        edge.from.account.as_str(),
+        edge.from.region.as_str(),
+        edge.from.kind.as_str(),
+        edge.from.id.as_str(),
+    ) || !resource_key_valid(
+        edge.to.account.as_str(),
+        edge.to.region.as_str(),
+        edge.to.kind.as_str(),
+        edge.to.id.as_str(),
+    ) || !Relation::is_valid(edge.relation.as_str())
     {
         return Err(EdgeWireError::Invalid);
     }
     edge_wire_identity(edge)
         .wire_len()
         .ok_or(EdgeWireError::Limit)
-}
-
-fn parse_key_parts(parts: [&str; 4]) -> Result<ResourceKey, FrameError> {
-    let [account, region, kind, id] = parts;
-    Ok(ResourceKey {
-        account: AccountId::parse(account).map_err(|_| FrameError::Invalid)?,
-        region: Region::parse(region).map_err(|_| FrameError::Invalid)?,
-        kind: Kind::parse(kind).map_err(|_| FrameError::Invalid)?,
-        id: ResourceId::parse(id).map_err(|_| FrameError::Invalid)?,
-    })
 }
 
 struct Writer {

@@ -1,22 +1,8 @@
-use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    policy::finish_empty(
-        "iot-jobs-data-plane",
-        DEFERRED,
-        "Job execution can return jobDocument; start/update operations mutate devices/jobs. Pending-job discovery still requires thing identity and data-plane endpoint binding; none is approved.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-        ],
-    )
+reviewed_service! {
+    "iot-jobs-data-plane", vec![];
+    defer "Job execution can return jobDocument; start/update operations mutate devices/jobs. Pending-job discovery still requires thing identity and data-plane endpoint binding; none is approved." => [GetPendingJobExecutions];
+    Mutating => [
+        StartCommandExecution StartNextPendingJobExecution UpdateJobExecution
+    ];
+    Content => [DescribeJobExecution];
 }
-
-const DEFERRED: &[&str] = ops![GetPendingJobExecutions];
-
-const MUTATING: &[&str] = ops![
-    StartCommandExecution StartNextPendingJobExecution UpdateJobExecution
-];
-
-const CONTENT: &[&str] = ops![DescribeJobExecution];

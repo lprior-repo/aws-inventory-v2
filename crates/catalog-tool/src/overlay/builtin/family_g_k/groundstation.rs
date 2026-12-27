@@ -1,27 +1,13 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_arn_query("ListConfigs", "configList", "configArn", policy::NEXT_LOWER)?,
-        policy::regional_arn_query(
-            "ListDataflowEndpointGroups",
-            "dataflowEndpointGroupList",
-            "dataflowEndpointGroupArn",
-            policy::NEXT_LOWER,
-        )?,
-        policy::regional_arn_query(
-            "ListMissionProfiles",
-            "missionProfileList",
-            "missionProfileArn",
-            policy::NEXT_LOWER,
-        )?,
-        policy::regional_arn_query(
-            "ListSatellites",
-            "satellites",
-            "satelliteArn",
-            policy::NEXT_LOWER,
-        )?,
+reviewed_service! {
+    "groundstation", vec![
+        regional!(ListConfigs => "configList", arn("configArn"), policy::NEXT_LOWER)?,
+        regional!(ListDataflowEndpointGroups => "dataflowEndpointGroupList", arn(
+            "dataflowEndpointGroupArn"
+        ), policy::NEXT_LOWER)?,
+        regional!(ListMissionProfiles => "missionProfileList", arn("missionProfileArn"), policy::NEXT_LOWER)?,
+        regional!(ListSatellites => "satellites", arn("satelliteArn"), policy::NEXT_LOWER)?,
         (
             "GetMissionProfile",
             policy::tagged_bound_listing(
@@ -38,29 +24,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
     ];
-    policy::finish(
-        "groundstation",
-        approved,
-        DEFERRED,
-        "ListGroundStations exposes AWS-managed station reference data, so ListAntennas cannot bind from an owned parent. ListContacts and ListEphemerides require caller-supplied time windows, and ListContactVersions lacks a callable contact parent. ListGroundStationReservations is reservation/purchase history, not owned resource configuration.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Secret, SECRET),
-        ],
-    )
+    defer "ListGroundStations exposes AWS-managed station reference data, so ListAntennas cannot bind from an owned parent. ListContacts and ListEphemerides require caller-supplied time windows, and ListContactVersions lacks a callable contact parent. ListGroundStationReservations is reservation/purchase history, not owned resource configuration." => [
+        DescribeContact DescribeContactVersion DescribeEphemeris GetAgentConfiguration GetConfig
+        GetDataflowEndpointGroup GetMinuteUsage GetSatellite ListAntennas ListContactVersions
+        ListContacts ListEphemerides ListGroundStationReservations ListGroundStations
+        ListTagsForResource
+    ];
+    Mutating => [
+        CancelContact CreateConfig CreateDataflowEndpointGroup CreateDataflowEndpointGroupV2
+        CreateEphemeris CreateMissionProfile DeleteConfig DeleteDataflowEndpointGroup DeleteEphemeris
+        DeleteMissionProfile RegisterAgent ReserveContact TagResource UntagResource UpdateAgentStatus
+        UpdateConfig UpdateContact UpdateEphemeris UpdateMissionProfile
+    ];
+    Secret => [GetAgentTaskResponseUrl];
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeContact DescribeContactVersion DescribeEphemeris GetAgentConfiguration GetConfig GetDataflowEndpointGroup
-    GetMinuteUsage GetSatellite ListAntennas ListContactVersions ListContacts ListEphemerides
-    ListGroundStationReservations ListGroundStations ListTagsForResource
-];
-
-const MUTATING: &[&str] = ops![
-    CancelContact CreateConfig CreateDataflowEndpointGroup CreateDataflowEndpointGroupV2 CreateEphemeris CreateMissionProfile
-    DeleteConfig DeleteDataflowEndpointGroup DeleteEphemeris DeleteMissionProfile RegisterAgent ReserveContact
-    TagResource UntagResource UpdateAgentStatus UpdateConfig UpdateContact UpdateEphemeris
-    UpdateMissionProfile
-];
-
-const SECRET: &[&str] = ops![GetAgentTaskResponseUrl];

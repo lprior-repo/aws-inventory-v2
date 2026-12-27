@@ -3,33 +3,15 @@ use super::support::*;
 plans! { part_0 {
     key_listing("DescribeAgents", "agentsInfo", "agentId", "nextToken")?,
     key_listing("DescribeContinuousExports", "descriptions", "exportId", "nextToken")?,
-    ("DescribeExportConfigurations", OperationOverlay {
-            exclude_response_members: paths(&["exportsInfo.configurationsDownloadUrl"])?,
-            ..read(
-                "exportsInfo",
-                Identity::Key(vec![path("exportId")?]),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
-    ("DescribeExportTasks", OperationOverlay {
-            exclude_response_members: paths(&["exportsInfo.configurationsDownloadUrl"])?,
-            ..read(
-                "exportsInfo",
-                Identity::Key(vec![path("exportId")?]),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
-    ("DescribeImportTasks", OperationOverlay {
-            exclude_response_members: paths(&["tasks.importUrl", "tasks.errorsAndFailedEntriesZip"])?,
-            ..read(
-                "tasks",
-                Identity::Key(vec![path("importTaskId")?]),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("DescribeExportConfigurations", project!(
+            read("exportsInfo", Identity::Key(vec![path("exportId")?]), Scope::Region, same_token("nextToken")?)?, [],
+            exclude: paths(&["exportsInfo.configurationsDownloadUrl"])?)),
+    ("DescribeExportTasks", project!(
+            read("exportsInfo", Identity::Key(vec![path("exportId")?]), Scope::Region, same_token("nextToken")?)?, [],
+            exclude: paths(&["exportsInfo.configurationsDownloadUrl"])?)),
+    ("DescribeImportTasks", project!(
+            read("tasks", Identity::Key(vec![path("importTaskId")?]), Scope::Region, same_token("nextToken")?)?, [],
+            exclude: paths(&["tasks.importUrl", "tasks.errorsAndFailedEntriesZip"])?)),
 }}
 
 reviewed_deferrals! {

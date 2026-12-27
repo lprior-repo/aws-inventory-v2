@@ -11,16 +11,9 @@ plans! { part_0 {
 plans! { part_1 {
     ("ListInstances", project!(
             read("InstanceSummaryList", arn("Arn")?, Scope::Region, same_token("NextToken")?)?, ["Arn"])),
-    ("ListPhoneNumbersV2", OperationOverlay {
-            queryable: vec![path("PhoneNumberArn")?],
-            exclude_response_members: paths(&["ListPhoneNumbersSummaryList.PhoneNumber"])?,
-            ..read(
-                "ListPhoneNumbersSummaryList",
-                Identity::Arn(path("PhoneNumberArn")?),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("ListPhoneNumbersV2", project!(
+            read("ListPhoneNumbersSummaryList", Identity::Arn(path("PhoneNumberArn")?), Scope::Region, same_token("NextToken")?)?, ["PhoneNumberArn"],
+            exclude: paths(&["ListPhoneNumbersSummaryList.PhoneNumber"])?)),
     ("ListPrompts", list_instance_items("PromptSummaryList")?),
     ("ListQueues", list_instance_items("QueueSummaryList")?),
     ("ListQuickConnects", list_instance_items("QuickConnectSummaryList")?),
@@ -34,32 +27,16 @@ plans! { part_2 {
             read("TrafficDistributionGroupSummaryList", arn("Arn")?, Scope::Region, same_token("NextToken")?)?, ["Arn"])),
     ("ListUserHierarchyGroups", list_instance_items("UserHierarchyGroupSummaryList")?),
     ("ListUsers", list_instance_items("UserSummaryList")?),
-    ("ListViews", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("InstanceId", "ListInstances", "Id")?,
+    ("ListViews", project!(
+            read("ViewsSummaryList", Identity::Arn(path("Arn")?), Scope::Region, same_token("NextToken")?)?, ["Arn"],
             fixed: fixed_string("Type", "CUSTOMER_MANAGED")?,
-            queryable: vec![path("Arn")?],
-            ..read(
-                "ViewsSummaryList",
-                Identity::Arn(path("Arn")?),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+            expand: from_binding("InstanceId", "ListInstances", "Id")?)),
 }}
 
 fn list_instance_items(items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        class: Some(OverlayClass::Expand),
-        bind: from_binding("InstanceId", "ListInstances", "Id")?,
-        queryable: vec![path("Arn")?],
-        ..read(
-            items,
-            Identity::Arn(path("Arn")?),
-            Scope::Region,
-            same_token("NextToken")?,
-        )?
-    })
+    Ok(project!(
+            read(items, Identity::Arn(path("Arn")?), Scope::Region, same_token("NextToken")?)?, ["Arn"],
+            expand: from_binding("InstanceId", "ListInstances", "Id")?))
 }
 
 reviewed_deferrals! {

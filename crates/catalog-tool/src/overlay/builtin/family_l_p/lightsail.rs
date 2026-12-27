@@ -1,11 +1,9 @@
-use super::super::exclude_members;
-use super::policy::{Group, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use crate::classes::DenyReason;
 
-const GROUPS: &[Group] = decision_groups! {
+#[path = "lightsail_resources.rs"]
+mod resources;
+
+define_overlay! { "lightsail", resources::RESOURCES;
     deny(DenyReason::Mutating) => [
         AllocateStaticIp, AttachCertificateToDistribution, AttachDisk,
         AttachInstancesToLoadBalancer, AttachLoadBalancerTlsCertificate, AttachStaticIp,
@@ -78,26 +76,4 @@ const GROUPS: &[Group] = decision_groups! {
     ],
     context("portInfo, instanceName") => [OpenInstancePublicPorts],
     context("alarmName, state") => [TestAlarm],
-};
-
-#[path = "lightsail_resources.rs"]
-mod resources;
-use resources::RESOURCES;
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut service = compile("lightsail", GROUPS, RESOURCES)?;
-    exclude_members(
-        &mut service,
-        "GetContainerServices",
-        &[
-            "containerServices.currentDeployment.containers",
-            "containerServices.nextDeployment.containers",
-        ],
-    )?;
-    exclude_members(
-        &mut service,
-        "GetContainerServiceDeployments",
-        &["deployments.containers"],
-    )?;
-    Ok(service)
 }

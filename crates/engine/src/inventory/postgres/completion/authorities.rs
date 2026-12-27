@@ -34,50 +34,39 @@ const LEGACY_WORK: &str = "SELECT w.scope_key,w.bindings,w.authority_complete,w.
     FROM work_queue w WHERE w.sweep_id=$1 AND w.authority_generation=w.generation AND w.generation>0 \
     AND w.authority_key IS NULL AND w.scope_key>=coalesce($2::bytea,''::bytea) AND w.scope_key IS DISTINCT FROM $2 \
     ORDER BY w.scope_key LIMIT 1000";
-const MISSES: &str = concat!(
-    "UPDATE resource_scopes s SET missing_complete=CASE WHEN s.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN s.missing_complete<2 THEN s.missing_complete+1 ELSE s.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 ",
-    "FROM inventory_complete_authorities a ",
-    "JOIN inventory_authority_lookup l ON l.source=a.source ",
-    "JOIN inventory.sweep_plan_scopes root ON root.sweep_id=$1 AND root.scope_key=l.planned_root_scope_key ",
-    "WHERE s.scope_key=a.source AND a.complete AND a.prefix ",
-    "AND l.planned_root_scope_key=s.planned_root_scope_key ",
-    "AND (l.canonical OR l.work_scope_key=s.work_scope_key) ",
-    "AND s.authority_fingerprint IS NOT NULL AND s.planned_root_scope_key IS NOT NULL ",
-    "AND s.observed_sweep<>$1 AND s.completed_sweep<>$1 ",
-    "AND EXISTS(SELECT 1 FROM inventory.sweep_plans plan WHERE plan.sweep_id=$1 ",
-    "AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete ",
-    "AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=plan.sweep_id) ",
-    "AND plan.authority_fingerprint=$2 ",
-    "AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected WHERE expected.sweep_id=plan.sweep_id ",
-    "AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ",
-    "ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key ",
-    "WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key ",
-    "AND (root_work.generation>0 AND root_work.authority_generation=root_work.generation ",
-    "AND root_outcome.outcome='complete' OR root_work.generation=0 AND root_work.authority_generation=0 ",
-    "AND root_outcome.outcome='unobserved' AND root_outcome.detail=$3))))"
-);
-const MEMBER_MISSES: &str = concat!(
-    "UPDATE inventory.scope_members sm SET missing_complete=CASE WHEN sm.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN sm.missing_complete<2 THEN sm.missing_complete+1 ELSE sm.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 ",
-    "FROM inventory_complete_authorities a ",
-    "JOIN inventory_authority_lookup l ON l.source=a.source ",
-    "JOIN inventory.sweep_plan_scopes root ON root.sweep_id=$1 AND root.scope_key=l.planned_root_scope_key ",
-    "WHERE sm.scope_key=a.source AND a.complete AND a.prefix ",
-    "AND l.planned_root_scope_key=sm.planned_root_scope_key ",
-    "AND (l.canonical OR l.work_scope_key=sm.work_scope_key) ",
-    "AND sm.authority_fingerprint IS NOT NULL AND sm.planned_root_scope_key IS NOT NULL ",
-    "AND sm.observed_sweep<>$1 AND sm.completed_sweep<>$1 ",
-    "AND EXISTS(SELECT 1 FROM inventory.sweep_plans plan WHERE plan.sweep_id=$1 ",
-    "AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete ",
-    "AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=plan.sweep_id) ",
-    "AND plan.authority_fingerprint=$2 ",
-    "AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected WHERE expected.sweep_id=plan.sweep_id ",
-    "AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ",
-    "ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key ",
-    "WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key ",
-    "AND (root_work.generation>0 AND root_work.authority_generation=root_work.generation ",
-    "AND root_outcome.outcome='complete' OR root_work.generation=0 AND root_work.authority_generation=0 ",
-    "AND root_outcome.outcome='unobserved' AND root_outcome.detail=$3))))"
-);
+macro_rules! misses {
+    ($table:literal) => {
+        concat!(
+            "UPDATE ",
+            $table,
+            " s SET missing_complete=CASE WHEN s.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN s.missing_complete<2 THEN s.missing_complete+1 ELSE s.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 ",
+            "FROM inventory_complete_authorities a ",
+            "JOIN inventory_authority_lookup l ON l.source=a.source ",
+            "JOIN inventory.sweep_plan_scopes root ON root.sweep_id=$1 AND root.scope_key=l.planned_root_scope_key ",
+            "WHERE s.scope_key=a.source AND a.complete AND a.prefix ",
+            "AND l.planned_root_scope_key=s.planned_root_scope_key ",
+            "AND (l.canonical OR l.work_scope_key=s.work_scope_key) ",
+            "AND s.authority_fingerprint IS NOT NULL AND s.planned_root_scope_key IS NOT NULL ",
+            "AND s.observed_sweep<>$1 AND s.completed_sweep<>$1 ",
+            "AND EXISTS(SELECT 1 FROM inventory.sweep_plans plan WHERE plan.sweep_id=$1 ",
+            "AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete ",
+            "AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=plan.sweep_id) ",
+            "AND plan.authority_fingerprint=$2 ",
+            "AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected WHERE expected.sweep_id=plan.sweep_id ",
+            "AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ",
+            "ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key ",
+            "WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key ",
+            "AND (root_work.generation>0 AND root_work.authority_generation=root_work.generation ",
+            "AND root_outcome.outcome='complete' OR root_work.generation=0 AND root_work.authority_generation=0 ",
+            "AND root_outcome.outcome='unobserved' AND root_outcome.detail=$3))))"
+        )
+    };
+}
+
+const MISSES: [&str; 2] = [
+    misses!("resource_scopes"),
+    misses!("inventory.scope_members"),
+];
 
 async fn validate_completion_roster(
     tx: &mut Transaction<'_, Postgres>,
@@ -282,37 +271,14 @@ pub(super) async fn misses(
     let Some(authority_fingerprint) = roster.authority_fingerprint else {
         return Ok(());
     };
-    sqlx::query(MISSES)
-        .bind(sweep.as_str())
-        .bind(authority_fingerprint.as_slice())
-        .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
-
-pub(super) async fn member_misses(
-    tx: &mut Transaction<'_, Postgres>,
-    roster: &ValidatedCompletionRoster,
-    sweep: &SweepId,
-) -> Result<(), StoreError> {
-    if !roster.belongs_to(sweep) {
-        return Err(StoreError::Invalid(
-            "completion roster belongs to another sweep",
-        ));
+    for update in MISSES {
+        sqlx::query(update)
+            .bind(sweep.as_str())
+            .bind(authority_fingerprint.as_slice())
+            .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
+            .execute(&mut **tx)
+            .await?;
     }
-    if !roster.history_authoritative {
-        return Ok(());
-    }
-    let Some(authority_fingerprint) = roster.authority_fingerprint else {
-        return Ok(());
-    };
-    sqlx::query(MEMBER_MISSES)
-        .bind(sweep.as_str())
-        .bind(authority_fingerprint.as_slice())
-        .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
-        .execute(&mut **tx)
-        .await?;
     Ok(())
 }
 

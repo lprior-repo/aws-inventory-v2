@@ -1,56 +1,81 @@
-use super::support::{inventory_rows, karn, kkey, marker, reviewed_with_model_deferrals};
-use crate::classes::DenyReason;
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{Review, inventory_rows, karn, kkey, marker};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "database-migration-service",
-        inventory_rows! {
-            "DescribeDataProviders" => listed("DataProviders", karn("DataProviderArn"), marker(),
-                &["DataProviderArn", "DataProviderName", "Engine"]),
-            "DescribeEventSubscriptions" => listed("EventSubscriptionsList", kkey(&["CustSubscriptionId"]),
-                marker(), &["CustSubscriptionId", "CustomerAwsId", "Status", "SourceType"]),
-            "DescribeInstanceProfiles" => listed("InstanceProfiles", karn("InstanceProfileArn"),
-                marker(), &["InstanceProfileArn", "NetworkType", "InstanceProfileName"]),
-            "DescribeMigrationProjects" => listed("MigrationProjects", karn("MigrationProjectArn"),
-                marker(),
-                &["MigrationProjectArn", "InstanceProfileArn", "MigrationProjectName", "InstanceProfileName"]),
-            "DescribeReplicationSubnetGroups" => listed("ReplicationSubnetGroups",
-                kkey(&["ReplicationSubnetGroupIdentifier"]), marker(),
-                &["ReplicationSubnetGroupIdentifier", "VpcId", "SubnetGroupStatus"]),
-            "DescribeReplications" => listed("Replications", karn("ReplicationConfigArn"),
-                marker(),
-                &["ReplicationConfigArn", "ReplicationConfigIdentifier", "ReplicationType", "Status"]),
-            "DescribeConnections" => listed("Connections", kkey(&["ReplicationInstanceArn", "EndpointArn"]),
-                marker(), &["ReplicationInstanceArn", "EndpointArn", "Status"]),
-            "DescribeReplicationTaskAssessmentRuns" => listed("ReplicationTaskAssessmentRuns",
-                karn("ReplicationTaskAssessmentRunArn"), marker(),
-                &["ReplicationTaskAssessmentRunArn", "ReplicationTaskArn", "Status"]),
-            "DescribeReplicationTaskIndividualAssessments" => listed("ReplicationTaskIndividualAssessments",
-                karn("ReplicationTaskIndividualAssessmentArn"), marker(),
-                &["ReplicationTaskIndividualAssessmentArn", "ReplicationTaskAssessmentRunArn", "Status"]),
-            "DescribeDataMigrations" => listed("DataMigrations", karn("DataMigrationArn"),
-                marker(),
-                &["DataMigrationArn", "DataMigrationName", "DataMigrationStatus", "MigrationProjectArn"])
-                .no_settings(),
-            "DescribePendingMaintenanceActions" => listed("PendingMaintenanceActions",
-                kkey(&["ResourceIdentifier"]), marker(), &["ResourceIdentifier"]),
-        }?,
-        &[
-            super::s_database_migration_service_decisions_0::ENTRIES,
-            super::s_database_migration_service_decisions_1::ENTRIES,
-            super::s_database_migration_service_decisions_2::ENTRIES,
-            super::s_database_migration_service_decisions_3::ENTRIES,
-        ],
-        &[
-            ("DescribeReplicationInstances", DenyReason::Content),
-            ("DescribeCertificates", DenyReason::Secret),
-            ("DescribeEndpoints", DenyReason::Secret),
-            ("DescribeReplicationTasks", DenyReason::Content),
-            ("DescribeReplicationConfigs", DenyReason::Content),
-        ],
-        MODEL_DEFERRALS,
-    )
+const FLEET_ADVISOR_RETIRED: Review = Review::Summary(
+    "End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;.",
+);
+const SCHEMA_EXPORT_URL_NOT_SECRET_FREE: Review = Review::Exact(
+    "Whole SchemaConversionRequest output includes ExportSqlDetails.ObjectURL for exported DDL archives; the model does not guarantee a secret-free URL. Selected-field projection cannot authorize the whole response.",
+);
+
+service_policy! {
+    "database-migration-service", inventory_rows! {
+        "DescribeDataProviders" => listed("DataProviders", karn("DataProviderArn"), marker(),
+            &["DataProviderArn", "DataProviderName", "Engine"]),
+        "DescribeEventSubscriptions" => listed("EventSubscriptionsList", kkey(&["CustSubscriptionId"]),
+            marker(), &["CustSubscriptionId", "CustomerAwsId", "Status", "SourceType"]),
+        "DescribeInstanceProfiles" => listed("InstanceProfiles", karn("InstanceProfileArn"),
+            marker(), &["InstanceProfileArn", "NetworkType", "InstanceProfileName"]),
+        "DescribeMigrationProjects" => listed("MigrationProjects", karn("MigrationProjectArn"),
+            marker(),
+            &["MigrationProjectArn", "InstanceProfileArn", "MigrationProjectName", "InstanceProfileName"]),
+        "DescribeReplicationSubnetGroups" => listed("ReplicationSubnetGroups",
+            kkey(&["ReplicationSubnetGroupIdentifier"]), marker(),
+            &["ReplicationSubnetGroupIdentifier", "VpcId", "SubnetGroupStatus"]),
+        "DescribeReplications" => listed("Replications", karn("ReplicationConfigArn"),
+            marker(),
+            &["ReplicationConfigArn", "ReplicationConfigIdentifier", "ReplicationType", "Status"]),
+        "DescribeConnections" => listed("Connections", kkey(&["ReplicationInstanceArn", "EndpointArn"]),
+            marker(), &["ReplicationInstanceArn", "EndpointArn", "Status"]),
+        "DescribeReplicationTaskAssessmentRuns" => listed("ReplicationTaskAssessmentRuns",
+            karn("ReplicationTaskAssessmentRunArn"), marker(),
+            &["ReplicationTaskAssessmentRunArn", "ReplicationTaskArn", "Status"]),
+        "DescribeReplicationTaskIndividualAssessments" => listed("ReplicationTaskIndividualAssessments",
+            karn("ReplicationTaskIndividualAssessmentArn"), marker(),
+            &["ReplicationTaskIndividualAssessmentArn", "ReplicationTaskAssessmentRunArn", "Status"]),
+        "DescribeDataMigrations" => listed("DataMigrations", karn("DataMigrationArn"),
+            marker(),
+            &["DataMigrationArn", "DataMigrationName", "DataMigrationStatus", "MigrationProjectArn"])
+            .no_settings(),
+        "DescribePendingMaintenanceActions" => listed("PendingMaintenanceActions",
+            kkey(&["ResourceIdentifier"]), marker(), &["ResourceIdentifier"]),
+    }?;
+    defer {
+        BatchStartRecommendations => FLEET_ADVISOR_RETIRED,
+        CreateInstanceProfile => Review::Summary("Creates the instance profile using the specified parameters."),
+        DescribeAccountAttributes => Review::Summary("Lists all of the DMS attributes for a customer account."),
+        DescribeApplicableIndividualAssessments => Review::Summary("Provides a list of individual assessments that you can specify for a new premigration assessment run, given one or more parameters."),
+        DescribeFleetAdvisorCollectors => FLEET_ADVISOR_RETIRED,
+        DescribeFleetAdvisorDatabases => FLEET_ADVISOR_RETIRED,
+        DescribeEndpointTypes => Review::Summary("Returns information about the type of endpoints available."),
+        DescribeEngineVersions => Review::Summary("Returns information about the replication instance versions used in the project."),
+        DescribeEventCategories => Review::Summary("Lists categories for all event source types, or, if specified, for a specified source type."),
+        DescribeEvents => Review::Summary("Lists events for a given source identifier and source type."),
+        DescribeExtensionPackAssociations => SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
+        DescribeFleetAdvisorLsaAnalysis => FLEET_ADVISOR_RETIRED,
+        DescribeFleetAdvisorSchemaObjectSummary => FLEET_ADVISOR_RETIRED,
+        DescribeFleetAdvisorSchemas => FLEET_ADVISOR_RETIRED,
+        DescribeMetadataModelAssessments => SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
+        DescribeMetadataModelConversions => SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
+        DescribeMetadataModelCreations => SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
+        DescribeMetadataModelExportsAsScript => SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
+        DescribeMetadataModelExportsToTarget => SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
+        DescribeMetadataModelImports => SCHEMA_EXPORT_URL_NOT_SECRET_FREE,
+        DescribeOrderableReplicationInstances => Review::Summary("Returns information about the replication instance types that can be created in the specified region."),
+        DescribeRecommendationLimitations => FLEET_ADVISOR_RETIRED,
+        DescribeRecommendations => FLEET_ADVISOR_RETIRED,
+        DescribeReplicationTaskAssessmentResults => Review::Summary("Returns the task assessment results from the Amazon S3 bucket that DMS creates in your Amazon Web Services account."),
+        ListTagsForResource => Review::Summary("Lists all metadata tags attached to an DMS resource, including replication instance, endpoint, subnet group, and migration task."),
+        RunFleetAdvisorLsaAnalysis => FLEET_ADVISOR_RETIRED,
+        UpdateSubscriptionsToEventBridge => Review::Summary("Migrates 10 active and enabled Amazon SNS subscriptions at a time and converts them to corresponding Amazon EventBridge rules."),
+    }
+    deny {
+        DescribeReplicationInstances => Content,
+        DescribeCertificates => Secret,
+        DescribeEndpoints => Secret,
+        DescribeReplicationTasks => Content,
+        DescribeReplicationConfigs => Content,
+    }
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

@@ -8,20 +8,17 @@ plans! { part_0 {
 plans! { part_1 {
     ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], None, Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")))?),
     ("GetPrompt", denied(DenyReason::Content)),
-    ("ListAgentActionGroups", OperationOverlay {
-            fixed: fixed_string("agentVersion", "DRAFT")?,
-            ..expanded_correlated("actionGroupSummaries", "agentId", "ListAgents", "agentId", "actionGroupId", &["actionGroupId"], same_token("nextToken")?)?
-        }),
+    ("ListAgentActionGroups", project!(
+            expanded_correlated("actionGroupSummaries", "agentId", "ListAgents", "agentId", "actionGroupId", &["actionGroupId"], same_token("nextToken")?)?, ["actionGroupId"],
+            fixed: fixed_string("agentVersion", "DRAFT")?)),
     ("ListAgentAliases", expanded_correlated("agentAliasSummaries", "agentId", "ListAgents", "agentId", "agentAliasId", &["agentAliasId"], same_token("nextToken")?)?),
-    ("ListAgentCollaborators", OperationOverlay {
+    ("ListAgentCollaborators", project!(
+            expanded_correlated("agentCollaboratorSummaries", "agentId", "ListAgents", "agentId", "collaboratorId", &["collaboratorId"], same_token("nextToken")?)?, ["collaboratorId"],
             fixed: fixed_string("agentVersion", "DRAFT")?,
-            exclude_response_members: paths(&["agentCollaboratorSummaries.collaborationInstruction"])?,
-            ..expanded_correlated("agentCollaboratorSummaries", "agentId", "ListAgents", "agentId", "collaboratorId", &["collaboratorId"], same_token("nextToken")?)?
-        }),
-    ("ListAgentKnowledgeBases", OperationOverlay {
-            fixed: fixed_string("agentVersion", "DRAFT")?,
-            ..expanded_correlated("agentKnowledgeBaseSummaries", "agentId", "ListAgents", "agentId", "knowledgeBaseId", &["knowledgeBaseId"], same_token("nextToken")?)?
-        }),
+            exclude: paths(&["agentCollaboratorSummaries.collaborationInstruction"])?)),
+    ("ListAgentKnowledgeBases", project!(
+            expanded_correlated("agentKnowledgeBaseSummaries", "agentId", "ListAgents", "agentId", "knowledgeBaseId", &["knowledgeBaseId"], same_token("nextToken")?)?, ["knowledgeBaseId"],
+            fixed: fixed_string("agentVersion", "DRAFT")?)),
     key_listing("ListAgents", "agentSummaries", "agentId", "nextToken")?,
     ("ListDataSources", project!(
             read("dataSourceSummaries", Identity::Key(vec![path("knowledgeBaseId")?, path("dataSourceId")?]), Scope::Region, same_token("nextToken")?)?, ["knowledgeBaseId", "dataSourceId"],
@@ -34,17 +31,9 @@ plans! { part_1 {
 plans! { part_2 {
     arn_listing("ListPrompts", "promptSummaries", "arn", "nextToken")?,
     arn_listing("ListRetrievalInstructions", "retrievalInstructionSummaries", "retrievalInstructionArn", "nextToken")?,
-    ("ListVpcConfigurations", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?,
-            queryable: vec![path("vpcConfigurationId")?, path("vpcId")?, path("name")?],
-            ..read(
-                "items",
-                correlated(&["knowledgeBaseId"], &["vpcConfigurationId"])?,
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("ListVpcConfigurations", project!(
+            read("items", correlated(&["knowledgeBaseId"], &["vpcConfigurationId"])?, Scope::Region, same_token("nextToken")?)?, ["vpcConfigurationId", "vpcId", "name"],
+            expand: from_binding("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")?)),
 }}
 
 model_deferrals! { pub(super),

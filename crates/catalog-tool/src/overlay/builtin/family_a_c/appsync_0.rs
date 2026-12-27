@@ -16,33 +16,25 @@ plans! { part_1 {
 
 plans! { part_2 {
     ("ListDomainNames", key_query_cursor("domainNameConfigs", &["domainName"], same_token("nextToken")?, &["domainName"], Some("tags"), None)?),
-    ("ListFunctions", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("apiId", "ListGraphqlApis", "apiId")?,
-            exclude_response_members: paths(&["functions.code", "functions.requestMappingTemplate", "functions.responseMappingTemplate"])?,
-            ..super::regional_arn("functions", "functionArn", NEXT_TOKEN)?
-        }),
-    ("ListGraphqlApis", OperationOverlay {
-            tags: Some(path("tags")?),
-            queryable: vec![path("arn")?],
+    ("ListFunctions", project!(
+            super::regional_arn("functions", "functionArn", NEXT_TOKEN)?, [],
+            exclude: paths(&["functions.code", "functions.requestMappingTemplate", "functions.responseMappingTemplate"])?,
+            expand: from_binding("apiId", "ListGraphqlApis", "apiId")?)),
+    ("ListGraphqlApis", project!(
+            super::regional_arn("graphqlApis", "arn", NEXT_TOKEN)?, ["arn"],
             fixed: fixed_string("owner", "CURRENT_ACCOUNT")?,
-            ..super::regional_arn("graphqlApis", "arn", NEXT_TOKEN)?
-        }),
-    ("ListResolvers", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: bindings(&[
+            tags: Some(path("tags")?))),
+    ("ListResolvers", project!(
+            super::regional_arn("resolvers", "resolverArn", NEXT_TOKEN)?, [],
+            exclude: paths(&["resolvers.code", "resolvers.requestMappingTemplate", "resolvers.responseMappingTemplate"])?,
+            expand: bindings(&[
                 ("apiId", "ListGraphqlApis", "apiId"),
                 ("typeName", "ListTypes", "name"),
-            ])?,
-            exclude_response_members: paths(&["resolvers.code", "resolvers.requestMappingTemplate", "resolvers.responseMappingTemplate"])?,
-            ..super::regional_arn("resolvers", "resolverArn", NEXT_TOKEN)?
-        }),
-    ("ListTypes", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("apiId", "ListGraphqlApis", "apiId")?,
+            ])?)),
+    ("ListTypes", project!(
+            super::regional_arn("types", "arn", NEXT_TOKEN)?, [],
             fixed: fixed_string("format", "SDL")?,
-            ..super::regional_arn("types", "arn", NEXT_TOKEN)?
-        }),
+            expand: from_binding("apiId", "ListGraphqlApis", "apiId")?)),
 }}
 
 model_deferrals! { pub(super),

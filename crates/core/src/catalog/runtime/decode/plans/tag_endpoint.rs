@@ -90,10 +90,7 @@ fn selector(
             if key == value {
                 return Err(RuntimeCatalogError::Capability);
             }
-            let item = tags::shape(
-                service,
-                shape.element()?.ok_or(RuntimeCatalogError::Capability)?,
-            )?;
+            let item = tags::shape(service, tags::element_of(shape)?)?;
             if item.kind()? != "structure" {
                 return Err(RuntimeCatalogError::Capability);
             }

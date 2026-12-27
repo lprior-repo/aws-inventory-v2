@@ -2,18 +2,12 @@ use super::policy;
 use crate::overlay::{
     Binding, ContextSource, ExecutionBranch, FixedValue, Identity, IdentityField, MemberPath,
     MissingSelected, NameError, OperationName, OperationOverlay, OverlayClass, RowOperand,
-    RowPolicy, RowPredicate, RowValueType, Scope, ServiceOverlay,
+    RowPolicy, RowPredicate, RowValueType, Scope,
 };
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_query(
-            "ListAssetModels",
-            "assetModelSummaries",
-            policy::arn("arn")?,
-            policy::NEXT_LOWER,
-            &["arn", "id"],
-        )?,
+reviewed_service! {
+    "iotsitewise", vec![
+        regional!(ListAssetModels => "assetModelSummaries", arn("arn", "id"), policy::NEXT_LOWER)?,
         (
             "ListAssets",
             policy::query(
@@ -64,26 +58,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["id", "alias", "unit"],
             )?,
         ),
-        policy::regional_query(
-            "ListGateways",
-            "gatewaySummaries",
-            policy::key("gatewayId")?,
-            policy::NEXT_LOWER,
-            &["gatewayId"],
-        )?,
-        policy::regional_query(
-            "ListPortals",
-            "portalSummaries",
-            policy::key("id")?,
-            policy::NEXT_LOWER,
-            &["id"],
-        )?,
-        policy::regional_arn_query(
-            "ListComputationModels",
-            "computationModelSummaries",
-            "arn",
-            policy::NEXT_LOWER,
-        )?,
+        regional!(ListGateways => "gatewaySummaries", key("gatewayId"), policy::NEXT_LOWER)?,
+        regional!(ListPortals => "portalSummaries", key("id"), policy::NEXT_LOWER)?,
+        regional!(ListComputationModels => "computationModelSummaries", arn("arn"), policy::NEXT_LOWER)?,
         (
             "ListProjects",
             monitor_child("projectSummaries", "portalId", "ListPortals")?,
@@ -93,44 +70,58 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             monitor_child("dashboardSummaries", "projectId", "ListProjects")?,
         ),
         ("ListAccessPolicies", access_policies()?),
-        policy::regional_query(
-            "ListWorkspaces",
-            "workspaceSummaries",
-            policy::arn("arn")?,
-            policy::NEXT_LOWER,
-            &["arn", "name"],
-        )?,
-        policy::regional_query(
-            "ListApplications",
-            "applications",
-            policy::arn("arn")?,
-            policy::NEXT_LOWER,
-            &["arn", "id", "workspaceName"],
-        )?,
+        regional!(ListWorkspaces => "workspaceSummaries", arn("arn", "name"), policy::NEXT_LOWER)?,
+        regional!(ListApplications => "applications", arn("arn", "id", "workspaceName"), policy::NEXT_LOWER)?,
         ("ListDatasets", datasets()?),
         (
             "ListPipelines",
             workspace_child("pipelineSummaries", "pipelineArn")?,
         ),
         ("ListTasks", workspace_child("taskSummaries", "taskArn")?),
-        policy::regional_query(
-            "ListTimeSeries",
-            "TimeSeriesSummaries",
-            policy::arn("timeSeriesArn")?,
-            policy::NEXT_LOWER,
-            &["timeSeriesArn", "timeSeriesId", "assetId", "propertyId"],
-        )?,
+        regional!(ListTimeSeries => "TimeSeriesSummaries", arn(
+            "timeSeriesArn", "timeSeriesId", "assetId", "propertyId"
+        ), policy::NEXT_LOWER)?,
     ];
-    policy::finish(
-        "iotsitewise",
-        approved,
-        DEFERRED,
-        "Pinned complete summary shapes are metadata, including nested status/error/enrichment metadata and policy identity references, not definitions, samples or credentials. Monitor projects/dashboards retain their bound parent in identity; workspace pipeline/task definitions use their own ARN, never execution identity. Dataset KENDRA lists are unscoped, while SITEWISE datasets bind each workspace from ListWorkspaces. Access-policy PORTAL and PROJECT branches bind only their corresponding producer, retaining resource type and bound resource identity; native resource IDs must equal the bound request parent and the opposite resource variant must be absent. Remaining detail/content families remain unapproved.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-        ],
-    )
+    defer "Pinned complete summary shapes are metadata, including nested status/error/enrichment metadata and policy identity references, not definitions, samples or credentials. Monitor projects/dashboards retain their bound parent in identity; workspace pipeline/task definitions use their own ARN, never execution identity. Dataset KENDRA lists are unscoped, while SITEWISE datasets bind each workspace from ListWorkspaces. Access-policy PORTAL and PROJECT branches bind only their corresponding producer, retaining resource type and bound resource identity; native resource IDs must equal the bound request parent and the opposite resource variant must be absent. Remaining detail/content families remain unapproved." => [
+        DescribeAccessPolicy DescribeAction DescribeApplication DescribeAsset
+        DescribeAssetCompositeModel DescribeAssetModel DescribeAssetModelCompositeModel
+        DescribeAssetModelInterfaceRelationship DescribeAssetProperty DescribeBulkImportJob
+        DescribeComputationModel DescribeComputationModelExecutionSummary DescribeDashboard
+        DescribeDataset DescribeDatasetExportJob DescribeDefaultEncryptionConfiguration
+        DescribeEnrichmentJob DescribeExecution DescribeGateway DescribeGatewayCapabilityConfiguration
+        DescribeLoggingOptions DescribePipeline DescribePipelineExecution DescribePortal DescribeProject
+        DescribeQuery DescribeSearch DescribeStorageConfiguration DescribeTask DescribeTimeSeries
+        DescribeWorkspace GetCaptureData GetSearchResults ListActions ListAssetRelationships
+        ListAssociatedAssets ListBulkImportJobs ListCompositionRelationships
+        ListComputationModelDataBindingUsages ListComputationModelResolveToResources
+        ListDatasetDataSegmentRelationships ListDatasetDataSegments ListDatasetExportJobs
+        ListEnrichmentJobs ListExecutions ListInterfaceRelationships ListPipelineExecutions
+        ListProjectAssets ListQueries ListSearches ListTagsForResource
+    ];
+    Mutating => [
+        AssociateAssets AssociateTimeSeriesToAssetProperty BatchAssociateDataSegmentsToDataset
+        BatchAssociateProjectAssets BatchDeleteDatasetDataSegments
+        BatchDisassociateDataSegmentsFromDataset BatchDisassociateProjectAssets
+        BatchPutAssetPropertyValue CancelEnrichmentJob CancelPipelineExecution CancelQuery
+        CreateAccessPolicy CreateApplication CreateAsset CreateAssetModel CreateAssetModelCompositeModel
+        CreateBulkImportJob CreateComputationModel CreateDashboard CreateDataset CreateDatasetExportJob
+        CreateEnrichmentJob CreateGateway CreatePipeline CreatePortal CreateProject CreateTask
+        CreateWorkspace DeleteAccessPolicy DeleteApplication DeleteAsset DeleteAssetModel
+        DeleteAssetModelCompositeModel DeleteAssetModelInterfaceRelationship DeleteComputationModel
+        DeleteDashboard DeleteDataset DeleteGateway DeletePipeline DeletePortal DeleteProject DeleteTask
+        DeleteTimeSeries DeleteWorkspace DisassociateAssets DisassociateTimeSeriesFromAssetProperty
+        ExecuteAction PutAssetModelInterfaceRelationship PutDefaultEncryptionConfiguration
+        PutLoggingOptions PutStorageConfiguration StartPipelineExecution StartQuery StartSearch
+        TagResource UntagResource UpdateAccessPolicy UpdateAsset UpdateAssetModel
+        UpdateAssetModelCompositeModel UpdateAssetProperty UpdateComputationModel UpdateDashboard
+        UpdateDataset UpdateGateway UpdateGatewayCapabilityConfiguration UpdatePipeline UpdatePortal
+        UpdateProject UpdateTask UpdateWorkspace
+    ];
+    Content => [
+        BatchGetAssetPropertyAggregates BatchGetAssetPropertyValue BatchGetAssetPropertyValueHistory
+        ExecuteQuery GetAssetPropertyAggregates GetAssetPropertyValue GetAssetPropertyValueHistory
+        GetInterpolatedAssetPropertyValues GetQueryResults InvokeAssistant
+    ];
 }
 
 fn monitor_child(items: &str, input: &str, parent: &str) -> Result<OperationOverlay, NameError> {
@@ -315,35 +306,3 @@ fn asset_child(
     }
     policy::query(operation, members)
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeAccessPolicy DescribeAction DescribeApplication DescribeAsset DescribeAssetCompositeModel DescribeAssetModel
-    DescribeAssetModelCompositeModel DescribeAssetModelInterfaceRelationship DescribeAssetProperty DescribeBulkImportJob DescribeComputationModel DescribeComputationModelExecutionSummary
-    DescribeDashboard DescribeDataset DescribeDatasetExportJob DescribeDefaultEncryptionConfiguration DescribeEnrichmentJob DescribeExecution
-    DescribeGateway DescribeGatewayCapabilityConfiguration DescribeLoggingOptions DescribePipeline DescribePipelineExecution DescribePortal
-    DescribeProject DescribeQuery DescribeSearch DescribeStorageConfiguration DescribeTask DescribeTimeSeries
-    DescribeWorkspace GetCaptureData GetSearchResults ListActions ListAssetRelationships ListAssociatedAssets
-    ListBulkImportJobs ListCompositionRelationships ListComputationModelDataBindingUsages ListComputationModelResolveToResources ListDatasetDataSegmentRelationships ListDatasetDataSegments
-    ListDatasetExportJobs ListEnrichmentJobs ListExecutions ListInterfaceRelationships ListPipelineExecutions ListProjectAssets
-    ListQueries ListSearches ListTagsForResource
-];
-
-const MUTATING: &[&str] = ops![
-    AssociateAssets AssociateTimeSeriesToAssetProperty BatchAssociateDataSegmentsToDataset BatchAssociateProjectAssets BatchDeleteDatasetDataSegments BatchDisassociateDataSegmentsFromDataset
-    BatchDisassociateProjectAssets BatchPutAssetPropertyValue CancelEnrichmentJob CancelPipelineExecution CancelQuery CreateAccessPolicy
-    CreateApplication CreateAsset CreateAssetModel CreateAssetModelCompositeModel CreateBulkImportJob CreateComputationModel
-    CreateDashboard CreateDataset CreateDatasetExportJob CreateEnrichmentJob CreateGateway CreatePipeline
-    CreatePortal CreateProject CreateTask CreateWorkspace DeleteAccessPolicy DeleteApplication
-    DeleteAsset DeleteAssetModel DeleteAssetModelCompositeModel DeleteAssetModelInterfaceRelationship DeleteComputationModel DeleteDashboard
-    DeleteDataset DeleteGateway DeletePipeline DeletePortal DeleteProject DeleteTask
-    DeleteTimeSeries DeleteWorkspace DisassociateAssets DisassociateTimeSeriesFromAssetProperty ExecuteAction PutAssetModelInterfaceRelationship
-    PutDefaultEncryptionConfiguration PutLoggingOptions PutStorageConfiguration StartPipelineExecution StartQuery StartSearch
-    TagResource UntagResource UpdateAccessPolicy UpdateAsset UpdateAssetModel UpdateAssetModelCompositeModel
-    UpdateAssetProperty UpdateComputationModel UpdateDashboard UpdateDataset UpdateGateway UpdateGatewayCapabilityConfiguration
-    UpdatePipeline UpdatePortal UpdateProject UpdateTask UpdateWorkspace
-];
-
-const CONTENT: &[&str] = ops![
-    BatchGetAssetPropertyAggregates BatchGetAssetPropertyValue BatchGetAssetPropertyValueHistory ExecuteQuery GetAssetPropertyAggregates GetAssetPropertyValue
-    GetAssetPropertyValueHistory GetInterpolatedAssetPropertyValues GetQueryResults InvokeAssistant
-];

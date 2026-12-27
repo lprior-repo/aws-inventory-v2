@@ -9,15 +9,15 @@ plans! { part_0 {
 }}
 
 fn list_async_jobs() -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path("JobId")?],
-        ..read(
+    Ok(project!(
+        read(
             "ComprehendMedicalAsyncJobPropertiesList",
             Identity::Key(vec![path("JobId")?]),
             Scope::Region,
-            same_token("NextToken")?,
-        )?
-    })
+            same_token("NextToken")?
+        )?,
+        ["JobId"]
+    ))
 }
 
 model_deferrals! { pub(super),

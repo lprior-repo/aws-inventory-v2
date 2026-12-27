@@ -43,10 +43,7 @@ pub(super) fn compile<'a>(
         .map(|path| {
             let (target, _) = resolve(service, selected, path, item_member)?;
             let list = tags::shape(service, target)?;
-            if list.kind()? != "list" {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            let element = list.element()?.ok_or(RuntimeCatalogError::Capability)?;
+            let element = tags::element_of(list)?;
             let shape = match element {
                 Target::Shape(index) => Some(
                     service

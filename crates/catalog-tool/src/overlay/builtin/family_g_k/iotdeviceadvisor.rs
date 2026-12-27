@@ -1,28 +1,14 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![policy::regional_query(
-        "ListSuiteDefinitions",
-        "suiteDefinitionInformationList",
-        policy::key("suiteDefinitionId")?,
-        policy::NEXT_LOWER,
-        &["suiteDefinitionId"],
-    )?];
-    policy::finish(
-        "iotdeviceadvisor",
-        approved,
-        DEFERRED,
-        "Test-suite definitions are collected as summaries only. Test execution and remaining configuration/detail paths need separate binding/content review.",
-        &[(policy::DenyReason::Mutating, MUTATING)],
-    )
+reviewed_service! {
+    "iotdeviceadvisor", vec![regional!(ListSuiteDefinitions => "suiteDefinitionInformationList", key(
+            "suiteDefinitionId"
+        ), policy::NEXT_LOWER)?];
+    defer "Test-suite definitions are collected as summaries only. Test execution and remaining configuration/detail paths need separate binding/content review." => [
+        GetEndpoint GetSuiteDefinition GetSuiteRun GetSuiteRunReport ListSuiteRuns ListTagsForResource
+    ];
+    Mutating => [
+        CreateSuiteDefinition DeleteSuiteDefinition StartSuiteRun StopSuiteRun TagResource UntagResource
+        UpdateSuiteDefinition
+    ];
 }
-
-const DEFERRED: &[&str] = ops![
-    GetEndpoint GetSuiteDefinition GetSuiteRun GetSuiteRunReport ListSuiteRuns ListTagsForResource
-];
-
-const MUTATING: &[&str] = ops![
-    CreateSuiteDefinition DeleteSuiteDefinition StartSuiteRun StopSuiteRun TagResource UntagResource
-    UpdateSuiteDefinition
-];

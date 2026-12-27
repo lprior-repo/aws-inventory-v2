@@ -6,11 +6,8 @@ define_overlay! { "payment-cryptography", &[
         &["KeyArn", "KeyState", "MultiRegionKeyType", "PrimaryRegion"]),
     inventory!(Region "ListAliases", "Aliases", Id::Key(&["AliasName"]), Next,
         &["AliasName", "KeyArn"]),
-    Resource {
-        bindings: &[("AliasName", "ListAliases", "AliasName")],
-        ..inventory!(Region "GetAlias", "Alias", Id::Key(&["AliasName"]), None,
-            &["AliasName", "KeyArn"])
-    },
+    inventory!(Region "GetAlias", "Alias", Id::Key(&["AliasName"]), None,
+        &["AliasName", "KeyArn"], bindings: &[("AliasName", "ListAliases", "AliasName")]),
 ];
     deny(DenyReason::Mutating) => [
         AddKeyReplicationRegions, AssociateMpaTeam, CreateAlias, CreateKey, DeleteAlias, DeleteKey,

@@ -1,33 +1,20 @@
-use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    policy::finish_empty(
-        "health",
-        DEFERRED,
-        "DescribeAffectedAccountsForOrganization requires EventArn, whose only discovery path is the denied event-content operation. DescribeEventAggregates and the organization aggregates summarize customer events rather than owned resources. DescribeTags, DescribeTagsForOrganization and tag-key/onboarding calls lack an owned-resource identity; they are tag-service metadata, not inventory.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-            (policy::DenyReason::ReferenceData, REFERENCEDATA),
-        ],
-    )
+reviewed_service! {
+    "health", vec![];
+    defer "DescribeAffectedAccountsForOrganization requires EventArn, whose only discovery path is the denied event-content operation. DescribeEventAggregates and the organization aggregates summarize customer events rather than owned resources. DescribeTags, DescribeTagsForOrganization and tag-key/onboarding calls lack an owned-resource identity; they are tag-service metadata, not inventory." => [
+        DescribeAffectedAccountsForOrganization DescribeEntityAggregates
+        DescribeEntityAggregatesForOrganization DescribeEventAggregates
+        DescribeHealthServiceStatusForOrganization DescribeTagKeys DescribeTagKeysForOrganization
+        DescribeTags DescribeTagsForOrganization DescribeTagsOnboardingStatus
+        DescribeTagsOnboardingStatusForOrganization
+    ];
+    Mutating => [
+        ConfigureTags ConfigureTagsForOrganization DisableHealthServiceAccessForOrganization DisableTags
+        DisableTagsForOrganization EnableHealthServiceAccessForOrganization EnableTags
+        EnableTagsForOrganization
+    ];
+    Content => [
+        DescribeAffectedEntities DescribeAffectedEntitiesForOrganization DescribeEventDetails
+        DescribeEventDetailsForOrganization DescribeEvents DescribeEventsForOrganization
+    ];
+    ReferenceData => [DescribeEventTypes DescribeServiceLifecycle];
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeAffectedAccountsForOrganization DescribeEntityAggregates DescribeEntityAggregatesForOrganization DescribeEventAggregates DescribeHealthServiceStatusForOrganization DescribeTagKeys
-    DescribeTagKeysForOrganization DescribeTags DescribeTagsForOrganization DescribeTagsOnboardingStatus DescribeTagsOnboardingStatusForOrganization
-];
-
-const MUTATING: &[&str] = ops![
-    ConfigureTags ConfigureTagsForOrganization DisableHealthServiceAccessForOrganization DisableTags DisableTagsForOrganization EnableHealthServiceAccessForOrganization
-    EnableTags EnableTagsForOrganization
-];
-
-const CONTENT: &[&str] = ops![
-    DescribeAffectedEntities DescribeAffectedEntitiesForOrganization DescribeEventDetails DescribeEventDetailsForOrganization DescribeEvents DescribeEventsForOrganization
-];
-
-const REFERENCEDATA: &[&str] = ops![
-    DescribeEventTypes DescribeServiceLifecycle
-];

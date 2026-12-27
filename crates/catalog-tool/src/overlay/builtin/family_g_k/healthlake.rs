@@ -1,17 +1,12 @@
 use super::policy;
 use crate::overlay::{
     ContextSource, ExecutionBranch, FixedValue, Identity, IdentityField, MemberPath, NameError,
-    OperationName, Scope, ServiceOverlay,
+    OperationName, Scope,
 };
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_arn_query(
-            "ListFHIRDatastores",
-            "DatastorePropertiesList",
-            "DatastoreArn",
-            policy::NEXT,
-        )?,
+reviewed_service! {
+    "healthlake", vec![
+        regional!(ListFHIRDatastores => "DatastorePropertiesList", arn("DatastoreArn"), policy::NEXT)?,
         (
             "DescribeFHIRDatastore",
             policy::bound_listing(
@@ -50,16 +45,17 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
     ];
-    policy::finish(
-        "healthlake",
-        approved,
-        DEFERRED,
-        "Datastore infrastructure and transformation-profile/version configuration are account-owned inventory; never collect FHIR records or transformation definitions. Both CCDA and CSV roots are required. Transformation-job summaries and DescribeDataTransformationJob details remain deferred pending review of execution metadata and input/output configuration.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-        ],
-    )
+    defer "Datastore infrastructure and transformation-profile/version configuration are account-owned inventory; never collect FHIR records or transformation definitions. Both CCDA and CSV roots are required. Transformation-job summaries and DescribeDataTransformationJob details remain deferred pending review of execution metadata and input/output configuration." => [
+        DescribeDataTransformationJob DescribeFHIRExportJob DescribeFHIRImportJob ListFHIRExportJobs
+        ListFHIRImportJobs ListTagsForResource ListDataTransformationJobs
+    ];
+    Mutating => [
+        CreateDataTransformationProfile CreateFHIRDatastore DeleteDataTransformationProfile
+        DeleteFHIRDatastore PublishDataTransformationProfile RestoreFHIRDatastore
+        StartDataTransformationJob StartFHIRExportJob StartFHIRImportJob TagResource UntagResource
+        UpdateDataTransformationProfile UpdateFHIRDatastore UpdateProfileWithAgent
+    ];
+    Content => [GetDataTransformationProfile];
 }
 
 fn profiles() -> Result<crate::overlay::OperationOverlay, NameError> {
@@ -93,16 +89,3 @@ fn profiles() -> Result<crate::overlay::OperationOverlay, NameError> {
         .collect::<Result<_, NameError>>()?;
     Ok(value)
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeDataTransformationJob DescribeFHIRExportJob DescribeFHIRImportJob ListFHIRExportJobs ListFHIRImportJobs ListTagsForResource
-    ListDataTransformationJobs
-];
-
-const MUTATING: &[&str] = ops![
-    CreateDataTransformationProfile CreateFHIRDatastore DeleteDataTransformationProfile DeleteFHIRDatastore PublishDataTransformationProfile RestoreFHIRDatastore
-    StartDataTransformationJob StartFHIRExportJob StartFHIRImportJob TagResource UntagResource UpdateDataTransformationProfile
-    UpdateFHIRDatastore UpdateProfileWithAgent
-];
-
-const CONTENT: &[&str] = ops![GetDataTransformationProfile];

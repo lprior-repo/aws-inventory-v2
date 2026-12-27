@@ -3,10 +3,11 @@ use inventory_core::inventory::{
     ServiceId,
 };
 use inventory_core::record::ContentHash;
+use serde::{Serialize, Serializer, ser::SerializeMap};
 use serde_json::{Map, Value, json, value::RawValue};
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
 use std::sync::Arc;
 
@@ -311,40 +312,92 @@ pub fn encode_with_extension(
     view: &AssessmentView<'_>,
     extension: Option<(&str, Value)>,
 ) -> Result<String, JsonError> {
-    let finance_report = view.finance_attribution();
-    let finance_attribution = finance_report.map(crate::report::finance_json::encode);
-    let compute_report = view.compute_finance_attribution();
-    let compute_finance_attribution = compute_report.map(crate::report::finance_json::encode);
-    let mut extensions = Map::new();
+    let mut root = BTreeMap::from([
+        (
+            "schema_version",
+            Field::Value(json!(SUPPORTED_SCHEMA_VERSION)),
+        ),
+        (
+            "coverage_state",
+            Field::Value(json!(coverage_state(view.sections().len()).as_str())),
+        ),
+        ("is_green", Field::Value(Value::Bool(view.is_green()))),
+        ("sections", Field::Sections(view.sections())),
+        (
+            "historical_sections",
+            Field::Sections(view.historical_sections()),
+        ),
+    ]);
     if view.has_rejected_sections() {
-        extensions.insert("has_rejected_sections".to_owned(), Value::Bool(true));
+        root.insert("has_rejected_sections", Field::Value(Value::Bool(true)));
     }
-    if let Some((key, value)) = extension {
-        if extensions.contains_key(key) || is_known_root_field(key) {
+    if let Some((key, mut value)) = extension {
+        if is_known_root_field(key) {
             return Err(JsonError::InvalidField("extensions"));
         }
-        extensions.insert(key.to_owned(), value);
+        canonicalize_json_keys(&mut value);
+        root.insert(key, Field::Value(value));
     }
-    preflight_json_size(view, finance_report, compute_report, &extensions)?;
-    let sections = view.sections().iter().map(section_json).collect();
-    let historical_sections = view
-        .historical_sections()
-        .iter()
-        .map(section_json)
-        .collect();
-    let coverage_state = coverage_state(view.sections().len());
-    AssessmentJson {
-        coverage_state,
-        is_green: view.is_green(),
-        sections,
-        historical_sections,
-        finance_attribution,
-        compute_finance_attribution,
-        extensions,
-        raw_extensions: HashMap::new(),
-        raw_numbers: RawJsonNumbers::new(),
+    if let Some(report) = view.finance_attribution() {
+        root.insert("finance_attribution", Field::Finance(report));
     }
-    .into_json_string()
+    if let Some(report) = view.compute_finance_attribution() {
+        root.insert("compute_finance_attribution", Field::Finance(report));
+    }
+    let mut output = BoundedJson(Vec::new());
+    serde_json::to_writer(&mut output, &root).map_err(|error| match error.io_error_kind() {
+        Some(io::ErrorKind::OutOfMemory) => JsonError::Allocation,
+        Some(_) => JsonError::InvalidField("json_bytes"),
+        None => JsonError::Serde(error.to_string()),
+    })?;
+    String::from_utf8(output.0).map_err(|error| JsonError::Serde(error.to_string()))
+}
+
+enum Field<'view, 'data> {
+    Value(Value),
+    Sections(&'view [SectionView<'data>]),
+    Finance(&'view FinanceAttributionReport<'data>),
+}
+
+impl Serialize for Field<'_, '_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Value(value) => value.serialize(serializer),
+            Self::Sections(sections) => serializer.collect_seq(sections.iter().map(SectionJson)),
+            Self::Finance(report) => super::finance_json::serialize_report(report, serializer),
+        }
+    }
+}
+
+pub(super) struct Rows<'a, T>(pub &'a [T], pub fn(&T) -> Value);
+
+impl<T> Serialize for Rows<'_, T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|row| {
+            let mut value = (self.1)(row);
+            value.sort_all_objects();
+            value
+        }))
+    }
+}
+
+struct BoundedJson(Vec<u8>);
+
+impl Write for BoundedJson {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        if buffer.len() > MAX_ASSESSMENT_JSON_BYTES.saturating_sub(self.0.len()) {
+            return Err(io::Error::other("JSON size limit exceeded"));
+        }
+        self.0
+            .try_reserve(buffer.len())
+            .map_err(|_| io::ErrorKind::OutOfMemory)?;
+        self.0.extend_from_slice(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 fn coverage_state(section_count: usize) -> CoverageState {
@@ -504,307 +557,6 @@ fn checked_schema_version(version: u64) -> Result<(), JsonError> {
         Ok(())
     } else {
         Err(JsonError::UnsupportedSchemaVersion { version })
-    }
-}
-
-fn preflight_json_size(
-    view: &AssessmentView<'_>,
-    finance_report: Option<&FinanceAttributionReport<'_>>,
-    compute_report: Option<&FinanceAttributionReport<'_>>,
-    extensions: &Map<String, Value>,
-) -> Result<(), JsonError> {
-    let base_size = AssessmentJson {
-        coverage_state: coverage_state(view.sections().len()),
-        is_green: view.is_green(),
-        sections: Vec::new(),
-        historical_sections: Vec::new(),
-        finance_attribution: None,
-        compute_finance_attribution: None,
-        extensions: extensions.clone(),
-        raw_extensions: HashMap::new(),
-        raw_numbers: RawJsonNumbers::new(),
-    }
-    .into_json_string()?
-    .len();
-    let base_content_size = base_size
-        .checked_sub(4)
-        .ok_or(JsonError::InvalidField("json_bytes"))?;
-    let remaining = MAX_ASSESSMENT_JSON_BYTES
-        .checked_sub(base_content_size)
-        .ok_or(JsonError::InvalidField("json_bytes"))?;
-    let sections_size = section_array_payload_size(view.sections(), remaining)?;
-    let remaining = remaining
-        .checked_sub(sections_size)
-        .ok_or(JsonError::InvalidField("json_bytes"))?;
-    let history_size = section_array_payload_size(view.historical_sections(), remaining)?;
-    let mut remaining = remaining
-        .checked_sub(history_size)
-        .ok_or(JsonError::InvalidField("json_bytes"))?;
-    let finance_size = match finance_report {
-        Some(report) => crate::report::finance_json::encoded_size(report, remaining)?,
-        None => 0,
-    };
-    remaining = remaining
-        .checked_sub(finance_size)
-        .ok_or(JsonError::InvalidField("json_bytes"))?;
-    let compute_size = match compute_report {
-        Some(report) => crate::report::finance_json::encoded_compute_size(report, remaining)?,
-        None => 0,
-    };
-    remaining
-        .checked_sub(compute_size)
-        .ok_or(JsonError::InvalidField("json_bytes"))?;
-    Ok(())
-}
-
-fn section_array_payload_size(
-    sections: &[SectionView<'_>],
-    limit: usize,
-) -> Result<usize, JsonError> {
-    if limit < 2 {
-        return Err(JsonError::InvalidField("json_bytes"));
-    }
-    let mut writer = JsonSizeWriter {
-        bytes: 0,
-        limit,
-        exceeded: false,
-    };
-    write_json_bytes(&mut writer, b"[")?;
-    for (index, section) in sections.iter().enumerate() {
-        if index > 0 {
-            write_json_bytes(&mut writer, b",")?;
-        }
-        write_section_size(&mut writer, section)?;
-    }
-    write_json_bytes(&mut writer, b"]")?;
-    if writer.exceeded {
-        Err(JsonError::InvalidField("json_bytes"))
-    } else {
-        Ok(writer.bytes)
-    }
-}
-
-fn write_section_size(
-    writer: &mut JsonSizeWriter,
-    section: &SectionView<'_>,
-) -> Result<(), JsonError> {
-    write_json_bytes(writer, b"{\"coverage\":")?;
-    write_coverage_size(writer, section)?;
-    write_json_field(
-        writer,
-        "coverage_complete",
-        &Value::Bool(section.coverage_complete()),
-        true,
-    )?;
-    write_json_bytes(writer, b",\"findings\":")?;
-    write_json_array(writer, section.findings(), |finding| {
-        finding_json(finding.finding(), finding.resource(), finding.rank())
-    })?;
-    write_json_field(writer, "id", &json!(section.id()), true)?;
-    write_json_field(writer, "is_green", &Value::Bool(section.is_green()), true)?;
-    write_json_field(
-        writer,
-        "observed_at_ms",
-        &json!(section.observed_at_ms()),
-        true,
-    )?;
-    write_array_field(
-        writer,
-        "source_links",
-        section.source_links(),
-        source_link_json,
-        true,
-    )?;
-    write_json_field(
-        writer,
-        "status",
-        &json!(section_status(section.status())),
-        true,
-    )?;
-    write_json_bytes(writer, b"}")
-}
-
-fn write_coverage_size(
-    writer: &mut JsonSizeWriter,
-    section: &SectionView<'_>,
-) -> Result<(), JsonError> {
-    write_json_bytes(writer, b"{")?;
-    write_json_field(
-        writer,
-        "complete_scopes",
-        &json!(section.complete_scopes()),
-        false,
-    )?;
-    write_json_field(
-        writer,
-        "default_resources",
-        &resource_denominator(section.default_resources()),
-        true,
-    )?;
-    write_json_field(
-        writer,
-        "eligible_resources",
-        &resource_denominator(section.eligible_resources()),
-        true,
-    )?;
-    write_json_field(
-        writer,
-        "expected_scopes",
-        &scope_denominator(section.expected_scopes()),
-        true,
-    )?;
-    write_array_field(
-        writer,
-        "explanations",
-        section.scope_explanations(),
-        scope_explanation_json,
-        true,
-    )?;
-    write_json_field(
-        writer,
-        "partial_scopes",
-        &json!(section.partial_scopes()),
-        true,
-    )?;
-    write_array_field(
-        writer,
-        "resources",
-        section.resource_coverage(),
-        resource_coverage_json,
-        true,
-    )?;
-    write_array_field(
-        writer,
-        "scopes",
-        section.scope_outcomes(),
-        scope_outcome_json,
-        true,
-    )?;
-    write_json_field(
-        writer,
-        "unknown_resources",
-        &json!(section.unknown_resources()),
-        true,
-    )?;
-    write_json_field(
-        writer,
-        "unknown_scopes",
-        &json!(section.unknown_scopes()),
-        true,
-    )?;
-    write_json_field(
-        writer,
-        "unavailable_scopes",
-        &json!(section.unavailable_scopes()),
-        true,
-    )?;
-    write_json_bytes(writer, b"}")
-}
-
-fn write_json_field(
-    writer: &mut JsonSizeWriter,
-    key: &str,
-    value: &Value,
-    comma: bool,
-) -> Result<(), JsonError> {
-    if comma {
-        write_json_bytes(writer, b",")?;
-    }
-    write_json_serialized(writer, key)?;
-    write_json_bytes(writer, b":")?;
-    write_json_serialized(writer, value)
-}
-
-fn write_array_field<T>(
-    writer: &mut JsonSizeWriter,
-    key: &str,
-    items: &[T],
-    to_value: impl FnMut(&T) -> Value,
-    comma: bool,
-) -> Result<(), JsonError> {
-    if comma {
-        write_json_bytes(writer, b",")?;
-    }
-    write_json_serialized(writer, key)?;
-    write_json_bytes(writer, b":")?;
-    write_json_array_body(writer, items, to_value)
-}
-
-fn write_json_array<T>(
-    writer: &mut JsonSizeWriter,
-    items: &[T],
-    to_value: impl FnMut(&T) -> Value,
-) -> Result<(), JsonError> {
-    write_json_array_body(writer, items, to_value)
-}
-
-fn write_json_array_body<T>(
-    writer: &mut JsonSizeWriter,
-    items: &[T],
-    mut to_value: impl FnMut(&T) -> Value,
-) -> Result<(), JsonError> {
-    write_json_bytes(writer, b"[")?;
-    for (index, item) in items.iter().enumerate() {
-        if index > 0 {
-            write_json_bytes(writer, b",")?;
-        }
-        write_json_serialized(writer, &to_value(item))?;
-    }
-    write_json_bytes(writer, b"]")
-}
-
-fn write_json_serialized<T: serde::Serialize + ?Sized>(
-    writer: &mut JsonSizeWriter,
-    value: &T,
-) -> Result<(), JsonError> {
-    if writer.exceeded {
-        return Err(JsonError::InvalidField("json_bytes"));
-    }
-    serde_json::to_writer(&mut *writer, value).map_err(|error| {
-        if writer.exceeded {
-            JsonError::InvalidField("json_bytes")
-        } else {
-            JsonError::Serde(error.to_string())
-        }
-    })?;
-    if writer.exceeded {
-        Err(JsonError::InvalidField("json_bytes"))
-    } else {
-        Ok(())
-    }
-}
-
-fn write_json_bytes(writer: &mut JsonSizeWriter, bytes: &[u8]) -> Result<(), JsonError> {
-    writer
-        .write_all(bytes)
-        .map_err(|_| JsonError::InvalidField("json_bytes"))?;
-    if writer.exceeded {
-        Err(JsonError::InvalidField("json_bytes"))
-    } else {
-        Ok(())
-    }
-}
-
-struct JsonSizeWriter {
-    bytes: usize,
-    limit: usize,
-    exceeded: bool,
-}
-
-impl Write for JsonSizeWriter {
-    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        let remaining = self.limit.saturating_sub(self.bytes);
-        if buffer.len() > remaining {
-            self.exceeded = true;
-            self.bytes = self.limit;
-            return Err(io::Error::other("JSON size limit exceeded"));
-        }
-        self.bytes = self.bytes.saturating_add(buffer.len());
-        Ok(buffer.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }
 
@@ -3366,37 +3118,76 @@ fn require_array_bounded<'a>(
     }
 }
 
-fn section_json(section: &SectionView<'_>) -> Value {
-    json!({
-        "id": section.id(),
-        "status": section_status(section.status()),
-        "observed_at_ms": section.observed_at_ms(),
-        "is_green": section.is_green(),
-        "coverage_complete": section.coverage_complete(),
-        "coverage": {
-            "eligible_resources": resource_denominator(section.eligible_resources()),
-            "default_resources": resource_denominator(section.default_resources()),
-            "unknown_resources": section.unknown_resources(),
-            "expected_scopes": scope_denominator(section.expected_scopes()),
-            "complete_scopes": section.complete_scopes(),
-            "partial_scopes": section.partial_scopes(),
-            "unavailable_scopes": section.unavailable_scopes(),
-            "unknown_scopes": section.unknown_scopes(),
-            "resources": section.resource_coverage().iter().map(resource_coverage_json).collect::<Vec<_>>(),
-            "scopes": section.scope_outcomes().iter().map(scope_outcome_json).collect::<Vec<_>>(),
-            "explanations": section.scope_explanations().iter().map(scope_explanation_json).collect::<Vec<_>>(),
-        },
-        "findings": section.findings().iter().map(|finding| finding_json(finding.finding(), finding.resource(), finding.rank())).collect::<Vec<_>>(),
-        "source_links": section.source_links().iter().map(source_link_json).collect::<Vec<_>>(),
-    })
+struct SectionJson<'view, 'data>(&'view SectionView<'data>);
+struct CoverageJson<'view, 'data>(&'view SectionView<'data>);
+
+impl Serialize for SectionJson<'_, '_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let section = self.0;
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("coverage", &CoverageJson(section))?;
+        map.serialize_entry("coverage_complete", &section.coverage_complete())?;
+        map.serialize_entry(
+            "findings",
+            &Rows(section.findings(), |finding| {
+                finding_json(finding.finding(), finding.resource(), finding.rank())
+            }),
+        )?;
+        map.serialize_entry("id", section.id())?;
+        map.serialize_entry("is_green", &section.is_green())?;
+        map.serialize_entry("observed_at_ms", &section.observed_at_ms())?;
+        map.serialize_entry(
+            "source_links",
+            &Rows(section.source_links(), source_link_json),
+        )?;
+        map.serialize_entry("status", section_status(section.status()))?;
+        map.end()
+    }
+}
+
+impl Serialize for CoverageJson<'_, '_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let section = self.0;
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("complete_scopes", &section.complete_scopes())?;
+        map.serialize_entry(
+            "default_resources",
+            &resource_denominator(section.default_resources()),
+        )?;
+        map.serialize_entry(
+            "eligible_resources",
+            &resource_denominator(section.eligible_resources()),
+        )?;
+        map.serialize_entry(
+            "expected_scopes",
+            &scope_denominator(section.expected_scopes()),
+        )?;
+        map.serialize_entry(
+            "explanations",
+            &Rows(section.scope_explanations(), scope_explanation_json),
+        )?;
+        map.serialize_entry("partial_scopes", &section.partial_scopes())?;
+        map.serialize_entry(
+            "resources",
+            &Rows(section.resource_coverage(), resource_coverage_json),
+        )?;
+        map.serialize_entry(
+            "scopes",
+            &Rows(section.scope_outcomes(), scope_outcome_json),
+        )?;
+        map.serialize_entry("unavailable_scopes", &section.unavailable_scopes())?;
+        map.serialize_entry("unknown_resources", &section.unknown_resources())?;
+        map.serialize_entry("unknown_scopes", &section.unknown_scopes())?;
+        map.end()
+    }
 }
 
 fn resource_denominator(value: ResourceDenominator) -> Value {
     match value {
         ResourceDenominator::Known { eligible, observed } => json!({
-            "state": "known",
             "eligible": eligible,
             "observed": observed,
+            "state": "known",
         }),
         ResourceDenominator::Unknown => Value::Null,
     }
@@ -3405,8 +3196,8 @@ fn resource_denominator(value: ResourceDenominator) -> Value {
 fn scope_denominator(value: ScopeDenominator) -> Value {
     match value {
         ScopeDenominator::Known { expected } => json!({
-            "state": "known",
             "expected": expected,
+            "state": "known",
         }),
         ScopeDenominator::Unknown => Value::Null,
     }

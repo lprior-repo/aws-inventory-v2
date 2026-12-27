@@ -1,9 +1,8 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_arn_query("ListMonitors", "Monitors", "MonitorArn", policy::NEXT)?,
+reviewed_service! {
+    "internetmonitor", vec![
+        regional!(ListMonitors => "Monitors", arn("MonitorArn"), policy::NEXT)?,
         (
             "GetMonitor",
             policy::tagged_bound_listing(
@@ -16,25 +15,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             )?,
         ),
     ];
-    policy::finish(
-        "internetmonitor",
-        approved,
-        DEFERRED,
-        "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery. ListHealthEvents requires MonitorName from callable ListMonitors but returns health-event records, not owned resources. ListInternetEvents returns internet-event records, not owned resources.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-        ],
-    )
+    defer "Monitor metadata is approved with a name-bound detail call. Query-result data is denied; health/internet events and query lifecycle are not approved resource discovery. ListHealthEvents requires MonitorName from callable ListMonitors but returns health-event records, not owned resources. ListInternetEvents returns internet-event records, not owned resources." => [
+        GetHealthEvent GetInternetEvent GetQueryStatus ListHealthEvents ListInternetEvents
+        ListTagsForResource
+    ];
+    Mutating => [
+        CreateMonitor DeleteMonitor StartQuery StopQuery TagResource UntagResource UpdateMonitor
+    ];
+    Content => [GetQueryResults];
 }
-
-const DEFERRED: &[&str] = ops![
-    GetHealthEvent GetInternetEvent GetQueryStatus ListHealthEvents ListInternetEvents ListTagsForResource
-];
-
-const MUTATING: &[&str] = ops![
-    CreateMonitor DeleteMonitor StartQuery StopQuery TagResource UntagResource
-    UpdateMonitor
-];
-
-const CONTENT: &[&str] = ops![GetQueryResults];

@@ -7,20 +7,27 @@ macro_rules! decision_groups {
 }
 
 macro_rules! inventory {
-    ($scope:ident $op:expr, $items:expr, $id:expr, $tokens:tt, $query:expr $(, tags: $tags:literal)?) => {
-        Resource::scoped_inventory(
-            $op, $items, $id, $crate::overlay::Scope::$scope,
-            inventory!(@tokens $tokens), $query, inventory!(@tags $($tags)?),
-        )
+    ($scope:ident $op:expr, $items:expr, $id:expr, $tokens:tt, $query:expr
+        $(, tags: $tags:literal)? $(, bindings: $bindings:expr)? $(, fixed: $fixed:expr)?
+        $(, exclude: $exclude:expr)? $(, page: $size:literal)? $(,)?) => {
+        Resource {
+            operation: $op, items: $items, id: $id, scope: $crate::overlay::Scope::$scope,
+            tokens: inventory!(@tokens $tokens), query: $query,
+            tags: inventory!(@optional $($tags)?),
+            bindings: inventory!(@slice $($bindings)?), fixed: inventory!(@slice $($fixed)?),
+            excluded: inventory!(@slice $($exclude)?), page_size: inventory!(@optional $($size)?),
+        }
     };
+    (@slice $value:expr) => { $value };
+    (@slice) => { &[] };
+    (@optional $value:expr) => { Some($value) };
+    (@optional) => { None };
     (@tokens Next) => { Some(("NextToken", "NextToken")) };
     (@tokens LowerNext) => { Some(("nextToken", "nextToken")) };
     (@tokens Page) => { Some(("pageToken", "nextPageToken")) };
     (@tokens Marker) => { Some(("Marker", "Marker")) };
     (@tokens None) => { None };
     (@tokens ($input:literal, $output:literal)) => { Some(($input, $output)) };
-    (@tags $name:literal) => { Some($name) };
-    (@tags) => { None };
 }
 
 macro_rules! define_overlay {

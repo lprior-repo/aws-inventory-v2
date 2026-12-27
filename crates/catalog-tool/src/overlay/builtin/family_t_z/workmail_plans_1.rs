@@ -1,36 +1,12 @@
-use super::rows::{NEXT, Row};
+use super::rows::{BindingSpec, NEXT, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_key(
-        "DescribeOrganization",
-        "$",
-        &["OrganizationId"],
+pub(super) const ROWS: &[Row] = plans! {
+    DescribeOrganization => "$", Key(&["OrganizationId"]),
         &[
-            "OrganizationId",
-            "Alias",
-            "State",
-            "DirectoryId",
-            "DirectoryType",
-            "DefaultMailDomain",
-            "ErrorMessage",
-            "ARN",
-            "MigrationAdmin",
-            "InteroperabilityEnabled",
-        ],
-    )
-    .same("OrganizationId", "ListOrganizations"),
-    Row::list_key(
-        "ListOrganizations",
-        "OrganizationSummaries",
-        &["OrganizationId"],
-        NEXT,
-        100,
-        &[
-            "OrganizationId",
-            "Alias",
-            "DefaultMailDomain",
-            "ErrorMessage",
-            "State",
-        ],
-    ),
-];
+            "OrganizationId", "Alias", "State", "DirectoryId", "DirectoryType", "DefaultMailDomain",
+            "ErrorMessage", "ARN", "MigrationAdmin", "InteroperabilityEnabled",
+        ], bindings: &[BindingSpec::same("OrganizationId", "ListOrganizations")];
+    ListOrganizations => "OrganizationSummaries", Key(&["OrganizationId"]),
+        &["OrganizationId", "Alias", "DefaultMailDomain", "ErrorMessage", "State"], tokens: NEXT,
+        page_size: Some(100);
+};

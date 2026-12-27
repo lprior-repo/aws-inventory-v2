@@ -100,36 +100,20 @@ pub struct SectionCoverage {
 }
 
 impl SectionCoverage {
-    pub const fn status(self) -> SectionStatus {
-        self.status
-    }
-    pub const fn filtered_is_green(self) -> bool {
-        self.filtered_is_green
-    }
-    pub const fn coverage_complete(self) -> bool {
-        self.coverage_complete
-    }
-    pub const fn eligible_resources(self) -> crate::evidence::view::ResourceDenominator {
-        self.eligible_resources
-    }
-    pub const fn default_resources(self) -> crate::evidence::view::ResourceDenominator {
-        self.default_resources
-    }
-    pub const fn expected_scopes(self) -> crate::evidence::view::ScopeDenominator {
-        self.expected_scopes
-    }
-    pub const fn unknown_resources(self) -> u32 {
-        self.unknown_resources
-    }
-    pub const fn scope_counts(self) -> (u32, u32, u32, u32) {
-        self.scope_counts
-    }
-    pub const fn observed_at_ms(self) -> u64 {
-        self.observed_at_ms
+    read_fields! {
+        const_take status: SectionStatus;
+        const_take filtered_is_green: bool;
+        const_take coverage_complete: bool;
+        const_take eligible_resources: crate::evidence::view::ResourceDenominator;
+        const_take default_resources: crate::evidence::view::ResourceDenominator;
+        const_take expected_scopes: crate::evidence::view::ScopeDenominator;
+        const_take unknown_resources: u32;
+        const_take scope_counts: (u32, u32, u32, u32);
+        const_take observed_at_ms: u64;
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceRow {
     owner: u32,
     reference: ResourceRef,
@@ -140,34 +124,15 @@ pub struct ResourceRow {
 }
 
 impl ResourceRow {
-    pub fn reference(&self) -> &ResourceRef {
-        &self.reference
-    }
-    pub fn evidence(&self) -> &EvidenceRef {
-        &self.evidence
-    }
-    pub const fn eligibility(&self) -> Eligibility {
-        self.eligibility
-    }
-    pub const fn observed(&self) -> bool {
-        self.observed
+    read_fields! {
+        borrow reference: &ResourceRef;
+        borrow evidence: &EvidenceRef;
+        const_value eligibility: Eligibility;
+        const_value observed: bool;
     }
 }
 
-impl PartialEq for ResourceRow {
-    fn eq(&self, other: &Self) -> bool {
-        self.owner == other.owner
-            && self.reference == other.reference
-            && self.evidence == other.evidence
-            && self.eligibility == other.eligibility
-            && self.observed == other.observed
-            && self.safe_index == other.safe_index
-    }
-}
-
-impl Eq for ResourceRow {}
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FindingRow {
     owner: u32,
     reference: FindingRef,
@@ -178,34 +143,15 @@ pub struct FindingRow {
 }
 
 impl FindingRow {
-    pub fn reference(&self) -> &FindingRef {
-        &self.reference
-    }
-    pub fn resource(&self) -> &ResourceRef {
-        &self.resource
-    }
-    pub const fn rank(&self) -> u32 {
-        self.rank
-    }
-    pub fn evidence(&self) -> &[EvidenceRef] {
-        &self.evidence
+    read_fields! {
+        borrow reference: &FindingRef;
+        borrow resource: &ResourceRef;
+        const_value rank: u32;
+        borrow evidence: &[EvidenceRef];
     }
 }
 
-impl PartialEq for FindingRow {
-    fn eq(&self, other: &Self) -> bool {
-        self.owner == other.owner
-            && self.reference == other.reference
-            && self.resource == other.resource
-            && self.rank == other.rank
-            && self.evidence == other.evidence
-            && self.safe_index == other.safe_index
-    }
-}
-
-impl Eq for FindingRow {}
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EvidenceLink {
     owner: u32,
     resource: ResourceRef,
@@ -214,26 +160,13 @@ pub struct EvidenceLink {
 }
 
 impl EvidenceLink {
-    pub fn resource(&self) -> &ResourceRef {
-        &self.resource
-    }
-    pub fn evidence(&self) -> &EvidenceRef {
-        &self.evidence
+    read_fields! {
+        borrow resource: &ResourceRef;
+        borrow evidence: &EvidenceRef;
     }
 }
 
-impl PartialEq for EvidenceLink {
-    fn eq(&self, other: &Self) -> bool {
-        self.owner == other.owner
-            && self.resource == other.resource
-            && self.evidence == other.evidence
-            && self.safe_index == other.safe_index
-    }
-}
-
-impl Eq for EvidenceLink {}
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeRow {
     owner: u32,
     reference: ScopeRef,
@@ -244,34 +177,18 @@ pub struct ScopeRow {
 }
 
 impl ScopeRow {
-    pub fn reference(&self) -> &ScopeRef {
-        &self.reference
+    read_fields! {
+        borrow reference: &ScopeRef;
+        borrow evidence: &EvidenceRef;
+        const_value outcome: ScopeOutcome;
     }
+
     pub fn parent(&self) -> Option<&ResourceRef> {
         self.parent.as_ref()
     }
-    pub fn evidence(&self) -> &EvidenceRef {
-        &self.evidence
-    }
-    pub const fn outcome(&self) -> ScopeOutcome {
-        self.outcome
-    }
 }
 
-impl PartialEq for ScopeRow {
-    fn eq(&self, other: &Self) -> bool {
-        self.owner == other.owner
-            && self.reference == other.reference
-            && self.parent == other.parent
-            && self.evidence == other.evidence
-            && self.outcome == other.outcome
-            && self.safe_index == other.safe_index
-    }
-}
-
-impl Eq for ScopeRow {}
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExplanationRow {
     owner: u32,
     scope: ScopeRef,
@@ -281,28 +198,12 @@ pub struct ExplanationRow {
 }
 
 impl ExplanationRow {
-    pub fn scope(&self) -> &ScopeRef {
-        &self.scope
-    }
-    pub fn evidence(&self) -> &EvidenceRef {
-        &self.evidence
-    }
-    pub const fn outcome(&self) -> ScopeOutcome {
-        self.outcome
+    read_fields! {
+        borrow scope: &ScopeRef;
+        borrow evidence: &EvidenceRef;
+        const_value outcome: ScopeOutcome;
     }
 }
-
-impl PartialEq for ExplanationRow {
-    fn eq(&self, other: &Self) -> bool {
-        self.owner == other.owner
-            && self.scope == other.scope
-            && self.evidence == other.evidence
-            && self.outcome == other.outcome
-            && self.safe_index == other.safe_index
-    }
-}
-
-impl Eq for ExplanationRow {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownResourceRow {
@@ -343,35 +244,17 @@ pub struct PresentationSection {
 }
 
 impl PresentationSection {
-    pub const fn id(&self) -> SectionId {
-        self.id
-    }
-    pub const fn coverage(&self) -> SectionCoverage {
-        self.coverage
-    }
-    pub fn resources(&self) -> &[ResourceRow] {
-        &self.resources
-    }
-    pub fn findings(&self) -> &[FindingRow] {
-        &self.findings
-    }
-    pub fn evidence_links(&self) -> &[EvidenceLink] {
-        &self.evidence_links
-    }
-    pub fn scopes(&self) -> &[ScopeRow] {
-        &self.scopes
-    }
-    pub fn explanations(&self) -> &[ExplanationRow] {
-        &self.explanations
-    }
-    pub fn unknown_resources(&self) -> &[UnknownResourceRow] {
-        &self.unknown_resources
-    }
-    pub fn unknown_scopes(&self) -> &[UnknownScopeRow] {
-        &self.unknown_scopes
-    }
-    pub fn safe_value(&self) -> &Value {
-        &self.safe_value
+    read_fields! {
+        const_value id: SectionId;
+        const_value coverage: SectionCoverage;
+        borrow resources: &[ResourceRow];
+        borrow findings: &[FindingRow];
+        borrow evidence_links: &[EvidenceLink];
+        borrow scopes: &[ScopeRow];
+        borrow explanations: &[ExplanationRow];
+        borrow unknown_resources: &[UnknownResourceRow];
+        borrow unknown_scopes: &[UnknownScopeRow];
+        borrow safe_value: &Value;
     }
 
     fn owns(&self, owner: u32, reference: &OpaqueId) -> bool {
@@ -603,11 +486,12 @@ impl ReportPresentation {
     pub fn safe_json(&self) -> &Value {
         &self.safe_json
     }
-    pub fn ownership_coverage(&self) -> Option<&str> {
-        self.ownership_coverage.as_deref()
-    }
     pub fn redactions(&self) -> AppliedRedactions {
         self.redactions
+    }
+
+    pub fn ownership_coverage(&self) -> Option<&str> {
+        self.ownership_coverage.as_deref()
     }
     pub fn resolves_resource(&self, value: &ResourceRef) -> bool {
         self.resolves(&value.0, self.resource_count)

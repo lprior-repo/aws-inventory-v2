@@ -1,26 +1,13 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![policy::regional_arn_query(
-        "ListConnections",
-        "connections",
-        "arn",
-        policy::NEXT_LOWER,
-    )?];
-    policy::finish(
-        "interconnect",
-        approved,
-        DEFERRED,
-        "Connection summaries expose resource metadata, not activation keys. Partner environment/attach-point reference discovery and proposal-by-activation-key reads are not approved. ListAttachPoints requires environmentId from deferred ListEnvironments; attach points are provider reference data rather than owned inventory. ListEnvironments enumerates partner/provider reference data rather than resources owned by this account.",
-        &[(policy::DenyReason::Mutating, MUTATING)],
-    )
+reviewed_service! {
+    "interconnect", vec![regional!(ListConnections => "connections", arn("arn"), policy::NEXT_LOWER)?];
+    defer "Connection summaries expose resource metadata, not activation keys. Partner environment/attach-point reference discovery and proposal-by-activation-key reads are not approved. ListAttachPoints requires environmentId from deferred ListEnvironments; attach points are provider reference data rather than owned inventory. ListEnvironments enumerates partner/provider reference data rather than resources owned by this account." => [
+        DescribeConnectionProposal GetConnection GetEnvironment ListAttachPoints ListEnvironments
+        ListTagsForResource
+    ];
+    Mutating => [
+        AcceptConnectionProposal CreateConnection DeleteConnection TagResource UntagResource
+        UpdateConnection
+    ];
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeConnectionProposal GetConnection GetEnvironment ListAttachPoints ListEnvironments ListTagsForResource
-];
-
-const MUTATING: &[&str] = ops![
-    AcceptConnectionProposal CreateConnection DeleteConnection TagResource UntagResource UpdateConnection
-];

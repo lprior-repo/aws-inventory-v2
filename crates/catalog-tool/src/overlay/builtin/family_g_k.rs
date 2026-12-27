@@ -1,5 +1,23 @@
-macro_rules! ops {
-    ($($operation:ident)*) => { &[$(stringify!($operation)),*] };
+macro_rules! regional {
+    ($operation:ident => $items:literal, $identity:ident($id:literal $(, $field:literal)*), $token:expr) => {
+        super::policy::regional_query(
+            stringify!($operation), $items, super::policy::$identity($id)?, $token, &[$id $(, $field)*],
+        )
+    };
+}
+
+macro_rules! reviewed_service {
+    ($service:literal, $approved:expr;
+        defer $reason:expr => [$($deferred:ident)*];
+        $($denial:ident => [$($denied:ident)*];)*
+    ) => {
+        pub(super) fn overlay() -> Result<$crate::overlay::ServiceOverlay, $crate::overlay::NameError> {
+            super::policy::finish(
+                $service, $approved, &[$(stringify!($deferred)),*], $reason,
+                &[$(($crate::classes::DenyReason::$denial, &[$(stringify!($denied)),*])),*],
+            )
+        }
+    };
 }
 
 macro_rules! services {

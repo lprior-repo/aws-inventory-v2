@@ -90,30 +90,8 @@ pub(super) struct Resource {
     pub tags: Option<&'static str>,
     pub bindings: &'static [(&'static str, &'static str, &'static str)],
     pub fixed: &'static [Input],
-}
-
-impl Resource {
-    pub(super) const fn scoped_inventory(
-        operation: &'static str,
-        items: &'static str,
-        id: Id,
-        scope: Scope,
-        tokens: Option<(&'static str, &'static str)>,
-        query: &'static [&'static str],
-        tags: Option<&'static str>,
-    ) -> Self {
-        Self {
-            operation,
-            items,
-            id,
-            scope,
-            tokens,
-            query,
-            tags,
-            bindings: &[],
-            fixed: &[],
-        }
-    }
+    pub excluded: &'static [&'static str],
+    pub page_size: Option<i64>,
 }
 
 pub(super) fn compile(
@@ -166,6 +144,8 @@ fn inventory(resource: &Resource) -> Result<OperationOverlay, NameError> {
     overlay.tags = resource.tags.map(path).transpose()?;
     overlay.bind = lowering::from_entries(path, path, resource.bindings)?;
     overlay.fixed = fixed(resource.fixed)?;
+    overlay.page_size = resource.page_size;
+    overlay.exclude_response_members = lowering::members(MemberPath::selected, resource.excluded)?;
     Ok(overlay)
 }
 

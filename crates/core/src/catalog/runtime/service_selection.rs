@@ -190,13 +190,7 @@ fn links(plans: &[CallablePlan<'_>]) -> Result<PlanLinks, RuntimeCatalogError> {
 }
 
 fn parents<'a>(plan: &'a CallablePlan<'_>) -> impl Iterator<Item = Name<'a>> {
-    plan.bindings()
-        .iter()
-        .chain(
-            plan.branches()
-                .iter()
-                .flat_map(|branch| branch.bindings.iter()),
-        )
+    plan.all_bindings()
         .flat_map(|binding| super::decode::producers(&binding.source))
         .chain(tag_parents(plan))
 }

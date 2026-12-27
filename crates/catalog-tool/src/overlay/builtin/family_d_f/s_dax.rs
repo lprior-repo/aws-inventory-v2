@@ -1,21 +1,20 @@
-use super::support::{inventory_rows, karn, kkey, next_token, reviewed_with_model_deferrals};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{Review, inventory_rows, karn, kkey, next_token};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "dax",
-        inventory_rows! {
-            "DescribeClusters" => listed("Clusters", karn("ClusterArn"), next_token(),
-                &["ClusterArn", "IamRoleArn", "ClusterName", "NodeType", "Status", "ClusterEndpointEncryptionType", "NetworkType"]),
-            "DescribeParameterGroups" => listed("ParameterGroups", kkey(&["ParameterGroupName"]),
-                next_token(), &["ParameterGroupName"]),
-            "DescribeSubnetGroups" => listed("SubnetGroups", kkey(&["SubnetGroupName"]),
-                next_token(), &["SubnetGroupName", "VpcId"]),
-        }?,
-        &[super::s_dax_decisions_0::ENTRIES],
-        &[],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "dax", inventory_rows! {
+        "DescribeClusters" => listed("Clusters", karn("ClusterArn"), next_token(),
+            &["ClusterArn", "IamRoleArn", "ClusterName", "NodeType", "Status", "ClusterEndpointEncryptionType", "NetworkType"]),
+        "DescribeParameterGroups" => listed("ParameterGroups", kkey(&["ParameterGroupName"]),
+            next_token(), &["ParameterGroupName"]),
+        "DescribeSubnetGroups" => listed("SubnetGroups", kkey(&["SubnetGroupName"]),
+            next_token(), &["SubnetGroupName", "VpcId"]),
+    }?;
+    defer {
+        DescribeDefaultParameters => Review::Summary("Returns the default system parameter information for the DAX caching software."),
+        DescribeEvents => Review::Summary("Returns events related to DAX clusters and parameter groups."),
+        DescribeParameters => Review::Custom("Parameters lacks ParameterGroupName; parameter names repeat across groups. Requires parent-input identity, not name-only identity.", "Returns the detailed parameter list for a particular parameter group."),
+    }
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

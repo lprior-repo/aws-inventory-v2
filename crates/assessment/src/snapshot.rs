@@ -1,4 +1,5 @@
 mod base;
+mod codec;
 mod compatibility;
 pub mod s01;
 pub mod s02;

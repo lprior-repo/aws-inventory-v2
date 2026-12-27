@@ -4,15 +4,9 @@ plans! { part_1 {
     arn_listing("DescribeAppBlockBuilders", "AppBlockBuilders", "Arn", "NextToken")?,
     arn_listing("DescribeAppBlocks", "AppBlocks", "Arn", "NextToken")?,
     arn_listing("DescribeApplications", "Applications", "Arn", "NextToken")?,
-    ("DescribeDirectoryConfigs", OperationOverlay {
-            exclude_response_members: paths(&["DirectoryConfigs.ServiceAccountCredentials.AccountName", "DirectoryConfigs.ServiceAccountCredentials.AccountPassword"])?,
-            ..read(
-                "DirectoryConfigs",
-                Identity::Key(vec![path("DirectoryName")?]),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("DescribeDirectoryConfigs", project!(
+            read("DirectoryConfigs", Identity::Key(vec![path("DirectoryName")?]), Scope::Region, same_token("NextToken")?)?, [],
+            exclude: paths(&["DirectoryConfigs.ServiceAccountCredentials.AccountName", "DirectoryConfigs.ServiceAccountCredentials.AccountPassword"])?)),
     ("DescribeEntitlements", project!(
             read("Entitlements", Identity::Key(vec![path("StackName")?, path("Name")?]), Scope::Region, same_token("NextToken")?)?, ["StackName", "Name"],
             expand: from_binding("StackName", "DescribeStacks", "Name")?)),
@@ -21,11 +15,9 @@ plans! { part_1 {
 }}
 
 plans! { part_2 {
-    ("DescribeImages", OperationOverlay {
-            fixed: fixed_string("Type", "PRIVATE")?,
-            queryable: vec![path("Arn")?],
-            ..super::regional_arn("Images", "Arn", NEXT_TOKEN_UPPER)?
-        }),
+    ("DescribeImages", project!(
+            super::regional_arn("Images", "Arn", NEXT_TOKEN_UPPER)?, ["Arn"],
+            fixed: fixed_string("Type", "PRIVATE")?)),
     arn_listing("DescribeStacks", "Stacks", "Arn", "NextToken")?,
     key_listing("DescribeUsageReportSubscriptions", "UsageReportSubscriptions", "S3BucketName", "NextToken")?,
     key_listing("ListExportImageTasks", "ExportImageTasks", "TaskId", "NextToken")?,

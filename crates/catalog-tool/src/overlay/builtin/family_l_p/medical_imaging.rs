@@ -26,15 +26,13 @@ const RESOURCES: &[Resource] = &[
             "HealthImaging datastore ARNs use the required datastoreId under the trusted partition, region and account; the same datastoreArn identifies list and metadata detail responses.",
         ), LowerNext,
         &["datastoreId", "datastoreName", "datastoreStatus", "datastoreArn"]),
-    Resource {
-        bindings: &[("datastoreId", "ListDatastores", "datastoreId")],
-        ..inventory!(Region "GetDatastore", "datastoreProperties", Id::PreferArn(
-                "datastoreArn",
-                "arn:{partition}:medical-imaging:{region}:{account}:datastore/{datastoreId}",
-                "GetDatastore returns the same datastore resource as ListDatastores; when its optional datastoreArn is absent, required datastoreId and trusted context construct its canonical ARN.",
-            ), None,
-            &["datastoreId", "datastoreName", "datastoreStatus", "datastoreArn", "kmsKeyArn"])
-    },
+    inventory!(Region "GetDatastore", "datastoreProperties", Id::PreferArn(
+            "datastoreArn",
+            "arn:{partition}:medical-imaging:{region}:{account}:datastore/{datastoreId}",
+            "GetDatastore returns the same datastore resource as ListDatastores; when its optional datastoreArn is absent, required datastoreId and trusted context construct its canonical ARN.",
+        ), None,
+        &["datastoreId", "datastoreName", "datastoreStatus", "datastoreArn", "kmsKeyArn"],
+        bindings: &[("datastoreId", "ListDatastores", "datastoreId")]),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

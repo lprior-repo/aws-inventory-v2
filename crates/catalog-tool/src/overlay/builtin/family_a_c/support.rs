@@ -254,10 +254,21 @@ macro_rules! plans {
 }
 
 macro_rules! project {
-    ($base:expr, [$($query:literal),*] $(, expand: $bindings:expr)? $(, tags: $tags:expr)?) => {
+    ($base:expr, [$($query:expr),*]
+        $(, fixed: $fixed:expr)?
+        $(, exclude: $exclude:expr)?
+        $(, page_size: $page_size:expr)?
+        $(, branches: $branches:expr)?
+        $(, expand: $bindings:expr)?
+        $(, tags: $tags:expr)?
+    ) => {
         OperationOverlay {
             $(class: Some(OverlayClass::Expand), bind: $bindings,)?
+            $(fixed: $fixed,)?
+            $(page_size: $page_size,)?
+            $(branches: $branches,)?
             $(tags: $tags,)?
+            $(exclude_response_members: $exclude,)?
             queryable: vec![$(path($query)?),*],
             ..$base
         }

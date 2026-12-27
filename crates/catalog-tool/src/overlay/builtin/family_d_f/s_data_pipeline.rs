@@ -1,41 +1,23 @@
-use super::support::{entries, kkey, listed, reviewed_with_model_deferrals, trunc};
-use crate::classes::DenyReason;
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{entries, kkey, listed, trunc};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "data-pipeline",
-        entries(&[listed(
-            "ListPipelines",
-            "pipelineIdList",
-            kkey(&["id"]),
-            trunc("marker", "marker", "hasMoreResults"),
-            &["id", "name"],
-        )])?,
-        &[],
-        &[
-            ("GetPipelineDefinition", DenyReason::Content),
-            ("EvaluateExpression", DenyReason::Content),
-        ],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "data-pipeline", entries(&[listed(
+        "ListPipelines",
+        "pipelineIdList",
+        kkey(&["id"]),
+        trunc("marker", "marker", "hasMoreResults"),
+        &["id", "name"],
+    )])?;
+    deny {
+        GetPipelineDefinition => Content,
+        EvaluateExpression => Content,
+    }
+    model: MODEL_DEFERRALS;
 }
 
-pub(super) const MODEL_DEFERRALS: &[&str] = &[
-    "ActivatePipeline",
-    "AddTags",
-    "CreatePipeline",
-    "DeactivatePipeline",
-    "DeletePipeline",
-    "DescribeObjects",
-    "DescribePipelines",
-    "PollForTask",
-    "PutPipelineDefinition",
-    "QueryObjects",
-    "RemoveTags",
-    "ReportTaskProgress",
-    "ReportTaskRunnerHeartbeat",
-    "SetStatus",
-    "SetTaskStatus",
-    "ValidatePipelineDefinition",
-];
+super::super::lowering::model_deferrals! { pub(super),
+    ActivatePipeline, AddTags, CreatePipeline, DeactivatePipeline, DeletePipeline, DescribeObjects,
+    DescribePipelines, PollForTask, PutPipelineDefinition, QueryObjects, RemoveTags,
+    ReportTaskProgress, ReportTaskRunnerHeartbeat, SetStatus, SetTaskStatus,
+    ValidatePipelineDefinition,
+}

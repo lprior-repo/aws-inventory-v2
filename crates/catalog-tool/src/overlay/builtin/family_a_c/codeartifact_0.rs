@@ -1,39 +1,20 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeDomain", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: bindings(&[
-                ("domain", "ListDomains", "name"),
-                ("domainOwner", "ListDomains", "owner"),
-            ])?,
-            queryable: vec![path("arn")?],
-            ..super::regional_arn("domain", "arn", None)?
-        }),
-    ("DescribeRepository", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: bindings(&[
-                ("domain", "ListRepositories", "domainName"),
-                ("repository", "ListRepositories", "name"),
-                ("domainOwner", "ListRepositories", "domainOwner"),
-            ])?,
-            queryable: vec![path("arn")?],
-            ..super::regional_arn("repository", "arn", None)?
-        }),
+    ("DescribeDomain", project!(
+            super::regional_arn("domain", "arn", None)?, ["arn"],
+            expand: bindings(&[("domain", "ListDomains", "name"), ("domainOwner", "ListDomains", "owner")])?)),
+    ("DescribeRepository", project!(
+            super::regional_arn("repository", "arn", None)?, ["arn"],
+            expand: bindings(&[("domain", "ListRepositories", "domainName"), ("repository", "ListRepositories", "name"), ("domainOwner", "ListRepositories", "domainOwner")])?)),
     ("GetAuthorizationToken", denied(DenyReason::Secret)),
 }}
 
 plans! { part_1 {
     arn_listing("ListDomains", "domains", "arn", "nextToken")?,
-    ("ListPackageGroups", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: bindings(&[
-                ("domain", "ListDomains", "name"),
-                ("domainOwner", "ListDomains", "owner"),
-            ])?,
-            queryable: vec![path("arn")?],
-            ..super::regional_arn("packageGroups", "arn", NEXT_TOKEN)?
-        }),
+    ("ListPackageGroups", project!(
+            super::regional_arn("packageGroups", "arn", NEXT_TOKEN)?, ["arn"],
+            expand: bindings(&[("domain", "ListDomains", "name"), ("domainOwner", "ListDomains", "owner")])?)),
     arn_listing("ListRepositories", "repositories", "arn", "nextToken")?,
 }}
 

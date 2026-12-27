@@ -1,6 +1,7 @@
 use super::support::*;
 plans! { part_2 {
-    ("ListStacks", OperationOverlay {
+    ("ListStacks", project!(
+            read("StackSummaries", Identity::Arn(path("StackId")?), Scope::Region, same_token("NextToken")?)?, ["StackId"],
             fixed: fixed_strings(
                 "StackStatusFilter",
                 &[
@@ -27,28 +28,13 @@ plans! { part_2 {
                     "IMPORT_ROLLBACK_FAILED",
                     "IMPORT_ROLLBACK_COMPLETE",
                 ],
-            )?,
-            queryable: vec![path("StackId")?],
-            ..read(
-                "StackSummaries",
-                Identity::Arn(path("StackId")?),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+            )?)),
     ("ListTypeVersions", project!(
             read("TypeVersionSummaries", arn("Arn")?, Scope::Region, same_token("NextToken")?)?, ["Arn"],
             expand: from_binding("Arn", "ListTypes", "TypeArn")?)),
-    ("ListTypes", OperationOverlay {
-            fixed: fixed_string("Visibility", "PRIVATE")?,
-            queryable: vec![path("TypeArn")?],
-            ..read(
-                "TypeSummaries",
-                Identity::Arn(path("TypeArn")?),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("ListTypes", project!(
+            read("TypeSummaries", Identity::Arn(path("TypeArn")?), Scope::Region, same_token("NextToken")?)?, ["TypeArn"],
+            fixed: fixed_string("Visibility", "PRIVATE")?)),
 }}
 
 reviewed_deferrals! {

@@ -4,16 +4,9 @@ plans! { part_0 {
     ("DescribeAutoScalingGroups", arn_tagged("AutoScalingGroups", "AutoScalingGroupARN", NEXT_TOKEN_UPPER, &["AutoScalingGroupARN"], "Tags")?),
     ("DescribeAutoScalingInstances", deferred("This operation returns AutoScalingInstances keyed by InstanceId and maps to AWS::EC2::Instance, duplicating EC2 instance inventory instead of representing an Auto Scaling resource.")),
     ("DescribeLaunchConfigurations", denied(DenyReason::Content)),
-    ("DescribeNotificationConfigurations", OperationOverlay {
-            fixed: fixed_flag("IncludeManagedResources", false)?,
-            queryable: vec![path("AutoScalingGroupName")?, path("TopicARN")?],
-            ..read(
-                "NotificationConfigurations",
-                correlated(&[], &["AutoScalingGroupName", "TopicARN", "NotificationType"])?,
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("DescribeNotificationConfigurations", project!(
+            read("NotificationConfigurations", correlated(&[], &["AutoScalingGroupName", "TopicARN", "NotificationType"])?, Scope::Region, same_token("NextToken")?)?, ["AutoScalingGroupName", "TopicARN"],
+            fixed: fixed_flag("IncludeManagedResources", false)?)),
 }}
 
 plans! { part_1 {

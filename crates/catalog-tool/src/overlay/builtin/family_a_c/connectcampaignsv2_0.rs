@@ -1,14 +1,11 @@
 use super::support::*;
 
 plans! { part_0 {
-    ("DescribeCampaign", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("id", "ListCampaigns", "id")?,
-            tags: Some(path("tags")?),
-            queryable: vec![path("arn")?],
-            exclude_response_members: paths(&["campaign.channelSubtypeConfig.email.defaultOutboundConfig.connectSourceEmailAddress", "campaign.channelSubtypeConfig.telephony.defaultOutboundConfig.connectSourcePhoneNumber"])?,
-            ..super::regional_arn("campaign", "arn", None)?
-        }),
+    ("DescribeCampaign", project!(
+            super::regional_arn("campaign", "arn", None)?, ["arn"],
+            exclude: paths(&["campaign.channelSubtypeConfig.email.defaultOutboundConfig.connectSourceEmailAddress", "campaign.channelSubtypeConfig.telephony.defaultOutboundConfig.connectSourcePhoneNumber"])?,
+            expand: from_binding("id", "ListCampaigns", "id")?,
+            tags: Some(path("tags")?))),
     arn_listing("ListCampaigns", "campaignSummaryList", "arn", "nextToken")?,
 }}
 

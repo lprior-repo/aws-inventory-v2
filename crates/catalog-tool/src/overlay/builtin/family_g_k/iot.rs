@@ -1,18 +1,12 @@
 use super::policy;
 use crate::overlay::{
     Identity, IdentityField, MemberPath, MissingSelected, NameError, OperationOverlay,
-    RowPredicate, RowValueType, ServiceOverlay,
+    RowPredicate, RowValueType,
 };
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_query(
-            "ListThingGroups",
-            "thingGroups",
-            policy::arn("groupArn")?,
-            policy::NEXT_LOWER,
-            &["groupArn", "groupName"],
-        )?,
+reviewed_service! {
+    "iot", vec![
+        regional!(ListThingGroups => "thingGroups", arn("groupArn", "groupName"), policy::NEXT_LOWER)?,
         (
             "ListAttachedPolicies",
             policy::bound_listing(
@@ -232,26 +226,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &[],
             )?,
         ),
-        policy::regional_arn_query(
-            "ListThingTypes",
-            "thingTypes",
-            "thingTypeArn",
-            policy::NEXT_LOWER,
-        )?,
-        policy::regional_query(
-            "ListPolicies",
-            "policies",
-            policy::arn("policyArn")?,
-            policy::MARKER,
-            &["policyArn", "policyName"],
-        )?,
-        policy::regional_query(
-            "ListBillingGroups",
-            "billingGroups",
-            policy::arn("groupArn")?,
-            policy::NEXT_LOWER,
-            &["groupArn", "groupName"],
-        )?,
+        regional!(ListThingTypes => "thingTypes", arn("thingTypeArn"), policy::NEXT_LOWER)?,
+        regional!(ListPolicies => "policies", arn("policyArn", "policyName"), policy::MARKER)?,
+        regional!(ListBillingGroups => "billingGroups", arn("groupArn", "groupName"), policy::NEXT_LOWER)?,
         policy::regional_query(
             "ListRoleAliases",
             "roleAliases",
@@ -259,20 +236,12 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             policy::MARKER,
             &["$"],
         )?,
-        policy::regional_query(
-            "ListDomainConfigurations",
-            "domainConfigurations",
-            policy::arn("domainConfigurationArn")?,
-            policy::MARKER,
-            &["domainConfigurationArn", "domainConfigurationName"],
-        )?,
-        policy::regional_query(
-            "ListSecurityProfiles",
-            "securityProfileIdentifiers",
-            policy::arn("arn")?,
-            policy::NEXT_LOWER,
-            &["arn", "name"],
-        )?,
+        regional!(ListDomainConfigurations => "domainConfigurations", arn(
+            "domainConfigurationArn", "domainConfigurationName"
+        ), policy::MARKER)?,
+        regional!(ListSecurityProfiles => "securityProfileIdentifiers", arn(
+            "arn", "name"
+        ), policy::NEXT_LOWER)?,
         policy::regional_query(
             "ListCustomMetrics",
             "metricNames",
@@ -289,27 +258,11 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             policy::NEXT_LOWER,
             &["$"],
         )?,
-        policy::regional_query(
-            "ListAuthorizers",
-            "authorizers",
-            policy::arn("authorizerArn")?,
-            policy::MARKER,
-            &["authorizerArn", "authorizerName"],
-        )?,
-        policy::regional_query(
-            "ListCACertificates",
-            "certificates",
-            policy::arn("certificateArn")?,
-            policy::MARKER,
-            &["certificateArn", "certificateId"],
-        )?,
-        policy::regional_query(
-            "ListCertificates",
-            "certificates",
-            policy::arn("certificateArn")?,
-            policy::MARKER,
-            &["certificateArn", "certificateId"],
-        )?,
+        regional!(ListAuthorizers => "authorizers", arn("authorizerArn", "authorizerName"), policy::MARKER)?,
+        regional!(ListCACertificates => "certificates", arn(
+            "certificateArn", "certificateId"
+        ), policy::MARKER)?,
+        regional!(ListCertificates => "certificates", arn("certificateArn", "certificateId"), policy::MARKER)?,
         (
             "ListCertificatesByCA",
             policy::bound_listing(
@@ -327,13 +280,9 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 ],
             )?,
         ),
-        policy::regional_query(
-            "ListCertificateProviders",
-            "certificateProviders",
-            policy::arn("certificateProviderArn")?,
-            policy::NEXT_LOWER,
-            &["certificateProviderArn", "certificateProviderName"],
-        )?,
+        regional!(ListCertificateProviders => "certificateProviders", arn(
+            "certificateProviderArn", "certificateProviderName"
+        ), policy::NEXT_LOWER)?,
         (
             "ListOutgoingCertificates",
             query_config(
@@ -352,83 +301,25 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
                 &["outgoingCertificates.transferMessage"],
             )?,
         ),
-        policy::regional_query(
-            "ListCommands",
-            "commands",
-            policy::arn("commandArn")?,
-            policy::NEXT_LOWER,
-            &["commandArn", "commandId"],
-        )?,
-        policy::regional_query(
-            "ListFleetMetrics",
-            "fleetMetrics",
-            policy::arn("metricArn")?,
-            policy::NEXT_LOWER,
-            &["metricArn", "metricName"],
-        )?,
-        policy::regional_query(
-            "ListMitigationActions",
-            "actionIdentifiers",
-            policy::arn("actionArn")?,
-            policy::NEXT_LOWER,
-            &["actionArn", "actionName"],
-        )?,
-        policy::regional_query(
-            "ListJobTemplates",
-            "jobTemplates",
-            policy::arn("jobTemplateArn")?,
-            policy::NEXT_LOWER,
-            &["jobTemplateArn", "jobTemplateId"],
-        )?,
-        policy::regional_query(
-            "ListPackages",
-            "packageSummaries",
-            policy::key("packageName")?,
-            policy::NEXT_LOWER,
-            &["packageName"],
-        )?,
-        policy::regional_query(
-            "ListProvisioningTemplates",
-            "templates",
-            policy::arn("templateArn")?,
-            policy::NEXT_LOWER,
-            &["templateArn", "templateName"],
-        )?,
-        policy::regional_query(
-            "ListScheduledAudits",
-            "scheduledAudits",
-            policy::arn("scheduledAuditArn")?,
-            policy::NEXT_LOWER,
-            &["scheduledAuditArn", "scheduledAuditName"],
-        )?,
-        policy::regional_query(
-            "ListStreams",
-            "streams",
-            policy::arn("streamArn")?,
-            policy::NEXT_LOWER,
-            &["streamArn", "streamId"],
-        )?,
-        policy::regional_query(
-            "ListTopicRules",
-            "rules",
-            policy::arn("ruleArn")?,
-            policy::NEXT_LOWER,
-            &["ruleArn", "ruleName"],
-        )?,
-        policy::regional_query(
-            "ListOTAUpdates",
-            "otaUpdates",
-            policy::arn("otaUpdateArn")?,
-            policy::NEXT_LOWER,
-            &["otaUpdateArn", "otaUpdateId"],
-        )?,
-        policy::regional_query(
-            "ListJobs",
-            "jobs",
-            policy::arn("jobArn")?,
-            policy::NEXT_LOWER,
-            &["jobArn", "jobId"],
-        )?,
+        regional!(ListCommands => "commands", arn("commandArn", "commandId"), policy::NEXT_LOWER)?,
+        regional!(ListFleetMetrics => "fleetMetrics", arn("metricArn", "metricName"), policy::NEXT_LOWER)?,
+        regional!(ListMitigationActions => "actionIdentifiers", arn(
+            "actionArn", "actionName"
+        ), policy::NEXT_LOWER)?,
+        regional!(ListJobTemplates => "jobTemplates", arn(
+            "jobTemplateArn", "jobTemplateId"
+        ), policy::NEXT_LOWER)?,
+        regional!(ListPackages => "packageSummaries", key("packageName"), policy::NEXT_LOWER)?,
+        regional!(ListProvisioningTemplates => "templates", arn(
+            "templateArn", "templateName"
+        ), policy::NEXT_LOWER)?,
+        regional!(ListScheduledAudits => "scheduledAudits", arn(
+            "scheduledAuditArn", "scheduledAuditName"
+        ), policy::NEXT_LOWER)?,
+        regional!(ListStreams => "streams", arn("streamArn", "streamId"), policy::NEXT_LOWER)?,
+        regional!(ListTopicRules => "rules", arn("ruleArn", "ruleName"), policy::NEXT_LOWER)?,
+        regional!(ListOTAUpdates => "otaUpdates", arn("otaUpdateArn", "otaUpdateId"), policy::NEXT_LOWER)?,
+        regional!(ListJobs => "jobs", arn("jobArn", "jobId"), policy::NEXT_LOWER)?,
         ("ListPackageVersions", package_versions()?),
         (
             "ListPolicyVersions",
@@ -474,18 +365,72 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             &["checkName"],
         )?,
     ];
-    policy::finish(
-        "iot",
-        approved,
-        DEFERRED,
-        "Account-owned identifier/configuration list summaries and parent-bound package/policy/provisioning-template version metadata are approved. Scalar metric/dimension names construct documented ARNs from trusted account/region context only. ListThings documents charges and is denied; DescribeEndpoint creates an endpoint and is denied; job/template bodies and credentials remain denied. Thing inventory is not claimed.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-            (policy::DenyReason::Secret, SECRET),
-            (policy::DenyReason::Paid, PAID),
-        ],
-    )
+    defer "Account-owned identifier/configuration list summaries and parent-bound package/policy/provisioning-template version metadata are approved. Scalar metric/dimension names construct documented ARNs from trusted account/region context only. ListThings documents charges and is denied; DescribeEndpoint creates an endpoint and is denied; job/template bodies and credentials remain denied. Thing inventory is not claimed." => [
+        DescribeAccountAuditConfiguration DescribeAuditFinding DescribeAuditMitigationActionsTask
+        DescribeAuditSuppression DescribeAuditTask DescribeCertificate
+        DescribeDetectMitigationActionsTask DescribeEncryptionConfiguration DescribeEventConfigurations
+        DescribeIndex DescribeJob DescribeJobExecution DescribeStream DescribeThing DescribeThingType
+        GetBehaviorModelTrainingSummaries GetBucketsAggregation GetCardinality GetCommandExecution
+        GetEffectivePolicies GetIndexingConfiguration GetLoggingOptions GetOTAUpdate GetPackage
+        GetPackageConfiguration GetPercentiles GetPolicy GetPolicyVersion GetRegistrationCode
+        GetStatistics GetThingConnectivityData GetTopicRuleDestination GetV2LoggingOptions
+        ListActiveViolations ListAuditFindings ListAuditMitigationActionsExecutions
+        ListAuditMitigationActionsTasks ListAuditTasks ListCommandExecutions
+        ListDetectMitigationActionsExecutions ListDetectMitigationActionsTasks ListIndices
+        ListJobExecutionsForJob ListJobExecutionsForThing ListManagedJobTemplates ListMetricValues
+        ListPolicyPrincipals ListPrincipalPolicies ListPrincipalThings ListPrincipalThingsV2
+        ListRelatedResourcesForAuditFinding ListSbomValidationResults ListSecurityProfilesForTarget
+        ListTagsForResource ListTargetsForPolicy ListTargetsForSecurityProfile ListThingGroupsForThing
+        ListThingPrincipals ListThingPrincipalsV2 ListThingRegistrationTaskReports
+        ListThingRegistrationTasks ListThingsInBillingGroup ListThingsInThingGroup
+        ListTopicRuleDestinations ListV2LoggingLevels ListViolationEvents SearchIndex TestAuthorization
+        ValidateSecurityProfileBehaviors
+    ];
+    Mutating => [
+        AcceptCertificateTransfer AddThingToBillingGroup AddThingToThingGroup
+        AssociateSbomWithPackageVersion AssociateTargetsWithJob AttachPolicy AttachPrincipalPolicy
+        AttachSecurityProfile AttachThingPrincipal CancelAuditMitigationActionsTask CancelAuditTask
+        CancelCertificateTransfer CancelDetectMitigationActionsTask CancelJob CancelJobExecution
+        ClearDefaultAuthorizer ConfirmTopicRuleDestination CreateAuditSuppression CreateAuthorizer
+        CreateBillingGroup CreateCertificateFromCsr CreateCertificateProvider CreateCommand
+        CreateCustomMetric CreateDimension CreateDomainConfiguration CreateDynamicThingGroup
+        CreateFleetMetric CreateJob CreateJobTemplate CreateKeysAndCertificate CreateMitigationAction
+        CreateOTAUpdate CreatePackage CreatePackageVersion CreatePolicy CreatePolicyVersion
+        CreateProvisioningClaim CreateProvisioningTemplate CreateProvisioningTemplateVersion
+        CreateRoleAlias CreateScheduledAudit CreateSecurityProfile CreateStream CreateThing
+        CreateThingGroup CreateThingType CreateTopicRule CreateTopicRuleDestination
+        DeleteAccountAuditConfiguration DeleteAuditSuppression DeleteAuthorizer DeleteBillingGroup
+        DeleteCACertificate DeleteCertificate DeleteCertificateProvider DeleteCommand
+        DeleteCommandExecution DeleteCustomMetric DeleteDimension DeleteDomainConfiguration
+        DeleteDynamicThingGroup DeleteFleetMetric DeleteJob DeleteJobExecution DeleteJobTemplate
+        DeleteMitigationAction DeleteOTAUpdate DeletePackage DeletePackageVersion DeletePolicy
+        DeletePolicyVersion DeleteProvisioningTemplate DeleteProvisioningTemplateVersion
+        DeleteRegistrationCode DeleteRoleAlias DeleteScheduledAudit DeleteSecurityProfile DeleteStream
+        DeleteThing DeleteThingGroup DeleteThingType DeleteTopicRule DeleteTopicRuleDestination
+        DeleteV2LoggingLevel DeprecateThingType DescribeEndpoint DetachPolicy DetachPrincipalPolicy
+        DetachSecurityProfile DetachThingPrincipal DisableTopicRule DisassociateSbomFromPackageVersion
+        EnableTopicRule PutVerificationStateOnViolation RegisterCACertificate RegisterCertificate
+        RegisterCertificateWithoutCA RegisterThing RejectCertificateTransfer RemoveThingFromBillingGroup
+        RemoveThingFromThingGroup ReplaceTopicRule SetDefaultAuthorizer SetDefaultPolicyVersion
+        SetLoggingOptions SetV2LoggingLevel SetV2LoggingOptions StartAuditMitigationActionsTask
+        StartDetectMitigationActionsTask StartOnDemandAuditTask StartThingRegistrationTask
+        StopThingRegistrationTask TagResource TestInvokeAuthorizer TransferCertificate UntagResource
+        UpdateAccountAuditConfiguration UpdateAuditSuppression UpdateAuthorizer UpdateBillingGroup
+        UpdateCACertificate UpdateCertificate UpdateCertificateProvider UpdateCommand UpdateCustomMetric
+        UpdateDimension UpdateDomainConfiguration UpdateDynamicThingGroup UpdateEncryptionConfiguration
+        UpdateEventConfigurations UpdateFleetMetric UpdateIndexingConfiguration UpdateJob
+        UpdateMitigationAction UpdatePackage UpdatePackageConfiguration UpdatePackageVersion
+        UpdateProvisioningTemplate UpdateRoleAlias UpdateScheduledAudit UpdateSecurityProfile
+        UpdateStream UpdateThing UpdateThingGroup UpdateThingGroupsForThing UpdateThingType
+        UpdateTopicRuleDestination
+    ];
+    Content => [
+        DescribeCACertificate DescribeJobTemplate DescribeManagedJobTemplate
+        DescribeProvisioningTemplate DescribeProvisioningTemplateVersion DescribeThingRegistrationTask
+        GetCommand GetJobDocument GetPackageVersion
+    ];
+    Secret => [GetTopicRule];
+    Paid => [ListThings];
 }
 
 fn package_versions() -> Result<OperationOverlay, NameError> {
@@ -544,55 +489,3 @@ fn query_config(
         .collect::<Result<Vec<_>, _>>()?;
     policy::query(operation, members)
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeAccountAuditConfiguration DescribeAuditFinding DescribeAuditMitigationActionsTask DescribeAuditSuppression DescribeAuditTask DescribeCertificate
-    DescribeDetectMitigationActionsTask DescribeEncryptionConfiguration DescribeEventConfigurations DescribeIndex DescribeJob DescribeJobExecution
-    DescribeStream DescribeThing DescribeThingType GetBehaviorModelTrainingSummaries GetBucketsAggregation GetCardinality
-    GetCommandExecution GetEffectivePolicies GetIndexingConfiguration GetLoggingOptions GetOTAUpdate GetPackage
-    GetPackageConfiguration GetPercentiles GetPolicy GetPolicyVersion GetRegistrationCode GetStatistics
-    GetThingConnectivityData GetTopicRuleDestination GetV2LoggingOptions ListActiveViolations ListAuditFindings ListAuditMitigationActionsExecutions
-    ListAuditMitigationActionsTasks ListAuditTasks ListCommandExecutions ListDetectMitigationActionsExecutions ListDetectMitigationActionsTasks ListIndices
-    ListJobExecutionsForJob ListJobExecutionsForThing ListManagedJobTemplates ListMetricValues ListPolicyPrincipals ListPrincipalPolicies
-    ListPrincipalThings ListPrincipalThingsV2 ListRelatedResourcesForAuditFinding ListSbomValidationResults ListSecurityProfilesForTarget ListTagsForResource
-    ListTargetsForPolicy ListTargetsForSecurityProfile ListThingGroupsForThing ListThingPrincipals ListThingPrincipalsV2 ListThingRegistrationTaskReports
-    ListThingRegistrationTasks ListThingsInBillingGroup ListThingsInThingGroup ListTopicRuleDestinations ListV2LoggingLevels ListViolationEvents
-    SearchIndex TestAuthorization ValidateSecurityProfileBehaviors
-];
-
-const MUTATING: &[&str] = ops![
-    AcceptCertificateTransfer AddThingToBillingGroup AddThingToThingGroup AssociateSbomWithPackageVersion AssociateTargetsWithJob AttachPolicy
-    AttachPrincipalPolicy AttachSecurityProfile AttachThingPrincipal CancelAuditMitigationActionsTask CancelAuditTask CancelCertificateTransfer
-    CancelDetectMitigationActionsTask CancelJob CancelJobExecution ClearDefaultAuthorizer ConfirmTopicRuleDestination CreateAuditSuppression
-    CreateAuthorizer CreateBillingGroup CreateCertificateFromCsr CreateCertificateProvider CreateCommand CreateCustomMetric
-    CreateDimension CreateDomainConfiguration CreateDynamicThingGroup CreateFleetMetric CreateJob CreateJobTemplate
-    CreateKeysAndCertificate CreateMitigationAction CreateOTAUpdate CreatePackage CreatePackageVersion CreatePolicy
-    CreatePolicyVersion CreateProvisioningClaim CreateProvisioningTemplate CreateProvisioningTemplateVersion CreateRoleAlias CreateScheduledAudit
-    CreateSecurityProfile CreateStream CreateThing CreateThingGroup CreateThingType CreateTopicRule
-    CreateTopicRuleDestination DeleteAccountAuditConfiguration DeleteAuditSuppression DeleteAuthorizer DeleteBillingGroup DeleteCACertificate
-    DeleteCertificate DeleteCertificateProvider DeleteCommand DeleteCommandExecution DeleteCustomMetric DeleteDimension
-    DeleteDomainConfiguration DeleteDynamicThingGroup DeleteFleetMetric DeleteJob DeleteJobExecution DeleteJobTemplate
-    DeleteMitigationAction DeleteOTAUpdate DeletePackage DeletePackageVersion DeletePolicy DeletePolicyVersion
-    DeleteProvisioningTemplate DeleteProvisioningTemplateVersion DeleteRegistrationCode DeleteRoleAlias DeleteScheduledAudit DeleteSecurityProfile
-    DeleteStream DeleteThing DeleteThingGroup DeleteThingType DeleteTopicRule DeleteTopicRuleDestination
-    DeleteV2LoggingLevel DeprecateThingType DescribeEndpoint DetachPolicy DetachPrincipalPolicy DetachSecurityProfile
-    DetachThingPrincipal DisableTopicRule DisassociateSbomFromPackageVersion EnableTopicRule PutVerificationStateOnViolation RegisterCACertificate
-    RegisterCertificate RegisterCertificateWithoutCA RegisterThing RejectCertificateTransfer RemoveThingFromBillingGroup RemoveThingFromThingGroup
-    ReplaceTopicRule SetDefaultAuthorizer SetDefaultPolicyVersion SetLoggingOptions SetV2LoggingLevel SetV2LoggingOptions
-    StartAuditMitigationActionsTask StartDetectMitigationActionsTask StartOnDemandAuditTask StartThingRegistrationTask StopThingRegistrationTask TagResource
-    TestInvokeAuthorizer TransferCertificate UntagResource UpdateAccountAuditConfiguration UpdateAuditSuppression UpdateAuthorizer
-    UpdateBillingGroup UpdateCACertificate UpdateCertificate UpdateCertificateProvider UpdateCommand UpdateCustomMetric
-    UpdateDimension UpdateDomainConfiguration UpdateDynamicThingGroup UpdateEncryptionConfiguration UpdateEventConfigurations UpdateFleetMetric
-    UpdateIndexingConfiguration UpdateJob UpdateMitigationAction UpdatePackage UpdatePackageConfiguration UpdatePackageVersion
-    UpdateProvisioningTemplate UpdateRoleAlias UpdateScheduledAudit UpdateSecurityProfile UpdateStream UpdateThing
-    UpdateThingGroup UpdateThingGroupsForThing UpdateThingType UpdateTopicRuleDestination
-];
-
-const CONTENT: &[&str] = ops![
-    DescribeCACertificate DescribeJobTemplate DescribeManagedJobTemplate DescribeProvisioningTemplate DescribeProvisioningTemplateVersion DescribeThingRegistrationTask
-    GetCommand GetJobDocument GetPackageVersion
-];
-
-const SECRET: &[&str] = ops![GetTopicRule];
-
-const PAID: &[&str] = ops![ListThings];

@@ -1,10 +1,8 @@
 use super::policy;
-use crate::overlay::{
-    Identity, IdentityField, MemberPath, NameError, OperationOverlay, ServiceOverlay,
-};
+use crate::overlay::{Identity, IdentityField, MemberPath, NameError, OperationOverlay};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
+reviewed_service! {
+    "imagebuilder", vec![
         (
             "ListImagePipelines",
             tagged(
@@ -51,16 +49,30 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         ("ListWorkflows", owned("workflowVersionList")?),
         ("ListImagePackages", image_package_listing()?),
     ];
-    policy::finish(
-        "imagebuilder",
-        approved,
-        DEFERRED,
-        "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved. ListImagePipelineImages requires imagePipelineArn from callable ListImagePipelines, but its ImageSummary may expose the same failureContext content. ListImageScanFindingAggregations and ListImageScanFindings return findings content, not owned inventory. ListLifecycleExecutions requires resourceArn without a unique callable parent covering its resource types; ListLifecycleExecutionResources requires lifecycleExecutionId from deferred ListLifecycleExecutions. ListWaitingWorkflowSteps returns execution-step data. ListWorkflowExecutions requires imageBuildVersionArn from content-denied ListImageBuildVersions. ListWorkflowStepExecutions requires workflowExecutionId from deferred ListWorkflowExecutions and returns execution data.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-        ],
-    )
+    defer "Owned safe summaries include component/workflow builds and separate component/image/workflow semantic versions, owner=Self and byName's modeled false default. Component build lists exclude deprecated builds. Owned deprecated images remain returned. ListImageBuildVersions is content-denied: ImageSummary.state.failureContext.componentFailure.errorMessage can contain failed-step output; projecting metadata cannot make the full response safe. Bodies and execution content stay unapproved. ListImagePipelineImages requires imagePipelineArn from callable ListImagePipelines, but its ImageSummary may expose the same failureContext content. ListImageScanFindingAggregations and ListImageScanFindings return findings content, not owned inventory. ListLifecycleExecutions requires resourceArn without a unique callable parent covering its resource types; ListLifecycleExecutionResources requires lifecycleExecutionId from deferred ListLifecycleExecutions. ListWaitingWorkflowSteps returns execution-step data. ListWorkflowExecutions requires imageBuildVersionArn from content-denied ListImageBuildVersions. ListWorkflowStepExecutions requires workflowExecutionId from deferred ListWorkflowExecutions and returns execution data." => [
+        GetComponentPolicy GetContainerRecipePolicy GetDistributionConfiguration GetImage
+        GetImagePipeline GetImagePolicy GetImageRecipePolicy GetInfrastructureConfiguration
+        GetLifecycleExecution GetLifecyclePolicy GetMarketplaceResource GetWorkflowExecution
+        ListImagePipelineImages ListImageScanFindingAggregations ListImageScanFindings
+        ListLifecycleExecutionResources ListLifecycleExecutions ListTagsForResource
+        ListWaitingWorkflowSteps ListWorkflowExecutions ListWorkflowStepExecutions
+    ];
+    Mutating => [
+        CancelImageCreation CancelLifecycleExecution CreateComponent CreateContainerRecipe
+        CreateDistributionConfiguration CreateImage CreateImagePipeline CreateImageRecipe
+        CreateInfrastructureConfiguration CreateLifecyclePolicy CreateWorkflow DeleteComponent
+        DeleteContainerRecipe DeleteDistributionConfiguration DeleteImage DeleteImagePipeline
+        DeleteImageRecipe DeleteInfrastructureConfiguration DeleteLifecyclePolicy DeleteWorkflow
+        DistributeImage ImportComponent ImportDiskImage ImportVmImage PutComponentPolicy
+        PutContainerRecipePolicy PutImagePolicy PutImageRecipePolicy RetryImage SendWorkflowStepAction
+        StartImagePipelineExecution StartResourceStateUpdate TagResource UntagResource
+        UpdateDistributionConfiguration UpdateImagePipeline UpdateInfrastructureConfiguration
+        UpdateLifecyclePolicy
+    ];
+    Content => [
+        GetComponent GetContainerRecipe GetImageRecipe GetWorkflow GetWorkflowStepExecution
+        ListImageBuildVersions
+    ];
 }
 
 fn listing(items: &str, members: &[&str]) -> Result<OperationOverlay, NameError> {
@@ -95,24 +107,3 @@ fn image_package_identity() -> Result<Identity, NameError> {
         IdentityField::Selected(MemberPath::new("packageVersion")?),
     ]))
 }
-
-const DEFERRED: &[&str] = ops![
-    GetComponentPolicy GetContainerRecipePolicy GetDistributionConfiguration GetImage GetImagePipeline GetImagePolicy
-    GetImageRecipePolicy GetInfrastructureConfiguration GetLifecycleExecution GetLifecyclePolicy GetMarketplaceResource GetWorkflowExecution
-    ListImagePipelineImages ListImageScanFindingAggregations ListImageScanFindings ListLifecycleExecutionResources ListLifecycleExecutions ListTagsForResource
-    ListWaitingWorkflowSteps ListWorkflowExecutions ListWorkflowStepExecutions
-];
-
-const MUTATING: &[&str] = ops![
-    CancelImageCreation CancelLifecycleExecution CreateComponent CreateContainerRecipe CreateDistributionConfiguration CreateImage
-    CreateImagePipeline CreateImageRecipe CreateInfrastructureConfiguration CreateLifecyclePolicy CreateWorkflow DeleteComponent
-    DeleteContainerRecipe DeleteDistributionConfiguration DeleteImage DeleteImagePipeline DeleteImageRecipe DeleteInfrastructureConfiguration
-    DeleteLifecyclePolicy DeleteWorkflow DistributeImage ImportComponent ImportDiskImage ImportVmImage
-    PutComponentPolicy PutContainerRecipePolicy PutImagePolicy PutImageRecipePolicy RetryImage SendWorkflowStepAction
-    StartImagePipelineExecution StartResourceStateUpdate TagResource UntagResource UpdateDistributionConfiguration UpdateImagePipeline
-    UpdateInfrastructureConfiguration UpdateLifecyclePolicy
-];
-
-const CONTENT: &[&str] = ops![
-    GetComponent GetContainerRecipe GetImageRecipe GetWorkflow GetWorkflowStepExecution ListImageBuildVersions
-];

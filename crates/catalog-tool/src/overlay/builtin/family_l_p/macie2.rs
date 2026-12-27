@@ -1,11 +1,23 @@
-use super::super::{exclude_members, name};
-use super::policy::{Group, Id, Input, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Id, Input, Resource};
+use crate::classes::DenyReason;
 
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "macie2", &[
+    inventory!(Region "ListAllowLists", "allowLists", Id::Arn("arn"), LowerNext,
+        &["arn", "id", "name"], page: 10),
+    inventory!(Region "ListClassificationJobs", "items", Id::Key(&["jobId"]), LowerNext,
+        &["jobId", "jobStatus", "jobType", "name"]),
+    inventory!(Region "ListCustomDataIdentifiers", "items", Id::Arn("arn"), LowerNext,
+        &["arn", "id", "name"]),
+    inventory!(Region "ListFindingsFilters", "findingsFilterListItems", Id::Arn("arn"), LowerNext,
+        &["arn", "id", "name"], tags: "tags"),
+    inventory!(Region "ListMembers", "members", Id::Arn("arn"), LowerNext,
+        &["arn", "accountId", "relationshipStatus"], tags: "tags",
+        fixed: &[Input::String("onlyAssociated", "false")], exclude: &["members.email"]),
+    inventory!(Region "ListClassificationScopes", "classificationScopes", Id::Key(&["id"]), LowerNext,
+        &["id", "name"]),
+    inventory!(Region "ListSensitivityInspectionTemplates", "sensitivityInspectionTemplates", Id::Key(&["id"]), LowerNext,
+        &["id", "name"]),
+];
     deny(DenyReason::Mutating) => [
         AcceptInvitation, BatchGetCustomDataIdentifiers, BatchUpdateAutomatedDiscoveryAccounts,
         CreateAllowList, CreateClassificationJob, CreateCustomDataIdentifier, CreateFindingsFilter,
@@ -41,39 +53,4 @@ const GROUPS: &[Group] = decision_groups! {
     ],
     context("findingId") => [GetSensitiveDataOccurrencesAvailability],
     context("regex, sampleText") => [TestCustomDataIdentifier],
-};
-
-const LIST_ALLOW_LISTS: &str = "ListAllowLists";
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region LIST_ALLOW_LISTS, "allowLists", Id::Arn("arn"), LowerNext,
-        &["arn", "id", "name"]),
-    inventory!(Region "ListClassificationJobs", "items", Id::Key(&["jobId"]), LowerNext,
-        &["jobId", "jobStatus", "jobType", "name"]),
-    inventory!(Region "ListCustomDataIdentifiers", "items", Id::Arn("arn"), LowerNext,
-        &["arn", "id", "name"]),
-    inventory!(Region "ListFindingsFilters", "findingsFilterListItems", Id::Arn("arn"), LowerNext,
-        &["arn", "id", "name"], tags: "tags"),
-    Resource {
-        fixed: &[Input::String("onlyAssociated", "false")],
-        ..inventory!(Region "ListMembers", "members", Id::Arn("arn"), LowerNext,
-            &["arn", "accountId", "relationshipStatus"], tags: "tags")
-    },
-    inventory!(Region "ListClassificationScopes", "classificationScopes", Id::Key(&["id"]), LowerNext,
-        &["id", "name"]),
-    inventory!(Region "ListSensitivityInspectionTemplates", "sensitivityInspectionTemplates", Id::Key(&["id"]), LowerNext,
-        &["id", "name"]),
-];
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut service = compile("macie2", GROUPS, RESOURCES)?;
-    service
-        .operations
-        .get_mut(&name(LIST_ALLOW_LISTS)?)
-        .ok_or_else(|| NameError {
-            value: LIST_ALLOW_LISTS.to_owned(),
-        })?
-        .page_size = Some(10);
-    exclude_members(&mut service, "ListMembers", &["members.email"])?;
-    Ok(service)
 }

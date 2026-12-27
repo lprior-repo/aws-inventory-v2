@@ -6,11 +6,8 @@ const PINPOINT_RETIRED: &str = "Not a reviewed resource-enumeration policy; the 
 define_overlay! { "pinpoint", &[
     inventory!(Region "GetApps", "ApplicationsResponse.Item", Id::Arn("Arn"), ("Token", "ApplicationsResponse.NextToken"),
         &["Arn", "Id", "Name"], tags: "tags"),
-    Resource {
-        bindings: &[("ApplicationId", "GetApps", "Id")],
-        ..inventory!(Region "GetApp", "ApplicationResponse", Id::Arn("Arn"), None,
-            &["Arn", "Id", "Name"], tags: "tags")
-    },
+    inventory!(Region "GetApp", "ApplicationResponse", Id::Arn("Arn"), None,
+        &["Arn", "Id", "Name"], tags: "tags", bindings: &[("ApplicationId", "GetApps", "Id")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateApp, CreateCampaign, CreateEmailTemplate, CreateExportJob, CreateImportJob,

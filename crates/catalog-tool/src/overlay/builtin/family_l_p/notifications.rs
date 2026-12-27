@@ -42,27 +42,15 @@ const RESOURCES: &[Resource] = &[
         &["arn", "name"]),
     inventory!(Account "ListNotificationHubs", "notificationHubs", Id::Key(&["notificationHubRegion"]), LowerNext,
         &["notificationHubRegion"]),
-    Resource {
-        bindings: &[(
-            "notificationConfigurationArn",
-            "ListNotificationConfigurations",
-            "arn",
-        )],
-        ..inventory!(Region "ListEventRules", "eventRules", Id::Arn("arn"), LowerNext,
-            &["arn", "notificationConfigurationArn", "source", "eventType"])
-    },
-    Resource {
-        bindings: &[(
-            "managedNotificationConfigurationArn",
-            "ListManagedNotificationConfigurations",
-            "arn",
-        )],
-        ..inventory!(Region "ListManagedNotificationChannelAssociations", "channelAssociations", Id::Correlated(
-                &["managedNotificationConfigurationArn"],
-                &["channelIdentifier"],
-            ), LowerNext,
-            &["channelIdentifier", "channelType"])
-    },
+    inventory!(Region "ListEventRules", "eventRules", Id::Arn("arn"), LowerNext,
+        &["arn", "notificationConfigurationArn", "source", "eventType"],
+        bindings: &[("notificationConfigurationArn", "ListNotificationConfigurations", "arn")]),
+    inventory!(Region "ListManagedNotificationChannelAssociations", "channelAssociations", Id::Correlated(
+            &["managedNotificationConfigurationArn"],
+            &["channelIdentifier"],
+        ), LowerNext,
+        &["channelIdentifier", "channelType"],
+        bindings: &[("managedNotificationConfigurationArn", "ListManagedNotificationConfigurations", "arn")]),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

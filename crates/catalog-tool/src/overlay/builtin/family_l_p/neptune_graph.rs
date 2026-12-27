@@ -6,11 +6,8 @@ define_overlay! { "neptune-graph", &[
         &["arn", "id", "name", "status"]),
     inventory!(Region "ListGraphSnapshots", "graphSnapshots", Id::Arn("arn"), LowerNext,
         &["arn", "id", "name", "sourceGraphId", "status"]),
-    Resource {
-        bindings: &[("graphIdentifier", "ListGraphs", "id")],
-        ..inventory!(Region "ListPrivateGraphEndpoints", "privateGraphEndpoints", Id::Correlated(&["graphIdentifier"], &["vpcId"]), LowerNext,
-            &["vpcId", "vpcEndpointId", "status"])
-    },
+    inventory!(Region "ListPrivateGraphEndpoints", "privateGraphEndpoints", Id::Correlated(&["graphIdentifier"], &["vpcId"]), LowerNext,
+        &["vpcId", "vpcEndpointId", "status"], bindings: &[("graphIdentifier", "ListGraphs", "id")]),
 ];
     deny(DenyReason::Mutating) => [
         CancelExportTask, CancelImportTask, CancelQuery, CreateGraph, CreateGraphSnapshot,

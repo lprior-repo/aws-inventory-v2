@@ -1,67 +1,19 @@
-use super::rows::{NEXT, Row};
+use super::rows::{BindingSpec, NEXT, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::list_arn(
-        "ListProfiles",
-        "Profiles",
-        "Arn",
-        NEXT,
-        100,
-        &["Arn", "ProfileId", "As2Id", "ProfileType"],
-    ),
-    Row::list_arn(
-        "ListServers",
-        "Servers",
-        "Arn",
-        NEXT,
-        100,
+pub(super) const ROWS: &[Row] = plans! {
+    ListProfiles => "Profiles", Arn("Arn"), &["Arn", "ProfileId", "As2Id", "ProfileType"], tokens: NEXT,
+        page_size: Some(100);
+    ListServers => "Servers", Arn("Arn"),
         &[
-            "Arn",
-            "Domain",
-            "IdentityProviderType",
-            "EndpointType",
-            "LoggingRole",
-            "ServerId",
-            "State",
+            "Arn", "Domain", "IdentityProviderType", "EndpointType", "LoggingRole", "ServerId", "State",
             "UserCount",
-        ],
-    ),
-    Row::list_arn(
-        "ListUsers",
-        "Users",
-        "Arn",
-        NEXT,
-        100,
-        &[
-            "Arn",
-            "HomeDirectory",
-            "HomeDirectoryType",
-            "Role",
-            "SshPublicKeyCount",
-            "UserName",
-        ],
-    )
-    .same("ServerId", "ListServers"),
-    Row::list_arn(
-        "ListWebApps",
-        "WebApps",
-        "Arn",
-        NEXT,
-        100,
-        &[
-            "Arn",
-            "WebAppId",
-            "AccessEndpoint",
-            "WebAppEndpoint",
-            "EndpointType",
-        ],
-    ),
-    Row::list_arn(
-        "ListWorkflows",
-        "Workflows",
-        "Arn",
-        NEXT,
-        100,
-        &["WorkflowId", "Description", "Arn"],
-    ),
-];
+        ], tokens: NEXT, page_size: Some(100);
+    ListUsers => "Users", Arn("Arn"),
+        &["Arn", "HomeDirectory", "HomeDirectoryType", "Role", "SshPublicKeyCount", "UserName"],
+        tokens: NEXT, page_size: Some(100), bindings: &[BindingSpec::same("ServerId", "ListServers")];
+    ListWebApps => "WebApps", Arn("Arn"),
+        &["Arn", "WebAppId", "AccessEndpoint", "WebAppEndpoint", "EndpointType"], tokens: NEXT,
+        page_size: Some(100);
+    ListWorkflows => "Workflows", Arn("Arn"), &["WorkflowId", "Description", "Arn"], tokens: NEXT,
+        page_size: Some(100);
+};

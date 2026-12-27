@@ -1,6 +1,7 @@
 #[cfg(test)]
 use super::s01::{SectionCodec, SectionFrame};
 use super::{
+    codec::{parse_resource_key, resource_key_valid},
     s01::{MAX_SECTION_BYTES, SectionDirectory, SectionKind},
     s06::{AuthoritySnapshot, MAX_RESOURCE_COUNT, RecordOutcome},
 };
@@ -99,11 +100,7 @@ impl<'a> Endpoint<'a> {
         kind: &'a str,
         id: &'a str,
     ) -> Result<Self, CodecError> {
-        if !AccountId::is_valid(account)
-            || !Region::is_valid(region)
-            || !Kind::is_valid(kind)
-            || !ResourceId::is_valid(id)
-        {
+        if !resource_key_valid(account, region, kind, id) {
             return Err(CodecError::Endpoint);
         }
         Ok(Self {
@@ -146,12 +143,8 @@ impl<'a> Endpoint<'a> {
     }
 
     pub fn resource_key(&self) -> Result<ResourceKey, CodecError> {
-        Ok(ResourceKey {
-            account: AccountId::parse(self.account).map_err(|_| CodecError::Endpoint)?,
-            region: Region::parse(self.region).map_err(|_| CodecError::Endpoint)?,
-            kind: Kind::parse(self.kind).map_err(|_| CodecError::Endpoint)?,
-            id: ResourceId::parse(self.id).map_err(|_| CodecError::Endpoint)?,
-        })
+        parse_resource_key(self.account, self.region, self.kind, self.id)
+            .ok_or(CodecError::Endpoint)
     }
 }
 

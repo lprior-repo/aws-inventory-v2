@@ -1,46 +1,25 @@
 use super::policy;
-use crate::overlay::{NameError, ServiceOverlay};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let approved = vec![
-        policy::regional_arn_query(
-            "ListApplications",
-            "ApplicationSummaries",
-            "ApplicationARN",
-            policy::NEXT,
-        )?,
-        policy::regional_arn_query(
-            "ListSnapshots",
-            "SnapshotInfoList",
-            "SnapshotArn",
-            policy::NEXT,
-        )?,
+reviewed_service! {
+    "kinesis-analytics-v2", vec![
+        regional!(ListApplications => "ApplicationSummaries", arn("ApplicationARN"), policy::NEXT)?,
+        regional!(ListSnapshots => "SnapshotInfoList", arn("SnapshotArn"), policy::NEXT)?,
     ];
-    policy::finish(
-        "kinesis-analytics-v2",
-        approved,
-        DEFERRED,
-        "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved.",
-        &[
-            (policy::DenyReason::Mutating, MUTATING),
-            (policy::DenyReason::Content, CONTENT),
-        ],
-    )
+    defer "Application and enhanced snapshot summaries are metadata. Application detail/version and schema discovery can expose/evaluate application code/sample records and are denied. Per-application children and tags remain unapproved." => [
+        DescribeApplicationOperation DescribeApplicationSnapshot DescribeSnapshot
+        DescribeSnapshotOperation ListApplicationOperations ListApplicationSnapshots
+        ListApplicationVersions ListSnapshotOperations ListTagsForResource
+    ];
+    Mutating => [
+        AddApplicationCloudWatchLoggingOption AddApplicationInput
+        AddApplicationInputProcessingConfiguration AddApplicationOutput
+        AddApplicationReferenceDataSource AddApplicationVpcConfiguration CreateApplication
+        CreateApplicationPresignedUrl CreateApplicationSnapshot CreateSnapshot DeleteApplication
+        DeleteApplicationCloudWatchLoggingOption DeleteApplicationInputProcessingConfiguration
+        DeleteApplicationOutput DeleteApplicationReferenceDataSource DeleteApplicationSnapshot
+        DeleteApplicationVpcConfiguration DeleteSnapshot ExportSnapshot ImportSnapshot
+        RollbackApplication StartApplication StopApplication TagResource UntagResource UpdateApplication
+        UpdateApplicationMaintenanceConfiguration
+    ];
+    Content => [DescribeApplication DescribeApplicationVersion DiscoverInputSchema];
 }
-
-const DEFERRED: &[&str] = ops![
-    DescribeApplicationOperation DescribeApplicationSnapshot DescribeSnapshot DescribeSnapshotOperation ListApplicationOperations ListApplicationSnapshots
-    ListApplicationVersions ListSnapshotOperations ListTagsForResource
-];
-
-const MUTATING: &[&str] = ops![
-    AddApplicationCloudWatchLoggingOption AddApplicationInput AddApplicationInputProcessingConfiguration AddApplicationOutput AddApplicationReferenceDataSource AddApplicationVpcConfiguration
-    CreateApplication CreateApplicationPresignedUrl CreateApplicationSnapshot CreateSnapshot DeleteApplication DeleteApplicationCloudWatchLoggingOption
-    DeleteApplicationInputProcessingConfiguration DeleteApplicationOutput DeleteApplicationReferenceDataSource DeleteApplicationSnapshot DeleteApplicationVpcConfiguration DeleteSnapshot
-    ExportSnapshot ImportSnapshot RollbackApplication StartApplication StopApplication TagResource
-    UntagResource UpdateApplication UpdateApplicationMaintenanceConfiguration
-];
-
-const CONTENT: &[&str] = ops![
-    DescribeApplication DescribeApplicationVersion DiscoverInputSchema
-];

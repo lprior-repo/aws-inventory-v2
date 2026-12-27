@@ -2,12 +2,10 @@ use super::support::*;
 
 plans! { part_0 {
     ("DescribeProfilingGroup", arn_expanded_tagged("profilingGroup", "arn", None, &["arn"], ("profilingGroupName", "ListProfilingGroups", "name"), "tags")?),
-    ("ListProfilingGroups", OperationOverlay {
+    ("ListProfilingGroups", project!(
+            super::regional_arn("profilingGroups", "arn", NEXT_TOKEN)?, ["arn"],
             fixed: fixed_flag("includeDescription", true)?,
-            tags: Some(path("tags")?),
-            queryable: vec![path("arn")?],
-            ..super::regional_arn("profilingGroups", "arn", NEXT_TOKEN)?
-        }),
+            tags: Some(path("tags")?))),
 }}
 
 model_deferrals! { pub(super),

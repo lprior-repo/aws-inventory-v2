@@ -7,11 +7,9 @@ define_overlay! { "pinpoint-email", &[
     inventory!(Region "ListDedicatedIpPools", "DedicatedIpPools", Id::Key(&["$"]), Next, &["$"]),
     inventory!(Region "ListEmailIdentities", "EmailIdentities", Id::Key(&["IdentityName"]), Next,
         &["IdentityName", "IdentityType"]),
-    Resource {
-        bindings: &[("ConfigurationSetName", "ListConfigurationSets", "$")],
-        ..inventory!(Region "GetConfigurationSet", "$", Id::Key(&["ConfigurationSetName"]), None,
-            &["ConfigurationSetName"], tags: "Tags")
-    },
+    inventory!(Region "GetConfigurationSet", "$", Id::Key(&["ConfigurationSetName"]), None,
+        &["ConfigurationSetName"], tags: "Tags",
+        bindings: &[("ConfigurationSetName", "ListConfigurationSets", "$")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateConfigurationSet, CreateConfigurationSetEventDestination, CreateDedicatedIpPool,

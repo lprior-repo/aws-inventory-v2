@@ -119,23 +119,27 @@ pub(super) fn resolve(
     })
 }
 
-pub(super) fn member<'a>(shape: Shape<'a>, id: FieldId) -> Result<Member<'a>, RuntimeCatalogError> {
+pub(super) fn optional_member<'a>(
+    shape: Shape<'a>,
+    id: FieldId,
+) -> Result<Option<Member<'a>>, RuntimeCatalogError> {
     if !matches!(shape.kind()?, "structure" | "union") {
         return Err(RuntimeCatalogError::Capability);
     }
-    shape
-        .members()?
-        .try_fold(None, |found, candidate| {
-            let candidate = candidate?;
-            if candidate.id != id {
-                return Ok(found);
-            }
-            if found.is_some() {
-                return Err(RuntimeCatalogError::Capability);
-            }
-            Ok(Some(candidate))
-        })?
-        .ok_or(RuntimeCatalogError::Capability)
+    shape.members()?.try_fold(None, |found, candidate| {
+        let candidate = candidate?;
+        if candidate.id != id {
+            return Ok(found);
+        }
+        if found.is_some() {
+            return Err(RuntimeCatalogError::Capability);
+        }
+        Ok(Some(candidate))
+    })
+}
+
+pub(super) fn member<'a>(shape: Shape<'a>, id: FieldId) -> Result<Member<'a>, RuntimeCatalogError> {
+    optional_member(shape, id)?.ok_or(RuntimeCatalogError::Capability)
 }
 
 fn string(service: Service<'_>, target: Option<Target>) -> Result<(), RuntimeCatalogError> {
@@ -155,6 +159,19 @@ pub(super) fn target_kind(
     }
 }
 
+pub(super) fn element_of(shape: Shape<'_>) -> Result<Target, RuntimeCatalogError> {
+    if shape.kind()? != "list" {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    shape.element()?.ok_or(RuntimeCatalogError::Capability)
+}
+
+pub(super) fn list_element<'a>(
+    service: Service<'a>,
+    target: Target,
+) -> Result<Target, RuntimeCatalogError> {
+    element_of(shape(service, target)?)
+}
 pub(super) fn shape<'a>(
     service: Service<'a>,
     target: Target,

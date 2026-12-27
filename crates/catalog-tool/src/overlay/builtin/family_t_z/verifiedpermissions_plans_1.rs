@@ -1,79 +1,29 @@
-use super::rows::{NEXT_LOWER, Row};
+use super::rows::{BindingSpec, FixedSpec, NEXT_LOWER, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_key(
-        "GetIdentitySource",
-        "$",
-        &["policyStoreId", "identitySourceId"],
-        &["identitySourceId", "policyStoreId", "principalEntityType"],
-    )
-    .same2(
-        ("policyStoreId", "ListIdentitySources"),
-        ("identitySourceId", "ListIdentitySources"),
-    ),
-    Row::get_arn(
-        "GetPolicyStore",
-        "$",
-        "arn",
-        &[
-            "policyStoreId",
-            "arn",
-            "description",
-            "deletionProtection",
-            "cedarVersion",
-        ],
-    )
-    .fixed_bool("tags", true)
-    .tags("tags")
-    .same("policyStoreId", "ListPolicyStores"),
-    Row::get_arn(
-        "GetPolicyStoreAlias",
-        "$",
-        "aliasArn",
-        &["aliasName", "policyStoreId", "aliasArn", "state"],
-    )
-    .same("aliasName", "ListPolicyStoreAliases"),
-    Row::list_key(
-        "ListIdentitySources",
-        "identitySources",
-        &["policyStoreId", "identitySourceId"],
-        NEXT_LOWER,
-        50,
-        &["identitySourceId", "policyStoreId", "principalEntityType"],
-    )
-    .same("policyStoreId", "ListPolicyStores"),
-    Row::list_key(
-        "ListPolicies",
-        "policies",
-        &["policyStoreId", "policyId"],
-        NEXT_LOWER,
-        50,
-        &["policyStoreId", "policyId", "policyType", "effect", "name"],
-    )
-    .same("policyStoreId", "ListPolicyStores"),
-    Row::list_arn(
-        "ListPolicyStoreAliases",
-        "policyStoreAliases",
-        "aliasArn",
-        NEXT_LOWER,
-        50,
-        &["aliasName", "policyStoreId", "aliasArn", "state"],
-    ),
-    Row::list_arn(
-        "ListPolicyStores",
-        "policyStores",
-        "arn",
-        NEXT_LOWER,
-        50,
-        &["policyStoreId", "arn", "description"],
-    ),
-    Row::list_key(
-        "ListPolicyTemplates",
-        "policyTemplates",
-        &["policyStoreId", "policyTemplateId"],
-        NEXT_LOWER,
-        50,
-        &["policyStoreId", "policyTemplateId", "description", "name"],
-    )
-    .same("policyStoreId", "ListPolicyStores"),
-];
+pub(super) const ROWS: &[Row] = plans! {
+    GetIdentitySource => "$", Key(&["policyStoreId", "identitySourceId"]), IDENTITY_SOURCE_FIELDS,
+        bindings: &[BindingSpec::same("policyStoreId", "ListIdentitySources"), BindingSpec::same("identitySourceId", "ListIdentitySources")];
+    GetPolicyStore => "$", Arn("arn"),
+        &["policyStoreId", "arn", "description", "deletionProtection", "cedarVersion"],
+        fixed: Some(FixedSpec::Boolean("tags", true)), tags: Some("tags"),
+        bindings: &[BindingSpec::same("policyStoreId", "ListPolicyStores")];
+    GetPolicyStoreAlias => "$", Arn("aliasArn"), POLICY_STORE_ALIAS_FIELDS,
+        bindings: &[BindingSpec::same("aliasName", "ListPolicyStoreAliases")];
+    ListIdentitySources => "identitySources", Key(&["policyStoreId", "identitySourceId"]),
+        IDENTITY_SOURCE_FIELDS, tokens: NEXT_LOWER, page_size: Some(50),
+        bindings: &[BindingSpec::same("policyStoreId", "ListPolicyStores")];
+    ListPolicies => "policies", Key(&["policyStoreId", "policyId"]),
+        &["policyStoreId", "policyId", "policyType", "effect", "name"], tokens: NEXT_LOWER,
+        page_size: Some(50), bindings: &[BindingSpec::same("policyStoreId", "ListPolicyStores")];
+    ListPolicyStoreAliases => "policyStoreAliases", Arn("aliasArn"), POLICY_STORE_ALIAS_FIELDS,
+        tokens: NEXT_LOWER, page_size: Some(50);
+    ListPolicyStores => "policyStores", Arn("arn"), &["policyStoreId", "arn", "description"],
+        tokens: NEXT_LOWER, page_size: Some(50);
+    ListPolicyTemplates => "policyTemplates", Key(&["policyStoreId", "policyTemplateId"]),
+        &["policyStoreId", "policyTemplateId", "description", "name"], tokens: NEXT_LOWER,
+        page_size: Some(50), bindings: &[BindingSpec::same("policyStoreId", "ListPolicyStores")];
+};
+
+const IDENTITY_SOURCE_FIELDS: &[&str] =
+    &["identitySourceId", "policyStoreId", "principalEntityType"];
+const POLICY_STORE_ALIAS_FIELDS: &[&str] = &["aliasName", "policyStoreId", "aliasArn", "state"];

@@ -7,25 +7,17 @@ define_overlay! { "migration-hub-refactor-spaces", &[
             "Arn", "Name", "EnvironmentId", "NetworkFabricType", "OwnerAccountId",
             "TransitGatewayId", "State",
         ], tags: "Tags"),
-    Resource {
-        bindings: &[("EnvironmentIdentifier", "ListEnvironments", "EnvironmentId")],
-        ..inventory!(Region "ListApplications", "ApplicationSummaryList", Id::Arn("Arn"), Next,
-            &[
-                "Arn", "Name", "OwnerAccountId", "CreatedByAccountId", "ApplicationId",
-                "EnvironmentId", "VpcId", "ProxyType", "State",
-            ], tags: "Tags")
-    },
-    Resource {
-        bindings: &[
-            ("EnvironmentIdentifier", "ListApplications", "EnvironmentId"),
-            ("ApplicationIdentifier", "ListApplications", "ApplicationId"),
-        ],
-        ..inventory!(Region "ListServices", "ServiceSummaryList", Id::Arn("Arn"), Next,
-            &[
-                "Arn", "ServiceId", "Name", "OwnerAccountId", "CreatedByAccountId", "EnvironmentId",
-                "ApplicationId", "VpcId", "EndpointType", "State",
-            ], tags: "Tags")
-    },
+    inventory!(Region "ListApplications", "ApplicationSummaryList", Id::Arn("Arn"), Next,
+        &[
+            "Arn", "Name", "OwnerAccountId", "CreatedByAccountId", "ApplicationId",
+            "EnvironmentId", "VpcId", "ProxyType", "State",
+        ], tags: "Tags", bindings: &[("EnvironmentIdentifier", "ListEnvironments", "EnvironmentId")]),
+    inventory!(Region "ListServices", "ServiceSummaryList", Id::Arn("Arn"), Next,
+        &[
+            "Arn", "ServiceId", "Name", "OwnerAccountId", "CreatedByAccountId", "EnvironmentId",
+            "ApplicationId", "VpcId", "EndpointType", "State",
+        ], tags: "Tags",
+        bindings: &[("EnvironmentIdentifier", "ListApplications", "EnvironmentId"), ("ApplicationIdentifier", "ListApplications", "ApplicationId")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateApplication, CreateEnvironment, CreateRoute, CreateService, DeleteApplication,

@@ -1,24 +1,18 @@
-use super::support::{arn, inventory_rows, next, reviewed_with_model_deferrals};
-use crate::classes::DenyReason;
-use crate::overlay::{NameError, ServiceOverlay};
+use super::support::{arn, inventory_rows, next};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed_with_model_deferrals(
-        "emr-containers",
-        inventory_rows! {
-            "ListVirtualClusters" => listed("virtualClusters", arn(), next(),
-                &["arn", "id", "name", "state", "securityConfigurationId"]).tags("tags"),
-            "ListSecurityConfigurations" => listed("securityConfigurations", arn(), next(),
-                &["arn", "id", "name"]).tags("tags"),
-        }?,
-        &[],
-        &[
-            ("ListJobTemplates", DenyReason::Content),
-            ("ListJobRuns", DenyReason::Content),
-            ("ListManagedEndpoints", DenyReason::Secret),
-        ],
-        MODEL_DEFERRALS,
-    )
+service_policy! {
+    "emr-containers", inventory_rows! {
+        "ListVirtualClusters" => listed("virtualClusters", arn(), next(),
+            &["arn", "id", "name", "state", "securityConfigurationId"]).tags("tags"),
+        "ListSecurityConfigurations" => listed("securityConfigurations", arn(), next(),
+            &["arn", "id", "name"]).tags("tags"),
+    }?;
+    deny {
+        ListJobTemplates => Content,
+        ListJobRuns => Content,
+        ListManagedEndpoints => Secret,
+    }
+    model: MODEL_DEFERRALS;
 }
 
 super::super::lowering::model_deferrals! { pub(super),

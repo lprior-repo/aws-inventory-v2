@@ -3,9 +3,9 @@ use crate::overlay::ContextSource;
 
 plans! { part_0 {
     ("GetAnalyzer", arn_expanded_tagged("analyzer", "arn", None, &["arn"], ("analyzerName", "ListAnalyzers", "name"), "tags")?),
-    ("GetArchiveRule", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: [
+    ("GetArchiveRule", project!(
+            read("archiveRule", correlated(&["analyzerName"], &["ruleName"])?, Scope::Region, Paginator::None)?, ["ruleName"],
+            expand: [
                 (
                     path("analyzerName")?,
                     Binding::Context {
@@ -23,27 +23,11 @@ plans! { part_0 {
                 ),
             ]
             .into_iter()
-            .collect(),
-            queryable: vec![path("ruleName")?],
-            ..read(
-                "archiveRule",
-                correlated(&["analyzerName"], &["ruleName"])?,
-                Scope::Region,
-                Paginator::None,
-            )?
-        }),
+            .collect())),
     ("ListAnalyzers", arn_tagged("analyzers", "arn", NEXT_TOKEN, &["arn", "name"], "tags")?),
-    ("ListArchiveRules", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("analyzerName", "ListAnalyzers", "name")?,
-            queryable: vec![path("ruleName")?],
-            ..read(
-                "archiveRules",
-                correlated(&["analyzerName"], &["ruleName"])?,
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("ListArchiveRules", project!(
+            read("archiveRules", correlated(&["analyzerName"], &["ruleName"])?, Scope::Region, same_token("nextToken")?)?, ["ruleName"],
+            expand: from_binding("analyzerName", "ListAnalyzers", "name")?)),
 }}
 
 model_deferrals! { pub(super),

@@ -1,11 +1,51 @@
-use super::super::name;
-use super::policy::{Group, Id, Resource, compile};
-use crate::{
-    classes::DenyReason,
-    overlay::{NameError, ServiceOverlay},
-};
+use super::policy::{Id, Resource};
+use crate::classes::DenyReason;
 
-const GROUPS: &[Group] = decision_groups! {
+const GLOBAL_NETWORK_BINDING: &[(&str, &str, &str)] = &[(
+    "GlobalNetworkId",
+    "DescribeGlobalNetworks",
+    "GlobalNetworkId",
+)];
+
+define_overlay! { "networkmanager", &[
+    inventory!(Account "DescribeGlobalNetworks", "GlobalNetworks", Id::Arn("GlobalNetworkArn"), Next,
+        &["GlobalNetworkArn", "GlobalNetworkId", "State"], tags: "Tags"),
+    inventory!(Account "ListAttachments", "Attachments", Id::Key(&["AttachmentId"]), Next,
+        &[
+            "AttachmentId", "CoreNetworkId", "CoreNetworkArn", "OwnerAccountId", "AttachmentType",
+            "State", "ResourceArn", "SegmentName", "NetworkFunctionGroupName",
+        ], tags: "Tags"),
+    inventory!(Account "ListConnectPeers", "ConnectPeers", Id::Key(&["ConnectPeerId"]), Next,
+        &["ConnectPeerId", "CoreNetworkId", "ConnectAttachmentId", "ConnectPeerState", "SubnetArn"], tags: "Tags"),
+    inventory!(Account "ListPeerings", "Peerings", Id::Key(&["PeeringId"]), Next,
+        &[
+            "PeeringId", "CoreNetworkId", "CoreNetworkArn", "OwnerAccountId", "PeeringType",
+            "State", "ResourceArn",
+        ], tags: "Tags"),
+    inventory!(Account "GetSites", "Sites", Id::Arn("SiteArn"), Next,
+        &["SiteArn", "SiteId", "GlobalNetworkId", "State"], tags: "Tags",
+        bindings: GLOBAL_NETWORK_BINDING),
+    inventory!(Account "GetDevices", "Devices", Id::Arn("DeviceArn"), Next,
+        &["DeviceArn", "DeviceId", "GlobalNetworkId", "Type", "SiteId", "State"], tags: "Tags",
+        bindings: GLOBAL_NETWORK_BINDING),
+    inventory!(Account "GetLinks", "Links", Id::Arn("LinkArn"), Next,
+        &["LinkArn", "LinkId", "GlobalNetworkId", "SiteId", "Type", "State"], tags: "Tags",
+        bindings: GLOBAL_NETWORK_BINDING),
+    inventory!(Account "GetConnections", "Connections", Id::Arn("ConnectionArn"), Next,
+        &[
+            "ConnectionArn", "ConnectionId", "GlobalNetworkId", "DeviceId", "ConnectedDeviceId",
+            "LinkId", "ConnectedLinkId", "State",
+        ], tags: "Tags", bindings: GLOBAL_NETWORK_BINDING),
+    inventory!(Account "ListContextStores", "ContextStores", Id::Arn("ContextStoreArn"), Next,
+        &["ContextStoreArn", "ContextStoreId", "GlobalNetworkId"]),
+    inventory!(Account "ListSseConnectTransitGatewayAttachments", "SseConnectTransitGatewayAttachments", Id::Arn("SseConnectTransitGatewayAttachmentArn"), Next,
+    &[
+        "SseConnectTransitGatewayAttachmentArn", "SseConnectTransitGatewayAttachmentId",
+        "SseConnectId", "State",
+    ]),
+    inventory!(Account "ListSseConnects", "SseConnects", Id::Arn("SseConnectArn"), Next,
+        &["SseConnectArn", "SseConnectId", "Description", "State"], page: 100),
+];
     deny(DenyReason::Mutating) => [
         AcceptAttachment, AssociateConnectPeer, AssociateCustomerGateway, AssociateLink,
         AssociateTransitGatewayConnectPeer, AssociateContextStore, CreateConnectAttachment,
@@ -59,71 +99,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetSseConnectAttachment, GetSseConnectRoutes, GetSseConnectTransitGatewayAttachment,
         ListContextChanges, ListContextStoreAssociations, ListContexts, ListSSERegions,
     ],
-};
-
-const GLOBAL_NETWORK_BINDING: &[(&str, &str, &str)] = &[(
-    "GlobalNetworkId",
-    "DescribeGlobalNetworks",
-    "GlobalNetworkId",
-)];
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Account "DescribeGlobalNetworks", "GlobalNetworks", Id::Arn("GlobalNetworkArn"), Next,
-        &["GlobalNetworkArn", "GlobalNetworkId", "State"], tags: "Tags"),
-    inventory!(Account "ListAttachments", "Attachments", Id::Key(&["AttachmentId"]), Next,
-        &[
-            "AttachmentId", "CoreNetworkId", "CoreNetworkArn", "OwnerAccountId", "AttachmentType",
-            "State", "ResourceArn", "SegmentName", "NetworkFunctionGroupName",
-        ], tags: "Tags"),
-    inventory!(Account "ListConnectPeers", "ConnectPeers", Id::Key(&["ConnectPeerId"]), Next,
-        &["ConnectPeerId", "CoreNetworkId", "ConnectAttachmentId", "ConnectPeerState", "SubnetArn"], tags: "Tags"),
-    inventory!(Account "ListPeerings", "Peerings", Id::Key(&["PeeringId"]), Next,
-        &[
-            "PeeringId", "CoreNetworkId", "CoreNetworkArn", "OwnerAccountId", "PeeringType",
-            "State", "ResourceArn",
-        ], tags: "Tags"),
-    Resource {
-        bindings: GLOBAL_NETWORK_BINDING,
-        ..inventory!(Account "GetSites", "Sites", Id::Arn("SiteArn"), Next,
-            &["SiteArn", "SiteId", "GlobalNetworkId", "State"], tags: "Tags")
-    },
-    Resource {
-        bindings: GLOBAL_NETWORK_BINDING,
-        ..inventory!(Account "GetDevices", "Devices", Id::Arn("DeviceArn"), Next,
-            &["DeviceArn", "DeviceId", "GlobalNetworkId", "Type", "SiteId", "State"], tags: "Tags")
-    },
-    Resource {
-        bindings: GLOBAL_NETWORK_BINDING,
-        ..inventory!(Account "GetLinks", "Links", Id::Arn("LinkArn"), Next,
-            &["LinkArn", "LinkId", "GlobalNetworkId", "SiteId", "Type", "State"], tags: "Tags")
-    },
-    Resource {
-        bindings: GLOBAL_NETWORK_BINDING,
-        ..inventory!(Account "GetConnections", "Connections", Id::Arn("ConnectionArn"), Next,
-            &[
-                "ConnectionArn", "ConnectionId", "GlobalNetworkId", "DeviceId", "ConnectedDeviceId",
-                "LinkId", "ConnectedLinkId", "State",
-            ], tags: "Tags")
-    },
-    inventory!(Account "ListContextStores", "ContextStores", Id::Arn("ContextStoreArn"), Next,
-        &["ContextStoreArn", "ContextStoreId", "GlobalNetworkId"]),
-    inventory!(Account "ListSseConnectTransitGatewayAttachments", "SseConnectTransitGatewayAttachments", Id::Arn("SseConnectTransitGatewayAttachmentArn"), Next,
-    &[
-        "SseConnectTransitGatewayAttachmentArn", "SseConnectTransitGatewayAttachmentId",
-        "SseConnectId", "State",
-    ]),
-    inventory!(Account "ListSseConnects", "SseConnects", Id::Arn("SseConnectArn"), Next,
-        &["SseConnectArn", "SseConnectId", "Description", "State"]),
-];
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut overlay = compile("networkmanager", GROUPS, RESOURCES)?;
-    let plan = overlay
-        .operations
-        .get_mut(&name("ListSseConnects")?)
-        .ok_or_else(|| NameError {
-            value: "ListSseConnects".to_owned(),
-        })?;
-    plan.page_size = Some(100);
-    Ok(overlay)
 }

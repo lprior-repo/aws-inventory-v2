@@ -33,27 +33,9 @@ plans! { part_3 {
 
 plans! { part_4 {
     arn_listing("ListRestoreTestingPlans", "RestoreTestingPlans", "RestoreTestingPlanArn", "NextToken")?,
-    ("ListRestoreTestingSelections", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding(
-                "RestoreTestingPlanName",
-                "ListRestoreTestingPlans",
-                "RestoreTestingPlanName",
-            )?,
-            queryable: vec![
-                path("RestoreTestingPlanName")?,
-                path("RestoreTestingSelectionName")?,
-            ],
-            ..read(
-                "RestoreTestingSelections",
-                Identity::Key(vec![
-                    path("RestoreTestingPlanName")?,
-                    path("RestoreTestingSelectionName")?,
-                ]),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("ListRestoreTestingSelections", project!(
+            read("RestoreTestingSelections", Identity::Key(vec![path("RestoreTestingPlanName")?, path("RestoreTestingSelectionName")?]), Scope::Region, same_token("NextToken")?)?, ["RestoreTestingPlanName", "RestoreTestingSelectionName"],
+            expand: from_binding("RestoreTestingPlanName", "ListRestoreTestingPlans", "RestoreTestingPlanName")?)),
     key_listing("ListScanJobs", "ScanJobs", "ScanJobId", "NextToken")?,
     arn_listing("ListTieringConfigurations", "TieringConfigurations", "TieringConfigurationArn", "NextToken")?,
 }}

@@ -2,16 +2,11 @@ use super::policy::{Id, Input, Resource};
 use crate::classes::DenyReason;
 
 define_overlay! { "partnercentral-selling", &[
-    Resource {
-        fixed: &[Input::String("Catalog", "AWS")],
-        ..inventory!(Account "ListSolutions", "SolutionSummaries", Id::Arn("Arn"), Next,
-            &["Arn", "Id", "Name", "Status", "AwsMarketplaceSolutionArn"])
-    },
-    Resource {
-        fixed: &[Input::String("Catalog", "AWS")],
-        ..inventory!(Account "ListEngagements", "EngagementSummaryList", Id::Arn("Arn"), Next,
-            &["Arn", "Id"])
-    },
+    inventory!(Account "ListSolutions", "SolutionSummaries", Id::Arn("Arn"), Next,
+        &["Arn", "Id", "Name", "Status", "AwsMarketplaceSolutionArn"],
+        fixed: &[Input::String("Catalog", "AWS")]),
+    inventory!(Account "ListEngagements", "EngagementSummaryList", Id::Arn("Arn"), Next,
+        &["Arn", "Id"], fixed: &[Input::String("Catalog", "AWS")]),
 ];
     deny(DenyReason::Mutating) => [
         AcceptEngagementInvitation, AssignOpportunity, AssociateOpportunity, CreateCustomerAccount,

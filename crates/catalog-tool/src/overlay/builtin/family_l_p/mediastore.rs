@@ -4,11 +4,8 @@ use crate::classes::DenyReason;
 define_overlay! { "mediastore", &[
     inventory!(Region "ListContainers", "Containers", Id::Arn("ARN"), Next,
         &["ARN", "Name", "Status"]),
-    Resource {
-        bindings: &[("ContainerName", "ListContainers", "Name")],
-        ..inventory!(Region "DescribeContainer", "Container", Id::Arn("ARN"), None,
-            &["ARN", "Name", "Status"])
-    },
+    inventory!(Region "DescribeContainer", "Container", Id::Arn("ARN"), None,
+        &["ARN", "Name", "Status"], bindings: &[("ContainerName", "ListContainers", "Name")]),
 ];
     deny(DenyReason::Mutating) => [
         CreateContainer, DeleteContainer, DeleteContainerPolicy, DeleteCorsPolicy,

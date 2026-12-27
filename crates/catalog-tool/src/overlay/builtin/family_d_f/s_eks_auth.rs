@@ -1,10 +1,6 @@
-use super::support::denied_only;
-use crate::classes::DenyReason;
-use crate::overlay::{NameError, ServiceOverlay};
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    denied_only(
-        "eks-auth",
-        &[("AssumeRoleForPodIdentity", DenyReason::Secret)],
-    )
+service_policy! {
+    "eks-auth", Vec::new();
+    deny {
+        AssumeRoleForPodIdentity => Secret,
+    }
 }

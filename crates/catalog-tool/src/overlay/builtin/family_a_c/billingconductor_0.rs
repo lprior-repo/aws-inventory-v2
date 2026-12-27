@@ -12,15 +12,15 @@ plans! { part_1 {
 }}
 
 fn list_account_items(items: &str) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay {
-        queryable: vec![path("Arn")?],
-        ..read(
+    Ok(project!(
+        read(
             items,
             Identity::Arn(path("Arn")?),
             Scope::Account,
-            same_token("NextToken")?,
-        )?
-    })
+            same_token("NextToken")?
+        )?,
+        ["Arn"]
+    ))
 }
 
 model_deferrals! { pub(super),

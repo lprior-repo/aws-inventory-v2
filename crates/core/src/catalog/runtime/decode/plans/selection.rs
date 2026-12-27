@@ -17,15 +17,17 @@ pub(super) fn item(version: i64, fields: MapRef<'_>) -> Result<ItemPlan, Runtime
         return super::item_plan(version, fields);
     }
     metadata::only_fields(fields, &[1, 2])?;
-    let kind = match tag {
-        2 => SelectionKind::MapEntries,
-        3 => SelectionKind::MapKeys,
-        4 => SelectionKind::MapValues,
-        5 => SelectionKind::List,
-        6 => SelectionKind::Structure,
-        7 => SelectionKind::Scalar,
-        _ => return Err(RuntimeCatalogError::Capability),
-    };
+    let kind = metadata::choose(
+        tag,
+        &[
+            (2, SelectionKind::MapEntries),
+            (3, SelectionKind::MapKeys),
+            (4, SelectionKind::MapValues),
+            (5, SelectionKind::List),
+            (6, SelectionKind::Structure),
+            (7, SelectionKind::Scalar),
+        ],
+    )?;
     Ok(ItemPlan::Select {
         path: metadata::selected_path(metadata::list(fields, 2)?)?,
         kind,
@@ -34,10 +36,16 @@ pub(super) fn item(version: i64, fields: MapRef<'_>) -> Result<ItemPlan, Runtime
 
 pub(super) fn emission(fields: &IndexedFields<'_, 27>) -> Result<Emission, RuntimeCatalogError> {
     match fields.get(19)? {
-        None | Some(ValueRef::Int(0)) => Ok(Emission::EmitMetadata),
-        Some(ValueRef::Int(1)) => Ok(Emission::DiscoveryOnly),
-        Some(ValueRef::Int(2)) => Ok(Emission::WorkOnly),
-        _ => Err(RuntimeCatalogError::Capability),
+        None => Ok(Emission::EmitMetadata),
+        Some(ValueRef::Int(value)) => metadata::choose(
+            value,
+            &[
+                (0, Emission::EmitMetadata),
+                (1, Emission::DiscoveryOnly),
+                (2, Emission::WorkOnly),
+            ],
+        ),
+        Some(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -81,16 +89,17 @@ pub(super) fn binding(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalo
 }
 
 pub(super) fn source(tag: i64) -> Result<ContextSource, RuntimeCatalogError> {
-    match tag {
-        5 => Ok(ContextSource::SelectedItem),
-        6 => Ok(ContextSource::Response),
-        7 => Ok(ContextSource::Request),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    metadata::choose(
+        tag,
+        &[
+            (5, ContextSource::SelectedItem),
+            (6, ContextSource::Response),
+            (7, ContextSource::Request),
+        ],
+    )
 }
 
-pub(super) fn transformed(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalogError> {
-    metadata::only_fields(fields, &[1, 2, 3, 4])?;
+fn nested_source(fields: MapRef<'_>) -> Result<super::BindingPlan, RuntimeCatalogError> {
     let value = metadata::field(fields, 3)?;
     let inner = super::map(value)?;
     if !matches!(metadata::integer(inner, 2)?, 4..=8) {
@@ -100,6 +109,12 @@ pub(super) fn transformed(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCa
     if nested.path != metadata::id_path(metadata::list(fields, 1)?)? {
         return Err(RuntimeCatalogError::Capability);
     }
+    Ok(nested)
+}
+
+pub(super) fn transformed(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalogError> {
+    metadata::only_fields(fields, &[1, 2, 3, 4])?;
+    let nested = nested_source(fields)?;
     let prefix = metadata::text(fields, 4)?;
     if prefix.is_empty() || prefix.len() > 256 || prefix.chars().any(char::is_control) {
         return Err(RuntimeCatalogError::Bounds);
@@ -112,15 +127,7 @@ pub(super) fn transformed(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCa
 
 pub(super) fn filter_transformed(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalogError> {
     metadata::only_fields(fields, &[1, 2, 3, 4, 5, 6])?;
-    let value = metadata::field(fields, 3)?;
-    let inner = super::map(value)?;
-    if !matches!(metadata::integer(inner, 2)?, 4..=8) {
-        return Err(RuntimeCatalogError::Capability);
-    }
-    let nested = super::binding(value)?;
-    if nested.path != metadata::id_path(metadata::list(fields, 1)?)? {
-        return Err(RuntimeCatalogError::Capability);
-    }
+    let nested = nested_source(fields)?;
     let name = metadata::text(fields, 4)?;
     if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
         return Err(RuntimeCatalogError::Bounds);
@@ -149,10 +156,10 @@ pub(super) fn url_binding(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCa
     let operation = metadata::text(fields, 4)?;
     crate::inventory::ServiceId::parse(&service)?;
     crate::inventory::OperationId::parse(&operation)?;
-    let resource_kind = match metadata::integer(fields, 6)? {
-        0 => crate::catalog::runtime::UrlResourceKind::SqsQueue,
-        _ => return Err(RuntimeCatalogError::Capability),
-    };
+    let resource_kind = metadata::choose(
+        metadata::integer(fields, 6)?,
+        &[(0, crate::catalog::runtime::UrlResourceKind::SqsQueue)],
+    )?;
     Ok(BindingSource::OperationUrl {
         service: service.into_boxed_str(),
         operation: operation.into_boxed_str(),
@@ -165,12 +172,14 @@ pub(super) fn arn_kind(
     tag: i64,
 ) -> Result<crate::catalog::runtime::ArnResourceKind, RuntimeCatalogError> {
     use crate::catalog::runtime::ArnResourceKind;
-    match tag {
-        0 => Ok(ArnResourceKind::SnsSubscription),
-        1 => Ok(ArnResourceKind::SqsQueue),
-        2 => Ok(ArnResourceKind::SnsTopic),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    metadata::choose(
+        tag,
+        &[
+            (0, ArnResourceKind::SnsSubscription),
+            (1, ArnResourceKind::SqsQueue),
+            (2, ArnResourceKind::SnsTopic),
+        ],
+    )
 }
 #[cfg(test)]
 mod filter_decode_tests {

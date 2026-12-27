@@ -1,133 +1,45 @@
-use super::rows::{NEXT, Row};
+use super::rows::{BindingSpec, NEXT, Row};
 
-pub(super) const ROWS: &[Row] = &[
-    Row::get_key(
-        "DescribeLanguageModel",
-        "LanguageModel",
-        &["ModelName"],
+pub(super) const ROWS: &[Row] = plans! {
+    DescribeLanguageModel => "LanguageModel", Key(&["ModelName"]), LANGUAGE_MODEL_FIELDS,
+        bindings: &[BindingSpec::same("ModelName", "ListLanguageModels")];
+    GetCallAnalyticsCategory => "CategoryProperties", Key(&["CategoryName"]),
+        &["CategoryName", "InputType"], tags: Some("Tags"),
+        bindings: &[BindingSpec::same("CategoryName", "ListCallAnalyticsCategories")];
+    ListCallAnalyticsCategories => "Categories", Key(&["CategoryName"]), &["CategoryName", "InputType"],
+        tokens: NEXT, page_size: Some(100), tags: Some("Tags");
+    ListCallAnalyticsJobs => "CallAnalyticsJobSummaries", Key(&["CallAnalyticsJobName"]),
+        &["CallAnalyticsJobName", "LanguageCode", "CallAnalyticsJobStatus", "FailureReason"],
+        tokens: NEXT, page_size: Some(100);
+    ListLanguageModels => "Models", Key(&["ModelName"]), LANGUAGE_MODEL_FIELDS, tokens: NEXT,
+        page_size: Some(100);
+    ListMedicalScribeJobs => "MedicalScribeJobSummaries", Key(&["MedicalScribeJobName"]),
+        &["MedicalScribeJobName", "LanguageCode", "MedicalScribeJobStatus", "FailureReason"],
+        tokens: NEXT, page_size: Some(100);
+    ListMedicalTranscriptionJobs => "MedicalTranscriptionJobSummaries", Key(&["MedicalTranscriptionJobName"]),
         &[
-            "ModelName",
-            "LanguageCode",
-            "BaseModelName",
-            "ModelStatus",
-            "UpgradeAvailability",
-            "FailureReason",
-        ],
-    )
-    .same("ModelName", "ListLanguageModels"),
-    Row::get_key(
-        "GetCallAnalyticsCategory",
-        "CategoryProperties",
-        &["CategoryName"],
-        &["CategoryName", "InputType"],
-    )
-    .tags("Tags")
-    .same("CategoryName", "ListCallAnalyticsCategories"),
-    Row::list_key(
-        "ListCallAnalyticsCategories",
-        "Categories",
-        &["CategoryName"],
-        NEXT,
-        100,
-        &["CategoryName", "InputType"],
-    )
-    .tags("Tags"),
-    Row::list_key(
-        "ListCallAnalyticsJobs",
-        "CallAnalyticsJobSummaries",
-        &["CallAnalyticsJobName"],
-        NEXT,
-        100,
+            "MedicalTranscriptionJobName", "LanguageCode", "TranscriptionJobStatus", "FailureReason",
+            "OutputLocationType", "Specialty", "ContentIdentificationType", "Type",
+        ], tokens: NEXT, page_size: Some(100);
+    ListMedicalVocabularies => "Vocabularies", Key(&["VocabularyName"]), VOCABULARY_FIELDS, tokens: NEXT,
+        page_size: Some(100);
+    ListTranscriptionJobs => "TranscriptionJobSummaries", Key(&["TranscriptionJobName"]),
         &[
-            "CallAnalyticsJobName",
-            "LanguageCode",
-            "CallAnalyticsJobStatus",
-            "FailureReason",
-        ],
-    ),
-    Row::list_key(
-        "ListLanguageModels",
-        "Models",
-        &["ModelName"],
-        NEXT,
-        100,
-        &[
-            "ModelName",
-            "LanguageCode",
-            "BaseModelName",
-            "ModelStatus",
-            "UpgradeAvailability",
-            "FailureReason",
-        ],
-    ),
-    Row::list_key(
-        "ListMedicalScribeJobs",
-        "MedicalScribeJobSummaries",
-        &["MedicalScribeJobName"],
-        NEXT,
-        100,
-        &[
-            "MedicalScribeJobName",
-            "LanguageCode",
-            "MedicalScribeJobStatus",
-            "FailureReason",
-        ],
-    ),
-    Row::list_key(
-        "ListMedicalTranscriptionJobs",
-        "MedicalTranscriptionJobSummaries",
-        &["MedicalTranscriptionJobName"],
-        NEXT,
-        100,
-        &[
-            "MedicalTranscriptionJobName",
-            "LanguageCode",
-            "TranscriptionJobStatus",
-            "FailureReason",
-            "OutputLocationType",
-            "Specialty",
-            "ContentIdentificationType",
-            "Type",
-        ],
-    ),
-    Row::list_key(
-        "ListMedicalVocabularies",
-        "Vocabularies",
-        &["VocabularyName"],
-        NEXT,
-        100,
-        &["VocabularyName", "LanguageCode", "VocabularyState"],
-    ),
-    Row::list_key(
-        "ListTranscriptionJobs",
-        "TranscriptionJobSummaries",
-        &["TranscriptionJobName"],
-        NEXT,
-        100,
-        &[
-            "TranscriptionJobName",
-            "LanguageCode",
-            "TranscriptionJobStatus",
-            "FailureReason",
-            "OutputLocationType",
-            "IdentifyLanguage",
-            "IdentifyMultipleLanguages",
-        ],
-    ),
-    Row::list_key(
-        "ListVocabularies",
-        "Vocabularies",
-        &["VocabularyName"],
-        NEXT,
-        100,
-        &["VocabularyName", "LanguageCode", "VocabularyState"],
-    ),
-    Row::list_key(
-        "ListVocabularyFilters",
-        "VocabularyFilters",
-        &["VocabularyFilterName"],
-        NEXT,
-        100,
-        &["VocabularyFilterName", "LanguageCode"],
-    ),
+            "TranscriptionJobName", "LanguageCode", "TranscriptionJobStatus", "FailureReason",
+            "OutputLocationType", "IdentifyLanguage", "IdentifyMultipleLanguages",
+        ], tokens: NEXT, page_size: Some(100);
+    ListVocabularies => "Vocabularies", Key(&["VocabularyName"]), VOCABULARY_FIELDS, tokens: NEXT,
+        page_size: Some(100);
+    ListVocabularyFilters => "VocabularyFilters", Key(&["VocabularyFilterName"]),
+        &["VocabularyFilterName", "LanguageCode"], tokens: NEXT, page_size: Some(100);
+};
+
+const LANGUAGE_MODEL_FIELDS: &[&str] = &[
+    "ModelName",
+    "LanguageCode",
+    "BaseModelName",
+    "ModelStatus",
+    "UpgradeAvailability",
+    "FailureReason",
 ];
+const VOCABULARY_FIELDS: &[&str] = &["VocabularyName", "LanguageCode", "VocabularyState"];

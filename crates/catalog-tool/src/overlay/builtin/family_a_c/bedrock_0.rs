@@ -10,27 +10,15 @@ plans! { part_2 {
     arn_listing("ListAdvancedPromptOptimizationJobs", "jobSummaries", "jobArn", "nextToken")?,
     arn_listing("ListAutomatedReasoningPolicies", "automatedReasoningPolicySummaries", "policyArn", "nextToken")?,
     arn_listing("ListCustomModelDeployments", "modelDeploymentSummaries", "customModelDeploymentArn", "nextToken")?,
-    ("ListCustomModels", OperationOverlay {
-            queryable: vec![path("modelArn")?],
-            fixed: fixed_flag("isOwned", true)?,
-            ..super::regional_arn(
-                "modelSummaries",
-                "modelArn",
-                NEXT_TOKEN,
-            )?
-        }),
+    ("ListCustomModels", project!(
+            super::regional_arn("modelSummaries", "modelArn", NEXT_TOKEN)?, ["modelArn"],
+            fixed: fixed_flag("isOwned", true)?)),
     arn_listing("ListEvaluationJobs", "jobSummaries", "jobArn", "nextToken")?,
     arn_listing("ListGuardrails", "guardrails", "arn", "nextToken")?,
     arn_listing("ListImportedModels", "modelSummaries", "modelArn", "nextToken")?,
-    ("ListInferenceProfiles", OperationOverlay {
-            fixed: fixed_string("typeEquals", "APPLICATION")?,
-            queryable: vec![path("inferenceProfileArn")?],
-            ..super::regional_arn(
-                "inferenceProfileSummaries",
-                "inferenceProfileArn",
-                NEXT_TOKEN,
-            )?
-        }),
+    ("ListInferenceProfiles", project!(
+            super::regional_arn("inferenceProfileSummaries", "inferenceProfileArn", NEXT_TOKEN)?, ["inferenceProfileArn"],
+            fixed: fixed_string("typeEquals", "APPLICATION")?)),
 }}
 
 plans! { part_3 {
@@ -39,14 +27,9 @@ plans! { part_3 {
     arn_listing("ListModelCustomizationJobs", "modelCustomizationJobSummaries", "jobArn", "nextToken")?,
     arn_listing("ListModelImportJobs", "modelImportJobSummaries", "jobArn", "nextToken")?,
     arn_listing("ListModelInvocationJobs", "invocationJobSummaries", "jobArn", "nextToken")?,
-    ("ListPromptRouters", OperationOverlay {
-            fixed: fixed_string("type", "custom")?,
-            ..super::regional_arn(
-                "promptRouterSummaries",
-                "promptRouterArn",
-                NEXT_TOKEN,
-            )?
-        }),
+    ("ListPromptRouters", project!(
+            super::regional_arn("promptRouterSummaries", "promptRouterArn", NEXT_TOKEN)?, [],
+            fixed: fixed_string("type", "custom")?)),
     arn_listing("ListProvisionedModelThroughputs", "provisionedModelSummaries", "provisionedModelArn", "nextToken")?,
 }}
 
