@@ -1,13 +1,12 @@
 use std::fs::File;
 use std::io::Read;
-use std::ops::ControlFlow;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustix::process::Pid;
 
-use super::build::{exited, terminate_and_reap};
+use super::build::{deadline_remaining, exited, poll_until, terminate_and_reap, wait_readable};
 use super::{complete, descriptor_path};
 use crate::HarnessError;
 
@@ -78,9 +77,6 @@ impl VersionOutput {
 }
 
 fn read_version(child: &mut Child, timeout: Duration) -> Result<String, HarnessError> {
-    let deadline = Instant::now()
-        .checked_add(timeout)
-        .ok_or_else(|| HarnessError::invalid("invalid version deadline"))?;
     let mut stdout = child
         .stdout
         .take()
@@ -94,67 +90,30 @@ fn read_version(child: &mut Child, timeout: Duration) -> Result<String, HarnessE
         eof: false,
     };
     let pid = Pid::from_child(child);
-    match (0..POLL_BUDGET).try_for_each(|_| version_step(&mut stdout, pid, deadline, &mut output)) {
-        ControlFlow::Break(result) => result.and_then(|()| output.text()),
-        ControlFlow::Continue(()) => Err(HarnessError::invalid(
-            "Redis version polling exceeds iteration limit",
-        )),
-    }
-}
-
-fn version_step(
-    stdout: &mut ChildStdout,
-    pid: Pid,
-    deadline: Instant,
-    output: &mut VersionOutput,
-) -> ControlFlow<Result<(), HarnessError>> {
-    match advance(stdout, pid, deadline, output) {
-        Ok(true) => ControlFlow::Break(Ok(())),
-        Ok(false) => ControlFlow::Continue(()),
-        Err(error) => ControlFlow::Break(Err(error)),
-    }
-}
-
-fn advance(
-    stdout: &mut ChildStdout,
-    pid: Pid,
-    deadline: Instant,
-    output: &mut VersionOutput,
-) -> Result<bool, HarnessError> {
-    let remaining = deadline
-        .checked_duration_since(Instant::now())
-        .ok_or_else(|| {
-            HarnessError::invalid(
+    poll_until(
+        POLL_BUDGET,
+        timeout,
+        "invalid version deadline",
+        "Redis version polling exceeds iteration limit",
+        |deadline| {
+            let left = deadline_remaining(
+                deadline,
                 "Redis version command failed or timed out: wall deadline expired",
-            )
-        })?;
-    output.read(stdout)?;
-    if output.eof && exited(pid)? {
-        return Ok(true);
-    }
-    wait_readable(stdout, output.eof, remaining.min(POLL_INTERVAL))?;
-    Ok(false)
-}
-
-fn wait_readable(stdout: &ChildStdout, eof: bool, duration: Duration) -> Result<(), HarnessError> {
-    let timeout = rustix::event::Timespec::try_from(duration).map_err(|error| {
-        HarnessError::invalid(format!("invalid version poll duration: {error}"))
-    })?;
-    let mut descriptors = [rustix::event::PollFd::new(
-        stdout,
-        rustix::event::PollFlags::IN,
-    )];
-    let active = if eof {
-        descriptors.get_mut(..0)
-    } else {
-        descriptors.get_mut(..1)
-    }
-    .ok_or_else(|| HarnessError::invalid("invalid version poll descriptors"))?;
-    match rustix::event::poll(active, Some(&timeout)) {
-        Ok(_) => Ok(()),
-        Err(rustix::io::Errno::INTR) => Ok(()),
-        Err(error) => Err(std::io::Error::from(error).into()),
-    }
+            )?;
+            output.read(&mut stdout)?;
+            if output.eof && exited(pid)? {
+                return Ok(true);
+            }
+            wait_readable(
+                Some(&mut stdout),
+                output.eof,
+                left.min(POLL_INTERVAL),
+                "invalid version",
+            )?;
+            Ok(false)
+        },
+    )?;
+    output.text()
 }
 
 fn version_status(status: ExitStatus) -> Result<(), HarnessError> {

@@ -4,8 +4,7 @@ use aws_smithy_xml::encode::{ElWriter, ScopeWriter, XmlWriter};
 use inventory_core::catalog::TimestampFormat;
 use inventory_core::record::Value;
 
-use super::{EncodeError, smithy_format};
-use crate::MAX_DEPTH;
+use super::{EncodeError, guard, smithy_format};
 use crate::ir::{
     ElementIr, MapIr, MemberIr, OperationIr, ServiceIr, ShapeId, ShapeIr, ShapeKind, XmlNamespaceIr,
 };
@@ -14,7 +13,6 @@ const LIST_ITEM: &str = "member";
 const MAP_ENTRY: &str = "entry";
 const MAP_KEY: &str = "key";
 const MAP_VALUE: &str = "value";
-const DEPTH: &str = "input nesting exceeds record depth limit";
 
 type Members<'a> = [(&'a MemberIr, &'a Value)];
 
@@ -154,9 +152,7 @@ impl Encoding<'_> {
         input: bool,
         depth: usize,
     ) -> Result<(), EncodeError> {
-        if depth > MAX_DEPTH {
-            return Err(EncodeError::invalid(DEPTH));
-        }
+        guard(depth)?;
         for (member, value) in members.iter().filter(|(member, _)| member.xml_attribute) {
             let target = self.shape(member.target)?;
             let text = self.scalar(member.timestamp_format, target, value)?;
@@ -180,9 +176,7 @@ impl Encoding<'_> {
         element: ElWriter<'_, '_>,
         depth: usize,
     ) -> Result<(), EncodeError> {
-        if depth > MAX_DEPTH {
-            return Err(EncodeError::invalid(DEPTH));
-        }
+        guard(depth)?;
         let (member, value) = super::union(shape, value)?;
         let mut scope = element.finish();
         self.element(&mut scope, &Element::member(member), value, depth)?;

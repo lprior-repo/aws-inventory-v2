@@ -191,23 +191,23 @@ impl<'a> Shape<'a> {
     pub fn resource_operations(
         self,
     ) -> Result<impl Iterator<Item = Result<&'a str, CatalogError>>, CatalogError> {
-        Ok(optional_list(self.map, CatalogKey::ResourceOperations)?
-            .into_iter()
-            .flatten()
-            .map(|value| match value? {
-                ValueRef::Text(name) => Ok(name),
-                _ => Err(CatalogError::Field(CatalogKey::ResourceOperations)),
-            }))
+        self.text_list(CatalogKey::ResourceOperations)
     }
     pub fn resource_identifiers(
         self,
     ) -> Result<impl Iterator<Item = Result<&'a str, CatalogError>>, CatalogError> {
-        Ok(optional_list(self.map, CatalogKey::ResourceIdentifiers)?
+        self.text_list(CatalogKey::ResourceIdentifiers)
+    }
+    fn text_list(
+        self,
+        key: CatalogKey,
+    ) -> Result<impl Iterator<Item = Result<&'a str, CatalogError>>, CatalogError> {
+        Ok(optional_list(self.map, key)?
             .into_iter()
             .flatten()
-            .map(|value| match value? {
+            .map(move |value| match value? {
                 ValueRef::Text(name) => Ok(name),
-                _ => Err(CatalogError::Field(CatalogKey::ResourceIdentifiers)),
+                _ => Err(CatalogError::Field(key)),
             }))
     }
     fn reference(self, key: CatalogKey) -> Result<Option<Target>, CatalogError> {

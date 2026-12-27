@@ -1,57 +1,43 @@
 use super::*;
 
-const EDGE_HEAD: &str = r#"SELECT
+macro_rules! edge_queries {
+    ($select:literal, $non_self:literal, $cursor:literal, $order:literal) => {
+        const EDGE_HEAD: &str = concat!($select, $non_self, $order, "$1");
+        const EDGE_NEXT: &str = concat!(
+            $select,
+            $non_self,
+            "\n               AND ",
+            $cursor,
+            $order,
+            "$11"
+        );
+        const EDGE_HEAD_ALL: &str = concat!($select, $order, "$1");
+        const EDGE_NEXT_ALL: &str =
+            concat!($select, "\n             WHERE ", $cursor, $order, "$11");
+    };
+}
+
+edge_queries!(
+    r#"SELECT
                 from_account COLLATE "C",from_region COLLATE "C",
                 from_kind COLLATE "C",from_id COLLATE "C",
                 to_account COLLATE "C",to_region COLLATE "C",
                 to_kind COLLATE "C",to_id COLLATE "C",
                 relation COLLATE "C",source COLLATE "C"
-             FROM inventory.edges
+             FROM inventory.edges"#,
+    r#"
              WHERE (from_account COLLATE "C",from_region COLLATE "C",
                     from_kind COLLATE "C",from_id COLLATE "C")
                    IS DISTINCT FROM (to_account COLLATE "C",to_region COLLATE "C",
-                                     to_kind COLLATE "C",to_id COLLATE "C")
-             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $1"#;
-const EDGE_NEXT: &str = r#"SELECT
-                from_account COLLATE "C",from_region COLLATE "C",
-                from_kind COLLATE "C",from_id COLLATE "C",
-                to_account COLLATE "C",to_region COLLATE "C",
-                to_kind COLLATE "C",to_id COLLATE "C",
-                relation COLLATE "C",source COLLATE "C"
-             FROM inventory.edges
-             WHERE (from_account COLLATE "C",from_region COLLATE "C",
-                    from_kind COLLATE "C",from_id COLLATE "C")
-                   IS DISTINCT FROM (to_account COLLATE "C",to_region COLLATE "C",
-                                     to_kind COLLATE "C",to_id COLLATE "C")
-               AND (from_account COLLATE "C",from_region COLLATE "C",
+                                     to_kind COLLATE "C",to_id COLLATE "C")"#,
+    r#"(from_account COLLATE "C",from_region COLLATE "C",
                     from_kind COLLATE "C",from_id COLLATE "C",
                     to_account COLLATE "C",to_region COLLATE "C",
                     to_kind COLLATE "C",to_id COLLATE "C",
                     relation COLLATE "C",source COLLATE "C")
-                   > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11"#;
-const EDGE_HEAD_ALL: &str = r#"SELECT
-                from_account COLLATE "C",from_region COLLATE "C",
-                from_kind COLLATE "C",from_id COLLATE "C",
-                to_account COLLATE "C",to_region COLLATE "C",
-                to_kind COLLATE "C",to_id COLLATE "C",
-                relation COLLATE "C",source COLLATE "C"
-             FROM inventory.edges
-             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $1"#;
-const EDGE_NEXT_ALL: &str = r#"SELECT
-                from_account COLLATE "C",from_region COLLATE "C",
-                from_kind COLLATE "C",from_id COLLATE "C",
-                to_account COLLATE "C",to_region COLLATE "C",
-                to_kind COLLATE "C",to_id COLLATE "C",
-                relation COLLATE "C",source COLLATE "C"
-             FROM inventory.edges
-             WHERE (from_account COLLATE "C",from_region COLLATE "C",
-                    from_kind COLLATE "C",from_id COLLATE "C",
-                    to_account COLLATE "C",to_region COLLATE "C",
-                    to_kind COLLATE "C",to_id COLLATE "C",
-                    relation COLLATE "C",source COLLATE "C")
-                   > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11"#;
+                   > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"#,
+    "\n             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT "
+);
 
 fn metadata_statement(table: &SqlName) -> String {
     format!(
@@ -436,17 +422,7 @@ impl Snapshot {
         };
         let query = sqlx::query(query_text);
         let query = if let Some(edge) = after {
-            query
-                .bind(edge.from.account.as_str())
-                .bind(edge.from.region.as_str())
-                .bind(edge.from.kind.as_str())
-                .bind(edge.from.id.as_str())
-                .bind(edge.to.account.as_str())
-                .bind(edge.to.region.as_str())
-                .bind(edge.to.kind.as_str())
-                .bind(edge.to.id.as_str())
-                .bind(edge.relation.as_str())
-                .bind(edge.provenance.as_str())
+            queries::bind_edge(query, edge)
         } else {
             query
         };

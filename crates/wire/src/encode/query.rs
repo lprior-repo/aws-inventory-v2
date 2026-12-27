@@ -8,8 +8,7 @@ use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_core::record::Value;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
-use super::{EncodeError, smithy_format};
-use crate::MAX_DEPTH;
+use super::{EncodeError, guard, smithy_format, unsupported};
 use crate::ir::{
     ElementIr, ListIr, MapIr, MemberIr, OperationIr, ServiceIr, ShapeId, ShapeIr, ShapeKind,
 };
@@ -18,7 +17,6 @@ const LIST_ITEM: &str = "member";
 const MAP_ENTRY: &str = ".entry";
 const MAP_KEY: &str = "key";
 const MAP_VALUE: &str = "value";
-const DEPTH: &str = "input nesting exceeds record depth limit";
 const RESERVED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'_')
@@ -89,10 +87,6 @@ fn escape(text: &str, out: &mut Vec<u8>) {
     }
 }
 
-fn unsupported(target: &ShapeIr) -> EncodeError {
-    EncodeError::invalid(format!("unsupported input shape {}", target.name))
-}
-
 fn ordinal(index: usize) -> Encoder {
     Encoder::from(u64::try_from(index).map_or(u64::MAX, |index| index.saturating_add(1)))
 }
@@ -125,9 +119,7 @@ impl<'a> Writer<'a, '_> {
     }
 
     fn fields(&mut self, members: &Members<'_>, depth: usize) -> Result<(), EncodeError> {
-        if depth > MAX_DEPTH {
-            return Err(EncodeError::invalid(DEPTH));
-        }
+        guard(depth)?;
         for (member, value) in members {
             let mark = self.descend(member.query_name(), false);
             let written = self.value(&Slot::member(member), value, depth);
@@ -155,9 +147,7 @@ impl<'a> Writer<'a, '_> {
     }
 
     fn union(&mut self, shape: &ShapeIr, value: &Value, depth: usize) -> Result<(), EncodeError> {
-        if depth > MAX_DEPTH {
-            return Err(EncodeError::invalid(DEPTH));
-        }
+        guard(depth)?;
         let (member, value) = super::union(shape, value)?;
         self.value(&Slot::member(member), value, depth)
     }

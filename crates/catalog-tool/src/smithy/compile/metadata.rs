@@ -1,4 +1,4 @@
-use super::{CompileError, encode::map};
+use super::{CompileError, as_text, encode::map};
 use crate::smithy::model::{Member, Shape, ShapeKind, Target};
 use inventory_core::{catalog::CatalogKey, record::Value};
 use serde_json::Value as Json;
@@ -269,11 +269,6 @@ fn find<'a>(traits: &'a BTreeMap<String, Json>, id: &str) -> Option<&'a Json> {
     traits.get(id)
 }
 
-fn as_text<'a>(value: &'a Json, name: &str) -> Result<&'a str, CompileError> {
-    value
-        .as_str()
-        .ok_or_else(|| CompileError::Trait(name.to_owned()))
-}
 fn text_member<'a>(value: &'a Json, key: &str, name: &str) -> Result<&'a str, CompileError> {
     value
         .get(key)

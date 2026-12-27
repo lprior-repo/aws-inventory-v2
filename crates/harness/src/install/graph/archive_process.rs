@@ -1,9 +1,8 @@
 use std::fs::File;
 use std::io::{Read, Seek};
-use std::ops::ControlFlow;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustix::process::Pid;
 
@@ -86,9 +85,6 @@ impl Output {
 }
 
 fn capture(child: &mut Child, timeout: Duration) -> Result<Vec<u8>, HarnessError> {
-    let deadline = Instant::now()
-        .checked_add(timeout)
-        .ok_or_else(|| reject("invalid listing deadline"))?;
     let mut stdout = child
         .stdout
         .take()
@@ -98,45 +94,26 @@ fn capture(child: &mut Child, timeout: Duration) -> Result<Vec<u8>, HarnessError
         .map_err(std::io::Error::from)?;
     let mut output = Output::new()?;
     let pid = Pid::from_child(child);
-    let result =
-        (0..POLL_BUDGET).try_for_each(|_| match advance(&mut stdout, pid, deadline, &mut output) {
-            Ok(true) => ControlFlow::Break(Ok(())),
-            Ok(false) => ControlFlow::Continue(()),
-            Err(error) => ControlFlow::Break(Err(error)),
-        });
-    match result {
-        ControlFlow::Break(result) => result.map(|()| output.bytes),
-        ControlFlow::Continue(()) => Err(reject("listing polling iteration limit")),
-    }
-}
-
-fn advance(
-    stdout: &mut ChildStdout,
-    pid: Pid,
-    deadline: Instant,
-    output: &mut Output,
-) -> Result<bool, HarnessError> {
-    let remaining = deadline
-        .checked_duration_since(Instant::now())
-        .ok_or_else(|| reject("bsdtar deadline"))?;
-    output.read(stdout)?;
-    if output.eof && build::exited(pid)? {
-        return Ok(true);
-    }
-    let timeout = rustix::event::Timespec::try_from(remaining.min(POLL_INTERVAL))
-        .map_err(|error| reject(&format!("listing poll duration: {error}")))?;
-    let mut descriptors = [rustix::event::PollFd::new(
-        stdout,
-        rustix::event::PollFlags::IN,
-    )];
-    let active = if output.eof {
-        descriptors.get_mut(..0)
-    } else {
-        descriptors.get_mut(..1)
-    }
-    .ok_or_else(|| reject("listing poll descriptors"))?;
-    match rustix::event::poll(active, Some(&timeout)) {
-        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(false),
-        Err(error) => Err(std::io::Error::from(error).into()),
-    }
+    build::poll_until(
+        POLL_BUDGET,
+        timeout,
+        "unexpected Redis archive invalid listing deadline",
+        "unexpected Redis archive listing polling iteration limit",
+        |deadline| {
+            let left =
+                build::deadline_remaining(deadline, "unexpected Redis archive bsdtar deadline")?;
+            output.read(&mut stdout)?;
+            if output.eof && build::exited(pid)? {
+                return Ok(true);
+            }
+            build::wait_readable(
+                Some(&mut stdout),
+                output.eof,
+                left.min(POLL_INTERVAL),
+                "unexpected Redis archive listing",
+            )?;
+            Ok(false)
+        },
+    )?;
+    Ok(output.bytes)
 }

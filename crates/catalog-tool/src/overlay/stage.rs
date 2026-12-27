@@ -1,13 +1,13 @@
 use super::{Binding, ExecutionBranch, OperationOverlay};
 
-pub(super) fn branches(plan: &OperationOverlay) -> impl Iterator<Item = Option<&ExecutionBranch>> {
+pub(crate) fn branches(plan: &OperationOverlay) -> impl Iterator<Item = Option<&ExecutionBranch>> {
     plan.branches
         .iter()
         .map(Some)
         .chain(std::iter::once(None).filter(|_| plan.branches.is_empty()))
 }
 
-pub(super) fn stage_bindings<'a>(
+pub(crate) fn stage_bindings<'a>(
     plan: &'a OperationOverlay,
     branch: Option<&'a ExecutionBranch>,
 ) -> impl Iterator<Item = &'a Binding> {

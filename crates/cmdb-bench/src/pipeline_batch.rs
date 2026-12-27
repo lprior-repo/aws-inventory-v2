@@ -6,7 +6,7 @@ use inventory_core::{
     inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId},
 };
 use inventory_engine::inventory::{
-    BatchCommit, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
+    BatchCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkSpec,
 };
 use std::{
     num::NonZeroUsize,
@@ -202,27 +202,14 @@ fn build_page(
         .and_then(|value| value.checked_mul(workload.rows))
         .and_then(|value| offset.checked_add(value))
         .ok_or("batch benchmark page offset overflow")?;
-    let fixture_page = fixture::TablePage {
-        start: page_index,
-        rows: workload.rows,
-    };
-    let observations = fixture::decode(plan, lease.scope(), &fixture_page)?;
-    let tags = fixture::tags(&observations, page_index, Phase::Initial)?;
-    Ok(BatchCommit {
-        page: PageCommit {
-            lease,
-            observations,
-            edges: Vec::new(),
-            unresolved: Vec::new(),
-            tags,
-            next_token: None,
-            continuation_digest: None,
-            children: Vec::new(),
-            done: true,
-            observed_at_ms: Phase::Initial.timestamp(),
+    super::initial_page(
+        plan,
+        lease,
+        &fixture::TablePage {
+            start: page_index,
+            rows: workload.rows,
         },
-        keep_ms: None,
-    })
+    )
 }
 fn scope(shard: usize) -> BenchResult<ScopeKey> {
     let region = format!(

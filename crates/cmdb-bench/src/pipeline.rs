@@ -2,8 +2,8 @@ use super::{pipeline_fixture as fixture, pipeline_native as native, pipeline_ora
 use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{
-    ChangeStats, DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
-    WorkLease, WorkSpec,
+    BatchCommit, ChangeStats, DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry,
+    SweepId, WorkLease, WorkSpec,
 };
 use sha2::{Digest, Sha256};
 use sqlx::postgres::PgPoolOptions;
@@ -188,6 +188,30 @@ impl Totals {
             .ok_or("commit duration overflow")?;
         Ok(())
     }
+}
+
+pub(super) fn initial_page(
+    plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
+    lease: WorkLease,
+    page: &fixture::TablePage,
+) -> BenchResult<BatchCommit> {
+    let observations = fixture::decode(plan, lease.scope(), page)?;
+    let tags = fixture::tags(&observations, page.start, Phase::Initial)?;
+    Ok(BatchCommit {
+        page: PageCommit {
+            lease,
+            observations,
+            edges: Vec::new(),
+            unresolved: Vec::new(),
+            tags,
+            next_token: None,
+            continuation_digest: None,
+            children: Vec::new(),
+            done: true,
+            observed_at_ms: Phase::Initial.timestamp(),
+        },
+        keep_ms: None,
+    })
 }
 
 fn read_catalog(path: &std::path::Path) -> BenchResult<Vec<u8>> {

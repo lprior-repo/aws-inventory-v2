@@ -175,17 +175,12 @@ async fn transport_options(
     let (idle_timeout, max_idle_per_host) = pool_settings(config)?;
     let extra_ca_pem = match config.regional_emulators.as_ref() {
         Some(routes) => Some(regional_ca_bundle(routes).await?),
-        None => None,
+        None => match config.ca_bundle.as_deref() {
+            Some(path) => Some(read_ca_bundle(path).await?),
+            None => None,
+        },
     };
-    let mut options = match extra_ca_pem {
-        Some(pem) => {
-            http_client_options_with_ca(idle_timeout, max_idle_per_host, Some(pem)).await?
-        }
-        None => {
-            http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref())
-                .await?
-        }
-    };
+    let mut options = http_client_options_with_ca(idle_timeout, max_idle_per_host, extra_ca_pem);
     if let Some(timeout) = connect_timeout {
         options.connect_timeout = timeout;
     }
@@ -222,20 +217,20 @@ async fn regional_ca_bundle(routes: &crate::RegionalEmulators) -> Result<Vec<u8>
     Ok(combined)
 }
 
-async fn http_client_options_with_ca(
+fn http_client_options_with_ca(
     idle_timeout: Duration,
     max_idle_per_host: usize,
-    ca_bundle: Option<Vec<u8>>,
-) -> Result<HttpClientOptions, SweepError> {
-    Ok(HttpClientOptions {
+    extra_ca_pem: Option<Vec<u8>>,
+) -> HttpClientOptions {
+    HttpClientOptions {
         pool_idle_timeout: Some(idle_timeout),
         max_idle_per_host,
         max_connections: None,
         connect_timeout: inventory_sdk_runtime::DEFAULT_CONNECT_TIMEOUT,
         native_roots: true,
-        extra_ca_pem: ca_bundle,
+        extra_ca_pem,
         upstream: None,
-    })
+    }
 }
 
 pub(super) async fn http_client_options(
@@ -244,32 +239,30 @@ pub(super) async fn http_client_options(
     ca_bundle: Option<&std::path::Path>,
 ) -> Result<HttpClientOptions, SweepError> {
     let extra_ca_pem = match ca_bundle {
-        Some(path) => {
-            const MAX_CA_BUNDLE_BYTES: u64 = 1024 * 1024;
-            let file = tokio::fs::File::open(path)
-                .await
-                .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
-            let mut contents = Vec::new();
-            file.take(MAX_CA_BUNDLE_BYTES + 1)
-                .read_to_end(&mut contents)
-                .await
-                .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
-            if u64::try_from(contents.len()).is_ok_and(|length| length > MAX_CA_BUNDLE_BYTES) {
-                return Err(SweepError::InvalidConfig("CA bundle exceeds 1 MiB"));
-            }
-            Some(contents)
-        }
+        Some(path) => Some(read_ca_bundle(path).await?),
         None => None,
     };
-    Ok(HttpClientOptions {
-        pool_idle_timeout: Some(idle_timeout),
+    Ok(http_client_options_with_ca(
+        idle_timeout,
         max_idle_per_host,
-        max_connections: None,
-        connect_timeout: inventory_sdk_runtime::DEFAULT_CONNECT_TIMEOUT,
-        native_roots: true,
         extra_ca_pem,
-        upstream: None,
-    })
+    ))
+}
+
+async fn read_ca_bundle(path: &std::path::Path) -> Result<Vec<u8>, SweepError> {
+    const MAX_CA_BUNDLE_BYTES: u64 = 1024 * 1024;
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+    let mut contents = Vec::new();
+    file.take(MAX_CA_BUNDLE_BYTES + 1)
+        .read_to_end(&mut contents)
+        .await
+        .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+    if u64::try_from(contents.len()).is_ok_and(|length| length > MAX_CA_BUNDLE_BYTES) {
+        return Err(SweepError::InvalidConfig("CA bundle exceeds 1 MiB"));
+    }
+    Ok(contents)
 }
 
 fn pool_settings(config: &SweepConfig) -> Result<(Duration, usize), SweepError> {

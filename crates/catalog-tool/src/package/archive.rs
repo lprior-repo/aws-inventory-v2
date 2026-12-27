@@ -117,6 +117,4 @@ fn read_entry<R: Read + std::io::Seek>(
     Ok(bytes)
 }
 
-fn invalid(message: impl Into<String>) -> Box<dyn std::error::Error> {
-    Box::new(io::Error::new(io::ErrorKind::InvalidData, message.into()))
-}
+use super::invalid;

@@ -12,12 +12,13 @@ use inventory_core::catalog::TimestampFormat;
 use inventory_core::record::{Key, Value};
 use inventory_sdk_runtime::{SdkServiceError, exact_f32, exact_f64, narrow_f32};
 
-use crate::WireError;
 use crate::ir::{MemberIr, ShapeIr, ShapeKind};
 use crate::mirror::{BuildError, SerdeError};
+use crate::{MAX_DEPTH, WireError};
 
 pub const UNKNOWN_MEMBER: &str = "structure contains an unknown member";
 pub const UNIT_VARIANT: &str = "unit union variant must be null";
+pub(crate) const DEPTH: &str = "input nesting exceeds record depth limit";
 
 #[derive(Clone, Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -53,6 +54,23 @@ impl EncodeError {
             Self::Wire(error) => SdkServiceError::from(error),
         }
     }
+}
+
+pub(crate) fn guard(depth: usize) -> Result<(), EncodeError> {
+    if depth > MAX_DEPTH {
+        return Err(EncodeError::invalid(DEPTH));
+    }
+    Ok(())
+}
+
+pub(crate) fn deeper(depth: usize) -> Result<usize, EncodeError> {
+    depth
+        .checked_add(1)
+        .ok_or_else(|| EncodeError::invalid(DEPTH))
+}
+
+pub(crate) fn unsupported(target: &ShapeIr) -> EncodeError {
+    EncodeError::invalid(format!("unsupported input shape {}", target.name))
 }
 
 pub(crate) fn smithy_format(format: TimestampFormat) -> Format {

@@ -5,9 +5,7 @@ use inventory_core::{
     catalog::runtime::{CallablePlan, RuntimeCatalog},
     inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId},
 };
-use inventory_engine::inventory::{
-    BatchCommit, PageCommit, PgStore, SchemaRegistry, SweepId, WorkSpec,
-};
+use inventory_engine::inventory::{BatchCommit, PgStore, SchemaRegistry, SweepId, WorkSpec};
 use inventory_writer::{CommitTicket, Writer, WriterOptions, WriterStats};
 use std::{
     error::Error,
@@ -169,27 +167,14 @@ fn make_page(
     let start = index
         .checked_mul(workload.rows)
         .ok_or("sql-trickle resource index overflow")?;
-    let fixture_page = fixture::TablePage {
-        start,
-        rows: workload.rows,
-    };
-    let observations = fixture::decode(plan, lease.scope(), &fixture_page)?;
-    let tags = fixture::tags(&observations, start, Phase::Initial)?;
-    Ok(BatchCommit {
-        page: PageCommit {
-            lease,
-            observations,
-            edges: Vec::new(),
-            unresolved: Vec::new(),
-            tags,
-            next_token: None,
-            continuation_digest: None,
-            children: Vec::new(),
-            done: true,
-            observed_at_ms: Phase::Initial.timestamp(),
+    super::initial_page(
+        plan,
+        lease,
+        &fixture::TablePage {
+            start,
+            rows: workload.rows,
         },
-        keep_ms: None,
-    })
+    )
 }
 
 async fn enqueue_pages(

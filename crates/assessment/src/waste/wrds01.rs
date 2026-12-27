@@ -895,14 +895,6 @@ impl<'view> SavingsRecommendation<'view> {
 }
 
 #[cfg(not(inventory_verus))]
-fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
-    view.historical_sections()
-        .iter()
-        .flat_map(|section| section.findings().iter())
-        .any(|historical| historical.finding() == finding.finding())
-}
-
-#[cfg(not(inventory_verus))]
 fn result_identity_matches(result: &RdsResult, finding: &FindingView<'_>) -> bool {
     finding.finding().rule_id() == result.check.as_str().as_bytes()
         && result.binding.matches_identity(finding)
@@ -914,34 +906,13 @@ fn result_evidence_matches(result: &RdsResult, finding: &FindingView<'_>) -> boo
 }
 
 #[cfg(not(inventory_verus))]
-fn source_link_matches(
-    section: &SectionView<'_>,
-    finding: &FindingView<'_>,
-    source: &[u8],
-) -> bool {
-    section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
-}
-
-#[cfg(not(inventory_verus))]
 fn finding_for_result<'view>(
     view: &AssessmentView<'view>,
     result: &RdsResult,
 ) -> Option<FindingView<'view>> {
-    let mut matches = view.sections().iter().flat_map(|section| {
-        section.findings().iter().copied().filter(move |finding| {
-            result_evidence_matches(result, finding)
-                && source_link_matches(section, finding, result.binding.source.as_bytes())
-                && !is_historical(view, finding)
-        })
-    });
-    let finding = matches.next()?;
-    if matches.next().is_some() {
-        return None;
-    }
-    Some(finding)
+    live_consumer::unique_current_finding(view, result.binding.source.as_bytes(), |_, finding| {
+        result_evidence_matches(result, finding)
+    })
 }
 
 #[cfg(not(inventory_verus))]
@@ -973,17 +944,6 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
     recommendation
         .priced_monthly_savings_micros()
         .map(format_priced_amount)
-}
-
-#[cfg(not(inventory_verus))]
-fn format_priced_amount(micros: i128) -> String {
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        format!("{whole}.00")
-    } else {
-        format!("{whole}.{:06}", fraction)
-    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -1021,44 +981,20 @@ where
     ) {
         return Err(SavingsInputError::InvalidAmount);
     }
-    let bound_section = view.sections().iter().find(|section| {
-        section
-            .findings()
-            .iter()
-            .any(|finding| finding == &recommendation.finding)
-    });
-    let Some(bound_section) = bound_section else {
+    let Some((result, expected_finding)) = live_consumer::verified_result(
+        view,
+        recommendation.finding,
+        assessment.items(),
+        |result| {
+            (result.check == recommendation.check
+                && result_evidence_matches(result, &recommendation.finding))
+            .then(|| result.binding.source.as_bytes())
+        },
+        finding_for_result,
+    )?
+    else {
         return Ok(None);
     };
-    if is_historical(view, &recommendation.finding)
-        || !source_link_matches(
-            bound_section,
-            &recommendation.finding,
-            recommendation.finding.finding().evidence_source(),
-        )
-    {
-        return Ok(None);
-    }
-    let mut matching_results = assessment.items().iter().filter(|result| {
-        result.check == recommendation.check
-            && result_evidence_matches(result, &recommendation.finding)
-            && source_link_matches(
-                bound_section,
-                &recommendation.finding,
-                result.binding.source.as_bytes(),
-            )
-    });
-    let result = matching_results
-        .next()
-        .ok_or(SavingsInputError::InvalidAmount)?;
-    if matching_results.next().is_some() {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let expected_finding =
-        finding_for_result(view, result).ok_or(SavingsInputError::InvalidAmount)?;
-    if recommendation.finding != expected_finding {
-        return Err(SavingsInputError::InvalidAmount);
-    }
     let actual_outcome = outcome_from_classification(result.classification);
     if recommendation.outcome != actual_outcome {
         return Err(SavingsInputError::InvalidAmount);
@@ -1089,9 +1025,11 @@ pub fn current_recommendations<'view>(
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
 #[cfg(not(inventory_verus))]
-use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+#[cfg(not(inventory_verus))]
+use crate::waste::live_consumer::{self, format_priced_amount};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
 
