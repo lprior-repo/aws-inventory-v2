@@ -1,13 +1,7 @@
 ---------------------------- MODULE SchemaLanes ----------------------------
-\* schema/kinds.rs create_all acquires the shared schema_init lock and
-\* one exclusive lane per transaction. Two lanes stand in for four and
-\* one chunk per lane models same-chunk contention between two installers.
-\* Matching catalog digests imply a common kind order and lane assignment.
-\* Serial and old-version installers use the exclusive global lock.
-\* This checks lock safety, not fairness or PostgreSQL DDL performance.
 EXTENDS Naturals, FiniteSets
 
-CONSTANT Mutant  \* "none", "same-lane", or "global-exclusive"
+CONSTANT Mutant
 
 Installers == {"a", "b"}
 Chunks == {0, 1}
@@ -41,8 +35,6 @@ AcquireLane(t) ==
     /\ phase' = [phase EXCEPT ![t] = "lane"]
     /\ UNCHANGED <<shared, exclusive, committed>>
 
-\* The presence check happens inside the lock. Union with an already
-\* committed chunk represents a resumer skipping all present kinds.
 Commit(t) ==
     /\ phase[t] = "lane"
     /\ LET lane == LaneOf(t[2]) IN

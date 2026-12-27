@@ -1,26 +1,4 @@
 -------------------- MODULE SparsePagination --------------------
-(***************************************************************************)
-(* Rolling read-ahead for empty continuation pages.                         *)
-(*                                                                         *)
-(* One lease owns an ordered cursor chain. Successful empty responses may  *)
-(* be staged while one durable write is stalled. Only the head stage may  *)
-(* enter the single writer. A nonempty response is handed to the ordinary *)
-(* page path and closes speculative reads. Final page and page budget also *)
-(* close reads while already staged empty results may drain.                *)
-(*                                                                         *)
-(* Reads are abstracted at staging. An outstanding request can finish      *)
-(* before cancellation is sampled. A data page or read failure goes to    *)
-(* ordinary settlement in order. Durable counts ordered receipts including *)
-(* final outcomes. Further work outside the sparse loop is omitted.       *)
-(* A failed write or stale receipt drops unacknowledged stages. A stale   *)
-(* receipt revokes the lease. Cancellation stops reads and drops buffered *)
-(* tail, but permits the already submitted write and one retained         *)
-(* successor to settle with keep=false. A locally observed token cycle   *)
-(* stops reads until the store resolves it. Only response tokens enter    *)
-(* the local set. The store also knows tokens from earlier claims. It      *)
-(* is assumed that a failed receipt is definitive. Ambiguous COMMIT       *)
-(* acknowledgements are outside this model.                                *)
-(***************************************************************************)
 EXTENDS Naturals, Sequences
 
 CONSTANTS

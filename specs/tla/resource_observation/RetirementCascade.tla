@@ -1,7 +1,4 @@
 --------------------------- MODULE RetirementCascade ---------------------------
-(* A small post-MISSES snapshot of the PgStore parent-retirement query, with
-   independent scenario oracles. Rows older than the current sweep carry the
-   already-updated miss count. Scope-member disappearance is not modeled. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS GuardSurvivors, GuardSources, GuardAlternateParent, RequirePrefix
@@ -76,8 +73,6 @@ Fixture(k) ==
                           (IF p \in {"completeAbsent", "stale"}
                            THEN {<<"child", "ownedChild">>} ELSE {})]
 
-\* Exact scope equality represents stored scope bytes. Do not infer authority
-\* from merely having a parent edge or a complete outcome without prefix.
 OwnCompletePrefix(f, s) == \E a \in f.auth : a.scope = s /\ a.done /\ a.prefix
 Authoritative(f, s) == \E a \in f.auth : a.scope = s /\ a.done /\ (~RequirePrefix \/ a.prefix)
 ScopeParents(f, r, s) == {p.parent : p \in {l \in f.links : l.child = r /\ l.scope = s}}
@@ -120,7 +115,6 @@ Retire(f) ==
     IN [candidates |-> q, survivors |-> s, deleted |-> d,
         sources |-> Src1(f, d) \cup Src2(f, d), forced |-> Src2(f, d)]
 
-\* Independent expected outputs for named fixtures, not derived from Retire.
 WantDelete(k) ==
     CASE k \in {"completeAbsent", "stale"} -> {"parent", "child"}
       [] k = "grandRetired" -> {"parent", "child", "grand"}

@@ -22,8 +22,6 @@ Init ==
     /\ conflict = FALSE
     /\ editCount = [w \in Writers |-> 0]
 
-\* Invalid stands for a recognized malformed/over-limit file, unreadable file,
-\* or unsupported header. Reading doesn’t take the cooperative write lock.
 Load(w) ==
     /\ stage[w] = "unloaded"
     /\ disk # Partial
@@ -32,7 +30,6 @@ Load(w) ==
     /\ stage' = [stage EXCEPT ![w] = "ready"]
     /\ UNCHANGED <<disk, dirty, lock, rev, conflict, editCount>>
 
-\* UI mutates RAM before persistence, even when the saved state is read-only.
 Edit(w) ==
     /\ stage[w] = "ready" /\ w \notin dirty /\ editCount[w] < 2
     /\ dirty' = dirty \cup {w}
@@ -70,8 +67,6 @@ SyncTemp(w) ==
     /\ stage' = [stage EXCEPT ![w] = "synced"]
     /\ UNCHANGED <<disk, loaded, dirty, blocked, lock, rev, conflict, editCount>>
 
-\* Group rename, local revision update and lock drop. Disk readers may see
-\* new contents before writer returns; their next write still takes the lock.
 Publish(w) ==
     /\ stage[w] = "synced" /\ rev < MaxRev
     /\ rev' = rev + 1 /\ disk' = rev'
@@ -81,7 +76,6 @@ Publish(w) ==
     /\ stage' = [stage EXCEPT ![w] = "ready"] /\ lock' = NoOwner
     /\ UNCHANGED <<blocked, editCount>>
 
-\* Pre-rename failure returns to editing and drops the lock; permit retry.
 FailBeforeRename(w) ==
     /\ stage[w] \in {"locked","checked","written","synced"}
     /\ stage' = [stage EXCEPT ![w] = "ready"] /\ lock' = NoOwner

@@ -35,7 +35,6 @@ Reject(a, reason) ==
     /\ session' = [session EXCEPT ![a].phase = "Rejected", ![a].why = reason]
     /\ UNCHANGED <<row, manifest, slot, mode, checkpoint>>
 
-\* fleet.rs:59-73, execution.rs:404-418. Mode chooses an ID, not a queue.
 Select(a) ==
     /\ session[a].phase = "Select"
     /\ IF mode[a] = "Fresh" \/ (mode[a] = "IfPresent" /\ Active = {})
@@ -47,8 +46,6 @@ Select(a) ==
                  /\ session' = [session EXCEPT ![a].id = id, ![a].phase = "Resume"]
                  /\ UNCHANGED <<row, manifest, slot, mode, checkpoint>>
 
-\* PG work/resume.rs:21-37: scope reset is atomic and preserves token bytes.
-\* A sweep that drained after discovery can pass inactive manifest validation.
 Resume(a) ==
     LET id == session[a].id IN
     /\ session[a].phase = "Resume"
@@ -59,8 +56,6 @@ Resume(a) ==
             /\ session' = [session EXCEPT ![a].phase = "Manifest", ![a].resumed = TRUE]
             /\ UNCHANGED <<manifest, slot, mode, checkpoint>>
 
-\* PG work/manifest.rs:22-31: commits identity independently, not queue rows.
-\* In-memory holds its one manifest slot even after its queue drains.
 Publish(a) ==
     LET id == session[a].id IN
     /\ session[a].phase = "Manifest"
@@ -71,9 +66,6 @@ Publish(a) ==
                /\ session' = [session EXCEPT ![a].phase = "Seed"]
                /\ UNCHANGED <<row, mode, checkpoint>>
 
-\* PG work.rs:23-48 and work/seed.rs:40-54. A nonempty batch checks the
-\* expected sweep under the queue lock even if all roots are excluded or duplicates.
-\* Root identity fixed per ID; duplicates never overwrite token or state.
 Seed(a, shape) ==
     LET id == session[a].id IN
     /\ session[a].phase = "Seed"
@@ -86,7 +78,6 @@ Seed(a, shape) ==
         /\ session' = [session EXCEPT ![a].phase = "Drain"]
         /\ UNCHANGED <<manifest, slot, mode, checkpoint>>
 
-\* Existing work may become leased/expire or finish while the handshake is in flight.
 Claim(id) ==
     /\ row[id] = "pending"
     /\ row' = [row EXCEPT ![id] = "live"]
@@ -107,7 +98,6 @@ Finish(a) ==
     /\ session' = [session EXCEPT ![a].phase = "Done"]
     /\ UNCHANGED <<row, manifest, slot, mode, checkpoint>>
 
-\* Abstract error/cancellation boundaries; no claim about commit acknowledgement.
 Interrupt(a) ==
     /\ ~TerminalSession(a)
     /\ Reject(a, "interrupted")
@@ -142,7 +132,6 @@ ResumeCheckpointPreserved ==
     [] [\A id \in Ids : (row[id] = "expired" /\ row'[id] = "pending")
                             => checkpoint'[id] = checkpoint[id]]_vars
 
-(* Reachability probes: when checked as invariants, each must fail. *)
 NoManifestOnlyConflict ==
     ~\E a \in Actors : session[a].why = "active-conflict"
                       /\ session[a].id \in manifest /\ row[session[a].id] = "absent"

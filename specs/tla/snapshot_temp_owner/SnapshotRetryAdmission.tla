@@ -36,7 +36,6 @@ Init ==
     /\ admittedAbsent = [i \in Base!Ids |-> FALSE]
     /\ busyWithVisibleOutput = FALSE
 
-\* Concrete lock-first rejects at lock contention before reading the output name.
 Busy(i) ==
     /\ phase[i] = "Idle"
     /\ gate[i] = IF CheckFirst THEN "Prechecked" ELSE "Idle"
@@ -52,7 +51,6 @@ LockFirst(i) ==
     /\ lock' = i
     /\ UNCHANGED <<phase,temp,output,receipt,knownOwned,admittedAbsent,busyWithVisibleOutput>>
 
-\* No object access succeeds solely because a path was absent before lock acquisition.
 CheckHeld(i) ==
     /\ gate[i] = "Holding" /\ lock = i /\ phase[i] = "Idle"
     /\ gate' = [gate EXCEPT ![i] = "Done"]
@@ -67,7 +65,6 @@ CheckHeld(i) ==
             /\ UNCHANGED <<phase,admittedAbsent>>
     /\ UNCHANGED <<temp,output,busyWithVisibleOutput>>
 
-\* Mutation only: observe output before locking, then reuse a potentially stale reading.
 Precheck(i) ==
     /\ CheckFirst /\ phase[i] = "Idle" /\ gate[i] = "Idle"
     /\ IF output = Base!None
@@ -84,7 +81,6 @@ AdmitStale(i) ==
     /\ admittedAbsent' = [admittedAbsent EXCEPT ![i] = (output = Base!None)]
     /\ UNCHANGED <<temp,output,knownOwned,busyWithVisibleOutput>>
 
-\* Distinguish visible publication from lock release; no disk failure guarantee.
 LinkHeld(i) ==
     /\ phase[i] \in {"Publishing", "PublishDetached"}
     /\ lock = i /\ output = Base!None /\ temp[i] = "Publisher"

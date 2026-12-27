@@ -24,7 +24,6 @@ TaskStates == {NoTask, TaskRunning, TaskDone, TaskFailed, TaskDead, TaskJoined}
 TerminalStates == {Complete, Partial, Cancelled, Failed}
 FinishOutcomes == {Complete, Partial, Failed, Cancelled}
 
-
 VARIABLES
     now, serviceOwner, serviceEpoch, serviceUntil, accepting, localEpoch,
     jobState, attempt, claimOwner, claimEpoch, cancelRequested,
@@ -393,7 +392,7 @@ JoinTask(w, t) ==
 Crash(w) ==
     /\ w \in Owners
     /\ ProcessAlive(w)
-    /\ ~shutdownDone[w]   \* once graceful shutdown finished the process exited; no crash afterwards
+    /\ ~shutdownDone[w]
     /\ serviceOwner = w
     /\ serviceUntil > now
     /\ taskState' = [taskState EXCEPT ![w] = [t \in Tasks |-> TaskDead]]

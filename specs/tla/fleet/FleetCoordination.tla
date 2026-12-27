@@ -566,7 +566,6 @@ FairSpec ==
         /\ WF_vars(ObserveCancel(w))
         /\ WF_vars(ObserveLeaseLoss(w))
         /\ WF_vars(ClaimWork(w))
-        \* An outstanding HTTP attempt settles or times out and releases its permit.
         /\ WF_vars(ApiResponse(w))
         /\ WF_vars(CommitPage(w))
         /\ WF_vars(AbortStalePage(w))

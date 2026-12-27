@@ -218,7 +218,6 @@ ReleaseFor(w, i) ==
 
 Release == \E w \in Workers, i \in Items : ReleaseFor(w, i)
 
-
 PageStatus(i, digest, keep) ==
     IF digest = NoToken \/ digest \in history[i]
     THEN "terminal"
@@ -359,7 +358,6 @@ PageAdvanceFor(w, i, digest, keep, spawn) ==
         /\ staleEffect' = IF CurrentFence(w, i) THEN staleEffect ELSE TRUE
         /\ UNCHANGED <<clock, queueExists, alive, stageState, stageLost,
                         workLost, cancelled, traceAvailable>>
-
 
 PageItem(i) ==
     \E w \in Workers, digest \in Tokens, keep \in BOOLEAN,
@@ -505,8 +503,7 @@ TerminalStutter ==
     /\ ((Backend = Postgres /\ completed)
         \/ (Backend = Postgres /\ accepted # {}
             /\ \A i \in accepted: status[i] = "terminal")
-        \/ (\* LeaseGenerationOverflow: a claim/release at the cap returns an
-            \* error with queue state unchanged, so the model stutters here.
+        \/ (
             \E i \in Items: generation[i] = MaxGeneration)
         \/ (Backend = Memory /\ stageState = "frozen"
             /\ ~queueExists /\ traceAvailable)
@@ -563,10 +560,6 @@ LiveSpec ==
     /\ \A pageItem \in Items: WF_vars(PageItem(pageItem))
     /\ \A finishItem \in Items: WF_vars(FinishItem(finishItem))
 
-\* Bounded-model assumption: no generation counter reaches MaxGeneration.
-\* Behaviors that reach the model cap are exempt (the antecedent is false) and
-\* fail closed with unchanged state. This is NOT a proof about Rust's i64
-\* generation overflow; that is a separate, unmodeled bound.
 EventuallyDrained ==
     []((\A i \in Items: generation[i] < MaxGeneration))
         => <> (accepted # {} /\ \A i \in accepted: status[i] = "terminal")
@@ -652,4 +645,3 @@ RetirementSound ==
 
 NoStaleEffect == ~staleEffect
 ====
-
