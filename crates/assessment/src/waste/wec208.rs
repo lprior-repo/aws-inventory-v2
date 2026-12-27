@@ -30,13 +30,9 @@ pub enum EconomicEffect {
     NoEconomicClaim(NoEconomicClaimReason),
 }
 
-impl NoEconomicClaimReason {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::FixedCommitmentNotAvoidable => "fixed_commitment_not_avoidable",
-            Self::NoVerifiedOpportunity => "no_verified_opportunity",
-        }
-    }
+labels! { NoEconomicClaimReason(self)
+    FixedCommitmentNotAvoidable => "fixed_commitment_not_avoidable",
+    NoVerifiedOpportunity => "no_verified_opportunity",
 }
 
 #[derive(Clone, Copy, Debug)]

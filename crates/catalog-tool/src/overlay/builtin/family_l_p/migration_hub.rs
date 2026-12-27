@@ -1,8 +1,12 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "migration-hub", &[
+    inventory!(HomeRegion "ListProgressUpdateStreams", "ProgressUpdateStreamSummaryList", Id::Key(&["ProgressUpdateStreamName"]), Next,
+        &["ProgressUpdateStreamName"]),
+    inventory!(HomeRegion "ListApplicationStates", "ApplicationStateList", Id::Key(&["ApplicationId"]), Next,
+        &["ApplicationId", "ApplicationStatus"]),
+];
     deny(DenyReason::Mutating) => [
         AssociateCreatedArtifact, AssociateDiscoveredResource, AssociateSourceResource,
         CreateProgressUpdateStream, DeleteProgressUpdateStream, DisassociateCreatedArtifact,
@@ -13,13 +17,4 @@ const GROUPS: &[Group] = decision_groups! {
         DescribeApplicationState, DescribeMigrationTask, ListCreatedArtifacts,
         ListDiscoveredResources, ListMigrationTaskUpdates, ListMigrationTasks, ListSourceResources,
     ],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(HomeRegion "ListProgressUpdateStreams", "ProgressUpdateStreamSummaryList", Id::Key(&["ProgressUpdateStreamName"]), Next,
-        &["ProgressUpdateStreamName"]),
-    inventory!(HomeRegion "ListApplicationStates", "ApplicationStateList", Id::Key(&["ApplicationId"]), Next,
-        &["ApplicationId", "ApplicationStatus"]),
-];
-
-define_overlay!("migration-hub", GROUPS, RESOURCES);
+}

@@ -1,5 +1,4 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 plans! { part_0 {
     ("GetAgent", denied(DenyReason::Content)),
@@ -10,72 +9,18 @@ plans! { part_1 {
     ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], None, Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")))?),
     ("GetPrompt", denied(DenyReason::Content)),
     ("ListAgentActionGroups", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("agentId", "ListAgents", "agentId")?,
-            fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
-                .into_iter()
-                .collect(),
-            queryable: vec![path("actionGroupId")?],
-            ..read(
-                "actionGroupSummaries",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("agentId")?),
-                    IdentityField::Selected(path("actionGroupId")?),
-                ]),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
+            fixed: fixed_string("agentVersion", "DRAFT")?,
+            ..expanded_correlated("actionGroupSummaries", "agentId", "ListAgents", "agentId", "actionGroupId", &["actionGroupId"], same_token("nextToken")?)?
         }),
-    ("ListAgentAliases", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("agentId", "ListAgents", "agentId")?,
-            queryable: vec![path("agentAliasId")?],
-            ..read(
-                "agentAliasSummaries",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("agentId")?),
-                    IdentityField::Selected(path("agentAliasId")?),
-                ]),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
-        }),
+    ("ListAgentAliases", expanded_correlated("agentAliasSummaries", "agentId", "ListAgents", "agentId", "agentAliasId", &["agentAliasId"], same_token("nextToken")?)?),
     ("ListAgentCollaborators", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("agentId", "ListAgents", "agentId")?,
-            fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
-                .into_iter()
-                .collect(),
-            exclude_response_members: vec![path(
-                "agentCollaboratorSummaries.collaborationInstruction",
-            )?],
-            queryable: vec![path("collaboratorId")?],
-            ..read(
-                "agentCollaboratorSummaries",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("agentId")?),
-                    IdentityField::Selected(path("collaboratorId")?),
-                ]),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
+            fixed: fixed_string("agentVersion", "DRAFT")?,
+            exclude_response_members: paths(&["agentCollaboratorSummaries.collaborationInstruction"])?,
+            ..expanded_correlated("agentCollaboratorSummaries", "agentId", "ListAgents", "agentId", "collaboratorId", &["collaboratorId"], same_token("nextToken")?)?
         }),
     ("ListAgentKnowledgeBases", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("agentId", "ListAgents", "agentId")?,
-            fixed: [(path("agentVersion")?, FixedValue::String("DRAFT".into()))]
-                .into_iter()
-                .collect(),
-            queryable: vec![path("knowledgeBaseId")?],
-            ..read(
-                "agentKnowledgeBaseSummaries",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("agentId")?),
-                    IdentityField::Selected(path("knowledgeBaseId")?),
-                ]),
-                Scope::Region,
-                same_token("nextToken")?,
-            )?
+            fixed: fixed_string("agentVersion", "DRAFT")?,
+            ..expanded_correlated("agentKnowledgeBaseSummaries", "agentId", "ListAgents", "agentId", "knowledgeBaseId", &["knowledgeBaseId"], same_token("nextToken")?)?
         }),
     key_listing("ListAgents", "agentSummaries", "agentId", "nextToken")?,
     ("ListDataSources", project!(
@@ -95,10 +40,7 @@ plans! { part_2 {
             queryable: vec![path("vpcConfigurationId")?, path("vpcId")?, path("name")?],
             ..read(
                 "items",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("knowledgeBaseId")?),
-                    IdentityField::Selected(path("vpcConfigurationId")?),
-                ]),
+                correlated(&["knowledgeBaseId"], &["vpcConfigurationId"])?,
                 Scope::Region,
                 same_token("nextToken")?,
             )?

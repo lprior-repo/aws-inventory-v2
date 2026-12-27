@@ -17,9 +17,7 @@ pub(in crate::runtime_catalog) fn catalog_operation<'a>(
         return entries
             .get(name)
             .copied()
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: format!("operation {name}"),
-            });
+            .ok_or_else(|| RuntimeCatalogCompileError::path(format!("operation {name}")));
     }
     service
         .operations()?
@@ -33,7 +31,5 @@ pub(in crate::runtime_catalog) fn catalog_operation<'a>(
             }
             Ok(Some(operation))
         })?
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: format!("operation {name}"),
-        })
+        .ok_or_else(|| RuntimeCatalogCompileError::path(format!("operation {name}")))
 }

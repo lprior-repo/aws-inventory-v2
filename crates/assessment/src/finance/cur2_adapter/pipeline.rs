@@ -2,17 +2,12 @@ mod text;
 
 use super::decision::{self, AdmissionFault, present};
 use super::{
-    Cur2AdapterError, Cur2ExportRow, Cur2Line, RequiredField, ReservationArn, UsageInterval,
-    validate_normalized_accounts,
+    Cur2AdapterError, Cur2ExportRow, Cur2Line, MAX_CUR2_IDENTITY_BYTES, RequiredField,
+    ReservationArn, UsageInterval, validate_normalized_accounts,
 };
 #[cfg(inventory_verus)]
 use super::{
-    MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
-};
-#[cfg(inventory_verus)]
-use super::{
-    MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
-    optional_account_id_valid,
+    account_id_valid, decision::present_text, normalized_account_fault, optional_account_id_valid,
 };
 use crate::finance::cur_line::{CurField, CurLine, CurParseError, RawCurLine, parse_cur_line};
 #[cfg(inventory_verus)]
@@ -400,7 +395,7 @@ fn validate_product_model(
 ) -> Result<Option<&str>, Cur2AdapterError> {
     match product_model {
         None | Some("") => Ok(None),
-        Some(value) if value.len() <= super::MAX_CUR2_IDENTITY_BYTES => Ok(Some(value)),
+        Some(value) if value.len() <= MAX_CUR2_IDENTITY_BYTES => Ok(Some(value)),
         Some(_) => Err(Cur2AdapterError::InvalidProductModel { row_number }),
     }
 }

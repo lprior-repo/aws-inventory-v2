@@ -11,7 +11,7 @@ plans! { part_1 {
     ("ListPhoneNumbers", OperationOverlay {
             page_size: Some(99),
             queryable: vec![path("PhoneNumberArn")?],
-            exclude_response_members: vec![path("PhoneNumbers.E164PhoneNumber")?],
+            exclude_response_members: paths(&["PhoneNumbers.E164PhoneNumber"])?,
             ..super::regional_arn(
                 "PhoneNumbers",
                 "PhoneNumberArn",

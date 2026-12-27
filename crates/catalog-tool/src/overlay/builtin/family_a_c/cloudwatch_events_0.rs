@@ -7,20 +7,7 @@ plans! { part_0 {
             class: Some(OverlayClass::Expand),
             bind: from_binding("Name", "ListConnections", "Name")?,
             queryable: vec![path("Name")?],
-            exclude_response_members: vec![
-                path("AuthParameters.InvocationHttpParameters.BodyParameters.Value")?,
-                path("AuthParameters.InvocationHttpParameters.HeaderParameters.Value")?,
-                path("AuthParameters.InvocationHttpParameters.QueryStringParameters.Value")?,
-                path(
-                    "AuthParameters.OAuthParameters.OAuthHttpParameters.BodyParameters.Value",
-                )?,
-                path(
-                    "AuthParameters.OAuthParameters.OAuthHttpParameters.HeaderParameters.Value",
-                )?,
-                path(
-                    "AuthParameters.OAuthParameters.OAuthHttpParameters.QueryStringParameters.Value",
-                )?,
-            ],
+            exclude_response_members: paths(&["AuthParameters.InvocationHttpParameters.BodyParameters.Value", "AuthParameters.InvocationHttpParameters.HeaderParameters.Value", "AuthParameters.InvocationHttpParameters.QueryStringParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.BodyParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.HeaderParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.QueryStringParameters.Value"])?,
             ..super::regional_arn("$", "ConnectionArn", None)?
         }),
     ("DescribeEventBus", arn_expanded("$", "Arn", None, &["Arn"], ("Name", "ListEventBuses", "Name"))?),

@@ -65,36 +65,25 @@ pub struct ToolBudget {
 }
 
 impl ToolBudget {
+    const fn new(max_rows: usize, max_bytes: usize, deadline_ms: u64) -> Self {
+        Self {
+            max_rows,
+            max_bytes,
+            deadline_ms,
+        }
+    }
+
     pub const fn search_default() -> Self {
-        Self {
-            max_rows: 100,
-            max_bytes: 65_536,
-            deadline_ms: 1_000,
-        }
+        Self::new(100, 65_536, 1_000)
     }
-
     pub const fn path_default() -> Self {
-        Self {
-            max_rows: 64,
-            max_bytes: 65_536,
-            deadline_ms: 1_000,
-        }
+        Self::new(64, 65_536, 1_000)
     }
-
     pub const fn history_default() -> Self {
-        Self {
-            max_rows: 100,
-            max_bytes: 65_536,
-            deadline_ms: 1_000,
-        }
+        Self::new(100, 65_536, 1_000)
     }
-
     pub const fn named_query_default() -> Self {
-        Self {
-            max_rows: 1_000,
-            max_bytes: 1_048_576,
-            deadline_ms: 5_000,
-        }
+        Self::new(1_000, 1_048_576, 5_000)
     }
 }
 
@@ -116,11 +105,11 @@ impl AuthorizedToolCall<'_> {
     }
 
     pub const fn budget(&self) -> ToolBudget {
-        ToolBudget {
-            max_rows: self.budget.max_rows,
-            max_bytes: self.budget.max_bytes,
-            deadline_ms: self.budget.deadline_ms,
-        }
+        ToolBudget::new(
+            self.budget.max_rows,
+            self.budget.max_bytes,
+            self.budget.deadline_ms,
+        )
     }
 
     pub const fn request(&self) -> &ToolRequest<'_> {

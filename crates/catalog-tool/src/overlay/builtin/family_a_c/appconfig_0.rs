@@ -35,15 +35,7 @@ fn list_items_by_id() -> Result<OperationOverlay, NameError> {
 fn list_application_items() -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         class: Some(OverlayClass::Expand),
-        bind: [(
-            path("ApplicationId")?,
-            Binding::From {
-                operation: name("ListApplications")?,
-                path: path("Id")?,
-            },
-        )]
-        .into_iter()
-        .collect(),
+        bind: from_binding("ApplicationId", "ListApplications", "Id")?,
         queryable: vec![path("ApplicationId")?, path("Id")?],
         ..read(
             "Items",

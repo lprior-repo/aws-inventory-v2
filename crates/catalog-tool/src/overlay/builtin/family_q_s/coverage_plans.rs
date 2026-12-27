@@ -85,6 +85,11 @@ fn qualified(
     Ok(plan)
 }
 
+fn account(plan: &mut OperationOverlay, input: &str) -> Result<(), NameError> {
+    plan.bind.insert(path(input)?, Binding::Account);
+    Ok(())
+}
+
 fn parent(
     plan: &mut OperationOverlay,
     input: &str,

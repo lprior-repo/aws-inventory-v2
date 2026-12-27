@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "marketplace-deployment";
     defer("Deployment creates registration-token access and tag reads require externally supplied resource ARN; no resource discovery operation exists.") => [
         ListTagsForResource,
     ],
@@ -12,6 +10,4 @@ const GROUPS: &[Group] = decision_groups! {
     defer("Requires deployment-configuration or job identifiers not produced by a reviewed inventory root; returned configuration details are not an approved standalone resource.") => [
         GetDeploymentConfiguration, GetDeploymentConfigurationJob, ListDeploymentConfigurationJobs,
     ],
-};
-
-define_overlay!("marketplace-deployment", GROUPS, &[]);
+}

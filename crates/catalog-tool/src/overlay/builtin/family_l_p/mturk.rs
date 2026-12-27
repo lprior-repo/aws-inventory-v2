@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "mturk";
     deny(DenyReason::Mutating) => [
         AcceptQualificationRequest, AssociateQualificationWithWorker,
         CreateAdditionalAssignmentsForHIT, CreateHIT, CreateHITType, CreateHITWithHITType,
@@ -21,6 +19,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetAssignment, GetFileUploadURL, GetHIT, ListAssignmentsForHIT, ListHITs,
         ListHITsForQualificationType, ListReviewableHITs,
     ],
-};
-
-define_overlay!("mturk", GROUPS, &[]);
+}

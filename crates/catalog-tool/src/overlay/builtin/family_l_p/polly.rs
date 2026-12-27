@@ -1,8 +1,10 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "polly", &[
+    inventory!(Region "ListLexicons", "Lexicons", Id::Arn("Attributes.LexiconArn"), Next,
+    &["Attributes.LexiconArn", "Name", "Name"]),
+];
     deny(DenyReason::Mutating) => [
         DeleteLexicon, CreateVoice, DeleteVoice, PutLexicon, StartSpeechSynthesisStream,
         TagResource, UntagResource,
@@ -16,11 +18,4 @@ const GROUPS: &[Group] = decision_groups! {
     defer("Voice response contains secret-bearing member data and is not approved for inventory persistence.") => [
         GetVoice,
     ],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListLexicons", "Lexicons", Id::Arn("Attributes.LexiconArn"), Next,
-    &["Attributes.LexiconArn", "Name", "Name"]),
-];
-
-define_overlay!("polly", GROUPS, RESOURCES);
+}

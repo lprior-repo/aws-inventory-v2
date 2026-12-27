@@ -478,24 +478,35 @@ fn signed_amount(object: &Map<String, Value>, field: &'static str) -> Result<i12
         .ok_or(JsonError::InvalidField("finance_attribution.amount"))
 }
 
+fn required_value<'a, T>(
+    object: &'a Map<String, Value>,
+    field: &'static str,
+    parse: impl FnOnce(&'a Value) -> Option<T>,
+    error: &'static str,
+) -> Result<T, JsonError> {
+    object
+        .get(field)
+        .and_then(parse)
+        .ok_or(JsonError::InvalidField(error))
+}
+
 fn required_object<'a>(
     object: &'a Map<String, Value>,
     field: &'static str,
 ) -> Result<&'a Map<String, Value>, JsonError> {
-    object
-        .get(field)
-        .and_then(Value::as_object)
-        .ok_or(JsonError::InvalidField("finance_attribution.evidence"))
+    required_value(
+        object,
+        field,
+        Value::as_object,
+        "finance_attribution.evidence",
+    )
 }
 
 fn required_string<'a>(
     object: &'a Map<String, Value>,
     field: &'static str,
 ) -> Result<&'a str, JsonError> {
-    object
-        .get(field)
-        .and_then(Value::as_str)
-        .ok_or(JsonError::InvalidField("finance_attribution.string"))
+    required_value(object, field, Value::as_str, "finance_attribution.string")
 }
 
 #[derive(Default)]
@@ -1094,7 +1105,7 @@ fn write_report(
         &json!(report.graph_coverage().map(graph_coverage)),
         true,
     )?;
-    write_keys(writer, report.keys())?;
+    write_array(writer, "keys", report.keys(), key_json)?;
     if is_compute_report(report) {
         write_field(
             writer,
@@ -1109,7 +1120,7 @@ fn write_report(
             true,
         )?;
     } else {
-        write_totals(writer, report.totals())?;
+        write_array(writer, "totals", report.totals(), total_json)?;
     }
     write_field(writer, "source", &source_json(report.source()), true)?;
     write_field(writer, "state", &json!(coverage_state(report.state)), true)?;
@@ -1127,30 +1138,20 @@ fn write_report(
     write_bytes(writer, b"}")
 }
 
-fn write_keys(
+fn write_array<T>(
     writer: &mut SizeWriter,
-    keys: &[FinanceAttributionKey<'_>],
+    key: &str,
+    items: &[T],
+    mut encode: impl FnMut(&T) -> Value,
 ) -> Result<(), JsonError> {
-    write_bytes(writer, b",\"keys\":[")?;
-    for (index, key) in keys.iter().enumerate() {
+    write_bytes(writer, b",\"")?;
+    write_value(writer, key)?;
+    write_bytes(writer, b":[")?;
+    for (index, item) in items.iter().enumerate() {
         if index > 0 {
             write_bytes(writer, b",")?;
         }
-        write_value(writer, &key_json(key))?;
-    }
-    write_bytes(writer, b"]")
-}
-
-fn write_totals(
-    writer: &mut SizeWriter,
-    totals: &[crate::finance::attribution_coverage::AttributionCoverageTotals],
-) -> Result<(), JsonError> {
-    write_bytes(writer, b",\"totals\":[")?;
-    for (index, total) in totals.iter().enumerate() {
-        if index > 0 {
-            write_bytes(writer, b",")?;
-        }
-        write_value(writer, &total_json(total))?;
+        write_value(writer, &encode(item))?;
     }
     write_bytes(writer, b"]")
 }

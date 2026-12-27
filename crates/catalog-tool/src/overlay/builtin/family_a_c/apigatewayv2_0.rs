@@ -1,5 +1,4 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 plans! { part_0 {
     ("ListProductPages", arn_expanded("Items", "ProductPageArn", NEXT_TOKEN_UPPER, &["ProductPageId"], ("PortalProductId", "ListPortalProducts", "PortalProductId"))?),
@@ -8,37 +7,13 @@ plans! { part_0 {
 plans! { part_1 {
     ("GetApi", key_query_cursor("$", &["ApiId"], Paginator::None, &["ApiId"], Some("Tags"), Some(("ApiId", "GetApis", "ApiId")))?),
     ("GetApis", key_query_cursor("Items", &["ApiId"], same_token("NextToken")?, &["ApiId"], Some("Tags"), None)?),
-    ("GetAuthorizers", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("ApiId", "GetApis", "ApiId")?,
-            ..read(
-                "Items",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("ApiId")?),
-                    IdentityField::Selected(path("AuthorizerId")?),
-                ]),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("GetAuthorizers", expanded_correlated("Items", "ApiId", "GetApis", "ApiId", "AuthorizerId", &[], same_token("NextToken")?)?),
     ("GetDomainName", arn_expanded_tagged("$", "DomainNameArn", None, &["DomainNameArn"], ("DomainName", "GetDomainNames", "DomainName"), "Tags")?),
     ("GetDomainNames", arn_tagged("Items", "DomainNameArn", NEXT_TOKEN_UPPER, &["DomainName", "DomainNameArn"], "Tags")?),
 }}
 
 plans! { part_2 {
-    ("GetRoutes", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("ApiId", "GetApis", "ApiId")?,
-            ..read(
-                "Items",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("ApiId")?),
-                    IdentityField::Selected(path("RouteId")?),
-                ]),
-                Scope::Region,
-                same_token("NextToken")?,
-            )?
-        }),
+    ("GetRoutes", expanded_correlated("Items", "ApiId", "GetApis", "ApiId", "RouteId", &[], same_token("NextToken")?)?),
     ("GetVpcLink", key_query_cursor("$", &["VpcLinkId"], Paginator::None, &["VpcLinkId"], Some("Tags"), Some(("VpcLinkId", "GetVpcLinks", "VpcLinkId")))?),
     ("GetVpcLinks", key_query_cursor("Items", &["VpcLinkId"], same_token("NextToken")?, &["VpcLinkId"], Some("Tags"), None)?),
     ("ListPortalProducts", arn_tagged("Items", "PortalProductArn", NEXT_TOKEN_UPPER, &["PortalProductArn", "PortalProductId"], "Tags")?),
@@ -49,7 +24,7 @@ plans! { part_3 {
     ("ListProductRestEndpointPages", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("PortalProductId", "ListPortalProducts", "PortalProductId")?,
-            exclude_response_members: vec![path("Items.Endpoint")?, path("Items.StatusException")?],
+            exclude_response_members: paths(&["Items.Endpoint", "Items.StatusException"])?,
             queryable: vec![path("ProductRestEndpointPageId")?],
             ..super::regional_arn(
                 "Items",

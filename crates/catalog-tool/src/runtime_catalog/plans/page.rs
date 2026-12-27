@@ -53,9 +53,7 @@ fn maximum_value(
         .and_then(|value| value.max_page_size)
         .map(|value| u32::try_from(value).map(|value| Value::Int(i64::from(value))))
         .transpose()
-        .map_err(|_| RuntimeCatalogCompileError::Path {
-            path: "page max_page_size".to_owned(),
-        })
+        .map_err(|_| RuntimeCatalogCompileError::path("page max_page_size"))
 }
 
 fn validate_items(
@@ -68,9 +66,7 @@ fn validate_items(
         {
             Ok(())
         }
-        Some(_) => Err(RuntimeCatalogCompileError::Path {
-            path: "page items".to_owned(),
-        }),
+        Some(_) => Err(RuntimeCatalogCompileError::path("page items")),
         None => Ok(()),
     }
 }
@@ -118,9 +114,7 @@ fn placement(
         (5 | 6, HttpBinding::Payload) if path.len() == 1 => Some((3, encode::field_path(&path))),
         _ => None,
     };
-    let (kind, value) = selected.ok_or(RuntimeCatalogCompileError::Path {
-        path: "page placement".to_owned(),
-    })?;
+    let (kind, value) = selected.ok_or(RuntimeCatalogCompileError::path("page placement"))?;
     encode::map([(1, Value::Int(kind)), (2, value)])
 }
 
@@ -162,9 +156,7 @@ fn response_placement(
         (5 | 6, HttpBinding::Header(name)) if path.len() == 1 => {
             encode::map([(1, Value::Int(2)), (2, Value::Text(name.to_owned()))])
         }
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "page response placement".to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path("page response placement")),
     }
 }
 
@@ -216,9 +208,7 @@ fn page_size_value(
 
 fn missing_page_size(configured: Option<i64>) -> Result<Option<Value>, RuntimeCatalogCompileError> {
     if configured.is_some() {
-        Err(RuntimeCatalogCompileError::Path {
-            path: "page_size descriptor".to_owned(),
-        })
+        Err(RuntimeCatalogCompileError::path("page_size descriptor"))
     } else {
         Ok(None)
     }
@@ -256,13 +246,10 @@ fn validated_max(
         kind,
         "integer" | "long" | "short" | "byte" | "string" | "enum"
     );
-    let max = u32::try_from(value).map_err(|_| RuntimeCatalogCompileError::Path {
-        path: "page validated_max".to_owned(),
-    })?;
+    let max =
+        u32::try_from(value).map_err(|_| RuntimeCatalogCompileError::path("page validated_max"))?;
     if !supported || max == 0 || exceeds_modeled(max, descriptor)? {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "page validated_max".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("page validated_max"));
     }
     Ok(max)
 }
@@ -272,9 +259,7 @@ fn exceeds_modeled(
     descriptor: &Descriptor<'_>,
 ) -> Result<bool, RuntimeCatalogCompileError> {
     let modeled = descriptor.max_page_size.map(u32::try_from).transpose();
-    let modeled = modeled.map_err(|_| RuntimeCatalogCompileError::Path {
-        path: "page exceeds_modeled".to_owned(),
-    })?;
+    let modeled = modeled.map_err(|_| RuntimeCatalogCompileError::path("page exceeds_modeled"))?;
     Ok(modeled.is_some_and(|limit| max > limit))
 }
 

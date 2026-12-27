@@ -1,8 +1,23 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "observabilityadmin", &[
+    inventory!(Region "ListCentralizationRulesForOrganization", "CentralizationRuleSummaries", Id::Arn("RuleArn"), Next,
+    &[
+        "RuleArn", "RuleName", "CreatorAccountId", "CreatedRegion", "TagPropagationStatus",
+        "ContextGraphStatus", "DestinationAccountId", "DestinationRegion",
+    ]),
+    inventory!(Region "ListTelemetryRules", "TelemetryRuleSummaries", Id::Arn("RuleArn"), Next,
+        &["RuleArn", "RuleName", "ResourceType", "TelemetryType"]),
+    inventory!(Region "ListTelemetryRulesForOrganization", "TelemetryRuleSummaries", Id::Arn("RuleArn"), Next,
+        &["RuleArn", "RuleName", "ResourceType", "TelemetryType"]),
+    inventory!(Region "ListTelemetryPipelines", "PipelineSummaries", Id::Arn("Arn"), Next,
+        &["Arn", "Name", "Status"], tags: "Tags"),
+    inventory!(Region "ListS3TableIntegrations", "IntegrationSummaries", Id::Arn("Arn"), Next,
+        &["Arn", "Status"]),
+    inventory!(Region "ListDatasetIntegrations", "DatasetIntegrationSummaries", Id::Arn("Arn"), Next,
+        &["Arn", "RoleArn"]),
+];
     deny(DenyReason::Mutating) => [
         CreateCentralizationRuleForOrganization, CreateDatasetIntegration, CreateS3TableIntegration,
         CreateTelemetryPipeline, CreateConnector, CreateTelemetryRule,
@@ -34,24 +49,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetThirdPartyTelemetryEnrichment, ListConnectors, ListResourcesByConnector,
         ListThirdPartyTelemetryEnrichments,
     ],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListCentralizationRulesForOrganization", "CentralizationRuleSummaries", Id::Arn("RuleArn"), Next,
-    &[
-        "RuleArn", "RuleName", "CreatorAccountId", "CreatedRegion", "TagPropagationStatus",
-        "ContextGraphStatus", "DestinationAccountId", "DestinationRegion",
-    ]),
-    inventory!(Region "ListTelemetryRules", "TelemetryRuleSummaries", Id::Arn("RuleArn"), Next,
-        &["RuleArn", "RuleName", "ResourceType", "TelemetryType"]),
-    inventory!(Region "ListTelemetryRulesForOrganization", "TelemetryRuleSummaries", Id::Arn("RuleArn"), Next,
-        &["RuleArn", "RuleName", "ResourceType", "TelemetryType"]),
-    inventory!(Region "ListTelemetryPipelines", "PipelineSummaries", Id::Arn("Arn"), Next,
-        &["Arn", "Name", "Status"], tags: "Tags"),
-    inventory!(Region "ListS3TableIntegrations", "IntegrationSummaries", Id::Arn("Arn"), Next,
-        &["Arn", "Status"]),
-    inventory!(Region "ListDatasetIntegrations", "DatasetIntegrationSummaries", Id::Arn("Arn"), Next,
-        &["Arn", "RoleArn"]),
-];
-
-define_overlay!("observabilityadmin", GROUPS, RESOURCES);
+}

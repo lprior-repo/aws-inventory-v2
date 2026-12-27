@@ -45,10 +45,10 @@ const CFN: &[CfnMapping<'static>] = crate::kind_map::source::canonical_rows![
 ];
 
 const API: &[ApiOnlyMapping<'static>] = api_only_rows![
-    "AWS::ApiOnly::QuickSightApp" => "Pinned QuickSight ListApps returns account-owned AppId/Arn/name/visibility/timestamps, not application contents. No App CFN type exists in the pinned catalog.",
-    "AWS::ApiOnly::SWFDomain" => "SWF registered or deprecated account-owned domain metadata; returned ARN identifies the domain. No SWF domain CFN type exists in the pinned catalog.",
-    "AWS::ApiOnly::SWFActivityType" => "SWF registered or deprecated activity type identified by bound domain plus type name/version; not an execution or activity payload.",
-    "AWS::ApiOnly::SWFWorkflowType" => "SWF registered or deprecated workflow type identified by bound domain plus type name/version; not an execution or workflow history.",
+    QuickSightApp => "Pinned QuickSight ListApps returns account-owned AppId/Arn/name/visibility/timestamps, not application contents. No App CFN type exists in the pinned catalog.",
+    SWFDomain => "SWF registered or deprecated account-owned domain metadata; returned ARN identifies the domain. No SWF domain CFN type exists in the pinned catalog.",
+    SWFActivityType => "SWF registered or deprecated activity type identified by bound domain plus type name/version; not an execution or activity payload.",
+    SWFWorkflowType => "SWF registered or deprecated workflow type identified by bound domain plus type name/version; not an execution or workflow history.",
 ];
 
 const OPERATIONS: &[OperationMapping<'static>] = operation_rows![

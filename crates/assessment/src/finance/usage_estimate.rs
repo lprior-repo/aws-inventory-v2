@@ -213,23 +213,56 @@ fn usage_timestamp(
     })
 }
 
+fn validate_query_scope(
+    observed: &Cur2Line<'_>,
+    index: &PriceIndex,
+    region: &Region,
+    partition: Partition,
+    mapping_partition: Partition,
+) -> Result<(), Cur2UsageEstimateError> {
+    if observed.line_item_type() != "Usage" {
+        return Err(Cur2UsageEstimateError::NotUsage);
+    }
+    let observed_region = Region::parse(observed.normalized().region())
+        .map_err(|_| Cur2UsageEstimateError::InvalidRegion)?;
+    if region != &observed_region {
+        return Err(Cur2UsageEstimateError::RegionMismatch);
+    }
+    if partition != mapping_partition || index.partition() != mapping_partition {
+        return Err(Cur2UsageEstimateError::PartitionMismatch);
+    }
+    Ok(())
+}
+
+fn usage_start(observed: &Cur2Line<'_>) -> Result<UsageTimestamp, Cur2UsageEstimateError> {
+    let start = usage_timestamp(
+        observed.usage_interval().start(),
+        Cur2UsageEstimateError::InvalidUsageStart,
+    )?;
+    if start.has_fractional_second {
+        return Err(Cur2UsageEstimateError::InvalidUsageStart);
+    }
+    Ok(start)
+}
+
+fn dimensions_bind_service(dimensions: &[(&str, &str)], region: &str, service_code: &str) -> bool {
+    exact_dimension(dimensions, "regionCode", region)
+        && exact_dimension(dimensions, "servicecode", service_code)
+}
+
 fn usage_query_start(
     observed: &Cur2Line<'_>,
     index: &PriceIndex,
     query: ItemRateQuery<'_>,
     mapping: UsageRateMapping<'_>,
 ) -> Result<UsageTimestamp, Cur2UsageEstimateError> {
-    if observed.line_item_type() != "Usage" {
-        return Err(Cur2UsageEstimateError::NotUsage);
-    }
-    let region = Region::parse(observed.normalized().region())
-        .map_err(|_| Cur2UsageEstimateError::InvalidRegion)?;
-    if query.region != &region {
-        return Err(Cur2UsageEstimateError::RegionMismatch);
-    }
-    if query.partition != mapping.partition || index.partition() != mapping.partition {
-        return Err(Cur2UsageEstimateError::PartitionMismatch);
-    }
+    validate_query_scope(
+        observed,
+        index,
+        query.region,
+        query.partition,
+        mapping.partition,
+    )?;
     if mapping.cur_service != observed.normalized().service()
         || query.service_code != mapping.price_service_code
         || mapping.usage != observed.normalized().usage()
@@ -248,21 +281,14 @@ fn usage_query_start(
     {
         return Err(Cur2UsageEstimateError::CandidateMismatch);
     }
-    if !exact_dimension(
+    if !dimensions_bind_service(
         query.dimensions,
-        "regionCode",
         observed.normalized().region(),
-    ) || !exact_dimension(query.dimensions, "servicecode", query.service_code)
-    {
+        query.service_code,
+    ) {
         return Err(Cur2UsageEstimateError::ServiceMismatch);
     }
-    let start = usage_timestamp(
-        observed.usage_interval().start(),
-        Cur2UsageEstimateError::InvalidUsageStart,
-    )?;
-    if start.has_fractional_second {
-        return Err(Cur2UsageEstimateError::InvalidUsageStart);
-    }
+    let start = usage_start(observed)?;
     if query.at != start.instant {
         return Err(Cur2UsageEstimateError::UsageStartMismatch);
     }
@@ -303,17 +329,13 @@ fn validate_storage_mapping(
     query: StorageQuery<'_>,
     mapping: StorageRateMapping<'_>,
 ) -> Result<(), Cur2UsageEstimateError> {
-    if observed.line_item_type() != "Usage" {
-        return Err(Cur2UsageEstimateError::NotUsage);
-    }
-    let region = Region::parse(observed.normalized().region())
-        .map_err(|_| Cur2UsageEstimateError::InvalidRegion)?;
-    if query.region != &region {
-        return Err(Cur2UsageEstimateError::RegionMismatch);
-    }
-    if query.partition != mapping.partition || index.partition() != mapping.partition {
-        return Err(Cur2UsageEstimateError::PartitionMismatch);
-    }
+    validate_query_scope(
+        observed,
+        index,
+        query.region,
+        query.partition,
+        mapping.partition,
+    )?;
     if query.service_code != mapping.price_service_code
         || mapping.cur_service != observed.normalized().service()
         || mapping.capacity_sku != query.capacity_sku
@@ -342,8 +364,11 @@ fn validate_storage_mapping(
         query.throughput_dimensions,
     ];
     if !dimension_sets.into_iter().all(|dimensions| {
-        exact_dimension(dimensions, "regionCode", observed.normalized().region())
-            && exact_dimension(dimensions, "servicecode", query.service_code)
+        dimensions_bind_service(
+            dimensions,
+            observed.normalized().region(),
+            query.service_code,
+        )
     }) {
         return Err(Cur2UsageEstimateError::ServiceMismatch);
     }
@@ -357,13 +382,7 @@ pub fn estimate_cur2_storage<'line, 'data, 'index, 'mapping>(
     mapping: StorageRateMapping<'mapping>,
 ) -> Result<Cur2StorageEstimate<'line, 'data, 'index>, Cur2UsageEstimateError> {
     validate_storage_mapping(observed, index, query, mapping)?;
-    let start = usage_timestamp(
-        observed.usage_interval().start(),
-        Cur2UsageEstimateError::InvalidUsageStart,
-    )?;
-    if start.has_fractional_second {
-        return Err(Cur2UsageEstimateError::InvalidUsageStart);
-    }
+    let start = usage_start(observed)?;
     let end = usage_timestamp(
         observed.usage_interval().end(),
         Cur2UsageEstimateError::InvalidUsageEnd,
@@ -374,7 +393,7 @@ pub fn estimate_cur2_storage<'line, 'data, 'index, 'mapping>(
     if query.at != start.instant {
         return Err(Cur2UsageEstimateError::UsageStartMismatch);
     }
-    if observed.currency() != mapping.currency || query.currency != mapping.currency {
+    if observed.currency() != mapping.currency {
         return Err(Cur2UsageEstimateError::CurrencyMismatch);
     }
     let capacity = UsageQuantity::new(mapping.capacity_unit, observed.usage_amount())?;
@@ -391,6 +410,19 @@ pub fn estimate_cur2_storage<'line, 'data, 'index, 'mapping>(
     Ok(Cur2StorageEstimate { observed, estimate })
 }
 
+fn priced_offer_interval(
+    observed: &Cur2Line<'_>,
+    start: UsageTimestamp,
+    interval: &crate::prices::p02::EffectiveInterval,
+) -> Result<(), Cur2UsageEstimateError> {
+    interval_is_priced_by_one_rate(
+        observed,
+        start.instant,
+        interval.starts_at(),
+        interval.ends_at(),
+    )
+}
+
 pub fn estimate_cur2_usage<'line, 'data, 'index, 'query>(
     observed: &'line Cur2Line<'data>,
     index: &'index PriceIndex,
@@ -400,19 +432,10 @@ pub fn estimate_cur2_usage<'line, 'data, 'index, 'query>(
     let start = usage_query_start(observed, index, query, mapping)?;
     let quantity = UsageQuantity::new(mapping.unit, observed.usage_amount())?;
     let offer_estimate = price_item_quantity(index, query, quantity)?;
-    interval_is_priced_by_one_rate(
+    priced_offer_interval(
         observed,
-        start.instant,
-        offer_estimate
-            .selected()
-            .rate()
-            .effective_interval()
-            .starts_at(),
-        offer_estimate
-            .selected()
-            .rate()
-            .effective_interval()
-            .ends_at(),
+        start,
+        &offer_estimate.selected().rate().effective_interval(),
     )?;
     Ok(Cur2UsageEstimate {
         observed,
@@ -429,19 +452,10 @@ pub fn estimate_cur2_usage_tiered<'line, 'data, 'index, 'query>(
     let start = usage_query_start(observed, index, query, mapping)?;
     let quantity = UsageQuantity::new(mapping.unit, observed.usage_amount())?;
     let offer_estimate = price_item_tiered_quantity(index, query, quantity)?;
-    interval_is_priced_by_one_rate(
+    priced_offer_interval(
         observed,
-        start.instant,
-        offer_estimate
-            .selected()
-            .rate()
-            .effective_interval()
-            .starts_at(),
-        offer_estimate
-            .selected()
-            .rate()
-            .effective_interval()
-            .ends_at(),
+        start,
+        &offer_estimate.selected().rate().effective_interval(),
     )?;
     Ok(Cur2TieredUsageEstimate {
         observed,

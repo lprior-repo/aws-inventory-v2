@@ -437,11 +437,11 @@ fn requested_budget(
         ToolMethod::History => ToolBudget::history_default(),
         ToolMethod::NamedQuery => ToolBudget::named_query_default(),
     };
-    Ok(ToolBudget {
-        max_rows: number(arguments, "limit", defaults.max_rows)?,
-        max_bytes: number(arguments, "max_bytes", defaults.max_bytes)?,
-        deadline_ms: number(arguments, "deadline_ms", defaults.deadline_ms)?,
-    })
+    Ok(ToolBudget::new(
+        number(arguments, "limit", defaults.max_rows)?,
+        number(arguments, "max_bytes", defaults.max_bytes)?,
+        number(arguments, "deadline_ms", defaults.deadline_ms)?,
+    ))
 }
 
 fn number<T>(

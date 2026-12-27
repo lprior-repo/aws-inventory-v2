@@ -1,8 +1,10 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "migrationhuborchestrator", &[
+    inventory!(HomeRegion "ListWorkflows", "migrationWorkflowSummary", Id::Key(&["id"]), LowerNext,
+    &["id", "name", "templateId", "adsApplicationConfigurationName", "status"]),
+];
     deny(DenyReason::Mutating) => [
         CreateTemplate, CreateWorkflow, CreateWorkflowStep, CreateWorkflowStepGroup, DeleteTemplate,
         DeleteWorkflow, DeleteWorkflowStep, DeleteWorkflowStepGroup, RetryWorkflowStep,
@@ -20,11 +22,4 @@ const GROUPS: &[Group] = decision_groups! {
     context("templateId, stepGroupId") => [ListTemplateSteps],
     context("workflowId") => [ListWorkflowStepGroups],
     context("workflowId, stepGroupId") => [ListWorkflowSteps],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(HomeRegion "ListWorkflows", "migrationWorkflowSummary", Id::Key(&["id"]), LowerNext,
-    &["id", "name", "templateId", "adsApplicationConfigurationName", "status"]),
-];
-
-define_overlay!("migrationhuborchestrator", GROUPS, RESOURCES);
+}

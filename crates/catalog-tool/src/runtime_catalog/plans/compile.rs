@@ -133,9 +133,7 @@ fn prepare_plan<'p, 'a>(
         service_name: service.name()?,
         service,
         operation,
-        endpoint: endpoint.ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: callable.service().to_owned(),
-        })?,
+        endpoint: endpoint.ok_or_else(|| RuntimeCatalogCompileError::path(callable.service()))?,
         protocol: protocol(service)?,
     })
 }
@@ -160,9 +158,7 @@ fn operation_kind<'p>(
         let parent = endpoint
             .parents
             .first()
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: callable.service().to_owned(),
-            })?;
+            .ok_or_else(|| RuntimeCatalogCompileError::path(callable.service()))?;
         let operation = parent.operation.as_str();
         return mapped(operation).ok_or_else(|| missing(operation));
     }
@@ -179,9 +175,7 @@ fn operation_kind<'p>(
                     && !candidate.plan().endpoint_discovery
             })
             .find_map(|candidate| mapped(candidate.operation()))
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: callable.service().to_owned(),
-            });
+            .ok_or_else(|| RuntimeCatalogCompileError::path(callable.service()));
     }
     mapped(callable.operation()).ok_or_else(|| missing(callable.operation()))
 }

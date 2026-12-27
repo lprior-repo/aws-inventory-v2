@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "neptunedata";
     deny(DenyReason::Mutating) => [
         CancelGremlinQuery, CancelIndexRebuild, CancelLoaderJob, CancelMLDataProcessingJob,
         CancelMLModelTrainingJob, CancelMLModelTransformJob, CancelOpenCypherQuery,
@@ -21,6 +19,4 @@ const GROUPS: &[Group] = decision_groups! {
         ListMLModelTrainingJobs, ListMLModelTransformJobs, ListOpenCypherQueries,
     ],
     deny(DenyReason::Content) => [GetPropertygraphStream, GetSparqlStream],
-};
-
-define_overlay!("neptunedata", GROUPS, &[]);
+}

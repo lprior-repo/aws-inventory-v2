@@ -11,12 +11,7 @@ plans! { part_1 {
     ("ListAgentStatuses", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("InstanceId", "ListInstances", "Id")?,
-            fixed: [(
-                path("AgentStatusTypes")?,
-                FixedValue::List(vec![FixedValue::String("CUSTOM".to_owned())]),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_list("AgentStatusTypes", &["CUSTOM"])?,
             queryable: vec![path("Arn")?],
             ..read(
                 "AgentStatusSummaryList",

@@ -193,13 +193,9 @@ pub enum CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            CheckId::UnusedFunctionHygiene => "wlambda02.unused_function_hygiene",
-            CheckId::UnreferencedPublishedVersion => "wlambda02.unreferenced_published_version",
-        }
-    }
+labels! { CheckId(&self)
+    UnusedFunctionHygiene => "wlambda02.unused_function_hygiene",
+    UnreferencedPublishedVersion => "wlambda02.unreferenced_published_version",
 }
 
 #[cfg(not(inventory_verus))]

@@ -304,8 +304,7 @@ pub fn allocate_accounts<'source, 'data>(
     }
     if contributions.iter().any(|contribution| {
         let key = contribution.key();
-        !valid_grouping_identity(key.service())
-            || !(key.region().is_empty() || valid_grouping_identity(key.region()))
+        !valid_grouping_fields(key.service(), key.region(), true)
     }) {
         return Err(AccountAllocationError::InvalidGroupingIdentity);
     }
@@ -325,21 +324,20 @@ pub fn allocate_account_charges<'a>(
     if charges.len() > MAX_ACCOUNT_ALLOCATION_LINES {
         return Err(AccountAllocationError::TooManyLines);
     }
-    let mut entries = Vec::new();
     if charges
         .iter()
         .any(|charge| !valid_account_id(charge.payer_account))
     {
         return Err(AccountAllocationError::InvalidPayerIdentity);
     }
-    if charges.iter().any(|charge| {
-        !valid_grouping_identity(charge.service) || !valid_grouping_identity(charge.region)
-    }) {
+    if charges
+        .iter()
+        .any(|charge| !valid_grouping_fields(charge.service, charge.region, false))
+    {
         return Err(AccountAllocationError::InvalidGroupingIdentity);
     }
-    entries
-        .try_reserve_exact(charges.len())
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    let mut entries =
+        crate::try_vec_exact(charges.len(), AccountAllocationError::AllocationFailure)?;
     for charge in charges {
         entries.push(entry_for(charge));
     }
@@ -350,6 +348,11 @@ fn valid_grouping_identity(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_ACCOUNT_SOURCE_ID_BYTES
         && !value.bytes().any(|byte| byte.is_ascii_control())
+}
+
+fn valid_grouping_fields(service: &str, region: &str, region_may_be_empty: bool) -> bool {
+    valid_grouping_identity(service)
+        && ((region_may_be_empty && region.is_empty()) || valid_grouping_identity(region))
 }
 
 fn entry_for<'data, 'source>(charge: &AccountCharge<'source, 'data>) -> Entry<'data, 'source> {
@@ -497,13 +500,7 @@ fn account_end(
         let Some(next) = categories.get(end) else {
             break;
         };
-        if next.period != first.period
-            || next.payer_account != first.payer_account
-            || next.service != first.service
-            || next.region != first.region
-            || next.currency != first.currency
-            || next.account != first.account
-        {
+        if account_scope_key(next) != account_scope_key(first) || next.account != first.account {
             break;
         }
         end = end.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
@@ -541,17 +538,22 @@ fn scope_end(
         let Some(next) = categories.get(end) else {
             break;
         };
-        if next.period != first.period
-            || next.payer_account != first.payer_account
-            || next.service != first.service
-            || next.region != first.region
-            || next.currency != first.currency
-        {
+        if account_scope_key(next) != account_scope_key(first) {
             break;
         }
         end = end.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
     }
     Ok(end)
+}
+
+fn account_scope_key<'data>(total: &AccountCategoryTotal<'data, '_>) -> ScopeKey<'data> {
+    ScopeKey {
+        period: total.period,
+        payer_account: total.payer_account,
+        service: total.service,
+        region: total.region,
+        currency: total.currency,
+    }
 }
 
 fn push_scope<'data, 'source>(

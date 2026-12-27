@@ -1,8 +1,10 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "launch-wizard", &[
+    inventory!(Region "ListDeployments", "deployments", Id::Key(&["id"]), LowerNext,
+    &["id", "name", "workloadName", "patternName", "status"]),
+];
     deny(DenyReason::Mutating) => [
         CreateDeployment, DeleteDeployment, TagResource, UntagResource, UpdateDeployment,
     ],
@@ -16,11 +18,4 @@ const GROUPS: &[Group] = decision_groups! {
     ],
     context("resourceArn") => [ListTagsForResource],
     summary => [ListWorkloads],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListDeployments", "deployments", Id::Key(&["id"]), LowerNext,
-    &["id", "name", "workloadName", "patternName", "status"]),
-];
-
-define_overlay!("launch-wizard", GROUPS, RESOURCES);
+}

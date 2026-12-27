@@ -546,12 +546,33 @@ fn record_name<'a>(record: &'a [u8], path: &KindNamePath) -> Result<Option<&'a s
     }
 }
 
-fn read_histories<'a>(
+trait HistoryEvidenceKey {
+    fn history_key(&self, partition: Partition) -> ResourceKeyRef<'_>;
+}
+
+impl HistoryEvidenceKey for HistoryEvidence<'_> {
+    fn history_key(&self, partition: Partition) -> ResourceKeyRef<'_> {
+        history_key(self.identity.identity(), partition)
+    }
+}
+
+impl HistoryEvidenceKey for TagEvidence<'_> {
+    fn history_key(&self, partition: Partition) -> ResourceKeyRef<'_> {
+        tag_history_key(&self.history, partition)
+    }
+}
+
+fn read_history_section<'a, T>(
     snapshot: &'a Snapshot<'_>,
+    kind: SectionKind,
     partition: Partition,
     cancel: &CancellationToken,
-) -> Result<Vec<HistoryEvidence<'a>>, RelationError> {
-    let Some(section) = snapshot.section(SectionKind::History) else {
+    mut decode: impl FnMut(&'a [u8]) -> Result<T, QueryError>,
+) -> Result<Vec<T>, RelationError>
+where
+    T: HistoryEvidenceKey,
+{
+    let Some(section) = snapshot.section(kind) else {
         return Ok(Vec::new());
     };
     let count = usize::try_from(section.frame.count).map_err(|_| QueryError::ResourceLimit)?;
@@ -564,44 +585,43 @@ fn read_histories<'a>(
     {
         return Err(QueryError::MalformedSnapshot.into());
     }
-    let mut histories = crate::try_vec_exact(count, QueryError::Allocation)?;
+    let mut entries = crate::try_vec_exact(count, QueryError::Allocation)?;
     for _ in 0..count {
         if cancel.is_cancelled() {
             return Err(RelationError::Cancelled);
         }
         let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
-        let identity =
-            ObservationHistory::decode(bytes).map_err(|_| QueryError::MalformedSnapshot)?;
-        CloudResourceRef::from_legacy_parts(
-            partition,
-            identity.identity().account(),
-            identity.identity().region(),
-            identity.identity().kind(),
-            identity.identity().id(),
-        )
-        .map_err(|_| QueryError::MalformedSnapshot)?;
-        histories.push(HistoryEvidence { identity });
+        entries.push(decode(bytes)?);
     }
     if decoder.position() != section.bytes.len() {
         return Err(QueryError::MalformedSnapshot.into());
     }
-    histories.sort_unstable_by(|left, right| {
-        history_key(left.identity.identity(), partition)
-            .cmp(&history_key(right.identity.identity(), partition))
+    entries.sort_unstable_by(|left, right| {
+        left.history_key(partition)
+            .cmp(&right.history_key(partition))
     });
-    if histories
-        .windows(2)
-        .any(|pair| match (pair.first(), pair.get(1)) {
-            (Some(left), Some(right)) => {
-                history_key(left.identity.identity(), partition)
-                    == history_key(right.identity.identity(), partition)
-            }
-            _ => false,
+    if entries.windows(2).any(|pair| {
+        pair.first().zip(pair.get(1)).is_some_and(|(left, right)| {
+            left.history_key(partition) == right.history_key(partition)
         })
-    {
+    }) {
         return Err(QueryError::MalformedSnapshot.into());
     }
-    Ok(histories)
+    Ok(entries)
+}
+
+fn read_histories<'a>(
+    snapshot: &'a Snapshot<'_>,
+    partition: Partition,
+    cancel: &CancellationToken,
+) -> Result<Vec<HistoryEvidence<'a>>, RelationError> {
+    read_history_section(snapshot, SectionKind::History, partition, cancel, |bytes| {
+        let identity =
+            ObservationHistory::decode(bytes).map_err(|_| QueryError::MalformedSnapshot)?;
+        let key = identity.identity();
+        validate_history_key(partition, key.account(), key.region(), key.kind(), key.id())?;
+        Ok(HistoryEvidence { identity })
+    })
 }
 
 fn read_tag_histories<'a>(
@@ -609,55 +629,30 @@ fn read_tag_histories<'a>(
     partition: Partition,
     cancel: &CancellationToken,
 ) -> Result<Vec<TagEvidence<'a>>, RelationError> {
-    let Some(section) = snapshot.section(SectionKind::Tags) else {
-        return Ok(Vec::new());
-    };
-    let count = usize::try_from(section.frame.count).map_err(|_| QueryError::ResourceLimit)?;
-    if count > MAX_RESOURCES {
-        return Err(QueryError::ResourceLimit.into());
-    }
-    let mut decoder = minicbor::Decoder::new(section.bytes);
-    if decoder.array().map_err(|_| QueryError::MalformedSnapshot)?
-        != Some(u64::try_from(count).map_err(|_| QueryError::ResourceLimit)?)
-    {
-        return Err(QueryError::MalformedSnapshot.into());
-    }
-    let mut histories = crate::try_vec_exact(count, QueryError::Allocation)?;
-    for _ in 0..count {
-        if cancel.is_cancelled() {
-            return Err(RelationError::Cancelled);
-        }
-        let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
+    read_history_section(snapshot, SectionKind::Tags, partition, cancel, |bytes| {
         let history = TagHistory::decode(bytes).map_err(|_| QueryError::MalformedSnapshot)?;
-        CloudResourceRef::from_legacy_parts(
+        let key = history.resource();
+        validate_history_key(
             partition,
-            history.resource().account.as_str(),
-            history.resource().region.as_str(),
-            history.resource().kind.as_str(),
-            history.resource().id.as_str(),
-        )
-        .map_err(|_| QueryError::MalformedSnapshot)?;
-        histories.push(TagEvidence { history });
-    }
-    if decoder.position() != section.bytes.len() {
-        return Err(QueryError::MalformedSnapshot.into());
-    }
-    histories.sort_unstable_by(|left, right| {
-        tag_history_key(&left.history, partition).cmp(&tag_history_key(&right.history, partition))
-    });
-    if histories
-        .windows(2)
-        .any(|pair| match (pair.first(), pair.get(1)) {
-            (Some(left), Some(right)) => {
-                tag_history_key(&left.history, partition)
-                    == tag_history_key(&right.history, partition)
-            }
-            _ => false,
-        })
-    {
-        return Err(QueryError::MalformedSnapshot.into());
-    }
-    Ok(histories)
+            key.account.as_str(),
+            key.region.as_str(),
+            key.kind.as_str(),
+            key.id.as_str(),
+        )?;
+        Ok(TagEvidence { history })
+    })
+}
+
+fn validate_history_key(
+    partition: Partition,
+    account: &str,
+    region: &str,
+    kind: &str,
+    id: &str,
+) -> Result<(), QueryError> {
+    CloudResourceRef::from_legacy_parts(partition, account, region, kind, id)
+        .map(|_| ())
+        .map_err(|_| QueryError::MalformedSnapshot)
 }
 
 fn find_history<'h, 's>(

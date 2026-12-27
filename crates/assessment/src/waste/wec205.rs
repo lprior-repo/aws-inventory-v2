@@ -8,13 +8,9 @@ pub enum PolicyId {
     OverprovisionedAsgFloor,
 }
 
-impl PolicyId {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::UnusedCapacityReservation => "ec2.unused_capacity_reservation",
-            Self::OverprovisionedAsgFloor => "ec2.overprovisioned_asg_floor",
-        }
-    }
+labels! { PolicyId(self)
+    UnusedCapacityReservation => "ec2.unused_capacity_reservation",
+    OverprovisionedAsgFloor => "ec2.overprovisioned_asg_floor",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

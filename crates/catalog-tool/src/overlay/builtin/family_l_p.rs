@@ -2,7 +2,7 @@ mod policy;
 
 macro_rules! decision_groups {
     ($($action:ident $(($reason:expr))? => [$($op:ident),+ $(,)?],)*) => {
-        &[$(Group::$action(&[$(stringify!($op)),+] $(, $reason)?)),*]
+        &[$(super::policy::Group::$action(&[$(stringify!($op)),+] $(, $reason)?)),*]
     };
 }
 
@@ -24,11 +24,15 @@ macro_rules! inventory {
 }
 
 macro_rules! define_overlay {
-    ($service:literal, $groups:ident, $resources:expr) => {
-        pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-            super::policy::compile($service, $groups, $resources)
+    ($service:literal $(, $resources:expr)?; $($decisions:tt)*) => {
+        pub(super) fn overlay() -> Result<$crate::overlay::ServiceOverlay, $crate::overlay::NameError> {
+            const GROUPS: &[super::policy::Group] = decision_groups! { $($decisions)* };
+            const RESOURCES: &[super::policy::Resource] = define_overlay!(@resources $($resources)?);
+            super::policy::compile($service, GROUPS, RESOURCES)
         }
     };
+    (@resources $items:expr) => { $items };
+    (@resources) => { &[] };
 }
 
 macro_rules! services {

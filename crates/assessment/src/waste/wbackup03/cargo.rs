@@ -9,13 +9,9 @@ pub enum CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            CheckId::StaleAmiBackingChain => "backup.stale_ami_backing_chain",
-            CheckId::DuplicatePolicySchedules => "backup.duplicate_policy_schedules",
-        }
-    }
+labels! { CheckId(self)
+    StaleAmiBackingChain => "backup.stale_ami_backing_chain",
+    DuplicatePolicySchedules => "backup.duplicate_policy_schedules",
 }
 
 #[cfg(not(inventory_verus))]

@@ -927,12 +927,9 @@ impl ScopeIdentity {
         Ok(self)
     }
 
-    pub fn bindings(&self) -> &[u8] {
-        &self.bindings
-    }
-
-    pub fn context(&self) -> &[u8] {
-        &self.context
+    read_fields! {
+        borrow bindings: &[u8];
+        borrow context: &[u8];
     }
 
     pub fn is_unavailable(&self) -> bool {

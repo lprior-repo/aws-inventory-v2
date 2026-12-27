@@ -339,37 +339,24 @@ fn classify_bill_region(region: &str) -> decision::RegionClass<'_> {
 }
 
 fn identity_for_bill_class<'a>(class: decision::RegionClass<'a>) -> RegionIdentity<'a> {
-    match class {
-        decision::RegionClass::Unknown => RegionIdentity {
-            kind: RegionKind::UnknownRegion,
-        },
-        decision::RegionClass::Global => RegionIdentity {
-            kind: RegionKind::Global,
-        },
-        decision::RegionClass::Regional(value) => RegionIdentity {
-            kind: RegionKind::Regional(value),
-        },
-        decision::RegionClass::Unallocated => RegionIdentity {
-            kind: RegionKind::Unallocated,
-        },
-    }
+    let kind = match class {
+        decision::RegionClass::Unknown => RegionKind::UnknownRegion,
+        decision::RegionClass::Global => RegionKind::Global,
+        decision::RegionClass::Regional(value) => RegionKind::Regional(value),
+        decision::RegionClass::Unallocated => RegionKind::Unallocated,
+    };
+    RegionIdentity { kind }
 }
 
 fn identity_for_class<'a>(
     class: decision::RegionClass<'a>,
 ) -> Result<RegionIdentity<'a>, RegionAllocationError> {
     match class {
-        decision::RegionClass::Unknown => Ok(RegionIdentity {
-            kind: RegionKind::UnknownRegion,
-        }),
-        decision::RegionClass::Global => Ok(RegionIdentity {
-            kind: RegionKind::Global,
-        }),
-        decision::RegionClass::Regional(value) if RegionId::is_valid(value) => Ok(RegionIdentity {
-            kind: RegionKind::Regional(value),
-        }),
-        decision::RegionClass::Regional(_) => Err(RegionAllocationError::InvalidRegion),
+        decision::RegionClass::Regional(value) if !RegionId::is_valid(value) => {
+            Err(RegionAllocationError::InvalidRegion)
+        }
         decision::RegionClass::Unallocated => Err(RegionAllocationError::InvalidRegion),
+        _ => Ok(identity_for_bill_class(class)),
     }
 }
 

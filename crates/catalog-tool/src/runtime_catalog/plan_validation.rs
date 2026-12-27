@@ -52,9 +52,7 @@ fn validate_identity(
         Some(
             value @ (Identity::Choice(_) | Identity::CorrelatedKey(_) | Identity::MapArn { .. }),
         ) => super::selection::validate_identity(service, operation, item, value),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "identity".to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path("identity")),
     }
 }
 
@@ -98,9 +96,7 @@ fn selected_target(
     }
     match model_path::kind(service, item)? {
         "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean" => Ok(item),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path(path)),
     }
 }
 
@@ -111,9 +107,7 @@ fn text_target(
 ) -> Result<(), RuntimeCatalogCompileError> {
     match model_path::kind(service, target)? {
         "string" | "enum" => Ok(()),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path(path)),
     }
 }
 
@@ -125,9 +119,7 @@ fn scalar_target(
     let target = selected_target(service, item, path)?;
     match model_path::kind(service, target)? {
         "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean" => Ok(()),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path(path)),
     }
 }
 
@@ -154,9 +146,7 @@ fn validate_purpose_paths(
 ) -> Result<(), RuntimeCatalogCompileError> {
     if operation.paginator()?.is_some() && overlay.page_size.is_some() {
         let page_size = operation.paginator()?.and_then(|page| page.page_size);
-        let path = page_size.ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: "page_size".to_owned(),
-        })?;
+        let path = page_size.ok_or_else(|| RuntimeCatalogCompileError::path("page_size"))?;
         model_path::resolve(service, operation.input()?, path)?;
     }
     Ok(())
@@ -175,9 +165,7 @@ pub(super) fn validate_binding_alternatives(
                 .any(|prior| prior.operation == alternative.operation)
         })
     {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path));
     }
     Ok(())
 }

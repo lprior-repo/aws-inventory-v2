@@ -50,9 +50,9 @@ pub(super) fn compile(
 
 fn validate_emission_count(overlay: &OperationOverlay) -> Result<(), RuntimeCatalogCompileError> {
     if overlay.additional_resources.len() >= MAX_RESOURCE_EMISSIONS {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "additional resources count".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(
+            "additional resources count",
+        ));
     }
     Ok(())
 }
@@ -132,9 +132,10 @@ fn validate_emission_key<'a>(
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
         || !keys.insert(emission.key.as_str())
     {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: format!("emission key {}", emission.key),
-        });
+        return Err(RuntimeCatalogCompileError::path(format!(
+            "emission key {}",
+            emission.key
+        )));
     }
     Ok(())
 }
@@ -145,9 +146,7 @@ fn get_emission_kind<'a>(
 ) -> Result<&'a str, RuntimeCatalogCompileError> {
     ctx.kinds
         .additional_emission_kind(ctx.service_name, ctx.operation_name, &emission.key)
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: format!("emission kind {}", emission.key),
-        })
+        .ok_or_else(|| RuntimeCatalogCompileError::path(format!("emission kind {}", emission.key)))
 }
 
 fn compute_emitted_kinds<'a>(emission: &'a ResourceEmission, kind: &'a str) -> BTreeSet<&'a str> {
@@ -168,9 +167,9 @@ fn check_duplicate_kinds(
 ) -> Result<(), RuntimeCatalogCompileError> {
     for kind in emitted {
         if seen_kinds.contains(kind) {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: format!("duplicate emission kind {kind}"),
-            });
+            return Err(RuntimeCatalogCompileError::path(format!(
+                "duplicate emission kind {kind}"
+            )));
         }
     }
     Ok(())
@@ -188,9 +187,9 @@ fn validate_reviewed_count(
         .filter(|row| row.service == service_name && row.operation == operation_name)
         .count();
     if reviewed != overlay.additional_resources.len() {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "reviewed additional resources count".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(
+            "reviewed additional resources count",
+        ));
     }
     Ok(())
 }

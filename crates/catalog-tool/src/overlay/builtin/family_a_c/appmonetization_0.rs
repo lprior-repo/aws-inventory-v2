@@ -1,20 +1,14 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 plans! { part_0 {
     ("ListApps", arn_query("apps", "arn", NEXT_TOKEN, &["arn", "appId", "name"])?),
     ("ListOneTimePrices", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("appId", "ListApps", "appId")?,
-            fixed: [(path("scope")?, FixedValue::String("live".to_owned()))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_string("scope", "live")?,
             ..read(
                 "oneTimePrices",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("appId")?),
-                    IdentityField::Selected(path("oneTimePriceId")?),
-                ]),
+                correlated(&["appId"], &["oneTimePriceId"])?,
                 Scope::Region,
                 same_token("nextToken")?,
             )?
@@ -22,15 +16,10 @@ plans! { part_0 {
     ("ListPlans", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("appId", "ListApps", "appId")?,
-            fixed: [(path("scope")?, FixedValue::String("live".to_owned()))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_string("scope", "live")?,
             ..read(
                 "plans",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("appId")?),
-                    IdentityField::Selected(path("planId")?),
-                ]),
+                correlated(&["appId"], &["planId"])?,
                 Scope::Region,
                 same_token("nextToken")?,
             )?

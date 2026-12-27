@@ -1,27 +1,7 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
-    deny(DenyReason::Mutating) => [
-        CancelBatchJobExecution, CreateApplication, CreateDataSetExportTask,
-        CreateDataSetImportTask, CreateDeployment, CreateEnvironment, DeleteApplication,
-        DeleteApplicationFromEnvironment, DeleteEnvironment, StartApplication, StartBatchJob,
-        StopApplication, TagResource, UntagResource, UpdateApplication, UpdateEnvironment,
-    ],
-    deny(DenyReason::Content) => [GetApplication, GetApplicationVersion, GetDataSetDetails],
-    context("applicationId, executionId") => [GetBatchJobExecution, ListBatchJobRestartPoints],
-    context("applicationId, taskId") => [GetDataSetExportTask, GetDataSetImportTask],
-    context("deploymentId, applicationId") => [GetDeployment],
-    summary => [GetSignedBluinsightsUrl, ListEngineVersions],
-    context("applicationId") => [
-        ListApplicationVersions, ListBatchJobDefinitions, ListBatchJobExecutions,
-        ListDataSetExportHistory, ListDataSetImportHistory, ListDataSets, ListDeployments,
-    ],
-    context("resourceArn") => [ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
+define_overlay! { "m2", &[
     inventory!(Region "ListApplications", "applications", Id::Arn("applicationArn"), LowerNext,
     &[
         "applicationArn", "name", "applicationId", "status", "engineType", "environmentId",
@@ -38,5 +18,20 @@ const RESOURCES: &[Resource] = &[
             ], tags: "tags")
     },
 ];
-
-define_overlay!("m2", GROUPS, RESOURCES);
+    deny(DenyReason::Mutating) => [
+        CancelBatchJobExecution, CreateApplication, CreateDataSetExportTask,
+        CreateDataSetImportTask, CreateDeployment, CreateEnvironment, DeleteApplication,
+        DeleteApplicationFromEnvironment, DeleteEnvironment, StartApplication, StartBatchJob,
+        StopApplication, TagResource, UntagResource, UpdateApplication, UpdateEnvironment,
+    ],
+    deny(DenyReason::Content) => [GetApplication, GetApplicationVersion, GetDataSetDetails],
+    context("applicationId, executionId") => [GetBatchJobExecution, ListBatchJobRestartPoints],
+    context("applicationId, taskId") => [GetDataSetExportTask, GetDataSetImportTask],
+    context("deploymentId, applicationId") => [GetDeployment],
+    summary => [GetSignedBluinsightsUrl, ListEngineVersions],
+    context("applicationId") => [
+        ListApplicationVersions, ListBatchJobDefinitions, ListBatchJobExecutions,
+        ListDataSetExportHistory, ListDataSetImportHistory, ListDataSets, ListDeployments,
+    ],
+    context("resourceArn") => [ListTagsForResource],
+}

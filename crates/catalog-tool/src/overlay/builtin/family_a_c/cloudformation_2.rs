@@ -1,35 +1,33 @@
 use super::support::*;
 plans! { part_2 {
     ("ListStacks", OperationOverlay {
-            fixed: [(
-                path("StackStatusFilter")?,
-                FixedValue::Strings(vec![
-                    "CREATE_IN_PROGRESS".to_owned(),
-                    "CREATE_FAILED".to_owned(),
-                    "CREATE_COMPLETE".to_owned(),
-                    "ROLLBACK_IN_PROGRESS".to_owned(),
-                    "ROLLBACK_FAILED".to_owned(),
-                    "ROLLBACK_COMPLETE".to_owned(),
-                    "DELETE_IN_PROGRESS".to_owned(),
-                    "DELETE_FAILED".to_owned(),
-                    "UPDATE_IN_PROGRESS".to_owned(),
-                    "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS".to_owned(),
-                    "UPDATE_COMPLETE".to_owned(),
-                    "UPDATE_FAILED".to_owned(),
-                    "UPDATE_ROLLBACK_IN_PROGRESS".to_owned(),
-                    "UPDATE_ROLLBACK_FAILED".to_owned(),
-                    "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS".to_owned(),
-                    "UPDATE_ROLLBACK_COMPLETE".to_owned(),
-                    "REVIEW_IN_PROGRESS".to_owned(),
-                    "IMPORT_IN_PROGRESS".to_owned(),
-                    "IMPORT_COMPLETE".to_owned(),
-                    "IMPORT_ROLLBACK_IN_PROGRESS".to_owned(),
-                    "IMPORT_ROLLBACK_FAILED".to_owned(),
-                    "IMPORT_ROLLBACK_COMPLETE".to_owned(),
-                ]),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_strings(
+                "StackStatusFilter",
+                &[
+                    "CREATE_IN_PROGRESS",
+                    "CREATE_FAILED",
+                    "CREATE_COMPLETE",
+                    "ROLLBACK_IN_PROGRESS",
+                    "ROLLBACK_FAILED",
+                    "ROLLBACK_COMPLETE",
+                    "DELETE_IN_PROGRESS",
+                    "DELETE_FAILED",
+                    "UPDATE_IN_PROGRESS",
+                    "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS",
+                    "UPDATE_COMPLETE",
+                    "UPDATE_FAILED",
+                    "UPDATE_ROLLBACK_IN_PROGRESS",
+                    "UPDATE_ROLLBACK_FAILED",
+                    "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS",
+                    "UPDATE_ROLLBACK_COMPLETE",
+                    "REVIEW_IN_PROGRESS",
+                    "IMPORT_IN_PROGRESS",
+                    "IMPORT_COMPLETE",
+                    "IMPORT_ROLLBACK_IN_PROGRESS",
+                    "IMPORT_ROLLBACK_FAILED",
+                    "IMPORT_ROLLBACK_COMPLETE",
+                ],
+            )?,
             queryable: vec![path("StackId")?],
             ..read(
                 "StackSummaries",
@@ -42,12 +40,7 @@ plans! { part_2 {
             read("TypeVersionSummaries", arn("Arn")?, Scope::Region, same_token("NextToken")?)?, ["Arn"],
             expand: from_binding("Arn", "ListTypes", "TypeArn")?)),
     ("ListTypes", OperationOverlay {
-            fixed: [(
-                path("Visibility")?,
-                FixedValue::String("PRIVATE".to_owned()),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_string("Visibility", "PRIVATE")?,
             queryable: vec![path("TypeArn")?],
             ..read(
                 "TypeSummaries",

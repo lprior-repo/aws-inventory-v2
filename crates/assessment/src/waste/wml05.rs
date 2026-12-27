@@ -758,14 +758,7 @@ pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason
 live_consumer::impl_outcome_from_classification!(Classification, SavingsOutcome);
 
 #[cfg(not(inventory_verus))]
-live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
-
-#[cfg(not(inventory_verus))]
-impl<'view> SavingsRecommendation<'view> {
-    pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
-        live_consumer::priced_micros(&self.outcome)
-    }
-}
+live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation, priced);
 
 #[cfg(not(inventory_verus))]
 fn result_identity_matches(result: &WmlResult, finding: &FindingView<'_>) -> bool {

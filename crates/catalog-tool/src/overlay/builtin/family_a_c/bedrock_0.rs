@@ -12,9 +12,7 @@ plans! { part_2 {
     arn_listing("ListCustomModelDeployments", "modelDeploymentSummaries", "customModelDeploymentArn", "nextToken")?,
     ("ListCustomModels", OperationOverlay {
             queryable: vec![path("modelArn")?],
-            fixed: [(path("isOwned")?, FixedValue::Boolean(true))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_flag("isOwned", true)?,
             ..super::regional_arn(
                 "modelSummaries",
                 "modelArn",
@@ -25,12 +23,7 @@ plans! { part_2 {
     arn_listing("ListGuardrails", "guardrails", "arn", "nextToken")?,
     arn_listing("ListImportedModels", "modelSummaries", "modelArn", "nextToken")?,
     ("ListInferenceProfiles", OperationOverlay {
-            fixed: [(
-                path("typeEquals")?,
-                FixedValue::String("APPLICATION".to_owned()),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_string("typeEquals", "APPLICATION")?,
             queryable: vec![path("inferenceProfileArn")?],
             ..super::regional_arn(
                 "inferenceProfileSummaries",
@@ -47,9 +40,7 @@ plans! { part_3 {
     arn_listing("ListModelImportJobs", "modelImportJobSummaries", "jobArn", "nextToken")?,
     arn_listing("ListModelInvocationJobs", "invocationJobSummaries", "jobArn", "nextToken")?,
     ("ListPromptRouters", OperationOverlay {
-            fixed: [(path("type")?, FixedValue::String("custom".to_owned()))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_string("type", "custom")?,
             ..super::regional_arn(
                 "promptRouterSummaries",
                 "promptRouterArn",

@@ -1,7 +1,6 @@
 use super::support::*;
 use crate::overlay::{
-    ContextSource, IdentityField, MissingSelected, RowOperand, RowPolicy, RowPredicate,
-    RowValueType,
+    ContextSource, MissingSelected, RowOperand, RowPolicy, RowPredicate, RowValueType,
 };
 
 plans! { part_1 {
@@ -42,9 +41,7 @@ plans! { part_2 {
     ("ListUserImportJobs", denied(DenyReason::Secret)),
     ("ListUserPoolClients", list_pool_keyed_items("ClientId", "UserPoolClients")?),
     ("ListUserPools", OperationOverlay {
-            fixed: [(path("MaxResults")?, FixedValue::Integer(60))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_integer("MaxResults", 60)?,
             queryable: vec![path("Id")?],
             ..read(
                 "UserPools",
@@ -60,42 +57,21 @@ plans! { part_2 {
             queryable: vec![path("CIMDPolicyId")?, path("PolicyName")?],
             ..read(
                 "CIMDPolicies",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("UserPoolId")?),
-                    IdentityField::Selected(path("CIMDPolicyId")?),
-                ]),
+                correlated(&["UserPoolId"], &["CIMDPolicyId"])?,
                 Scope::Region,
                 same_token("NextToken")?,
             )?
         }),
     ("ListClientMetadataURLs", OperationOverlay {
             class: Some(OverlayClass::Expand),
-            bind: [
-                (
-                    path("UserPoolId")?,
-                    Binding::From {
-                        operation: name("ListUserPools")?,
-                        path: path("Id")?,
-                    },
-                ),
-                (
-                    path("CIMDPolicyId")?,
-                    Binding::From {
-                        operation: name("ListCIMDPolicies")?,
-                        path: path("CIMDPolicyId")?,
-                    },
-                ),
-            ]
-            .into_iter()
-            .collect(),
+            bind: bindings(&[
+                ("UserPoolId", "ListUserPools", "Id"),
+                ("CIMDPolicyId", "ListCIMDPolicies", "CIMDPolicyId"),
+            ])?,
             queryable: vec![path("URL")?],
             ..read(
                 "ClientMetadataURLs",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("UserPoolId")?),
-                    IdentityField::Request(path("CIMDPolicyId")?),
-                    IdentityField::Selected(path("URL")?),
-                ]),
+                correlated(&["UserPoolId", "CIMDPolicyId"], &["URL"])?,
                 Scope::Region,
                 same_token("NextToken")?,
             )?
@@ -106,15 +82,7 @@ plans! { part_2 {
 fn list_pool_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         class: Some(OverlayClass::Expand),
-        bind: [(
-            path("UserPoolId")?,
-            Binding::From {
-                operation: name("ListUserPools")?,
-                path: path("Id")?,
-            },
-        )]
-        .into_iter()
-        .collect(),
+        bind: from_binding("UserPoolId", "ListUserPools", "Id")?,
         queryable: vec![path("UserPoolId")?, path(key)?],
         ..read(
             items,
@@ -128,22 +96,11 @@ fn list_pool_keyed_items(key: &str, items: &str) -> Result<OperationOverlay, Nam
 fn list_pool_correlated_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         class: Some(OverlayClass::Expand),
-        bind: [(
-            path("UserPoolId")?,
-            Binding::From {
-                operation: name("ListUserPools")?,
-                path: path("Id")?,
-            },
-        )]
-        .into_iter()
-        .collect(),
+        bind: from_binding("UserPoolId", "ListUserPools", "Id")?,
         queryable: vec![path(key)?],
         ..read(
             items,
-            Identity::CorrelatedKey(vec![
-                IdentityField::Request(path("UserPoolId")?),
-                IdentityField::Selected(path(key)?),
-            ]),
+            correlated(&["UserPoolId"], &[key])?,
             Scope::Region,
             same_token("NextToken")?,
         )?

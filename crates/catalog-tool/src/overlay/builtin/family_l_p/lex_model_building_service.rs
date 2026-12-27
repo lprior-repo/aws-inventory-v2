@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "lex-model-building-service";
     deny(DenyReason::Mutating) => [
         CreateBotVersion, CreateIntentVersion, CreateSlotTypeVersion, DeleteBot, DeleteBotAlias,
         DeleteBotChannelAssociation, DeleteBotVersion, DeleteIntent, DeleteIntentVersion,
@@ -24,6 +22,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetBots,
     ],
     context("resourceArn") => [ListTagsForResource],
-};
-
-define_overlay!("lex-model-building-service", GROUPS, &[]);
+}

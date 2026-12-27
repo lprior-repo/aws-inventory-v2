@@ -11,7 +11,6 @@ use sha2::{Digest, Sha256};
 use crate::prices::p01::{Currency, PriceDate};
 use crate::prices::quote::PricedItemRate;
 
-const MAX_AMOUNT_DIGITS: usize = 39;
 const PRICE_DECIMAL_SCALE: i128 = 10_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -94,40 +93,8 @@ fn render_decimal(value: i128, out: &mut String) -> Result<(), RecommendationErr
     if value < 0 {
         return Err(RecommendationError::NegativeAmount);
     }
-    let magnitude = u128::try_from(value).map_err(|_| RecommendationError::AmountRendering)?;
-    let mut digits = [0u8; MAX_AMOUNT_DIGITS];
-    let mut len = 0usize;
-    let mut remaining = magnitude;
-    loop {
-        let Some(slot) = digits.get_mut(len) else {
-            return Err(RecommendationError::AmountRendering);
-        };
-        let remainder = remaining
-            .checked_rem(10)
-            .ok_or(RecommendationError::AmountRendering)?;
-        let digit = u8::try_from(remainder).map_err(|_| RecommendationError::AmountRendering)?;
-        *slot = b'0'
-            .checked_add(digit)
-            .ok_or(RecommendationError::AmountRendering)?;
-        len = len
-            .checked_add(1)
-            .ok_or(RecommendationError::AmountRendering)?;
-        remaining = remaining
-            .checked_div(10)
-            .ok_or(RecommendationError::AmountRendering)?;
-        if remaining == 0 {
-            break;
-        }
-    }
-    while len > 0 {
-        len = len
-            .checked_sub(1)
-            .ok_or(RecommendationError::AmountRendering)?;
-        if let Some(byte) = digits.get(len) {
-            out.push(char::from(*byte));
-        }
-    }
-    Ok(())
+    use std::fmt::Write;
+    write!(out, "{value}").map_err(|_| RecommendationError::AmountRendering)
 }
 
 fn require_monthly_period(period: BillingPeriod) -> Result<(), RecommendationError> {
@@ -165,25 +132,27 @@ pub fn project_recommendation<'a>(
         amount_buffer.truncate(original_len);
         return Err(error);
     }
-    let validation = {
-        let amount = amount_buffer.get(original_len..);
-        match amount {
-            Some(amount) => SavingsRecommendationInput::new(finding, Some(amount), "USD", period)
+    let validation = amount_buffer
+        .get(original_len..)
+        .ok_or(RecommendationError::AmountRendering)
+        .and_then(|amount| {
+            SavingsRecommendationInput::new(finding, Some(amount), "USD", period)
                 .map(|_| ())
-                .map_err(RecommendationError::from),
-            None => Err(RecommendationError::AmountRendering),
-        }
-    };
-    if let Err(error) = validation {
+                .map_err(RecommendationError::from)
+        });
+    if validation.is_err() {
         amount_buffer.truncate(original_len);
-        return Err(error);
     }
-
+    validation?;
     let amount = amount_buffer
         .get(original_len..)
         .ok_or(RecommendationError::AmountRendering)?;
-    let recommendation = SavingsRecommendationInput::new(finding, Some(amount), "USD", period)?;
-    Ok(Some(recommendation))
+    Ok(Some(SavingsRecommendationInput::new(
+        finding,
+        Some(amount),
+        "USD",
+        period,
+    )?))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,16 +188,25 @@ fn price_identity(
     let expected_amount = monthly_savings
         .checked_mul(PRICE_DECIMAL_SCALE)
         .ok_or(RecommendationError::PriceMismatch)?;
+    let matching_kind = match check {
+        CheckId::LowRequestedMemory => {
+            finding.resource().kind.as_str() == "AWS::ECS::TaskDefinition"
+                && evidence.kind == super::ResourceKind::EcsTaskDefinition
+        }
+        CheckId::UnscheduledReservedCapacity => {
+            finding.resource().kind.as_str() == "AWS::ECS::Service"
+                && evidence.kind == super::ResourceKind::EcsService
+        }
+    };
+    if finding.finding().rule_id() != check.as_str().as_bytes()
+        || finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
+        || !matching_kind
+        || super::classify(check, evidence) != classification
+    {
+        return Err(RecommendationError::CheckFindingMismatch);
+    }
     let expected_rate = match check {
         CheckId::LowRequestedMemory => {
-            if finding.finding().rule_id() != check.as_str().as_bytes()
-                || finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
-                || finding.resource().kind.as_str() != "AWS::ECS::TaskDefinition"
-                || evidence.kind != super::ResourceKind::EcsTaskDefinition
-                || super::classify(check, evidence) != classification
-            {
-                return Err(RecommendationError::CheckFindingMismatch);
-            }
             let rate_per_mib = evidence
                 .memory_rate_per_mib_month
                 .ok_or(RecommendationError::PriceMismatch)?;
@@ -238,14 +216,6 @@ fn price_identity(
                 .ok_or(RecommendationError::PriceMismatch)?
         }
         CheckId::UnscheduledReservedCapacity => {
-            if finding.finding().rule_id() != check.as_str().as_bytes()
-                || finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
-                || finding.resource().kind.as_str() != "AWS::ECS::Service"
-                || evidence.kind != super::ResourceKind::EcsService
-                || super::classify(check, evidence) != classification
-            {
-                return Err(RecommendationError::CheckFindingMismatch);
-            }
             return Err(RecommendationError::UnsupportedPriceUnit);
         }
     };
@@ -556,10 +526,9 @@ pub fn assess_and_project_recommendation<'a>(
     let projection = if matches!(classification, Classification::NotAssessed(_)) {
         Ok(None)
     } else {
-        match AdmittedContainerObservation::bind(finding, observation) {
-            Ok(admitted) => project_admitted_observation(admitted, price, period, amount_buffer),
-            Err(error) => Err(error),
-        }
+        AdmittedContainerObservation::bind(finding, observation).and_then(|admitted| {
+            project_admitted_observation(admitted, price, period, amount_buffer)
+        })
     };
     CurrentRecommendation {
         classification,
@@ -621,6 +590,14 @@ struct BatchKey<'a> {
     resource: &'a ResourceKey,
 }
 
+#[derive(Clone, Copy)]
+struct BatchEntry<'a> {
+    key: BatchKey<'a>,
+    binding: FindingView<'a>,
+    price: PriceIdentity,
+    recommendation: SavingsRecommendationInput<'a>,
+}
+
 fn same_terms(left: SavingsRecommendationInput<'_>, right: SavingsRecommendationInput<'_>) -> bool {
     left.currency() == right.currency()
         && left.billing_period() == right.billing_period()
@@ -634,18 +611,7 @@ pub fn deduplicate_batch<'a>(
     if batch.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(RecommendationError::TooManyRecommendations);
     }
-    let mut keys: Vec<BatchKey<'a>> = Vec::new();
-    let mut bindings: Vec<FindingView<'a>> = Vec::new();
-    let mut prices: Vec<PriceIdentity> = Vec::new();
-    let mut unique: Vec<SavingsRecommendationInput<'a>> = Vec::new();
-    keys.try_reserve_exact(batch.len())
-        .map_err(|_| RecommendationError::Allocation)?;
-    bindings
-        .try_reserve_exact(batch.len())
-        .map_err(|_| RecommendationError::Allocation)?;
-    prices
-        .try_reserve_exact(batch.len())
-        .map_err(|_| RecommendationError::Allocation)?;
+    let mut unique: Vec<BatchEntry<'a>> = Vec::new();
     unique
         .try_reserve_exact(batch.len())
         .map_err(|_| RecommendationError::Allocation)?;
@@ -654,19 +620,16 @@ pub fn deduplicate_batch<'a>(
             check: item.check,
             resource: item.finding.resource(),
         };
-        if let Some(index) = keys.iter().position(|existing| *existing == key) {
-            let existing = unique.get(index).ok_or(RecommendationError::Allocation)?;
-            let existing_binding = bindings.get(index).ok_or(RecommendationError::Allocation)?;
-            let existing_price = prices.get(index).ok_or(RecommendationError::Allocation)?;
-            if existing.amount() != item.recommendation.amount() {
+        if let Some(existing) = unique.iter_mut().find(|entry| entry.key == key) {
+            if existing.recommendation.amount() != item.recommendation.amount() {
                 return Err(RecommendationError::ConflictingAmount {
                     finding_id: item.finding.stable_id(),
                 });
             }
-            if *existing_binding != item.finding
-                || existing.finding_id() != item.recommendation.finding_id()
-                || *existing_price != item.price
-                || !same_terms(*existing, item.recommendation)
+            if existing.binding != item.finding
+                || existing.recommendation.finding_id() != item.recommendation.finding_id()
+                || existing.price != item.price
+                || !same_terms(existing.recommendation, item.recommendation)
             {
                 return Err(RecommendationError::ConflictingEvidence {
                     finding_id: item.finding.stable_id(),
@@ -674,12 +637,17 @@ pub fn deduplicate_batch<'a>(
             }
             continue;
         }
-        keys.push(key);
-        bindings.push(item.finding);
-        prices.push(item.price);
-        unique.push(item.recommendation);
+        unique.push(BatchEntry {
+            key,
+            binding: item.finding,
+            price: item.price,
+            recommendation: item.recommendation,
+        });
     }
-    Ok(unique)
+    Ok(unique
+        .into_iter()
+        .map(|entry| entry.recommendation)
+        .collect())
 }
 
 #[cfg(test)]

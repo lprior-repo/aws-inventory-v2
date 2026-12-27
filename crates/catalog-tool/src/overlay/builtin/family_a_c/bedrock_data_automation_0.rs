@@ -2,12 +2,7 @@ use super::support::*;
 
 plans! { part_0 {
     ("ListBlueprints", OperationOverlay {
-            fixed: [(
-                path("resourceOwner")?,
-                FixedValue::String("ACCOUNT".to_owned()),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_string("resourceOwner", "ACCOUNT")?,
             queryable: vec![path("blueprintArn")?],
             ..super::regional_arn(
                 "blueprints",
@@ -17,12 +12,7 @@ plans! { part_0 {
         }),
     arn_listing("ListDataAutomationLibraries", "libraries", "libraryArn", "nextToken")?,
     ("ListDataAutomationProjects", OperationOverlay {
-            fixed: [(
-                path("resourceOwner")?,
-                FixedValue::String("ACCOUNT".to_owned()),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_string("resourceOwner", "ACCOUNT")?,
             queryable: vec![path("projectArn")?],
             ..super::regional_arn("projects", "projectArn", NEXT_TOKEN)?
         }),

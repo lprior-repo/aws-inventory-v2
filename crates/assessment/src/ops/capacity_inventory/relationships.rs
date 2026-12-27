@@ -26,12 +26,9 @@ pub struct CapacityRelationshipCoverage {
 }
 
 impl CapacityRelationshipCoverage {
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub const fn state(&self) -> RelationshipCoverageState {
-        self.state
+    read_fields! {
+        borrow resource: &ResourceKey;
+        const_value state: RelationshipCoverageState;
     }
 }
 

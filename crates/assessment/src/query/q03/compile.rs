@@ -316,17 +316,67 @@ pub enum BinaryKind {
 
 use super::decision::AggregateKind;
 
-fn contains_aggregate(expression: &ExprPlan) -> bool {
-    match expression {
-        ExprPlan::Function { .. } => true,
+impl UnaryKind {
+    const fn operand_type(self) -> ScalarType {
+        match self {
+            Self::Not => ScalarType::Boolean,
+            Self::Plus | Self::Minus => ScalarType::Integer,
+        }
+    }
+}
+
+impl BinaryKind {
+    const fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            Self::Eq | Self::NotEq | Self::Lt | Self::LtEq | Self::Gt | Self::GtEq
+        )
+    }
+
+    const fn operand_type(self) -> Option<ScalarType> {
+        match self {
+            Self::And | Self::Or => Some(ScalarType::Boolean),
+            Self::Add | Self::Subtract | Self::Multiply | Self::Divide => Some(ScalarType::Integer),
+            _ => None,
+        }
+    }
+
+    const fn result_type(self) -> ScalarType {
+        if matches!(
+            self,
+            Self::Add | Self::Subtract | Self::Multiply | Self::Divide
+        ) {
+            ScalarType::Integer
+        } else {
+            ScalarType::Boolean
+        }
+    }
+}
+
+fn walk_expr(expr: &ExprPlan, visit: &mut impl FnMut(&ExprPlan)) {
+    visit(expr);
+    match expr {
         ExprPlan::Unary { expression, .. } | ExprPlan::IsNull { expression, .. } => {
-            contains_aggregate(expression)
+            walk_expr(expression, visit)
         }
         ExprPlan::Binary { left, right, .. } => {
-            contains_aggregate(left) || contains_aggregate(right)
+            walk_expr(left, visit);
+            walk_expr(right, visit);
         }
-        _ => false,
+        ExprPlan::Function {
+            argument: Some(argument),
+            ..
+        } => walk_expr(argument, visit),
+        _ => {}
     }
+}
+
+fn contains_aggregate(expression: &ExprPlan) -> bool {
+    let mut found = false;
+    walk_expr(expression, &mut |expr| {
+        found |= matches!(expr, ExprPlan::Function { .. })
+    });
+    found
 }
 
 pub fn parse_read_ast(sql: &str, limits: AstLimits) -> Result<ReadAst<'_>, QueryReject> {
@@ -1313,13 +1363,23 @@ fn compile_aggregate(
     })
 }
 
+fn collect_parameter_indices(expr: &ExprPlan) -> BTreeSet<usize> {
+    let mut indices = BTreeSet::new();
+    walk_expr(expr, &mut |inner| {
+        if let ExprPlan::Parameter { index } = inner {
+            indices.insert(*index);
+        }
+    });
+    indices
+}
+
 fn infer_parameter_types(
     plan: &CompiledReadPlan,
     limit: usize,
 ) -> Result<Vec<ScalarType>, QueryReject> {
     let mut indices = BTreeSet::new();
     visit_plan_exprs(plan, &mut |expr| {
-        collect_parameter_indices(expr, &mut indices)
+        indices.extend(collect_parameter_indices(expr))
     });
     let Some(maximum) = indices.last().copied() else {
         return Ok(Vec::new());
@@ -1359,16 +1419,7 @@ fn infer_parameter_from_expression(index: usize, plan: &CompiledReadPlan) -> Opt
             right,
         } = expr
         {
-            let is_comparison = matches!(
-                operator,
-                BinaryKind::Eq
-                    | BinaryKind::NotEq
-                    | BinaryKind::Lt
-                    | BinaryKind::LtEq
-                    | BinaryKind::Gt
-                    | BinaryKind::GtEq
-            );
-            if !is_comparison {
+            if !operator.is_comparison() {
                 return;
             }
             let candidate = match (&**left, &**right) {
@@ -1397,9 +1448,7 @@ fn collect_typed_projection_parameters(
     types: &mut [Option<ScalarType>],
     conflicts: &mut [bool],
 ) {
-    let mut indices = BTreeSet::new();
-    collect_parameter_indices(expr, &mut indices);
-    for index in indices {
+    for index in collect_parameter_indices(expr) {
         if !plan.projection.iter().any(|projection| matches!(&projection.expression, ExprPlan::Parameter { index: candidate } if *candidate == index)) { continue; }
         let inferred = infer_parameter_from_expression(index, plan);
         if let Some(slot) = types.get_mut(index) {
@@ -1415,26 +1464,6 @@ fn collect_typed_projection_parameters(
     }
 }
 
-fn collect_parameter_indices(expr: &ExprPlan, indices: &mut BTreeSet<usize>) {
-    match expr {
-        ExprPlan::Parameter { index } => {
-            indices.insert(*index);
-        }
-        ExprPlan::Unary { expression, .. } | ExprPlan::IsNull { expression, .. } => {
-            collect_parameter_indices(expression, indices)
-        }
-        ExprPlan::Binary { left, right, .. } => {
-            collect_parameter_indices(left, indices);
-            collect_parameter_indices(right, indices);
-        }
-        ExprPlan::Function {
-            argument: Some(argument),
-            ..
-        } => collect_parameter_indices(argument, indices),
-        _ => {}
-    }
-}
-
 fn constrain_parameters(
     expr: &ExprPlan,
     plan: &CompiledReadPlan,
@@ -1447,10 +1476,7 @@ fn constrain_parameters(
             expression,
         } => constrain_expression(
             expression,
-            match operator {
-                UnaryKind::Not => Some(ScalarType::Boolean),
-                _ => Some(ScalarType::Integer),
-            },
+            Some(operator.operand_type()),
             plan,
             types,
             conflicts,
@@ -1462,42 +1488,7 @@ fn constrain_parameters(
             operator,
             left,
             right,
-        } => {
-            let is_comparison = matches!(
-                operator,
-                BinaryKind::Eq
-                    | BinaryKind::NotEq
-                    | BinaryKind::Lt
-                    | BinaryKind::LtEq
-                    | BinaryKind::Gt
-                    | BinaryKind::GtEq
-            );
-            let boolean_context = matches!(operator, BinaryKind::And | BinaryKind::Or);
-            let integer_context = matches!(
-                operator,
-                BinaryKind::Add | BinaryKind::Subtract | BinaryKind::Multiply | BinaryKind::Divide
-            );
-            let left_type = known_type(left, plan);
-            let right_type = known_type(right, plan);
-            if is_comparison
-                && left_type.is_some()
-                && right_type.is_some()
-                && left_type != right_type
-            {
-                constrain_expression(left, None, plan, types, conflicts);
-                constrain_expression(right, None, plan, types, conflicts);
-                return;
-            }
-            let expected = if boolean_context {
-                Some(ScalarType::Boolean)
-            } else if integer_context {
-                Some(ScalarType::Integer)
-            } else {
-                right_type.or(left_type)
-            };
-            constrain_expression(left, expected, plan, types, conflicts);
-            constrain_expression(right, expected, plan, types, conflicts);
-        }
+        } => constrain_binary(*operator, left, right, plan, types, conflicts),
         ExprPlan::Function {
             function: AggregateKind::Sum,
             argument: Some(argument),
@@ -1534,23 +1525,7 @@ fn infer_plan_type(
         }
         | ExprPlan::IsNull { .. } => Ok(ScalarType::Boolean),
         ExprPlan::Unary { expression, .. } => infer_plan_type(expression, plan, parameters),
-        ExprPlan::Binary {
-            operator:
-                BinaryKind::And
-                | BinaryKind::Or
-                | BinaryKind::Eq
-                | BinaryKind::NotEq
-                | BinaryKind::Lt
-                | BinaryKind::LtEq
-                | BinaryKind::Gt
-                | BinaryKind::GtEq,
-            ..
-        } => Ok(ScalarType::Boolean),
-        ExprPlan::Binary {
-            operator:
-                BinaryKind::Add | BinaryKind::Subtract | BinaryKind::Multiply | BinaryKind::Divide,
-            ..
-        } => Ok(ScalarType::Integer),
+        ExprPlan::Binary { operator, .. } => Ok(operator.result_type()),
         ExprPlan::Function {
             function: AggregateKind::Count | AggregateKind::Sum,
             ..
@@ -1563,6 +1538,30 @@ fn infer_plan_type(
     }
 }
 
+fn constrain_binary(
+    operator: BinaryKind,
+    left: &ExprPlan,
+    right: &ExprPlan,
+    plan: &CompiledReadPlan,
+    types: &mut [Option<ScalarType>],
+    conflicts: &mut [bool],
+) {
+    let left_type = known_type(left, plan);
+    let right_type = known_type(right, plan);
+    if operator.is_comparison()
+        && left_type.is_some()
+        && right_type.is_some()
+        && left_type != right_type
+    {
+        constrain_expression(left, None, plan, types, conflicts);
+        constrain_expression(right, None, plan, types, conflicts);
+        return;
+    }
+    let expected = operator.operand_type().or(right_type.or(left_type));
+    constrain_expression(left, expected, plan, types, conflicts);
+    constrain_expression(right, expected, plan, types, conflicts);
+}
+
 fn constrain_expression(
     expr: &ExprPlan,
     expected: Option<ScalarType>,
@@ -1572,25 +1571,14 @@ fn constrain_expression(
 ) {
     match expr {
         ExprPlan::Parameter { index } => {
-            if let (Some(slot), Some(conflict), Some(expected)) =
-                (types.get_mut(*index), conflicts.get_mut(*index), expected)
-            {
-                if slot.is_none() {
-                    *slot = Some(expected);
-                } else if *slot != Some(expected) {
-                    *conflict = true;
-                }
-            }
+            constrain_parameter(*index, expected, types, conflicts);
         }
         ExprPlan::Unary {
             operator,
             expression,
         } => constrain_expression(
             expression,
-            Some(match operator {
-                UnaryKind::Not => ScalarType::Boolean,
-                _ => ScalarType::Integer,
-            }),
+            Some(operator.operand_type()),
             plan,
             types,
             conflicts,
@@ -1599,42 +1587,7 @@ fn constrain_expression(
             operator,
             left,
             right,
-        } => {
-            let boolean_context = matches!(operator, BinaryKind::And | BinaryKind::Or);
-            let integer_context = matches!(
-                operator,
-                BinaryKind::Add | BinaryKind::Subtract | BinaryKind::Multiply | BinaryKind::Divide
-            );
-            let left_type = known_type(left, plan);
-            let right_type = known_type(right, plan);
-            let is_comparison = matches!(
-                operator,
-                BinaryKind::Eq
-                    | BinaryKind::NotEq
-                    | BinaryKind::Lt
-                    | BinaryKind::LtEq
-                    | BinaryKind::Gt
-                    | BinaryKind::GtEq
-            );
-            if is_comparison
-                && left_type.is_some()
-                && right_type.is_some()
-                && left_type != right_type
-            {
-                constrain_expression(left, None, plan, types, conflicts);
-                constrain_expression(right, None, plan, types, conflicts);
-                return;
-            }
-            let expected = if boolean_context {
-                Some(ScalarType::Boolean)
-            } else if integer_context {
-                Some(ScalarType::Integer)
-            } else {
-                right_type.or(left_type)
-            };
-            constrain_expression(left, expected, plan, types, conflicts);
-            constrain_expression(right, expected, plan, types, conflicts);
-        }
+        } => constrain_binary(*operator, left, right, plan, types, conflicts),
         ExprPlan::IsNull { expression, .. } => {
             constrain_expression(expression, None, plan, types, conflicts)
         }
@@ -1646,52 +1599,25 @@ fn constrain_expression(
     }
 }
 
-fn known_type(expr: &ExprPlan, plan: &CompiledReadPlan) -> Option<ScalarType> {
-    match expr {
-        ExprPlan::Column { source, column } => plan
-            .sources
-            .get(*source)
-            .and_then(|source| {
-                plan.source_schema
-                    .iter()
-                    .find(|relation| relation.name.eq_ignore_ascii_case(&source.relation))
-            })
-            .and_then(|relation| relation.columns.get(*column))
-            .map(|column| column.scalar_type),
-        ExprPlan::Literal(value) => value.scalar_type(),
-        ExprPlan::Unary {
-            operator: UnaryKind::Not,
-            ..
+fn constrain_parameter(
+    index: usize,
+    expected: Option<ScalarType>,
+    types: &mut [Option<ScalarType>],
+    conflicts: &mut [bool],
+) {
+    if let (Some(slot), Some(conflict), Some(expected)) =
+        (types.get_mut(index), conflicts.get_mut(index), expected)
+    {
+        if slot.is_none() {
+            *slot = Some(expected);
+        } else if *slot != Some(expected) {
+            *conflict = true;
         }
-        | ExprPlan::Binary {
-            operator:
-                BinaryKind::And
-                | BinaryKind::Or
-                | BinaryKind::Eq
-                | BinaryKind::NotEq
-                | BinaryKind::Lt
-                | BinaryKind::LtEq
-                | BinaryKind::Gt
-                | BinaryKind::GtEq,
-            ..
-        }
-        | ExprPlan::IsNull { .. } => Some(ScalarType::Boolean),
-        ExprPlan::Unary { expression, .. } => known_type(expression, plan),
-        ExprPlan::Binary {
-            operator:
-                BinaryKind::Add | BinaryKind::Subtract | BinaryKind::Multiply | BinaryKind::Divide,
-            ..
-        } => Some(ScalarType::Integer),
-        ExprPlan::Function {
-            function: AggregateKind::Count | AggregateKind::Sum,
-            ..
-        } => Some(ScalarType::Integer),
-        ExprPlan::Function {
-            function: AggregateKind::Min | AggregateKind::Max,
-            argument: Some(argument),
-        } => known_type(argument, plan),
-        _ => None,
     }
+}
+
+fn known_type(expr: &ExprPlan, plan: &CompiledReadPlan) -> Option<ScalarType> {
+    infer_plan_type(expr, plan, &[]).ok()
 }
 
 fn visit_plan_exprs(plan: &CompiledReadPlan, visit: &mut impl FnMut(&ExprPlan)) {
@@ -1809,7 +1735,13 @@ fn plan_dependencies(
 ) -> Result<Vec<PlanDependency>, QueryReject> {
     let mut columns = BTreeSet::new();
     visit_plan_exprs(plan, &mut |expr| {
-        collect_column_ids(expr, &plan.sources, &mut columns)
+        walk_expr(expr, &mut |inner| {
+            if let ExprPlan::Column { source, column } = inner
+                && let Some(source) = plan.sources.get(*source)
+            {
+                columns.insert((source.relation.clone(), *column));
+            }
+        })
     });
     let mut dependencies = Vec::new();
     for source in &plan.sources {
@@ -1837,32 +1769,6 @@ fn plan_dependencies(
     Ok(dependencies)
 }
 
-fn collect_column_ids(
-    expr: &ExprPlan,
-    sources: &[SourcePlan],
-    columns: &mut BTreeSet<(String, usize)>,
-) {
-    match expr {
-        ExprPlan::Column { source, column } => {
-            if let Some(source) = sources.get(*source) {
-                columns.insert((source.relation.clone(), *column));
-            }
-        }
-        ExprPlan::Unary { expression, .. } | ExprPlan::IsNull { expression, .. } => {
-            collect_column_ids(expression, sources, columns)
-        }
-        ExprPlan::Binary { left, right, .. } => {
-            collect_column_ids(left, sources, columns);
-            collect_column_ids(right, sources, columns);
-        }
-        ExprPlan::Function {
-            argument: Some(argument),
-            ..
-        } => collect_column_ids(argument, sources, columns),
-        _ => {}
-    }
-}
-
 fn infer_type(
     expr: &ExprPlan,
     refs: &[(String, RelationSchema)],
@@ -1879,25 +1785,9 @@ fn infer_type(
             operator: UnaryKind::Not,
             ..
         }
-        | ExprPlan::Binary {
-            operator:
-                BinaryKind::And
-                | BinaryKind::Or
-                | BinaryKind::Eq
-                | BinaryKind::NotEq
-                | BinaryKind::Lt
-                | BinaryKind::LtEq
-                | BinaryKind::Gt
-                | BinaryKind::GtEq,
-            ..
-        }
         | ExprPlan::IsNull { .. } => Ok(ScalarType::Boolean),
         ExprPlan::Unary { expression, .. } => infer_type(expression, refs),
-        ExprPlan::Binary {
-            operator:
-                BinaryKind::Add | BinaryKind::Subtract | BinaryKind::Multiply | BinaryKind::Divide,
-            ..
-        } => Ok(ScalarType::Integer),
+        ExprPlan::Binary { operator, .. } => Ok(operator.result_type()),
         ExprPlan::Function {
             function: AggregateKind::Count,
             ..

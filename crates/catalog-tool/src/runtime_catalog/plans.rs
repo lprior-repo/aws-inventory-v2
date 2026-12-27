@@ -32,9 +32,7 @@ fn scope(value: Option<Scope>) -> Result<i64, RuntimeCatalogCompileError> {
         Some(Scope::Region) => Ok(0),
         Some(Scope::Account) => Ok(1),
         Some(Scope::HomeRegion) => Ok(2),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "scope".to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path("scope")),
     }
 }
 
@@ -50,9 +48,7 @@ fn item_value(
         ]),
         Some(ItemSelector::Explicit { path, kind }) => selection::item(path, *kind, services),
         Some(ItemSelector::Nested(nested)) => nested_item_value(nested, services),
-        None => Err(RuntimeCatalogCompileError::Path {
-            path: "item selector".to_owned(),
-        }),
+        None => Err(RuntimeCatalogCompileError::path("item selector")),
     }
 }
 
@@ -61,9 +57,9 @@ fn nested_item_value(
     services: &super::ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if nested.items.as_str().contains('.') || nested.owner.as_str().contains('.') {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "nested item fields must be direct members".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(
+            "nested item fields must be direct members",
+        ));
     }
     let items = services.field_id(nested.items.as_str())?;
     let owner = services.field_id(nested.owner.as_str())?;
@@ -101,9 +97,7 @@ fn identity_value(
         Some(
             value @ (Identity::Choice(_) | Identity::CorrelatedKey(_) | Identity::MapArn { .. }),
         ) => selection::identity(value, service, services),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "identity value".to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path("identity value")),
     }
 }
 
@@ -131,13 +125,9 @@ fn endpoint_value(
         signing_region,
     } = endpoint
         .operation_endpoint(operation)
-        .ok_or(RuntimeCatalogCompileError::Path {
-            path: "endpoint resolution".to_owned(),
-        })?
+        .ok_or(RuntimeCatalogCompileError::path("endpoint resolution"))?
     else {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "endpoint derivation".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("endpoint derivation"));
     };
     let class = match class {
         ServiceClass::Global => 0,
@@ -145,9 +135,7 @@ fn endpoint_value(
     };
     let (disable_double_encoding, disable_normalize_path) = endpoint
         .operation_path_options(operation)
-        .ok_or(RuntimeCatalogCompileError::Path {
-            path: "endpoint signing options".to_owned(),
-        })?;
+        .ok_or(RuntimeCatalogCompileError::path("endpoint signing options"))?;
     let path_mode = endpoint_path_mode(routing, disable_double_encoding, disable_normalize_path);
     let payload_header_policy = payload_hash_header_policy(signing_name, routing);
     let exceptions = endpoint
@@ -416,9 +404,7 @@ fn region_purpose(
         opt_in_status_path,
     } = purpose
     else {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "region purpose".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("region purpose"));
     };
     let mut fields = vec![
         (1, Value::Int(2)),
@@ -446,9 +432,7 @@ fn protocol(
     ]
     .into_iter()
     .find_map(|(name, code)| protocols.contains(&name).then_some(code))
-    .ok_or(RuntimeCatalogCompileError::Path {
-        path: "protocol".to_owned(),
-    })
+    .ok_or(RuntimeCatalogCompileError::path("protocol"))
 }
 
 fn selected_path(

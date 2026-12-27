@@ -45,9 +45,7 @@ fn owner_service(kind: &str) -> Result<Option<Box<str>>, RuntimeCatalogCompileEr
                     .into_boxed_str()
             })
         })
-        .map_err(|_| RuntimeCatalogCompileError::Path {
-            path: "Cloud Control owner services".to_owned(),
-        })
+        .map_err(|_| RuntimeCatalogCompileError::path("Cloud Control owner services"))
 }
 
 fn owner_service_value(kind: &str) -> Result<Option<(u32, Value)>, RuntimeCatalogCompileError> {
@@ -74,11 +72,8 @@ fn compile_routing(
     match &overlay.routing {
         RequestRouting::Regional => encode::map([(1, Value::Int(0))]),
         RequestRouting::FixedRegion { region } => {
-            inventory_core::inventory::RegionId::parse(region).map_err(|_| {
-                RuntimeCatalogCompileError::Path {
-                    path: "fixed region".to_owned(),
-                }
-            })?;
+            inventory_core::inventory::RegionId::parse(region)
+                .map_err(|_| RuntimeCatalogCompileError::path("fixed region"))?;
             encode::map([(1, Value::Int(1)), (2, Value::Text(region.clone()))])
         }
         RequestRouting::Discovered {
@@ -91,9 +86,7 @@ fn compile_routing(
             if operation != "DescribeEndpoints"
                 || trusted_dns_suffix != ".timestream.{region}.amazonaws.com"
             {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: "discovered routing".to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path("discovered routing"));
             }
             Ok(encode::map([
                 (1, Value::Int(2)),
@@ -110,9 +103,7 @@ fn compile_routing(
         RequestRouting::S3Control => encode::map([(1, Value::Int(6))]),
         RequestRouting::S3MultiRegionAccessPoint { region } => {
             inventory_core::inventory::RegionId::parse(region).map_err(|_| {
-                RuntimeCatalogCompileError::Path {
-                    path: "multi-region access point region".to_owned(),
-                }
+                RuntimeCatalogCompileError::path("multi-region access point region")
             })?;
             encode::map([(1, Value::Int(7)), (2, Value::Text(region.clone()))])
         }
@@ -121,9 +112,7 @@ fn compile_routing(
 
 fn validate_branches(overlay: &OperationOverlay) -> Result<(), RuntimeCatalogCompileError> {
     if overlay.branches.len() > 16 {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "branch count".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("branch count"));
     }
     let names = overlay
         .branches
@@ -131,9 +120,7 @@ fn validate_branches(overlay: &OperationOverlay) -> Result<(), RuntimeCatalogCom
         .map(|branch| &branch.discriminator)
         .collect::<std::collections::BTreeSet<_>>();
     if names.len() != overlay.branches.len() {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "branch duplicate".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("branch duplicate"));
     }
     Ok(())
 }
@@ -207,9 +194,7 @@ fn validate_branch(
             .keys()
             .any(|path| branch.fixed.contains_key(path))
     {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: name.to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(name));
     }
     Ok(())
 }
@@ -244,11 +229,8 @@ fn compile_branch_region(
         .request_region
         .as_ref()
         .map(|region| -> Result<_, RuntimeCatalogCompileError> {
-            inventory_core::inventory::RegionId::parse(region).map_err(|_| {
-                RuntimeCatalogCompileError::Path {
-                    path: "branch request_region".to_owned(),
-                }
-            })?;
+            inventory_core::inventory::RegionId::parse(region)
+                .map_err(|_| RuntimeCatalogCompileError::path("branch request_region"))?;
             Ok((4, Value::Text(region.to_owned())))
         })
         .transpose()
@@ -266,9 +248,7 @@ fn compile_branch_emission(
                     crate::overlay::Emission::EmitMetadata => 0,
                     crate::overlay::Emission::DiscoveryOnly => 1,
                     crate::overlay::Emission::WorkOnly => {
-                        return Err(RuntimeCatalogCompileError::Path {
-                            path: "branch emission".to_owned(),
-                        });
+                        return Err(RuntimeCatalogCompileError::path("branch emission"));
                     }
                 }),
             ))

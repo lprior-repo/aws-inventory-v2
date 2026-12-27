@@ -7,9 +7,9 @@ pub(super) const CFN: &[CfnMapping<'static>] = crate::kind_map::source::canonica
         MatchmakingRuleSet],
 ];
 pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
-    "AWS::ApiOnly::GameLiftCompute" => "A GameLift Compute is an account-owned fleet compute resource, distinct from the fleet; the pinned CFN registry has no Compute resource type.",
-    "AWS::ApiOnly::GameLiftScalingPolicy" => "A GameLift scaling policy is an account-owned fleet scaling configuration distinct from its fleet; the pinned CFN registry has no scaling-policy type.",
-    "AWS::ApiOnly::GameLiftGameServer" => "A GameLift game-server registration is an account-owned server resource within a group; the pinned CFN registry has no game-server type.",
+    GameLiftCompute => "A GameLift Compute is an account-owned fleet compute resource, distinct from the fleet; the pinned CFN registry has no Compute resource type.",
+    GameLiftScalingPolicy => "A GameLift scaling policy is an account-owned fleet scaling configuration distinct from its fleet; the pinned CFN registry has no scaling-policy type.",
+    GameLiftGameServer => "A GameLift game-server registration is an account-owned server resource within a group; the pinned CFN registry has no game-server type.",
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![

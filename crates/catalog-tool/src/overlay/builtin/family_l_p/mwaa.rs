@@ -1,8 +1,7 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "mwaa", &[inventory!(Region "ListEnvironments", "Environments", Id::Key(&["$"]), Next, &["$"])];
     deny(DenyReason::Mutating) => [
         CreateCliToken, CreateEnvironment, CreateWebLoginToken, DeleteEnvironment, InvokeRestApi,
         PublishMetrics, TagResource, UntagResource, UpdateEnvironment,
@@ -11,9 +10,4 @@ const GROUPS: &[Group] = decision_groups! {
     defer("Environment summaries are safe; GetEnvironment exposes arbitrary Airflow configuration values that may contain credentials.") => [
         ListTagsForResource,
     ],
-};
-
-const RESOURCES: &[Resource] =
-    &[inventory!(Region "ListEnvironments", "Environments", Id::Key(&["$"]), Next, &["$"])];
-
-define_overlay!("mwaa", GROUPS, RESOURCES);
+}

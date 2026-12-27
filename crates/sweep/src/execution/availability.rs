@@ -116,398 +116,141 @@ pub(super) fn unavailable_pair(scope: &ScopeKey) -> bool {
     })
 }
 
-const AGENTCORE_INSTANCES: &[&str] = &[
-    "ap-northeast-1",
-    "ap-northeast-2",
-    "ap-south-1",
-    "ap-southeast-1",
-    "ap-southeast-2",
-    "ca-central-1",
-    "eu-central-1",
-    "eu-north-1",
-    "eu-west-1",
-    "eu-west-2",
-    "eu-west-3",
-    "us-east-1",
-    "us-east-2",
-    "us-gov-west-1",
-    "us-west-1",
-    "us-west-2",
-];
-
-const AGENTCORE_MEMORY: &[&str] = &[
-    "ap-northeast-1",
-    "ap-northeast-2",
-    "ap-south-1",
-    "ap-southeast-1",
-    "ap-southeast-2",
-    "ca-central-1",
-    "eu-central-1",
-    "eu-north-1",
-    "eu-west-1",
-    "eu-west-2",
-    "eu-west-3",
-    "sa-east-1",
-    "us-east-1",
-    "us-east-2",
-    "us-gov-west-1",
-    "us-west-2",
-];
-
-const ELB_ENVOY: &[&str] = &[
-    "ap-east-1",
-    "ap-northeast-1",
-    "ap-south-1",
-    "ap-southeast-1",
-    "ap-southeast-2",
-    "ap-southeast-5",
-    "ap-southeast-7",
-    "eu-central-1",
-    "eu-north-1",
-    "eu-south-2",
-    "eu-west-1",
-    "us-east-1",
-    "us-east-2",
-    "us-west-2",
-];
-
-const EVENTBRIDGE_CUSTOM_BUS: &[&str] = &[
-    "ap-east-1",
-    "ap-northeast-1",
-    "ap-south-1",
-    "ap-southeast-1",
-    "ap-southeast-2",
-    "ap-southeast-5",
-    "ap-southeast-7",
-    "eu-central-1",
-    "eu-north-1",
-    "eu-south-2",
-    "eu-west-1",
-    "us-east-1",
-    "us-east-2",
-    "us-west-2",
-];
-
-const GLUE_ZERO_ETL: &[&str] = &[
-    "ap-east-1",
-    "ap-northeast-1",
-    "ap-northeast-2",
-    "ap-south-1",
-    "ap-southeast-1",
-    "ap-southeast-2",
-    "ca-central-1",
-    "eu-central-1",
-    "eu-north-1",
-    "eu-west-1",
-    "eu-west-2",
-    "sa-east-1",
-    "us-east-1",
-    "us-east-2",
-    "us-gov-east-1",
-    "us-gov-west-1",
-    "us-west-2",
-];
-
-const CLOUDWATCH_OMNI: &[&str] = &[
-    "ap-northeast-1",
-    "ap-south-1",
-    "ap-southeast-1",
-    "ap-southeast-2",
-    "ca-central-1",
-    "eu-central-1",
-    "eu-west-1",
-    "eu-west-2",
-    "sa-east-1",
-    "us-east-1",
-    "us-east-2",
-    "us-west-2",
-];
-
-const REKOGNITION_PROJECTS_AND_BULK_ANALYSIS: &[&str] = &[
-    "ap-northeast-1",
-    "ap-northeast-2",
-    "ap-south-1",
-    "ap-southeast-1",
-    "ap-southeast-2",
-    "eu-central-1",
-    "eu-west-1",
-    "eu-west-2",
-    "us-east-1",
-    "us-east-2",
-    "us-west-2",
-];
-
 fn feature_unavailable(service: &str, operation: &str, region: &str) -> bool {
-    let supported: &[&str] = match (service, operation) {
-        (
-            "sagemaker",
-            "ListAIBenchmarkJobs" | "ListAIRecommendationJobs" | "ListAIWorkloadConfigs",
-        ) => &[
-            "ap-northeast-1",
-            "ap-southeast-1",
-            "eu-central-1",
-            "eu-west-1",
-            "us-east-1",
-            "us-east-2",
-            "us-west-2",
-        ],
-        ("sagemaker", "ListGlobalInferenceGateways") => &[
-            "ap-northeast-1",
-            "ap-south-1",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "eu-central-1",
-            "eu-north-1",
-            "eu-west-1",
-            "eu-west-2",
-            "sa-east-1",
-            "us-east-1",
-            "us-east-2",
-            "us-west-1",
-            "us-west-2",
-        ],
-        ("sagemaker", "ListFlowDefinitions" | "ListHumanTaskUis") => &[
-            "ap-northeast-1",
-            "ap-northeast-2",
-            "ap-south-1",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "ca-central-1",
-            "eu-central-1",
-            "eu-west-1",
-            "eu-west-2",
-            "us-east-1",
-            "us-east-2",
-            "us-west-2",
-        ],
-        ("resiliencehubv2", _) => &[
-            "ap-northeast-1",
-            "ap-northeast-2",
-            "ap-south-1",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "ca-central-1",
-            "eu-central-1",
-            "eu-north-1",
-            "eu-west-1",
-            "eu-west-2",
-            "eu-west-3",
-            "sa-east-1",
-            "us-east-1",
-            "us-east-2",
-            "us-west-2",
-        ],
-        (
-            "workspaces",
-            "ListAccountModels"
-            | "ListAgenticConnectors"
-            | "ListAgenticContexts"
-            | "ListAgenticPersonaConfigurations",
-        ) => &["us-east-2"],
-        ("workspaces-thin-client", _) => &[
-            "ap-south-1",
-            "ca-central-1",
-            "eu-central-1",
-            "eu-west-1",
-            "eu-west-2",
-            "us-east-1",
-            "us-west-2",
-        ],
-        ("bedrock-data-automation", "ListDataAutomationLibraries") => &[
-            "ap-south-1",
-            "ap-southeast-2",
-            "eu-central-1",
-            "eu-west-1",
-            "eu-west-2",
-            "us-east-1",
-            "us-west-2",
-        ],
-        ("omics", "ListAnnotationStores" | "ListVariantStores") => &[
-            "ap-southeast-1",
-            "eu-central-1",
-            "eu-west-1",
-            "eu-west-2",
-            "il-central-1",
-            "us-east-1",
-            "us-west-2",
-        ],
-        ("continuum", "ListCollectors" | "ListEnvironments" | "ListIntegrations") => {
-            &["us-east-1", "us-west-2"]
-        }
-        ("lambda", "ListCodeSigningConfigs") => return region == "ap-northeast-3",
-        ("bedrock", "ListImportedModels" | "ListModelImportJobs" | "GetImportedModel") => {
-            &["eu-central-1", "us-east-1", "us-east-2", "us-west-2"]
-        }
-        ("bedrock", "ListAutomatedReasoningPolicies") => &[
-            "ap-southeast-2",
-            "eu-central-1",
-            "eu-west-1",
-            "eu-west-3",
-            "us-east-1",
-            "us-east-2",
-            "us-west-2",
-        ],
-        ("bedrock", "ListAdvancedPromptOptimizationJobs") => &[
-            "ap-northeast-1",
-            "ap-northeast-2",
-            "ap-south-1",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "ca-central-1",
-            "eu-central-1",
-            "eu-central-2",
-            "eu-west-1",
-            "eu-west-2",
-            "sa-east-1",
-            "us-east-1",
-            "us-east-2",
-            "us-west-2",
-        ],
-        ("chime-sdk-media-pipelines", "ListMediaInsightsPipelineConfigurations") => {
-            &["eu-central-1", "us-east-1", "us-west-2"]
-        }
-        ("chime-sdk-voice", "ListVoiceProfileDomains") => &["us-east-1", "us-west-2"],
-        ("connect", "ListTrafficDistributionGroups") => &[
-            "ap-northeast-1",
-            "eu-central-1",
-            "eu-west-2",
-            "us-east-1",
-            "us-west-2",
-        ],
-        ("bedrock-agent", "ListFlows" | "ListPrompts") => &[
-            "ap-northeast-1",
-            "ap-northeast-2",
-            "ap-northeast-3",
-            "ap-south-1",
-            "ap-south-2",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "ca-central-1",
-            "eu-central-1",
-            "eu-central-2",
-            "eu-north-1",
-            "eu-south-1",
-            "eu-south-2",
-            "eu-west-1",
-            "eu-west-2",
-            "eu-west-3",
-            "sa-east-1",
-            "us-east-1",
-            "us-east-2",
-            "us-gov-east-1",
-            "us-gov-west-1",
-            "us-west-2",
-        ],
-        ("bedrock-agent", "ListRetrievalInstructions") => &[
-            "ap-northeast-1",
-            "ap-south-1",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "eu-central-1",
-            "eu-west-1",
-            "eu-west-2",
-            "sa-east-1",
-            "us-east-1",
-            "us-west-2",
-        ],
-        ("connectcampaignsv2", "ListCampaigns") => &[
-            "af-south-1",
-            "ap-northeast-1",
-            "ap-northeast-2",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "ca-central-1",
-            "eu-central-1",
-            "eu-west-2",
-            "us-east-1",
-            "us-gov-west-1",
-            "us-west-2",
-        ],
-        ("transcribe", "ListMedicalScribeJobs") => &["us-east-1"],
-        ("inspector2", "ListCodeSecurityIntegrations" | "ListCodeSecurityScanConfigurations") => &[
-            "ap-northeast-1",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "eu-central-1",
-            "eu-north-1",
-            "eu-west-1",
-            "eu-west-2",
-            "us-east-1",
-            "us-east-2",
-            "us-west-2",
-        ],
-        ("macie2", "ListAllowLists" | "GetAllowList") => return region == "ap-northeast-3",
-        ("bedrock-agentcore-control", "ListHarnesses") => &[
-            "ap-northeast-1",
-            "ap-northeast-2",
-            "ap-south-1",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "ca-central-1",
-            "eu-central-1",
-            "eu-north-1",
-            "eu-west-1",
-            "eu-west-2",
-            "eu-west-3",
-            "sa-east-1",
-            "us-east-1",
-            "us-east-2",
-            "us-gov-west-1",
-            "us-west-2",
-        ],
-        ("bedrock-agentcore-control", "ListPaymentManagers") => &[
-            "eu-central-1",
-            "eu-north-1",
-            "eu-south-1",
-            "eu-south-2",
-            "eu-west-1",
-            "eu-west-2",
-            "eu-west-3",
-            "ap-southeast-1",
-            "ap-southeast-2",
-            "us-east-1",
-            "us-east-2",
-            "us-west-2",
-        ],
-        (
-            "agent-registry-control",
-            "ListRegistries" | "ListPublishers" | "ListPublisherAssociations",
-        ) => &[
-            "ap-northeast-1",
-            "ap-southeast-2",
-            "ca-central-1",
-            "eu-central-1",
-            "eu-west-1",
-            "eu-west-2",
-            "us-east-1",
-            "us-east-2",
-            "us-gov-west-1",
-            "us-west-2",
-        ],
-        ("bedrock-agentcore-control", "ListCapacityProviders") => AGENTCORE_INSTANCES,
-        ("bedrock-agentcore-control", "ListMemories") => AGENTCORE_MEMORY,
-        ("elb-proxy", "ListProxies") => ELB_ENVOY,
-        ("eventbridgev2", _) => EVENTBRIDGE_CUSTOM_BUS,
-        ("glue", "DescribeIntegrations") => GLUE_ZERO_ETL,
-        ("observabilityadmin", "ListDatasetIntegrations") => CLOUDWATCH_OMNI,
-        ("supplychain", "ListInstances") => &[
-            "ap-southeast-2",
-            "eu-central-1",
-            "eu-west-1",
-            "us-east-1",
-            "us-west-2",
-        ],
-        ("rekognition", "DescribeProjects" | "ListMediaAnalysisJobs") => {
-            REKOGNITION_PROJECTS_AND_BULK_ANALYSIS
-        }
-        ("rekognition", "ListStreamProcessors") => {
-            return matches!(region, "ca-central-1" | "il-central-1");
-        }
-        ("s3-control", "ListStorageLensConfigurations") => return region == "ap-northeast-3",
-        ("appmonetization", _) => &["us-east-2"],
-        _ => return false,
-    };
-    !supported.contains(&region)
+    macro_rules! regions {
+        ($($feature:pat => $mode:ident [$($location:literal),+ $(,)?];)+) => {
+            match (service, operation) {
+                $($feature => regions!(@$mode $($location)|+),)+
+                _ => false,
+            }
+        };
+        (@only $locations:pat) => { !matches!(region, $locations) };
+        (@except $locations:pat) => { matches!(region, $locations) };
+    }
+    regions! {
+        ("sagemaker", "ListAIBenchmarkJobs" | "ListAIRecommendationJobs" | "ListAIWorkloadConfigs") => only [
+            "ap-northeast-1", "ap-southeast-1", "eu-central-1", "eu-west-1", "us-east-1",
+            "us-east-2", "us-west-2"
+        ];
+        ("sagemaker", "ListGlobalInferenceGateways") => only [
+            "ap-northeast-1", "ap-south-1", "ap-southeast-1", "ap-southeast-2", "eu-central-1",
+            "eu-north-1", "eu-west-1", "eu-west-2", "sa-east-1", "us-east-1", "us-east-2",
+            "us-west-1", "us-west-2"
+        ];
+        ("sagemaker", "ListFlowDefinitions" | "ListHumanTaskUis") => only [
+            "ap-northeast-1", "ap-northeast-2", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
+            "ca-central-1", "eu-central-1", "eu-west-1", "eu-west-2", "us-east-1", "us-east-2",
+            "us-west-2"
+        ];
+        ("resiliencehubv2", _) => only [
+            "ap-northeast-1", "ap-northeast-2", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
+            "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3",
+            "sa-east-1", "us-east-1", "us-east-2", "us-west-2"
+        ];
+        ("workspaces", "ListAccountModels" | "ListAgenticConnectors"
+            | "ListAgenticContexts" | "ListAgenticPersonaConfigurations")
+        | ("appmonetization", _) => only [
+            "us-east-2"
+        ];
+        ("workspaces-thin-client", _) => only [
+            "ap-south-1", "ca-central-1", "eu-central-1", "eu-west-1", "eu-west-2", "us-east-1",
+            "us-west-2"
+        ];
+        ("bedrock-data-automation", "ListDataAutomationLibraries") => only [
+            "ap-south-1", "ap-southeast-2", "eu-central-1", "eu-west-1", "eu-west-2", "us-east-1",
+            "us-west-2"
+        ];
+        ("omics", "ListAnnotationStores" | "ListVariantStores") => only [
+            "ap-southeast-1", "eu-central-1", "eu-west-1", "eu-west-2", "il-central-1", "us-east-1",
+            "us-west-2"
+        ];
+        ("continuum", "ListCollectors" | "ListEnvironments" | "ListIntegrations")
+        | ("chime-sdk-voice", "ListVoiceProfileDomains") => only ["us-east-1", "us-west-2"];
+        ("lambda", "ListCodeSigningConfigs")
+        | ("macie2", "ListAllowLists" | "GetAllowList")
+        | ("s3-control", "ListStorageLensConfigurations") => except ["ap-northeast-3"];
+        ("bedrock", "ListImportedModels" | "ListModelImportJobs" | "GetImportedModel") => only [
+            "eu-central-1", "us-east-1", "us-east-2", "us-west-2"
+        ];
+        ("bedrock", "ListAutomatedReasoningPolicies") => only [
+            "ap-southeast-2", "eu-central-1", "eu-west-1", "eu-west-3", "us-east-1", "us-east-2",
+            "us-west-2"
+        ];
+        ("bedrock", "ListAdvancedPromptOptimizationJobs") => only [
+            "ap-northeast-1", "ap-northeast-2", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
+            "ca-central-1", "eu-central-1", "eu-central-2", "eu-west-1", "eu-west-2", "sa-east-1",
+            "us-east-1", "us-east-2", "us-west-2"
+        ];
+        ("chime-sdk-media-pipelines", "ListMediaInsightsPipelineConfigurations") => only [
+            "eu-central-1", "us-east-1", "us-west-2"
+        ];
+        ("connect", "ListTrafficDistributionGroups") => only [
+            "ap-northeast-1", "eu-central-1", "eu-west-2", "us-east-1", "us-west-2"
+        ];
+        ("bedrock-agent", "ListFlows" | "ListPrompts") => only [
+            "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-south-2",
+            "ap-southeast-1", "ap-southeast-2", "ca-central-1", "eu-central-1", "eu-central-2",
+            "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-2", "eu-west-3",
+            "sa-east-1", "us-east-1", "us-east-2", "us-gov-east-1", "us-gov-west-1", "us-west-2"
+        ];
+        ("bedrock-agent", "ListRetrievalInstructions") => only [
+            "ap-northeast-1", "ap-south-1", "ap-southeast-1", "ap-southeast-2", "eu-central-1",
+            "eu-west-1", "eu-west-2", "sa-east-1", "us-east-1", "us-west-2"
+        ];
+        ("connectcampaignsv2", "ListCampaigns") => only [
+            "af-south-1", "ap-northeast-1", "ap-northeast-2", "ap-southeast-1", "ap-southeast-2",
+            "ca-central-1", "eu-central-1", "eu-west-2", "us-east-1", "us-gov-west-1", "us-west-2"
+        ];
+        ("transcribe", "ListMedicalScribeJobs") => only ["us-east-1"];
+        ("inspector2", "ListCodeSecurityIntegrations" | "ListCodeSecurityScanConfigurations") => only [
+            "ap-northeast-1", "ap-southeast-1", "ap-southeast-2", "eu-central-1", "eu-north-1",
+            "eu-west-1", "eu-west-2", "us-east-1", "us-east-2", "us-west-2"
+        ];
+        ("bedrock-agentcore-control", "ListHarnesses")
+        | ("bedrock-agentcore-control", "ListMemories") => only [
+            "ap-northeast-1", "ap-northeast-2", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
+            "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3",
+            "sa-east-1", "us-east-1", "us-east-2", "us-gov-west-1", "us-west-2"
+        ];
+        ("bedrock-agentcore-control", "ListPaymentManagers") => only [
+            "eu-central-1", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-2",
+            "eu-west-3", "ap-southeast-1", "ap-southeast-2", "us-east-1", "us-east-2", "us-west-2"
+        ];
+        ("agent-registry-control", "ListRegistries" | "ListPublishers" | "ListPublisherAssociations") => only [
+            "ap-northeast-1", "ap-southeast-2", "ca-central-1", "eu-central-1", "eu-west-1",
+            "eu-west-2", "us-east-1", "us-east-2", "us-gov-west-1", "us-west-2"
+        ];
+        ("bedrock-agentcore-control", "ListCapacityProviders") => only [
+            "ap-northeast-1", "ap-northeast-2", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
+            "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3",
+            "us-east-1", "us-east-2", "us-gov-west-1", "us-west-1", "us-west-2"
+        ];
+        ("elb-proxy", "ListProxies")
+        | ("eventbridgev2", _) => only [
+            "ap-east-1", "ap-northeast-1", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
+            "ap-southeast-5", "ap-southeast-7", "eu-central-1", "eu-north-1", "eu-south-2",
+            "eu-west-1", "us-east-1", "us-east-2", "us-west-2"
+        ];
+        ("glue", "DescribeIntegrations") => only [
+            "ap-east-1", "ap-northeast-1", "ap-northeast-2", "ap-south-1", "ap-southeast-1",
+            "ap-southeast-2", "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1",
+            "eu-west-2", "sa-east-1", "us-east-1", "us-east-2", "us-gov-east-1", "us-gov-west-1",
+            "us-west-2"
+        ];
+        ("observabilityadmin", "ListDatasetIntegrations") => only [
+            "ap-northeast-1", "ap-south-1", "ap-southeast-1", "ap-southeast-2", "ca-central-1",
+            "eu-central-1", "eu-west-1", "eu-west-2", "sa-east-1", "us-east-1", "us-east-2",
+            "us-west-2"
+        ];
+        ("supplychain", "ListInstances") => only [
+            "ap-southeast-2", "eu-central-1", "eu-west-1", "us-east-1", "us-west-2"
+        ];
+        ("rekognition", "DescribeProjects" | "ListMediaAnalysisJobs") => only [
+            "ap-northeast-1", "ap-northeast-2", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
+            "eu-central-1", "eu-west-1", "eu-west-2", "us-east-1", "us-east-2", "us-west-2"
+        ];
+        ("rekognition", "ListStreamProcessors") => except ["ca-central-1", "il-central-1"];
+    }
 }
 
 fn parse_report(report: &'static str) -> Option<BTreeMap<&'static str, BTreeSet<&'static str>>> {

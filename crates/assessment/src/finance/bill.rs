@@ -755,10 +755,7 @@ pub fn reconcile_bill_exports<'id, 'rows, 'data>(
             .filter(|total| *total <= MAX_BILL_LINES)
             .ok_or(BillError::TooManyLines)
     })?;
-    let mut files = Vec::new();
-    files
-        .try_reserve_exact(exports.len())
-        .map_err(|_| BillError::AllocationFailure)?;
+    let mut files = crate::try_vec_exact(exports.len(), BillError::AllocationFailure)?;
     for export in exports {
         files.push(BillFile::ingest(export.file_id, export.candidate_rows)?);
     }
@@ -838,14 +835,8 @@ fn collect_source_evidence<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
     line_count: usize,
 ) -> Result<(Vec<BillSourceEvidence>, Vec<usize>), BillError<'rows>> {
-    let mut evidence = Vec::new();
-    evidence
-        .try_reserve_exact(files.len())
-        .map_err(|_| BillError::AllocationFailure)?;
-    let mut row_numbers = Vec::new();
-    row_numbers
-        .try_reserve_exact(line_count)
-        .map_err(|_| BillError::AllocationFailure)?;
+    let mut evidence = crate::try_vec_exact(files.len(), BillError::AllocationFailure)?;
+    let mut row_numbers = crate::try_vec_exact(line_count, BillError::AllocationFailure)?;
     for file in files {
         let first_source_row_index = row_numbers.len();
         row_numbers.extend_from_slice(&file.source_row_numbers);
@@ -879,10 +870,7 @@ fn validate_file_id<'a>(file_id: &'a str) -> Result<(), BillError<'a>> {
 fn duplicate_source_checksum<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
 ) -> Result<Option<&'rows str>, BillError<'rows>> {
-    let mut ordered = Vec::new();
-    ordered
-        .try_reserve_exact(files.len())
-        .map_err(|_| BillError::AllocationFailure)?;
+    let mut ordered = crate::try_vec_exact(files.len(), BillError::AllocationFailure)?;
     for (index, file) in files.iter().enumerate() {
         ordered.push((index, file.source_identity.checksum(), file.file_id));
     }
@@ -892,23 +880,20 @@ fn duplicate_source_checksum<'rows, 'data>(
             .then_with(|| left.2.cmp(right.2))
             .then_with(|| left.0.cmp(&right.0))
     });
-    for pair in ordered.windows(2) {
-        if let [left, right] = pair
-            && left.1 == right.1
-        {
-            return Ok(Some(right.2));
-        }
-    }
-    Ok(None)
+    Ok(first_duplicate_third(&ordered))
+}
+
+fn first_duplicate_third<'rows, T: Eq>(ordered: &[(usize, T, &'rows str)]) -> Option<&'rows str> {
+    ordered.windows(2).find_map(|pair| match pair {
+        [left, right] if left.1 == right.1 => Some(right.2),
+        _ => None,
+    })
 }
 
 fn duplicate_file_id<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
 ) -> Result<Option<&'rows str>, BillError<'rows>> {
-    let mut ordered_ids = Vec::new();
-    ordered_ids
-        .try_reserve_exact(files.len())
-        .map_err(|_| BillError::AllocationFailure)?;
+    let mut ordered_ids = crate::try_vec_exact(files.len(), BillError::AllocationFailure)?;
     for (index, file) in files.iter().enumerate() {
         ordered_ids.push((index, file.file_id));
     }
@@ -922,10 +907,7 @@ fn collect_contributions<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
     line_count: usize,
 ) -> Result<Vec<BillContribution<'rows, 'data>>, BillError<'rows>> {
-    let mut contributions = Vec::new();
-    contributions
-        .try_reserve_exact(line_count)
-        .map_err(|_| BillError::AllocationFailure)?;
+    let mut contributions = crate::try_vec_exact(line_count, BillError::AllocationFailure)?;
     let mut file_index = 0usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
@@ -1035,10 +1017,7 @@ fn aggregate_contributions<'rows, 'data>(
     source_row_numbers: Vec<usize>,
     contributions: Vec<BillContribution<'rows, 'data>>,
 ) -> Result<BillReconciliation<'rows, 'data>, BillError<'rows>> {
-    let mut totals = Vec::new();
-    totals
-        .try_reserve_exact(contributions.len())
-        .map_err(|_| BillError::AllocationFailure)?;
+    let mut totals = crate::try_vec_exact(contributions.len(), BillError::AllocationFailure)?;
     let mut index = 0usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant

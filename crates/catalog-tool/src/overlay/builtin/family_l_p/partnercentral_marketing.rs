@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "partnercentral-marketing";
     deny(DenyReason::Mutating) => [
         BatchCreateCampaignAsset, CreateCampaign, CreateSocialConnectionAuthorizationUrl,
         DeactivateCampaignAsset, DeleteCampaign, DeleteCampaignAsset, DeleteSocialConnection,
@@ -14,6 +12,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetCampaignTemplate, ListCampaignAssets, ListCampaigns, ListSocialConnections,
         ListTagsForResource, SearchCampaignTemplates,
     ],
-};
-
-define_overlay!("partnercentral-marketing", GROUPS, &[]);
+}

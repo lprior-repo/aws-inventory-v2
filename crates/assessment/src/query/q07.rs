@@ -357,12 +357,8 @@ impl<'a> ValidatedQueryCatalog<'a> {
         if tables.schema() != self.schema {
             return Err(NamedQueryRunError::SnapshotSchemaMismatch);
         }
-        let definition = super::q08::find_definition_position(&self.definitions, id.get())
-            .and_then(|position| self.definitions.get(position));
-        if super::q08::decision::id_is_unknown(definition.is_some()) {
-            return Err(NamedQueryRunError::UnknownId(id));
-        }
-        let definition = definition.ok_or(NamedQueryRunError::UnknownId(id))?;
+        let definition =
+            find_definition(&self.definitions, id).ok_or(NamedQueryRunError::UnknownId(id))?;
         run_validated_named_query(
             &ValidatedNamedQuery { definition },
             supplied,
@@ -582,6 +578,14 @@ pub fn validate_named_query<'definition, 'catalog>(
         return Err(NamedQueryError::NotRegistered);
     }
     Ok(ValidatedNamedQuery { definition })
+}
+
+fn find_definition(
+    definitions: &[NamedQueryDefinition],
+    id: QueryId,
+) -> Option<&NamedQueryDefinition> {
+    super::q08::find_definition_position(definitions, id.get())
+        .and_then(|position| definitions.get(position))
 }
 
 fn admit_catalog_definitions(
@@ -900,12 +904,8 @@ pub async fn run_named_query(
 ) -> Result<QueryOutcome, NamedQueryRunError> {
     validate_catalog_definitions(catalog.definitions, catalog.schema)
         .map_err(NamedQueryRunError::Validation)?;
-    let definition = super::q08::find_definition_position(catalog.definitions, id.get())
-        .and_then(|position| catalog.definitions.get(position));
-    if super::q08::decision::id_is_unknown(definition.is_some()) {
-        return Err(NamedQueryRunError::UnknownId(id));
-    }
-    let definition = definition.ok_or(NamedQueryRunError::UnknownId(id))?;
+    let definition =
+        find_definition(catalog.definitions, id).ok_or(NamedQueryRunError::UnknownId(id))?;
     let validated = ValidatedNamedQuery { definition };
     run_validated_named_query(&validated, supplied, tables, budget, cancel).await
 }

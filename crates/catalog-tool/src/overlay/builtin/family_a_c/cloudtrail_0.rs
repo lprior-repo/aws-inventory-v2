@@ -2,9 +2,7 @@ use super::support::*;
 
 plans! { part_0 {
     ("DescribeTrails", OperationOverlay {
-            fixed: [(path("includeShadowTrails")?, FixedValue::Boolean(false))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_flag("includeShadowTrails", false)?,
             queryable: vec![path("TrailARN")?],
             ..super::regional_arn("trailList", "TrailARN", None)?
         }),
@@ -17,9 +15,7 @@ plans! { part_1 {
     arn_listing("ListChannels", "Channels", "ChannelArn", "NextToken")?,
     ("ListDashboards", OperationOverlay {
             queryable: vec![path("DashboardArn")?],
-            fixed: [(path("Type")?, FixedValue::String("CUSTOM".to_owned()))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_string("Type", "CUSTOM")?,
             ..super::regional_arn(
                 "Dashboards",
                 "DashboardArn",

@@ -149,9 +149,7 @@ pub fn operation_for_checked<'p, 'a>(
                 .iter()
                 .find(|candidate| candidate.operation() == operation)
         })
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: format!("{service}/{operation}"),
-        })
+        .ok_or_else(|| RuntimeCatalogCompileError::path(format!("{service}/{operation}")))
 }
 
 #[cfg(test)]

@@ -1,17 +1,7 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
-    deny(DenyReason::Mutating) => [
-        CreateMonitor, CreateProbe, DeleteMonitor, DeleteProbe, TagResource, UntagResource,
-        UpdateMonitor, UpdateProbe,
-    ],
-    context("monitorName, probeId") => [GetProbe],
-    context("resourceArn") => [ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
+define_overlay! { "networkmonitor", &[
     inventory!(Region "ListMonitors", "monitors", Id::Arn("monitorArn"), LowerNext,
         &["monitorArn", "monitorName", "state"], tags: "tags"),
     Resource {
@@ -20,5 +10,10 @@ const RESOURCES: &[Resource] = &[
             &["probeArn", "probeId", "sourceArn", "state"], tags: "tags")
     },
 ];
-
-define_overlay!("networkmonitor", GROUPS, RESOURCES);
+    deny(DenyReason::Mutating) => [
+        CreateMonitor, CreateProbe, DeleteMonitor, DeleteProbe, TagResource, UntagResource,
+        UpdateMonitor, UpdateProbe,
+    ],
+    context("monitorName, probeId") => [GetProbe],
+    context("resourceArn") => [ListTagsForResource],
+}

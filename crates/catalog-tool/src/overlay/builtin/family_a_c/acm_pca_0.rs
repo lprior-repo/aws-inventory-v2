@@ -1,5 +1,4 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 plans! { part_0 {
     ("DescribeCertificateAuthority", OperationOverlay {
@@ -10,16 +9,12 @@ plans! { part_0 {
                 "Arn",
             )?,
             queryable: vec![path("Arn")?],
-            exclude_response_members: vec![path(
-                "CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
-            )?],
+            exclude_response_members: paths(&["CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name"])?,
             ..super::regional_arn("CertificateAuthority", "Arn", None)?
         }),
     ("ListCertificateAuthorities", OperationOverlay {
             queryable: vec![path("Arn")?],
-            exclude_response_members: vec![path(
-                "CertificateAuthorities.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name",
-            )?],
+            exclude_response_members: paths(&["CertificateAuthorities.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name"])?,
             ..super::regional_arn(
                 "CertificateAuthorities",
                 "Arn",
@@ -35,10 +30,7 @@ plans! { part_0 {
             )?,
             ..read(
                 "Permissions",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("CertificateAuthorityArn")?),
-                    IdentityField::Selected(path("Principal")?),
-                ]),
+                correlated(&["CertificateAuthorityArn"], &["Principal"])?,
                 Scope::Region,
                 same_token("NextToken")?,
             )?

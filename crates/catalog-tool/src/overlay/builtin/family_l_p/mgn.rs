@@ -1,8 +1,25 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "mgn", &[
+    inventory!(Region "DescribeSourceServers", "items", Id::Arn("arn"), LowerNext,
+        &["arn", "sourceServerID", "replicationType", "vcenterClientID", "applicationID", "userProvidedID"], tags: "tags"),
+    inventory!(Region "DescribeReplicationConfigurationTemplates", "items", Id::Arn("arn"), LowerNext,
+        &[
+            "arn", "replicationConfigurationTemplateID", "stagingAreaSubnetId",
+            "replicationServerInstanceType", "defaultLargeStagingDiskType", "ebsEncryptionKeyArn",
+        ], tags: "tags"),
+    inventory!(Region "DescribeLaunchConfigurationTemplates", "items", Id::Arn("arn"), LowerNext,
+        &["arn", "launchConfigurationTemplateID", "mapAutoTaggingMpeID", "ec2LaunchTemplateID"], tags: "tags"),
+    inventory!(Region "DescribeVcenterClients", "items", Id::Arn("arn"), LowerNext,
+        &["arn", "vcenterClientID", "hostname", "vcenterUUID", "datacenterName"], tags: "tags"),
+    inventory!(Region "ListApplications", "items", Id::Arn("arn"), LowerNext,
+        &["arn", "applicationID", "name", "waveID"], tags: "tags"),
+    inventory!(Region "ListConnectors", "items", Id::Arn("arn"), LowerNext,
+        &["arn", "connectorID", "name", "ssmInstanceID"], tags: "tags"),
+    inventory!(Region "ListWaves", "items", Id::Arn("arn"), LowerNext,
+        &["arn", "waveID", "name"], tags: "tags"),
+];
     deny(DenyReason::Mutating) => [
         ArchiveApplication, ArchiveWave, AssociateApplications, AssociateSourceServers,
         ChangeServerLifeCycleState, CreateApplication, CreateConnector,
@@ -68,26 +85,4 @@ const GROUPS: &[Group] = decision_groups! {
     defer("Output contains secret-bearing remote-source action data.") => [
         ListRemoteSourceActionJobs, ListRemoteSourceActions,
     ],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "DescribeSourceServers", "items", Id::Arn("arn"), LowerNext,
-        &["arn", "sourceServerID", "replicationType", "vcenterClientID", "applicationID", "userProvidedID"], tags: "tags"),
-    inventory!(Region "DescribeReplicationConfigurationTemplates", "items", Id::Arn("arn"), LowerNext,
-        &[
-            "arn", "replicationConfigurationTemplateID", "stagingAreaSubnetId",
-            "replicationServerInstanceType", "defaultLargeStagingDiskType", "ebsEncryptionKeyArn",
-        ], tags: "tags"),
-    inventory!(Region "DescribeLaunchConfigurationTemplates", "items", Id::Arn("arn"), LowerNext,
-        &["arn", "launchConfigurationTemplateID", "mapAutoTaggingMpeID", "ec2LaunchTemplateID"], tags: "tags"),
-    inventory!(Region "DescribeVcenterClients", "items", Id::Arn("arn"), LowerNext,
-        &["arn", "vcenterClientID", "hostname", "vcenterUUID", "datacenterName"], tags: "tags"),
-    inventory!(Region "ListApplications", "items", Id::Arn("arn"), LowerNext,
-        &["arn", "applicationID", "name", "waveID"], tags: "tags"),
-    inventory!(Region "ListConnectors", "items", Id::Arn("arn"), LowerNext,
-        &["arn", "connectorID", "name", "ssmInstanceID"], tags: "tags"),
-    inventory!(Region "ListWaves", "items", Id::Arn("arn"), LowerNext,
-        &["arn", "waveID", "name"], tags: "tags"),
-];
-
-define_overlay!("mgn", GROUPS, RESOURCES);
+}

@@ -1,19 +1,7 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
-    deny(DenyReason::Mutating) => [
-        CreateChallenge, CreateConnector, DeleteChallenge, DeleteConnector, TagResource,
-        UntagResource,
-    ],
-    context("ChallengeArn") => [GetChallengeMetadata],
-    deny(DenyReason::Secret) => [GetChallengePassword],
-    context("ConnectorArn") => [GetConnector],
-    context("ResourceArn") => [ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
+define_overlay! { "pca-connector-scep", &[
     inventory!(Region "ListConnectors", "Connectors", Id::Arn("Arn"), Next,
         &["Arn", "CertificateAuthorityArn", "Type", "Status"]),
     Resource {
@@ -22,5 +10,12 @@ const RESOURCES: &[Resource] = &[
             &["Arn", "ConnectorArn"])
     },
 ];
-
-define_overlay!("pca-connector-scep", GROUPS, RESOURCES);
+    deny(DenyReason::Mutating) => [
+        CreateChallenge, CreateConnector, DeleteChallenge, DeleteConnector, TagResource,
+        UntagResource,
+    ],
+    context("ChallengeArn") => [GetChallengeMetadata],
+    deny(DenyReason::Secret) => [GetChallengePassword],
+    context("ConnectorArn") => [GetConnector],
+    context("ResourceArn") => [ListTagsForResource],
+}

@@ -1,8 +1,24 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "mailmanager", &[
+    inventory!(Region "ListAddonInstances", "AddonInstances", Id::Arn("AddonInstanceArn"), Next,
+        &["AddonInstanceArn", "AddonInstanceId", "AddonSubscriptionId", "AddonName"]),
+    inventory!(Region "ListAddonSubscriptions", "AddonSubscriptions", Id::Arn("AddonSubscriptionArn"), Next,
+        &["AddonSubscriptionArn", "AddonSubscriptionId", "AddonName"]),
+    inventory!(Region "ListAddressLists", "AddressLists", Id::Arn("AddressListArn"), Next,
+        &["AddressListArn", "AddressListId", "AddressListName"]),
+    inventory!(Region "ListArchives", "Archives", Id::Key(&["ArchiveId"]), Next,
+        &["ArchiveId", "ArchiveName", "ArchiveState"]),
+    inventory!(Region "ListIngressPoints", "IngressPoints", Id::Key(&["IngressPointId"]), Next,
+        &["IngressPointId", "IngressPointName", "Status", "Type"]),
+    inventory!(Region "ListRelays", "Relays", Id::Key(&["RelayId"]), Next,
+        &["RelayId", "RelayName"]),
+    inventory!(Region "ListRuleSets", "RuleSets", Id::Key(&["RuleSetId"]), Next,
+        &["RuleSetId", "RuleSetName"]),
+    inventory!(Region "ListTrafficPolicies", "TrafficPolicies", Id::Key(&["TrafficPolicyId"]), Next,
+        &["TrafficPolicyId", "TrafficPolicyName"]),
+];
     deny(DenyReason::Mutating) => [
         CreateAddonInstance, CreateAddonSubscription, CreateAddressList, CreateAddressListImportJob,
         CreateArchive, CreateIngressPoint, CreateRelay, CreateRuleSet, CreateTrafficPolicy,
@@ -29,25 +45,4 @@ const GROUPS: &[Group] = decision_groups! {
     context("RuleSetId") => [GetRuleSet],
     context("TrafficPolicyId") => [GetTrafficPolicy],
     context("ResourceArn") => [ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListAddonInstances", "AddonInstances", Id::Arn("AddonInstanceArn"), Next,
-        &["AddonInstanceArn", "AddonInstanceId", "AddonSubscriptionId", "AddonName"]),
-    inventory!(Region "ListAddonSubscriptions", "AddonSubscriptions", Id::Arn("AddonSubscriptionArn"), Next,
-        &["AddonSubscriptionArn", "AddonSubscriptionId", "AddonName"]),
-    inventory!(Region "ListAddressLists", "AddressLists", Id::Arn("AddressListArn"), Next,
-        &["AddressListArn", "AddressListId", "AddressListName"]),
-    inventory!(Region "ListArchives", "Archives", Id::Key(&["ArchiveId"]), Next,
-        &["ArchiveId", "ArchiveName", "ArchiveState"]),
-    inventory!(Region "ListIngressPoints", "IngressPoints", Id::Key(&["IngressPointId"]), Next,
-        &["IngressPointId", "IngressPointName", "Status", "Type"]),
-    inventory!(Region "ListRelays", "Relays", Id::Key(&["RelayId"]), Next,
-        &["RelayId", "RelayName"]),
-    inventory!(Region "ListRuleSets", "RuleSets", Id::Key(&["RuleSetId"]), Next,
-        &["RuleSetId", "RuleSetName"]),
-    inventory!(Region "ListTrafficPolicies", "TrafficPolicies", Id::Key(&["TrafficPolicyId"]), Next,
-        &["TrafficPolicyId", "TrafficPolicyName"]),
-];
-
-define_overlay!("mailmanager", GROUPS, RESOURCES);
+}

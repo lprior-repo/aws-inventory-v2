@@ -33,35 +33,35 @@ impl ComparisonPeriod {
         self.month
     }
 
-    fn contains(self, period: CePeriod) -> bool {
-        let start = period.start();
-        let end = period.end();
-        let next = if self.month == 12 {
+    fn next_month(self) -> Option<(u16, u8)> {
+        if self.month == 12 {
             self.year.checked_add(1).map(|year| (year, 1))
         } else {
             self.month.checked_add(1).map(|month| (self.year, month))
-        };
+        }
+    }
+
+    fn bounds(self) -> Option<(PriceDate, PriceDate)> {
+        let (end_year, end_month) = self.next_month()?;
+        Some((
+            PriceDate::new(self.year, self.month, 1).ok()?,
+            PriceDate::new(end_year, end_month, 1).ok()?,
+        ))
+    }
+
+    fn contains(self, period: CePeriod) -> bool {
+        let start = period.start();
+        let end = period.end();
         start.year() == self.year
             && start.month() == self.month
             && start.day() == 1
-            && next.is_some_and(|(year, month)| {
+            && self.next_month().is_some_and(|(year, month)| {
                 end.year() == year && end.month() == month && end.day() == 1
             })
     }
 
     fn is_covered_by(self, start: PriceDate, end: PriceDate) -> bool {
-        let next = if self.month == 12 {
-            self.year.checked_add(1).map(|year| (year, 1))
-        } else {
-            self.month.checked_add(1).map(|month| (self.year, month))
-        };
-        let Some((end_year, end_month)) = next else {
-            return false;
-        };
-        let Ok(period_start) = PriceDate::new(self.year, self.month, 1) else {
-            return false;
-        };
-        let Ok(period_end) = PriceDate::new(end_year, end_month, 1) else {
+        let Some((period_start, period_end)) = self.bounds() else {
             return false;
         };
         start <= period_start && end >= period_end
@@ -172,11 +172,8 @@ impl<'a> CurTotal<'a> {
         if coverage == SourceCoverage::Unobserved && !lines.is_empty() {
             return Err(ReconciliationError::UnobservedCurHasRows);
         }
-        let source_quantum = precision_quantum(precision.fractional_digits)
-            .ok_or(ReconciliationError::InvalidPrecision)?;
+        let mut precision_observation = PrecisionObservation::new(precision)?;
         let mut amount = Money::new(0, scope.currency);
-        let mut precision_mismatch = false;
-        let mut max_value_precision = 0;
         for line in lines {
             if !line_matches_scope(line, scope) {
                 return Err(ReconciliationError::CurScopeMismatch);
@@ -184,10 +181,14 @@ impl<'a> CurTotal<'a> {
             if line.currency() != scope.currency {
                 return Err(ReconciliationError::CurCurrencyMismatch);
             }
-            precision_mismatch |= !is_quantized(line.amount().scaled_units(), source_quantum);
-            max_value_precision = max_value_precision.max(value_precision(line.amount()));
+            precision_observation.observe(line.amount());
             amount = amount.checked_add(line.amount())?;
         }
+        let PrecisionObservation {
+            mismatch: precision_mismatch,
+            max_value_precision,
+            ..
+        } = precision_observation;
         let amount = (coverage == SourceCoverage::Complete
             || coverage == SourceCoverage::Partial && !lines.is_empty())
         .then_some(amount);
@@ -237,10 +238,7 @@ impl<'a> CeTotal<'a> {
         let mut estimated = false;
         let mut currency_mismatch = false;
         let mut scope_mismatch = false;
-        let source_quantum = precision_quantum(precision.fractional_digits)
-            .ok_or(ReconciliationError::InvalidPrecision)?;
-        let mut precision_mismatch = false;
-        let mut max_value_precision = 0;
+        let mut precision_observation = PrecisionObservation::new(precision)?;
         for point in observation.points() {
             if !scope.period.contains(point.period()) {
                 continue;
@@ -263,10 +261,14 @@ impl<'a> CeTotal<'a> {
             }
             matched_account = true;
             estimated |= point.estimated();
-            precision_mismatch |= !is_quantized(point.amount().scaled_units(), source_quantum);
-            max_value_precision = max_value_precision.max(value_precision(point.amount()));
+            precision_observation.observe(point.amount());
             amount = Some(add_optional_money(amount, point.amount())?);
         }
+        let PrecisionObservation {
+            mismatch: precision_mismatch,
+            max_value_precision,
+            ..
+        } = precision_observation;
         if found_account
             && !matched_account
             && !currency_mismatch
@@ -613,6 +615,28 @@ fn add_optional_money(current: Option<Money>, amount: Money) -> Result<Money, Pr
     match current {
         Some(total) => total.checked_add(amount),
         None => Ok(amount),
+    }
+}
+
+struct PrecisionObservation {
+    source_quantum: i128,
+    mismatch: bool,
+    max_value_precision: u8,
+}
+
+impl PrecisionObservation {
+    fn new(precision: SourcePrecision) -> Result<Self, ReconciliationError> {
+        Ok(Self {
+            source_quantum: precision_quantum(precision.fractional_digits)
+                .ok_or(ReconciliationError::InvalidPrecision)?,
+            mismatch: false,
+            max_value_precision: 0,
+        })
+    }
+
+    fn observe(&mut self, amount: Money) {
+        self.mismatch |= !is_quantized(amount.scaled_units(), self.source_quantum);
+        self.max_value_precision = self.max_value_precision.max(value_precision(amount));
     }
 }
 

@@ -234,12 +234,9 @@ impl ApprovedMapping {
         self.environment_id.as_ref()
     }
 
-    pub fn source_ref(&self) -> &SourceRef {
-        &self.source_ref
-    }
-
-    pub const fn verified(&self) -> bool {
-        self.verified
+    read_fields! {
+        borrow source_ref: &SourceRef;
+        const_value verified: bool;
     }
 }
 
@@ -297,12 +294,9 @@ impl StackRelationship {
         self.environment_id.as_ref()
     }
 
-    pub fn resources(&self) -> &[ResourceKey] {
-        &self.resources
-    }
-
-    pub fn source_ref(&self) -> &SourceRef {
-        &self.source_ref
+    read_fields! {
+        borrow resources: &[ResourceKey];
+        borrow source_ref: &SourceRef;
     }
 }
 
@@ -384,12 +378,9 @@ impl ApplicationMembershipInput {
         })
     }
 
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub fn service_name(&self) -> &str {
-        &self.service_name
+    read_fields! {
+        borrow resource: &ResourceKey;
+        borrow service_name: &str;
     }
 }
 
@@ -504,12 +495,9 @@ impl ApplicationCandidateRef {
         self.environment_id.as_ref()
     }
 
-    pub fn service_id(&self) -> &ServiceId {
-        &self.service_id
-    }
-
-    pub fn provenance(&self) -> &ApplicationProvenance {
-        &self.provenance
+    read_fields! {
+        borrow service_id: &ServiceId;
+        borrow provenance: &ApplicationProvenance;
     }
 }
 
@@ -575,12 +563,9 @@ impl ApplicationGroupingOutcome {
         self.groups.get(group_index)
     }
 
-    pub fn evaluated_resources(&self) -> &[ResourceKey] {
-        &self.evaluated_resources
-    }
-
-    pub fn catalog_coverage(&self) -> &CatalogCoverage {
-        &self.catalog_coverage
+    read_fields! {
+        borrow evaluated_resources: &[ResourceKey];
+        borrow catalog_coverage: &CatalogCoverage;
     }
 
     pub fn classify_members<'a>(

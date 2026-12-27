@@ -147,10 +147,7 @@ fn collect_tiers<'a>(
     }
     let first = *rates.first().ok_or(TieredPriceError::Unpriced)?;
     let first_rate = first.rate();
-    let unit = indexed_unit(first_rate.unit()).ok_or(TieredPriceError::UnitMismatch)?;
-    if unit != usage_unit {
-        return Err(TieredPriceError::UnitMismatch);
-    }
+    let unit = checked_usage_unit(first_rate.unit(), usage_unit)?;
     let metadata_positions = if rates.len() > 1 {
         Some(rate_positions(rates, first.offer())?)
     } else {
@@ -228,8 +225,8 @@ fn collect_tier<'a>(
             return Err(TieredPriceError::MixedRateMetadata);
         }
     }
-    let unit = indexed_unit(rate.unit()).ok_or(TieredPriceError::UnitMismatch)?;
-    if unit != usage_unit || unit != expected_unit {
+    let unit = checked_usage_unit(rate.unit(), usage_unit)?;
+    if unit != expected_unit {
         return Err(TieredPriceError::UnitMismatch);
     }
     let begin = tier_bound(rate.begin_range())?;
@@ -252,6 +249,13 @@ fn tier_bound(value: &str) -> Result<i128, TieredPriceError> {
     DecimalScaled::parse(value)
         .map(DecimalScaled::scaled_units)
         .map_err(|_| TieredPriceError::InvalidTierRange)
+}
+
+fn checked_usage_unit(value: &str, expected: Unit) -> Result<Unit, TieredPriceError> {
+    let unit = indexed_unit(value).ok_or(TieredPriceError::UnitMismatch)?;
+    (unit == expected)
+        .then_some(unit)
+        .ok_or(TieredPriceError::UnitMismatch)
 }
 
 fn validate_rate_identity(

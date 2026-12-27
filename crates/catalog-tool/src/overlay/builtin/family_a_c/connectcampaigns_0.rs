@@ -6,9 +6,7 @@ plans! { part_0 {
             bind: from_binding("id", "ListCampaigns", "id")?,
             tags: Some(path("tags")?),
             queryable: vec![path("arn")?],
-            exclude_response_members: vec![path(
-                "campaign.outboundCallConfig.connectSourcePhoneNumber",
-            )?],
+            exclude_response_members: paths(&["campaign.outboundCallConfig.connectSourcePhoneNumber"])?,
             ..super::regional_arn("campaign", "arn", None)?
         }),
     arn_listing("ListCampaigns", "campaignSummaryList", "arn", "nextToken")?,

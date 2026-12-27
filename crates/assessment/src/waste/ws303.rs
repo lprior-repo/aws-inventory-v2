@@ -14,13 +14,9 @@ pub enum CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            CheckId::S3VersionAccumulation => "s3.unbounded_version_accumulation",
-            CheckId::S3ColdStandardObjects => "s3.cold_standard_objects",
-        }
-    }
+labels! { CheckId(&self)
+    S3VersionAccumulation => "s3.unbounded_version_accumulation",
+    S3ColdStandardObjects => "s3.cold_standard_objects",
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

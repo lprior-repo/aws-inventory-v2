@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "pi";
     deny(DenyReason::Mutating) => [
         CreatePerformanceAnalysisReport, DeletePerformanceAnalysisReport, TagResource,
         UntagResource,
@@ -16,6 +14,4 @@ const GROUPS: &[Group] = decision_groups! {
         ListPerformanceAnalysisReportRecommendations, ListPerformanceAnalysisReports,
         ListTagsForResource,
     ],
-};
-
-define_overlay!("pi", GROUPS, &[]);
+}

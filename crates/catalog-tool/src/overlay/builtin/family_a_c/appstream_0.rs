@@ -5,10 +5,7 @@ plans! { part_1 {
     arn_listing("DescribeAppBlocks", "AppBlocks", "Arn", "NextToken")?,
     arn_listing("DescribeApplications", "Applications", "Arn", "NextToken")?,
     ("DescribeDirectoryConfigs", OperationOverlay {
-            exclude_response_members: vec![
-                path("DirectoryConfigs.ServiceAccountCredentials.AccountName")?,
-                path("DirectoryConfigs.ServiceAccountCredentials.AccountPassword")?,
-            ],
+            exclude_response_members: paths(&["DirectoryConfigs.ServiceAccountCredentials.AccountName", "DirectoryConfigs.ServiceAccountCredentials.AccountPassword"])?,
             ..read(
                 "DirectoryConfigs",
                 Identity::Key(vec![path("DirectoryName")?]),
@@ -25,9 +22,7 @@ plans! { part_1 {
 
 plans! { part_2 {
     ("DescribeImages", OperationOverlay {
-            fixed: [(path("Type")?, FixedValue::String("PRIVATE".to_owned()))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_string("Type", "PRIVATE")?,
             queryable: vec![path("Arn")?],
             ..super::regional_arn("Images", "Arn", NEXT_TOKEN_UPPER)?
         }),

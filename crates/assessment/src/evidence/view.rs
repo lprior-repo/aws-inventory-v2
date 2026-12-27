@@ -152,12 +152,9 @@ impl<'a> FindingResourceBinding<'a> {
         Self { finding, resource }
     }
 
-    pub fn finding(&self) -> &'a Finding {
-        self.finding
-    }
-
-    pub fn resource(&self) -> &'a ResourceKey {
-        self.resource
+    read_fields! {
+        value finding: &'a Finding;
+        value resource: &'a ResourceKey;
     }
 }
 

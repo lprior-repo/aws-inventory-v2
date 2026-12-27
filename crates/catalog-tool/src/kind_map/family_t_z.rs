@@ -15,8 +15,8 @@ mod completion_relations;
 mod relations_0;
 
 pub(super) const SOURCES: &[MappingSource<'static>] = &[
-    MappingSource::only_cfn(cfn::ENTRIES),
-    MappingSource::only_api_only(api_only::ENTRIES),
+    cfn::SOURCE,
+    api_only::SOURCE,
     MappingSource::only_operations(operations::ENTRIES),
     MappingSource::only_relations(relations_0::ENTRIES),
     MappingSource {

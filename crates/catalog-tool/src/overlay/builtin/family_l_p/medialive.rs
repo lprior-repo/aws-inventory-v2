@@ -1,8 +1,9 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+#[path = "medialive_resources.rs"]
+mod resources;
+
+define_overlay! { "medialive", resources::RESOURCES;
     deny(DenyReason::Mutating) => [
         AcceptInputDeviceTransfer, BatchDelete, BatchStart, BatchStop, BatchUpdateSchedule,
         CancelInputDeviceTransfer, ClaimDevice, CreateChannel, CreateChannelPlacementGroup,
@@ -47,10 +48,4 @@ const GROUPS: &[Group] = decision_groups! {
     ],
     context("TransferType") => [ListInputDeviceTransfers],
     context("ResourceArn") => [ListTagsForResource],
-};
-
-#[path = "medialive_resources.rs"]
-mod resources;
-use resources::RESOURCES;
-
-define_overlay!("medialive", GROUPS, RESOURCES);
+}

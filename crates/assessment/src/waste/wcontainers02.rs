@@ -720,13 +720,9 @@ pub const CHECKS: [CheckSpec; 2] = [
 ];
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            CheckId::LowRequestedMemory => "containers.low_requested_memory",
-            CheckId::UnscheduledReservedCapacity => "containers.unscheduled_reserved_capacity",
-        }
-    }
+labels! { CheckId(&self)
+    LowRequestedMemory => "containers.low_requested_memory",
+    UnscheduledReservedCapacity => "containers.unscheduled_reserved_capacity",
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

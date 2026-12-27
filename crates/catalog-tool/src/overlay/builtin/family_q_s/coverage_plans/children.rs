@@ -1,4 +1,7 @@
 use super::*;
+use crate::overlay::{
+    IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate, KindClassification,
+};
 
 pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
     match service.service.as_str() {
@@ -111,25 +114,23 @@ fn certificates(service: &mut ServiceOverlay) -> Result<(), NameError> {
         &["CertificateArn"],
         Some(("NextToken", "NextToken")),
     )?;
-    plan.identity = Some(crate::overlay::Identity::Choice(
-        crate::overlay::IdentityChoice::Discriminated(vec![
-            crate::overlay::IdentityBranch::new(
-                crate::overlay::IdentityPredicate::Present(path("FromAddress")?),
-                crate::overlay::IdentityLeaf::Fields(vec![
-                    IdentityField::Request(path("EmailIdentity")?),
-                    IdentityField::SelectedArn(path("CertificateArn")?),
-                    IdentityField::Selected(path("FromAddress")?),
-                ]),
-            )?,
-            crate::overlay::IdentityBranch::new(
-                crate::overlay::IdentityPredicate::Present(path("CertificateArn")?),
-                crate::overlay::IdentityLeaf::Fields(vec![
-                    IdentityField::Request(path("EmailIdentity")?),
-                    IdentityField::SelectedArn(path("CertificateArn")?),
-                ]),
-            )?,
-        ]),
-    ));
+    plan.identity = Some(Identity::Choice(IdentityChoice::Discriminated(vec![
+        IdentityBranch::new(
+            IdentityPredicate::Present(path("FromAddress")?),
+            IdentityLeaf::Fields(vec![
+                IdentityField::Request(path("EmailIdentity")?),
+                IdentityField::SelectedArn(path("CertificateArn")?),
+                IdentityField::Selected(path("FromAddress")?),
+            ]),
+        )?,
+        IdentityBranch::new(
+            IdentityPredicate::Present(path("CertificateArn")?),
+            IdentityLeaf::Fields(vec![
+                IdentityField::Request(path("EmailIdentity")?),
+                IdentityField::SelectedArn(path("CertificateArn")?),
+            ]),
+        )?,
+    ])));
     parent(
         &mut plan,
         "EmailIdentity",
@@ -158,7 +159,7 @@ fn constraints(service: &mut ServiceOverlay) -> Result<(), NameError> {
         Some(("PageToken", "NextPageToken")),
     )?;
     parent(&mut plan, "PortfolioId", "ListPortfolios", "Id")?;
-    plan.classification = Some(crate::overlay::KindClassification {
+    plan.classification = Some(KindClassification {
         field: path("Type")?,
         variants: [
             (

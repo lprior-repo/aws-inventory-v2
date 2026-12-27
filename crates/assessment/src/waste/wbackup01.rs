@@ -814,13 +814,9 @@ pub enum CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            CheckId::OldManualDbSnapshot => "backup.old_manual_db_snapshot",
-            CheckId::UnreferencedEbsSnapshot => "backup.unreferenced_ebs_snapshot",
-        }
-    }
+labels! { CheckId(self)
+    OldManualDbSnapshot => "backup.old_manual_db_snapshot",
+    UnreferencedEbsSnapshot => "backup.unreferenced_ebs_snapshot",
 }
 
 #[cfg(not(inventory_verus))]

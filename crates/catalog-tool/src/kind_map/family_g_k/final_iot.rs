@@ -10,9 +10,9 @@ pub(super) const CFN: &[CfnMapping<'static>] = crate::kind_map::source::canonica
 ];
 
 pub(super) const API: &[ApiOnlyMapping<'static>] = api_only_rows![
-    "AWS::ApiOnly::IoTPolicyVersion" => "Pinned registry has no policy-version kind; metadata version is qualified by the actual bound local policy name, not a second Policy row.",
-    "AWS::ApiOnly::IoTAuditSuppression" => "Pinned registry has no Device Defender audit suppression kind. A suppression belongs to the account and is identified by checkName plus the canonical typed resourceIdentifier structure, never by its referenced resource ARN alone.",
-    "AWS::ApiOnly::IoTProvisioningTemplateVersion" => "Pinned CFN registry has no provisioning-template version kind. The integer version identifier is qualified by its actual bound account-owned template name; no template document is read.",
+    IoTPolicyVersion => "Pinned registry has no policy-version kind; metadata version is qualified by the actual bound local policy name, not a second Policy row.",
+    IoTAuditSuppression => "Pinned registry has no Device Defender audit suppression kind. A suppression belongs to the account and is identified by checkName plus the canonical typed resourceIdentifier structure, never by its referenced resource ARN alone.",
+    IoTProvisioningTemplateVersion => "Pinned CFN registry has no provisioning-template version kind. The integer version identifier is qualified by its actual bound account-owned template name; no template document is read.",
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![

@@ -30,12 +30,9 @@ pub struct FacetProvenance {
 }
 
 impl FacetProvenance {
-    pub fn source_key(&self) -> &[u8] {
-        &self.source_key
-    }
-
-    pub fn authority(&self) -> &[u8; 32] {
-        &self.authority
+    read_fields! {
+        borrow source_key: &[u8];
+        borrow authority: &[u8; 32];
     }
 }
 
@@ -137,12 +134,9 @@ pub struct FacetFieldOwner {
 }
 
 impl FacetFieldOwner {
-    pub fn path(&self) -> &[Key] {
-        &self.path
-    }
-
-    pub fn provenance(&self) -> &FacetProvenance {
-        &self.provenance
+    read_fields! {
+        borrow path: &[Key];
+        borrow provenance: &FacetProvenance;
     }
 }
 

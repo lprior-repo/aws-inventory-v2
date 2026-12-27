@@ -378,12 +378,9 @@ impl PartialEq for ReverseReference<'_, '_> {
 impl Eq for ReverseReference<'_, '_> {}
 
 impl<'index, 'data> ReverseReference<'index, 'data> {
-    pub fn target(&self) -> Endpoint<'data> {
-        self.target
-    }
-
-    pub fn outcome(&self) -> &'index ReferenceOutcome<'data> {
-        self.outcome
+    read_fields! {
+        value target: Endpoint<'data>;
+        value outcome: &'index ReferenceOutcome<'data>;
     }
 }
 

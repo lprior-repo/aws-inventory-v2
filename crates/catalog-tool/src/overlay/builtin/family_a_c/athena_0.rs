@@ -1,5 +1,4 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 plans! { part_1 {
     key_listing("ListCapacityReservations", "CapacityReservations", "Name", "NextToken")?,
@@ -7,13 +6,10 @@ plans! { part_1 {
     ("ListDatabases", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("CatalogName", "ListDataCatalogs", "CatalogName")?,
-            exclude_response_members: vec![path("DatabaseList.Parameters")?],
+            exclude_response_members: paths(&["DatabaseList.Parameters"])?,
             ..read(
                 "DatabaseList",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("CatalogName")?),
-                    IdentityField::Selected(path("Name")?),
-                ]),
+                correlated(&["CatalogName"], &["Name"])?,
                 Scope::Region,
                 same_token("NextToken")?,
             )?
@@ -26,22 +22,11 @@ plans! { part_1 {
 fn list_work_group_items(key: &str, items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         class: Some(OverlayClass::Expand),
-        bind: [(
-            path("WorkGroup")?,
-            Binding::From {
-                operation: name("ListWorkGroups")?,
-                path: path("Name")?,
-            },
-        )]
-        .into_iter()
-        .collect(),
+        bind: from_binding("WorkGroup", "ListWorkGroups", "Name")?,
         queryable: vec![path(key)?],
         ..read(
             items,
-            Identity::CorrelatedKey(vec![
-                IdentityField::Request(path("WorkGroup")?),
-                IdentityField::Selected(path(key)?),
-            ]),
+            correlated(&["WorkGroup"], &[key])?,
             Scope::Region,
             same_token("NextToken")?,
         )?

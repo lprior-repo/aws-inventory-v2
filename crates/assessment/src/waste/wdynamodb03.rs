@@ -12,13 +12,9 @@ pub enum CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::AutoscalingMinimumPremium => "dynamodb.autoscaling_minimum_premium",
-            Self::ProvisionedVsOnDemand => "dynamodb.provisioned_vs_on_demand",
-        }
-    }
+labels! { CheckId(self)
+    AutoscalingMinimumPremium => "dynamodb.autoscaling_minimum_premium",
+    ProvisionedVsOnDemand => "dynamodb.provisioned_vs_on_demand",
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

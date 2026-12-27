@@ -319,13 +319,7 @@ pub type SavingsOutcome = live_consumer::SavingsOutcome<NotAssessedReason>;
 
 live_consumer::impl_outcome_from_classification!(Classification, SavingsOutcome);
 
-live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
-
-impl<'view> SavingsRecommendation<'view> {
-    pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
-        live_consumer::priced_micros(&self.outcome)
-    }
-}
+live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation, priced);
 
 fn result_identity_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
     finding.finding().rule_id() == result.check.as_str().as_bytes()
@@ -394,48 +388,4 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
         .map(format_priced_amount)
 }
 
-pub fn savings_input<'view, 'data>(
-    view: &AssessmentView<'data>,
-    assessment: &LambdaAssessment,
-    recommendation: &SavingsRecommendation<'data>,
-    amount: Option<&'view str>,
-    currency: &'view str,
-    billing_period: BillingPeriod,
-) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
-where
-    'data: 'view,
-{
-    if matches!(
-        recommendation.outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } if monthly_savings_micros <= 0
-    ) {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let Some(validated) = live_consumer::validated_savings(
-        live_consumer::verified_result(
-            view,
-            recommendation.finding,
-            assessment.items(),
-            |result| {
-                (result.check == recommendation.check
-                    && result_evidence_matches(result, &recommendation.finding))
-                .then_some(result.binding.source.as_bytes())
-            },
-            finding_for_result,
-        )?,
-        |result| outcome_from_classification(result.classification),
-        &recommendation.outcome,
-        |outcome: &SavingsOutcome| outcome.amount_text(),
-        amount,
-        |_| Ok(()),
-    )?
-    else {
-        return Ok(None);
-    };
-    if currency != "USD" {
-        return Err(SavingsInputError::InvalidCurrency);
-    }
-    live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
-}
+live_consumer::impl_savings_input!(LambdaAssessment, currency: "USD");

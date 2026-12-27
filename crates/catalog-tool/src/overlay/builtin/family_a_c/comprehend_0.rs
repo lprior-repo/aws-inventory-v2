@@ -3,13 +3,7 @@ use super::support::*;
 plans! { part_1 {
     ("ListDatasets", OperationOverlay {
             class: Some(OverlayClass::Expand),
-            bind: std::collections::BTreeMap::from([(
-                path("FlywheelArn")?,
-                Binding::From {
-                    operation: name("ListFlywheels")?,
-                    path: path("FlywheelArn")?,
-                },
-            )]),
+            bind: from_binding("FlywheelArn", "ListFlywheels", "FlywheelArn")?,
             queryable: vec![path("DatasetArn")?],
             ..super::regional_arn(
                 "DatasetPropertiesList",

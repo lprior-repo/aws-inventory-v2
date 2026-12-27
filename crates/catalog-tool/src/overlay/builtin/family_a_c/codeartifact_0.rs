@@ -3,54 +3,20 @@ use super::support::*;
 plans! { part_0 {
     ("DescribeDomain", OperationOverlay {
             class: Some(OverlayClass::Expand),
-            bind: [
-                (
-                    path("domain")?,
-                    Binding::From {
-                        operation: name("ListDomains")?,
-                        path: path("name")?,
-                    },
-                ),
-                (
-                    path("domainOwner")?,
-                    Binding::From {
-                        operation: name("ListDomains")?,
-                        path: path("owner")?,
-                    },
-                ),
-            ]
-            .into_iter()
-            .collect(),
+            bind: bindings(&[
+                ("domain", "ListDomains", "name"),
+                ("domainOwner", "ListDomains", "owner"),
+            ])?,
             queryable: vec![path("arn")?],
             ..super::regional_arn("domain", "arn", None)?
         }),
     ("DescribeRepository", OperationOverlay {
             class: Some(OverlayClass::Expand),
-            bind: [
-                (
-                    path("domain")?,
-                    Binding::From {
-                        operation: name("ListRepositories")?,
-                        path: path("domainName")?,
-                    },
-                ),
-                (
-                    path("repository")?,
-                    Binding::From {
-                        operation: name("ListRepositories")?,
-                        path: path("name")?,
-                    },
-                ),
-                (
-                    path("domainOwner")?,
-                    Binding::From {
-                        operation: name("ListRepositories")?,
-                        path: path("domainOwner")?,
-                    },
-                ),
-            ]
-            .into_iter()
-            .collect(),
+            bind: bindings(&[
+                ("domain", "ListRepositories", "domainName"),
+                ("repository", "ListRepositories", "name"),
+                ("domainOwner", "ListRepositories", "domainOwner"),
+            ])?,
             queryable: vec![path("arn")?],
             ..super::regional_arn("repository", "arn", None)?
         }),
@@ -61,24 +27,10 @@ plans! { part_1 {
     arn_listing("ListDomains", "domains", "arn", "nextToken")?,
     ("ListPackageGroups", OperationOverlay {
             class: Some(OverlayClass::Expand),
-            bind: [
-                (
-                    path("domain")?,
-                    Binding::From {
-                        operation: name("ListDomains")?,
-                        path: path("name")?,
-                    },
-                ),
-                (
-                    path("domainOwner")?,
-                    Binding::From {
-                        operation: name("ListDomains")?,
-                        path: path("owner")?,
-                    },
-                ),
-            ]
-            .into_iter()
-            .collect(),
+            bind: bindings(&[
+                ("domain", "ListDomains", "name"),
+                ("domainOwner", "ListDomains", "owner"),
+            ])?,
             queryable: vec![path("arn")?],
             ..super::regional_arn("packageGroups", "arn", NEXT_TOKEN)?
         }),

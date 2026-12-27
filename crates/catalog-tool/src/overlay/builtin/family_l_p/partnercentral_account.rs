@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "partnercentral-account";
     deny(DenyReason::Mutating) => [
         AcceptConnectionInvitation, AssociateAwsTrainingCertificationEmailDomain, CancelConnection,
         CancelConnectionInvitation, CancelProfileUpdateTask, CreateConnectionInvitation,
@@ -18,6 +16,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetQualificationsAssociationTask, GetQualificationsDisassociationTask, GetVerification,
         ListConnectionInvitations, ListConnections, ListPartners, ListTagsForResource,
     ],
-};
-
-define_overlay!("partnercentral-account", GROUPS, &[]);
+}

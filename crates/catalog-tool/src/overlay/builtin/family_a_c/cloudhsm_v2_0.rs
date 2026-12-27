@@ -3,7 +3,7 @@ use super::support::*;
 plans! { part_0 {
     ("DescribeBackups", key_query_cursor("Backups", &["BackupId"], same_token("NextToken")?, &["BackupId"], Some("TagList"), None)?),
     ("DescribeClusters", OperationOverlay {
-            exclude_response_members: vec![path("Clusters.PreCoPassword")?],
+            exclude_response_members: paths(&["Clusters.PreCoPassword"])?,
             ..read(
                 "Clusters",
                 Identity::Key(vec![path("ClusterId")?]),

@@ -20,8 +20,8 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
     completion_additions::SOURCE,
     final_additions::SOURCE,
     sanitized_functions::SOURCE,
-    MappingSource::only_cfn(cfn::ENTRIES),
-    MappingSource::only_api_only(api_only::ENTRIES),
+    cfn::SOURCE,
+    api_only::SOURCE,
     MappingSource::only_operations(operations::ENTRIES),
     MappingSource::only_relations(relations_0::ENTRIES),
 ];

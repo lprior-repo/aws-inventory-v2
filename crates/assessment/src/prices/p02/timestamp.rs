@@ -1,4 +1,5 @@
 use super::*;
+use std::ops::Range;
 
 pub(super) fn parse_publication_date(value: &str) -> Result<PriceDate, OfferListError> {
     parse_utc_timestamp(value)
@@ -51,20 +52,18 @@ fn parse_utc_timestamp(value: &str) -> Result<(PriceDate, u8, u8, u8), ()> {
         return Err(());
     }
     let date = PriceDate::parse(value.get(..10).ok_or(())?).map_err(|_| ())?;
-    let hour = value
-        .get(11..13)
-        .and_then(|part| part.parse::<u8>().ok())
-        .ok_or(())?;
-    let minute = value
-        .get(14..16)
-        .and_then(|part| part.parse::<u8>().ok())
-        .ok_or(())?;
-    let second = value
-        .get(17..19)
-        .and_then(|part| part.parse::<u8>().ok())
-        .ok_or(())?;
+    let hour = two_digits(value, 11..13)?;
+    let minute = two_digits(value, 14..16)?;
+    let second = two_digits(value, 17..19)?;
     if hour >= 24 || minute >= 60 || second >= 60 {
         return Err(());
     }
     Ok((date, hour, minute, second))
+}
+
+fn two_digits(value: &str, range: Range<usize>) -> Result<u8, ()> {
+    value
+        .get(range)
+        .and_then(|part| part.parse::<u8>().ok())
+        .ok_or(())
 }

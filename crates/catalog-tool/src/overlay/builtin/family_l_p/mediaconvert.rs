@@ -1,8 +1,15 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "mediaconvert", &[
+    inventory!(Region "ListQueues", "Queues", Id::Arn("Arn"), Next,
+        &["Arn", "Name", "Status", "Type"]),
+    Resource {
+        bindings: &[("Name", "ListQueues", "Name")],
+        ..inventory!(Region "GetQueue", "Queue", Id::Arn("Arn"), None,
+            &["Arn", "Name", "Status", "Type"])
+    },
+];
     deny(DenyReason::Mutating) => [
         AssociateCertificate, CancelJob, CreateJob, CreateJobTemplate, CreatePreset, CreateQueue,
         CreateResourceShare, DeleteJobTemplate, DeletePolicy, DeletePreset, DeleteQueue,
@@ -15,16 +22,4 @@ const GROUPS: &[Group] = decision_groups! {
     ],
     context("Id") => [GetJobsQueryResults],
     context("Arn") => [ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListQueues", "Queues", Id::Arn("Arn"), Next,
-        &["Arn", "Name", "Status", "Type"]),
-    Resource {
-        bindings: &[("Name", "ListQueues", "Name")],
-        ..inventory!(Region "GetQueue", "Queue", Id::Arn("Arn"), None,
-            &["Arn", "Name", "Status", "Type"])
-    },
-];
-
-define_overlay!("mediaconvert", GROUPS, RESOURCES);
+}

@@ -1,6 +1,6 @@
-use super::super::{empty, path};
+use super::super::empty;
 use super::support::*;
-use crate::overlay::{IdentityField, ItemSelector};
+use crate::overlay::ItemSelector;
 
 plans! { part_0 {
     ("GetBranch", deferred("No safe resource collection plan is approved for this modeled operation. Its output is branch; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns information about a repository branch, including its name and the last commit ID.")),
@@ -14,10 +14,7 @@ plans! { part_1 {
             scope: Some(Scope::Region),
             items: Some(ItemSelector::parse("branches")?),
             bind: from_binding("repositoryName", "ListRepositories", "repositoryName")?,
-            identity: Some(Identity::CorrelatedKey(vec![
-                IdentityField::Request(path("repositoryName")?),
-                IdentityField::Selected(path("$")?),
-            ])),
+            identity: Some(correlated(&["repositoryName"], &["$"])?),
             ..empty()
         }),
     key_listing("ListRepositories", "repositories", "repositoryId", "nextToken")?,

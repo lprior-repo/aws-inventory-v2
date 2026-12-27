@@ -510,19 +510,13 @@ fn render_route_identity(
     output: &mut impl FmtWrite,
     identity: &RouteIdentity<'_>,
 ) -> Result<(), HtmlPathRenderError> {
-    escaped(output, route_text(identity.account)?)?;
-    output
-        .write_str(" / ")
-        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    escaped(output, route_text(identity.region)?)?;
-    output
-        .write_str(" / ")
-        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    escaped(output, route_text(identity.service)?)?;
-    output
-        .write_str(" / ")
-        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    escaped(output, route_text(identity.resource_id)?)
+    render_identity_parts(
+        output,
+        route_text(identity.account)?,
+        route_text(identity.region)?,
+        route_text(identity.service)?,
+        route_text(identity.resource_id)?,
+    )
 }
 
 fn render_evidence(
@@ -606,19 +600,35 @@ fn render_identity(
     output: &mut impl FmtWrite,
     key: &ResourceKey,
 ) -> Result<(), HtmlPathRenderError> {
-    escaped(output, key.account.as_str())?;
+    render_identity_parts(
+        output,
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    )
+}
+
+fn render_identity_parts(
+    output: &mut impl FmtWrite,
+    account: &str,
+    region: &str,
+    kind: &str,
+    id: &str,
+) -> Result<(), HtmlPathRenderError> {
+    escaped(output, account)?;
     output
         .write_str(" / ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    escaped(output, key.region.as_str())?;
+    escaped(output, region)?;
     output
         .write_str(" / ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    escaped(output, key.kind.as_str())?;
+    escaped(output, kind)?;
     output
         .write_str(" / ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    escaped(output, key.id.as_str())
+    escaped(output, id)
 }
 
 fn escaped(output: &mut impl FmtWrite, value: &str) -> Result<(), HtmlPathRenderError> {

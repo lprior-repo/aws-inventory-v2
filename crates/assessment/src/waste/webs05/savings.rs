@@ -424,10 +424,11 @@ pub fn project_assessment_csv<'data>(
         assessment.outcome,
         &amount,
     )?;
-    match recommendation {
-        Some(recommendation) => Ok(encode_savings_csv(view, safe_report, &[recommendation])?),
-        None => Ok(encode_savings_csv(view, safe_report, &[])?),
-    }
+    Ok(encode_savings_csv(
+        view,
+        safe_report,
+        recommendation.as_slice(),
+    )?)
 }
 
 pub fn project_observations_csv<'data>(
@@ -526,9 +527,8 @@ pub fn current_recommendation<'a>(
         identity.check,
     )?;
     if priced_monthly_micros(outcome).is_some() {
-        Err(ProjectionError::RelationEvidenceMismatch)
-    } else {
-        let _ = finding;
-        Ok(None)
+        return Err(ProjectionError::RelationEvidenceMismatch);
     }
+    let _ = finding;
+    Ok(None)
 }

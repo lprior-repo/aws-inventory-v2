@@ -102,6 +102,42 @@ enum StateExtractor {
     },
 }
 
+impl StateExtractor {
+    fn string_label(
+        path: Vec<FieldId>,
+        true_value: &'static str,
+        true_label: &'static str,
+        false_value: &'static str,
+        false_label: &'static str,
+    ) -> Self {
+        Self::StringLabel {
+            path: path.into_boxed_slice(),
+            true_value,
+            true_label,
+            false_value,
+            false_label,
+        }
+    }
+
+    fn named_string_label(
+        parent_map_path: Vec<FieldId>,
+        field_name: &'static str,
+        true_value: &'static str,
+        true_label: &'static str,
+        false_value: &'static str,
+        false_label: &'static str,
+    ) -> Self {
+        Self::NamedStringLabel {
+            parent_map_path: parent_map_path.into_boxed_slice(),
+            field_name,
+            true_value,
+            true_label,
+            false_value,
+            false_label,
+        }
+    }
+}
+
 impl SubjectFieldPath {
     pub fn new(subject: Subject, path: Vec<FieldId>) -> Self {
         Self {
@@ -119,14 +155,14 @@ impl SubjectFieldPath {
         Self {
             subject: Subject::Queues,
             path: Box::new([]),
-            extractor: StateExtractor::NamedStringLabel {
-                parent_map_path: parent_map_path.into_boxed_slice(),
-                field_name: "FifoQueue",
-                true_value: "true",
-                true_label: "fifo",
-                false_value: "false",
-                false_label: "standard",
-            },
+            extractor: StateExtractor::named_string_label(
+                parent_map_path,
+                "FifoQueue",
+                "true",
+                "fifo",
+                "false",
+                "standard",
+            ),
         }
     }
 
@@ -134,14 +170,14 @@ impl SubjectFieldPath {
         Self {
             subject: Subject::Topics,
             path: Box::new([]),
-            extractor: StateExtractor::NamedStringLabel {
-                parent_map_path: parent_map_path.into_boxed_slice(),
-                field_name: "FifoTopic",
-                true_value: "true",
-                true_label: "fifo",
-                false_value: "false",
-                false_label: "standard",
-            },
+            extractor: StateExtractor::named_string_label(
+                parent_map_path,
+                "FifoTopic",
+                "true",
+                "fifo",
+                "false",
+                "standard",
+            ),
         }
     }
 
@@ -156,13 +192,13 @@ impl SubjectFieldPath {
         Self {
             subject,
             path: Box::new([]),
-            extractor: StateExtractor::StringLabel {
-                path: path.into_boxed_slice(),
+            extractor: StateExtractor::string_label(
+                path,
                 true_value,
                 true_label,
                 false_value,
                 false_label,
-            },
+            ),
         }
     }
 
@@ -841,21 +877,21 @@ fn validate_field_path(
     Ok(())
 }
 
-fn canonical_scopes(mut scopes: Vec<CapturedScope>) -> Result<Vec<CapturedScope>, ProjectionError> {
-    scopes.sort_unstable_by(|left, right| {
-        (&left.account, &left.region, &left.kind).cmp(&(&right.account, &right.region, &right.kind))
-    });
-    let mut unique: Vec<CapturedScope> = Vec::new();
+fn canonical_scope_list<T>(
+    mut scopes: Vec<T>,
+    compare_key: impl Fn(&T, &T) -> std::cmp::Ordering,
+    payload_matches: impl Fn(&T, &T) -> bool,
+) -> Result<Vec<T>, ProjectionError> {
+    scopes.sort_unstable_by(&compare_key);
+    let mut unique: Vec<T> = Vec::new();
     unique
         .try_reserve(scopes.len())
         .map_err(|_| ProjectionError::Allocation)?;
     for scope in scopes {
         if let Some(prior) = unique.last()
-            && prior.account == scope.account
-            && prior.region == scope.region
-            && prior.kind == scope.kind
+            && compare_key(prior, &scope).is_eq()
         {
-            if prior.coverage != scope.coverage {
+            if !payload_matches(prior, &scope) {
                 return Err(ProjectionError::ConflictingScope);
             }
             continue;
@@ -865,30 +901,34 @@ fn canonical_scopes(mut scopes: Vec<CapturedScope>) -> Result<Vec<CapturedScope>
     Ok(unique)
 }
 
+fn canonical_scopes(scopes: Vec<CapturedScope>) -> Result<Vec<CapturedScope>, ProjectionError> {
+    canonical_scope_list(
+        scopes,
+        |left, right| {
+            (&left.account, &left.region, &left.kind).cmp(&(
+                &right.account,
+                &right.region,
+                &right.kind,
+            ))
+        },
+        |left, right| left.coverage == right.coverage,
+    )
+}
+
 fn canonical_coverage_scopes(
-    mut scopes: Vec<ScopeCoverage>,
+    scopes: Vec<ScopeCoverage>,
 ) -> Result<Vec<ScopeCoverage>, ProjectionError> {
-    scopes.sort_unstable_by(|left, right| {
-        (&left.account, &left.region, &left.kind).cmp(&(&right.account, &right.region, &right.kind))
-    });
-    let mut unique: Vec<ScopeCoverage> = Vec::new();
-    unique
-        .try_reserve(scopes.len())
-        .map_err(|_| ProjectionError::Allocation)?;
-    for scope in scopes {
-        if let Some(prior) = unique.last()
-            && prior.account == scope.account
-            && prior.region == scope.region
-            && prior.kind == scope.kind
-        {
-            if prior.status != scope.status {
-                return Err(ProjectionError::ConflictingScope);
-            }
-            continue;
-        }
-        unique.push(scope);
-    }
-    Ok(unique)
+    canonical_scope_list(
+        scopes,
+        |left, right| {
+            (&left.account, &left.region, &left.kind).cmp(&(
+                &right.account,
+                &right.region,
+                &right.kind,
+            ))
+        },
+        |left, right| left.status == right.status,
+    )
 }
 
 fn validate_resources(
@@ -1095,14 +1135,10 @@ fn map_string_label(
     })
 }
 
-fn read_named_text_path<'a>(
+fn descend_state_parent<'a>(
     root: MapRef<'a>,
-    path: &[FieldId],
-    field_name: &str,
-) -> Result<Option<&'a str>, ProjectionError> {
-    let (last, parents) = path
-        .split_last()
-        .ok_or(ProjectionError::UnsupportedSchema)?;
+    parents: &[FieldId],
+) -> Result<Option<MapRef<'a>>, ProjectionError> {
     let mut map = root;
     for field in parents {
         match map
@@ -1114,6 +1150,20 @@ fn read_named_text_path<'a>(
             Some(_) => return Err(ProjectionError::RecordFieldType),
         }
     }
+    Ok(Some(map))
+}
+
+fn read_named_text_path<'a>(
+    root: MapRef<'a>,
+    path: &[FieldId],
+    field_name: &str,
+) -> Result<Option<&'a str>, ProjectionError> {
+    let (last, parents) = path
+        .split_last()
+        .ok_or(ProjectionError::UnsupportedSchema)?;
+    let Some(map) = descend_state_parent(root, parents)? else {
+        return Ok(None);
+    };
     let attributes = match map
         .get_field(*last)
         .map_err(|_| ProjectionError::MalformedRecord)?
@@ -1140,17 +1190,9 @@ fn read_text_path<'a>(
     let (last, parents) = path
         .split_last()
         .ok_or(ProjectionError::UnsupportedSchema)?;
-    let mut map = root;
-    for field in parents {
-        match map
-            .get_field(*field)
-            .map_err(|_| ProjectionError::MalformedRecord)?
-        {
-            Some(ValueRef::Map(nested)) => map = nested,
-            Some(ValueRef::Null) | None => return Ok(None),
-            Some(_) => return Err(ProjectionError::RecordFieldType),
-        }
-    }
+    let Some(map) = descend_state_parent(root, parents)? else {
+        return Ok(None);
+    };
     match map
         .get_field(*last)
         .map_err(|_| ProjectionError::MalformedRecord)?

@@ -91,8 +91,8 @@ fn scalar_code(kind: &str) -> Result<Option<i64>, RuntimeCatalogCompileError> {
         "blob" => Ok(Some(4)),
         "timestamp" => Ok(Some(5)),
         "structure" => Ok(None),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: format!("selected schema kind {kind}"),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path(format!(
+            "selected schema kind {kind}"
+        ))),
     }
 }

@@ -162,471 +162,230 @@ const DOCDB_ENGINE_UNRECOGNIZED: &str = "Unrecognized engine name: docdb";
 const SECURITY_HUB_CSPM_DISABLED: &str = " is not subscribed to AWS Security Hub CSPM";
 
 fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
-    use Verdict::{Absent, Denied, Prerequisite, Unsupported};
-    match (service, operation, code) {
-        ("account", "GetGovCloudAccountInformation", "ResourceNotFoundException") => {
-            Some((Absent, Rule::GovCloud))
-        }
-        ("account", "GetGovCloudAccountInformation", "GovCloudAccountDoesNotExist") => Some((
-            Absent,
-            Rule::ScopedAccount("GovCloud Account ID not found for Standard Account - ", "."),
-        )),
-        (
-            "billingconductor",
-            "ListBillingGroups" | "ListCustomLineItems" | "ListPricingPlans" | "ListPricingRules",
-            "AccessDeniedException",
-        ) => Some((Absent, Rule::Billing)),
-        (
-            "fms",
-            "GetNotificationChannel"
-            | "ListAppsLists"
-            | "ListPolicies"
-            | "ListProtocolsLists"
-            | "ListResourceSets",
-            "AccessDeniedException",
-        ) => Some((Absent, Rule::FirewallManager)),
-        (
-            "macie2",
-            "ListAllowLists"
-            | "ListClassificationJobs"
-            | "ListCustomDataIdentifiers"
-            | "ListFindingsFilters"
-            | "ListMembers"
-            | "ListSensitivityInspectionTemplates"
-            | "GetMacieSession",
-            "AccessDeniedException",
-        ) => Some((
-            Absent,
-            Rule::Any(&[
+    macro_rules! rules {
+        ($($request:pat => $verdict:ident, $rule:expr;)+) => {
+            match (service, operation, code) {
+                $($request => Some((Verdict::$verdict, $rule)),)+
+                _ => None,
+            }
+        };
+    }
+    rules! {
+        ("account", "GetGovCloudAccountInformation", "ResourceNotFoundException") => Absent, Rule::GovCloud;
+        ("account", "GetGovCloudAccountInformation", "GovCloudAccountDoesNotExist") => Absent,
+            Rule::ScopedAccount("GovCloud Account ID not found for Standard Account - ", ".");
+        ("billingconductor", "ListBillingGroups" | "ListCustomLineItems" | "ListPricingPlans" |
+            "ListPricingRules", "AccessDeniedException") => Absent, Rule::Billing;
+        ("fms", "GetNotificationChannel" | "ListAppsLists" | "ListPolicies" | "ListProtocolsLists" |
+            "ListResourceSets", "AccessDeniedException") => Absent, Rule::FirewallManager;
+        ("macie2", "ListAllowLists" | "ListClassificationJobs" | "ListCustomDataIdentifiers" |
+            "ListFindingsFilters" | "ListMembers" | "ListSensitivityInspectionTemplates" |
+            "GetMacieSession", "AccessDeniedException") => Absent, Rule::Any(&[
                 "Macie is not enabled.",
                 "Macie is not enabled",
                 "The request failed because Macie isn’t enabled in the specified AWS Region.",
-            ]),
-        )),
-        ("macie2", "ListClassificationScopes", "AccessDeniedException") => Some((
-            Absent,
-            Rule::ScopedAccount("Account Id: [", "] has not been onboarded"),
-        )),
-        ("macie2", "ListAllowLists", "ValidationException") => {
-            Some((Absent, Rule::Literal("Macie is not enabled.")))
-        }
-        (
-            "securityhub",
-            "DescribeActionTargets"
-            | "DescribeHub"
-            | "GetEnabledStandards"
-            | "GetInsights"
-            | "ListAutomationRules"
-            | "ListEnabledProductsForImport"
-            | "ListFindingAggregators"
-            | "ListMembers",
-            "InvalidAccessException",
-        ) => Some((Absent, Rule::SecurityHub)),
-        ("securityhub", "ListMembers" | "ListInvitations", "BadRequestException") => Some((
-            Denied,
-            Rule::Literal("The request is rejected since no such resource found."),
-        )),
-        ("securityhub", "ListConnectors", "InvalidAccessException") => Some((
-            Absent,
-            Rule::AccountMessage(" is not subscribed to AWS Security Hub"),
-        )),
-        (
-            "quicksight",
-            "ListAnalyses" | "ListDashboards" | "ListFolders" | "ListTemplates" | "ListThemes",
-            "UnsupportedUserEditionException",
-        ) => Some((
-            Absent,
-            Rule::AccountMessage(" is not subscribed for QuickSight"),
-        )),
-        (
-            "securityhub",
-            "ListConnectorsV2" | "ListAggregatorsV2" | "ListAutomationRulesV2",
-            "ConflictException",
-        ) => Some((
-            Absent,
-            Rule::ScopedAccount("Security Hub V2 is not enabled for ", ""),
-        )),
-        ("securityhub", "ListFreeTrialStatusesV2", "ValidationException") => {
-            Some((Denied, Rule::OrganizationNotFound))
-        }
-        ("snow-device-management", "ListDevices", "AccessDeniedException") => {
-            Some((Absent, Rule::Literal("No devices found in this region.")))
-        }
-        ("snow-device-management", "ListTasks", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::Literal("No devices found in this region."),
-        )),
-        (
-            "iot",
-            "ListCustomMetrics" | "ListDimensions" | "ListSecurityProfiles",
-            "UnauthorizedException",
-        ) => Some((
-            Prerequisite,
-            Rule::Literal(
+            ]);
+        ("macie2", "ListClassificationScopes", "AccessDeniedException") => Absent,
+            Rule::ScopedAccount("Account Id: [", "] has not been onboarded");
+        ("macie2", "ListAllowLists", "ValidationException") => Absent,
+            Rule::Literal("Macie is not enabled.");
+        ("securityhub", "DescribeActionTargets" | "DescribeHub" | "GetEnabledStandards" |
+            "GetInsights" | "ListAutomationRules" | "ListEnabledProductsForImport" |
+            "ListFindingAggregators" | "ListMembers", "InvalidAccessException") => Absent,
+            Rule::SecurityHub;
+        ("securityhub", "ListMembers" | "ListInvitations", "BadRequestException") => Denied,
+            Rule::Literal("The request is rejected since no such resource found.");
+        ("securityhub", "ListConnectors", "InvalidAccessException") => Absent,
+            Rule::AccountMessage(" is not subscribed to AWS Security Hub");
+        ("quicksight", "ListAnalyses" | "ListDashboards" | "ListFolders" | "ListTemplates" |
+            "ListThemes", "UnsupportedUserEditionException") => Absent,
+            Rule::AccountMessage(" is not subscribed for QuickSight");
+        ("securityhub", "ListConnectorsV2" | "ListAggregatorsV2" | "ListAutomationRulesV2",
+            "ConflictException") => Absent, Rule::ScopedAccount("Security Hub V2 is not enabled for ", "");
+        ("securityhub", "ListFreeTrialStatusesV2", "ValidationException") => Denied,
+            Rule::OrganizationNotFound;
+        ("snow-device-management", "ListDevices", "AccessDeniedException") => Absent,
+            Rule::Literal("No devices found in this region.");
+        ("snow-device-management", "ListTasks", "AccessDeniedException") => Prerequisite,
+            Rule::Literal("No devices found in this region.");
+        ("iot", "ListCustomMetrics" | "ListDimensions" | "ListSecurityProfiles",
+            "UnauthorizedException") => Prerequisite, Rule::Literal(
                 "This feature is no longer available to new customers. For more information, see https://docs.aws.amazon.com/iot-device-defender/latest/devguide/dd-detect-availability-change.html",
-            ),
-        )),
-        ("workspaces", "DescribeWorkspacesPools", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("workspaces", "DescribeWorkspacesPools", "AccessDeniedException") => Prerequisite, Rule::Literal(
                 "Amazon WorkSpaces Pools is no longer available to new customers as of 7/30/2026. Refer to https://docs.aws.amazon.com/workspaces/latest/adminguide/wsp-pools-end-of-support.html",
-            ),
-        )),
-        (
-            "machine-learning",
-            "DescribeBatchPredictions" | "DescribeEvaluations" | "DescribeMLModels",
-            "AccessDeniedException",
-        ) => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("machine-learning", "DescribeBatchPredictions" | "DescribeEvaluations" | "DescribeMLModels",
+            "AccessDeniedException") => Prerequisite, Rule::Literal(
                 "Thank you for your interest in Amazon Machine Learning. AmazonML is no longer available to new customers.  Please consider using Amazon SageMaker.",
-            ),
-        )),
-        ("timestream-write", "ListBatchLoadTasks" | "ListDatabases", "AccessDeniedException")
-        | ("timestream-query", "ListScheduledQueries", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("timestream-write", "ListBatchLoadTasks" | "ListDatabases", "AccessDeniedException") |
+            ("timestream-query", "ListScheduledQueries", "AccessDeniedException") => Prerequisite, Rule::Literal(
                 "Only existing Timestream for LiveAnalytics customers can access the service. Reach out to AWS support, for more information.",
-            ),
-        )),
-        ("quicksight", "ListTopics" | "ListTopicsV2", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::Literal("Could not find namespace for account"),
-        )),
-        ("quicksight", "ListAgents", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::ScopedAccount(
+            );
+        ("quicksight", "ListTopics" | "ListTopicsV2", "AccessDeniedException") => Prerequisite,
+            Rule::Literal("Could not find namespace for account");
+        ("quicksight", "ListAgents", "AccessDeniedException") => Prerequisite, Rule::ScopedAccount(
                 "Service access is disabled for account ",
                 " based on feature flag agents_service_access",
-            ),
-        )),
-        ("quicksight", "ListDlpSettings", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::Literal("Operation not enabled for this account"),
-        )),
-        ("cloudsearch", "DescribeDomains", "NotAuthorized") => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("quicksight", "ListDlpSettings", "AccessDeniedException") => Prerequisite,
+            Rule::Literal("Operation not enabled for this account");
+        ("cloudsearch", "DescribeDomains", "NotAuthorized") => Prerequisite, Rule::Literal(
                 "New domain creation not supported on this account. Please reach out to AWS Support for assistance.",
-            ),
-        )),
-        (
-            "textract",
-            "ListAdapterVersions" | "ListAdapters" | "ListProjects",
-            "AccessDeniedException",
-        ) => Some((Prerequisite, Rule::OperationNotAllowlisted)),
-        ("translate", "ListParallelData", "NotAuthorizedException") => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("textract", "ListAdapterVersions" | "ListAdapters" | "ListProjects", "AccessDeniedException") => Prerequisite,
+            Rule::OperationNotAllowlisted;
+        ("translate", "ListParallelData", "NotAuthorizedException") => Prerequisite, Rule::Literal(
                 "Your account has been block-listed for access to Amazon Translate. Please contact AWS Support: https://aws.amazon.com/contact-us/",
-            ),
-        )),
-        (
-            "chime-sdk-media-pipelines",
-            "ListMediaInsightsPipelineConfigurations",
-            "ForbiddenException",
-        ) => Some((Prerequisite, Rule::Literal("AWS account is not enabled"))),
-        ("iot-managed-integrations", "ListOtaTasks", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::Literal("Please register the custom endpoint and onboard the managed thing"),
-        )),
-        (
-            "partnercentral-selling",
-            "ListEngagements" | "ListSolutions",
-            "AccessDeniedException",
-        ) => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("chime-sdk-media-pipelines", "ListMediaInsightsPipelineConfigurations", "ForbiddenException") => Prerequisite,
+            Rule::Literal("AWS account is not enabled");
+        ("iot-managed-integrations", "ListOtaTasks", "AccessDeniedException") => Prerequisite,
+            Rule::Literal("Please register the custom endpoint and onboard the managed thing");
+        ("partnercentral-selling", "ListEngagements" | "ListSolutions", "AccessDeniedException") => Prerequisite, Rule::Literal(
                 "This action requires an active AWS Partner benefit. Register as an AWS Partner if you haven't already, or contact AWS Partner Central Support.",
-            ),
-        )),
-        ("migrationhuborchestrator", "ListWorkflows", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("migrationhuborchestrator", "ListWorkflows", "AccessDeniedException") => Prerequisite, Rule::Literal(
                 "AWS Migration Hub is no longer open to new customers starting November 7, 2025. For capabilities similar to AWS Migration Hub explore AWS Transform (https://aws.amazon.com/transform/).",
-            ),
-        )),
-        ("securityhub", "ListConfigurationPolicies", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("securityhub", "ListConfigurationPolicies", "AccessDeniedException") => Prerequisite, Rule::Literal(
                 "Must be a Security Hub delegated administrator with Central Configuration enabled",
-            ),
-        )),
-        ("s3-control", "ListStorageLensGroups", "AccessDenied") => Some((
-            Unsupported,
-            Rule::Literal("This Region isn't a supported home Region for S3 Storage Lens groups."),
-        )),
-        (
-            "pinpoint-email",
-            "ListConfigurationSets" | "ListDedicatedIpPools" | "ListEmailIdentities",
-            "AccessDeniedException",
-        ) => Some((
-            Unsupported,
-            Rule::Literal(
+            );
+        ("s3-control", "ListStorageLensGroups", "AccessDenied") => Unsupported,
+            Rule::Literal("This Region isn't a supported home Region for S3 Storage Lens groups.");
+        ("pinpoint-email", "ListConfigurationSets" | "ListDedicatedIpPools" | "ListEmailIdentities",
+            "AccessDeniedException") => Unsupported, Rule::Literal(
                 "On October 30, 2026, AWS will end support for Amazon Pinpoint Email, for email sending please use the Amazon Simple Email v2 APIs: https://docs.aws.amazon.com/ses/latest/APIReference-V2",
-            ),
-        )),
-        ("securitylake", "ListSubscribers", "ResourceNotFoundException") => {
-            Some((Absent, Rule::Literal(SECURITY_LAKE_DISABLED)))
-        }
-        ("elasticache", "DescribeCacheSecurityGroups", "InvalidParameterValue") => {
-            Some((Absent, Rule::Literal(CACHE_GROUPS_UNAVAILABLE)))
-        }
-        ("redshift", "DescribeClusterSecurityGroups", "InvalidParameterValue") => {
-            Some((Absent, Rule::Literal(CLUSTER_GROUPS_DISCONTINUED)))
-        }
-        ("quicksight", "ListSpaces" | "ListAgents", "PreconditionNotMetException") => {
-            Some((Absent, Rule::QuickSightSubscription))
-        }
-        ("quicksight", "ListApprovalPolicies", "AccessDeniedException") => Some((
-            Absent,
-            Rule::Prefix("Governance approval workflows is not enabled for this account"),
-        )),
-        ("fsx", "DescribeFileCaches", "BadRequest") => Some((
-            Absent,
-            Rule::Literal("The requested feature is not enabled for this AWS account."),
-        )),
-        ("shield", "ListProtections" | "ListProtectionGroups", "ResourceNotFoundException") => {
-            Some((Absent, Rule::Literal("The subscription does not exist.")))
-        }
-        (
-            "odb",
-            "ListAutonomousDatabases"
-            | "ListCloudAutonomousVmClusters"
-            | "ListCloudExadataInfrastructures"
-            | "ListCloudVmClusters"
-            | "ListExadbVmClusters"
-            | "ListExascaleDbStorageVaults"
-            | "ListOdbNetworks"
-            | "ListOdbPeeringConnections",
-            "AccessDeniedException",
-        ) => Some((
-            Prerequisite,
-            Rule::Prefix(
+            );
+        ("securitylake", "ListSubscribers", "ResourceNotFoundException") => Absent,
+            Rule::Literal(SECURITY_LAKE_DISABLED);
+        ("elasticache", "DescribeCacheSecurityGroups", "InvalidParameterValue") => Absent,
+            Rule::Literal(CACHE_GROUPS_UNAVAILABLE);
+        ("redshift", "DescribeClusterSecurityGroups", "InvalidParameterValue") => Absent,
+            Rule::Literal(CLUSTER_GROUPS_DISCONTINUED);
+        ("quicksight", "ListSpaces" | "ListAgents", "PreconditionNotMetException") => Absent,
+            Rule::QuickSightSubscription;
+        ("quicksight", "ListApprovalPolicies", "AccessDeniedException") => Absent,
+            Rule::Prefix("Governance approval workflows is not enabled for this account");
+        ("fsx", "DescribeFileCaches", "BadRequest") => Absent,
+            Rule::Literal("The requested feature is not enabled for this AWS account.");
+        ("shield", "ListProtections" | "ListProtectionGroups", "ResourceNotFoundException") => Absent,
+            Rule::Literal("The subscription does not exist.");
+        ("odb", "ListAutonomousDatabases" | "ListCloudAutonomousVmClusters" |
+            "ListCloudExadataInfrastructures" | "ListCloudVmClusters" | "ListExadbVmClusters"
+            | "ListExascaleDbStorageVaults" | "ListOdbNetworks" | "ListOdbPeeringConnections",
+            "AccessDeniedException") => Prerequisite, Rule::Prefix(
                 "Can't process the request because the account isn't onboarded to the service.",
-            ),
-        )),
-        (
-            "auditmanager",
-            "ListAssessmentFrameworks"
-            | "ListAssessmentReports"
-            | "ListAssessments"
-            | "ListControls",
-            "AccessDeniedException",
-        ) => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("auditmanager", "ListAssessmentFrameworks" | "ListAssessmentReports" | "ListAssessments" |
+            "ListControls", "AccessDeniedException") => Prerequisite, Rule::Literal(
                 "Please complete AWS Audit Manager setup from home page to enable this action in this account.",
-            ),
-        )),
-        (
-            "license-manager",
-            "ListLicenseAssetGroups"
-            | "ListLicenseConfigurations"
-            | "ListLicenseManagerReportGenerators"
-            | "ListLicenses",
-            "AccessDeniedException",
-        ) => Some((
-            Prerequisite,
-            Rule::Literal(
+            );
+        ("license-manager", "ListLicenseAssetGroups" | "ListLicenseConfigurations" |
+            "ListLicenseManagerReportGenerators" | "ListLicenses", "AccessDeniedException") => Prerequisite, Rule::Literal(
                 "Service role not found. Consult setup procedures in License Manager User Guide and create the required role for the service.",
-            ),
-        )),
-        (
-            "license-manager-user-subscriptions",
-            "ListIdentityProviders" | "ListInstances" | "ListLicenseServerEndpoints",
-            "AccessDeniedException",
-        ) => Some((
-            Prerequisite,
-            Rule::Literal("Service Linked role is not present"),
-        )),
-        ("inspector2", "ListCisScanConfigurations", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::Literal("Invoking account is not enabled."),
-        )),
-        ("securityhub", "ListExportJobsV2", "AccessDeniedException") => Some((
-            Prerequisite,
-            Rule::ScopedAccount("Security Hub V2 is not enabled for ", ""),
-        )),
-        ("odb", "ListAutonomousDatabases", "ValidationException") => Some((
-            Unsupported,
-            Rule::Prefix(
+            );
+        ("license-manager-user-subscriptions", "ListIdentityProviders" | "ListInstances" |
+            "ListLicenseServerEndpoints", "AccessDeniedException") => Prerequisite,
+            Rule::Literal("Service Linked role is not present");
+        ("inspector2", "ListCisScanConfigurations", "AccessDeniedException") => Prerequisite,
+            Rule::Literal("Invoking account is not enabled.");
+        ("securityhub", "ListExportJobsV2", "AccessDeniedException") => Prerequisite,
+            Rule::ScopedAccount("Security Hub V2 is not enabled for ", "");
+        ("odb", "ListAutonomousDatabases", "ValidationException") => Unsupported, Rule::Prefix(
                 "Oracle Database@AWS doesn't support Autonomous Database in the current Region.",
-            ),
-        )),
-        ("notifications", "ListManagedNotificationConfigurations", "ValidationException") => {
-            Some((
-                Unsupported,
-                Rule::Prefix(
-                    "API ListManagedNotificationConfigurationsActivity is not available in ",
-                ),
-            ))
-        }
-        ("iotsitewise", "ListWorkspaces", "InvalidRequestException") => Some((
-            Unsupported,
-            Rule::Literal("This feature is not supported yet"),
-        )),
-        (
-            "guardduty",
-            "ListCustomDetectionRules" | "ListCustomDetectionRuleAssociations",
-            "BadRequestException",
-        ) => Some((
-            Absent,
-            Rule::Literal(
+            );
+        ("notifications", "ListManagedNotificationConfigurations", "ValidationException") => Unsupported, Rule::Prefix(
+                "API ListManagedNotificationConfigurationsActivity is not available in ",
+            );
+        ("iotsitewise", "ListWorkspaces", "InvalidRequestException") => Unsupported,
+            Rule::Literal("This feature is not supported yet");
+        ("guardduty", "ListCustomDetectionRules" | "ListCustomDetectionRuleAssociations",
+            "BadRequestException") => Absent, Rule::Literal(
                 "The request is rejected because no detector was found for your account.",
-            ),
-        )),
-        ("iot", "DescribeDefaultAuthorizer", "ResourceNotFoundException") => {
-            Some((Absent, Rule::Literal("Default authorizer not found")))
-        }
-        ("route53resolver", "ListTagsForResource", "InvalidRequestException") => Some((
-            Unsupported,
-            Rule::Literal("[RSLVR-00903] Cannot tag Auto Defined Rule."),
-        )),
-        ("iotsitewise", "ListDatasets" | "ListComputationModels", "InvalidRequestException") => {
-            Some((Unsupported, Rule::Literal("Feature not supported yet.")))
-        }
-        ("chime-sdk-voice", "ListPhoneNumbers", "BadRequestException") => Some((
-            Unsupported,
-            Rule::Literal("The operation is not supported in this AWS Region"),
-        )),
-        ("chime-sdk-voice", "ListVoiceConnectorGroups", "ForbiddenException") => {
-            Some((Unsupported, Rule::Literal("Request is not permitted")))
-        }
-        ("gamelift", "ListContainerFleets", "UnsupportedRegionException") => Some((
-            Unsupported,
-            Rule::Literal("This region does not support GameLift Containers."),
-        )),
-        ("gamelift", "DescribeMatchmakingRuleSets", "UnsupportedRegionException") => {
-            Some((Unsupported, Rule::Literal("This region is not supported.")))
-        }
-        (
-            "transcribe",
-            "ListCallAnalyticsJobs" | "ListCallAnalyticsCategories",
-            "BadRequestException",
-        ) => Some((Unsupported, Rule::Literal(CALL_ANALYTICS_UNSUPPORTED))),
-        ("transcribe", "ListLanguageModels" | "ListMedicalScribeJobs", "BadRequestException") => {
-            Some((Denied, Rule::Literal(TRANSCRIBE_NOT_AUTHORIZED)))
-        }
-        ("memorydb", "DescribeMultiRegionClusters", "InvalidParameterValueException") => Some((
-            Unsupported,
-            Rule::Literal("This API operation is currently unavailable."),
-        )),
-        ("medialive", "ListClusters" | "ListNetworks", "NotFoundException") => Some((
-            Unsupported,
-            Rule::Literal("Unable to determine service/operation name to be authorized"),
-        )),
-        (
-            "bedrock",
-            "ListCustomModels"
-            | "ListCustomModelDeployments"
-            | "ListModelCopyJobs"
-            | "ListModelCustomizationJobs",
-            "ValidationException",
-        ) => Some((Unsupported, Rule::Any(UNKNOWN_OPERATION))),
-        ("bedrock", "ListAdvancedPromptOptimizationJobs", "ValidationException") => {
-            Some((Denied, Rule::Literal(BEDROCK_NOT_PERMITTED)))
-        }
-        ("bedrock", "ListPromptRouters", "ValidationException") => {
-            Some((Unsupported, Rule::Literal(BEDROCK_NOT_RECOGNIZED)))
-        }
-        ("ec2", "DescribeTrunkInterfaceAssociations", "OperationNotPermitted") => Some((
-            Denied,
-            Rule::ScopedAccount("User ", " is not permitted to perform this operation"),
-        )),
-        ("codebuild", "ListFleets", "InvalidInputException") => {
-            Some((Unsupported, Rule::Literal("Unknown operation ListFleets")))
-        }
-        ("ec2", "DescribeCapacityBlocks" | "DescribeCapacityBlockStatus", "Unsupported") => {
-            Some((Unsupported, Rule::OperationNotSupported))
-        }
-        ("codeguru-security", "ListScans", "FeatureNoLongerAvailableException") => {
-            Some((Unsupported, Rule::Literal(CODEGURU_SECURITY_RETIRED)))
-        }
-        ("dynamodb", "DescribeTableReplicaAutoScaling", "ResourceNotFoundException") => {
-            Some((Absent, Rule::Prefix(GLOBAL_TABLE_NOT_FOUND)))
-        }
-        ("docdb", "DescribeDBClusters", "InvalidParameterValue") => {
-            Some((Unsupported, Rule::Literal(DOCDB_ENGINE_UNRECOGNIZED)))
-        }
-        ("device-farm", "ListVPCEConfigurations", "ServiceAccountException") => {
-            Some((Absent, Rule::Literal(VPCE_NOT_ALLOWLISTED)))
-        }
-        ("ec2", "DescribeReservedInstancesListings", "OptInRequired") => {
-            Some((Absent, Rule::ReservedInstanceSeller))
-        }
-        ("controltower", "ListEnabledControls", "ResourceNotFoundException") => Some((
-            Absent,
-            Rule::Literal(
+            );
+        ("iot", "DescribeDefaultAuthorizer", "ResourceNotFoundException") => Absent,
+            Rule::Literal("Default authorizer not found");
+        ("route53resolver", "ListTagsForResource", "InvalidRequestException") => Unsupported,
+            Rule::Literal("[RSLVR-00903] Cannot tag Auto Defined Rule.");
+        ("iotsitewise", "ListDatasets" | "ListComputationModels", "InvalidRequestException") => Unsupported,
+            Rule::Literal("Feature not supported yet.");
+        ("chime-sdk-voice", "ListPhoneNumbers", "BadRequestException") => Unsupported,
+            Rule::Literal("The operation is not supported in this AWS Region");
+        ("chime-sdk-voice", "ListVoiceConnectorGroups", "ForbiddenException") => Unsupported,
+            Rule::Literal("Request is not permitted");
+        ("gamelift", "ListContainerFleets", "UnsupportedRegionException") => Unsupported,
+            Rule::Literal("This region does not support GameLift Containers.");
+        ("gamelift", "DescribeMatchmakingRuleSets", "UnsupportedRegionException") => Unsupported,
+            Rule::Literal("This region is not supported.");
+        ("transcribe", "ListCallAnalyticsJobs" | "ListCallAnalyticsCategories", "BadRequestException") => Unsupported,
+            Rule::Literal(CALL_ANALYTICS_UNSUPPORTED);
+        ("transcribe", "ListLanguageModels" | "ListMedicalScribeJobs", "BadRequestException") => Denied,
+            Rule::Literal(TRANSCRIBE_NOT_AUTHORIZED);
+        ("memorydb", "DescribeMultiRegionClusters", "InvalidParameterValueException") => Unsupported,
+            Rule::Literal("This API operation is currently unavailable.");
+        ("medialive", "ListClusters" | "ListNetworks", "NotFoundException") => Unsupported,
+            Rule::Literal("Unable to determine service/operation name to be authorized");
+        ("bedrock", "ListCustomModels" | "ListCustomModelDeployments" | "ListModelCopyJobs" |
+            "ListModelCustomizationJobs", "ValidationException") => Unsupported,
+            Rule::Any(UNKNOWN_OPERATION);
+        ("bedrock", "ListAdvancedPromptOptimizationJobs", "ValidationException") => Denied,
+            Rule::Literal(BEDROCK_NOT_PERMITTED);
+        ("bedrock", "ListPromptRouters", "ValidationException") => Unsupported,
+            Rule::Literal(BEDROCK_NOT_RECOGNIZED);
+        ("ec2", "DescribeTrunkInterfaceAssociations", "OperationNotPermitted") => Denied,
+            Rule::ScopedAccount("User ", " is not permitted to perform this operation");
+        ("codebuild", "ListFleets", "InvalidInputException") => Unsupported,
+            Rule::Literal("Unknown operation ListFleets");
+        ("ec2", "DescribeCapacityBlocks" | "DescribeCapacityBlockStatus", "Unsupported") => Unsupported,
+            Rule::OperationNotSupported;
+        ("codeguru-security", "ListScans", "FeatureNoLongerAvailableException") => Unsupported,
+            Rule::Literal(CODEGURU_SECURITY_RETIRED);
+        ("dynamodb", "DescribeTableReplicaAutoScaling", "ResourceNotFoundException") => Absent,
+            Rule::Prefix(GLOBAL_TABLE_NOT_FOUND);
+        ("docdb", "DescribeDBClusters", "InvalidParameterValue") => Unsupported,
+            Rule::Literal(DOCDB_ENGINE_UNRECOGNIZED);
+        ("device-farm", "ListVPCEConfigurations", "ServiceAccountException") => Absent,
+            Rule::Literal(VPCE_NOT_ALLOWLISTED);
+        ("ec2", "DescribeReservedInstancesListings", "OptInRequired") => Absent,
+            Rule::ReservedInstanceSeller;
+        ("controltower", "ListEnabledControls", "ResourceNotFoundException") => Absent, Rule::Literal(
                 "AWS Control Tower cannot complete the operation, because you must create a landing zone first. To continue, create your landing zone from the console, or call the CreateLandingZone API.",
-            ),
-        )),
-        ("controltower", "ListEnabledBaselines", "ValidationException") => {
-            Some((Prerequisite, Rule::Any(CONTROL_TOWER_ADMIN_ROLE_MISSING)))
-        }
-        ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => {
-            Some((Absent, Rule::DirectConnectPartner))
-        }
-        (
-            "observabilityadmin",
-            "ListTelemetryRules" | "ListTelemetryRulesForOrganization",
-            "ValidationException",
-        ) => Some((
-            Absent,
-            Rule::Any(&[
+            );
+        ("controltower", "ListEnabledBaselines", "ValidationException") => Prerequisite,
+            Rule::Any(CONTROL_TOWER_ADMIN_ROLE_MISSING);
+        ("direct-connect", "DescribeInterconnects", "DirectConnectClientException") => Absent,
+            Rule::DirectConnectPartner;
+        ("observabilityadmin", "ListTelemetryRules" | "ListTelemetryRulesForOrganization",
+            "ValidationException") => Absent, Rule::Any(&[
                 "Telemetry evaluation is not enabled for the requester account",
                 "Telemetry evaluation is not enabled for the organization",
-            ]),
-        )),
-        (
-            "license-manager-linux-subscriptions",
-            "ListRegisteredSubscriptionProviders"
-            | "ListLinuxSubscriptions"
-            | "ListLinuxSubscriptionInstances",
-            "ValidationException",
-        ) => Some((
-            Absent,
-            Rule::Literal(
+            ]);
+        ("license-manager-linux-subscriptions", "ListRegisteredSubscriptionProviders" |
+            "ListLinuxSubscriptions" | "ListLinuxSubscriptionInstances",
+            "ValidationException") => Absent, Rule::Literal(
                 "Account needs to be onboarded to Linux subscriptions. Either the onboarding has not been requested or Linux subscriptions discovery is disabled.",
-            ),
-        )),
-        ("ssm-contacts", "ListRotations", "ValidationException") => Some((
-            Absent,
-            Rule::Literal("Invalid value provided - Account not found for the request"),
-        )),
-        ("quicksight", "ListOAuthClientApplications", "ResourceNotFoundException") => Some((
-            Absent,
-            Rule::AccountMessage(" is not subscribed to QuickSight"),
-        )),
-        ("quicksight", "ListNamespaces", "ResourceNotFoundException") => Some((
-            Absent,
-            Rule::Any(&["Account settings not found", "Account settings not found "]),
-        )),
-        ("quicksight", "ListVPCConnections", "ResourceNotFoundException") => Some((
-            Absent,
-            Rule::ScopedAccount("Account information for account ", " is not found."),
-        )),
-        ("quicksight", "ListCustomPermissions", "ResourceNotFoundException") => {
-            Some((Absent, Rule::QuickSightDefaultNamespace))
-        }
-        ("redshift-serverless", "ListTableRestoreStatus", "ResourceNotFoundException") => Some((
-            Absent,
-            Rule::Literal(
+            );
+        ("ssm-contacts", "ListRotations", "ValidationException") => Absent,
+            Rule::Literal("Invalid value provided - Account not found for the request");
+        ("quicksight", "ListOAuthClientApplications", "ResourceNotFoundException") => Absent,
+            Rule::AccountMessage(" is not subscribed to QuickSight");
+        ("quicksight", "ListNamespaces", "ResourceNotFoundException") => Absent,
+            Rule::Any(&["Account settings not found", "Account settings not found "]);
+        ("quicksight", "ListVPCConnections", "ResourceNotFoundException") => Absent,
+            Rule::ScopedAccount("Account information for account ", " is not found.");
+        ("quicksight", "ListCustomPermissions", "ResourceNotFoundException") => Absent,
+            Rule::QuickSightDefaultNamespace;
+        ("redshift-serverless", "ListTableRestoreStatus", "ResourceNotFoundException") => Absent, Rule::Literal(
                 "Workgroup and namespace not found. Set up resources with the create-namespace and create-workgroups operations.",
-            ),
-        )),
-        ("efs", "DescribeReplicationConfigurations", "ReplicationNotFound") => {
-            Some((Absent, Rule::Literal("No replications found.")))
-        }
-        ("sesv2", "ListImportJobs", "BadRequestException") => Some((
-            Absent,
-            Rule::Literal("Your account is still in the sandbox."),
-        )),
-        ("snowball", "ListClusters", "ValidationException") => Some((
-            Unsupported,
-            Rule::Literal("The ListClusters operation is not available for this account."),
-        )),
-        _ => None,
+            );
+        ("efs", "DescribeReplicationConfigurations", "ReplicationNotFound") => Absent,
+            Rule::Literal("No replications found.");
+        ("sesv2", "ListImportJobs", "BadRequestException") => Absent,
+            Rule::Literal("Your account is still in the sandbox.");
+        ("snowball", "ListClusters", "ValidationException") => Unsupported,
+            Rule::Literal("The ListClusters operation is not available for this account.");
     }
 }
 

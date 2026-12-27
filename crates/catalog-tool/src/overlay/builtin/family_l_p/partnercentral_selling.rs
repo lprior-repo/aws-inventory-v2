@@ -1,8 +1,18 @@
-use super::policy::{Group, Id, Input, Resource};
+use super::policy::{Id, Input, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "partnercentral-selling", &[
+    Resource {
+        fixed: &[Input::String("Catalog", "AWS")],
+        ..inventory!(Account "ListSolutions", "SolutionSummaries", Id::Arn("Arn"), Next,
+            &["Arn", "Id", "Name", "Status", "AwsMarketplaceSolutionArn"])
+    },
+    Resource {
+        fixed: &[Input::String("Catalog", "AWS")],
+        ..inventory!(Account "ListEngagements", "EngagementSummaryList", Id::Arn("Arn"), Next,
+            &["Arn", "Id"])
+    },
+];
     deny(DenyReason::Mutating) => [
         AcceptEngagementInvitation, AssignOpportunity, AssociateOpportunity, CreateCustomerAccount,
         CreateEngagement, CreateEngagementContext, CreateEngagementInvitation, CreateOpportunity,
@@ -39,19 +49,4 @@ const GROUPS: &[Group] = decision_groups! {
         ListOpportunityBulkJobResults, ListOpportunityBulkJobs, SearchCustomerAccounts,
         SearchEngagements, SearchOpportunities,
     ],
-};
-
-const RESOURCES: &[Resource] = &[
-    Resource {
-        fixed: &[Input::String("Catalog", "AWS")],
-        ..inventory!(Account "ListSolutions", "SolutionSummaries", Id::Arn("Arn"), Next,
-            &["Arn", "Id", "Name", "Status", "AwsMarketplaceSolutionArn"])
-    },
-    Resource {
-        fixed: &[Input::String("Catalog", "AWS")],
-        ..inventory!(Account "ListEngagements", "EngagementSummaryList", Id::Arn("Arn"), Next,
-            &["Arn", "Id"])
-    },
-];
-
-define_overlay!("partnercentral-selling", GROUPS, RESOURCES);
+}

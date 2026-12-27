@@ -105,9 +105,7 @@ fn validate_last_item_response(
         model_path::resolve(service, output, truncated_str),
     )?;
     if model_path::kind(service, flag.1)? != "boolean" {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: truncated_str.to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(truncated_str));
     }
     Ok(())
 }

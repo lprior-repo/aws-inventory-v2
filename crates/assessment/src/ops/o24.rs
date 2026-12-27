@@ -49,11 +49,9 @@ impl<'a> SupportEnrollment<'a> {
         })
     }
 
-    pub const fn state(self) -> EnrollmentState {
-        self.state
-    }
-    pub const fn source_id(self) -> &'a str {
-        self.source_id
+    read_fields! {
+        const_take state: EnrollmentState;
+        const_take source_id: &'a str;
     }
 }
 
@@ -122,11 +120,9 @@ pub struct SupportUsageWindow {
 }
 
 impl SupportUsageWindow {
-    pub const fn start(self) -> PriceInstant {
-        self.start
-    }
-    pub const fn end(self) -> PriceInstant {
-        self.end
+    read_fields! {
+        const_take start: PriceInstant;
+        const_take end: PriceInstant;
     }
 
     pub fn new(start: PriceInstant, end: PriceInstant) -> Result<Self, AssessmentInputError> {
@@ -367,11 +363,9 @@ pub struct ExtendedSupportCost<'a> {
 }
 
 impl ExtendedSupportCost<'_> {
-    pub const fn total(&self) -> Money {
-        self.total
-    }
-    pub fn charges(&self) -> &[SupportCharge<'_>] {
-        &self.charges
+    read_fields! {
+        const_value total: Money;
+        borrow charges: &[SupportCharge<'_>];
     }
 }
 

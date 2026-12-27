@@ -328,25 +328,20 @@ pub fn classify_bill<'bill, 'line>(
         let state = matching_state(key, &assignment_index);
         let class = decision::classify(state);
         let amount = contribution.amount();
-        let slot = currency_slot(&currencies, amount.currency());
-        match slot {
-            Ok(index) => {
-                let totals = currencies
-                    .get_mut(index)
-                    .ok_or(SharedCostError::AllocationFailure)?;
-                add_to_total(totals, class, amount)?;
-            }
+        let index = match currency_slot(&currencies, amount.currency()) {
+            Ok(index) => index,
             Err(index) => {
                 currencies
                     .try_reserve(1)
                     .map_err(|_| SharedCostError::AllocationFailure)?;
                 currencies.insert(index, empty_totals(amount.currency()));
-                let totals = currencies
-                    .get_mut(index)
-                    .ok_or(SharedCostError::AllocationFailure)?;
-                add_to_total(totals, class, amount)?;
+                index
             }
-        }
+        };
+        let totals = currencies
+            .get_mut(index)
+            .ok_or(SharedCostError::AllocationFailure)?;
+        add_to_total(totals, class, amount)?;
     }
     for totals in &currencies {
         totals.total()?;

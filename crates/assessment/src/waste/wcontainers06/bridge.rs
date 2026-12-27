@@ -29,12 +29,9 @@ pub struct UnpricedContainersFinding {
 }
 
 impl UnpricedContainersFinding {
-    pub const fn check(&self) -> crate::waste::wcontainers06::CheckId {
-        self.check
-    }
-
-    pub fn subject_id(&self) -> &str {
-        &self.subject_id
+    read_fields! {
+        const_value check: crate::waste::wcontainers06::CheckId;
+        borrow subject_id: &str;
     }
 
     pub const fn reason(&self) -> crate::waste::wcontainers06::NotAssessedReason {
@@ -49,12 +46,9 @@ pub struct UnknownScopeContainersFinding {
 }
 
 impl UnknownScopeContainersFinding {
-    pub const fn check(&self) -> crate::waste::wcontainers06::CheckId {
-        self.check
-    }
-
-    pub fn subject_id(&self) -> &str {
-        &self.subject_id
+    read_fields! {
+        const_value check: crate::waste::wcontainers06::CheckId;
+        borrow subject_id: &str;
     }
 }
 

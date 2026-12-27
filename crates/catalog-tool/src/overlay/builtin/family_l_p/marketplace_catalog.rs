@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "marketplace-catalog";
     deny(DenyReason::Mutating) => [
         BatchDescribeEntities, CancelChangeSet, DeleteResourcePolicy, PutResourcePolicy,
         StartAssessment, StartChangeSet, TagResource, UntagResource,
@@ -11,6 +9,4 @@ const GROUPS: &[Group] = decision_groups! {
         DescribeAssessment, DescribeChangeSet, DescribeEntity, GetResourcePolicy, ListAssessments,
         ListChangeSets, ListEntities, ListTagsForResource,
     ],
-};
-
-define_overlay!("marketplace-catalog", GROUPS, &[]);
+}

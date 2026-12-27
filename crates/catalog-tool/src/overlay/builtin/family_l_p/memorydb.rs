@@ -1,28 +1,7 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
-    deny(DenyReason::Mutating) => [
-        BatchUpdateCluster, CopySnapshot, CreateACL, CreateCluster, CreateMultiRegionCluster,
-        CreateParameterGroup, CreateSnapshot, CreateSubnetGroup, CreateUser, DeleteACL,
-        DeleteCluster, DeleteMultiRegionCluster, DeleteParameterGroup, DeleteSnapshot,
-        DeleteSubnetGroup, DeleteUser, FailoverShard, PurchaseReservedNodesOffering,
-        ResetParameterGroup, TagResource, UntagResource, UpdateACL, UpdateCluster,
-        UpdateMultiRegionCluster, UpdateParameterGroup, UpdateSubnetGroup, UpdateUser,
-    ],
-    summary => [
-        DescribeEngineVersions, DescribeEvents, DescribeMultiRegionParameterGroups,
-        DescribeReservedNodes, DescribeReservedNodesOfferings, DescribeServiceUpdates,
-    ],
-    context("MultiRegionParameterGroupName") => [DescribeMultiRegionParameters],
-    context("ParameterGroupName") => [DescribeParameters],
-    context("MultiRegionClusterName") => [ListAllowedMultiRegionClusterUpdates],
-    context("ClusterName") => [ListAllowedNodeTypeUpdates],
-    context("ResourceArn") => [ListTags],
-};
-
-const RESOURCES: &[Resource] = &[
+define_overlay! { "memorydb", &[
     inventory!(Region "DescribeClusters", "Clusters", Id::Arn("ARN"), Next,
     &[
         "ARN", "Name", "Status", "MultiRegionClusterName", "NodeType", "ParameterGroupName",
@@ -40,5 +19,21 @@ const RESOURCES: &[Resource] = &[
     inventory!(Region "DescribeSnapshots", "Snapshots", Id::Arn("ARN"), Next,
         &["ARN", "Name", "Status", "KmsKeyId"]),
 ];
-
-define_overlay!("memorydb", GROUPS, RESOURCES);
+    deny(DenyReason::Mutating) => [
+        BatchUpdateCluster, CopySnapshot, CreateACL, CreateCluster, CreateMultiRegionCluster,
+        CreateParameterGroup, CreateSnapshot, CreateSubnetGroup, CreateUser, DeleteACL,
+        DeleteCluster, DeleteMultiRegionCluster, DeleteParameterGroup, DeleteSnapshot,
+        DeleteSubnetGroup, DeleteUser, FailoverShard, PurchaseReservedNodesOffering,
+        ResetParameterGroup, TagResource, UntagResource, UpdateACL, UpdateCluster,
+        UpdateMultiRegionCluster, UpdateParameterGroup, UpdateSubnetGroup, UpdateUser,
+    ],
+    summary => [
+        DescribeEngineVersions, DescribeEvents, DescribeMultiRegionParameterGroups,
+        DescribeReservedNodes, DescribeReservedNodesOfferings, DescribeServiceUpdates,
+    ],
+    context("MultiRegionParameterGroupName") => [DescribeMultiRegionParameters],
+    context("ParameterGroupName") => [DescribeParameters],
+    context("MultiRegionClusterName") => [ListAllowedMultiRegionClusterUpdates],
+    context("ClusterName") => [ListAllowedNodeTypeUpdates],
+    context("ResourceArn") => [ListTags],
+}

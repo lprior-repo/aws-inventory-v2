@@ -1,13 +1,10 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 plans! { part_1 {
     ("GetAccount", project!(
             read("$", Identity::Template("apigateway-account:{partition}:{account}:{region}".to_owned()), Scope::Region, Paginator::None)?, [])),
     ("GetApiKeys", OperationOverlay {
-            fixed: [(path("includeValues")?, FixedValue::Boolean(false))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_flag("includeValues", false)?,
             tags: Some(path("tags")?),
             queryable: vec![path("id")?],
             ..read(
@@ -17,19 +14,7 @@ plans! { part_1 {
                 token("position", "position")?,
             )?
         }),
-    ("GetAuthorizers", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("restApiId", "GetRestApis", "id")?,
-            ..read(
-                "items",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("restApiId")?),
-                    IdentityField::Selected(path("id")?),
-                ]),
-                Scope::Region,
-                token("position", "position")?,
-            )?
-        }),
+    ("GetAuthorizers", expanded_correlated("items", "restApiId", "GetRestApis", "id", "id", &[], token("position", "position")?)?),
     ("GetClientCertificates", key_query_cursor("items", &["clientCertificateId"], token("position", "position")?, &["clientCertificateId"], Some("tags"), None)?),
     ("GetBasePathMappings", deferred("GetDomainNames includes PRIVATE endpoint domains, but GetBasePathMappings is supported only for public custom domains and this binding cannot filter by endpoint type.")),
     ("GetDomainName", arn_expanded_tagged("$", "domainNameArn", None, &["domainNameArn"], ("domainName", "GetDomainNames", "domainName"), "tags")?),
@@ -40,48 +25,13 @@ plans! { part_2 {
             super::regional_arn("items", "domainNameAccessAssociationArn", Some(("position", "position")))?, ["domainNameAccessAssociationArn"], tags: Some(path("tags")?))),
     ("GetDomainNames", project!(
             super::regional_arn("items", "domainNameArn", Some(("position", "position")))?, ["domainNameArn"], tags: Some(path("tags")?))),
-    ("GetRequestValidators", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("restApiId", "GetRestApis", "id")?,
-            ..read(
-                "items",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("restApiId")?),
-                    IdentityField::Selected(path("id")?),
-                ]),
-                Scope::Region,
-                token("position", "position")?,
-            )?
-        }),
-    ("GetResources", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("restApiId", "GetRestApis", "id")?,
-            ..read(
-                "items",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("restApiId")?),
-                    IdentityField::Selected(path("id")?),
-                ]),
-                Scope::Region,
-                token("position", "position")?,
-            )?
-        }),
+    ("GetRequestValidators", expanded_correlated("items", "restApiId", "GetRestApis", "id", "id", &[], token("position", "position")?)?),
+    ("GetResources", expanded_correlated("items", "restApiId", "GetRestApis", "id", "id", &[], token("position", "position")?)?),
     ("GetRestApi", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), Some(("restApiId", "GetRestApis", "id")))?),
     ("GetRestApis", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), None)?),
     ("GetModels", OperationOverlay {
-            class: Some(OverlayClass::Expand),
-            bind: from_binding("restApiId", "GetRestApis", "id")?,
-            exclude_response_members: vec![path("items.schema")?],
-            queryable: vec![path("name")?],
-            ..read(
-                "items",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("restApiId")?),
-                    IdentityField::Selected(path("name")?),
-                ]),
-                Scope::Region,
-                token("position", "position")?,
-            )?
+            exclude_response_members: paths(&["items.schema"])?,
+            ..expanded_correlated("items", "restApiId", "GetRestApis", "id", "name", &["name"], token("position", "position")?)?
         }),
     ("GetUsagePlanKeys", denied(DenyReason::Secret)),
 }}

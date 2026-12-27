@@ -45,14 +45,6 @@ const EMPTY: MappingSource<'static> = MappingSource {
 };
 
 impl MappingSource<'static> {
-    const fn only_cfn(cfn: &'static [super::CfnMapping<'static>]) -> Self {
-        Self { cfn, ..EMPTY }
-    }
-
-    const fn only_api_only(api_only: &'static [super::ApiOnlyMapping<'static>]) -> Self {
-        Self { api_only, ..EMPTY }
-    }
-
     const fn only_operations(operations: &'static [super::OperationMapping<'static>]) -> Self {
         Self {
             operations,

@@ -30,9 +30,7 @@ pub(super) fn compile(
             string(service, shape.map_value()?)?;
             encode::map([(1, Value::Int(1)), (2, path)]).map(Some)
         }
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: path_str.to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path(path_str)),
     }
 }
 
@@ -45,9 +43,7 @@ fn resolve(
     fields.iter().try_fold(target, |target, id| {
         let parent = shape(service, target)?;
         if parent.kind()? != "structure" {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path(path));
         }
         parent
             .members()?
@@ -59,9 +55,7 @@ fn resolve(
                     found
                 })
             })?
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            })
+            .ok_or_else(|| RuntimeCatalogCompileError::path(path))
     })?;
     Ok((fields, terminal))
 }
@@ -73,14 +67,11 @@ fn list(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let element = shape(
         service,
-        tags.element()?.ok_or(RuntimeCatalogCompileError::Path {
-            path: "tags list element".to_owned(),
-        })?,
+        tags.element()?
+            .ok_or(RuntimeCatalogCompileError::path("tags list element"))?,
     )?;
     if element.kind()? != "structure" {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "tags list element".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("tags list element"));
     }
     let key = tag_member(element, &["Key", "key", "TagKey", "tagKey"])?;
     let value = tag_member(element, &["Value", "value", "TagValue", "tagValue"])?;
@@ -106,23 +97,17 @@ fn tag_member<'a>(
                 return Ok(found);
             }
             if found.is_some() {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: "tag member duplicate".to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path("tag member duplicate"));
             }
             Ok(Some(member))
         })?
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: "tag member".to_owned(),
-        })
+        .ok_or_else(|| RuntimeCatalogCompileError::path("tag member"))
 }
 
 fn string(service: Service<'_>, target: Option<Target>) -> Result<(), RuntimeCatalogCompileError> {
     model_path::string_target(
         service,
-        target.ok_or(RuntimeCatalogCompileError::Path {
-            path: "tags string target".to_owned(),
-        })?,
+        target.ok_or(RuntimeCatalogCompileError::path("tags string target"))?,
     )
 }
 
@@ -133,12 +118,8 @@ fn shape<'a>(
     match target {
         Target::Shape(index) => service
             .shape(index)?
-            .ok_or(RuntimeCatalogCompileError::Path {
-                path: "tags shape".to_owned(),
-            }),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "tags shape".to_owned(),
-        }),
+            .ok_or(RuntimeCatalogCompileError::path("tags shape")),
+        _ => Err(RuntimeCatalogCompileError::path("tags shape")),
     }
 }
 

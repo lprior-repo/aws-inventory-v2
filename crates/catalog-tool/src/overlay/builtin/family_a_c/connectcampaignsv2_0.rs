@@ -6,14 +6,7 @@ plans! { part_0 {
             bind: from_binding("id", "ListCampaigns", "id")?,
             tags: Some(path("tags")?),
             queryable: vec![path("arn")?],
-            exclude_response_members: vec![
-                path(
-                    "campaign.channelSubtypeConfig.email.defaultOutboundConfig.connectSourceEmailAddress",
-                )?,
-                path(
-                    "campaign.channelSubtypeConfig.telephony.defaultOutboundConfig.connectSourcePhoneNumber",
-                )?,
-            ],
+            exclude_response_members: paths(&["campaign.channelSubtypeConfig.email.defaultOutboundConfig.connectSourceEmailAddress", "campaign.channelSubtypeConfig.telephony.defaultOutboundConfig.connectSourcePhoneNumber"])?,
             ..super::regional_arn("campaign", "arn", None)?
         }),
     arn_listing("ListCampaigns", "campaignSummaryList", "arn", "nextToken")?,

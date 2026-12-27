@@ -2,85 +2,77 @@ use super::super::member_tag_endpoint;
 use super::{name, token};
 use crate::overlay::{NameError, Paginator, Scope, ServiceOverlay};
 
-struct Tags {
-    service: &'static str,
+type Parents = &'static [(&'static str, &'static str)];
+
+#[derive(Clone, Copy)]
+struct Protocol {
     input: &'static str,
     output: &'static str,
     fields: Option<(&'static str, &'static str)>,
     token: Option<(&'static str, &'static str)>,
-    parents: &'static [(&'static str, &'static str)],
 }
 
-const TAGS: &[Tags] = &[
-    Tags {
-        service: "timestream-influxdb",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+const CAMEL: Protocol = Protocol {
+    input: "resourceArn",
+    output: "tags",
+    fields: None,
+    token: None,
+};
+const CAMEL_KEYED: Protocol = Protocol {
+    fields: Some(("Key", "Value")),
+    ..CAMEL
+};
+const RESOURCE_ARN: Protocol = Protocol {
+    input: "ResourceARN",
+    output: "Tags",
+    fields: Some(("Key", "Value")),
+    token: None,
+};
+const RESOURCE_ARN_PAGED: Protocol = Protocol {
+    token: Some(("NextToken", "NextToken")),
+    ..RESOURCE_ARN
+};
+const ARN_PAGED: Protocol = Protocol {
+    input: "Arn",
+    output: "Tags",
+    ..RESOURCE_ARN_PAGED
+};
+const ARN_KEYED: Protocol = Protocol {
+    input: "ResourceArn",
+    ..RESOURCE_ARN
+};
+const WAFV2: Protocol = Protocol {
+    output: "TagInfoForResource.TagList",
+    token: Some(("NextMarker", "NextMarker")),
+    ..RESOURCE_ARN
+};
+
+const TAGS: &[(&str, Protocol, Parents)] = &[
+    (
+        "timestream-influxdb",
+        CAMEL,
+        &[
             ("ListDbBackups", "arn"),
             ("ListDbClusters", "arn"),
             ("ListDbInstances", "arn"),
             ("ListDbParameterGroups", "arn"),
         ],
-    },
-    Tags {
-        service: "timestream-write",
-        input: "ResourceARN",
-        output: "Tags",
-        fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[("ListDatabases", "Arn"), ("ListTables", "Arn")],
-    },
-    Tags {
-        service: "timestream-query",
-        input: "ResourceARN",
-        output: "Tags",
-        fields: Some(("Key", "Value")),
-        token: Some(("NextToken", "NextToken")),
-        parents: &[("ListScheduledQueries", "Arn")],
-    },
-    Tags {
-        service: "transfer",
-        input: "Arn",
-        output: "Tags",
-        fields: Some(("Key", "Value")),
-        token: Some(("NextToken", "NextToken")),
-        parents: &[
-            ("ListServers", "Arn"),
-            ("ListAgreements", "Arn"),
-            ("ListCertificates", "Arn"),
-            ("ListConnectors", "Arn"),
-            ("ListProfiles", "Arn"),
-            ("ListUsers", "Arn"),
-            ("ListWebApps", "Arn"),
-            ("ListWorkflows", "Arn"),
+    ),
+    ("verifiedpermissions", CAMEL, &[("ListPolicyStores", "arn")]),
+    (
+        "wisdom",
+        CAMEL,
+        &[
+            ("ListAssistants", "assistantArn"),
+            ("ListKnowledgeBases", "knowledgeBaseArn"),
+            ("ListAssistantAssociations", "assistantAssociationArn"),
         ],
-    },
-    Tags {
-        service: "translate",
-        input: "ResourceArn",
-        output: "Tags",
-        fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[("ListParallelData", "Arn"), ("ListTerminologies", "Arn")],
-    },
-    Tags {
-        service: "verifiedpermissions",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[("ListPolicyStores", "arn")],
-    },
-    Tags {
-        service: "vpc-lattice",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
+    ),
+    ("workspaces-thin-client", CAMEL, &[("ListDevices", "arn")]),
+    (
+        "vpc-lattice",
+        CAMEL,
+        &[
             ("ListServices", "arn"),
             ("ListServiceNetworks", "arn"),
             ("ListResourceConfigurations", "arn"),
@@ -91,55 +83,11 @@ const TAGS: &[Tags] = &[
             ("ListServiceNetworkServiceAssociations", "arn"),
             ("ListServiceNetworkVpcAssociations", "arn"),
         ],
-    },
-    Tags {
-        service: "wafv2",
-        input: "ResourceARN",
-        output: "TagInfoForResource.TagList",
-        fields: Some(("Key", "Value")),
-        token: Some(("NextMarker", "NextMarker")),
-        parents: &[
-            ("ListWebACLs", "ARN"),
-            ("ListIPSets", "ARN"),
-            ("ListRegexPatternSets", "ARN"),
-            ("ListRuleGroups", "ARN"),
-        ],
-    },
-    Tags {
-        service: "wellarchitected",
-        input: "WorkloadArn",
-        output: "Tags",
-        fields: None,
-        token: None,
-        parents: &[("ListWorkloads", "WorkloadArn")],
-    },
-    Tags {
-        service: "wisdom",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[
-            ("ListAssistants", "assistantArn"),
-            ("ListKnowledgeBases", "knowledgeBaseArn"),
-            ("ListAssistantAssociations", "assistantAssociationArn"),
-        ],
-    },
-    Tags {
-        service: "workspaces-thin-client",
-        input: "resourceArn",
-        output: "tags",
-        fields: None,
-        token: None,
-        parents: &[("ListDevices", "arn")],
-    },
-    Tags {
-        service: "workspaces-web",
-        input: "resourceArn",
-        output: "tags",
-        fields: Some(("Key", "Value")),
-        token: None,
-        parents: &[
+    ),
+    (
+        "workspaces-web",
+        CAMEL_KEYED,
+        &[
             ("ListPortals", "portalArn"),
             ("ListBrowserSettings", "browserSettingsArn"),
             ("ListDataProtectionSettings", "dataProtectionSettingsArn"),
@@ -153,33 +101,79 @@ const TAGS: &[Tags] = &[
             ),
             ("ListUserSettings", "userSettingsArn"),
         ],
-    },
-    Tags {
-        service: "xray",
-        input: "ResourceARN",
-        output: "Tags",
-        fields: Some(("Key", "Value")),
-        token: Some(("NextToken", "NextToken")),
-        parents: &[
+    ),
+    (
+        "timestream-write",
+        RESOURCE_ARN,
+        &[("ListDatabases", "Arn"), ("ListTables", "Arn")],
+    ),
+    (
+        "translate",
+        ARN_KEYED,
+        &[("ListParallelData", "Arn"), ("ListTerminologies", "Arn")],
+    ),
+    (
+        "timestream-query",
+        RESOURCE_ARN_PAGED,
+        &[("ListScheduledQueries", "Arn")],
+    ),
+    (
+        "xray",
+        RESOURCE_ARN_PAGED,
+        &[
             ("GetGroups", "GroupARN"),
             ("GetSamplingRules", "SamplingRule.RuleARN"),
         ],
-    },
+    ),
+    (
+        "transfer",
+        ARN_PAGED,
+        &[
+            ("ListServers", "Arn"),
+            ("ListAgreements", "Arn"),
+            ("ListCertificates", "Arn"),
+            ("ListConnectors", "Arn"),
+            ("ListProfiles", "Arn"),
+            ("ListUsers", "Arn"),
+            ("ListWebApps", "Arn"),
+            ("ListWorkflows", "Arn"),
+        ],
+    ),
+    (
+        "wafv2",
+        WAFV2,
+        &[
+            ("ListWebACLs", "ARN"),
+            ("ListIPSets", "ARN"),
+            ("ListRegexPatternSets", "ARN"),
+            ("ListRuleGroups", "ARN"),
+        ],
+    ),
+    (
+        "wellarchitected",
+        Protocol {
+            input: "WorkloadArn",
+            output: "Tags",
+            fields: None,
+            token: None,
+        },
+        &[("ListWorkloads", "WorkloadArn")],
+    ),
 ];
 
 pub(super) fn apply(mut services: Vec<ServiceOverlay>) -> Result<Vec<ServiceOverlay>, NameError> {
     for service in &mut services {
-        for spec in TAGS.iter().filter(|spec| spec.service == service.service) {
-            let endpoint = member_tag_endpoint(spec.input, spec.output, spec.fields, spec.parents)?;
+        for (key, spec, parents) in TAGS.iter().filter(|(key, ..)| *key == service.service) {
+            let endpoint = member_tag_endpoint(spec.input, spec.output, spec.fields, parents)?;
             let paginator = match spec.token {
                 Some((input, output)) => token(input, output)?,
                 None => Paginator::None,
             };
             let mut plan = endpoint.operation(Scope::Region, paginator)?;
-            if matches!(spec.service, "timestream-write" | "timestream-query") {
+            if matches!(*key, "timestream-write" | "timestream-query") {
                 plan.routing = super::endpoint_plans::timestream_route()?;
             }
-            if spec.service == "wafv2" {
+            if *key == "wafv2" {
                 plan.branches = super::endpoint_plans::branches(false)?;
             }
             service

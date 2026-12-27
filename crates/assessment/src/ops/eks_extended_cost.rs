@@ -53,11 +53,9 @@ impl EksClusterIdentity {
         Ok(Self { key, version })
     }
 
-    pub const fn key(&self) -> &ResourceKey {
-        &self.key
-    }
-    pub const fn version(&self) -> EksVersion {
-        self.version
+    read_fields! {
+        const_borrow key: &ResourceKey;
+        const_value version: EksVersion;
     }
     pub fn key_hash(&self) -> ResourceKeyHash {
         self.key.digest()
@@ -109,11 +107,9 @@ impl BillingPeriod {
         Ok(Self { start, end })
     }
 
-    pub const fn start(self) -> EpochMillis {
-        self.start
-    }
-    pub const fn end(self) -> EpochMillis {
-        self.end
+    read_fields! {
+        const_take start: EpochMillis;
+        const_take end: EpochMillis;
     }
 }
 

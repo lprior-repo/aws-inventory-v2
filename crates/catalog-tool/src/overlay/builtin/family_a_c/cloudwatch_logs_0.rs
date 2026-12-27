@@ -1,8 +1,7 @@
 use super::super::{empty, path};
 use super::support::*;
 use crate::overlay::{
-    ExecutionBranch, IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf,
-    IdentityPredicate, ItemSelector,
+    IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate, ItemSelector,
 };
 
 plans! { part_0 {
@@ -24,22 +23,9 @@ plans! { part_2 {
     ("DescribeMetricFilters", project!(
             read("metricFilters", Identity::Key(vec![path("logGroupName")?, path("filterName")?]), Scope::Region, same_token("nextToken")?)?, ["logGroupName", "filterName"])),
     ("DescribeResourcePolicies", OperationOverlay {
-            branches: ["ACCOUNT", "RESOURCE"]
-                .into_iter()
-                .map(|scope| {
-                    Ok(ExecutionBranch {
-                        discriminator: scope.to_owned(),
-                        fixed: [(path("policyScope")?, FixedValue::String(scope.to_owned()))]
-                            .into_iter()
-                            .collect(),
-                        scope: Scope::Region,
-                        request_region: None,
-                        bind: Default::default(),
-                        emission: None,
-                        row_policy: None,
-                    })
-                })
-                .collect::<Result<Vec<_>, NameError>>()?,
+            branches: branches(&["ACCOUNT", "RESOURCE"], |scope| {
+                fixed_string("policyScope", scope)
+            })?,
             queryable: vec![
                 path("policyName")?,
                 path("policyScope")?,
@@ -72,10 +58,7 @@ plans! { part_2 {
             scope: Some(Scope::Region),
             items: Some(ItemSelector::parse("subscriptionFilters")?),
             bind: from_binding("logGroupName", "ListLogGroups", "logGroupName")?,
-            identity: Some(Identity::CorrelatedKey(vec![
-                IdentityField::Request(path("logGroupName")?),
-                IdentityField::Selected(path("filterName")?),
-            ])),
+            identity: Some(correlated(&["logGroupName"], &["filterName"])?),
             paginator: Some(same_token("nextToken")?),
             ..empty()
         }),

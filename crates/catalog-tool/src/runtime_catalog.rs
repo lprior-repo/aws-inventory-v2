@@ -54,6 +54,12 @@ pub enum RuntimeCatalogCompileError {
     Inventory(#[from] inventory_core::inventory::InventoryError),
 }
 
+impl RuntimeCatalogCompileError {
+    fn path(path: impl Into<String>) -> Self {
+        Self::Path { path: path.into() }
+    }
+}
+
 pub(crate) fn unknown_service(name: &str) -> RuntimeCatalogCompileError {
     RuntimeCatalogCompileError::CapabilityContext {
         service: name.to_owned(),

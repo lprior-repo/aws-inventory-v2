@@ -30,13 +30,9 @@ pub enum CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            CheckId::StoppedInstanceRetention => "ebs.stopped_instance_retention",
-            CheckId::UnclaimedKubernetesDisk => "ebs.unclaimed_kubernetes_disk",
-        }
-    }
+labels! { CheckId(&self)
+    StoppedInstanceRetention => "ebs.stopped_instance_retention",
+    UnclaimedKubernetesDisk => "ebs.unclaimed_kubernetes_disk",
 }
 
 #[cfg(not(inventory_verus))]

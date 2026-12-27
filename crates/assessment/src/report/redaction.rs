@@ -1177,12 +1177,7 @@ fn value_sensitive_categories(
             }
             Value::String(_) => {}
             Value::Array(items) if is_byte_array(items) => {
-                let bytes = items
-                    .iter()
-                    .map(|item| item.as_u64().and_then(|value| u8::try_from(value).ok()))
-                    .collect::<Option<Vec<_>>>()
-                    .ok_or(RedactionError::ReportEncoding)?;
-                categories |= matcher.matching_categories(&bytes)?;
+                categories |= matcher.matching_categories(&byte_array_bytes(items)?)?;
             }
             Value::Array(items) => {
                 pending
@@ -1261,11 +1256,7 @@ fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), R
                     fields.remove("usd_micros");
                 }
                 if let Some(Value::Array(source)) = fields.get("evidence_source") {
-                    let bytes = source
-                        .iter()
-                        .map(|item| item.as_u64().and_then(|value| u8::try_from(value).ok()))
-                        .collect::<Option<Vec<_>>>()
-                        .ok_or(RedactionError::ReportEncoding)?;
+                    let bytes = byte_array_bytes(source)?;
                     let categories = tracker.matcher.matching_categories(&bytes)?;
                     if categories != 0 {
                         tracker.record(categories, bytes.len())?;
@@ -1361,11 +1352,7 @@ fn redact_byte_array(
     items: &mut Vec<Value>,
     tracker: &mut RedactionTracker,
 ) -> Result<(), RedactionError> {
-    let bytes = items
-        .iter()
-        .map(|item| item.as_u64().and_then(|value| u8::try_from(value).ok()))
-        .collect::<Option<Vec<_>>>()
-        .ok_or(RedactionError::ReportEncoding)?;
+    let bytes = byte_array_bytes(items)?;
     let spans = tracker.matcher.merged_spans(&bytes)?;
     if spans.is_empty() {
         return Ok(());
@@ -1395,6 +1382,14 @@ fn redact_byte_array(
     redacted.extend(items.iter().skip(cursor).cloned());
     *items = redacted;
     Ok(())
+}
+
+fn byte_array_bytes(items: &[Value]) -> Result<Vec<u8>, RedactionError> {
+    items
+        .iter()
+        .map(|item| item.as_u64().and_then(|value| u8::try_from(value).ok()))
+        .collect::<Option<Vec<_>>>()
+        .ok_or(RedactionError::ReportEncoding)
 }
 
 fn is_byte_array(items: &[Value]) -> bool {

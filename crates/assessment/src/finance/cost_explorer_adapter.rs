@@ -618,37 +618,45 @@ pub(crate) fn validate_response<'a>(
     Ok(())
 }
 
+fn period_fault<'a>(source_id: &'a str, period_index: usize, field: PeriodField) -> CeError<'a> {
+    CeError::InvalidPeriod {
+        source_id,
+        period_index,
+        field,
+    }
+}
+
+fn group_fault<'a>(
+    source_id: &'a str,
+    period_index: usize,
+    group_index: usize,
+    field: GroupField,
+) -> CeError<'a> {
+    CeError::InvalidGroup {
+        source_id,
+        period_index,
+        group_index,
+        field,
+    }
+}
+
 pub(crate) fn parse_period<'a>(
     source_id: &'a str,
     period_index: usize,
     raw: CeRawPeriod<'a>,
 ) -> Result<CePeriod, CeError<'a>> {
-    let start_text = raw.start.ok_or(CeError::InvalidPeriod {
-        source_id,
-        period_index,
-        field: PeriodField::Start,
-    })?;
-    let end_text = raw.end.ok_or(CeError::InvalidPeriod {
-        source_id,
-        period_index,
-        field: PeriodField::End,
-    })?;
-    let start = PriceDate::parse(start_text).map_err(|_| CeError::InvalidPeriod {
-        source_id,
-        period_index,
-        field: PeriodField::Start,
-    })?;
-    let end = PriceDate::parse(end_text).map_err(|_| CeError::InvalidPeriod {
-        source_id,
-        period_index,
-        field: PeriodField::End,
-    })?;
+    let start_text = raw
+        .start
+        .ok_or_else(|| period_fault(source_id, period_index, PeriodField::Start))?;
+    let end_text = raw
+        .end
+        .ok_or_else(|| period_fault(source_id, period_index, PeriodField::End))?;
+    let start = PriceDate::parse(start_text)
+        .map_err(|_| period_fault(source_id, period_index, PeriodField::Start))?;
+    let end = PriceDate::parse(end_text)
+        .map_err(|_| period_fault(source_id, period_index, PeriodField::End))?;
     if start >= end {
-        return Err(CeError::InvalidPeriod {
-            source_id,
-            period_index,
-            field: PeriodField::Order,
-        });
+        return Err(period_fault(source_id, period_index, PeriodField::Order));
     }
     Ok(CePeriod { start, end })
 }
@@ -660,30 +668,16 @@ pub(crate) fn validate_group<'a>(
     group: &CeGroup<'a>,
     dimension_count: usize,
 ) -> Result<(), CeError<'a>> {
+    let fault = |field| group_fault(source_id, period_index, group_index, field);
     if group.keys.len() != dimension_count {
-        return Err(CeError::InvalidGroup {
-            source_id,
-            period_index,
-            group_index,
-            field: GroupField::KeyCount,
-        });
+        return Err(fault(GroupField::KeyCount));
     }
     for value in group.keys {
         if value.len() > MAX_CE_GROUP_VALUE_BYTES {
-            return Err(CeError::InvalidGroup {
-                source_id,
-                period_index,
-                group_index,
-                field: GroupField::KeyValueTooLong,
-            });
+            return Err(fault(GroupField::KeyValueTooLong));
         }
         if value.chars().any(char::is_control) {
-            return Err(CeError::InvalidGroup {
-                source_id,
-                period_index,
-                group_index,
-                field: GroupField::KeyValue,
-            });
+            return Err(fault(GroupField::KeyValue));
         }
     }
     Ok(())

@@ -1,22 +1,7 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
-    deny(DenyReason::Mutating) => [
-        CreateApplication, CreateEnvironment, CreateRoute, CreateService, DeleteApplication,
-        DeleteEnvironment, DeleteResourcePolicy, DeleteRoute, DeleteService, PutResourcePolicy,
-        TagResource, UntagResource, UpdateRoute,
-    ],
-    context("EnvironmentIdentifier, ApplicationIdentifier") => [GetApplication, ListRoutes],
-    context("EnvironmentIdentifier") => [GetEnvironment, ListEnvironmentVpcs],
-    context("Identifier") => [GetResourcePolicy],
-    context("EnvironmentIdentifier, ApplicationIdentifier, RouteIdentifier") => [GetRoute],
-    context("EnvironmentIdentifier, ApplicationIdentifier, ServiceIdentifier") => [GetService],
-    context("ResourceArn") => [ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
+define_overlay! { "migration-hub-refactor-spaces", &[
     inventory!(Region "ListEnvironments", "EnvironmentSummaryList", Id::Arn("Arn"), Next,
         &[
             "Arn", "Name", "EnvironmentId", "NetworkFabricType", "OwnerAccountId",
@@ -42,5 +27,15 @@ const RESOURCES: &[Resource] = &[
             ], tags: "Tags")
     },
 ];
-
-define_overlay!("migration-hub-refactor-spaces", GROUPS, RESOURCES);
+    deny(DenyReason::Mutating) => [
+        CreateApplication, CreateEnvironment, CreateRoute, CreateService, DeleteApplication,
+        DeleteEnvironment, DeleteResourcePolicy, DeleteRoute, DeleteService, PutResourcePolicy,
+        TagResource, UntagResource, UpdateRoute,
+    ],
+    context("EnvironmentIdentifier, ApplicationIdentifier") => [GetApplication, ListRoutes],
+    context("EnvironmentIdentifier") => [GetEnvironment, ListEnvironmentVpcs],
+    context("Identifier") => [GetResourcePolicy],
+    context("EnvironmentIdentifier, ApplicationIdentifier, RouteIdentifier") => [GetRoute],
+    context("EnvironmentIdentifier, ApplicationIdentifier, ServiceIdentifier") => [GetService],
+    context("ResourceArn") => [ListTagsForResource],
+}

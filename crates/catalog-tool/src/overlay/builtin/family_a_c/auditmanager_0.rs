@@ -2,12 +2,7 @@ use super::support::*;
 
 plans! { part_0 {
     ("ListAssessmentFrameworks", OperationOverlay {
-            fixed: [(
-                path("frameworkType")?,
-                FixedValue::String("Custom".to_owned()),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_string("frameworkType", "Custom")?,
             ..super::regional_arn(
                 "frameworkMetadataList",
                 "arn",
@@ -20,12 +15,7 @@ plans! { part_1 {
     key_listing("ListAssessmentReports", "assessmentReports", "id", "nextToken")?,
     key_listing("ListAssessments", "assessmentMetadata", "id", "nextToken")?,
     ("ListControls", OperationOverlay {
-            fixed: [(
-                path("controlType")?,
-                FixedValue::String("Custom".to_owned()),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_string("controlType", "Custom")?,
             ..super::regional_arn(
                 "controlMetadataList",
                 "arn",

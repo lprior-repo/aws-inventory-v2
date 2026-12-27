@@ -49,28 +49,12 @@ impl RenderLimits {
         }
     }
 
-    const fn bounded(self) -> Self {
+    fn bounded(self) -> Self {
         Self {
-            max_nodes: if self.max_nodes <= MAX_MERMAID_NODES {
-                self.max_nodes
-            } else {
-                MAX_MERMAID_NODES
-            },
-            max_edges: if self.max_edges <= MAX_MERMAID_EDGES {
-                self.max_edges
-            } else {
-                MAX_MERMAID_EDGES
-            },
-            max_label_bytes: if self.max_label_bytes <= MAX_MERMAID_LABEL_BYTES {
-                self.max_label_bytes
-            } else {
-                MAX_MERMAID_LABEL_BYTES
-            },
-            max_output_bytes: if self.max_output_bytes <= MAX_MERMAID_OUTPUT_BYTES {
-                self.max_output_bytes
-            } else {
-                MAX_MERMAID_OUTPUT_BYTES
-            },
+            max_nodes: self.max_nodes.min(MAX_MERMAID_NODES),
+            max_edges: self.max_edges.min(MAX_MERMAID_EDGES),
+            max_label_bytes: self.max_label_bytes.min(MAX_MERMAID_LABEL_BYTES),
+            max_output_bytes: self.max_output_bytes.min(MAX_MERMAID_OUTPUT_BYTES),
         }
     }
 }

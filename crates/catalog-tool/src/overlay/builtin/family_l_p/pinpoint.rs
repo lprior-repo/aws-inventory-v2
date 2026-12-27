@@ -1,10 +1,17 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
 const PINPOINT_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Amazon Pinpoint reached full shutdown on October 30, 2026; recommender configuration listing and retrieval are retired.";
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "pinpoint", &[
+    inventory!(Region "GetApps", "ApplicationsResponse.Item", Id::Arn("Arn"), ("Token", "ApplicationsResponse.NextToken"),
+        &["Arn", "Id", "Name"], tags: "tags"),
+    Resource {
+        bindings: &[("ApplicationId", "GetApps", "Id")],
+        ..inventory!(Region "GetApp", "ApplicationResponse", Id::Arn("Arn"), None,
+            &["Arn", "Id", "Name"], tags: "tags")
+    },
+];
     deny(DenyReason::Mutating) => [
         CreateApp, CreateCampaign, CreateEmailTemplate, CreateExportJob, CreateImportJob,
         CreateInAppTemplate, CreateJourney, CreatePushTemplate, CreateRecommenderConfiguration,
@@ -56,16 +63,4 @@ const GROUPS: &[Group] = decision_groups! {
     context("NumberValidateRequest") => [PhoneNumberValidate],
     context("ApplicationId, VerifyOTPMessageRequestParameters") => [VerifyOTPMessage],
     defer(PINPOINT_RETIRED) => [GetRecommenderConfiguration, GetRecommenderConfigurations],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "GetApps", "ApplicationsResponse.Item", Id::Arn("Arn"), ("Token", "ApplicationsResponse.NextToken"),
-        &["Arn", "Id", "Name"], tags: "tags"),
-    Resource {
-        bindings: &[("ApplicationId", "GetApps", "Id")],
-        ..inventory!(Region "GetApp", "ApplicationResponse", Id::Arn("Arn"), None,
-            &["Arn", "Id", "Name"], tags: "tags")
-    },
-];
-
-define_overlay!("pinpoint", GROUPS, RESOURCES);
+}

@@ -6,13 +6,9 @@ pub enum CheckId {
     ExpiredDeleteMarkers,
 }
 
-impl CheckId {
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            CheckId::StaleNoncurrentVersions => "ws302.stale_noncurrent_versions",
-            CheckId::ExpiredDeleteMarkers => "ws302.expired_delete_markers",
-        }
-    }
+labels! { CheckId(&self)
+    StaleNoncurrentVersions => "ws302.stale_noncurrent_versions",
+    ExpiredDeleteMarkers => "ws302.expired_delete_markers",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

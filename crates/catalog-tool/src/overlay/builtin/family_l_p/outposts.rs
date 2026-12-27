@@ -1,32 +1,7 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
-    deny(DenyReason::Mutating) => [
-        CancelCapacityTask, CancelOrder, CreateOrder, CreateOutpost,
-        CreatePrivateConnectivityConfig, CreateQuote, CreateRenewal, CreateSite, DeleteOutpost,
-        DeleteQuote, DeleteSite, StartCapacityTask, StartConnection, StartOutpostDecommission,
-        TagResource, UntagResource, UpdateOutpost, UpdateQuote, UpdateSite, UpdateSiteAddress,
-        UpdateSiteRackPhysicalProperties,
-    ],
-    context("CapacityTaskId, OutpostIdentifier") => [GetCapacityTask],
-    context("CatalogItemId") => [GetCatalogItem],
-    context("ConnectionId") => [GetConnection],
-    context("OrderId") => [GetOrder],
-    context("OutpostId") => [GetOutpostInstanceTypes, GetPrivateConnectivityConfig],
-    context("OutpostIdentifier") => [
-        GetOutpostBillingInformation, GetOutpostSupportedInstanceTypes, GetRenewalPricing,
-        ListAssetInstances, ListAssets,
-    ],
-    context("QuoteIdentifier") => [GetQuote],
-    context("SiteId, AddressType") => [GetSiteAddress],
-    context("OutpostIdentifier, CapacityTaskId") => [ListBlockingInstancesForCapacityTask],
-    summary => [ListCapacityTasks, ListCatalogItems, ListOrderableInstanceTypes, ListOrders, ListQuotes],
-    context("ResourceArn") => [ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
+define_overlay! { "outposts", &[
     inventory!(Region "ListOutposts", "Outposts", Id::Arn("OutpostArn"), Next,
         &[
             "OutpostArn", "OutpostId", "OwnerId", "SiteId", "Name", "LifeCycleStatus",
@@ -48,5 +23,25 @@ const RESOURCES: &[Resource] = &[
             &["SiteArn", "SiteId", "AccountId", "Name", "OperatingAddressStateOrRegion"], tags: "Tags")
     },
 ];
-
-define_overlay!("outposts", GROUPS, RESOURCES);
+    deny(DenyReason::Mutating) => [
+        CancelCapacityTask, CancelOrder, CreateOrder, CreateOutpost,
+        CreatePrivateConnectivityConfig, CreateQuote, CreateRenewal, CreateSite, DeleteOutpost,
+        DeleteQuote, DeleteSite, StartCapacityTask, StartConnection, StartOutpostDecommission,
+        TagResource, UntagResource, UpdateOutpost, UpdateQuote, UpdateSite, UpdateSiteAddress,
+        UpdateSiteRackPhysicalProperties,
+    ],
+    context("CapacityTaskId, OutpostIdentifier") => [GetCapacityTask],
+    context("CatalogItemId") => [GetCatalogItem],
+    context("ConnectionId") => [GetConnection],
+    context("OrderId") => [GetOrder],
+    context("OutpostId") => [GetOutpostInstanceTypes, GetPrivateConnectivityConfig],
+    context("OutpostIdentifier") => [
+        GetOutpostBillingInformation, GetOutpostSupportedInstanceTypes, GetRenewalPricing,
+        ListAssetInstances, ListAssets,
+    ],
+    context("QuoteIdentifier") => [GetQuote],
+    context("SiteId, AddressType") => [GetSiteAddress],
+    context("OutpostIdentifier, CapacityTaskId") => [ListBlockingInstancesForCapacityTask],
+    summary => [ListCapacityTasks, ListCatalogItems, ListOrderableInstanceTypes, ListOrders, ListQuotes],
+    context("ResourceArn") => [ListTagsForResource],
+}

@@ -554,19 +554,9 @@ fn classify_scope_mismatch(
     kind: &Kind,
     physical_id: &str,
 ) -> DeclarationIdentity {
-    let (mut account_only, mut region_only, mut both) = (false, false, false);
-    for key in nodes
-        .iter()
-        .copied()
-        .filter(|key| key.id.as_str() == physical_id && key.kind == *kind)
-    {
-        let account_differs = key.account != *account;
-        let region_differs = key.region != *region;
-        both |= account_differs && region_differs;
-        account_only |= account_differs && !region_differs;
-        region_only |= !account_differs && region_differs;
-    }
-    mismatch_reason(both, account_only, region_only)
+    classify_mismatch(nodes, account, region, physical_id, |candidate| {
+        candidate == kind
+    })
 }
 
 fn classify_two_mapping_mismatch(
@@ -577,11 +567,23 @@ fn classify_two_mapping_mismatch(
     second: &Kind,
     physical_id: &str,
 ) -> DeclarationIdentity {
+    classify_mismatch(nodes, account, region, physical_id, |candidate| {
+        candidate == first || candidate == second
+    })
+}
+
+fn classify_mismatch(
+    nodes: &[&ResourceKey],
+    account: &AccountId,
+    region: &Region,
+    physical_id: &str,
+    kind_matches: impl Fn(&Kind) -> bool,
+) -> DeclarationIdentity {
     let (mut both, mut account_only, mut region_only) = (false, false, false);
     for key in nodes
         .iter()
         .copied()
-        .filter(|key| key.id.as_str() == physical_id && (key.kind == *first || key.kind == *second))
+        .filter(|key| key.id.as_str() == physical_id && kind_matches(&key.kind))
     {
         let account_differs = key.account != *account;
         let region_differs = key.region != *region;

@@ -9,16 +9,7 @@ pub(super) fn source_rows<'rows, 'data>(
     let mut row_numbers = crate::try_vec_exact(lines.len(), BillError::AllocationFailure)?;
     row_numbers.extend(lines.iter().map(|line| line.row_number()));
     row_numbers.sort_unstable();
-    for pair in row_numbers.windows(2) {
-        if let [left, right] = pair
-            && left == right
-        {
-            return Err(BillError::DuplicateSourceRow {
-                file_id,
-                row_number: *right,
-            });
-        }
-    }
+    reject_duplicate_rows(file_id, &row_numbers, |row_number| *row_number)?;
     Ok(row_numbers)
 }
 
@@ -31,16 +22,7 @@ pub(super) fn fingerprints<'rows, 'data>(
         identified_rows.push((line.row_number(), row_digest(line)?));
     }
     identified_rows.sort_unstable_by_key(|(row_number, _)| *row_number);
-    for pair in identified_rows.windows(2) {
-        if let [(left, _), (right, _)] = pair
-            && left == right
-        {
-            return Err(BillError::DuplicateSourceRow {
-                file_id,
-                row_number: *right,
-            });
-        }
-    }
+    reject_duplicate_rows(file_id, &identified_rows, |(row_number, _)| *row_number)?;
     let mut hasher = Sha256::new();
     hasher.update(b"inventory-assessment-bill-source-v1");
     update_length(&mut hasher, identified_rows.len())?;
@@ -90,6 +72,25 @@ fn update_optional_text<'rows>(
             Ok(())
         }
     }
+}
+
+fn reject_duplicate_rows<'rows, T>(
+    file_id: &'rows str,
+    rows: &[T],
+    row_number: impl Fn(&T) -> usize,
+) -> Result<(), BillError<'rows>> {
+    for pair in rows.windows(2) {
+        if let [left, right] = pair {
+            let right_number = row_number(right);
+            if row_number(left) == right_number {
+                return Err(BillError::DuplicateSourceRow {
+                    file_id,
+                    row_number: right_number,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn update_text<'rows>(hasher: &mut Sha256, value: &str) -> Result<(), BillError<'rows>> {

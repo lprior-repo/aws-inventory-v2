@@ -1,5 +1,4 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 plans! { part_0 {
     ("GetApplication", key_query_cursor("application", &["applicationName"], Paginator::None, &["applicationName"], None, Some(("applicationName", "ListApplications", "$")))?),
@@ -15,10 +14,7 @@ plans! { part_1 {
             queryable: vec![path("$")?],
             ..read(
                 "deploymentGroups",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("applicationName")?),
-                    IdentityField::Selected(path("$")?),
-                ]),
+                correlated(&["applicationName"], &["$"])?,
                 Scope::Region,
                 same_token("nextToken")?,
             )?

@@ -4,9 +4,7 @@ plans! { part_0 {
     ("DescribeIdentityPool", key_query_cursor("$", &["IdentityPoolId"], Paginator::None, &["IdentityPoolId"], Some("IdentityPoolTags"), Some(("IdentityPoolId", "ListIdentityPools", "IdentityPoolId")))?),
     ("GetId", denied(DenyReason::Mutating)),
     ("ListIdentityPools", OperationOverlay {
-            fixed: [(path("MaxResults")?, FixedValue::Integer(60))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_integer("MaxResults", 60)?,
             queryable: vec![path("IdentityPoolId")?],
             ..read(
                 "IdentityPools",

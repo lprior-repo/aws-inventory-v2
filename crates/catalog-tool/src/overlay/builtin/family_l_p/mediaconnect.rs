@@ -1,8 +1,32 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "mediaconnect", &[
+    inventory!(Region "ListBridges", "Bridges", Id::Arn("BridgeArn"), Next,
+        &["BridgeArn", "BridgeState", "BridgeType", "Name", "PlacementArn"]),
+    inventory!(Region "ListFlows", "Flows", Id::Arn("FlowArn"), Next,
+        &["FlowArn", "Name", "SourceType", "Status"]),
+    inventory!(Region "ListGateways", "Gateways", Id::Arn("GatewayArn"), Next,
+        &["GatewayArn", "GatewayState", "Name"]),
+    inventory!(Region "ListRouterInputs", "RouterInputs", Id::Arn("Arn"), Next,
+    &[
+        "Arn", "Name", "Id", "InputType", "State", "RegionName", "NetworkInterfaceArn",
+        "MaintenanceScheduleType",
+    ]),
+    inventory!(Region "ListRouterNetworkInterfaces", "RouterNetworkInterfaces", Id::Arn("Arn"), Next,
+        &["Arn", "Name", "Id", "NetworkInterfaceType", "State", "RegionName"]),
+    inventory!(Region "ListRouterOutputs", "RouterOutputs", Id::Arn("Arn"), Next,
+    &[
+        "Arn", "Name", "Id", "OutputType", "State", "RoutedState", "RegionName",
+        "RoutedInputArn", "NetworkInterfaceArn", "MaintenanceScheduleType",
+    ]),
+    inventory!(Region "ListGatewayInstances", "Instances", Id::Arn("GatewayInstanceArn"), Next,
+        &["GatewayInstanceArn", "GatewayArn", "InstanceId", "InstanceState"]),
+    inventory!(Region "ListSourceEndpoints", "SourceEndpoints", Id::Arn("Arn"), Next,
+        &["Arn", "Id", "Name", "ResourceShareOwnership"]),
+    inventory!(Region "ListDestinationEndpoints", "DestinationEndpoints", Id::Arn("Arn"), Next,
+        &["Arn", "Id", "Name", "ResourceShareOwnership"]),
+];
     deny(DenyReason::Mutating) => [
         AddBridgeOutputs, AddBridgeSources, AddFlowMediaStreams, AddFlowOutputs, AddFlowSources,
         AddFlowVpcInterfaces, BatchGetDestinationEndpoint, BatchGetRouterInput,
@@ -34,33 +58,4 @@ const GROUPS: &[Group] = decision_groups! {
     ],
     summary => [ListEntitlements, ListOfferings, ListReservations],
     context("ResourceArn") => [ListTagsForGlobalResource, ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListBridges", "Bridges", Id::Arn("BridgeArn"), Next,
-        &["BridgeArn", "BridgeState", "BridgeType", "Name", "PlacementArn"]),
-    inventory!(Region "ListFlows", "Flows", Id::Arn("FlowArn"), Next,
-        &["FlowArn", "Name", "SourceType", "Status"]),
-    inventory!(Region "ListGateways", "Gateways", Id::Arn("GatewayArn"), Next,
-        &["GatewayArn", "GatewayState", "Name"]),
-    inventory!(Region "ListRouterInputs", "RouterInputs", Id::Arn("Arn"), Next,
-    &[
-        "Arn", "Name", "Id", "InputType", "State", "RegionName", "NetworkInterfaceArn",
-        "MaintenanceScheduleType",
-    ]),
-    inventory!(Region "ListRouterNetworkInterfaces", "RouterNetworkInterfaces", Id::Arn("Arn"), Next,
-        &["Arn", "Name", "Id", "NetworkInterfaceType", "State", "RegionName"]),
-    inventory!(Region "ListRouterOutputs", "RouterOutputs", Id::Arn("Arn"), Next,
-    &[
-        "Arn", "Name", "Id", "OutputType", "State", "RoutedState", "RegionName",
-        "RoutedInputArn", "NetworkInterfaceArn", "MaintenanceScheduleType",
-    ]),
-    inventory!(Region "ListGatewayInstances", "Instances", Id::Arn("GatewayInstanceArn"), Next,
-        &["GatewayInstanceArn", "GatewayArn", "InstanceId", "InstanceState"]),
-    inventory!(Region "ListSourceEndpoints", "SourceEndpoints", Id::Arn("Arn"), Next,
-        &["Arn", "Id", "Name", "ResourceShareOwnership"]),
-    inventory!(Region "ListDestinationEndpoints", "DestinationEndpoints", Id::Arn("Arn"), Next,
-        &["Arn", "Id", "Name", "ResourceShareOwnership"]),
-];
-
-define_overlay!("mediaconnect", GROUPS, RESOURCES);
+}

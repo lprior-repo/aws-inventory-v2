@@ -1,8 +1,17 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "location", &[
+    inventory!(Region "ListGeofenceCollections", "Entries", Id::Key(&["CollectionName"]), Next,
+        &["CollectionName"]),
+    inventory!(Region "ListMaps", "Entries", Id::Key(&["MapName"]), Next, &["MapName"]),
+    inventory!(Region "ListPlaceIndexes", "Entries", Id::Key(&["IndexName"]), Next,
+        &["IndexName"]),
+    inventory!(Region "ListRouteCalculators", "Entries", Id::Key(&["CalculatorName"]), Next,
+        &["CalculatorName"]),
+    inventory!(Region "ListTrackers", "Entries", Id::Key(&["TrackerName"]), Next,
+        &["TrackerName"]),
+];
     deny(DenyReason::Mutating) => [
         AssociateTrackerConsumer, BatchDeleteDevicePositionHistory, BatchDeleteGeofence,
         BatchEvaluateGeofences, BatchGetDevicePosition, BatchPutGeofence, BatchUpdateDevicePosition,
@@ -30,18 +39,4 @@ const GROUPS: &[Group] = decision_groups! {
     summary => [ListJobs, ListKeys],
     context("ResourceArn") => [ListTagsForResource],
     context("TrackerName, DeviceState") => [VerifyDevicePosition],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListGeofenceCollections", "Entries", Id::Key(&["CollectionName"]), Next,
-        &["CollectionName"]),
-    inventory!(Region "ListMaps", "Entries", Id::Key(&["MapName"]), Next, &["MapName"]),
-    inventory!(Region "ListPlaceIndexes", "Entries", Id::Key(&["IndexName"]), Next,
-        &["IndexName"]),
-    inventory!(Region "ListRouteCalculators", "Entries", Id::Key(&["CalculatorName"]), Next,
-        &["CalculatorName"]),
-    inventory!(Region "ListTrackers", "Entries", Id::Key(&["TrackerName"]), Next,
-        &["TrackerName"]),
-];
-
-define_overlay!("location", GROUPS, RESOURCES);
+}

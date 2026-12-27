@@ -24,9 +24,7 @@ plans! { part_2 {
 plans! { part_3 {
     ("ListBrowsers", OperationOverlay {
             queryable: vec![path("browserArn")?],
-            fixed: [(path("type")?, FixedValue::String("CUSTOM".to_owned()))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_string("type", "CUSTOM")?,
             ..super::regional_arn(
                 "browserSummaries",
                 "browserArn",
@@ -36,9 +34,7 @@ plans! { part_3 {
     arn_listing("ListCapacityProviders", "capacityProviders", "capacityProviderArn", "nextToken")?,
     ("ListCodeInterpreters", OperationOverlay {
             queryable: vec![path("codeInterpreterArn")?],
-            fixed: [(path("type")?, FixedValue::String("CUSTOM".to_owned()))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_string("type", "CUSTOM")?,
             ..super::regional_arn(
                 "codeInterpreterSummaries",
                 "codeInterpreterArn",

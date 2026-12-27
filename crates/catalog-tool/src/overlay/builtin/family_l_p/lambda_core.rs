@@ -1,8 +1,10 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "lambda-core", &[
+    inventory!(Region "ListNetworkConnectors", "NetworkConnectors", Id::Arn("Arn"), ("Marker", "NextMarker"),
+    &["Arn", "Name", "Id", "Type", "State", "LatestVersionArn"]),
+];
     deny(DenyReason::Mutating) => [
         CreateNetworkConnector, CreateRuntime, CreateRuntimeAlias, CreateRuntimeVersion,
         DeleteNetworkConnector, DeleteRuntime, DeleteRuntimeAlias, DeleteRuntimeVersion,
@@ -14,11 +16,4 @@ const GROUPS: &[Group] = decision_groups! {
         ListNetworkConnectorVersions, ListRuntimeAliases, ListRuntimeVersions,
     ],
     deny(DenyReason::ReferenceData) => [ListRuntimes],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListNetworkConnectors", "NetworkConnectors", Id::Arn("Arn"), ("Marker", "NextMarker"),
-    &["Arn", "Name", "Id", "Type", "State", "LatestVersionArn"]),
-];
-
-define_overlay!("lambda-core", GROUPS, RESOURCES);
+}

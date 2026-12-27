@@ -19,57 +19,28 @@ plans! { part_2 {
     ("ListFunctions", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("apiId", "ListGraphqlApis", "apiId")?,
-            exclude_response_members: vec![
-                path("functions.code")?,
-                path("functions.requestMappingTemplate")?,
-                path("functions.responseMappingTemplate")?,
-            ],
+            exclude_response_members: paths(&["functions.code", "functions.requestMappingTemplate", "functions.responseMappingTemplate"])?,
             ..super::regional_arn("functions", "functionArn", NEXT_TOKEN)?
         }),
     ("ListGraphqlApis", OperationOverlay {
             tags: Some(path("tags")?),
             queryable: vec![path("arn")?],
-            fixed: [(
-                path("owner")?,
-                FixedValue::String("CURRENT_ACCOUNT".to_owned()),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_string("owner", "CURRENT_ACCOUNT")?,
             ..super::regional_arn("graphqlApis", "arn", NEXT_TOKEN)?
         }),
     ("ListResolvers", OperationOverlay {
             class: Some(OverlayClass::Expand),
-            bind: [
-                (
-                    path("apiId")?,
-                    Binding::From {
-                        operation: name("ListGraphqlApis")?,
-                        path: path("apiId")?,
-                    },
-                ),
-                (
-                    path("typeName")?,
-                    Binding::From {
-                        operation: name("ListTypes")?,
-                        path: path("name")?,
-                    },
-                ),
-            ]
-            .into_iter()
-            .collect(),
-            exclude_response_members: vec![
-                path("resolvers.code")?,
-                path("resolvers.requestMappingTemplate")?,
-                path("resolvers.responseMappingTemplate")?,
-            ],
+            bind: bindings(&[
+                ("apiId", "ListGraphqlApis", "apiId"),
+                ("typeName", "ListTypes", "name"),
+            ])?,
+            exclude_response_members: paths(&["resolvers.code", "resolvers.requestMappingTemplate", "resolvers.responseMappingTemplate"])?,
             ..super::regional_arn("resolvers", "resolverArn", NEXT_TOKEN)?
         }),
     ("ListTypes", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("apiId", "ListGraphqlApis", "apiId")?,
-            fixed: [(path("format")?, FixedValue::String("SDL".to_owned()))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_string("format", "SDL")?,
             ..super::regional_arn("types", "arn", NEXT_TOKEN)?
         }),
 }}

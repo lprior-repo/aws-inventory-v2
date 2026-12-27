@@ -37,9 +37,7 @@ pub(super) fn compile(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     compile_value(service, target, value).map_err(|error| match error {
         RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
-            RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            }
+            RuntimeCatalogCompileError::path(path)
         }
         error => error,
     })

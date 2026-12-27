@@ -1,8 +1,18 @@
-use super::policy::{Group, Id, Input, Resource};
+use super::policy::{Id, Input, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "partnercentral-revenue-measurement", &[
+    Resource {
+        fixed: &[Input::String("Catalog", "AWS")],
+        ..inventory!(Account "ListRevenueAttributions", "RevenueAttributionSummaries", Id::Arn("Arn"), Next,
+            &["Arn", "Id", "Name"])
+    },
+    Resource {
+        fixed: &[Input::String("Catalog", "AWS")],
+        ..inventory!(Account "ListMarketplaceRevenueShares", "MarketplaceRevenueShareSummaries", Id::Arn("Arn"), Next,
+            &["Id", "Catalog", "CreatedDate", "LastModifiedDate"])
+    },
+];
     deny(DenyReason::Mutating) => [
         CreateMarketplaceRevenueShare, CreateMarketplaceRevenueShareAllocation,
         CreateRevenueAttribution, UpdateMarketplaceRevenueShare,
@@ -23,19 +33,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetRevenueAttributionAllocationsTask, ListRevenueAttributionAllocations,
     ],
     context("resourceArn") => [ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
-    Resource {
-        fixed: &[Input::String("Catalog", "AWS")],
-        ..inventory!(Account "ListRevenueAttributions", "RevenueAttributionSummaries", Id::Arn("Arn"), Next,
-            &["Arn", "Id", "Name"])
-    },
-    Resource {
-        fixed: &[Input::String("Catalog", "AWS")],
-        ..inventory!(Account "ListMarketplaceRevenueShares", "MarketplaceRevenueShareSummaries", Id::Arn("Arn"), Next,
-            &["Id", "Catalog", "CreatedDate", "LastModifiedDate"])
-    },
-];
-
-define_overlay!("partnercentral-revenue-measurement", GROUPS, RESOURCES);
+}

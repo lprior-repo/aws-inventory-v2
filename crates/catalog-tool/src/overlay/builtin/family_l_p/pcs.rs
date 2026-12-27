@@ -1,20 +1,7 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
-    deny(DenyReason::Mutating) => [
-        CreateCluster, CreateComputeNodeGroup, CreateQueue, DeleteCluster, DeleteComputeNodeGroup,
-        DeleteQueue, RegisterComputeNodeGroupInstance, TagResource, UntagResource, UpdateCluster,
-        UpdateComputeNodeGroup, UpdateQueue,
-    ],
-    context("clusterIdentifier") => [GetCluster],
-    context("clusterIdentifier, computeNodeGroupIdentifier") => [GetComputeNodeGroup],
-    context("clusterIdentifier, queueIdentifier") => [GetQueue],
-    context("resourceArn") => [ListTagsForResource],
-};
-
-const RESOURCES: &[Resource] = &[
+define_overlay! { "pcs", &[
     inventory!(Region "ListClusters", "clusters", Id::Arn("arn"), LowerNext,
         &["arn", "name", "id", "status"]),
     Resource {
@@ -28,5 +15,13 @@ const RESOURCES: &[Resource] = &[
             &["arn", "name", "id", "clusterId", "status"])
     },
 ];
-
-define_overlay!("pcs", GROUPS, RESOURCES);
+    deny(DenyReason::Mutating) => [
+        CreateCluster, CreateComputeNodeGroup, CreateQueue, DeleteCluster, DeleteComputeNodeGroup,
+        DeleteQueue, RegisterComputeNodeGroupInstance, TagResource, UntagResource, UpdateCluster,
+        UpdateComputeNodeGroup, UpdateQueue,
+    ],
+    context("clusterIdentifier") => [GetCluster],
+    context("clusterIdentifier, computeNodeGroupIdentifier") => [GetComputeNodeGroup],
+    context("clusterIdentifier, queueIdentifier") => [GetQueue],
+    context("resourceArn") => [ListTagsForResource],
+}

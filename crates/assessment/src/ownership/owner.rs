@@ -67,12 +67,9 @@ impl<'a> SelectedOwner<'a> {
         value unsupported_relations: &'a [Relation];
     }
 
-    pub const fn evidence_coverage(&self) -> Option<ScopeOutcome> {
-        self.evidence_coverage
-    }
-
-    pub const fn direct_candidate(&self) -> Option<&'a DirectCandidate> {
-        self.direct_candidate
+    read_fields! {
+        const_value evidence_coverage: Option<ScopeOutcome>;
+        const_value direct_candidate: Option<&'a DirectCandidate>;
     }
 
     pub fn confidence(&self) -> Option<Confidence> {

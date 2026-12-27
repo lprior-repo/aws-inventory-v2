@@ -454,12 +454,9 @@ fn validate_capacity_profile(
     query: StorageQuery<'_>,
     volume_api_name: &str,
 ) -> Result<(), StoragePricingError> {
-    validate_offer_scope(offer, query.region.as_str(), query.service_code)?;
-    if attribute(offer, VOLUME_API_NAME_ATTRIBUTE) != Some(volume_api_name) {
-        return Err(StoragePricingError::InvalidEvidence);
-    }
-    validate_usage_type(
+    validate_component_profile(
         offer,
+        query,
         query.capacity_usage_type,
         CAPACITY_USAGE_PREFIX,
         volume_api_name,
@@ -562,18 +559,7 @@ fn price_dimension<'a>(
         .iter()
         .enumerate()
         .filter(|(position, rate)| {
-            rate.term_type() == first.term_type()
-                && rate.tier_identity() == first.tier_identity()
-                && rate.unit() == first.unit()
-                && rate.amount().currency() == first.amount().currency()
-                && rate.effective_interval() == first.effective_interval()
-                && anchor
-                    .offer()
-                    .rate_metadata(*position)
-                    .is_some_and(|candidate| {
-                        candidate.term_attributes() == metadata.term_attributes()
-                            && candidate.applies_to() == metadata.applies_to()
-                    })
+            tier_matches_anchor(anchor.offer(), *position, rate, first, metadata)
         })
         .count();
     if candidate_count > MAX_RATES {
@@ -583,20 +569,7 @@ fn price_dimension<'a>(
         .try_reserve_exact(candidate_count)
         .map_err(|_| StoragePricingError::AllocationFailed)?;
     for (position, rate) in anchor.offer().rates().iter().enumerate() {
-        if rate.term_type() != first.term_type()
-            || rate.tier_identity() != first.tier_identity()
-            || rate.unit() != first.unit()
-            || rate.amount().currency() != first.amount().currency()
-            || rate.effective_interval() != first.effective_interval()
-        {
-            continue;
-        }
-        let Some(candidate) = anchor.offer().rate_metadata(position) else {
-            continue;
-        };
-        if candidate.term_attributes() != metadata.term_attributes()
-            || candidate.applies_to() != metadata.applies_to()
-        {
+        if !tier_matches_anchor(anchor.offer(), position, rate, first, metadata) {
             continue;
         }
         if let Some(resolved) = ResolvedRate::sibling_at(anchor, position) {
@@ -612,4 +585,22 @@ fn price_dimension<'a>(
     let mut resolved = crate::try_vec_exact(rates.len(), StoragePricingError::AllocationFailed)?;
     resolved.extend(rates.into_iter().map(|(_, rate)| rate));
     price_tiered_usage(&resolved, quantity).map_err(StoragePricingError::Pricing)
+}
+
+fn tier_matches_anchor(
+    offer: &SkuOffer,
+    position: usize,
+    rate: &super::p02::IndexedRate,
+    first: &super::p02::IndexedRate,
+    metadata: super::p02::RateMetadata<'_>,
+) -> bool {
+    rate.term_type() == first.term_type()
+        && rate.tier_identity() == first.tier_identity()
+        && rate.unit() == first.unit()
+        && rate.amount().currency() == first.amount().currency()
+        && rate.effective_interval() == first.effective_interval()
+        && offer.rate_metadata(position).is_some_and(|candidate| {
+            candidate.term_attributes() == metadata.term_attributes()
+                && candidate.applies_to() == metadata.applies_to()
+        })
 }

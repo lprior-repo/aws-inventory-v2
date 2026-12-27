@@ -66,11 +66,8 @@ pub(super) fn validate_schema(
         }
     }
     Ok(CostSchema {
-        selected_cost_column: if has_net_unblended_cost {
-            Cur2CostColumn::NetUnblendedCost
-        } else {
-            Cur2CostColumn::UnblendedCost
-        },
+        selected_cost_column: Cur2CostColumn::preferred(has_net_unblended_cost, has_unblended_cost)
+            .ok_or(ReadPlanError::SchemaMismatch)?,
         has_net_unblended_cost,
         has_unblended_cost,
     })
@@ -79,12 +76,13 @@ pub(super) fn validate_schema(
 pub(super) fn selected_row_cost(record: &Row) -> Result<SelectedRowCost, ReadPlanError> {
     let net = record_text(record, "line_item_net_unblended_cost")?;
     let unblended = record_text(record, "line_item_unblended_cost")?;
-    let (selected_cost_column, text) = match net {
-        Some(value) => (Cur2CostColumn::NetUnblendedCost, value),
-        None => (
+    let (selected_cost_column, text) = if let Some(value) = net {
+        (Cur2CostColumn::NetUnblendedCost, value)
+    } else {
+        (
             Cur2CostColumn::UnblendedCost,
             unblended.ok_or(ReadPlanError::InvalidRecord)?,
-        ),
+        )
     };
     Ok(SelectedRowCost {
         selected_cost_column,

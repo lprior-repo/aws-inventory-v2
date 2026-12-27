@@ -1,8 +1,16 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "opensearch", &[
+    inventory!(Region "ListDomainNames", "DomainNames", Id::Key(&["DomainName"]), None,
+        &["DomainName", "EngineType"]),
+    inventory!(Region "ListApplications", "ApplicationSummaries", Id::Arn("arn"), LowerNext,
+        &["arn", "id", "name", "status"]),
+    inventory!(Region "ListVpcEndpoints", "VpcEndpointSummaryList", Id::Key(&["VpcEndpointId"]), Next,
+        &["VpcEndpointId", "DomainArn", "Status"]),
+    inventory!(Region "ListDirectQueryDataSources", "DirectQueryDataSources", Id::Arn("DataSourceArn"), Next,
+        &["DataSourceArn", "DataSourceName"], tags: "TagList"),
+];
     deny(DenyReason::Mutating) => [
         AcceptInboundConnection, AddDataSource, AddDirectQueryDataSource, AddReplicationPeer,
         AddTags, AssociatePackage, AssociatePackages, AttachDataSource, AuthorizeVpcEndpointAccess,
@@ -49,17 +57,4 @@ const GROUPS: &[Group] = decision_groups! {
     context("applicationId") => [ListMigrations],
     context("ARN") => [ListTags],
     context("DomainName, TargetVersion") => [UpgradeDomain],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListDomainNames", "DomainNames", Id::Key(&["DomainName"]), None,
-        &["DomainName", "EngineType"]),
-    inventory!(Region "ListApplications", "ApplicationSummaries", Id::Arn("arn"), LowerNext,
-        &["arn", "id", "name", "status"]),
-    inventory!(Region "ListVpcEndpoints", "VpcEndpointSummaryList", Id::Key(&["VpcEndpointId"]), Next,
-        &["VpcEndpointId", "DomainArn", "Status"]),
-    inventory!(Region "ListDirectQueryDataSources", "DirectQueryDataSources", Id::Arn("DataSourceArn"), Next,
-        &["DataSourceArn", "DataSourceName"], tags: "TagList"),
-];
-
-define_overlay!("opensearch", GROUPS, RESOURCES);
+}

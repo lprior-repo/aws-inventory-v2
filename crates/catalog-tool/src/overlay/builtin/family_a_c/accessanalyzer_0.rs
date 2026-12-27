@@ -1,5 +1,5 @@
 use super::support::*;
-use crate::overlay::{ContextSource, IdentityField};
+use crate::overlay::ContextSource;
 
 plans! { part_0 {
     ("GetAnalyzer", arn_expanded_tagged("analyzer", "arn", None, &["arn"], ("analyzerName", "ListAnalyzers", "name"), "tags")?),
@@ -27,10 +27,7 @@ plans! { part_0 {
             queryable: vec![path("ruleName")?],
             ..read(
                 "archiveRule",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("analyzerName")?),
-                    IdentityField::Selected(path("ruleName")?),
-                ]),
+                correlated(&["analyzerName"], &["ruleName"])?,
                 Scope::Region,
                 Paginator::None,
             )?
@@ -42,10 +39,7 @@ plans! { part_0 {
             queryable: vec![path("ruleName")?],
             ..read(
                 "archiveRules",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("analyzerName")?),
-                    IdentityField::Selected(path("ruleName")?),
-                ]),
+                correlated(&["analyzerName"], &["ruleName"])?,
                 Scope::Region,
                 same_token("nextToken")?,
             )?

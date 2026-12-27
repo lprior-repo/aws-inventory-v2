@@ -828,14 +828,7 @@ pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason
 live_consumer::impl_outcome_from_classification!(Classification, SavingsOutcome);
 
 #[cfg(not(inventory_verus))]
-live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
-
-#[cfg(not(inventory_verus))]
-impl<'view> SavingsRecommendation<'view> {
-    pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
-        live_consumer::priced_micros(&self.outcome)
-    }
-}
+live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation, priced);
 
 #[cfg(not(inventory_verus))]
 fn result_identity_matches(result: &RdsResult, finding: &FindingView<'_>) -> bool {
@@ -888,58 +881,7 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
 }
 
 #[cfg(not(inventory_verus))]
-pub fn savings_input<'view, 'data>(
-    view: &AssessmentView<'data>,
-    assessment: &RdsAssessment,
-    recommendation: &SavingsRecommendation<'data>,
-    amount: Option<&'view str>,
-    currency: &'view str,
-    billing_period: BillingPeriod,
-) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
-where
-    'data: 'view,
-{
-    if matches!(
-        recommendation.outcome,
-        SavingsOutcome::Priced {
-            monthly_savings_micros,
-        } if monthly_savings_micros <= 0
-    ) {
-        return Err(SavingsInputError::InvalidAmount);
-    }
-    let Some(validated) = live_consumer::validated_savings(
-        live_consumer::verified_result(
-            view,
-            recommendation.finding,
-            assessment.items(),
-            |result| {
-                (result.check == recommendation.check
-                    && result_evidence_matches(result, &recommendation.finding))
-                .then_some(result.binding.source.as_bytes())
-            },
-            finding_for_result,
-        )?,
-        |result| outcome_from_classification(result.classification),
-        &recommendation.outcome,
-        |outcome: &SavingsOutcome| outcome.amount_text(),
-        amount,
-        |result| {
-            if matches!(
-                outcome_from_classification(result.classification),
-                SavingsOutcome::Priced { .. }
-            ) && !assessment.publication.contains(result)
-            {
-                Err(SavingsInputError::InvalidAmount)
-            } else {
-                Ok(())
-            }
-        },
-    )?
-    else {
-        return Ok(None);
-    };
-    live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
-}
+live_consumer::impl_savings_input!(RdsAssessment, publication: publication);
 
 #[cfg(not(inventory_verus))]
 pub fn current_recommendations<'view>(

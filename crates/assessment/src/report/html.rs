@@ -334,20 +334,7 @@ fn write_section(
             writer,
             "<p data-unknown-resource=\"true\">Resource dimensions not fully known: ",
         )?;
-        for (index, dimension) in row.dimensions().iter().enumerate() {
-            if index > 0 {
-                append(writer, ", ")?;
-            }
-            append(
-                writer,
-                match dimension {
-                    crate::report::filter::FilterDimension::Account => "account",
-                    crate::report::filter::FilterDimension::Region => "region",
-                    crate::report::filter::FilterDimension::Service => "service",
-                    crate::report::filter::FilterDimension::Lifecycle => "lifecycle",
-                },
-            )?;
-        }
+        write_unknown_dimensions(writer, row.dimensions())?;
         append(writer, "</p>")?;
     }
     for row in section.unknown_scopes() {
@@ -355,20 +342,7 @@ fn write_section(
             writer,
             "<p data-unknown-scope=\"true\">Scope dimensions not fully known: ",
         )?;
-        for (index, dimension) in row.dimensions().iter().enumerate() {
-            if index > 0 {
-                append(writer, ", ")?;
-            }
-            append(
-                writer,
-                match dimension {
-                    crate::report::filter::FilterDimension::Account => "account",
-                    crate::report::filter::FilterDimension::Region => "region",
-                    crate::report::filter::FilterDimension::Service => "service",
-                    crate::report::filter::FilterDimension::Lifecycle => "lifecycle",
-                },
-            )?;
-        }
+        write_unknown_dimensions(writer, row.dimensions())?;
         append(writer, "</p>")?;
     }
     append(writer, "<table data-section-findings=\"")?;
@@ -702,6 +676,27 @@ fn write_option(
     append(writer, ">")?;
     append_field(writer, value)?;
     append(writer, "</option>")
+}
+
+fn write_unknown_dimensions(
+    writer: &mut BoundedHtmlWriter,
+    dimensions: &[crate::report::filter::FilterDimension],
+) -> Result<(), StandaloneHtmlError> {
+    for (index, dimension) in dimensions.iter().enumerate() {
+        if index > 0 {
+            append(writer, ", ")?;
+        }
+        append(
+            writer,
+            match dimension {
+                crate::report::filter::FilterDimension::Account => "account",
+                crate::report::filter::FilterDimension::Region => "region",
+                crate::report::filter::FilterDimension::Service => "service",
+                crate::report::filter::FilterDimension::Lifecycle => "lifecycle",
+            },
+        )?;
+    }
+    Ok(())
 }
 
 fn write_filter_dimensions(

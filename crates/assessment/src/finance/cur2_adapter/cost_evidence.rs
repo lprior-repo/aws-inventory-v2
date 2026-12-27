@@ -8,6 +8,21 @@ pub enum Cur2CostColumn {
     UnblendedCost,
 }
 
+impl Cur2CostColumn {
+    pub(crate) const fn preferred(
+        has_net_unblended_cost: bool,
+        has_unblended_cost: bool,
+    ) -> Option<Self> {
+        if has_net_unblended_cost {
+            Some(Self::NetUnblendedCost)
+        } else if has_unblended_cost {
+            Some(Self::UnblendedCost)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cur2CostShardEvidence {
     partition: String,
@@ -118,16 +133,9 @@ impl Cur2CostEvidence {
             return None;
         }
         for shard in &shards {
-            let valid_schema = shard.has_net_unblended_cost || shard.has_unblended_cost;
-            let preferred = if shard.has_net_unblended_cost {
-                Cur2CostColumn::NetUnblendedCost
-            } else {
-                Cur2CostColumn::UnblendedCost
-            };
-            if !valid_schema
-                || shard.selected_cost_column != preferred
-                || shard.partition.is_empty()
-            {
+            let preferred =
+                Cur2CostColumn::preferred(shard.has_net_unblended_cost, shard.has_unblended_cost)?;
+            if shard.selected_cost_column != preferred || shard.partition.is_empty() {
                 return None;
             }
         }

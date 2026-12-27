@@ -294,12 +294,9 @@ pub struct RdsResult {
 }
 
 impl RdsResult {
-    pub fn binding(&self) -> &RdsBinding {
-        &self.binding
-    }
-
-    pub fn check(&self) -> CheckId {
-        self.check
+    read_fields! {
+        borrow binding: &RdsBinding;
+        value check: CheckId;
     }
 
     pub fn check_id(&self) -> &'static str {
@@ -310,12 +307,9 @@ impl RdsResult {
         self.binding.resource.id.as_str()
     }
 
-    pub fn evidence(&self) -> RdsEvidence {
-        self.evidence
-    }
-
-    pub fn classification(&self) -> Classification {
-        self.classification
+    read_fields! {
+        value evidence: RdsEvidence;
+        value classification: Classification;
     }
 
     pub fn policy(&self) -> &'static super::RdsPolicy {

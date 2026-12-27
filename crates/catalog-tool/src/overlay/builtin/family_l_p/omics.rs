@@ -1,8 +1,43 @@
-use super::policy::{Group, Id, Input, Resource};
+use super::policy::{Id, Input, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "omics", &[
+    inventory!(Region "ListAnnotationStores", "annotationStores", Id::Arn("storeArn"), LowerNext,
+        &["storeArn", "id", "status", "name"]),
+    inventory!(Region "ListReferenceStores", "referenceStores", Id::Arn("arn"), LowerNext,
+        &["arn", "id", "name"]),
+    inventory!(Region "ListSequenceStores", "sequenceStores", Id::Arn("arn"), LowerNext,
+        &["arn", "id", "name", "status"]),
+    inventory!(Region "ListVariantStores", "variantStores", Id::Arn("storeArn"), LowerNext,
+        &["storeArn", "id", "status", "name"]),
+    Resource {
+        fixed: &[Input::String("type", "PRIVATE")],
+        ..inventory!(Region "ListWorkflows", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
+            &["arn", "id", "name", "status", "type"])
+    },
+    inventory!(Region "ListRunGroups", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
+        &["arn", "id", "name"]),
+    inventory!(Region "ListRunCaches", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
+        &["arn", "id", "name", "status"]),
+    Resource {
+        bindings: &[("name", "ListAnnotationStores", "name")],
+        ..inventory!(Region "ListAnnotationStoreVersions", "annotationStoreVersions", Id::Arn("versionArn"), LowerNext,
+            &["versionArn", "id", "name", "versionName", "status"])
+    },
+    Resource {
+        bindings: &[("referenceStoreId", "ListReferenceStores", "id")],
+        ..inventory!(Region "ListReferences", "references", Id::Arn("arn"), LowerNext,
+            &["arn", "id", "referenceStoreId", "status"])
+    },
+    Resource {
+        bindings: &[("workflowId", "ListWorkflows", "id")],
+        fixed: &[Input::String("type", "PRIVATE")],
+        ..inventory!(Region "ListWorkflowVersions", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
+            &["arn", "workflowId", "versionName", "status"])
+    },
+    inventory!(Region "ListConfigurations", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
+        &["arn", "name", "status"]),
+];
     deny(DenyReason::Mutating) => [
         AbortMultipartReadSetUpload, AcceptShare, BatchDeleteReadSet, CancelAnnotationImportJob,
         CancelRun, CancelRunBatch, CancelVariantImportJob, CompleteMultipartReadSetUpload,
@@ -51,44 +86,4 @@ const GROUPS: &[Group] = decision_groups! {
     defer("Variant import jobs are transient job records, not durable infrastructure configuration.") => [
         ListVariantImportJobs,
     ],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListAnnotationStores", "annotationStores", Id::Arn("storeArn"), LowerNext,
-        &["storeArn", "id", "status", "name"]),
-    inventory!(Region "ListReferenceStores", "referenceStores", Id::Arn("arn"), LowerNext,
-        &["arn", "id", "name"]),
-    inventory!(Region "ListSequenceStores", "sequenceStores", Id::Arn("arn"), LowerNext,
-        &["arn", "id", "name", "status"]),
-    inventory!(Region "ListVariantStores", "variantStores", Id::Arn("storeArn"), LowerNext,
-        &["storeArn", "id", "status", "name"]),
-    Resource {
-        fixed: &[Input::String("type", "PRIVATE")],
-        ..inventory!(Region "ListWorkflows", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
-            &["arn", "id", "name", "status", "type"])
-    },
-    inventory!(Region "ListRunGroups", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
-        &["arn", "id", "name"]),
-    inventory!(Region "ListRunCaches", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
-        &["arn", "id", "name", "status"]),
-    Resource {
-        bindings: &[("name", "ListAnnotationStores", "name")],
-        ..inventory!(Region "ListAnnotationStoreVersions", "annotationStoreVersions", Id::Arn("versionArn"), LowerNext,
-            &["versionArn", "id", "name", "versionName", "status"])
-    },
-    Resource {
-        bindings: &[("referenceStoreId", "ListReferenceStores", "id")],
-        ..inventory!(Region "ListReferences", "references", Id::Arn("arn"), LowerNext,
-            &["arn", "id", "referenceStoreId", "status"])
-    },
-    Resource {
-        bindings: &[("workflowId", "ListWorkflows", "id")],
-        fixed: &[Input::String("type", "PRIVATE")],
-        ..inventory!(Region "ListWorkflowVersions", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
-            &["arn", "workflowId", "versionName", "status"])
-    },
-    inventory!(Region "ListConfigurations", "items", Id::Arn("arn"), ("startingToken", "nextToken"),
-        &["arn", "name", "status"]),
-];
-
-define_overlay!("omics", GROUPS, RESOURCES);
+}

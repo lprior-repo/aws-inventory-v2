@@ -1,8 +1,12 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "lambda-microvms", &[
+    inventory!(Region "ListMicrovms", "items", Id::Key(&["microvmId"]), LowerNext,
+        &["microvmId", "state", "imageArn"]),
+    inventory!(Region "ListMicrovmImages", "items", Id::Arn("imageArn"), LowerNext,
+        &["imageArn", "name", "state"]),
+];
     deny(DenyReason::Mutating) => [
         CreateMicrovmAuthToken, CreateMicrovmImage, CreateMicrovmShellAuthToken, DeleteMicrovmImage,
         DeleteMicrovmImageVersion, ResumeMicrovm, RunMicrovm, SuspendMicrovm, TagResource,
@@ -13,13 +17,4 @@ const GROUPS: &[Group] = decision_groups! {
         ListMicrovmImageBuilds, ListMicrovmImageVersions, ListTags,
     ],
     deny(DenyReason::ReferenceData) => [ListManagedMicrovmImageVersions, ListManagedMicrovmImages],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListMicrovms", "items", Id::Key(&["microvmId"]), LowerNext,
-        &["microvmId", "state", "imageArn"]),
-    inventory!(Region "ListMicrovmImages", "items", Id::Arn("imageArn"), LowerNext,
-        &["imageArn", "name", "state"]),
-];
-
-define_overlay!("lambda-microvms", GROUPS, RESOURCES);
+}

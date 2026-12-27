@@ -16,29 +16,22 @@ pub(super) fn compile(
     let mut segments = template.split('{');
     let first = segments
         .next()
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: template.to_owned(),
-        })?;
+        .ok_or_else(|| RuntimeCatalogCompileError::path(template))?;
     let initial = if first.is_empty() {
         Vec::new()
     } else {
         vec![literal(first)?]
     };
     let parts = segments.try_fold(initial, |mut parts, segment| {
-        let (path, tail) =
-            segment
-                .split_once('}')
-                .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                    path: template.to_owned(),
-                })?;
+        let (path, tail) = segment
+            .split_once('}')
+            .ok_or_else(|| RuntimeCatalogCompileError::path(template))?;
         parts.push(placeholder(path, services)?);
         if !tail.is_empty() {
             parts.push(literal(tail)?);
         }
         if parts.len() > 64 {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: template.to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path(template));
         }
         Ok(parts)
     })?;

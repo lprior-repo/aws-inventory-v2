@@ -117,9 +117,9 @@ fn encode_paths_map(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let encode_paths = |paths: BTreeSet<String>| -> Result<Value, RuntimeCatalogCompileError> {
         if paths.len() > 64 {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: "selection projection path count".to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path(
+                "selection projection path count",
+            ));
         }
         Ok(Value::List(
             paths
@@ -213,9 +213,9 @@ fn binding_inner(binding: &Binding) -> Result<&Binding, RuntimeCatalogCompileErr
     match binding {
         Binding::Transformed { binding, .. } => {
             if matches!(binding.as_ref(), Binding::Transformed { .. }) {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: "binding transform nesting".to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path(
+                    "binding transform nesting",
+                ));
             }
             Ok(binding.as_ref())
         }

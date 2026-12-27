@@ -13,7 +13,7 @@ plans! { part_1 {
             read("InstanceSummaryList", arn("Arn")?, Scope::Region, same_token("NextToken")?)?, ["Arn"])),
     ("ListPhoneNumbersV2", OperationOverlay {
             queryable: vec![path("PhoneNumberArn")?],
-            exclude_response_members: vec![path("ListPhoneNumbersSummaryList.PhoneNumber")?],
+            exclude_response_members: paths(&["ListPhoneNumbersSummaryList.PhoneNumber"])?,
             ..read(
                 "ListPhoneNumbersSummaryList",
                 Identity::Arn(path("PhoneNumberArn")?),
@@ -37,12 +37,7 @@ plans! { part_2 {
     ("ListViews", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("InstanceId", "ListInstances", "Id")?,
-            fixed: [(
-                path("Type")?,
-                FixedValue::String("CUSTOMER_MANAGED".to_owned()),
-            )]
-            .into_iter()
-            .collect(),
+            fixed: fixed_string("Type", "CUSTOMER_MANAGED")?,
             queryable: vec![path("Arn")?],
             ..read(
                 "ViewsSummaryList",
@@ -56,15 +51,7 @@ plans! { part_2 {
 fn list_instance_items(items: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         class: Some(OverlayClass::Expand),
-        bind: [(
-            path("InstanceId")?,
-            Binding::From {
-                operation: name("ListInstances")?,
-                path: path("Id")?,
-            },
-        )]
-        .into_iter()
-        .collect(),
+        bind: from_binding("InstanceId", "ListInstances", "Id")?,
         queryable: vec![path("Arn")?],
         ..read(
             items,

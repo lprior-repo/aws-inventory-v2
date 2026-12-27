@@ -1,14 +1,12 @@
 use super::*;
 
 pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
-    basic_operations(service)?;
-    dlp_to_oauth_operations(service)?;
-    spaces_to_topics_operations(service)?;
+    list_operations(service)?;
     groups(service)?;
     schedules(service)
 }
 
-fn basic_operations(service: &mut ServiceOverlay) -> Result<(), NameError> {
+fn list_operations(service: &mut ServiceOverlay) -> Result<(), NameError> {
     [
         (
             "ListActionConnectors",
@@ -32,17 +30,6 @@ fn basic_operations(service: &mut ServiceOverlay) -> Result<(), NameError> {
             "NextToken",
         ),
         ("ListBrands", "Brands", "Arn", "AwsAccountId", "NextToken"),
-    ]
-    .into_iter()
-    .try_for_each(|(operation, items, field, account, token)| {
-        let mut plan = arn(items, field, Some((token, token)))?;
-        plan.bind.insert(path(account)?, Binding::Account);
-        put(service, operation, plan)
-    })
-}
-
-fn dlp_to_oauth_operations(service: &mut ServiceOverlay) -> Result<(), NameError> {
-    [
         (
             "ListDlpSettings",
             "DlpSettingSummaries",
@@ -71,17 +58,6 @@ fn dlp_to_oauth_operations(service: &mut ServiceOverlay) -> Result<(), NameError
             "AwsAccountId",
             "NextToken",
         ),
-    ]
-    .into_iter()
-    .try_for_each(|(operation, items, field, account, token)| {
-        let mut plan = arn(items, field, Some((token, token)))?;
-        plan.bind.insert(path(account)?, Binding::Account);
-        put(service, operation, plan)
-    })
-}
-
-fn spaces_to_topics_operations(service: &mut ServiceOverlay) -> Result<(), NameError> {
-    [
         (
             "ListSpaces",
             "SpaceSummaries",
@@ -112,9 +88,9 @@ fn spaces_to_topics_operations(service: &mut ServiceOverlay) -> Result<(), NameE
         ),
     ]
     .into_iter()
-    .try_for_each(|(operation, items, field, account, token)| {
+    .try_for_each(|(operation, items, field, account_id, token)| {
         let mut plan = arn(items, field, Some((token, token)))?;
-        plan.bind.insert(path(account)?, Binding::Account);
+        account(&mut plan, account_id)?;
         put(service, operation, plan)
     })
 }
@@ -122,13 +98,13 @@ fn spaces_to_topics_operations(service: &mut ServiceOverlay) -> Result<(), NameE
 fn groups(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut plan = arn("GroupList", "Arn", Some(("NextToken", "NextToken")))?;
     parent(&mut plan, "Namespace", "ListNamespaces", "Name")?;
-    plan.bind.insert(path("AwsAccountId")?, Binding::Account);
+    account(&mut plan, "AwsAccountId")?;
     put(service, "ListGroups", plan)
 }
 
 fn schedules(service: &mut ServiceOverlay) -> Result<(), NameError> {
     let mut plan = qualified("RefreshSchedules", &["DataSetId"], &["ScheduleId"], None)?;
     parent(&mut plan, "DataSetId", "ListDataSets", "DataSetId")?;
-    plan.bind.insert(path("AwsAccountId")?, Binding::Account);
+    account(&mut plan, "AwsAccountId")?;
     put(service, "ListRefreshSchedules", plan)
 }

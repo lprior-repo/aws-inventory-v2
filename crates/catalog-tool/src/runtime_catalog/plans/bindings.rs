@@ -119,9 +119,7 @@ fn nulls() -> (Value, Value, Value) {
     (Value::Null, Value::Null, Value::Null)
 }
 fn path_error(path: &MemberPath) -> RuntimeCatalogCompileError {
-    RuntimeCatalogCompileError::Path {
-        path: path.as_str().to_owned(),
-    }
+    RuntimeCatalogCompileError::path(path.as_str())
 }
 
 fn operation_binding(

@@ -19,9 +19,7 @@ pub(in crate::runtime_catalog) fn validate(
             if matches!(resource_kind, crate::overlay::ArnResourceKind::SqsQueue)
                 != request_url.is_some()
             {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: path.as_str().to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path(path.as_str()));
             }
             request_url.as_ref().map_or(Ok(()), |path| {
                 text(service, target(service, operation.input()?, path.as_str())?)
@@ -31,9 +29,7 @@ pub(in crate::runtime_catalog) fn validate(
         Identity::Choice(choice) => {
             choice
                 .validate()
-                .map_err(|_| RuntimeCatalogCompileError::Path {
-                    path: "identity choice validation".to_owned(),
-                })?;
+                .map_err(|_| RuntimeCatalogCompileError::path("identity choice validation"))?;
             match choice {
                 IdentityChoice::PreferArn { path, fallback, .. } => {
                     text(service, target(service, item, path.as_str())?)?;
@@ -55,9 +51,7 @@ pub(in crate::runtime_catalog) fn validate(
                 }),
             }
         }
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "identity".to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path("identity")),
     }
 }
 fn leaf(
@@ -87,9 +81,7 @@ fn validate_fields(
     fields: &[IdentityField],
 ) -> Result<(), RuntimeCatalogCompileError> {
     if fields.is_empty() || fields.len() > 64 {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "identity fields".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("identity fields"));
     }
     fields
         .iter()
@@ -152,30 +144,22 @@ fn validate_string_list(
     max_item_bytes: u32,
 ) -> Result<(), RuntimeCatalogCompileError> {
     if !(1..=64).contains(&max_items) || !(1..=4096).contains(&max_item_bytes) {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path.as_str()));
     }
     let Target::Shape(index) = target(service, item, path.as_str())? else {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path.as_str()));
     };
     let shape = service
         .shape(index)?
-        .ok_or(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        })?;
+        .ok_or(RuntimeCatalogCompileError::path(path.as_str()))?;
     if shape.kind()? != "list" {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path.as_str()));
     }
     text(
         service,
-        shape.element()?.ok_or(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        })?,
+        shape
+            .element()?
+            .ok_or(RuntimeCatalogCompileError::path(path.as_str()))?,
     )
 }
 fn target(
@@ -195,35 +179,29 @@ fn text_map(
     path: &str,
 ) -> Result<(), RuntimeCatalogCompileError> {
     let Target::Shape(index) = target(service, root, path)? else {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: format!("text_map target {path}"),
-        });
+        return Err(RuntimeCatalogCompileError::path(format!(
+            "text_map target {path}"
+        )));
     };
     let shape = service
         .shape(index)?
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: format!("text_map shape {path}"),
-        })?;
+        .ok_or_else(|| RuntimeCatalogCompileError::path(format!("text_map shape {path}")))?;
     if shape.kind()? != "map" {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: format!("text_map kind {path}"),
-        });
+        return Err(RuntimeCatalogCompileError::path(format!(
+            "text_map kind {path}"
+        )));
     }
     text(
         service,
         shape
             .map_key()?
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: format!("text_map key {path}"),
-            })?,
+            .ok_or_else(|| RuntimeCatalogCompileError::path(format!("text_map key {path}")))?,
     )?;
     text(
         service,
         shape
             .map_value()?
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: format!("text_map value {path}"),
-            })?,
+            .ok_or_else(|| RuntimeCatalogCompileError::path(format!("text_map value {path}")))?,
     )
 }
 fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompileError> {
@@ -231,9 +209,9 @@ fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompil
     if matches!(kind, "string" | "enum") {
         Ok(())
     } else {
-        Err(RuntimeCatalogCompileError::Path {
-            path: format!("text kind {kind}"),
-        })
+        Err(RuntimeCatalogCompileError::path(format!(
+            "text kind {kind}"
+        )))
     }
 }
 fn scalar(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogCompileError> {
@@ -244,9 +222,9 @@ fn scalar(service: Service<'_>, target: Target) -> Result<(), RuntimeCatalogComp
     ) {
         Ok(())
     } else {
-        Err(RuntimeCatalogCompileError::Path {
-            path: format!("scalar kind {kind}"),
-        })
+        Err(RuntimeCatalogCompileError::path(format!(
+            "scalar kind {kind}"
+        )))
     }
 }
 
@@ -263,17 +241,15 @@ fn integral(
         "integer" => (i64::from(i32::MIN), i64::from(i32::MAX)),
         "long" => (i64::MIN, i64::MAX),
         _ => {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: format!("integral kind {kind}"),
-            });
+            return Err(RuntimeCatalogCompileError::path(format!(
+                "integral kind {kind}"
+            )));
         }
     };
     if minimum <= maximum && minimum >= low && maximum <= high {
         Ok(())
     } else {
-        Err(RuntimeCatalogCompileError::Path {
-            path: "integral range".to_owned(),
-        })
+        Err(RuntimeCatalogCompileError::path("integral range"))
     }
 }
 
@@ -302,8 +278,8 @@ fn digest_target(service: Service<'_>, target: Target) -> Result<(), RuntimeCata
     ) {
         Ok(())
     } else {
-        Err(RuntimeCatalogCompileError::Path {
-            path: format!("digest_target kind {kind}"),
-        })
+        Err(RuntimeCatalogCompileError::path(format!(
+            "digest_target kind {kind}"
+        )))
     }
 }

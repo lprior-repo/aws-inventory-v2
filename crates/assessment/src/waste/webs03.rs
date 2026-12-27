@@ -229,13 +229,9 @@ pub enum CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            CheckId::ExcessGp3Throughput => "webs03.excess_gp3_throughput",
-            CheckId::ExcessGp3Iops => "webs03.excess_gp3_iops",
-        }
-    }
+labels! { CheckId(&self)
+    ExcessGp3Throughput => "webs03.excess_gp3_throughput",
+    ExcessGp3Iops => "webs03.excess_gp3_iops",
 }
 
 #[cfg(not(inventory_verus))]

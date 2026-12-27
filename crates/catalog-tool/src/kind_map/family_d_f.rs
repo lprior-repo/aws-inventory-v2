@@ -28,8 +28,8 @@ pub(super) const SOURCES: &[MappingSource<'static>] = &[
         operations: final_additions_dms::OPERATIONS,
         ..super::EMPTY
     },
-    MappingSource::only_cfn(cfn::ENTRIES),
-    MappingSource::only_api_only(api_only::ENTRIES),
+    cfn::SOURCE,
+    api_only::SOURCE,
     MappingSource::only_operations(operations::ENTRIES),
     MappingSource::only_relations(relations_0::ENTRIES),
     MappingSource::only_relations(relations_1::ENTRIES),

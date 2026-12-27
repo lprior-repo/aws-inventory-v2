@@ -8,10 +8,7 @@ plans! { part_0 {
             class: Some(OverlayClass::Expand),
             bind: from_binding("CertificateArn", "ListCertificates", "CertificateArn")?,
             queryable: vec![path("CertificateArn")?],
-            exclude_response_members: vec![
-                path("Certificate.DomainValidationOptions.ValidationEmails")?,
-                path("Certificate.RenewalSummary.DomainValidationOptions.ValidationEmails")?,
-            ],
+            exclude_response_members: paths(&["Certificate.DomainValidationOptions.ValidationEmails", "Certificate.RenewalSummary.DomainValidationOptions.ValidationEmails"])?,
             ..super::regional_arn("Certificate", "CertificateArn", None)?
         }),
     ("GetAcmeExternalAccountBindingCredentials", denied(DenyReason::Secret)),
@@ -27,30 +24,28 @@ plans! { part_1 {
     ("ListInventoryRelatedResources", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable related-resource identity is available.")),
     ("ListInventoryUsages", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable usage identity is available.")),
     ("ListCertificates", OperationOverlay {
-            fixed: [
+            fixed: fixed([
                 (
-                    path("Includes.keyTypes")?,
-                    FixedValue::Strings(vec![
-                        "RSA_1024".to_owned(),
-                        "RSA_2048".to_owned(),
-                        "RSA_3072".to_owned(),
-                        "RSA_4096".to_owned(),
-                        "EC_prime256v1".to_owned(),
-                        "EC_secp384r1".to_owned(),
-                        "EC_secp521r1".to_owned(),
-                    ]),
+                    "Includes.keyTypes",
+                    FixedValue::Strings(owned_strings(&[
+                        "RSA_1024",
+                        "RSA_2048",
+                        "RSA_3072",
+                        "RSA_4096",
+                        "EC_prime256v1",
+                        "EC_secp384r1",
+                        "EC_secp521r1",
+                    ])),
                 ),
                 (
-                    path("CertificateKeyPairOrigins")?,
-                    FixedValue::Strings(vec![
-                        "AWS_MANAGED".to_owned(),
-                        "CUSTOMER_PROVIDED".to_owned(),
-                        "ACME".to_owned(),
-                    ]),
+                    "CertificateKeyPairOrigins",
+                    FixedValue::Strings(owned_strings(&[
+                        "AWS_MANAGED",
+                        "CUSTOMER_PROVIDED",
+                        "ACME",
+                    ])),
                 ),
-            ]
-            .into_iter()
-            .collect(),
+            ])?,
             queryable: vec![path("CertificateArn")?],
             branches: vec![
                 ExecutionBranch {
@@ -64,15 +59,10 @@ plans! { part_1 {
                 },
                 ExecutionBranch {
                     discriminator: "amazon_n2".to_owned(),
-                    fixed: [(
-                        path("RootHierarchyTypes")?,
-                        FixedValue::Strings(vec![
-                            "N2_AMAZON_MANAGED".to_owned(),
-                            "N2_SFG2_AMAZON_MANAGED".to_owned(),
-                        ]),
-                    )]
-                    .into_iter()
-                    .collect(),
+                    fixed: fixed_strings(
+                        "RootHierarchyTypes",
+                        &["N2_AMAZON_MANAGED", "N2_SFG2_AMAZON_MANAGED"],
+                    )?,
                     bind: Default::default(),
                     emission: None,
                     row_policy: None,

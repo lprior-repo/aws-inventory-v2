@@ -5,8 +5,8 @@ use super::{
 use crate::iac::{
     cdk_assembly::{ArtifactFile, AssemblyError, MAX_MANIFEST_BYTES, parse_cloud_assembly},
     cloudformation_resources::{
-        CfnDeclaration, LogicalId, MAX_TEMPLATE_BYTES, PhysicalId, TemplateError,
-        declaration_from_fields, has_cloudformation_intrinsic_key, unsupported_root,
+        LogicalId, MAX_TEMPLATE_BYTES, PhysicalId, TemplateError, declaration_for,
+        has_cloudformation_intrinsic_key, unsupported_root,
     },
     pulumi_export::{MAX_EXPORT_BYTES, PulumiError, parse_pulumi_export_value},
     terraform_coverage::MAX_STATE_BYTES,
@@ -317,7 +317,7 @@ fn append_template_previews<T>(
         .try_reserve(resources.len())
         .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
     for (id, row) in resources {
-        let declaration = template_declaration(id, row).map_err(source_error)?;
+        let declaration = declaration_for(id, row).map_err(source_error)?;
         let properties = property_map(row, "Properties")?;
         if row
             .as_object()
@@ -345,21 +345,6 @@ fn append_template_previews<T>(
         )?);
     }
     Ok(())
-}
-
-fn template_declaration(id: &str, row: &Value) -> Result<CfnDeclaration, TemplateError> {
-    let row = row
-        .as_object()
-        .ok_or(TemplateError::InvalidResourceDeclaration)?;
-    let resource_type = row
-        .get("Type")
-        .and_then(Value::as_str)
-        .ok_or(TemplateError::InvalidResourceType)?;
-    let physical_id = row
-        .get("PhysicalResourceId")
-        .map(|value| value.as_str().ok_or(TemplateError::InvalidPhysicalId))
-        .transpose()?;
-    declaration_from_fields(id, resource_type, physical_id)
 }
 
 struct CdkProjectionBudget {
@@ -537,12 +522,6 @@ fn preview_cdk(
 fn preview_terraform(
     bytes: &[u8],
 ) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
-    if bytes.len() > MAX_STATE_BYTES {
-        return Err(DeclaredConfigPreviewError::Terraform(
-            TfStateError::MalformedState,
-        ));
-    }
-    check_bytes(bytes)?;
     preview_terraform_state(
         bytes,
         DeclaredConfigSource::Terraform,
@@ -553,12 +532,6 @@ fn preview_terraform(
 fn preview_opentofu(
     bytes: &[u8],
 ) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
-    if bytes.len() > MAX_STATE_BYTES {
-        return Err(DeclaredConfigPreviewError::OpenTofu(
-            TfStateError::MalformedState,
-        ));
-    }
-    check_bytes(bytes)?;
     preview_terraform_state(
         bytes,
         DeclaredConfigSource::OpenTofu,
@@ -571,6 +544,10 @@ fn preview_terraform_state(
     source: DeclaredConfigSource,
     source_error: fn(TfStateError) -> DeclaredConfigPreviewError,
 ) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
+    if bytes.len() > MAX_STATE_BYTES {
+        return Err(source_error(TfStateError::MalformedState));
+    }
+    check_bytes(bytes)?;
     let decoded = decode::decode(bytes)?;
     let root = decoded.root();
     let resources = root

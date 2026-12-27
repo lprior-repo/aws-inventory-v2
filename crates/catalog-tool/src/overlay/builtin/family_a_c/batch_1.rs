@@ -1,5 +1,5 @@
 use super::support::*;
-use crate::overlay::MemberPath;
+
 plans! { part_1 {
     ("ListConsumableResources", project!(
             read("consumableResources", arn("consumableResourceArn")?, Scope::Region, same_token("nextToken")?)?, ["consumableResourceArn"])),
@@ -25,15 +25,7 @@ plans! { part_1 {
 fn service_jobs() -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         class: Some(OverlayClass::Expand),
-        bind: [(
-            path("jobQueue")?,
-            Binding::From {
-                operation: name("DescribeJobQueues")?,
-                path: path("jobQueueArn")?,
-            },
-        )]
-        .into_iter()
-        .collect(),
+        bind: from_binding("jobQueue", "DescribeJobQueues", "jobQueueArn")?,
         fixed: all_jobs_filter()?,
         queryable: vec![path("jobArn")?],
         ..read(
@@ -45,21 +37,15 @@ fn service_jobs() -> Result<OperationOverlay, NameError> {
     })
 }
 
-fn all_jobs_filter() -> Result<std::collections::BTreeMap<MemberPath, FixedValue>, NameError> {
-    let filter = FixedValue::Structure(
-        [
-            ("name".to_owned(), FixedValue::String("JOB_NAME".to_owned())),
-            (
-                "values".to_owned(),
-                FixedValue::List(vec![FixedValue::String("*".to_owned())]),
-            ),
-        ]
-        .into_iter()
-        .collect(),
-    );
-    Ok([(path("filters")?, FixedValue::List(vec![filter]))]
-        .into_iter()
-        .collect())
+fn all_jobs_filter() -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {
+    let filter = FixedValue::structure([
+        ("name", FixedValue::String("JOB_NAME".to_owned())),
+        (
+            "values",
+            FixedValue::list([FixedValue::String("*".to_owned())]),
+        ),
+    ])?;
+    fixed([("filters", FixedValue::list([filter]))])
 }
 
 #[cfg(test)]

@@ -20,17 +20,13 @@ pub(crate) fn target(
             return match model_path::kind(service, selected)? {
                 "structure" => Ok(selected),
                 "list" => model_path::list_element(service, selected),
-                _ => Err(RuntimeCatalogCompileError::Path {
-                    path: path_str.to_owned(),
-                }),
+                _ => Err(RuntimeCatalogCompileError::path(path_str)),
             };
         }
         Some(ItemSelector::Explicit { path, kind }) => (path, kind),
         Some(ItemSelector::Nested(nested)) => return nested_target(service, output, nested),
         None => {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: "item selector".to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path("item selector"));
         }
     };
     let path_str = path.as_str();
@@ -46,21 +42,13 @@ pub(crate) fn target(
             "string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean",
         ) => Ok(selected),
         (SelectionKind::List, "list") => model_path::list_element(service, selected),
-        (SelectionKind::MapKeys, "map") => {
-            shape(service, selected)?
-                .map_key()?
-                .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                    path: path_str.to_owned(),
-                })
-        }
+        (SelectionKind::MapKeys, "map") => shape(service, selected)?
+            .map_key()?
+            .ok_or_else(|| RuntimeCatalogCompileError::path(path_str)),
         (SelectionKind::MapEntries | SelectionKind::MapValues, "map") => shape(service, selected)?
             .map_value()?
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: path_str.to_owned(),
-            }),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: path_str.to_owned(),
-        }),
+            .ok_or_else(|| RuntimeCatalogCompileError::path(path_str)),
+        _ => Err(RuntimeCatalogCompileError::path(path_str)),
     }
 }
 fn nested_target(
@@ -94,11 +82,7 @@ fn shape<'a>(
     match target {
         Target::Shape(index) => service
             .shape(index)?
-            .ok_or(RuntimeCatalogCompileError::Path {
-                path: "shape".to_owned(),
-            }),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "shape".to_owned(),
-        }),
+            .ok_or(RuntimeCatalogCompileError::path("shape")),
+        _ => Err(RuntimeCatalogCompileError::path("shape")),
     }
 }

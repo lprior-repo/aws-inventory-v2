@@ -4,7 +4,7 @@ plans! { part_0 {
     key_listing("DescribeAgents", "agentsInfo", "agentId", "nextToken")?,
     key_listing("DescribeContinuousExports", "descriptions", "exportId", "nextToken")?,
     ("DescribeExportConfigurations", OperationOverlay {
-            exclude_response_members: vec![path("exportsInfo.configurationsDownloadUrl")?],
+            exclude_response_members: paths(&["exportsInfo.configurationsDownloadUrl"])?,
             ..read(
                 "exportsInfo",
                 Identity::Key(vec![path("exportId")?]),
@@ -13,7 +13,7 @@ plans! { part_0 {
             )?
         }),
     ("DescribeExportTasks", OperationOverlay {
-            exclude_response_members: vec![path("exportsInfo.configurationsDownloadUrl")?],
+            exclude_response_members: paths(&["exportsInfo.configurationsDownloadUrl"])?,
             ..read(
                 "exportsInfo",
                 Identity::Key(vec![path("exportId")?]),
@@ -22,10 +22,7 @@ plans! { part_0 {
             )?
         }),
     ("DescribeImportTasks", OperationOverlay {
-            exclude_response_members: vec![
-                path("tasks.importUrl")?,
-                path("tasks.errorsAndFailedEntriesZip")?,
-            ],
+            exclude_response_members: paths(&["tasks.importUrl", "tasks.errorsAndFailedEntriesZip"])?,
             ..read(
                 "tasks",
                 Identity::Key(vec![path("importTaskId")?]),

@@ -1,8 +1,20 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "lex-models-v2", &[
+    inventory!(Region "ListBots", "botSummaries", Id::Key(&["botId"]), LowerNext,
+        &["botId", "botName", "botStatus", "botType"]),
+    Resource {
+        bindings: &[("botId", "ListBots", "botId")],
+        ..inventory!(Region "ListBotAliases", "botAliasSummaries", Id::Correlated(&["botId"], &["botAliasId"]), LowerNext,
+            &["botAliasId", "botAliasName", "botVersion", "botAliasStatus"])
+    },
+    Resource {
+        bindings: &[("botId", "ListBots", "botId")],
+        ..inventory!(Region "ListBotVersions", "botVersionSummaries", Id::Correlated(&["botId"], &["botVersion"]), LowerNext,
+            &["botVersion", "botName", "botStatus"])
+    },
+];
     deny(DenyReason::Mutating) => [
         BatchCreateCustomVocabularyItem, BatchDeleteCustomVocabularyItem,
         BatchUpdateCustomVocabularyItem, BuildBotLocale, CreateBot, CreateBotAlias, CreateBotLocale,
@@ -58,21 +70,4 @@ const GROUPS: &[Group] = decision_groups! {
     context("botId, botVersion, localeId, botRecommendationId, filters") => [
         SearchAssociatedTranscripts,
     ],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListBots", "botSummaries", Id::Key(&["botId"]), LowerNext,
-        &["botId", "botName", "botStatus", "botType"]),
-    Resource {
-        bindings: &[("botId", "ListBots", "botId")],
-        ..inventory!(Region "ListBotAliases", "botAliasSummaries", Id::Correlated(&["botId"], &["botAliasId"]), LowerNext,
-            &["botAliasId", "botAliasName", "botVersion", "botAliasStatus"])
-    },
-    Resource {
-        bindings: &[("botId", "ListBots", "botId")],
-        ..inventory!(Region "ListBotVersions", "botVersionSummaries", Id::Correlated(&["botId"], &["botVersion"]), LowerNext,
-            &["botVersion", "botName", "botStatus"])
-    },
-];
-
-define_overlay!("lex-models-v2", GROUPS, RESOURCES);
+}

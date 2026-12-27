@@ -20,9 +20,9 @@ pub(super) fn validate(
         _ => false,
     };
     if ambiguous {
-        Err(RuntimeCatalogCompileError::Path {
-            path: "identity ambiguous correlation".to_owned(),
-        })
+        Err(RuntimeCatalogCompileError::path(
+            "identity ambiguous correlation",
+        ))
     } else {
         Ok(())
     }

@@ -25,9 +25,7 @@ fn untokenized(
     if descriptor.is_none_or(|page| page.input_token.is_none() && page.output_token.is_none()) {
         Ok(Vec::new())
     } else {
-        Err(RuntimeCatalogCompileError::Path {
-            path: "page tokens untokenized".to_owned(),
-        })
+        Err(RuntimeCatalogCompileError::path("page tokens untokenized"))
     }
 }
 
@@ -40,9 +38,9 @@ fn validate_pairs(
         || conflicting_paths(pairs)
         || pairs.iter().all(|pair| pair.optional)
     {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "page tokens validate_pairs".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(
+            "page tokens validate_pairs",
+        ));
     }
     if let Some(expected) = descriptor {
         let matches = pairs.iter().any(|pair| {
@@ -54,9 +52,9 @@ fn validate_pairs(
                     .is_none_or(|path| path == pair.output.as_str())
         });
         if !matches {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: "page tokens descriptor mismatch".to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path(
+                "page tokens descriptor mismatch",
+            ));
         }
     }
     Ok(())
@@ -111,14 +109,10 @@ fn token_value(
         token_type(model_path::kind(service, output.1.target)?),
     )?;
     if pair.optional && input.1.required {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: pair.input.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(pair.input.as_str()));
     }
     if value_type != output_type {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: pair.output.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(pair.output.as_str()));
     }
     encode::map([
         (1, encode::path(inputs.services, pair.input.as_str())?),
@@ -138,9 +132,9 @@ fn token_type(kind: &str) -> Result<i64, RuntimeCatalogCompileError> {
         "string" | "enum" => Ok(0),
         "integer" | "long" | "short" | "byte" | "intEnum" => Ok(1),
         "boolean" => Ok(2),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: format!("token type {kind}"),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path(format!(
+            "token type {kind}"
+        ))),
     }
 }
 
@@ -151,9 +145,9 @@ fn validate_ancestors(
     protocol: i64,
 ) -> Result<(), RuntimeCatalogCompileError> {
     path.match_indices('.').try_for_each(|(index, _)| {
-        let prefix = path.get(..index).ok_or(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        })?;
+        let prefix = path
+            .get(..index)
+            .ok_or(RuntimeCatalogCompileError::path(path))?;
         let (_, member) = model_path::terminal_member(service, target, prefix)?;
         let body = if matches!(protocol, 0..=2) {
             true
@@ -164,9 +158,7 @@ fn validate_ancestors(
                     && !prefix.contains('.'))
         };
         if !body || model_path::kind(service, member.target)? != "structure" {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: prefix.to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path(prefix));
         }
         Ok(())
     })
@@ -205,9 +197,7 @@ fn last_list_item(
     )?;
     map_path_error(output_path, model_path::string_target(service, element))?;
     if request.1.required {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: input_path.to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(input_path));
     }
     Ok(vec![encode::map([
         (1, encode::path(inputs.services, input_path)?),

@@ -1,8 +1,12 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "osis", &[
+    inventory!(Region "ListPipelines", "Pipelines", Id::Arn("PipelineArn"), Next,
+        &["PipelineArn", "Status", "PipelineName"], tags: "Tags"),
+    inventory!(Region "ListPipelineEndpoints", "PipelineEndpoints", Id::Key(&["EndpointId"]), Next,
+        &["EndpointId", "PipelineArn", "Status", "VpcId"]),
+];
     deny(DenyReason::Mutating) => [
         CreatePipeline, CreatePipelineEndpoint, DeletePipeline, DeletePipelineEndpoint,
         DeleteResourcePolicy, PutResourcePolicy, RevokePipelineEndpointConnections, StartPipeline,
@@ -14,13 +18,4 @@ const GROUPS: &[Group] = decision_groups! {
     summary => [ListPipelineBlueprints, ListPipelineEndpointConnections],
     context("Arn") => [ListTagsForResource],
     context("PipelineConfigurationBody") => [ValidatePipeline],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListPipelines", "Pipelines", Id::Arn("PipelineArn"), Next,
-        &["PipelineArn", "Status", "PipelineName"], tags: "Tags"),
-    inventory!(Region "ListPipelineEndpoints", "PipelineEndpoints", Id::Key(&["EndpointId"]), Next,
-        &["EndpointId", "PipelineArn", "Status", "VpcId"]),
-];
-
-define_overlay!("osis", GROUPS, RESOURCES);
+}

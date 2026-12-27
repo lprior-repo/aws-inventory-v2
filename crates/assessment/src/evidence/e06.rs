@@ -160,12 +160,9 @@ pub struct RuleSkip<'p, 'data> {
 }
 
 impl<'p, 'data> RuleSkip<'p, 'data> {
-    pub fn fact(&self) -> &IntakeFinding<'data> {
-        self.fact
-    }
-
-    pub fn reason(&self) -> RuleSkipReason<'data> {
-        self.reason
+    read_fields! {
+        value fact: &IntakeFinding<'data>;
+        value reason: RuleSkipReason<'data>;
     }
 }
 
@@ -224,12 +221,9 @@ pub struct Evaluation<'p, 'data> {
 }
 
 impl<'p, 'data> Evaluation<'p, 'data> {
-    pub fn facts(&self) -> usize {
-        self.facts
-    }
-
-    pub fn rules(&self) -> &[RuleEvaluation<'p, 'data>] {
-        &self.rules
+    read_fields! {
+        value facts: usize;
+        borrow rules: &[RuleEvaluation<'p, 'data>];
     }
 
     pub fn rule(&self, id: &str) -> Option<&RuleEvaluation<'p, 'data>> {

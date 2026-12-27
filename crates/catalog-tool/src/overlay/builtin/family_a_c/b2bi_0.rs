@@ -16,17 +16,9 @@ plans! { part_1 {
 fn get_contact_redacted(key: &str, parent: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         class: Some(OverlayClass::Expand),
-        bind: [(
-            path(key)?,
-            Binding::From {
-                operation: name(parent)?,
-                path: path(key)?,
-            },
-        )]
-        .into_iter()
-        .collect(),
+        bind: from_binding(key, parent, key)?,
         queryable: vec![path(key)?],
-        exclude_response_members: vec![path("email")?, path("phone")?],
+        exclude_response_members: paths(&["email", "phone"])?,
         ..read(
             "$",
             Identity::Key(vec![path(key)?]),

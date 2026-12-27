@@ -13,8 +13,8 @@ mod completion_additions;
 
 pub(super) const SOURCES: &[MappingSource<'static>] = &[
     completion_additions::SOURCE,
-    MappingSource::only_cfn(cfn::ENTRIES),
-    MappingSource::only_api_only(api_only::ENTRIES),
+    cfn::SOURCE,
+    api_only::SOURCE,
     MappingSource::only_operations(operations::ENTRIES),
     MappingSource {
         relations: relation_rows![request_account_region => "AWS::AccessAnalyzer::ArchiveRule" => "analyzerName" => "AWS::AccessAnalyzer::Analyzer" => "name" => "IN_ANALYZER",],

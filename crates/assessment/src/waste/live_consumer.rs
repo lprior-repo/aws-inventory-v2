@@ -195,7 +195,7 @@ pub(crate) fn priced_micros<Reason>(outcome: &SavingsOutcome<Reason>) -> Option<
 }
 
 macro_rules! impl_savings_input {
-    ($assessment:ty) => {
+    ($assessment:ty $(, coverage: $coverage:path)? $(, currency: $currency:literal)? $(, publication: $publication:ident)?) => {
         pub fn savings_input<'view, 'data>(
             view: &AssessmentView<'data>,
             assessment: &$assessment,
@@ -215,6 +215,9 @@ macro_rules! impl_savings_input {
             ) {
                 return Err(SavingsInputError::InvalidAmount);
             }
+            $(if recommendation.finding.coverage_class() != $coverage {
+                return Ok(None);
+            })?
             let Some(validated) = live_consumer::validated_savings(
                 live_consumer::verified_result(
                     view,
@@ -231,12 +234,26 @@ macro_rules! impl_savings_input {
                 &recommendation.outcome,
                 |outcome: &SavingsOutcome| outcome.amount_text(),
                 amount,
-                |_| Ok(()),
+                live_consumer::impl_savings_input!(@validate assessment, recommendation $(, $publication)?),
             )?
             else {
                 return Ok(None);
             };
+            $(if currency != $currency {
+                return Err(SavingsInputError::InvalidCurrency);
+            })?
             live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
+        }
+    };
+    (@validate $assessment:ident, $recommendation:ident) => { |_| Ok(()) };
+    (@validate $assessment:ident, $recommendation:ident, $publication:ident) => {
+        |result| {
+            if matches!($recommendation.outcome, SavingsOutcome::Priced { .. })
+                && !$assessment.$publication.contains(result)
+            {
+                return Err(SavingsInputError::InvalidAmount);
+            }
+            Ok(())
         }
     };
 }
@@ -244,6 +261,14 @@ macro_rules! impl_savings_input {
 pub(crate) use impl_savings_input;
 
 macro_rules! impl_savings_recommendation_accessors {
+    ($name:ident, priced) => {
+        $crate::waste::live_consumer::impl_savings_recommendation_accessors!($name);
+        impl $name<'_> {
+            pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
+                $crate::waste::live_consumer::priced_micros(&self.outcome)
+            }
+        }
+    };
     ($name:ident) => {
         impl<'view> $name<'view> {
             pub fn subject_id(&self) -> &str {

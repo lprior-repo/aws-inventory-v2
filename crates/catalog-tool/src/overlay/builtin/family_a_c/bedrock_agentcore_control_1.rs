@@ -1,5 +1,4 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 plans! { part_0 {
     ("ListWorkloadIdentities", list_arn_items("workloadIdentityArn", "workloadIdentities")?),
@@ -12,10 +11,7 @@ plans! { part_4 {
             queryable: vec![path("rateLimitId")?],
             ..read(
                 "rateLimits",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("gatewayIdentifier")?),
-                    IdentityField::Selected(path("rateLimitId")?),
-                ]),
+                correlated(&["gatewayIdentifier"], &["rateLimitId"])?,
                 Scope::Region,
                 same_token("nextToken")?,
             )?
@@ -24,14 +20,11 @@ plans! { part_4 {
     ("ListGatewayTargets", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("gatewayIdentifier", "ListGateways", "gatewayId")?,
-            exclude_response_members: vec![path("items.authorizationData")?],
+            exclude_response_members: paths(&["items.authorizationData"])?,
             queryable: vec![path("targetId")?],
             ..read(
                 "items",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("gatewayIdentifier")?),
-                    IdentityField::Selected(path("targetId")?),
-                ]),
+                correlated(&["gatewayIdentifier"], &["targetId"])?,
                 Scope::Region,
                 same_token("nextToken")?,
             )?
@@ -39,7 +32,7 @@ plans! { part_4 {
     ("ListHarnessEndpoints", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("harnessId", "ListHarnesses", "harnessId")?,
-            exclude_response_members: vec![path("endpoints.failureReason")?],
+            exclude_response_members: paths(&["endpoints.failureReason"])?,
             queryable: vec![path("arn")?],
             ..read(
                 "endpoints",
@@ -63,10 +56,7 @@ plans! { part_4 {
             queryable: vec![path("paymentConnectorId")?],
             ..read(
                 "paymentConnectors",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("paymentManagerId")?),
-                    IdentityField::Selected(path("paymentConnectorId")?),
-                ]),
+                correlated(&["paymentManagerId"], &["paymentConnectorId"])?,
                 Scope::Region,
                 same_token("nextToken")?,
             )?

@@ -16,8 +16,8 @@ mod sanitized_sns;
 
 pub(super) const SOURCES: &[MappingSource<'static>] = &[
     sanitized_sns::SOURCE,
-    MappingSource::only_cfn(cfn::ENTRIES),
-    MappingSource::only_api_only(api_only::ENTRIES),
+    cfn::SOURCE,
+    api_only::SOURCE,
     MappingSource::only_operations(operations::ENTRIES),
     MappingSource::only_relations(relations_0::ENTRIES),
     coverage::SOURCE,

@@ -3,16 +3,12 @@ use super::support::*;
 plans! { part_0 {
     key_listing("ListControlOperations", "controlOperations", "operationIdentifier", "nextToken")?,
     ("ListEnabledBaselines", OperationOverlay {
-            fixed: [(path("includeChildren")?, FixedValue::Boolean(true))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_flag("includeChildren", true)?,
             queryable: vec![path("arn")?],
             ..super::regional_arn("enabledBaselines", "arn", NEXT_TOKEN)?
         }),
     ("ListEnabledControls", OperationOverlay {
-            fixed: [(path("includeChildren")?, FixedValue::Boolean(true))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_flag("includeChildren", true)?,
             queryable: vec![path("arn")?],
             ..super::regional_arn("enabledControls", "arn", NEXT_TOKEN)?
         }),

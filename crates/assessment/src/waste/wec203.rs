@@ -864,12 +864,9 @@ pub struct AssessmentReportProjection<'a> {
 }
 
 impl<'a> AssessmentReportProjection<'a> {
-    pub fn csv(&self) -> &str {
-        &self.csv
-    }
-
-    pub fn outcomes(&self) -> &[AssessmentOutcome<'a>] {
-        &self.outcomes
+    read_fields! {
+        borrow csv: &str;
+        borrow outcomes: &[AssessmentOutcome<'a>];
     }
 }
 

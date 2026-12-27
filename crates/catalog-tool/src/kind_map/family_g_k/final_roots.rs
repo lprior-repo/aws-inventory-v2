@@ -13,16 +13,16 @@ pub(super) const CFN: &[CfnMapping<'static>] = crate::kind_map::source::canonica
 ];
 
 pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
-    "AWS::ApiOnly::ImageBuilderComponentSemanticVersion" => "A three-node semantic-version ARN represents a version family, not the four-node build ARN of CFN Component.",
-    "AWS::ApiOnly::ImageBuilderImageSemanticVersion" => "A three-node semantic-version ARN represents a version family, not the four-node build ARN of CFN Image.",
-    "AWS::ApiOnly::ImageBuilderWorkflowSemanticVersion" => "A three-node semantic-version ARN represents a version family, not the four-node build ARN of CFN Workflow.",
-    "AWS::ApiOnly::GlacierProvisionedCapacity" => "Existing account provisioned-capacity ID and reservation dates have no pinned CFN resource type; listing does not purchase capacity.",
-    "AWS::ApiOnly::Inspector2ConnectorScanConfiguration" => "Inspector scan durations associated with one AWS Config connector ARN are distinct from the Inspector Connector resource; no pinned CFN type exists.",
-    "AWS::ApiOnly::GlobalAcceleratorCustomRoutingPortMapping" => "A custom-routing port mapping is account-owned endpoint port configuration distinct from its endpoint group; the pinned CFN registry has no port-mapping resource type.",
-    "AWS::ApiOnly::GlueDataQualityEvaluationConfig" => "A Glue data-quality evaluation configuration is account-owned evaluation setup distinct from its ruleset; the pinned CFN registry has no evaluation-config type.",
-    "AWS::ApiOnly::GlueGlossary" => "A Glue business glossary is an account-owned catalog resource without a corresponding pinned CFN type.",
-    "AWS::ApiOnly::GlueGlossaryTerm" => "A Glue glossary term is an account-owned child catalog resource distinct from its glossary; the pinned CFN registry has no glossary-term type.",
-    "AWS::ApiOnly::GlueSchemaVersion" => "A Glue schema version is a versioned schema-registry resource distinct from the unversioned CFN Schema; the pinned CFN registry has no schema-version type.",
+    ImageBuilderComponentSemanticVersion => "A three-node semantic-version ARN represents a version family, not the four-node build ARN of CFN Component.",
+    ImageBuilderImageSemanticVersion => "A three-node semantic-version ARN represents a version family, not the four-node build ARN of CFN Image.",
+    ImageBuilderWorkflowSemanticVersion => "A three-node semantic-version ARN represents a version family, not the four-node build ARN of CFN Workflow.",
+    GlacierProvisionedCapacity => "Existing account provisioned-capacity ID and reservation dates have no pinned CFN resource type; listing does not purchase capacity.",
+    Inspector2ConnectorScanConfiguration => "Inspector scan durations associated with one AWS Config connector ARN are distinct from the Inspector Connector resource; no pinned CFN type exists.",
+    GlobalAcceleratorCustomRoutingPortMapping => "A custom-routing port mapping is account-owned endpoint port configuration distinct from its endpoint group; the pinned CFN registry has no port-mapping resource type.",
+    GlueDataQualityEvaluationConfig => "A Glue data-quality evaluation configuration is account-owned evaluation setup distinct from its ruleset; the pinned CFN registry has no evaluation-config type.",
+    GlueGlossary => "A Glue business glossary is an account-owned catalog resource without a corresponding pinned CFN type.",
+    GlueGlossaryTerm => "A Glue glossary term is an account-owned child catalog resource distinct from its glossary; the pinned CFN registry has no glossary-term type.",
+    GlueSchemaVersion => "A Glue schema version is a versioned schema-registry resource distinct from the unversioned CFN Schema; the pinned CFN registry has no schema-version type.",
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![

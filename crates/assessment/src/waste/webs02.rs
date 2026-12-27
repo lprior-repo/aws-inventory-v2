@@ -261,13 +261,9 @@ pub enum CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            CheckId::Gp2ToGp3Delta => "webs02.gp2_to_gp3_delta",
-            CheckId::Io1ToIo2Delta => "webs02.io1_to_io2_delta",
-        }
-    }
+labels! { CheckId(&self)
+    Gp2ToGp3Delta => "webs02.gp2_to_gp3_delta",
+    Io1ToIo2Delta => "webs02.io1_to_io2_delta",
 }
 
 #[cfg(not(inventory_verus))]

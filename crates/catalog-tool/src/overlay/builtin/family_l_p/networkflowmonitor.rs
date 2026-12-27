@@ -1,8 +1,14 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "networkflowmonitor", &[
+    inventory!(Region "ListMonitors", "monitors", Id::Arn("monitorArn"), LowerNext,
+        &["monitorArn", "monitorName", "monitorStatus"]),
+    inventory!(Region "ListScopes", "scopes", Id::Arn("scopeArn"), LowerNext,
+        &["scopeArn", "scopeId", "status"]),
+    inventory!(Region "ListPerformanceMonitors", "monitors", Id::Key(&["monitorName"]), LowerNext,
+        &["monitorName"]),
+];
     deny(DenyReason::Mutating) => [
         CreateMonitor, CreatePerformanceMonitor, CreateScope, DeleteMonitor,
         DeletePerformanceMonitor, DeleteScope, StartQueryMonitorTopContributors,
@@ -28,15 +34,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetMonitorScopeSuggestions, GetPerformanceMonitor, GetQueryResultsPerformanceMonitor,
         GetQueryStatusPerformanceMonitor,
     ],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListMonitors", "monitors", Id::Arn("monitorArn"), LowerNext,
-        &["monitorArn", "monitorName", "monitorStatus"]),
-    inventory!(Region "ListScopes", "scopes", Id::Arn("scopeArn"), LowerNext,
-        &["scopeArn", "scopeId", "status"]),
-    inventory!(Region "ListPerformanceMonitors", "monitors", Id::Key(&["monitorName"]), LowerNext,
-        &["monitorName"]),
-];
-
-define_overlay!("networkflowmonitor", GROUPS, RESOURCES);
+}

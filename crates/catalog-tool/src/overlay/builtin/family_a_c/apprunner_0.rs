@@ -7,29 +7,7 @@ plans! { part_0 {
             class: Some(OverlayClass::Expand),
             bind: from_binding("ServiceArn", "ListServices", "ServiceArn")?,
             queryable: vec![path("ServiceArn")?],
-            exclude_response_members: vec![
-                path(
-                    "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.BuildCommand",
-                )?,
-                path(
-                    "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.StartCommand",
-                )?,
-                path(
-                    "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentVariables",
-                )?,
-                path(
-                    "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentSecrets",
-                )?,
-                path(
-                    "Service.SourceConfiguration.ImageRepository.ImageConfiguration.StartCommand",
-                )?,
-                path(
-                    "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables",
-                )?,
-                path(
-                    "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentSecrets",
-                )?,
-            ],
+            exclude_response_members: paths(&["Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.BuildCommand", "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.StartCommand", "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentVariables", "Service.SourceConfiguration.CodeRepository.CodeConfiguration.CodeConfigurationValues.RuntimeEnvironmentSecrets", "Service.SourceConfiguration.ImageRepository.ImageConfiguration.StartCommand", "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentVariables", "Service.SourceConfiguration.ImageRepository.ImageConfiguration.RuntimeEnvironmentSecrets"])?,
             ..super::regional_arn("Service", "ServiceArn", None)?
         }),
     ("DescribeVpcConnector", arn_expanded("VpcConnector", "VpcConnectorArn", None, &["VpcConnectorArn"], ("VpcConnectorArn", "ListVpcConnectors", "VpcConnectorArn"))?),
@@ -38,9 +16,7 @@ plans! { part_0 {
 plans! { part_1 {
     ("DescribeVpcIngressConnection", arn_expanded("VpcIngressConnection", "VpcIngressConnectionArn", None, &["VpcIngressConnectionArn"], ("VpcIngressConnectionArn", "ListVpcIngressConnections", "VpcIngressConnectionArn"))?),
     ("ListAutoScalingConfigurations", OperationOverlay {
-            fixed: [(path("LatestOnly")?, FixedValue::Boolean(false))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_flag("LatestOnly", false)?,
             queryable: vec![path("AutoScalingConfigurationArn")?],
             ..super::regional_arn(
                 "AutoScalingConfigurationSummaryList",
@@ -50,9 +26,7 @@ plans! { part_1 {
         }),
     arn_listing("ListConnections", "ConnectionSummaryList", "ConnectionArn", "NextToken")?,
     ("ListObservabilityConfigurations", OperationOverlay {
-            fixed: [(path("LatestOnly")?, FixedValue::Boolean(false))]
-                .into_iter()
-                .collect(),
+            fixed: fixed_flag("LatestOnly", false)?,
             queryable: vec![path("ObservabilityConfigurationArn")?],
             ..super::regional_arn(
                 "ObservabilityConfigurationSummaryList",

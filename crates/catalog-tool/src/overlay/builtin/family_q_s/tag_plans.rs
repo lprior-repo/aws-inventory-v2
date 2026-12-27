@@ -36,46 +36,63 @@ impl Tags {
             ..Self::resource(service, parents)
         }
     }
+
+    const fn operation(mut self, operation: &'static str) -> Self {
+        self.operation = operation;
+        self
+    }
+
+    const fn fields(mut self, fields: (&'static str, &'static str)) -> Self {
+        self.fields = Some(fields);
+        self
+    }
+
+    const fn token(mut self, token: &'static str) -> Self {
+        self.token = Some(token);
+        self
+    }
+
+    const fn input(mut self, input: &'static str) -> Self {
+        self.input = input;
+        self
+    }
+
+    const fn output(mut self, output: &'static str) -> Self {
+        self.output = output;
+        self
+    }
 }
 
 const TAGS: &[Tags] = &[
-    Tags {
-        operation: "ListTags",
-        fields: Some(("Key", "Value")),
-        token: Some("NextToken"),
-        ..Tags::resource("sagemaker", parents::SAGEMAKER)
-    },
-    Tags {
-        fields: Some(("Key", "Value")),
-        ..Tags::resource(
-            "s3-control",
-            &[
-                ("ListStorageLensGroups", "StorageLensGroupArn"),
-                ("ListAccessGrantsInstances", "AccessGrantsInstanceArn"),
-                ("ListAccessGrantsLocations", "AccessGrantsLocationArn"),
-                ("ListAccessGrants", "AccessGrantArn"),
-            ],
-        )
-    },
-    Tags {
-        operation: "ListTagsForDomain",
-        input: "DomainName",
-        output: "TagList",
-        fields: Some(("Key", "Value")),
-        ..Tags::resource("route-53-domains", &[("ListDomains", "DomainName")])
-    },
-    Tags {
-        operation: "ListTagsForResources",
-        ..Tags::resource(
-            "route53-recovery-readiness",
-            &[
-                ("ListCells", "CellArn"),
-                ("ListReadinessChecks", "ReadinessCheckArn"),
-                ("ListRecoveryGroups", "RecoveryGroupArn"),
-                ("ListResourceSets", "ResourceSetArn"),
-            ],
-        )
-    },
+    Tags::resource("sagemaker", parents::SAGEMAKER)
+        .operation("ListTags")
+        .fields(("Key", "Value"))
+        .token("NextToken"),
+    Tags::resource(
+        "s3-control",
+        &[
+            ("ListStorageLensGroups", "StorageLensGroupArn"),
+            ("ListAccessGrantsInstances", "AccessGrantsInstanceArn"),
+            ("ListAccessGrantsLocations", "AccessGrantsLocationArn"),
+            ("ListAccessGrants", "AccessGrantArn"),
+        ],
+    )
+    .fields(("Key", "Value")),
+    Tags::resource("route-53-domains", &[("ListDomains", "DomainName")])
+        .operation("ListTagsForDomain")
+        .input("DomainName")
+        .output("TagList")
+        .fields(("Key", "Value")),
+    Tags::resource(
+        "route53-recovery-readiness",
+        &[
+            ("ListCells", "CellArn"),
+            ("ListReadinessChecks", "ReadinessCheckArn"),
+            ("ListRecoveryGroups", "RecoveryGroupArn"),
+            ("ListResourceSets", "ResourceSetArn"),
+        ],
+    )
+    .operation("ListTagsForResources"),
     Tags::lower_camel(
         "qconnect",
         &[
@@ -84,32 +101,28 @@ const TAGS: &[Tags] = &[
             ("ListAssistantAssociations", "assistantAssociationArn"),
         ],
     ),
-    Tags {
-        fields: Some(("Key", "Value")),
-        ..Tags::resource(
-            "quicksight",
-            &[
-                ("ListAnalyses", "Arn"),
-                ("ListDashboards", "Arn"),
-                ("ListDataSets", "Arn"),
-                ("ListDataSources", "Arn"),
-                ("ListFolders", "Arn"),
-                ("ListThemes", "Arn"),
-                ("ListVPCConnections", "Arn"),
-            ],
-        )
-    },
-    Tags {
-        fields: Some(("key", "value")),
-        ..Tags::lower_camel(
-            "redshift-serverless",
-            &[
-                ("ListNamespaces", "namespaceArn"),
-                ("ListWorkgroups", "workgroupArn"),
-                ("ListSnapshots", "snapshotArn"),
-            ],
-        )
-    },
+    Tags::resource(
+        "quicksight",
+        &[
+            ("ListAnalyses", "Arn"),
+            ("ListDashboards", "Arn"),
+            ("ListDataSets", "Arn"),
+            ("ListDataSources", "Arn"),
+            ("ListFolders", "Arn"),
+            ("ListThemes", "Arn"),
+            ("ListVPCConnections", "Arn"),
+        ],
+    )
+    .fields(("Key", "Value")),
+    Tags::lower_camel(
+        "redshift-serverless",
+        &[
+            ("ListNamespaces", "namespaceArn"),
+            ("ListWorkgroups", "workgroupArn"),
+            ("ListSnapshots", "snapshotArn"),
+        ],
+    )
+    .fields(("key", "value")),
     Tags::lower_camel("repostspace", &[("ListSpaces", "arn")]),
     Tags::lower_camel(
         "resiliencehub",
@@ -126,29 +139,23 @@ const TAGS: &[Tags] = &[
             ("ListPolicies", "policyArn"),
         ],
     ),
-    Tags {
-        input: "resourceArn",
-        ..Tags::resource(
-            "resource-explorer-2",
-            &[("ListViews", "$"), ("GetIndex", "Arn")],
-        )
-    },
-    Tags {
-        operation: "GetTags",
-        input: "Arn",
-        ..Tags::resource("resource-groups", &[("ListGroups", "GroupArn")])
-    },
-    Tags {
-        fields: Some(("key", "value")),
-        ..Tags::lower_camel(
-            "rolesanywhere",
-            &[
-                ("ListCrls", "crlArn"),
-                ("ListProfiles", "profileArn"),
-                ("ListTrustAnchors", "trustAnchorArn"),
-            ],
-        )
-    },
+    Tags::resource(
+        "resource-explorer-2",
+        &[("ListViews", "$"), ("GetIndex", "Arn")],
+    )
+    .input("resourceArn"),
+    Tags::resource("resource-groups", &[("ListGroups", "GroupArn")])
+        .operation("GetTags")
+        .input("Arn"),
+    Tags::lower_camel(
+        "rolesanywhere",
+        &[
+            ("ListCrls", "crlArn"),
+            ("ListProfiles", "profileArn"),
+            ("ListTrustAnchors", "trustAnchorArn"),
+        ],
+    )
+    .fields(("key", "value")),
     Tags::resource(
         "route53-recovery-control-config",
         &[
@@ -158,21 +165,19 @@ const TAGS: &[Tags] = &[
         ],
     ),
     Tags::resource("route53profiles", &[("ListProfiles", "Arn")]),
-    Tags {
-        fields: Some(("Key", "Value")),
-        token: Some("NextToken"),
-        ..Tags::resource(
-            "route53resolver",
-            &[
-                ("ListResolverEndpoints", "Arn"),
-                ("ListResolverRules", "Arn"),
-                ("ListResolverQueryLogConfigs", "Arn"),
-                ("ListFirewallDomainLists", "Arn"),
-                ("ListFirewallRuleGroups", "Arn"),
-                ("ListOutpostResolvers", "Arn"),
-            ],
-        )
-    },
+    Tags::resource(
+        "route53resolver",
+        &[
+            ("ListResolverEndpoints", "Arn"),
+            ("ListResolverRules", "Arn"),
+            ("ListResolverQueryLogConfigs", "Arn"),
+            ("ListFirewallDomainLists", "Arn"),
+            ("ListFirewallRuleGroups", "Arn"),
+            ("ListOutpostResolvers", "Arn"),
+        ],
+    )
+    .fields(("Key", "Value"))
+    .token("NextToken"),
     Tags::lower_camel(
         "s3tables",
         &[("ListTableBuckets", "arn"), ("ListTables", "tableARN")],
@@ -195,10 +200,7 @@ const TAGS: &[Tags] = &[
         "savingsplans",
         &[("DescribeSavingsPlans", "savingsPlanArn")],
     ),
-    Tags {
-        fields: Some(("Key", "Value")),
-        ..Tags::resource("scheduler", &[("ListScheduleGroups", "Arn")])
-    },
+    Tags::resource("scheduler", &[("ListScheduleGroups", "Arn")]).fields(("Key", "Value")),
     Tags::resource(
         "schemas",
         &[
@@ -219,34 +221,25 @@ const TAGS: &[Tags] = &[
             ("GetInsights", "InsightArn"),
         ],
     ),
-    Tags {
-        fields: Some(("key", "value")),
-        ..Tags::lower_camel("securitylake", &[("ListSubscribers", "subscriberArn")])
-    },
+    Tags::lower_camel("securitylake", &[("ListSubscribers", "subscriberArn")])
+        .fields(("key", "value")),
     Tags::lower_camel(
         "service-catalog-appregistry",
         &[("ListApplications", "arn"), ("ListAttributeGroups", "arn")],
     ),
-    Tags {
-        input: "ResourceARN",
-        fields: Some(("Key", "Value")),
-        ..Tags::resource("servicediscovery", &[("ListServices", "Arn")])
-    },
-    Tags {
-        fields: Some(("Key", "Value")),
-        ..Tags::resource("sesv2", &[("ListTenants", "TenantArn")])
-    },
-    Tags {
-        input: "ResourceARN",
-        fields: Some(("Key", "Value")),
-        ..Tags::resource(
-            "shield",
-            &[
-                ("ListProtectionGroups", "ProtectionGroupArn"),
-                ("ListProtections", "ProtectionArn"),
-            ],
-        )
-    },
+    Tags::resource("servicediscovery", &[("ListServices", "Arn")])
+        .input("ResourceARN")
+        .fields(("Key", "Value")),
+    Tags::resource("sesv2", &[("ListTenants", "TenantArn")]).fields(("Key", "Value")),
+    Tags::resource(
+        "shield",
+        &[
+            ("ListProtectionGroups", "ProtectionGroupArn"),
+            ("ListProtections", "ProtectionArn"),
+        ],
+    )
+    .input("ResourceARN")
+    .fields(("Key", "Value")),
     Tags::lower_camel("signer", &[("ListSigningProfiles", "arn")]),
     Tags::lower_camel(
         "snow-device-management",
@@ -255,24 +248,20 @@ const TAGS: &[Tags] = &[
             ("ListTasks", "taskArn"),
         ],
     ),
-    Tags {
-        fields: Some(("key", "value")),
-        ..Tags::lower_camel(
-            "socialmessaging",
-            &[("ListLinkedWhatsAppBusinessAccounts", "arn")],
-        )
-    },
-    Tags {
-        input: "ResourceARN",
-        fields: Some(("Key", "Value")),
-        ..Tags::resource(
-            "ssm-contacts",
-            &[
-                ("ListContacts", "ContactArn"),
-                ("ListRotations", "RotationArn"),
-            ],
-        )
-    },
+    Tags::lower_camel(
+        "socialmessaging",
+        &[("ListLinkedWhatsAppBusinessAccounts", "arn")],
+    )
+    .fields(("key", "value")),
+    Tags::resource(
+        "ssm-contacts",
+        &[
+            ("ListContacts", "ContactArn"),
+            ("ListRotations", "RotationArn"),
+        ],
+    )
+    .input("ResourceARN")
+    .fields(("Key", "Value")),
     Tags::lower_camel(
         "ssm-incidents",
         &[
@@ -289,23 +278,21 @@ const TAGS: &[Tags] = &[
             ("ListDatabases", "Arn"),
         ],
     ),
-    Tags {
-        input: "ResourceARN",
-        fields: Some(("Key", "Value")),
-        token: Some("Marker"),
-        ..Tags::resource(
-            "storage-gateway",
-            &[
-                ("ListGateways", "GatewayARN"),
-                ("ListFileShares", "FileShareARN"),
-                ("ListFileSystemAssociations", "FileSystemAssociationARN"),
-                ("ListTapePools", "PoolARN"),
-                ("ListTapes", "TapeARN"),
-                ("ListVolumes", "VolumeARN"),
-                ("DescribeTapeArchives", "TapeARN"),
-            ],
-        )
-    },
+    Tags::resource(
+        "storage-gateway",
+        &[
+            ("ListGateways", "GatewayARN"),
+            ("ListFileShares", "FileShareARN"),
+            ("ListFileSystemAssociations", "FileSystemAssociationARN"),
+            ("ListTapePools", "PoolARN"),
+            ("ListTapes", "TapeARN"),
+            ("ListVolumes", "VolumeARN"),
+            ("DescribeTapeArchives", "TapeARN"),
+        ],
+    )
+    .input("ResourceARN")
+    .fields(("Key", "Value"))
+    .token("Marker"),
     Tags::lower_camel(
         "supplychain",
         &[

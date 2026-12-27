@@ -35,23 +35,8 @@ pub fn project_inventory_savings<'a>(
     currency: &'a str,
     billing_period: BillingPeriod,
 ) -> Result<(Classification, SavingsRecommendationInput<'a>), InventorySavingsProjectionError> {
-    if assessment.resource != assessment.finding.resource() {
-        return Err(InventorySavingsProjectionError::ResourceMismatch);
-    }
-    let evidence = super::inventory::evidence_from_inventory(
-        assessment.check,
-        assessment.resource,
-        assessment.record,
-        assessment.fields,
-    )?;
-    let classification = super::classify(assessment.check, evidence);
-    let recommendation = project_savings_recommendation_validated(
-        assessment.check,
-        assessment.finding,
-        &classification,
-        currency,
-        billing_period,
-    )?;
+    let (classification, recommendation, _) =
+        inventory_projection(&assessment, currency, billing_period)?;
     Ok((classification, recommendation))
 }
 
@@ -124,21 +109,17 @@ fn inventory_projection<'a>(
         SavingsRecommendationInput<'a>,
         super::SubjectEvidence,
     ),
-    SavingsBatchProjectionError,
+    InventorySavingsProjectionError,
 > {
     if assessment.resource != assessment.finding.resource() {
-        return Err(SavingsBatchProjectionError::Inventory(
-            InventorySavingsProjectionError::ResourceMismatch,
-        ));
+        return Err(InventorySavingsProjectionError::ResourceMismatch);
     }
     let evidence = super::inventory::evidence_from_inventory(
         assessment.check,
         assessment.resource,
         assessment.record,
         assessment.fields,
-    )
-    .map_err(InventorySavingsProjectionError::Inventory)
-    .map_err(SavingsBatchProjectionError::Inventory)?;
+    )?;
     let classification = super::classify(assessment.check, evidence);
     let recommendation = project_savings_recommendation_validated(
         assessment.check,
@@ -147,7 +128,7 @@ fn inventory_projection<'a>(
         currency,
         billing_period,
     )
-    .map_err(SavingsBatchProjectionError::Projection)?;
+    .map_err(InventorySavingsProjectionError::Projection)?;
     Ok((classification, recommendation, evidence))
 }
 
@@ -183,6 +164,16 @@ pub enum SavingsBatchProjectionError {
     ConflictingEvidence,
     Inventory(InventorySavingsProjectionError),
     Projection(SavingsProjectionError),
+}
+
+impl From<InventorySavingsProjectionError> for SavingsBatchProjectionError {
+    fn from(error: InventorySavingsProjectionError) -> Self {
+        match error {
+            InventorySavingsProjectionError::Projection(error) => Self::Projection(error),
+            InventorySavingsProjectionError::Inventory(_)
+            | InventorySavingsProjectionError::ResourceMismatch => Self::Inventory(error),
+        }
+    }
 }
 
 #[cfg_attr(not(inventory_verus), derive(thiserror::Error))]

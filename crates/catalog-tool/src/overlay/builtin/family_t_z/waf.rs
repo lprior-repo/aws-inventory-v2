@@ -1,16 +1,200 @@
-use super::super::service;
-use super::{bind, defer, deny, inventory, path, paths, token};
-use crate::{
-    classes::DenyReason,
-    overlay::{
-        FixedValue, Identity, NameError, OperationOverlay, Paginator, Scope, ServiceOverlay,
-    },
+use super::{Policy, bind, inventory, path, paths, token};
+use crate::overlay::{
+    FixedValue, Identity, NameError, OperationOverlay, Paginator, Scope, ServiceOverlay,
 };
 
 enum ClassicWaf {
     Account,
     Regional,
 }
+
+const MUTATING: &[&str] = &[
+    "CreateByteMatchSet",
+    "CreateGeoMatchSet",
+    "CreateIPSet",
+    "CreateRateBasedRule",
+    "CreateRegexMatchSet",
+    "CreateRegexPatternSet",
+    "CreateRule",
+    "CreateRuleGroup",
+    "CreateSizeConstraintSet",
+    "CreateSqlInjectionMatchSet",
+    "CreateWebACL",
+    "CreateWebACLMigrationStack",
+    "CreateXssMatchSet",
+    "DeleteByteMatchSet",
+    "DeleteGeoMatchSet",
+    "DeleteIPSet",
+    "DeleteLoggingConfiguration",
+    "DeletePermissionPolicy",
+    "DeleteRateBasedRule",
+    "DeleteRegexMatchSet",
+    "DeleteRegexPatternSet",
+    "DeleteRule",
+    "DeleteRuleGroup",
+    "DeleteSizeConstraintSet",
+    "DeleteSqlInjectionMatchSet",
+    "DeleteWebACL",
+    "DeleteXssMatchSet",
+    "PutLoggingConfiguration",
+    "PutPermissionPolicy",
+    "TagResource",
+    "UntagResource",
+    "UpdateByteMatchSet",
+    "UpdateGeoMatchSet",
+    "UpdateIPSet",
+    "UpdateRateBasedRule",
+    "UpdateRegexMatchSet",
+    "UpdateRegexPatternSet",
+    "UpdateRule",
+    "UpdateRuleGroup",
+    "UpdateSizeConstraintSet",
+    "UpdateSqlInjectionMatchSet",
+    "UpdateWebACL",
+    "UpdateXssMatchSet",
+];
+
+const REGIONAL_MUTATING: &[&str] = &["AssociateWebACL", "DisassociateWebACL"];
+
+const GET: &[(&str, &str, &str, &str, &[&str])] = &[
+    (
+        "GetByteMatchSet",
+        "ByteMatchSet",
+        "ByteMatchSetId",
+        "ListByteMatchSets",
+        &["ByteMatchSetId", "Name"],
+    ),
+    (
+        "GetGeoMatchSet",
+        "GeoMatchSet",
+        "GeoMatchSetId",
+        "ListGeoMatchSets",
+        &["GeoMatchSetId", "Name"],
+    ),
+    (
+        "GetIPSet",
+        "IPSet",
+        "IPSetId",
+        "ListIPSets",
+        &["IPSetId", "Name"],
+    ),
+    (
+        "GetRateBasedRule",
+        "Rule",
+        "RuleId",
+        "ListRateBasedRules",
+        &["RuleId", "Name", "MetricName", "RateKey", "RateLimit"],
+    ),
+    (
+        "GetRegexMatchSet",
+        "RegexMatchSet",
+        "RegexMatchSetId",
+        "ListRegexMatchSets",
+        &["RegexMatchSetId", "Name"],
+    ),
+    (
+        "GetRegexPatternSet",
+        "RegexPatternSet",
+        "RegexPatternSetId",
+        "ListRegexPatternSets",
+        &["RegexPatternSetId", "Name"],
+    ),
+    (
+        "GetRule",
+        "Rule",
+        "RuleId",
+        "ListRules",
+        &["RuleId", "Name", "MetricName"],
+    ),
+    (
+        "GetRuleGroup",
+        "RuleGroup",
+        "RuleGroupId",
+        "ListRuleGroups",
+        &["RuleGroupId", "Name", "MetricName"],
+    ),
+    (
+        "GetSizeConstraintSet",
+        "SizeConstraintSet",
+        "SizeConstraintSetId",
+        "ListSizeConstraintSets",
+        &["SizeConstraintSetId", "Name"],
+    ),
+    (
+        "GetSqlInjectionMatchSet",
+        "SqlInjectionMatchSet",
+        "SqlInjectionMatchSetId",
+        "ListSqlInjectionMatchSets",
+        &["SqlInjectionMatchSetId", "Name"],
+    ),
+    (
+        "GetWebACL",
+        "WebACL",
+        "WebACLId",
+        "ListWebACLs",
+        &["WebACLId", "Name", "MetricName", "WebACLArn"],
+    ),
+    (
+        "GetXssMatchSet",
+        "XssMatchSet",
+        "XssMatchSetId",
+        "ListXssMatchSets",
+        &["XssMatchSetId", "Name"],
+    ),
+];
+
+const LIST: &[(&str, &str, &str)] = &[
+    ("ListByteMatchSets", "ByteMatchSets", "ByteMatchSetId"),
+    ("ListGeoMatchSets", "GeoMatchSets", "GeoMatchSetId"),
+    ("ListIPSets", "IPSets", "IPSetId"),
+    ("ListRateBasedRules", "Rules", "RuleId"),
+    ("ListRegexMatchSets", "RegexMatchSets", "RegexMatchSetId"),
+    (
+        "ListRegexPatternSets",
+        "RegexPatternSets",
+        "RegexPatternSetId",
+    ),
+    ("ListRuleGroups", "RuleGroups", "RuleGroupId"),
+    ("ListRules", "Rules", "RuleId"),
+    (
+        "ListSizeConstraintSets",
+        "SizeConstraintSets",
+        "SizeConstraintSetId",
+    ),
+    (
+        "ListSqlInjectionMatchSets",
+        "SqlInjectionMatchSets",
+        "SqlInjectionMatchSetId",
+    ),
+    ("ListWebACLs", "WebACLs", "WebACLId"),
+    ("ListXssMatchSets", "XssMatchSets", "XssMatchSetId"),
+];
+
+const DEFERRED: &[(&[&str], Policy)] = &[
+    (
+        &[
+            "GetChangeToken",
+            "ListActivatedRulesInRuleGroup",
+            "ListLoggingConfigurations",
+            "ListSubscribedRuleGroups",
+        ],
+        Policy::Aggregate,
+    ),
+    (&["ListTagsForResource"], Policy::TagOnly),
+    (&["GetChangeTokenStatus"], Policy::Missing("ChangeToken")),
+    (&["GetLoggingConfiguration"], Policy::Missing("ResourceArn")),
+    (&["GetPermissionPolicy"], Policy::Missing("ResourceArn")),
+    (&["GetRateBasedRuleManagedKeys"], Policy::Missing("RuleId")),
+    (
+        &["GetSampledRequests"],
+        Policy::Missing("WebAclId, RuleId, TimeWindow, MaxItems"),
+    ),
+];
+
+const REGIONAL_DEFERRED: &[(&str, &str)] = &[
+    ("GetWebACLForResource", "ResourceArn"),
+    ("ListResourcesForWebACL", "WebACLId"),
+];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     overlay_for(ClassicWaf::Account)
@@ -21,281 +205,39 @@ pub(super) fn regional_overlay() -> Result<ServiceOverlay, NameError> {
 }
 
 fn overlay_for(waf: ClassicWaf) -> Result<ServiceOverlay, NameError> {
-    let (key, scope) = match waf {
-        ClassicWaf::Account => ("waf", Scope::Account),
-        ClassicWaf::Regional => ("waf-regional", Scope::Region),
+    let (key, scope, regional) = match waf {
+        ClassicWaf::Account => ("waf", Scope::Account, false),
+        ClassicWaf::Regional => ("waf-regional", Scope::Region, true),
     };
-    let mut operations = vec![
-        ("CreateByteMatchSet", deny(DenyReason::Mutating)),
-        ("CreateGeoMatchSet", deny(DenyReason::Mutating)),
-        ("CreateIPSet", deny(DenyReason::Mutating)),
-        ("CreateRateBasedRule", deny(DenyReason::Mutating)),
-        ("CreateRegexMatchSet", deny(DenyReason::Mutating)),
-        ("CreateRegexPatternSet", deny(DenyReason::Mutating)),
-        ("CreateRule", deny(DenyReason::Mutating)),
-        ("CreateRuleGroup", deny(DenyReason::Mutating)),
-        ("CreateSizeConstraintSet", deny(DenyReason::Mutating)),
-        ("CreateSqlInjectionMatchSet", deny(DenyReason::Mutating)),
-        ("CreateWebACL", deny(DenyReason::Mutating)),
-        ("CreateWebACLMigrationStack", deny(DenyReason::Mutating)),
-        ("CreateXssMatchSet", deny(DenyReason::Mutating)),
-        ("DeleteByteMatchSet", deny(DenyReason::Mutating)),
-        ("DeleteGeoMatchSet", deny(DenyReason::Mutating)),
-        ("DeleteIPSet", deny(DenyReason::Mutating)),
-        ("DeleteLoggingConfiguration", deny(DenyReason::Mutating)),
-        ("DeletePermissionPolicy", deny(DenyReason::Mutating)),
-        ("DeleteRateBasedRule", deny(DenyReason::Mutating)),
-        ("DeleteRegexMatchSet", deny(DenyReason::Mutating)),
-        ("DeleteRegexPatternSet", deny(DenyReason::Mutating)),
-        ("DeleteRule", deny(DenyReason::Mutating)),
-        ("DeleteRuleGroup", deny(DenyReason::Mutating)),
-        ("DeleteSizeConstraintSet", deny(DenyReason::Mutating)),
-        ("DeleteSqlInjectionMatchSet", deny(DenyReason::Mutating)),
-        ("DeleteWebACL", deny(DenyReason::Mutating)),
-        ("DeleteXssMatchSet", deny(DenyReason::Mutating)),
-        (
-            "GetByteMatchSet",
-            get(
-                scope,
-                "ByteMatchSet",
-                "ByteMatchSetId",
-                "ListByteMatchSets",
-                &["ByteMatchSetId", "Name"],
-            )?,
-        ),
-        (
-            "GetChangeToken",
-            defer(
-                "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
-            ),
-        ),
-        (
-            "GetChangeTokenStatus",
-            defer(
-                "Missing executable inventory binding for ChangeToken: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-            ),
-        ),
-        (
-            "GetGeoMatchSet",
-            get(
-                scope,
-                "GeoMatchSet",
-                "GeoMatchSetId",
-                "ListGeoMatchSets",
-                &["GeoMatchSetId", "Name"],
-            )?,
-        ),
-        (
-            "GetIPSet",
-            get(
-                scope,
-                "IPSet",
-                "IPSetId",
-                "ListIPSets",
-                &["IPSetId", "Name"],
-            )?,
-        ),
-        (
-            "GetLoggingConfiguration",
-            defer(
-                "Missing executable inventory binding for ResourceArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-            ),
-        ),
-        (
-            "GetPermissionPolicy",
-            defer(
-                "Missing executable inventory binding for ResourceArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-            ),
-        ),
-        (
-            "GetRateBasedRule",
-            get(
-                scope,
-                "Rule",
-                "RuleId",
-                "ListRateBasedRules",
-                &["RuleId", "Name", "MetricName", "RateKey", "RateLimit"],
-            )?,
-        ),
-        (
-            "GetRateBasedRuleManagedKeys",
-            defer(
-                "Missing executable inventory binding for RuleId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-            ),
-        ),
-        (
-            "GetRegexMatchSet",
-            get(
-                scope,
-                "RegexMatchSet",
-                "RegexMatchSetId",
-                "ListRegexMatchSets",
-                &["RegexMatchSetId", "Name"],
-            )?,
-        ),
-        (
-            "GetRegexPatternSet",
-            get(
-                scope,
-                "RegexPatternSet",
-                "RegexPatternSetId",
-                "ListRegexPatternSets",
-                &["RegexPatternSetId", "Name"],
-            )?,
-        ),
-        (
-            "GetRule",
-            get(
-                scope,
-                "Rule",
-                "RuleId",
-                "ListRules",
-                &["RuleId", "Name", "MetricName"],
-            )?,
-        ),
-        (
-            "GetRuleGroup",
-            get(
-                scope,
-                "RuleGroup",
-                "RuleGroupId",
-                "ListRuleGroups",
-                &["RuleGroupId", "Name", "MetricName"],
-            )?,
-        ),
-        (
-            "GetSampledRequests",
-            defer(
-                "Missing executable inventory binding for WebAclId, RuleId, TimeWindow, MaxItems: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-            ),
-        ),
-        (
-            "GetSizeConstraintSet",
-            get(
-                scope,
-                "SizeConstraintSet",
-                "SizeConstraintSetId",
-                "ListSizeConstraintSets",
-                &["SizeConstraintSetId", "Name"],
-            )?,
-        ),
-        (
-            "GetSqlInjectionMatchSet",
-            get(
-                scope,
-                "SqlInjectionMatchSet",
-                "SqlInjectionMatchSetId",
-                "ListSqlInjectionMatchSets",
-                &["SqlInjectionMatchSetId", "Name"],
-            )?,
-        ),
-        (
-            "GetWebACL",
-            get(
-                scope,
-                "WebACL",
-                "WebACLId",
-                "ListWebACLs",
-                &["WebACLId", "Name", "MetricName", "WebACLArn"],
-            )?,
-        ),
-        (
-            "GetXssMatchSet",
-            get(
-                scope,
-                "XssMatchSet",
-                "XssMatchSetId",
-                "ListXssMatchSets",
-                &["XssMatchSetId", "Name"],
-            )?,
-        ),
-        (
-            "ListActivatedRulesInRuleGroup",
-            defer(
-                "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
-            ),
-        ),
-        (
-            "ListByteMatchSets",
-            list(scope, "ByteMatchSets", "ByteMatchSetId")?,
-        ),
-        (
-            "ListGeoMatchSets",
-            list(scope, "GeoMatchSets", "GeoMatchSetId")?,
-        ),
-        ("ListIPSets", list(scope, "IPSets", "IPSetId")?),
-        (
-            "ListLoggingConfigurations",
-            defer(
-                "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
-            ),
-        ),
-        ("ListRateBasedRules", list(scope, "Rules", "RuleId")?),
-        (
-            "ListRegexMatchSets",
-            list(scope, "RegexMatchSets", "RegexMatchSetId")?,
-        ),
-        (
-            "ListRegexPatternSets",
-            list(scope, "RegexPatternSets", "RegexPatternSetId")?,
-        ),
-        ("ListRuleGroups", list(scope, "RuleGroups", "RuleGroupId")?),
-        ("ListRules", list(scope, "Rules", "RuleId")?),
-        (
-            "ListSizeConstraintSets",
-            list(scope, "SizeConstraintSets", "SizeConstraintSetId")?,
-        ),
-        (
-            "ListSqlInjectionMatchSets",
-            list(scope, "SqlInjectionMatchSets", "SqlInjectionMatchSetId")?,
-        ),
-        (
-            "ListSubscribedRuleGroups",
-            defer(
-                "The documented response is aggregate, reference, operational history, or a singleton without an exact returned resource identity; it is not an executable resource enumeration.",
-            ),
-        ),
-        (
-            "ListTagsForResource",
-            defer(
-                "Tag-only response omits the resource identity; the runtime does not yet merge bound-parent identity into complete tag-only observations.",
-            ),
-        ),
-        ("ListWebACLs", list(scope, "WebACLs", "WebACLId")?),
-        (
-            "ListXssMatchSets",
-            list(scope, "XssMatchSets", "XssMatchSetId")?,
-        ),
-        ("PutLoggingConfiguration", deny(DenyReason::Mutating)),
-        ("PutPermissionPolicy", deny(DenyReason::Mutating)),
-        ("TagResource", deny(DenyReason::Mutating)),
-        ("UntagResource", deny(DenyReason::Mutating)),
-        ("UpdateByteMatchSet", deny(DenyReason::Mutating)),
-        ("UpdateGeoMatchSet", deny(DenyReason::Mutating)),
-        ("UpdateIPSet", deny(DenyReason::Mutating)),
-        ("UpdateRateBasedRule", deny(DenyReason::Mutating)),
-        ("UpdateRegexMatchSet", deny(DenyReason::Mutating)),
-        ("UpdateRegexPatternSet", deny(DenyReason::Mutating)),
-        ("UpdateRule", deny(DenyReason::Mutating)),
-        ("UpdateRuleGroup", deny(DenyReason::Mutating)),
-        ("UpdateSizeConstraintSet", deny(DenyReason::Mutating)),
-        ("UpdateSqlInjectionMatchSet", deny(DenyReason::Mutating)),
-        ("UpdateWebACL", deny(DenyReason::Mutating)),
-        ("UpdateXssMatchSet", deny(DenyReason::Mutating)),
-    ];
-    if matches!(waf, ClassicWaf::Regional) {
-        operations.extend([
-("AssociateWebACL",deny(DenyReason::Mutating)),
-("DisassociateWebACL",deny(DenyReason::Mutating)),
-("GetWebACLForResource",defer(
-                    "Missing executable inventory binding for ResourceArn: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                )),
-("ListResourcesForWebACL",defer(
-                    "Missing executable inventory binding for WebACLId: required parent identifiers or request predicates are not present together in a reviewed enumeration item.",
-                )),
-        ]);
+    let mut operations = Vec::new();
+    for name in MUTATING {
+        operations.push((*name, Policy::Mutating.compile()));
     }
-    service(key, operations)
+    if regional {
+        for name in REGIONAL_MUTATING {
+            operations.push((*name, Policy::Mutating.compile()));
+        }
+    }
+    for &(names, ref policy) in DEFERRED {
+        for name in names {
+            operations.push((*name, policy.compile()));
+        }
+    }
+    if regional {
+        for &(name, fields) in REGIONAL_DEFERRED {
+            operations.push((name, Policy::Missing(fields).compile()));
+        }
+    }
+    for &(operation, output, key, list_operation, queryable) in GET {
+        operations.push((
+            operation,
+            get(scope, output, key, list_operation, queryable)?,
+        ));
+    }
+    for &(operation, output, key) in LIST {
+        operations.push((operation, list(scope, output, key)?));
+    }
+    super::super::service(key, operations)
 }
 
 fn get(

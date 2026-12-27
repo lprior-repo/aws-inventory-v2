@@ -242,8 +242,23 @@ impl EvalState {
         self.control.check()
     }
 
-    fn reserve_storage(&mut self, cells: usize, bytes: usize) -> bool {
-        self.control.reserve_storage(cells, bytes)
+    fn charge_row(&mut self) -> Result<bool, EvalError> {
+        self.check()?;
+        Ok(self.charge_or_limit(1))
+    }
+
+    fn charge_or_limit(&mut self, amount: usize) -> bool {
+        self.charge(amount) || {
+            self.reason = Some(TruncationReason::WorkLimit);
+            false
+        }
+    }
+
+    fn reserve_or_limit(&mut self, cells: usize, bytes: usize) -> bool {
+        self.control.reserve_storage(cells, bytes) || {
+            self.reason = Some(TruncationReason::WorkLimit);
+            false
+        }
     }
 
     fn release_storage(&mut self, cells: usize, bytes: usize) -> Result<(), EvalError> {
@@ -508,14 +523,11 @@ fn load_source(
         .ok_or(EvalError::SchemaMismatch)?;
     let mut rows = Vec::new();
     for input in table.rows() {
-        state.check()?;
-        if !state.charge(1) {
-            state.reason = Some(TruncationReason::WorkLimit);
+        if !state.charge_row()? {
             break;
         }
         let bytes = row_encoded_bytes(input)?;
-        if !state.reserve_storage(input.len(), bytes) {
-            state.reason = Some(TruncationReason::WorkLimit);
+        if !state.reserve_or_limit(input.len(), bytes) {
             break;
         }
         state.pause_after_batch()?;
@@ -552,9 +564,7 @@ fn apply_join(
         let (left_cells, left_bytes) = row_shape(&left)?;
         let mut matched = false;
         for right in table.rows() {
-            state.check()?;
-            if !state.charge(1) {
-                state.reason = Some(TruncationReason::WorkLimit);
+            if !state.charge_row()? {
                 return Ok(output);
             }
             let joined_cells = left_cells
@@ -563,8 +573,7 @@ fn apply_join(
             let joined_bytes = left_bytes
                 .checked_add(row_encoded_bytes(right)?)
                 .ok_or(EvalError::WorkOverflow)?;
-            if !state.reserve_storage(joined_cells, joined_bytes) {
-                state.reason = Some(TruncationReason::WorkLimit);
+            if !state.reserve_or_limit(joined_cells, joined_bytes) {
                 return Ok(output);
             }
             state.pause_after_batch()?;
@@ -593,8 +602,7 @@ fn apply_join(
             let joined_bytes = left_bytes
                 .checked_add(null_cells)
                 .ok_or(EvalError::WorkOverflow)?;
-            if !state.reserve_storage(joined_cells, joined_bytes) {
-                state.reason = Some(TruncationReason::WorkLimit);
+            if !state.reserve_or_limit(joined_cells, joined_bytes) {
                 return Ok(output);
             }
             let mut joined = left.0.clone();
@@ -646,9 +654,7 @@ fn filter_rows(
     };
     let mut filtered = Vec::new();
     for row in rows {
-        state.check()?;
-        if !state.charge(1) {
-            state.reason = Some(TruncationReason::WorkLimit);
+        if !state.charge_row()? {
             break;
         }
         state.pause_after_batch()?;
@@ -683,9 +689,7 @@ fn project_rows(
     }
     let mut projected = Vec::new();
     for row in rows {
-        state.check()?;
-        if !state.charge(1) {
-            state.reason = Some(TruncationReason::WorkLimit);
+        if !state.charge_row()? {
             break;
         }
         state.pause_after_batch()?;
@@ -696,8 +700,7 @@ fn project_rows(
         let (cells, bytes) = row_shape(&row)?;
         let output_bytes = row_encoded_bytes(&values)?;
         state.release_storage(cells, bytes)?;
-        if !state.reserve_storage(values.len(), output_bytes) {
-            state.reason = Some(TruncationReason::WorkLimit);
+        if !state.reserve_or_limit(values.len(), output_bytes) {
             break;
         }
         projected
@@ -724,9 +727,7 @@ fn project_aggregates(
         };
         let mut accumulator = AggregateAccumulator::new(*function);
         for row in rows {
-            state.check()?;
-            if !state.charge(1) {
-                state.reason = Some(TruncationReason::WorkLimit);
+            if !state.charge_row()? {
                 break;
             }
             state.pause_after_batch()?;
@@ -743,8 +744,7 @@ fn project_aggregates(
         values.push(accumulator.finish()?);
     }
     let bytes = row_encoded_bytes(&values)?;
-    if !state.reserve_storage(values.len(), bytes) {
-        state.reason = Some(TruncationReason::WorkLimit);
+    if !state.reserve_or_limit(values.len(), bytes) {
         return Ok(Vec::new());
     }
     let mut result = crate::try_vec(1, EvalError::Allocation)?;
@@ -781,9 +781,7 @@ fn group_rows<'a>(
 ) -> Result<GroupMap<'a>, EvalError> {
     let mut groups: GroupMap<'a> = BTreeMap::new();
     for row in rows {
-        state.check()?;
-        if !state.charge(1) {
-            state.reason = Some(TruncationReason::WorkLimit);
+        if !state.charge_row()? {
             return Ok(BTreeMap::new());
         }
         let mut key = GroupKey(Vec::new());
@@ -794,8 +792,7 @@ fn group_rows<'a>(
         for expression in &plan.group_by {
             let value = eval_expr(expression, row, plan, tables.schema())?;
             let bytes = value.encoded_bytes().ok_or(EvalError::WorkOverflow)?;
-            if !state.reserve_storage(1, bytes) {
-                state.reason = Some(TruncationReason::WorkLimit);
+            if !state.reserve_or_limit(1, bytes) {
                 return Ok(BTreeMap::new());
             }
             key_bytes = key_bytes
@@ -828,9 +825,7 @@ fn project_group(
             ExprPlan::Function { function, argument } => {
                 let mut accumulator = AggregateAccumulator::new(*function);
                 for row in members {
-                    state.check()?;
-                    if !state.charge(1) {
-                        state.reason = Some(TruncationReason::WorkLimit);
+                    if !state.charge_row()? {
                         return Ok(None);
                     }
                     match argument {
@@ -862,8 +857,7 @@ fn project_group(
     let output_bytes = row_encoded_bytes(&projected)?;
     let group_cells = key.len();
     state.release_storage(group_cells, key_bytes)?;
-    if !state.reserve_storage(projected.len(), output_bytes) {
-        state.reason = Some(TruncationReason::WorkLimit);
+    if !state.reserve_or_limit(projected.len(), output_bytes) {
         return Ok(None);
     }
     Ok(Some(WorkRow(projected)))
@@ -1086,11 +1080,7 @@ fn charge_sort(len: usize, state: &mut EvalState) -> Result<bool, EvalError> {
         .and_then(|depth| usize::try_from(depth).ok())
         .ok_or(EvalError::WorkOverflow)?;
     let comparisons = len.checked_mul(depth).ok_or(EvalError::WorkOverflow)?;
-    if !state.charge(comparisons) {
-        state.reason = Some(TruncationReason::WorkLimit);
-        return Ok(false);
-    }
-    Ok(true)
+    Ok(state.charge_or_limit(comparisons))
 }
 
 fn sort_by_keys(

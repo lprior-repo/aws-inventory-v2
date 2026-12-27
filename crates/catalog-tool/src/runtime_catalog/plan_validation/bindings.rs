@@ -48,9 +48,7 @@ fn validate_binding(
             transform: crate::overlay::BindingTransform::FilterList(filter_name),
         } => {
             if !super::super::plans::bindings::valid_filter_transform(binding, filter_name) {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: path.as_str().to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path(path.as_str()));
             }
             Ok(())
         }
@@ -72,9 +70,7 @@ fn validate_transform(
     prefix: &str,
 ) -> Result<(), RuntimeCatalogCompileError> {
     if !super::super::plans::bindings::valid_transform(binding, prefix) {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path.as_str()));
     }
     model_path::string_target(service, target)
 }

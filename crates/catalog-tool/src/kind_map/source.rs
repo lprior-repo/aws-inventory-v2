@@ -34,6 +34,21 @@ pub struct ApiOnlyMapping<'a> {
 }
 
 macro_rules! canonical_rows {
+    (..$base:expr;
+        $($service:literal $namespace:ident => [$($kind:ident($($op:ident),+)),+],)+
+        $($other:ident => [$($extra:ident),+],)*
+    ) => {
+        $crate::kind_map::MappingSource {
+            cfn: $crate::kind_map::source::canonical_rows![
+                $($namespace => [$($kind),+],)+
+                $($other => [$($extra),+],)*
+            ],
+            operations: $crate::kind_map::operation_rows::operation_rows![
+                $($service => { $($namespace::$kind => [$($op),+]),+ },)+
+            ],
+            ..$base
+        }
+    };
     ($($namespace:ident => [$($resource:ident),+],)+) => {
         &[$($(
             $crate::kind_map::CfnMapping::canonical(concat!(
@@ -46,12 +61,35 @@ macro_rules! canonical_rows {
 pub(super) use canonical_rows;
 
 macro_rules! api_only_rows {
-    ($($kind:literal => $reason:literal,)+) => {
-        &[$($crate::kind_map::ApiOnlyMapping {
-            kind: $kind,
-            reason: $reason,
-        }),+]
+    (..$base:expr; $($kind:ident $($service:literal [$($operation:ident),+])* => $reason:tt,)+) => {
+        $crate::kind_map::MappingSource {
+            api_only: api_only_rows![$($kind => $reason,)+],
+            operations: &[$($($(
+                $crate::kind_map::source::operation(
+                    $service, stringify!($operation), concat!("AWS::ApiOnly::", stringify!($kind)),
+                ),
+            )+)*)+],
+            ..$base
+        }
     };
+    ($($kind:ident => $reason:tt,)+) => {
+        &[$($crate::kind_map::ApiOnlyMapping {
+            kind: concat!("AWS::ApiOnly::", stringify!($kind)),
+            reason: api_only_rows!(@reason $kind, $reason),
+        },)+]
+    };
+    (@reason $kind:ident, native) => { concat!(stringify!($kind), " is a native metadata resource absent from the pinned 1881 CloudFormation schemas; preserve its own stable identity rather than aliasing an unrelated CFN resource.") };
+    (@reason $kind:ident, no_equivalent) => { "Pinned API resource has no equivalent CFN resource or is an unspecialized polymorphic summary; do not invent a CFN kind." };
+    (@reason $kind:ident, (distinct, $identity:literal)) => {
+        concat!("Distinct API-managed ", stringify!($kind), " resource ", $identity, ". It is not the containing service, parent resource or operation execution itself; preserve this explicit resource identity rather than inventing a CFN resource type.")
+    };
+    (@reason $kind:ident, (ec2, $identity:literal)) => {
+        concat!("EC2 ", $identity, " inventory metadata or configuration with no exact pinned CFN resource type; kept separate from its referenced resources")
+    };
+    (@reason $kind:ident, (job, $identity:literal)) => {
+        concat!($identity, " metadata identifies an already-created asynchronous execution, not a declarative service configuration or underlying data; no job input/output contents are read and no job is started.")
+    };
+    (@reason $kind:ident, $reason:literal) => { $reason };
 }
 
 pub(super) use api_only_rows;

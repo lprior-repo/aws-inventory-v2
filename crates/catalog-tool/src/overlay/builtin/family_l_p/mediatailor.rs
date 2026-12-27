@@ -1,8 +1,12 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "mediatailor", &[
+    inventory!(Region "ListChannels", "Items", Id::Arn("Arn"), Next,
+        &["Arn", "ChannelName", "ChannelState"], tags: "Tags"),
+    inventory!(Region "ListSourceLocations", "Items", Id::Arn("Arn"), Next,
+        &["Arn", "SourceLocationName"], tags: "Tags"),
+];
     deny(DenyReason::Mutating) => [
         ConfigureLogsForChannel, ConfigureLogsForPlaybackConfiguration, CreateChannel,
         CreateLiveSource, CreatePrefetchSchedule, CreateProgram, CreateSourceLocation,
@@ -23,13 +27,4 @@ const GROUPS: &[Group] = decision_groups! {
     context("ResourceArn") => [ListAlerts, ListTagsForResource],
     summary => [ListFunctions, ListPlaybackConfigurations],
     context("PlaybackConfigurationName") => [ListPrefetchSchedules],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListChannels", "Items", Id::Arn("Arn"), Next,
-        &["Arn", "ChannelName", "ChannelState"], tags: "Tags"),
-    inventory!(Region "ListSourceLocations", "Items", Id::Arn("Arn"), Next,
-        &["Arn", "SourceLocationName"], tags: "Tags"),
-];
-
-define_overlay!("mediatailor", GROUPS, RESOURCES);
+}

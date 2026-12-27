@@ -20,14 +20,10 @@ pub(super) fn compile(
         || overlay.tags.is_some()
         || overlay.identity.is_some()
     {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "tag endpoint".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("tag endpoint"));
     }
     if endpoint.parents.is_empty() || endpoint.parents.len() > 64 {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "tag endpoint parents".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("tag endpoint parents"));
     }
     let parents = endpoint
         .parents
@@ -46,9 +42,9 @@ fn parent_value(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let source = super::catalog_operation(services, service, parent.operation.as_str())?;
     if source.name()? == operation.name()? {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "tag endpoint parent self-reference".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(
+            "tag endpoint parent self-reference",
+        ));
     }
     let request = match &parent.request {
         TagEndpointRequest::None => Value::Null,
@@ -112,9 +108,7 @@ fn selector(
             ids,
             path.as_str(),
         ),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path(path.as_str())),
     }
 }
 
@@ -130,16 +124,10 @@ fn resolve_shape<'a>(
     path: &str,
 ) -> Result<inventory_core::catalog::Shape<'a>, RuntimeCatalogCompileError> {
     match target {
-        Target::Shape(index) => {
-            service
-                .shape(index)?
-                .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                    path: path.to_owned(),
-                })
-        }
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        }),
+        Target::Shape(index) => service
+            .shape(index)?
+            .ok_or_else(|| RuntimeCatalogCompileError::path(path)),
+        _ => Err(RuntimeCatalogCompileError::path(path)),
     }
 }
 fn map_selector(
@@ -152,17 +140,13 @@ fn map_selector(
         service,
         shape
             .map_key()?
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            })?,
+            .ok_or_else(|| RuntimeCatalogCompileError::path(path))?,
     )?;
     model_path::string_target(
         service,
         shape
             .map_value()?
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            })?,
+            .ok_or_else(|| RuntimeCatalogCompileError::path(path))?,
     )?;
     encode::map([(1, Value::Int(1)), (2, encode::field_path(&ids))])
 }
@@ -176,9 +160,7 @@ fn list_selector(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let item = shape
         .element()?
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        })?;
+        .ok_or_else(|| RuntimeCatalogCompileError::path(path))?;
     let (key, key_target) = model_path::resolve(service, item, key)?;
     let (value, value_target) = model_path::resolve(service, item, value)?;
     model_path::string_target(service, key_target)?;
@@ -190,8 +172,6 @@ fn list_selector(
             (3, Value::Int(i64::from(key.value()))),
             (4, Value::Int(i64::from(value.value()))),
         ]),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path(path)),
     }
 }

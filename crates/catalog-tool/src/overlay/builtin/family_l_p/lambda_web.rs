@@ -1,8 +1,10 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "lambda-web", &[
+    inventory!(Region "ListWebFunctions", "functions", Id::Arn("functionArn"), LowerNext,
+    &["functionArn", "functionName", "state"]),
+];
     deny(DenyReason::Mutating) => [
         CreateWebFunction, CreateWebFunctionEndpoint, CreateWebFunctionRevision,
         DeleteResourcePolicy, DeleteWebFunction, DeleteWebFunctionEndpoint,
@@ -13,11 +15,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetResourcePolicy, GetWebAccountSettings, GetWebFunction, GetWebFunctionEndpoint,
         GetWebFunctionRevision, ListTags, ListWebFunctionEndpoints, ListWebFunctionRevisions,
     ],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListWebFunctions", "functions", Id::Arn("functionArn"), LowerNext,
-    &["functionArn", "functionName", "state"]),
-];
-
-define_overlay!("lambda-web", GROUPS, RESOURCES);
+}

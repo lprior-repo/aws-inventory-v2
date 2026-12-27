@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "marketplace-discovery";
     deny(DenyReason::ReferenceData) => [
         GetListing, GetOffer, GetOfferSet, GetOfferTerms, GetProduct, ListFulfillmentOptions,
         ListPurchaseOptions,
@@ -13,6 +11,4 @@ const GROUPS: &[Group] = decision_groups! {
     defer("Returns product reference attributes rather than caller-owned inventory resources.") => [
         ListListingAttributes,
     ],
-};
-
-define_overlay!("marketplace-discovery", GROUPS, &[]);
+}

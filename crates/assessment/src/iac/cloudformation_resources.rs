@@ -168,7 +168,10 @@ pub(super) fn type_segments(value: &str) -> (bool, bool) {
     (separated, in_segment)
 }
 
-fn declaration_for(raw_id: &str, value: &Value) -> Result<CfnDeclaration, TemplateError> {
+pub(super) fn declaration_for(
+    raw_id: &str,
+    value: &Value,
+) -> Result<CfnDeclaration, TemplateError> {
     let object = value
         .as_object()
         .ok_or(TemplateError::InvalidResourceDeclaration)?;

@@ -251,13 +251,9 @@ pub enum CheckId {
 }
 
 #[cfg(not(inventory_verus))]
-impl CheckId {
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            CheckId::StoppedWithAttachedCharges => "ec2.stopped_attached_charges",
-            CheckId::LowPeakCpuMemoryHeadroom => "ec2.low_peak_cpu_memory_headroom",
-        }
-    }
+labels! { CheckId(&self)
+    StoppedWithAttachedCharges => "ec2.stopped_attached_charges",
+    LowPeakCpuMemoryHeadroom => "ec2.low_peak_cpu_memory_headroom",
 }
 
 #[cfg(not(inventory_verus))]

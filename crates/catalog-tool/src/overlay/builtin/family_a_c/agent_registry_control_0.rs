@@ -1,5 +1,4 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 
 plans! { part_0 {
     ("GetRegistry", denied(DenyReason::Content)),
@@ -7,7 +6,7 @@ plans! { part_0 {
             class: Some(OverlayClass::Expand),
             bind: from_binding("publisherArn", "ListPublishers", "publisherArn")?,
             queryable: vec![path("publisherArn")?],
-            exclude_response_members: vec![path("domainChallenge.recordValue")?],
+            exclude_response_members: paths(&["domainChallenge.recordValue"])?,
             ..super::regional_arn("$", "publisherArn", None)?
         }),
     arn_listing("ListRegistries", "registries", "registryArn", "nextToken")?,
@@ -16,10 +15,7 @@ plans! { part_0 {
             queryable: vec![path("recordArn")?],
             ..read(
                 "items",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Selected(path("recordArn")?),
-                    IdentityField::Selected(path("publisher")?),
-                ]),
+                correlated(&[], &["recordArn", "publisher"])?,
                 Scope::Region,
                 same_token("nextToken")?,
             )?

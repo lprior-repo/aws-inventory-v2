@@ -36,9 +36,7 @@ pub(super) fn identity(
         Identity::Choice(choice) => {
             choice
                 .validate()
-                .map_err(|_| RuntimeCatalogCompileError::Path {
-                    path: "identity choice validation".to_owned(),
-                })?;
+                .map_err(|_| RuntimeCatalogCompileError::path("identity choice validation"))?;
             choice_value(choice, service, services)
         }
         Identity::CorrelatedKey(fields) => fields_value(fields, service, services),
@@ -59,9 +57,7 @@ pub(super) fn identity(
             }
             encode::map(fields)
         }
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "identity value".to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path("identity value")),
     }
 }
 
@@ -166,9 +162,7 @@ fn fields_value(
     services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if fields.is_empty() || fields.len() > 64 {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "identity fields count".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("identity fields count"));
     }
     encode::map([
         (1, Value::Int(5)),
@@ -260,9 +254,7 @@ fn field_integer_value(
     services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if minimum > maximum {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path.as_str()));
     }
     let tag = if matches!(field, IdentityField::SelectedInteger { .. }) {
         5
@@ -284,9 +276,7 @@ fn field_string_list_value(
     services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if !(1..=64).contains(&max_items) || !(1..=4096).contains(&max_item_bytes) {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path.as_str()));
     }
     encode::map([
         (1, Value::Int(7)),

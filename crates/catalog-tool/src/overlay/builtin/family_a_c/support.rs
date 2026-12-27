@@ -1,11 +1,13 @@
 use super::super::lowering;
+
 pub(super) use super::super::lowering::{deferred, denied};
 pub(super) use super::super::{name, path, service};
 pub(super) use crate::classes::DenyReason;
 pub(super) use crate::overlay::{
-    Binding, FixedValue, Identity, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
-    ServiceOverlay,
+    Binding, ExecutionBranch, FixedValue, Identity, MemberPath, NameError, OperationOverlay,
+    OverlayClass, Paginator, Scope, ServiceOverlay,
 };
+pub(super) use std::collections::BTreeMap;
 
 pub(super) fn read(
     items: &str,
@@ -29,6 +31,91 @@ pub(super) const NEXT_TOKEN_UPPER: Option<(&str, &str)> = Some(("NextToken", "Ne
 
 pub(super) type Member = &'static str;
 pub(super) type BindingSpec = (Member, Member, Member);
+
+pub(super) fn bindings(
+    values: &[(&str, &str, &str)],
+) -> Result<BTreeMap<MemberPath, Binding>, NameError> {
+    lowering::from_entries(path, path, values)
+}
+
+pub(super) fn paths(values: &[&str]) -> Result<Vec<MemberPath>, NameError> {
+    lowering::members(path, values)
+}
+
+pub(super) fn correlated(requests: &[&str], selected: &[&str]) -> Result<Identity, NameError> {
+    lowering::identity_correlated(path, requests, selected)
+}
+
+pub(super) fn fixed<const N: usize>(
+    values: [(&str, FixedValue); N],
+) -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {
+    values
+        .into_iter()
+        .map(|(member, value)| Ok((path(member)?, value)))
+        .collect()
+}
+
+pub(super) fn fixed_string(
+    member: &str,
+    value: &str,
+) -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {
+    fixed([(member, FixedValue::String(value.to_owned()))])
+}
+
+pub(super) fn fixed_flag(
+    member: &str,
+    value: bool,
+) -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {
+    fixed([(member, FixedValue::Boolean(value))])
+}
+
+pub(super) fn fixed_integer(
+    member: &str,
+    value: i64,
+) -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {
+    fixed([(member, FixedValue::Integer(value))])
+}
+
+pub(super) fn owned_strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|value| (*value).to_owned()).collect()
+}
+
+pub(super) fn fixed_strings(
+    member: &str,
+    values: &[&str],
+) -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {
+    fixed([(member, FixedValue::Strings(owned_strings(values)))])
+}
+
+pub(super) fn fixed_list(
+    member: &str,
+    values: &[&str],
+) -> Result<BTreeMap<MemberPath, FixedValue>, NameError> {
+    fixed([(
+        member,
+        FixedValue::list(values.iter().map(|v| FixedValue::String((*v).to_owned()))),
+    )])
+}
+
+pub(super) fn branches(
+    discriminators: &[&str],
+    fixed: impl Fn(&str) -> Result<BTreeMap<MemberPath, FixedValue>, NameError>,
+) -> Result<Vec<ExecutionBranch>, NameError> {
+    discriminators
+        .iter()
+        .map(|discriminator| {
+            Ok(ExecutionBranch {
+                discriminator: (*discriminator).to_owned(),
+                fixed: fixed(discriminator)?,
+                scope: Scope::Region,
+                request_region: None,
+                bind: Default::default(),
+                emission: None,
+                row_policy: None,
+            })
+        })
+        .collect()
+}
 
 pub(super) fn arn_query(
     items: &str,
@@ -135,6 +222,28 @@ pub(super) fn key_listing(
 }
 
 pub(super) use super::super::lowering::{arn, from_binding, keys};
+
+pub(super) fn expanded_correlated(
+    items: &str,
+    request: &str,
+    parent: &str,
+    bound: &str,
+    selected: &str,
+    query: &[&str],
+    paginator: Paginator,
+) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        class: Some(OverlayClass::Expand),
+        bind: from_binding(request, parent, bound)?,
+        queryable: lowering::members(path, query)?,
+        ..read(
+            items,
+            correlated(&[request], &[selected])?,
+            Scope::Region,
+            paginator,
+        )?
+    })
+}
 
 macro_rules! plans {
     ($part:ident { $($entry:expr,)+ }) => {

@@ -1,8 +1,12 @@
-use super::policy::{Group, Id, Resource};
+use super::policy::{Id, Resource};
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "mpa", &[
+    inventory!(Region "ListApprovalTeams", "ApprovalTeams", Id::Arn("Arn"), Next,
+        &["Arn", "Name", "Status"]),
+    inventory!(Region "ListIdentitySources", "IdentitySources", Id::Arn("IdentitySourceArn"), Next,
+        &["IdentitySourceArn", "IdentitySourceType", "Status"]),
+];
     deny(DenyReason::Mutating) => [
         CancelSession, CreateApprovalTeam, CreateIdentitySource, DeleteIdentitySource,
         DeleteInactiveApprovalTeamVersion, StartActiveApprovalTeamDeletion,
@@ -17,13 +21,4 @@ const GROUPS: &[Group] = decision_groups! {
     context("PolicyArn") => [ListPolicyVersions],
     context("ResourceArn") => [ListResourcePolicies, ListTagsForResource],
     context("ApprovalTeamArn") => [ListSessions],
-};
-
-const RESOURCES: &[Resource] = &[
-    inventory!(Region "ListApprovalTeams", "ApprovalTeams", Id::Arn("Arn"), Next,
-        &["Arn", "Name", "Status"]),
-    inventory!(Region "ListIdentitySources", "IdentitySources", Id::Arn("IdentitySourceArn"), Next,
-        &["IdentitySourceArn", "IdentitySourceType", "Status"]),
-];
-
-define_overlay!("mpa", GROUPS, RESOURCES);
+}

@@ -76,6 +76,16 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
+    macro_rules! labels {
+        ($name:ident($(&$borrow:ident)? $($owned:ident)?) $($variant:ident => $value:literal),+ $(,)?) => {
+            impl $name {
+                pub const fn as_str($(&$borrow)? $($owned)?) -> &'static str {
+                    match $($borrow)? $($owned)? { $(Self::$variant => $value),+ }
+                }
+            }
+        };
+    }
+
     mod live_consumer;
     mod priced_consumer;
     #[cfg(not(inventory_verus))]

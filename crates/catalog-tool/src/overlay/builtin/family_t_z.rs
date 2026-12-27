@@ -137,7 +137,7 @@ pub(super) enum Policy {
 }
 
 impl Policy {
-    fn compile(&self) -> OperationOverlay {
+    pub(super) fn compile(&self) -> OperationOverlay {
         match self {
             Self::Mutating => deny(DenyReason::Mutating),
             Self::Content => deny(DenyReason::Content),

@@ -18,9 +18,9 @@ pub(super) const CFN: &[CfnMapping<'static>] = crate::kind_map::source::canonica
 ];
 
 pub(super) const API_ONLY: &[ApiOnlyMapping<'static>] = api_only_rows![
-    "AWS::ApiOnly::MSKConfigurationRevision" => "A revision is immutable metadata within a configuration, not another CFN Configuration; the pinned CFN registry has no configuration revision type.",
-    "AWS::ApiOnly::KendraExperience" => "Index-bound hosted experience configuration has no exact type in the pinned CFN registry; endpoint metadata is not indexed search content.",
-    "AWS::ApiOnly::KendraAccessControlConfiguration" => "Pinned CFN registry has no access-control configuration kind. An index-qualified metadata identifier is not document ACL contents or a user/group profile.",
+    MSKConfigurationRevision => "A revision is immutable metadata within a configuration, not another CFN Configuration; the pinned CFN registry has no configuration revision type.",
+    KendraExperience => "Index-bound hosted experience configuration has no exact type in the pinned CFN registry; endpoint metadata is not indexed search content.",
+    KendraAccessControlConfiguration => "Pinned CFN registry has no access-control configuration kind. An index-qualified metadata identifier is not document ACL contents or a user/group profile.",
 ];
 
 pub(super) const OPERATIONS: &[OperationMapping<'static>] = operation_rows![

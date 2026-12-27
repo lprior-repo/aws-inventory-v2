@@ -23,9 +23,9 @@ pub(super) fn compile(
         .as_ref()
         .map(|classification| {
             if classification.variants.is_empty() || classification.variants.len() > 64 {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: "classification variants count".to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path(
+                    "classification variants count",
+                ));
             }
             let field_path = classification.field.as_str();
             let (fields, target) = model_path::resolve(service, item, field_path)?;
@@ -35,12 +35,12 @@ pub(super) fn compile(
                 .iter()
                 .map(|(value, kind)| {
                     if value.is_empty() || value.len() > 256 || !value.is_ascii() {
-                        return Err(RuntimeCatalogCompileError::Path {
-                            path: "classification variant value".to_owned(),
-                        });
+                        return Err(RuntimeCatalogCompileError::path(
+                            "classification variant value",
+                        ));
                     }
-                    Kind::parse(kind).map_err(|_| RuntimeCatalogCompileError::Path {
-                        path: format!("classification kind {kind}"),
+                    Kind::parse(kind).map_err(|_| {
+                        RuntimeCatalogCompileError::path(format!("classification kind {kind}"))
                     })?;
                     encode::map([
                         (1, Value::Text(value.clone())),
@@ -69,32 +69,22 @@ fn compile_projection(
     let extra = match projection {
         ResourceProjection::SensitiveMapDigest { key, .. } => {
             if key.is_empty() || key.len() > 256 {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: "projection key length".to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path("projection key length"));
             }
             let Target::Shape(index) = target else {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: path.as_str().to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path(path.as_str()));
             };
             let shape = service
                 .shape(index)?
-                .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                    path: path.as_str().to_owned(),
-                })?;
+                .ok_or_else(|| RuntimeCatalogCompileError::path(path.as_str()))?;
             if shape.kind()? != "map" {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: path.as_str().to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path(path.as_str()));
             }
             model_path::string_target(
                 service,
                 shape
                     .map_value()?
-                    .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                        path: path.as_str().to_owned(),
-                    })?,
+                    .ok_or_else(|| RuntimeCatalogCompileError::path(path.as_str()))?,
             )?;
             Some((3, Value::Text(key.clone())))
         }

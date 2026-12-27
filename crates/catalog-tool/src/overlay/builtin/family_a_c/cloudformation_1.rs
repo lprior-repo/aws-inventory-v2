@@ -1,14 +1,11 @@
 use super::support::*;
-use crate::overlay::IdentityField;
 plans! { part_1 {
     key_listing("ListGeneratedTemplates", "Summaries", "GeneratedTemplateId", "NextToken")?,
     key_listing("ListResourceScans", "ResourceScanSummaries", "ResourceScanId", "NextToken")?,
     ("ListStackResources", OperationOverlay {
             class: Some(OverlayClass::Expand),
             bind: from_binding("StackName", "ListStacks", "StackName")?,
-            exclude_response_members: vec![path(
-                "StackResourceSummaries.ResourceStatusReason",
-            )?],
+            exclude_response_members: paths(&["StackResourceSummaries.ResourceStatusReason"])?,
             queryable: vec![
                 path("LogicalResourceId")?,
                 path("PhysicalResourceId")?,
@@ -16,10 +13,7 @@ plans! { part_1 {
             ],
             ..read(
                 "StackResourceSummaries",
-                Identity::CorrelatedKey(vec![
-                    IdentityField::Request(path("StackName")?),
-                    IdentityField::Selected(path("LogicalResourceId")?),
-                ]),
+                correlated(&["StackName"], &["LogicalResourceId"])?,
                 Scope::Region,
                 same_token("NextToken")?,
             )?

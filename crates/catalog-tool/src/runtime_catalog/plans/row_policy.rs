@@ -36,9 +36,9 @@ pub(super) fn compile(
 
 fn validate_assertion_count(policy: &RowPolicy) -> Result<(), RuntimeCatalogCompileError> {
     if policy.assertions.len() > 8 {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "row policy assertions count".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(
+            "row policy assertions count",
+        ));
     }
     Ok(())
 }
@@ -141,9 +141,7 @@ fn find_parent_service<'a>(
         .filter(|review| review.service() == service_name)
         .flat_map(|review| review.callable())
         .find(|parent| parent.operation() == operation_name.as_str())
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: operation_name.as_str().to_owned(),
-        })
+        .ok_or_else(|| RuntimeCatalogCompileError::path(operation_name.as_str()))
 }
 
 fn encode_row_policy(
@@ -194,9 +192,7 @@ fn predicate_value(
             missing,
         } => {
             if *value_type != RowValueType::String {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: path.as_str().to_owned(),
-                });
+                return Err(RuntimeCatalogCompileError::path(path.as_str()));
             }
             validate(service, selected, path.as_str(), *value_type)?;
             validate(service, operation.input()?, request.as_str(), *value_type)?;
@@ -226,9 +222,7 @@ fn boolean_predicate(
     services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if operand.value_type != RowValueType::Boolean {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: operand.path.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(operand.path.as_str()));
     }
     encode::map([
         (1, Value::Int(1)),
@@ -250,9 +244,7 @@ fn string_predicate(
     services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     if operand.value_type != RowValueType::String {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: operand.path.as_str().to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(operand.path.as_str()));
     }
     encode::map([
         (1, Value::Int(tag)),
@@ -303,9 +295,7 @@ fn validate(
         (RowValueType::String, "string" | "enum")
         | (RowValueType::Boolean, "boolean")
         | (RowValueType::Structure, "structure" | "union") => Ok(()),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path(path)),
     }
 }
 

@@ -1,5 +1,4 @@
 use super::support::*;
-use std::collections::BTreeMap;
 
 const MESH: &[&str] = &["meshName", "meshOwner"];
 
@@ -10,21 +9,13 @@ fn expand_arn(
     arn: &str,
     paging: Option<(&str, &str)>,
 ) -> Result<OperationOverlay, NameError> {
-    let bind = members
+    let entries = members
         .iter()
-        .map(|member| {
-            Ok((
-                path(member)?,
-                Binding::From {
-                    operation: name(parent)?,
-                    path: path(member)?,
-                },
-            ))
-        })
-        .collect::<Result<BTreeMap<_, _>, NameError>>()?;
+        .map(|member| (*member, parent, *member))
+        .collect::<Vec<_>>();
     Ok(OperationOverlay {
         class: Some(OverlayClass::Expand),
-        bind,
+        bind: bindings(&entries)?,
         queryable: vec![path(arn)?],
         ..super::regional_arn(items, arn, paging)?
     })

@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "partnercentral-channel";
     deny(DenyReason::Mutating) => [
         AcceptChannelHandshake, CancelChannelHandshake, CancelChannelContract,
         CreateChannelHandshake, CreateChannelContract, CreateProgramManagementAccount,
@@ -17,6 +15,4 @@ const GROUPS: &[Group] = decision_groups! {
     defer("Channel-contract responses are secret-bearing and have no reviewed metadata-only inventory projection.") => [
         GetChannelContract, ListChannelContracts,
     ],
-};
-
-define_overlay!("partnercentral-channel", GROUPS, &[]);
+}

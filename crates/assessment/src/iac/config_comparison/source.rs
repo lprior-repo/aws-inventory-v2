@@ -309,13 +309,19 @@ fn visit_source_declarations<'a, 'preview, 'source>(
                 SourceKind::CloudFormation,
             );
             visit_cloudformation_associations(artifact, repository, revision, selected, |row| {
-                visit_cfn_association(row, SourceKind::CloudFormation, matcher, provenance_index);
+                visit_association(
+                    row,
+                    SourceKind::CloudFormation,
+                    matcher,
+                    provenance_index,
+                    cfn_key,
+                );
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
         DeclaredConfigPreviewInput::Cdk { manifest, files } => {
             visit_cdk_associations(manifest, files, repository, revision, provenance, |row| {
-                visit_cfn_association(row, SourceKind::Cdk, matcher, provenance_index);
+                visit_association(row, SourceKind::Cdk, matcher, provenance_index, cfn_key);
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
@@ -328,7 +334,13 @@ fn visit_source_declarations<'a, 'preview, 'source>(
                 SourceKind::Terraform,
             );
             visit_terraform_associations(artifact, repository, revision, selected, |row| {
-                visit_terraform_association(row, SourceKind::Terraform, matcher, provenance_index);
+                visit_association(
+                    row,
+                    SourceKind::Terraform,
+                    matcher,
+                    provenance_index,
+                    terraform_key,
+                );
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
@@ -341,7 +353,13 @@ fn visit_source_declarations<'a, 'preview, 'source>(
                 SourceKind::OpenTofu,
             );
             visit_opentofu_associations(artifact, repository, revision, selected, |row| {
-                visit_terraform_association(row, SourceKind::OpenTofu, matcher, provenance_index);
+                visit_association(
+                    row,
+                    SourceKind::OpenTofu,
+                    matcher,
+                    provenance_index,
+                    terraform_key,
+                );
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
@@ -354,7 +372,13 @@ fn visit_source_declarations<'a, 'preview, 'source>(
                 SourceKind::Pulumi,
             );
             visit_pulumi_associations(artifact, repository, revision, selected, |row| {
-                visit_pulumi_association(row, SourceKind::Pulumi, matcher, provenance_index);
+                visit_association(
+                    row,
+                    SourceKind::Pulumi,
+                    matcher,
+                    provenance_index,
+                    pulumi_key,
+                );
             })
             .map_err(|_| ConfigComparisonError::SourceAssociationInvalid)?;
         }
@@ -362,15 +386,16 @@ fn visit_source_declarations<'a, 'preview, 'source>(
     Ok(())
 }
 
-fn visit_cfn_association<'declaration, 'path, 'source, 'preview, 'artifact>(
-    association: DeclarationAssociation<'declaration, 'path, 'source, CfnDeclaration>,
+fn visit_association<'declaration, 'path, 'source, 'preview, 'artifact, D>(
+    association: DeclarationAssociation<'declaration, 'path, 'source, D>,
     kind: SourceKind,
     matcher: &AssociationMatcher<'preview, 'artifact>,
     provenance: &ProvenanceIndex<'_>,
+    key: impl for<'id, 'file> Fn(&'id D, SourceKind, &'file str) -> DeclarationKey<'id, 'file>,
 ) {
     match association {
         DeclarationAssociation::SourceLinked(linked) => matcher.associate(
-            cfn_key(linked.declaration(), linked.kind(), linked.source().path),
+            key(linked.declaration(), linked.kind(), linked.source().path),
             Arc::new(DeclarationSourceAssociation::SourceLinked {
                 source: ComparisonSource::from_key(linked.source(), linked.kind()),
             }),
@@ -380,57 +405,7 @@ fn visit_cfn_association<'declaration, 'path, 'source, 'preview, 'artifact>(
             declaration,
             artifact_path,
         } => matcher.associate(
-            cfn_key(declaration, kind, artifact_path),
-            unknown_association(DeclarationSourceUnknownReason::ProvenanceUnbound),
-            provenance.is_ambiguous(kind, artifact_path),
-        ),
-    }
-}
-
-fn visit_terraform_association<'declaration, 'path, 'source, 'preview, 'artifact>(
-    association: DeclarationAssociation<'declaration, 'path, 'source, TfResource>,
-    kind: SourceKind,
-    matcher: &AssociationMatcher<'preview, 'artifact>,
-    provenance: &ProvenanceIndex<'_>,
-) {
-    match association {
-        DeclarationAssociation::SourceLinked(linked) => matcher.associate(
-            terraform_key(linked.declaration(), linked.kind()),
-            Arc::new(DeclarationSourceAssociation::SourceLinked {
-                source: ComparisonSource::from_key(linked.source(), linked.kind()),
-            }),
-            provenance.is_ambiguous(linked.kind(), linked.source().path),
-        ),
-        DeclarationAssociation::SourceUnknown {
-            declaration,
-            artifact_path,
-        } => matcher.associate(
-            terraform_key(declaration, kind),
-            unknown_association(DeclarationSourceUnknownReason::ProvenanceUnbound),
-            provenance.is_ambiguous(kind, artifact_path),
-        ),
-    }
-}
-
-fn visit_pulumi_association<'declaration, 'path, 'source, 'preview, 'artifact>(
-    association: DeclarationAssociation<'declaration, 'path, 'source, PulumiResource>,
-    kind: SourceKind,
-    matcher: &AssociationMatcher<'preview, 'artifact>,
-    provenance: &ProvenanceIndex<'_>,
-) {
-    match association {
-        DeclarationAssociation::SourceLinked(linked) => matcher.associate(
-            pulumi_key(linked.declaration(), linked.kind()),
-            Arc::new(DeclarationSourceAssociation::SourceLinked {
-                source: ComparisonSource::from_key(linked.source(), linked.kind()),
-            }),
-            provenance.is_ambiguous(linked.kind(), linked.source().path),
-        ),
-        DeclarationAssociation::SourceUnknown {
-            declaration,
-            artifact_path,
-        } => matcher.associate(
-            pulumi_key(declaration, kind),
+            key(declaration, kind, artifact_path),
             unknown_association(DeclarationSourceUnknownReason::ProvenanceUnbound),
             provenance.is_ambiguous(kind, artifact_path),
         ),
@@ -530,7 +505,11 @@ fn cfn_key<'id, 'path>(
     }
 }
 
-fn terraform_key(declaration: &TfResource, kind: SourceKind) -> DeclarationKey<'_, '_> {
+fn terraform_key<'id, 'path>(
+    declaration: &'id TfResource,
+    kind: SourceKind,
+    _: &'path str,
+) -> DeclarationKey<'id, 'path> {
     DeclarationKey {
         kind,
         id: declaration.address(),
@@ -540,7 +519,11 @@ fn terraform_key(declaration: &TfResource, kind: SourceKind) -> DeclarationKey<'
     }
 }
 
-fn pulumi_key(declaration: &PulumiResource, kind: SourceKind) -> DeclarationKey<'_, '_> {
+fn pulumi_key<'id, 'path>(
+    declaration: &'id PulumiResource,
+    kind: SourceKind,
+    _: &'path str,
+) -> DeclarationKey<'id, 'path> {
     DeclarationKey {
         kind,
         id: declaration.urn().key(),

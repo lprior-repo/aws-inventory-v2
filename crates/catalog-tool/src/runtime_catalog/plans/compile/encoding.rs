@@ -178,9 +178,7 @@ fn find_operation<'a>(
                 }
             },
         )?
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: name.to_owned(),
-        })
+        .ok_or_else(|| RuntimeCatalogCompileError::path(name))
 }
 
 fn resolve_item_target(
@@ -199,14 +197,10 @@ fn modeled_selection_kind(
         inventory_core::catalog::Target::Prelude(kind) => kind,
         inventory_core::catalog::Target::Shape(index) => service
             .shape(index)?
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: "item target".to_owned(),
-            })?
+            .ok_or_else(|| RuntimeCatalogCompileError::path("item target"))?
             .kind()?,
         _ => {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: "item target".to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path("item target"));
         }
     };
     Ok(match kind {
@@ -230,9 +224,7 @@ fn item_is_scalar_or_identifier_only(
     };
     let shape = service
         .shape(index)?
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: "item target".to_owned(),
-        })?;
+        .ok_or_else(|| RuntimeCatalogCompileError::path("item target"))?;
     let kind = shape.kind()?;
     if is_scalar_kind(kind) {
         return Ok(true);

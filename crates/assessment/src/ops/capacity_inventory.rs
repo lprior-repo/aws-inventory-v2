@@ -211,12 +211,9 @@ pub struct CapacityResource {
 }
 
 impl CapacityResource {
-    pub fn key(&self) -> &ResourceKey {
-        &self.key
-    }
-
-    pub const fn unit(&self) -> CapacityUnit {
-        self.unit
+    read_fields! {
+        borrow key: &ResourceKey;
+        const_value unit: CapacityUnit;
     }
 
     pub const fn measure(&self, measure: CapacityMeasure) -> Option<u64> {

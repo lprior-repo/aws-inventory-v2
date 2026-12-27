@@ -236,11 +236,9 @@ impl InheritanceCandidate {
     pub fn direct_candidate(&self) -> Option<&DirectCandidate> {
         self.direct_candidate.as_ref()
     }
-    pub const fn origin(&self) -> CandidateOrigin {
-        self.origin
-    }
-    pub fn hops(&self) -> &[InheritanceHop] {
-        &self.hops
+    read_fields! {
+        const_value origin: CandidateOrigin;
+        borrow hops: &[InheritanceHop];
     }
 }
 

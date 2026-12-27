@@ -2145,39 +2145,47 @@ fn json_string<'a>(value: &'a Value, field: &'static str) -> Result<&'a str, Jso
         .ok_or(JsonError::InvalidField(field))
 }
 
+fn ranked_field(value: &Value, field: &'static str, known: &[&str]) -> Result<u8, JsonError> {
+    let value = json_string(value, field)?;
+    u8::try_from(
+        known
+            .iter()
+            .position(|known| *known == value)
+            .unwrap_or(known.len()),
+    )
+    .map_err(|_| JsonError::InvalidField(field))
+}
+
 fn json_coverage_rank(value: &Value) -> Result<u8, JsonError> {
-    Ok(match json_string(value, "coverage")? {
-        "fresh" => 0,
-        "partial" => 1,
-        "stale" => 2,
-        "unreadable" => 3,
-        "no_coverage" => 4,
-        _ => 5,
-    })
+    ranked_field(
+        value,
+        "coverage",
+        &["fresh", "partial", "stale", "unreadable", "no_coverage"],
+    )
 }
 
 fn json_reason_rank(value: &Value) -> Result<u8, JsonError> {
-    Ok(match json_string(value, "reason")? {
-        "field_absent" => 0,
-        "partial_coverage" => 1,
-        "stale_window" => 2,
-        "source_unreadable" => 3,
-        "rule_version_mismatch" => 4,
-        "suppression_expired" => 5,
-        "none" => 6,
-        _ => 7,
-    })
+    ranked_field(
+        value,
+        "reason",
+        &[
+            "field_absent",
+            "partial_coverage",
+            "stale_window",
+            "source_unreadable",
+            "rule_version_mismatch",
+            "suppression_expired",
+            "none",
+        ],
+    )
 }
 
 fn json_basis_rank(value: &Value) -> Result<u8, JsonError> {
-    Ok(match json_string(value, "state")? {
-        "absent" => 0,
-        "known_zero" => 1,
-        "gross" => 2,
-        "incremental" => 3,
-        "uncertain" => 4,
-        _ => 5,
-    })
+    ranked_field(
+        value,
+        "state",
+        &["absent", "known_zero", "gross", "incremental", "uncertain"],
+    )
 }
 
 fn json_basis_micros(value: &Value) -> Result<u64, JsonError> {
@@ -2696,50 +2704,48 @@ fn increment(count: &mut u64, field: &'static str) -> Result<(), JsonError> {
     Ok(())
 }
 
-fn resource_denominator_counts(
-    coverage: &Map<String, Value>,
+fn known_denominator<'a>(
+    coverage: &'a Map<String, Value>,
     field: &'static str,
-) -> Result<Option<(u64, u64)>, JsonError> {
+) -> Result<Option<&'a Map<String, Value>>, JsonError> {
     let value = coverage.get(field).ok_or(JsonError::InvalidField(field))?;
     if value.is_null() {
         return Ok(None);
     }
     let value = value.as_object().ok_or(JsonError::InvalidField(field))?;
     match value.get("state").and_then(Value::as_str) {
-        Some("known") => Ok(Some((
-            value
-                .get("eligible")
-                .and_then(Value::as_u64)
-                .ok_or(JsonError::InvalidField(field))?,
-            value
-                .get("observed")
-                .and_then(Value::as_u64)
-                .ok_or(JsonError::InvalidField(field))?,
-        ))),
+        Some("known") => Ok(Some(value)),
         Some("unknown") => Ok(None),
         _ => Err(JsonError::InvalidField(field)),
     }
+}
+
+fn resource_denominator_counts(
+    coverage: &Map<String, Value>,
+    field: &'static str,
+) -> Result<Option<(u64, u64)>, JsonError> {
+    let Some(value) = known_denominator(coverage, field)? else {
+        return Ok(None);
+    };
+    Ok(Some((
+        require_value(value, "eligible", Value::as_u64)
+            .map_err(|_| JsonError::InvalidField(field))?,
+        require_value(value, "observed", Value::as_u64)
+            .map_err(|_| JsonError::InvalidField(field))?,
+    )))
 }
 
 fn scope_denominator_count(
     coverage: &Map<String, Value>,
     field: &'static str,
 ) -> Result<Option<u64>, JsonError> {
-    let value = coverage.get(field).ok_or(JsonError::InvalidField(field))?;
-    if value.is_null() {
+    let Some(value) = known_denominator(coverage, field)? else {
         return Ok(None);
-    }
-    let value = value.as_object().ok_or(JsonError::InvalidField(field))?;
-    match value.get("state").and_then(Value::as_str) {
-        Some("known") => Ok(Some(
-            value
-                .get("expected")
-                .and_then(Value::as_u64)
-                .ok_or(JsonError::InvalidField(field))?,
-        )),
-        Some("unknown") => Ok(None),
-        _ => Err(JsonError::InvalidField(field)),
-    }
+    };
+    Ok(Some(
+        require_value(value, "expected", Value::as_u64)
+            .map_err(|_| JsonError::InvalidField(field))?,
+    ))
 }
 
 fn validate_resource_coverage(value: &Value) -> Result<(), JsonError> {
@@ -2761,44 +2767,41 @@ fn validate_resource_coverage(value: &Value) -> Result<(), JsonError> {
 }
 
 fn validate_scope_outcome(value: &Value) -> Result<(), JsonError> {
-    let object = object(value, "scopes[]")?;
-    if object.len() != 3 {
-        return Err(JsonError::InvalidField("scopes[]"));
-    }
-    validate_scope_key(
-        object
-            .get("scope")
-            .ok_or(JsonError::InvalidField("scope"))?,
-    )?;
-    let outcome = object
-        .get("outcome")
-        .and_then(Value::as_str)
-        .ok_or(JsonError::InvalidField("outcome"))?;
-    if outcome.is_empty() {
-        return Err(JsonError::InvalidField("outcome"));
-    }
-    require_bytes_bounded(object, "evidence_source", MAX_SOURCE_LINK_BYTES)
+    validate_scope_row(value, "scopes[]", 3, false)
 }
 
 fn validate_scope_explanation(value: &Value) -> Result<(), JsonError> {
-    let object = object(value, "explanations[]")?;
-    if object.len() != 4 {
-        return Err(JsonError::InvalidField("explanations[]"));
+    validate_scope_row(value, "explanations[]", 4, true)
+}
+
+fn validate_scope_row(
+    value: &Value,
+    field: &'static str,
+    expected_len: usize,
+    explanation: bool,
+) -> Result<(), JsonError> {
+    let object = object(value, field)?;
+    if object.len() != expected_len {
+        return Err(JsonError::InvalidField(field));
     }
     validate_scope_key(
         object
             .get("scope")
             .ok_or(JsonError::InvalidField("scope"))?,
     )?;
-    let outcome = object
+    if object
         .get("outcome")
         .and_then(Value::as_str)
-        .ok_or(JsonError::InvalidField("outcome"))?;
-    if outcome.is_empty() {
+        .is_none_or(str::is_empty)
+    {
         return Err(JsonError::InvalidField("outcome"));
     }
     require_bytes_bounded(object, "evidence_source", MAX_SOURCE_LINK_BYTES)?;
-    require_bytes_bounded(object, "explanation", MAX_SCOPE_EXPLANATION_BYTES)
+    if explanation {
+        require_bytes_bounded(object, "explanation", MAX_SCOPE_EXPLANATION_BYTES)
+    } else {
+        Ok(())
+    }
 }
 
 fn validate_finding(value: &Value, expected_rank: FindingRank) -> Result<(), JsonError> {
@@ -2872,15 +2875,10 @@ fn provenance_observation_matches(provenance: &Value, envelope: &Value) -> bool 
     .all(|field| observation.get(field) == envelope.get(field))
 }
 
-fn bounded_byte_array<const N: usize>(
-    object: &Map<String, Value>,
+fn byte_array<const N: usize>(
+    values: &[Value],
     field: &'static str,
 ) -> Result<([u8; N], usize), JsonError> {
-    let values = object
-        .get(field)
-        .and_then(Value::as_array)
-        .filter(|values| !values.is_empty() && values.len() <= N)
-        .ok_or(JsonError::InvalidField(field))?;
     let mut bytes = [0; N];
     for (slot, value) in bytes.iter_mut().zip(values) {
         *slot = value
@@ -2889,6 +2887,17 @@ fn bounded_byte_array<const N: usize>(
             .ok_or(JsonError::InvalidField(field))?;
     }
     Ok((bytes, values.len()))
+}
+
+fn bounded_byte_array<const N: usize>(
+    object: &Map<String, Value>,
+    field: &'static str,
+) -> Result<([u8; N], usize), JsonError> {
+    let values = require_array(object, field)?;
+    if values.is_empty() || values.len() > N {
+        return Err(JsonError::InvalidField(field));
+    }
+    byte_array(values, field)
 }
 
 fn validate_provenance(value: &Value) -> Result<(), JsonError> {
@@ -3026,24 +3035,8 @@ fn parse_reason_code(value: &str) -> Result<ReasonCode, JsonError> {
 }
 
 fn expected_next_action(envelope: &Map<String, Value>) -> Option<&'static str> {
-    let coverage = match envelope.get("coverage")?.as_str()? {
-        "fresh" => CoverageClass::Fresh,
-        "stale" => CoverageClass::Stale,
-        "partial" => CoverageClass::Partial,
-        "no_coverage" => CoverageClass::NoCoverage,
-        "unreadable" => CoverageClass::Unreadable,
-        _ => return None,
-    };
-    let reason = match envelope.get("reason")?.as_str()? {
-        "field_absent" => ReasonCode::FieldAbsent,
-        "partial_coverage" => ReasonCode::PartialCoverage,
-        "stale_window" => ReasonCode::StaleWindow,
-        "source_unreadable" => ReasonCode::SourceUnreadable,
-        "rule_version_mismatch" => ReasonCode::RuleVersionMismatch,
-        "suppression_expired" => ReasonCode::SuppressionExpired,
-        "none" => ReasonCode::None,
-        _ => return None,
-    };
+    let coverage = parse_coverage_class(envelope.get("coverage")?.as_str()?).ok()?;
+    let reason = parse_reason_code(envelope.get("reason")?.as_str()?).ok()?;
     let basis = parse_amount_basis(envelope.get("amount_basis")?)?;
     let context = parse_evidence_context(envelope.get("context")?)?;
     let derived = Envelope::new(context, coverage, reason, 0, 0, basis).ok()?;
@@ -3266,19 +3259,11 @@ fn fixed_byte_array<const N: usize>(
     object: &Map<String, Value>,
     field: &'static str,
 ) -> Result<[u8; N], JsonError> {
-    let bytes = object
-        .get(field)
-        .and_then(Value::as_array)
-        .filter(|bytes| bytes.len() == N)
-        .ok_or(JsonError::InvalidField(field))?;
-    let mut result = [0; N];
-    for (slot, byte) in result.iter_mut().zip(bytes) {
-        *slot = byte
-            .as_u64()
-            .and_then(|value| u8::try_from(value).ok())
-            .ok_or(JsonError::InvalidField(field))?;
+    let values = require_array(object, field)?;
+    if values.len() != N {
+        return Err(JsonError::InvalidField(field));
     }
-    Ok(result)
+    byte_array(values, field).map(|(bytes, _)| bytes)
 }
 
 fn require_scope_denominator(
@@ -3334,28 +3319,27 @@ fn require_denominator(
     }
 }
 
-fn require_string(object: &Map<String, Value>, field: &'static str) -> Result<(), JsonError> {
+fn require_value<'a, T>(
+    object: &'a Map<String, Value>,
+    field: &'static str,
+    parse: impl FnOnce(&'a Value) -> Option<T>,
+) -> Result<T, JsonError> {
     object
         .get(field)
-        .and_then(Value::as_str)
-        .map(|_| ())
+        .and_then(parse)
         .ok_or(JsonError::InvalidField(field))
+}
+
+fn require_string(object: &Map<String, Value>, field: &'static str) -> Result<(), JsonError> {
+    require_value(object, field, Value::as_str).map(|_| ())
 }
 
 fn require_bool(object: &Map<String, Value>, field: &'static str) -> Result<(), JsonError> {
-    object
-        .get(field)
-        .and_then(Value::as_bool)
-        .map(|_| ())
-        .ok_or(JsonError::InvalidField(field))
+    require_value(object, field, Value::as_bool).map(|_| ())
 }
 
 fn require_u64(object: &Map<String, Value>, field: &'static str) -> Result<(), JsonError> {
-    object
-        .get(field)
-        .and_then(Value::as_u64)
-        .map(|_| ())
-        .ok_or(JsonError::InvalidField(field))
+    require_value(object, field, Value::as_u64).map(|_| ())
 }
 
 fn require_array<'a>(

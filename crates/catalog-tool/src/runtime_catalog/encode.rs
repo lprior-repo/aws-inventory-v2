@@ -51,14 +51,10 @@ pub(super) fn extension(
     ])?;
     let encoded = inventory_core::record::Record::encode(&extension)?;
     let reviewed = inventory_core::catalog::runtime::compiled_inputs_sha256(encoded.root())
-        .map_err(|_| RuntimeCatalogCompileError::Path {
-            path: "extension sha256".to_owned(),
-        })?;
+        .map_err(|_| RuntimeCatalogCompileError::path("extension sha256"))?;
     let receipt = super::provenance::encode(sources, kinds, reviewed)?;
     let Value::Map(fields) = &mut extension else {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "extension map".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("extension map"));
     };
     fields.insert(Key::Field(FieldId::new(7)?), receipt);
     Ok(extension)
@@ -110,18 +106,14 @@ pub(super) fn path(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let segments = path.split('.').collect::<Vec<_>>();
     if segments.is_empty() {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path));
     }
     let ids = segments
         .iter()
         .map(|segment| services.field_id(segment))
         .collect::<Result<Vec<_>, _>>()?;
     if ids.len() > 8 {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path));
     }
     Ok(field_path(&ids))
 }

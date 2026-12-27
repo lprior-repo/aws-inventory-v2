@@ -1,8 +1,6 @@
-use super::policy::Group;
 use crate::classes::DenyReason;
 
-use crate::overlay::{NameError, ServiceOverlay};
-const GROUPS: &[Group] = decision_groups! {
+define_overlay! { "partnercentral-benefits";
     deny(DenyReason::Mutating) => [
         AmendBenefitApplication, AssociateBenefitApplicationResource, CancelBenefitApplication,
         CreateBenefitApplication, DisassociateBenefitApplicationResource, RecallBenefitApplication,
@@ -12,6 +10,4 @@ const GROUPS: &[Group] = decision_groups! {
         GetBenefit, GetBenefitAllocation, GetBenefitApplication, ListBenefitAllocations,
         ListBenefitApplications, ListBenefits, ListTagsForResource,
     ],
-};
-
-define_overlay!("partnercentral-benefits", GROUPS, &[]);
+}

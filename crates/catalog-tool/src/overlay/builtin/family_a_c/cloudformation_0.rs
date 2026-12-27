@@ -2,10 +2,7 @@ use super::support::*;
 
 plans! { part_0 {
     ("DescribeStacks", OperationOverlay {
-            exclude_response_members: vec![
-                path("Stacks.Parameters.ParameterValue")?,
-                path("Stacks.Outputs.OutputValue")?,
-            ],
+            exclude_response_members: paths(&["Stacks.Parameters.ParameterValue", "Stacks.Outputs.OutputValue"])?,
             ..read(
                 "Stacks",
                 Identity::Key(vec![path("StackId")?]),

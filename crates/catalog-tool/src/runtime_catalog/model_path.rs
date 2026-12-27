@@ -16,9 +16,7 @@ pub(super) fn map_path_error<T>(
 ) -> Result<T, RuntimeCatalogCompileError> {
     result.map_err(|error| match error {
         RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
-            RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            }
+            RuntimeCatalogCompileError::path(path)
         }
         error => error,
     })
@@ -31,9 +29,7 @@ pub(super) fn resolve(
 ) -> Result<(Vec<FieldId>, Target), RuntimeCatalogCompileError> {
     let segments = path.split('.').collect::<Vec<_>>();
     if segments.is_empty() || segments.len() > 8 || segments.iter().any(|part| part.is_empty()) {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path));
     }
     let mut fields = Vec::with_capacity(segments.len());
     let result = segments.iter().try_for_each(|segment| {
@@ -46,9 +42,7 @@ pub(super) fn resolve(
     match result {
         Ok(()) => Ok((fields, target)),
         Err(RuntimeCatalogCompileError::Path { path: _ }) => {
-            Err(RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            })
+            Err(RuntimeCatalogCompileError::path(path))
         }
         Err(error) => Err(error),
     }
@@ -61,17 +55,13 @@ pub(super) fn terminal_member<'a>(
 ) -> Result<(Vec<FieldId>, inventory_core::catalog::Member<'a>), RuntimeCatalogCompileError> {
     let segments = path.split('.').collect::<Vec<_>>();
     if segments.is_empty() || segments.len() > 8 {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: path.to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path(path));
     }
     let result = terminal_member_segments(service, target, &segments);
     match result {
         Ok(value) => Ok(value),
         Err(RuntimeCatalogCompileError::Path { path: _ }) => {
-            Err(RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            })
+            Err(RuntimeCatalogCompileError::path(path))
         }
         Err(error) => Err(error),
     }
@@ -84,9 +74,7 @@ fn terminal_member_segments<'a>(
 ) -> Result<(Vec<FieldId>, inventory_core::catalog::Member<'a>), RuntimeCatalogCompileError> {
     let (head, tail) = segments
         .split_first()
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: "terminal_member_segments".to_owned(),
-        })?;
+        .ok_or_else(|| RuntimeCatalogCompileError::path("terminal_member_segments"))?;
     let current = member(shape_for(service, target)?, head)?;
     if tail.is_empty() {
         return Ok((vec![current.id], current));
@@ -104,13 +92,9 @@ pub(super) fn optional_resolve(
     for segment in path.split('.') {
         count = count
             .checked_add(1)
-            .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            })?;
+            .ok_or_else(|| RuntimeCatalogCompileError::path(path))?;
         if count > 8 || segment.is_empty() {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: path.to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path(path));
         }
         let Some(next) = optional_member(service, target, segment)? else {
             return Ok(None);
@@ -128,9 +112,9 @@ fn optional_member(
     if kind(service, target)? == "list" {
         let element = list_element(service, target)?;
         if kind(service, element)? != "structure" {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: "optional_resolve list element is not a structure".to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path(
+                "optional_resolve list element is not a structure",
+            ));
         }
         target = element;
     }
@@ -141,9 +125,9 @@ fn optional_member(
         }
         "structure" | "union" => {}
         kind => {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: format!("optional_resolve kind {kind}"),
-            });
+            return Err(RuntimeCatalogCompileError::path(format!(
+                "optional_resolve kind {kind}"
+            )));
         }
     }
     shape_for(service, target)?
@@ -165,14 +149,10 @@ pub(super) fn list_element(
 ) -> Result<Target, RuntimeCatalogCompileError> {
     let list = shape_for(service, target)?;
     if list.kind()? != "list" {
-        return Err(RuntimeCatalogCompileError::Path {
-            path: "list_element kind".to_owned(),
-        });
+        return Err(RuntimeCatalogCompileError::path("list_element kind"));
     }
     list.element()?
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: "list_element element".to_owned(),
-        })
+        .ok_or_else(|| RuntimeCatalogCompileError::path("list_element element"))
 }
 
 pub(super) fn kind(
@@ -182,9 +162,7 @@ pub(super) fn kind(
     match target {
         Target::Prelude(kind) => Ok(kind),
         Target::Shape(_) => Ok(shape_for(service, target)?.kind()?),
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "kind target".to_owned(),
-        }),
+        _ => Err(RuntimeCatalogCompileError::path("kind target")),
     }
 }
 
@@ -196,17 +174,15 @@ pub(super) fn string_target(
         Target::Prelude(kind) => kind,
         Target::Shape(_) => kind(service, target)?,
         _ => {
-            return Err(RuntimeCatalogCompileError::Path {
-                path: "string_target target".to_owned(),
-            });
+            return Err(RuntimeCatalogCompileError::path("string_target target"));
         }
     };
     if matches!(kind, "string" | "enum") {
         Ok(())
     } else {
-        Err(RuntimeCatalogCompileError::Path {
-            path: format!("string_target kind {kind}"),
-        })
+        Err(RuntimeCatalogCompileError::path(format!(
+            "string_target kind {kind}"
+        )))
     }
 }
 
@@ -215,16 +191,10 @@ fn shape_for<'a>(
     target: Target,
 ) -> Result<Shape<'a>, RuntimeCatalogCompileError> {
     match target {
-        Target::Shape(index) => {
-            service
-                .shape(index)?
-                .ok_or_else(|| RuntimeCatalogCompileError::Path {
-                    path: "shape_for index".to_owned(),
-                })
-        }
-        _ => Err(RuntimeCatalogCompileError::Path {
-            path: "shape_for target".to_owned(),
-        }),
+        Target::Shape(index) => service
+            .shape(index)?
+            .ok_or_else(|| RuntimeCatalogCompileError::path("shape_for index")),
+        _ => Err(RuntimeCatalogCompileError::path("shape_for target")),
     }
 }
 
@@ -244,7 +214,5 @@ fn member<'a>(
             }
             Ok(Some(candidate))
         })?
-        .ok_or_else(|| RuntimeCatalogCompileError::Path {
-            path: "member name".to_owned(),
-        })
+        .ok_or_else(|| RuntimeCatalogCompileError::path("member name"))
 }

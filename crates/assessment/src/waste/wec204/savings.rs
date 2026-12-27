@@ -29,10 +29,10 @@ impl SavingsAmountBuffer {
     }
 
     pub fn as_str(&self) -> &str {
-        match self.text.get(..self.len) {
-            Some(bytes) => std::str::from_utf8(bytes).unwrap_or(""),
-            None => "",
-        }
+        self.text
+            .get(..self.len)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .unwrap_or("")
     }
 }
 
@@ -286,11 +286,8 @@ pub fn consume_publications<'a>(
         .try_reserve_exact(publications.len())
         .map_err(|_| ConsumerError::Intake(IntakeError::AllocationFailed))?;
     for (index, &publication) in publications.iter().enumerate() {
-        if matches!(publication, Publication::Priced(_)) {
-            return Err(ConsumerError::MissingPriceAuthority);
-        }
         let Publication::Unpriced(row) = publication else {
-            unreachable!();
+            return Err(ConsumerError::MissingPriceAuthority);
         };
         if publications.iter().take(index).any(|previous| {
             matches!(previous, Publication::Unpriced(previous_row)
