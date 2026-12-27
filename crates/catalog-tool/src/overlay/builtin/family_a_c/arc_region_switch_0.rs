@@ -5,7 +5,6 @@ plans! { part_0 {
     arn_listing("ListPlansInRegion", "plans", "arn", "nextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     ApprovePlanExecutionStep, CancelPlanExecution, CreatePlan, DeletePlan, GetPlan,
     GetPlanEvaluationStatus, GetPlanExecution, GetPlanInRegion, ListPlanExecutionEvents,

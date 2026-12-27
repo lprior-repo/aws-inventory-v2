@@ -1,7 +1,6 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// Stable check IDs — one per policy slice. Never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -9,7 +8,6 @@ pub enum CheckId {
     IdleAsyncEndpoint,
 }
 
-/// Reviewable, deterministic policy contract for each stable WML04 check.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyDescriptor {
@@ -24,7 +22,6 @@ pub struct PolicyDescriptor {
     pub remediation: &'static str,
 }
 
-/// The sole table for the independent ML waste policies.
 pub const POLICY_TABLE: [PolicyDescriptor; 2] = [
     PolicyDescriptor {
         id: CheckId::GpuInferenceHeadroom,
@@ -76,42 +73,24 @@ impl CheckId {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkloadKind {
-    /// GPU inference workload: eligible only for the headroom check.
     GpuInference,
-    /// Async (serverless / provisioned-concurrency) inference workload:
-    /// eligible only for the idle-endpoint check.
     AsyncEndpoint,
-    /// Anything else: eligible for neither check.
     Other,
 }
 
-/// Per-workload evidence. Absence means unknown, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkloadEvidence {
     pub workload_kind: WorkloadKind,
-    /// Invocations observed over the lookback window (requests).
     pub observed_invocations: Option<i128>,
-    /// Lookback window length (hours).
     pub lookback_hours: Option<i128>,
-    /// GPU inference only: GPU utilization percent observations present.
     pub gpu_utilization_observed: bool,
-    /// GPU inference only: peak observed GPU utilization percent.
     pub peak_gpu_utilization_percent: Option<i128>,
-    /// GPU inference only: minimum observed GPU utilization percent.
     pub min_gpu_utilization_percent: Option<i128>,
-    /// Async endpoint only: valid CloudWatch invocation count observation
-    /// covers the same complete lookback interval as metered endpoint-hours.
     pub endpoint_invocations_observed: bool,
-    /// Async endpoint only: metered endpoint-hours over the window.
     pub endpoint_hours: Option<i128>,
-    /// Async endpoint only: retention/protection blocks cleanup guidance.
     pub retention_protection: bool,
-    /// Bound instance type digest of the deployed resource, when available.
-    /// Required for the EC2 GPU quote path; endpoint pricing requires its own
-    /// SageMaker rate binding at the consumer boundary.
     pub instance_type_digest: Option<[u8; 32]>,
-    /// Deployed resource identity digest.
     pub deployed_resource_digest: Option<[u8; 32]>,
 }
 
@@ -145,8 +124,6 @@ pub struct OnDemandRate {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl OnDemandRate {
-    /// Construct an unbound rate for pure classification only. The consuming
-    /// report boundary rejects it for priced publication.
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == unbound_rate_spec(usd_scaled_per_hour),
     ))]
@@ -398,7 +375,7 @@ pub open spec fn classify_spec(
     }
 }
 
-} // verus!
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == !quantities_valid_spec(e),

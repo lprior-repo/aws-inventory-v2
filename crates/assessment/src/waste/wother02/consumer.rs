@@ -1,10 +1,3 @@
-//! Deterministic consumer boundary for the two Other waste policies.
-//!
-//! Callers supply deployed resource observations and a published regional
-//! price index. Evaluation is pure and stateless: a rejected observation can
-//! never reuse an earlier success. Pricing and identity checks use the
-//! production core and typed item-price query API.
-
 use super::{
     AwsSource, CheckId, Classification, Currency, DependencyScope, EvidenceScope, Guidance,
     MoneyThreshold, NotAssessedReason, QuoteUsageUnit, RateUnit, Region, ResourceEvidence,
@@ -18,7 +11,6 @@ use crate::prices::{
 };
 use inventory_fleet_core::Partition;
 
-/// Stable external identity for each policy slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyId {
     IdleOpenSearchDomain,
@@ -42,12 +34,6 @@ impl PolicyId {
     }
 }
 
-/// Evidence and its optional resolved price for one resource in one AWS
-/// dependency scope. `dependency` and `subject` together identify the resource
-/// across AWS accounts; either may be absent to represent missing evidence.
-/// `signal` identifies the policy-specific utilization metric; a generic
-/// CloudWatch source cannot substitute for it. An absent rate is explicit
-/// unpriced evidence, never a zero price.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScopedEvidence {
     pub dependency: Option<DependencyScope>,
@@ -59,7 +45,6 @@ pub struct ScopedEvidence {
     pub rate: Option<ScopedRate>,
 }
 
-/// The observable result crossing the production consumer boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsumerResult {
     pub policy_id: &'static str,
@@ -70,10 +55,6 @@ pub struct ConsumerResult {
     pub guidance: Guidance,
 }
 
-/// Provenance and scoped monthly rate bridged from a dated AWS price quote.
-/// `source_date` identifies the published index snapshot; `effective_date` is
-/// the selected rate's effective start date. The index digest pins the exact
-/// published source used for the quote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyQuote {
     pub rate: ScopedRate,
@@ -83,7 +64,6 @@ pub struct PolicyQuote {
     pub source_sha256: [u8; 32],
 }
 
-/// Why a typed item-price query could not produce the policy's monthly rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuoteFailure {
     UnsupportedCurrency,
@@ -93,9 +73,6 @@ pub enum QuoteFailure {
     InexactMicros,
 }
 
-/// Result of evaluating after a real typed price-index query. On quote failure
-/// the supplied fixture/resolved rate is discarded and the observation is
-/// evaluated unpriced, so a stale rate can never mask a failed lookup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuoteEvaluation {
     pub result: ConsumerResult,
@@ -103,18 +80,12 @@ pub struct QuoteEvaluation {
     pub quote_failure: Option<QuoteFailure>,
 }
 
-/// One deployed resource observation and its typed query against a published
-/// regional price index. A report request contains no pre-resolved policy rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuoteRequest<'a> {
     pub observation: ScopedEvidence,
     pub query: ItemRateQuery<'a>,
 }
 
-/// Typed catalog selection shared by deployed observations in one report.
-/// Service, region, currency, and usage quantity are fixed by the policy and
-/// index; the caller supplies only the selected SKU/dimension candidates and
-/// term selectors from its published catalog configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyPriceSelection<'a> {
     pub candidates: &'a [RateCandidate<'a>],
@@ -125,8 +96,6 @@ pub struct PolicyPriceSelection<'a> {
     pub tier: u64,
 }
 
-/// One report item with the typed pricing provenance, or an explicit
-/// not-assessed quote failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReportEntry {
     pub result: ConsumerResult,
@@ -134,7 +103,6 @@ pub struct ReportEntry {
     pub quote_failure: Option<QuoteFailure>,
 }
 
-/// Complete deterministic output for one policy and finite observation batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolicyReport {
     pub policy_id: &'static str,
@@ -151,8 +119,6 @@ fn evidence_scope(observation: ScopedEvidence) -> EvidenceScope {
     }
 }
 
-/// Resolve a scoped monthly rate into the core's proven-quantity join.
-/// Missing or cross-scope evidence is explicit `NotAssessed`, never zero.
 pub fn resolve_price(
     policy: PolicyId,
     observation: ScopedEvidence,
@@ -168,10 +134,6 @@ pub fn resolve_price(
     .classification
 }
 
-/// Resolve a dated AWS item-price query into the policy's exact-micros monthly
-/// rate. OpenSearch is quoted as one data node for 730 hours; EFS is quoted as
-/// one MB/s-month. The query itself carries region, SKU/dimension candidates,
-/// USD, and the effective instant through the shared pricing API.
 pub fn resolve_policy_quote(
     policy: PolicyId,
     dependency: Option<DependencyScope>,
@@ -245,8 +207,6 @@ pub fn resolve_policy_quote(
     })
 }
 
-/// Resolve and evaluate atomically at the consumer boundary. A failed query
-/// always becomes not-assessed even when `observation` carried an older rate.
 pub fn evaluate_with_quote(
     policy: PolicyId,
     mut observation: ScopedEvidence,
@@ -277,8 +237,6 @@ pub fn evaluate_with_quote(
     }
 }
 
-/// Evaluate one observation through the same pure core used by the policy.
-/// No result, flag, or savings is retained between calls.
 pub fn evaluate(
     policy: PolicyId,
     observation: ScopedEvidence,
@@ -295,9 +253,6 @@ pub fn evaluate(
     }
 }
 
-/// Evaluate a finite batch with one result per policy, account/region scope,
-/// and subject. Exact duplicate evidence is collapsed; conflicting observations
-/// for the same identity fail closed instead of selecting a successful one.
 pub fn evaluate_batch(
     policy: PolicyId,
     observations: &[ScopedEvidence],
@@ -325,10 +280,6 @@ pub fn evaluate_batch(
     results
 }
 
-/// Evaluate deployed policy observations against a published AWS index and
-/// its configured SKU/dimension selectors. This is the production adapter:
-/// it constructs each policy's typed usage query and returns one report with
-/// duplicate identities collapsed and conflicting evidence rejected.
 pub fn evaluate_observations(
     policy: PolicyId,
     observations: &[ScopedEvidence],
@@ -367,10 +318,6 @@ pub fn evaluate_observations(
     }
 }
 
-/// Build one policy report from deployed observations and typed price queries.
-/// The report is returned only after the finite request batch has been fully
-/// evaluated. A repeated identity is emitted once; conflicting observations or
-/// typed price queries suppress any quote and savings for that identity.
 pub fn evaluate_report(
     policy: PolicyId,
     requests: &[QuoteRequest<'_>],
@@ -431,8 +378,6 @@ fn append_report_entry<'a>(
     });
 }
 
-/// Convenience constructor for callers that have already resolved an exact
-/// micros rate. It does not bypass any core validation.
 pub const fn usd_threshold(amount_micros: i128) -> MoneyThreshold {
     MoneyThreshold {
         amount_micros,
@@ -440,7 +385,6 @@ pub const fn usd_threshold(amount_micros: i128) -> MoneyThreshold {
     }
 }
 
-/// Convenience constructor for a resolved rate; validation remains in core.
 pub const fn scoped_rate(
     dependency: DependencyScope,
     subject: u64,
@@ -456,13 +400,10 @@ pub const fn scoped_rate(
     }
 }
 
-/// The dependency scope used by deterministic fixtures and embedding callers.
 pub const fn dependency(account_id: u64, region: Region) -> DependencyScope {
     DependencyScope { account_id, region }
 }
 
-/// Keep these imports part of the public consumer contract: callers use the
-/// same control and source types as the core rather than parallel string enums.
 pub const OPENSEARCH_SOURCE: AwsSource = AwsSource::OpenSearchDescribeDomains;
 pub const EFS_SOURCE: AwsSource = AwsSource::EfsDescribeFileSystems;
 pub const SIGNAL_SOURCE: AwsSource = AwsSource::CloudWatchGetMetricData;

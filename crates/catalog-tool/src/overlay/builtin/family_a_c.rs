@@ -285,8 +285,6 @@ services! {
         [customer_profiles_0::REVIEWS], customer_profiles_0::MODEL_DEFERRALS;
 }
 
-// These lists classify no new calls; they only opt explicit hand deferrals
-// into rebuilding the diagnostic text from Smithy.
 pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
     ("api-gateway", api_gateway_0::MODEL_DEFERRALS),
     ("apigatewayv2", apigatewayv2_0::MODEL_DEFERRALS),

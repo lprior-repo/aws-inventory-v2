@@ -48,7 +48,6 @@ fn list_work_group_items(key: &str, items: &str) -> Result<OperationOverlay, Nam
     })
 }
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     BatchGetNamedQuery, BatchGetPreparedStatement, BatchGetQueryExecution,
     CancelCapacityReservation, CreateCapacityReservation, CreateDataCatalog, CreateNamedQuery,

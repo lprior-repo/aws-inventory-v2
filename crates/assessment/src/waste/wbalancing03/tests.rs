@@ -207,7 +207,6 @@ fn load_balancer_is_priced_from_billed_reserved_hours() -> Result<(), Box<dyn Er
         assessment.remediation,
         Remediation::ReviewReleaseUnusedCapacity
     );
-    // 10 reserved hours at 0.025 USD per hour is 0.25 USD.
     assert_eq!(priced_amount(assessment), Some(2_500_000_000));
     Ok(())
 }

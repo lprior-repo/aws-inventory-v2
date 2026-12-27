@@ -10,7 +10,6 @@ plans! { part_1 {
     arn_listing("ListPublishedSchemaArns", "SchemaArns", "$", "NextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AddFacetToObject, ApplySchema, AttachObject, AttachPolicy, AttachToIndex, BatchRead, BatchWrite,
     CreateFacet, CreateIndex, CreateSchema, DeleteDirectory, DeleteObject, DeleteSchema,

@@ -28,8 +28,6 @@ pub(super) fn validate(
                 .try_for_each(|parent| validate_parent(*stage, parent, &stages))
         })
     })?;
-    // Each unqualified dependency waits for every branch of its parent.
-    // An unlisted unqualified operation is an external input as before.
     let mut incoming = BTreeMap::new();
     let mut children: BTreeMap<Stage<'_>, Vec<Stage<'_>>> = BTreeMap::new();
     for (&stage, (plan, branch)) in &stages {

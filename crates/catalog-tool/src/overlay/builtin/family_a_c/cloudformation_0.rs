@@ -15,7 +15,6 @@ plans! { part_0 {
         }),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     BatchDescribeTypeConfigurations, CancelUpdateStack, ContinueUpdateRollback, CreateChangeSet,
     CreateGeneratedTemplate, CreateStack, CreateStackInstances, CreateStackRefactor, CreateStackSet,

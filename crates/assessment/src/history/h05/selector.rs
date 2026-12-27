@@ -150,10 +150,6 @@ pub(super) fn selected_snapshot_record(
 
 #[cfg(inventory_verus)]
 verus! {
-    /// Verified exec bridge over the production selector: callers outside the
-    /// verus! macro cannot invoke the attributed exec fn directly, so proofs
-    /// that link the real selection loop route through this wrapper, which
-    /// carries the same spec.
 
     pub open spec fn bridge_selection_is_maximum(
         snapshots: Seq<(u64, i64, usize)>,

@@ -192,7 +192,6 @@ impl<'a> CanonicalGraph<'a> {
         &self.0.evidence
     }
 
-    /// Binary search of the sorted node set for an exact endpoint identity.
     pub(crate) fn contains_endpoint(&self, endpoint: crate::snapshot::s05::Endpoint<'_>) -> bool {
         contains_endpoint_sorted(self.nodes(), endpoint)
     }

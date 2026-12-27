@@ -643,8 +643,6 @@ fn public_boundary_threshold_duplicates_and_cleanup_blocks_are_exact_per_subject
     }
 }
 
-/// Attributes of a `Database Storage` product as the AmazonRDS offer files list
-/// them, including the descriptive ones that do not identify the product.
 fn storage_attributes<'a>(
     usage_type: &'a str,
     engine: &'a str,
@@ -665,7 +663,6 @@ fn storage_attributes<'a>(
     ]
 }
 
-/// Whether an offer with these attributes prices the observed database.
 fn offer_prices(
     region_code: &str,
     attributes: &[(&str, &str)],
@@ -786,7 +783,6 @@ fn published_storage_offers_price_their_own_deployment() {
 
 #[test]
 fn unsold_and_custom_storage_offers_fail_closed() {
-    // No gp2 or magnetic storage is sold for Multi-AZ DB clusters.
     for (usage, storage) in [
         ("RDS:Multi-AZCluster-GP2-Storage", StorageType::Gp2),
         ("RDS:Multi-AZCluster-StorageUsage", StorageType::Magnetic),
@@ -800,7 +796,6 @@ fn unsold_and_custom_storage_offers_fail_closed() {
             Deployment::MultiAzCluster,
         ));
     }
-    // Evidence cannot establish RDS Custom, so its offers do not match.
     let mut custom = storage_attributes("RDS:GP3-Storage", "Oracle", "Single-AZ");
     let gp3_oracle = |attributes: &[(&str, &str)]| {
         offer_prices(

@@ -412,8 +412,6 @@ fn safe_finding_identity_matches(
     }
 }
 
-/// Maps each wanted ordinal to whether its safe row is bound to it and whether
-/// that row shows the account.
 fn safe_findings_at(
     safe_report: &ShareSafeReport<'_>,
     wanted: &[usize],
@@ -426,7 +424,6 @@ fn safe_findings_at(
         .try_reserve(wanted.len())
         .map_err(|_| SavingsProjectionError::Allocation)?;
     for ordinal in wanted.iter().copied() {
-        // Two recommendations for one finding would count its savings twice.
         if matched.insert(ordinal, (false, false)).is_some() {
             return Err(SavingsProjectionError::UnboundEvidence);
         }

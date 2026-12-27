@@ -63,7 +63,6 @@ plans! { part_3 {
     ("ListEvaluators", deferred("The modeled collection mixes builtin, third-party and custom evaluators without an ownership request filter; no owned-only selector is available.")),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AddDatasetExamples, BatchPutGatewayRateLimits, CreateAgentRuntime, CreateAgentRuntimeEndpoint,
     CreateApiKeyCredentialProvider, CreateBrowser, CreateBrowserProfile, CreateCapacityProvider,

@@ -1,9 +1,3 @@
-// Unit-mapping, unit-mismatch rejection and recovery evidence for the public
-// tiered price API. Extracted from aip03.rs so both files stay under the
-// 1,000-line policy; no assertions were deleted or weakened. Fallible fixture
-// setup and every equality assertion return typed `Result`s; each test
-// propagates them with `?`.
-
 use inventory_assessment::prices::p01::{Currency, Unit};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::p03::{TieredPriceError, price_tiered_usage};
@@ -93,8 +87,6 @@ impl From<inventory_assessment::prices::quote::ItemPricingError> for FixtureErro
     }
 }
 
-/// Fallible equality oracle: a mismatch becomes a typed error carrying the
-/// actual and expected values instead of panicking inside a Result test.
 fn check_eq<T: PartialEq + fmt::Debug>(
     what: &'static str,
     actual: T,
@@ -319,9 +311,6 @@ fn unit_mismatch_is_rejected_and_valid_replay_recovers_without_stale_price()
     Ok(())
 }
 
-/// Offer fixture carrying a `servicecode` product attribute so the quote
-/// item-rate path can resolve it. `tiered` selects the shared two-tier
-/// schedule; otherwise a single unrestricted 0-Inf rate is emitted.
 fn quote_schedule_bytes(unit: &str, tiered: bool) -> Result<Vec<u8>, FixtureError> {
     let mut terms = Map::new();
     let segments: &[(&str, &str, &str, &str)] = if tiered {
@@ -377,9 +366,6 @@ fn lowercase_hours_unit_matches_across_scalar_tiered_and_quote_paths() -> Result
     let dimensions = [("regionCode", REGION), ("servicecode", SERVICE_CODE)];
     let term_attributes = [("purchaseOption", "Standard")];
 
-    // Real AWS offer files (for example EKS extended support) publish the
-    // lowercase "hours" unit; p02 as_rate already accepts it, so the tiered
-    // p03 path and both quote caller paths must agree.
     let tiered = quote_index("hours", true)?;
     let priced = price_tiered_usage(
         &tiers_with(&tiered, &dimensions)?,
@@ -449,8 +435,6 @@ fn lowercase_hours_unit_matches_across_scalar_tiered_and_quote_paths() -> Result
         1_500_000_000,
     )?;
 
-    // Unknown units remain rejected on every path; the lowercase alias must
-    // not widen the accepted contract beyond the real AWS spelling.
     let invalid_tiered = quote_index("Hourly", true)?;
     check_eq(
         "invalid unit tiered rejection",

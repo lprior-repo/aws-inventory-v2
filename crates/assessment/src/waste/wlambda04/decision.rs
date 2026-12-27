@@ -13,7 +13,6 @@ mod flux_core;
 mod flux_core;
 
 #[cfg(not(inventory_verus))]
-/// The one complete evidenced window, in days, that both checks price.
 pub const WINDOW_DAYS: i128 = 1;
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -258,8 +257,6 @@ impl LambdaRates {
 
 #[cfg(not(inventory_verus))]
 impl LambdaRates {
-    /// Resolved billed rate per GB-second in `MONEY_SCALE` units (`10^-10` USD).
-    /// Only `resolve_published_rate` builds one from a published quote.
     pub(super) const fn resolved(usd_scaled_per_gb_second: i128) -> Self {
         Self {
             usd_scaled_per_gb_second: Some(usd_scaled_per_gb_second),
@@ -288,8 +285,6 @@ pub enum NotAssessedReason {
     ConflictingDuplicate,
 }
 
-/// `Priced` carries the billed amount of the evidenced window in USD micros.
-/// `BelowThreshold` carries a non-positive window cost, which publishes nothing.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
@@ -330,14 +325,11 @@ pub open spec fn savings_classification_spec(cost: i128) -> Classification {
     }
 }
 
-/// Truncates toward zero, matching the exec `/` in `priced_cost`.
 pub open spec fn truncated_div_10000(product: i128) -> i128 {
     let q = product as int;
     (if q >= 0 { q / 10_000 } else { -((-q) / 10_000) }) as i128
 }
 
-/// Multiply at full scaled precision, then round down to whole USD micros
-/// (`10_000` scaled units per micro at `MONEY_SCALE` 10). Zero rounds to zero.
 #[verifier::opaque]
 pub open spec fn priced_cost_spec(quantity: i128, rate: i128) -> Option<i128> {
     match quantity.checked_mul(rate) {

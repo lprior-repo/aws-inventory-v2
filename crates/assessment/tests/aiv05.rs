@@ -280,9 +280,6 @@ fn selection_rejects_non_vpc_and_unobserved_vpc() -> Result<(), Box<dyn std::err
     Ok(())
 }
 
-/// A VPC view at the graph limits (2,000 nodes) projects every verified
-/// attachment well inside the bound; the old per-call node and edge scans made
-/// this scale quadratically.
 #[test]
 fn vpc_projection_at_graph_limits_stays_fast() -> Result<(), Box<dyn std::error::Error>> {
     const SUBNETS: usize = 999;

@@ -1,21 +1,3 @@
-//! wcontainers06 production consumer: projects priced Containers findings
-//! (underutilized ECS memory, excess desired minimum) into the existing
-//! savings CSV path.
-//!
-//! Bridge only: an item in the assessment's private publication plus the caller's
-//! resolved price text become one [`SavingsRecommendationInput`] bound to the
-//! matching view finding via the check's stable rule ID, the inventory subject
-//! key, the finding's own evidence reference and its exact period. Overflow
-//! items and every unpublished classification produce no bridge subject —
-//! never an amount, never a zero savings line. Structural mismatch between the
-//! published quantity and the caller-supplied price text is rejected as
-//! [`ProjectionError::AmountMismatch`] before any projection runs.
-//!
-//! Subject linkage stays lossless: [`CheckId::as_str`] is the rule ID, the
-//! inventory subject key is carried verbatim (bounded by the fact layer's own
-//! limit), and the provenance chain is exactly the finding's evidence
-//! reference and period. Nothing is invented here.
-
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, EvidenceReference, Finding as FactFinding, ReasonCode,
     ResourceScope,
@@ -29,11 +11,6 @@ use crate::report::redaction::ShareSafeReport;
 
 const MAX_CONTAINERS_FINDINGS: usize = MAX_FINDINGS * MAX_SECTIONS;
 
-/// One published subject with the provenance fields a recommendation needs.
-///
-/// Private fields require both the actual assessment publication and a verified
-/// finding identity; an `Overflow.items` entry cannot be substituted for a
-/// published result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassifiedSubject<'a> {
     check: crate::waste::wcontainers06::CheckId,
@@ -45,8 +22,6 @@ pub struct ClassifiedSubject<'a> {
     period: u64,
 }
 
-/// A verified ECS finding that was assessed but cannot be priced without a
-/// supported ECS rate adapter. Its CSV row has unknown savings coverage.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnpricedContainersFinding {
     check: crate::waste::wcontainers06::CheckId,
@@ -67,7 +42,6 @@ impl UnpricedContainersFinding {
     }
 }
 
-/// Batch result from the public ECS-to-savings-report consumer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownScopeContainersFinding {
     check: crate::waste::wcontainers06::CheckId,
@@ -105,11 +79,6 @@ impl ContainersSavingsReport {
     }
 }
 
-/// Projects unique ECS findings for a completed assessment into the existing
-/// CSV report. Unknown scope is returned separately and cannot generate a
-/// savings or unpriced-coverage row. The slice has no supported ECS pricing
-/// resolver, so only `MissingRate` results with canonical known scope are
-/// reported as unknown savings coverage; hygiene evidence is never a price.
 pub fn containers_savings_report<'a>(
     assessment: &crate::waste::wcontainers06::ContainersAssessment,
     view: &'a AssessmentView<'a>,
@@ -196,7 +165,6 @@ pub fn containers_savings_report<'a>(
     })
 }
 
-/// Failure while composing the assessment with the savings CSV consumer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BatchProjectionError {
     #[error("assessment has too many items for the savings consumer")]
@@ -237,9 +205,6 @@ fn unique_finding_for_item<'a>(
 }
 
 impl<'a> ClassifiedSubject<'a> {
-    /// Select a priced subject only when the verified finding's rule and
-    /// canonical ECS service identity match the assessment's actual publication.
-    /// Returns `None` for overflow, unpublished items and identity mismatches.
     pub fn from_publication(
         assessment: &'a crate::waste::wcontainers06::ContainersAssessment,
         finding: FindingView<'a>,
@@ -291,7 +256,6 @@ impl<'a> ClassifiedSubject<'a> {
     }
 }
 
-/// Why a published subject could not become a savings recommendation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectionError {
     #[error("finding rule id is not this check's stable rule id")]
@@ -312,11 +276,6 @@ pub enum ProjectionError {
     UnparseablePrice,
 }
 
-/// Resolve the caller-supplied price text for a published priced subject.
-///
-/// Text that contradicts the published monthly-savings amount is rejected: it
-/// must be the same non-negative quantity scaled to cents. Missing price text
-/// remains explicitly unbookable rather than becoming a zero savings line.
 fn scope_matches_resource(
     finding: &crate::evidence::fact::Finding,
     resource: &inventory_core::inventory::ResourceKey,
@@ -346,9 +305,6 @@ fn resolve_amount_text(
     Ok(Some(text))
 }
 
-/// Bounded decimal text to whole cents, rejecting any non-numeric or
-/// overflowing text. `""` is rejected; two decimal places are assumed because
-/// the CSV amount is a decimal dollar figure.
 fn parse_cents(text: &str) -> Result<i128, ProjectionError> {
     if text.is_empty() {
         return Err(ProjectionError::UnparseablePrice);
@@ -384,9 +340,6 @@ fn parse_cents(text: &str) -> Result<i128, ProjectionError> {
         .ok_or(ProjectionError::UnparseablePrice)
 }
 
-/// One recommendation input, or `None` when the published quantity lacks
-/// resolved price text. The returned input is bound to `finding` and can be fed
-/// straight into the existing `rows` / `encode_savings_csv` consumers.
 pub fn recommendation_input<'a>(
     finding: FindingView<'a>,
     subject: &ClassifiedSubject<'a>,
@@ -451,13 +404,10 @@ pub fn recommendation_input<'a>(
     }
 }
 
-/// The rule ID bytes a finding must carry for `CheckId` to own it.
 pub const fn finding_rule_id(check: crate::waste::wcontainers06::CheckId) -> &'static str {
     check.as_str()
 }
 
-/// Build the canonical subject key for a finding under this slice's checks:
-/// the finding's own rule id, subject key and period are the provenance keys.
 pub fn subject_matches_finding(subject: &ClassifiedSubject<'_>, finding: &FactFinding) -> bool {
     finding.rule_id() == subject.check.as_str().as_bytes()
         && finding.subject_key() == subject.subject_key

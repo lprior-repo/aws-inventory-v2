@@ -105,9 +105,6 @@ pub(super) fn aws_resource_type_matches_kind(resource_type: &str, inventory_kind
     let Some((kind_service, kind_name)) = kind.split_once("::") else {
         return false;
     };
-    // Inventory kinds use CloudFormation casing ("AWS::S3::Bucket") while
-    // Pulumi types are lower-case ("aws:s3/bucket:Bucket"): canonicalize parts
-    // that match ignoring ASCII case before the exact, verified comparison.
     let namespace = if namespace.eq_ignore_ascii_case("aws") {
         "aws"
     } else {

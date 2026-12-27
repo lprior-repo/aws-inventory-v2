@@ -444,8 +444,6 @@ pub(super) fn evaluate_controlled(
     if state.reason.is_none() {
         rows = filter_rows(rows, plan.selection.as_ref(), plan, tables, &mut state)?;
     }
-    // Grouped and aggregate queries order their projected output rows: an
-    // aggregate ORDER BY key cannot be evaluated against a single source row.
     let order_projected = !plan.group_by.is_empty() || plan.has_aggregates();
     if state.reason.is_none() && !plan.order_by.is_empty() && !order_projected {
         stable_order(&mut rows, plan, tables, &mut state)?;
@@ -974,8 +972,6 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
             }))
         }
         BinaryKind::And | BinaryKind::Or => {
-            // SQL three-valued logic: the absorbing value (FALSE for AND, TRUE
-            // for OR) decides the result even when the other side is NULL.
             let left = boolean_operand(left)?;
             let right = boolean_operand(right)?;
             let absorbing = operator == BinaryKind::Or;
@@ -1114,9 +1110,6 @@ fn stable_order_projected(
     sort_by_keys(rows, keyed, plan, state)
 }
 
-/// Charge an `n * ceil(log2 n)` comparison budget once for a merge sort of
-/// `len` rows. Returns `false` (with the work-limit reason set) when the sort
-/// does not fit the remaining work budget.
 fn charge_sort(len: usize, state: &mut EvalState) -> Result<bool, EvalError> {
     state.check()?;
     let depth = len
@@ -1132,8 +1125,6 @@ fn charge_sort(len: usize, state: &mut EvalState) -> Result<bool, EvalError> {
     Ok(true)
 }
 
-/// Stable merge sort of `rows` by precomputed ORDER BY keys. Every key column
-/// is checked to be comparable up front, so the comparator is a total order.
 fn sort_by_keys(
     rows: &mut Vec<WorkRow>,
     keys: Vec<Vec<Scalar>>,

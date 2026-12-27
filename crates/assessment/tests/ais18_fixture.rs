@@ -475,11 +475,6 @@ pub(crate) fn miss_tracker_authority(
         authority_generation,
     } = *claim;
 
-    // Persisted decode (verify_coverage) rejects a scope whose highest-sequence
-    // authority sweep is not Complete and authority_complete, so a partial or
-    // non-authority-complete claim is represented genuinely: the caller's row
-    // is persisted below a Complete baseline row, and observe_miss_tracker must
-    // reject the caller's row on its own gates rather than the decoder.
     let mut authority = reference_records::authority_with_blank_baseline(entries)?;
     let scope = authority
         .scopes
@@ -491,11 +486,6 @@ pub(crate) fn miss_tracker_authority(
         && authority_complete
         && generation != 0
         && generation == authority_generation;
-    // A genuine complete claim must itself be the scope's highest-sequence
-    // row (the persisted-decode invariant): its baseline is dropped so the
-    // claim stays maximal. Any other claim is one the decoder would refuse as
-    // a scope maximum, so it is persisted below the baseline row and
-    // observe_miss_tracker must reject it on its own gates.
     if recorded {
         scope
             .sweeps
@@ -519,14 +509,10 @@ pub(crate) fn miss_tracker_authority(
             authority_generation,
         });
     }
-    // A recorded claim is itself Complete and maximal, so no baseline is
-    // needed; adding one would strand members observed under the claim.
     if !recorded {
         reference_records::ensure_decode_survivable(&mut authority)?;
     }
     let baseline_sweep = reference_records::baseline_sweep_id();
-    // Only scope0 received the claimed sweep; members of independent scopes
-    // keep their own sweep evidence so multi-account censuses stay valid.
     for member in authority
         .retirement_members
         .iter_mut()
@@ -537,10 +523,6 @@ pub(crate) fn miss_tracker_authority(
             member.evidence.completed_sweeps.clear();
             member.evidence.missing_complete = 0;
         } else {
-            // The member was last observed under a sweep no longer in the
-            // authority and missed the current baseline completion: encode
-            // that as a genuine two-miss absence so persisted decode accepts
-            // the census and membership resolves through enumeration.
             member.evidence.observed_sweep = baseline_sweep;
             member.evidence.completed_sweeps.clear();
             member.evidence.missing_complete = 2;

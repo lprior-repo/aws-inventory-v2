@@ -99,7 +99,6 @@ pub fn encode_deployed_scoped_savings<'data, 'index, 'spec>(
     })
 }
 
-/// Arguments for one deployed observation's scoped savings encoding.
 pub struct ObservedSavingsRequest<'a, 'data, 'index, 'spec> {
     pub observation: &'a Observation<ObservationKey>,
     pub original: &'a crate::evidence::fact::Finding,

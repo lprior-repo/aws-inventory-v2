@@ -268,8 +268,6 @@ mod consumer {
             .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://ml"))
             .collect();
         let source_links: Vec<_> = keys.iter().map(|key| (key, b"cur://ml" as &[u8])).collect();
-        // Bare subject IDs are not unique across resource kinds. Bind each
-        // finding to its full resource key instead of using ambiguous fallback.
         let finding_resources: Vec<_> = findings
             .iter()
             .copied()
@@ -378,8 +376,6 @@ mod consumer {
 
     #[test]
     fn rejected_subject_projects_nothing_and_recovery_projects_again() {
-        // Rejected: the rate is unresolved, so nothing is priced and no
-        // recommendation exists to project — never an amount, never a zero.
         let rejected = project_savings(
             CheckId::UnattachedNotebookStorage,
             "AWS::SageMaker::NotebookInstance",
@@ -389,8 +385,6 @@ mod consumer {
             true,
         );
         assert!(rejected.is_err());
-        // Recovery: resolving the rate projects the same subject again with
-        // the same stable identity and a proven amount.
         let recovered = project_savings(
             CheckId::UnattachedNotebookStorage,
             "AWS::SageMaker::NotebookInstance",

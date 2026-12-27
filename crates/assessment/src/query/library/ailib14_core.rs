@@ -1,5 +1,3 @@
-//! Pure registration constants shared by the topic pack and its standalone proof.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 

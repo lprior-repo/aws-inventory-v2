@@ -123,7 +123,6 @@ struct ActionIdentity {
     local_id: u32,
 }
 
-/// Publish a rendered PDF through the bounded, handle-relative atomic report path.
 pub fn publish_pdf(
     destination: impl AsRef<Path>,
     requested: &str,
@@ -133,7 +132,6 @@ pub fn publish_pdf(
     Ok(publish_report(destination, requested, prepared, limits)?)
 }
 
-/// `publish_pdf` that never replaces an existing entry (`TargetExists`).
 pub fn publish_pdf_new(
     destination: impl AsRef<Path>,
     requested: &str,
@@ -164,7 +162,6 @@ fn prepare_pdf(bytes: &[u8]) -> Result<(PreparedReport, OutputLimits), PdfPublic
     Ok((output.finish()?, limits))
 }
 
-/// Render and atomically publish a share-safe executive PDF report in one caller-facing operation.
 pub fn render_and_publish_pdf(
     destination: impl AsRef<Path>,
     requested: &str,
@@ -194,10 +191,6 @@ pub fn render_pdf(
     )
 }
 
-/// Headed plain-text pages after the report body (source, estate counts,
-/// cost totals, query answers). Each line is wrapped and sanitised like the
-/// body (at most 12 KiB per line) and counts against the same line, page and
-/// byte limits; nothing is cut.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReportAppendix {
     sections: Vec<(String, Vec<String>)>,

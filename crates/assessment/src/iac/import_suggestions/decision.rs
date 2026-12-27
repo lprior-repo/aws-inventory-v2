@@ -94,10 +94,6 @@ verus! {
     }
 }
 
-/// Decide whether verified evidence admits an inert import suggestion.
-///
-/// The stable identity is returned unchanged only on the accepted path. The
-/// public boundary validates its text and target before publishing owned data.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     inventory_verus,

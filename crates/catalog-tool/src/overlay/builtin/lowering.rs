@@ -1,11 +1,3 @@
-//! Shared typed construction for builtin overlay plans.
-//!
-//! Family policies decide which members are requests, selections, bindings and
-//! fixed inputs. This module owns how those decisions become overlay values.
-//! Each builder takes its member resolver explicitly: `path` (the selected-item
-//! resolver, accepts the whole-item selector `$`) or `MemberPath::new` (request
-//! and input members, which reject `$`). Call sites keep their existing choice.
-
 use super::{empty, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
@@ -27,7 +19,6 @@ pub(super) fn token(resolve: Resolve, input: &str, output: &str) -> Result<Pagin
     )))
 }
 
-/// `Some((input, output))` is a single token pair; `None` is unpaginated.
 pub(super) fn paginator(
     resolve: Resolve,
     tokens: Option<(&str, &str)>,
@@ -58,7 +49,6 @@ pub(super) fn identity_key(resolve: Resolve, values: &[&str]) -> Result<Identity
     members(resolve, values).map(Identity::Key)
 }
 
-/// Request fields resolve with `request_resolve`; selected fields are response selections.
 pub(super) fn identity_correlated(
     request_resolve: Resolve,
     requests: &[&str],
@@ -76,7 +66,6 @@ pub(super) fn identity_correlated(
     Ok(Identity::CorrelatedKey(fields))
 }
 
-/// One `From` binding: `input` on the owning operation is fed from `member` of `operation`.
 pub(super) fn from_entry(
     input_resolve: Resolve,
     member_resolve: Resolve,
@@ -93,7 +82,6 @@ pub(super) fn from_entry(
     ))
 }
 
-/// All `From` bindings given as `(input, operation, member)` triples.
 pub(super) fn from_entries(
     input_resolve: Resolve,
     member_resolve: Resolve,
@@ -107,7 +95,6 @@ pub(super) fn from_entries(
         .collect()
 }
 
-/// One request-context binding: `input` is read from the request of `operation`.
 pub(super) fn context_entry(
     resolve: Resolve,
     input: &str,
@@ -128,7 +115,6 @@ pub(super) fn strings(values: &[&str]) -> FixedValue {
     FixedValue::Strings(values.iter().map(|value| (*value).to_owned()).collect())
 }
 
-/// A single-element list of `{ key: value, Values: [values] }`, the shape of EC2-style filters.
 pub(super) fn filter(key: &str, value: &str, values: &[&str]) -> Result<FixedValue, NameError> {
     Ok(FixedValue::list([FixedValue::structure([
         (key, FixedValue::String(value.to_owned())),

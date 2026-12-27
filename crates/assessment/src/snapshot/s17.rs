@@ -380,9 +380,6 @@ fn reconcile_pair(
         &listing_sweep,
         Some((&dedicated_history, &dedicated_sweep)),
     )?;
-    // Preserved means the complete payload stays durable, not that the
-    // partial signal is discarded. Submit the selected partial observation so
-    // the store records its coverage without replacing the complete payload.
     let selected = result.selected_history();
     let observation = selected
         .observation()

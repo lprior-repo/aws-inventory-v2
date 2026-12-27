@@ -1,6 +1,3 @@
-//! Current-only projection into the existing savings CSV consumer. Findings,
-//! identities, provenance and periods are supplied by the live report; this
-//! module does not synthesize report or AWS evidence.
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::redaction::ShareSafeReport;
 use crate::waste::wec_wml_shared::{
@@ -123,9 +120,6 @@ impl ProjectionPolicy for Policy {
     }
 }
 
-/// Project a batch from the same live report. Only exact current finding
-/// bindings are eligible; duplicate (check, deployed resource) bindings fail
-/// closed, while distinct check IDs remain isolated.
 pub fn project_savings_batch(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
@@ -140,8 +134,6 @@ pub fn project_savings_batch(
     crate::waste::wec_wml_shared::project_savings_batch::<Policy>(view, safe_report, rows)
 }
 
-/// Current-only single-row projection. The check ID is an explicit binding
-/// input so callers cannot accidentally reuse a finding for another policy.
 pub fn project_savings_row(
     check: CheckId,
     view: &AssessmentView<'_>,

@@ -55,7 +55,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
         "VpcSecurityGroups",
     ])
     .entry()?;
-    // Unlike the cluster operation, the pinned instance API documents no engine filter.
     instances.1.row_policy.owned = Some(RowPredicate::StringIn {
         operand: RowOperand {
             source: ContextSource::SelectedItem,
@@ -171,7 +170,6 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     )
 }
 
-// Explicit deferrals; use the pinned model only to render their diagnostics.
 pub(super) const MODEL_DEFERRALS: &[&str] = &[
     "AddSourceIdentifierToSubscription",
     "AddTagsToResource",

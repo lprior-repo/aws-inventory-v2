@@ -14,7 +14,6 @@ use crate::snapshot::s18::{CompleteInventory, InventoryMembership, SnapshotError
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{Observation, ResourceKey};
 
-/// Membership state of a resource inside a VPC publication window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VpcMembership {
     Present,
@@ -50,7 +49,6 @@ fn endpoint_observed(graph: &CanonicalGraph<'_>, endpoint: Endpoint<'_>) -> bool
     graph.contains_endpoint(endpoint)
 }
 
-/// Exact endpoint identity: account, region, kind and physical id.
 type EndpointIdentity<'s> = (&'s str, &'s str, &'s str, &'s str);
 
 fn endpoint_identity(endpoint: Endpoint<'_>) -> EndpointIdentity<'_> {
@@ -62,8 +60,6 @@ fn endpoint_identity(endpoint: Endpoint<'_>) -> EndpointIdentity<'_> {
     )
 }
 
-/// The reference target's claimed identity, comparable with a member endpoint
-/// exactly as `target_mentions` compares them.
 fn target_identity<'s>(outcome: &'s ReferenceOutcome<'_>) -> EndpointIdentity<'s> {
     let target = outcome.target();
     (
@@ -118,7 +114,6 @@ fn target_mentions(outcome: &ReferenceOutcome<'_>, endpoint: Endpoint<'_>) -> bo
         && target.value() == endpoint.id()
 }
 
-/// A VPC topology relationship projected from canonical graph evidence.
 #[derive(Clone, Copy, Debug)]
 pub struct VpcEdge<'a> {
     pub from: Endpoint<'a>,
@@ -144,13 +139,11 @@ pub struct VpcRoutes<'a> {
     pub facts: Vec<VpcRouteFacts<'a>>,
 }
 
-/// VPC-centric view of a canonical snapshot graph.
 #[derive(Debug)]
 pub struct VpcTopology<'a> {
     graph: CanonicalGraph<'a>,
 }
 
-/// Replaces a published topology atomically; every rejected source clears stale state.
 #[derive(Debug, Default)]
 pub struct VpcPublication<'a> {
     current: Option<VpcTopology<'a>>,
@@ -382,8 +375,6 @@ impl<'a> VpcTopology<'a> {
         )
     }
 
-    /// Resources with a verified IN_VPC claim to a VPC other than `vpc`,
-    /// computed once per projection instead of rescanning every edge per query.
     fn vpc_conflicts(&self, vpc: Endpoint<'_>) -> Result<HashSet<EndpointIdentity<'a>>, VpcError> {
         let mut conflicts = HashSet::new();
         for outcome in self.graph.edges().iter().copied() {

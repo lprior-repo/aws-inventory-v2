@@ -13,7 +13,6 @@ plans! { part_0 {
     arn_listing("ListRepositoryLinks", "RepositoryLinks", "RepositoryLinkArn", "NextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CreateConnection, CreateHost, CreateRepositoryLink, CreateSyncConfiguration, DeleteConnection,
     DeleteHost, DeleteRepositoryLink, DeleteSyncConfiguration, GetRepositorySyncStatus,

@@ -554,9 +554,6 @@ fn item_pricing_switches_terms_at_cutover() {
     assert_eq!(after.selected().rate().offer_term_code(), LATE_CODE);
 }
 
-/// Fallible equality check for Result-returning tests: a mismatch returns an
-/// informative error carrying the actual and expected values instead of
-/// panicking. Expectations are identical to the assert_eq! they replace.
 fn check_eq<T: PartialEq + std::fmt::Debug>(
     what: &str,
     actual: T,
@@ -569,7 +566,6 @@ fn check_eq<T: PartialEq + std::fmt::Debug>(
     }
 }
 
-/// Fallible inequality check: identical values return an informative error.
 fn check_ne<T: PartialEq + std::fmt::Debug>(
     what: &str,
     left: T,
@@ -643,9 +639,6 @@ fn item_pricing_reports_unmatched_dimensions_then_recovers_when_applicability_ad
         applicable_to: &linux,
         ..refused
     };
-    // Applicability exactly naming the required platform selects the restricted
-    // rate, but a platform-scoped rate is not a plain shared rate, so quoting it
-    // must report UnsupportedRate rather than silently pricing it.
     let resolved = resolve_item_rate_for_quantity(&index, admitted, Unit::Requests)?;
     check_eq(
         "admitted candidate dimension",
@@ -666,9 +659,6 @@ fn item_pricing_reports_unmatched_dimensions_then_recovers_when_applicability_ad
         Err(ItemPricingError::UnsupportedRate),
     )?;
 
-    // Recovery: a plain offer without the platform restriction, independently
-    // ingested, prices the same term, date, tier, region and currency at the
-    // exact rate; the restricted index cannot serve it.
     let plain_bytes = offer_bytes(&rates, false);
     let plain_index = ingest_offer_file(Partition::Aws, region.clone(), &plain_bytes)?;
     check_eq("plain index rate count", plain_index.rate_count(), 1)?;

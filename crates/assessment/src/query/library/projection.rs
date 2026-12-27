@@ -202,8 +202,6 @@ enum StateExtractor {
 }
 
 impl SubjectFieldPath {
-    /// The path must identify a catalog-typed field in the selected subject's
-    /// native schema. The capture validates its type before projection.
     pub fn new(subject: Subject, path: Vec<FieldId>) -> Self {
         Self {
             subject,
@@ -216,8 +214,6 @@ impl SubjectFieldPath {
         Self::string_label(Subject::Queues, path, "true", "fifo", "false", "standard")
     }
 
-    /// SQS: the `FifoQueue` entry of the `Attributes` string map, whose
-    /// entries the sweep stores under name keys.
     pub fn queue_fifo_attribute(parent_map_path: Vec<FieldId>) -> Self {
         Self {
             subject: Subject::Queues,
@@ -590,9 +586,6 @@ fn canonical_resources(
     Ok(unique)
 }
 
-/// `CoverageReport::is_complete_for` for one subject, folded once over the
-/// coverage scopes into an `(account, region)` index so each lookup is O(1)
-/// instead of a linear scan per distinct scope.
 struct ScopeCompleteness<'a> {
     by_scope: std::collections::HashMap<(&'a str, &'a str), (bool, bool)>,
 }
@@ -1133,11 +1126,6 @@ fn read_state<'a>(
                 Some(text) if text.eq_ignore_ascii_case(false_value) => Some(*false_label),
                 Some(_) | None => None,
             };
-            // Queue FIFO classification is the only StringLabel subject: a
-            // captured queue with complete detail but absent or unrecognized
-            // `true`/`false` attribute text has unavailable classification
-            // evidence, which the documented queue semantics exclude from
-            // by_state instead of reporting an observed NULL group.
             let observed = mapped.as_ref().is_some();
             (mapped, observed)
         }
@@ -1151,9 +1139,6 @@ fn read_state<'a>(
         } => {
             let value = read_named_text_path(root, parent_map_path, field_name)?;
             let mapped = map_string_label(value, true_value, true_label, false_value, false_label);
-            // A topic without `FifoTopic` and with complete detail is an
-            // observed absent value; a queue always needs the attribute (as
-            // `queue_fifo`).
             let observed = mapped.is_some()
                 || (value.is_none() && complete && field.subject == Subject::Topics);
             (mapped, observed)
@@ -1450,9 +1435,6 @@ mod scope_completeness_tests {
         ))
     }
 
-    /// The precomputed index must answer exactly as the linear
-    /// `CoverageReport::is_complete_for` fold for every (account, region),
-    /// including absent scopes, mixed statuses and other kinds.
     #[test]
     fn index_matches_linear_fold() {
         let partial = ScopeStatus::Unknown(CoverageFailure::Partial);
@@ -1495,12 +1477,6 @@ mod scope_completeness_tests {
         assert!(!index.is_complete_for("333333333333", "us-east-1"));
     }
 
-    /// The public admission gate must be bound to the production fold over the
-    /// actually enumerated scopes (`decision::coverage_complete_by_scopes`),
-    /// never to hand-built match flags: an enumerated Partial scope rejects,
-    /// the remaining complete scope for another account/region still admits,
-    /// and removing a scope from the enumeration removes its match entirely so
-    /// that exact scope still rejects with no cross-account recovery.
     #[test]
     fn coverage_gate_binds_enumerated_scopes_not_hand_built_flags() {
         let instances_kind =
@@ -1521,8 +1497,6 @@ mod scope_completeness_tests {
         ])
         .expect("canonical coverage scopes build a report");
 
-        // The public predicate is exactly the production fold over the
-        // enumerated scopes, for every filtered and unfiltered selection.
         let gate = |account: Option<&str>, region: Option<&str>| {
             assert_eq!(
                 full.is_complete_for(Subject::Instances, account, region),
@@ -1536,10 +1510,6 @@ mod scope_completeness_tests {
         assert!(!gate(Some("111111111111"), Some("us-west-2")));
         assert!(gate(Some("222222222222"), Some("us-west-2")));
 
-        // Remove the East-A scope from the enumeration: the previously Partial
-        // scope is no longer listed at all, so an A-east selection matches
-        // nothing and must still reject - only the enumerated complete B scope
-        // admits, with no cross-account recovery.
         let removed = CoverageReport::from_scopes(vec![ScopeCoverage::new(
             AccountId::parse("222222222222").expect("account id parses"),
             Region::parse("us-west-2").expect("region parses"),
@@ -1569,10 +1539,6 @@ mod scope_completeness_tests {
         ));
     }
 
-    /// The same gate must bind end to end through the public capture path:
-    /// building a `CapturedInventory` from enumerated scopes and projecting it
-    /// yields a `CoverageReport` that the production fold admits or rejects
-    /// from the real enumeration, including a scope dropped from the capture.
     #[test]
     fn captured_inventory_projection_binds_the_public_coverage_gate() {
         use inventory_read::native::NativeReadContract;
@@ -1663,9 +1629,6 @@ mod scope_completeness_tests {
         let removed_projection =
             CapturedProjection::project(&removed, Subject::Instances).expect("projection succeeds");
         let removed_coverage = removed_projection.coverage();
-        // The East-A scope is no longer enumerated at all: an exact A-east
-        // selection matches nothing and must still reject, while the complete
-        // B scope admits.
         assert!(!removed_coverage.is_complete_for(
             Subject::Instances,
             Some("111111111111"),
@@ -1679,9 +1642,6 @@ mod scope_completeness_tests {
         ));
     }
 
-    /// An explicit empty scope enumeration admits nothing: any selection
-    /// through the public gate rejects, so a capture with no coverage can
-    /// never masquerade as a complete run.
     #[test]
     fn empty_scope_enumeration_admits_nothing() {
         let contract = NativeReadContract {

@@ -1,7 +1,3 @@
-//! Public-consumer regressions for the two deployed Other waste policies.
-//! These tests use the same typed price-index ingestion and observation
-//! adapter as callers, rather than the policy's private unit-test adapters.
-
 use std::error::Error;
 
 use inventory_assessment::{
@@ -41,8 +37,6 @@ fn threshold(amount_micros: i128) -> MoneyThreshold {
     }
 }
 
-/// A deployed observation with a pre-resolved rate is intentional: the quote
-/// adapter must replace it on success and discard it on a failed lookup.
 fn observation(policy: PolicyId) -> ScopedEvidence {
     let (deployment_source, signal, kind, deployed, unused_quantity, unit, amount_micros) =
         match policy {
@@ -257,8 +251,6 @@ fn deployed_quote_consumers_isolate_ids_and_recover_after_adverse_evidence() -> 
         assert_eq!(valid_entry.quote_failure, None);
         assert_quote(valid_entry, &index, policy, expected_rate)?;
 
-        // Repeating the accepted observation through the consuming boundary
-        // preserves the complete result and emits only one identity.
         let repeated = report_for(
             policy,
             &[observation, observation],
@@ -312,8 +304,6 @@ fn deployed_quote_consumers_isolate_ids_and_recover_after_adverse_evidence() -> 
             Some(QuoteFailure::ScopeMismatch)
         );
 
-        // A missing SKU must discard even the supplied resolved rate and
-        // publish an explicit unpriced reason, never a stale savings result.
         let missed = report_for(
             policy,
             &[observation],
@@ -366,8 +356,6 @@ fn public_batch_boundaries_reject_conflicts_and_block_cleanup() -> TestResult<()
         );
         assert_eq!(only_entry(&above).result.guidance, Guidance::NotRecommended);
 
-        // A valid observation followed immediately by conflicting evidence
-        // for the same identity must not leave the earlier quote or savings.
         let mut adverse = observed;
         adverse.evidence.measurement.lookback_days = None;
         let conflict = report_for(

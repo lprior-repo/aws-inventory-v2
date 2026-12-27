@@ -7,8 +7,6 @@ use thiserror::Error;
 use crate::hash::sha256_hex;
 use crate::report::{ReportError, ReportMode};
 
-// These reviewed inputs are materialized before a clean bootstrap. Only
-// include known paths, never arbitrary files in the local catalog directory.
 pub(crate) const REVIEWED_INPUTS: &str = include_str!("catalog_inputs.txt");
 
 const MODELS_LOCK_PATH: &str = "models.lock";

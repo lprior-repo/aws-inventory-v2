@@ -9,8 +9,6 @@ use inventory_assessment::snapshot::s06::{
     self, AuthoritySnapshot, MAX_SCOPE_MEMBERS, MAX_SCOPE_SWEEPS, RecordOutcome,
 };
 
-/// Baseline sweep id that miss-tracker tests can never claim, so a seeded
-/// decode-survivable authority row never collides with a caller's sweep.
 pub(crate) const BASELINE_SWEEP_ID: &str = "baseline-seed";
 
 pub(crate) fn baseline_sweep_id() -> &'static str {
@@ -111,11 +109,6 @@ fn census_baseline_sweep(generation: Option<u64>, sequence: u64) -> s06::SweepOu
     }
 }
 
-/// Guarantee the authority survives persisted decode: every scope's
-/// highest-sequence sweep must be Complete and authority_complete. The
-/// baseline row always carries the strictly-highest sequence, so a claim row
-/// that fails the bar stays below it — never dropped or upgraded — and
-/// observe_miss_tracker rejects it on its own gates.
 pub(crate) fn ensure_decode_survivable(authority: &mut AuthoritySnapshot<'_>) -> TestResult<()> {
     for scope in &mut authority.scopes {
         let highest_other = scope

@@ -4,8 +4,6 @@ use vstd::prelude::*;
 #[cfg(flux)]
 extern crate flux_core;
 
-/// Epoch-day subtraction is exact because both inputs are u64 and the caller
-/// establishes created <= deleted before invoking this helper.
 #[cfg(flux)]
 #[cfg_attr(
     flux,

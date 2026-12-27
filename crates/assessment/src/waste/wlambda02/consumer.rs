@@ -1,5 +1,3 @@
-//! Fail-closed Lambda recommendation boundary. It joins pure decisions to the
-//! unique current evidence finding and only sends priced outcomes to savings.
 use super::{CheckId, Classification, LambdaEvidence, NotAssessedReason, ResourceKind, classify};
 use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{AssessmentView, FindingView};
@@ -92,8 +90,6 @@ impl LambdaAssessment {
     pub fn results(&self) -> &[LambdaResult] {
         &self.results
     }
-    /// Actionable results only: flagged or priced. Unassessed subjects are in
-    /// [`Self::results`].
     pub fn recommendations(&self) -> &[LambdaRecommendation] {
         &self.recommendations
     }
@@ -117,8 +113,6 @@ fn classify_input(input: &LambdaInput, min_lookback_days: i128) -> Classificatio
     }
 }
 
-/// Conflicting observations never inherit an earlier success. An exclusion or
-/// active counterexample wins in either order; all other conflicts are unknown.
 fn merge_conflicting(current: Classification, new: Classification) -> Classification {
     if matches!(current, Classification::NotEligible) || matches!(new, Classification::NotEligible)
     {
@@ -128,9 +122,6 @@ fn merge_conflicting(current: Classification, new: Classification) -> Classifica
     }
 }
 
-/// Pure decision application: identical inputs are idempotent, while conflicting
-/// evidence for one (check, deployed digest) fails closed in either input order.
-/// Every invocation returns a fresh batch, so rejection retains no publication.
 pub fn assess(inputs: &[LambdaInput], min_lookback_days: i128) -> LambdaAssessment {
     let mut results = Vec::new();
     for (index, input) in inputs.iter().enumerate() {
@@ -195,9 +186,6 @@ fn expected_kind(check: CheckId) -> &'static str {
     }
 }
 
-/// The resource kind a finding's identity binds to. A Lambda version key is
-/// `<function>:<qualifier>`; the `$LATEST` qualifier is the mutable version and
-/// is never a published version, whatever kind the caller's evidence claims.
 fn bound_resource_kind(check: CheckId, id: &[u8]) -> ResourceKind {
     match check {
         CheckId::UnusedFunctionHygiene => ResourceKind::Function,
@@ -221,8 +209,6 @@ fn finding_matches_input(finding: &FindingView<'_>, input: &LambdaInput) -> bool
         && finding.finding().period() == input.period
 }
 
-/// Join only a unique current finding whose rule, AWS kind, subject bytes and
-/// deployed digest agree. Missing/ambiguous evidence is skipped, not trusted.
 pub fn bound_recommendations<'view>(
     view: &'view AssessmentView<'view>,
     inputs: &[LambdaInput],
@@ -266,7 +252,6 @@ pub fn bound_recommendations<'view>(
     bound
 }
 
-/// Current-view assessment, bound recommendation set, and priced-only output.
 pub fn assess_view<'view>(
     view: &'view AssessmentView<'view>,
     inputs: &[LambdaInput],
@@ -298,9 +283,6 @@ fn monthly_amount_text(amount: i128) -> Result<String, LambdaReportError> {
     Ok(text)
 }
 
-/// Run a Lambda input batch through assessment, current-finding binding, the
-/// priced-only savings adapter, and the existing report CSV encoder. The safe
-/// report is supplied by the caller; this function never manufactures one.
 pub fn assess_view_and_project<'view>(
     view: &'view AssessmentView<'view>,
     safe_report: &ShareSafeReport<'view>,
@@ -341,8 +323,6 @@ pub fn assess_view_and_project<'view>(
     })
 }
 
-/// Validate the bound finding and expected amount before creating the existing
-/// savings-consumer input. Not-priced decisions never produce a savings row.
 pub fn savings_input<'input, 'data>(
     view: &'input AssessmentView<'data>,
     assessment: &LambdaAssessment,

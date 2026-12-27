@@ -125,8 +125,6 @@ const RESOURCES: &[Resource] = &[
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
     let mut service = compile("notifications", GROUPS, RESOURCES)?;
-    // AWS User Notifications configuration and hub APIs are account-wide and
-    // their control plane is only available in us-east-1.
     service
         .operations
         .values_mut()

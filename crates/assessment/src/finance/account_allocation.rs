@@ -26,7 +26,6 @@ pub const MAX_ACCOUNT_ALLOCATION_LINES: usize = 100_000;
 pub const MAX_ACCOUNT_SOURCE_ID_BYTES: usize = 4096;
 pub const MAX_ACCOUNT_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
 
-/// The allocator's source and data lifetimes stay distinct for ledger-derived charges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AccountSourceIdentity<'source> {
     CurRow {
@@ -305,9 +304,6 @@ pub fn allocate_accounts<'source, 'data>(
     }
     if contributions.iter().any(|contribution| {
         let key = contribution.key();
-        // parse_cur_line accepts an empty region (global services and tax
-        // lines often carry none) and region allocation buckets it as an
-        // unknown region, so a reconciled bill keeps it here too.
         !valid_grouping_identity(key.service())
             || !(key.region().is_empty() || valid_grouping_identity(key.region()))
     }) {

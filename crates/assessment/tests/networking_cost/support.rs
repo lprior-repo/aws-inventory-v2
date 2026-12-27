@@ -18,9 +18,6 @@ pub const AT: &str = "2025-06-01T00:00:00Z";
 pub const EFFECTIVE: &str = "2025-01-01T00:00:00Z";
 pub const HOUR_SCALE: i128 = 10_000_000_000;
 
-/// Fallible replacement for `assert!`: a failed check becomes a typed error
-/// propagated through `?`, so no panicking call ever runs inside a
-/// `Result`-returning test.
 pub fn ensure(condition: bool, message: &'static str) -> FixtureResult<()> {
     if condition {
         Ok(())
@@ -29,7 +26,6 @@ pub fn ensure(condition: bool, message: &'static str) -> FixtureResult<()> {
     }
 }
 
-/// Fallible replacement for `assert_eq!` on values that are `Debug`.
 pub fn ensure_eq<T: std::fmt::Debug + PartialEq>(
     left: T,
     right: T,
@@ -38,8 +34,6 @@ pub fn ensure_eq<T: std::fmt::Debug + PartialEq>(
     ensure(left == right, message)
 }
 
-/// Context that every fallible fixture helper threads through so a fixture
-/// failure surfaces as a meaningful error return instead of a panic.
 pub struct Fixtures {
     partition: Partition,
     region: Region,
@@ -275,9 +269,6 @@ pub fn evidence_with_owned<'a>(
     }
 }
 
-/// Every priced assertion below requires the component charge to exist, so a
-/// missing charge is reported as a fallible fixture failure rather than a
-/// panic inside a `Result`-returning test.
 pub fn charge_for<'index>(
     price: &inventory_assessment::prices::p06::NetworkingFixedPrice<'index>,
     component: NetworkingComponent,
@@ -290,8 +281,6 @@ pub fn charge_for<'index>(
         .ok_or_else(|| format!("every component has a charge, but {component:?} was absent").into())
 }
 
-/// Fallible replacement for `assert!(matches!(..))` on an error result: the
-/// expected variant must match exactly, else a typed error is propagated.
 pub fn ensure_err(
     actual: Option<NetworkingCostError>,
     expected: NetworkingCostError,

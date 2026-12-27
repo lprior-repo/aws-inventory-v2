@@ -50,14 +50,10 @@ pub enum Protection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RdsEvidence {
     pub kind: ResourceKind,
-    /// Aurora reader connections or proxy client connections observed in the 720-hour window.
     pub connections_in_window: Option<i128>,
-    /// True only when the full 720-hour connection metric window is present.
     pub connection_metrics_complete: Option<bool>,
-    /// Exact billed reader-hours in DecimalScaled hour units, bound to billed_resource_digest.
     pub billed_reader_hours_scaled: Option<i128>,
     pub billed_resource_digest: Option<[u8; 32]>,
-    /// Proxy backend connections observed in the same 720-hour window.
     pub backend_connections_in_window: Option<i128>,
     pub is_reader: Option<bool>,
     pub no_failover_duty: Option<bool>,
@@ -735,7 +731,6 @@ pub open spec fn either_side_spec(delta: i128, threshold: i128) -> bool {
     }
 }
 
-
 pub open spec fn eligible_kind_spec(check: CheckId, kind: ResourceKind) -> bool {
     match check {
         CheckId::IdleReader => matches!(kind, ResourceKind::ReaderInstance),
@@ -789,7 +784,6 @@ pub open spec fn billed_quantity_matches_deployed_spec(e: RdsEvidence) -> bool {
         && e.deployed_resource_digest.is_some()
         && e.billed_resource_digest == e.deployed_resource_digest
 }
-
 
 #[cfg_attr(flux, flux::sig(fn(classification: Classification) -> int[
     match classification {

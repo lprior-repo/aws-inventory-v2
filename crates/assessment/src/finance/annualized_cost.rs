@@ -388,9 +388,6 @@ fn annualize_series<'a>(
     let Some(publication) =
         decision::publication_with_scale(data.complete_months, months, scale, basis)
     else {
-        // The combined helper also validates the window basis. Recheck only
-        // that basis on failure so signed rounding overflow is not reported
-        // as incomplete observed coverage.
         let basis_valid =
             decision::publication_with_basis(data.complete_months, months, Some(0), basis)
                 .is_some();

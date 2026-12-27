@@ -6,10 +6,8 @@ use inventory_core::inventory::ResourceKey;
 
 use super::{CheckId, Classification};
 
-/// Rule version for every idle observation this slice records.
 pub const IDLE_RULE_VERSION: &[u8] = b"1";
 
-/// Confidence attached to complete 30-day zero-activity evidence.
 pub const IDLE_CONFIDENCE_PERMILLE: u16 = 900;
 
 const CACHE_SOURCE: &[u8] =
@@ -31,7 +29,6 @@ const fn evidence_source(check: CheckId) -> &'static [u8] {
     }
 }
 
-/// One classified cluster observation offered to the shared fact intake.
 #[derive(Clone, Copy, Debug)]
 pub struct Observation<'a> {
     pub check: CheckId,
@@ -42,7 +39,6 @@ pub struct Observation<'a> {
     pub observed_at_ms: u64,
 }
 
-/// What the shared fact intake did with an observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IntakeOutcome {
     Published(DedupOutcome),
@@ -92,11 +88,6 @@ fn log_scope_matches(log: &FindingLog, expected: &[u8]) -> bool {
     })
 }
 
-/// Bind one idle-related classification to the shared `FindingLog`.
-///
-/// Only `Classification::Idle` produces a finding; near misses and
-/// insufficient-evidence outcomes are reported without touching the log.
-/// Idle findings carry no billable amount and stay `Uncertain { usd_micros: 0 }`.
 pub fn record_observation(
     log: &mut FindingLog,
     observation: Observation<'_>,

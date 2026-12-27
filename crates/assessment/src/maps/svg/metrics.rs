@@ -457,7 +457,6 @@ pub(super) fn finding_height(_finding: &Finding) -> Result<usize, RenderError> {
         .ok_or(RenderError::SizeOverflow)
 }
 
-/// Lines an evidence key occupies after its fixed-width prefix.
 pub(super) fn wrap_lines(prefix: usize, text: &str) -> Result<usize, RenderError> {
     let capacity = EVIDENCE_CHARS_PER_LINE
         .checked_sub(prefix)

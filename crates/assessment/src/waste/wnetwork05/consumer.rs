@@ -1,8 +1,3 @@
-//! Stateless consuming boundary for the Network policy slice.
-//!
-//! Conflict detection is completed before the first item for a native resource
-//! identity is emitted. Thus contradictory evidence cannot leave a priced item
-//! in the returned publication.
 use std::cmp::Ordering;
 
 use super::{Assessment, NetworkObservation, NoMatchReason, PolicyId, UnknownReason, assess};
@@ -13,7 +8,6 @@ use crate::snapshot::snap::SnapshotManifest;
 #[cfg(not(any(inventory_verus, flux)))]
 use inventory_read::StoredResource;
 
-/// A complete, deduplicated report for one Network observation batch.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NetworkReport<'a> {
@@ -23,17 +17,14 @@ pub struct NetworkReport<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> NetworkReport<'a> {
-    /// All outcomes, preserving unknown and explicitly unpriced evidence.
     pub fn items(&self) -> &[Assessment<'a>] {
         &self.items
     }
 
-    /// Total of priced components only.
     pub const fn priced_total_micro_usd(&self) -> u128 {
         self.priced_total_micro_usd
     }
 
-    /// The only outcomes eligible for priced publication.
     pub fn priced_items(&self) -> impl Iterator<Item = &Assessment<'a>> {
         self.items.iter().filter(|item| item.is_priced())
     }
@@ -50,8 +41,6 @@ pub enum NetworkReportError {
     SavingsOverflow,
 }
 
-/// Build one report after whole-batch conflict resolution and deduplication.
-/// Missing prices remain explicit outcomes and never contribute savings.
 #[cfg(not(any(inventory_verus, flux)))]
 pub fn assess_report<'a>(
     observations: &[NetworkObservation<'a>],
@@ -72,7 +61,6 @@ pub fn assess_report<'a>(
     })
 }
 
-/// One native stored-resource input to the production inventory report boundary.
 #[cfg(not(any(inventory_verus, flux)))]
 #[derive(Clone, Copy)]
 pub struct NetworkInventoryInput<'resource, 'snapshot, 'manifest, 'frames> {
@@ -83,9 +71,6 @@ pub struct NetworkInventoryInput<'resource, 'snapshot, 'manifest, 'frames> {
     pub options: super::NetworkAssessmentOptions<'resource>,
 }
 
-/// Convert deployed inventory inputs and publish one conflict-resolved report.
-/// Invalid native evidence aborts construction; missing policy evidence remains an
-/// explicit unknown assessment and does not suppress valid siblings.
 #[cfg(not(any(inventory_verus, flux)))]
 pub fn assess_inventory_report<'resource, 'snapshot, 'manifest, 'frames>(
     inputs: &[NetworkInventoryInput<'resource, 'snapshot, 'manifest, 'frames>],
@@ -240,8 +225,6 @@ fn publication_facts(
     }
 }
 
-/// Publish one conflict-resolved, deduplicated batch in policy, identity, variant
-/// and reason order. The sort is stable, so equal keys keep their batch order.
 pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a>> {
     let mut published: Vec<(Assessment<'a>, IdentityKey<'a>)> = observations
         .iter()

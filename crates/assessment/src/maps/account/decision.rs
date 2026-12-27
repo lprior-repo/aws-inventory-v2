@@ -111,7 +111,7 @@ pub open spec fn account_coverage_spec(
     }
 }
 
-} // verus!
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
@@ -216,4 +216,4 @@ proof fn partial_graph_stays_incomplete(account_complete: bool, incomplete_scope
         == AccountCoverage::Incomplete);
 }
 
-} // verus!
+}

@@ -27,8 +27,6 @@ pub const CURRENCY: &str = "USD";
 pub const BILLING_PERIOD: &str = "monthly";
 }
 
-/// The single contract check intentionally excludes Glacier classes: this
-/// slice reports the one exact billed CUR charge, not a modeled future fee.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Observed<T> {

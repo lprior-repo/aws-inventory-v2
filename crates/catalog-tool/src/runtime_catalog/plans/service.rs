@@ -21,8 +21,6 @@ pub(in crate::runtime_catalog) fn catalog_operation<'a>(
                 path: format!("operation {name}"),
             });
     }
-    // Malformed or duplicate operations retain the original lookup's
-    // name-specific error precedence.
     service
         .operations()?
         .try_fold(None, |found, operation| {

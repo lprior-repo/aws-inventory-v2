@@ -257,8 +257,6 @@ fn consumer_rejects_shared_account_without_opt_in_and_clears_stale_publication()
             .map(OwnerId::as_str),
         Some("team-blue")
     );
-    // Same evidence, no opt-in: the shared account must never publish an owner
-    // and the previous publication must be gone.
     let adverse = consumer_query(
         &service,
         ConsumerOptions::new(
@@ -312,7 +310,6 @@ fn consumer_recovers_valid_publication_after_adverse_state_on_same_slot()
     let allowed = [AllowedRelation::ServiceOwner];
 
     let mut publication = InheritedOwnershipPublication::default();
-    // Adverse first: failed direct coverage on a shared account without opt-in.
     let adverse = consumer_query(
         &service,
         ConsumerOptions::new(
@@ -330,7 +327,6 @@ fn consumer_recovers_valid_publication_after_adverse_state_on_same_slot()
         publication.get().map(|view| view.status()),
         Some(InheritedOwnershipStatus::Unknown)
     );
-    // Recovery on the same slot: complete coverage restores the honest owner.
     let recovered = consumer_query(
         &service,
         ConsumerOptions::new(

@@ -20,7 +20,6 @@ fn current_binding(view: &AssessmentView<'_>) -> LambdaBinding {
     }
 }
 
-/// Rows for one `(check, resource)` that all differ from `valid` and from each other.
 fn disagreeing_rows(valid: &LambdaInput) -> Vec<(&'static str, LambdaInput)> {
     let changed = |change: fn(&mut LambdaInput)| {
         let mut row = valid.clone();
@@ -134,7 +133,6 @@ fn disagreeing_duplicates_conflict_identically_in_every_order() {
         let forward = assess_both(&[valid.clone(), other.clone()], case);
         let reversed = assess_both(&[other.clone(), valid.clone()], case);
         assert_eq!(forward, reversed, "{case}");
-        // A repeat of either row does not clear the conflict.
         for repeated in permutations([&valid, other, &valid]) {
             assert_eq!(assess_both(&repeated, case), forward, "{case}");
         }

@@ -70,8 +70,6 @@ fn historical_finding_never_prices_even_when_still_current() {
     let keys = [key.clone()];
     let duplicate_keys = [key, other_key];
     let old_findings = [&old];
-    // The old observation sorts after this other subject in section b, so
-    // its current rank differs from its historical rank.
     let duplicate_findings = [&old, &other];
     let new_findings = [&new];
     let mut builder = ViewBuilder::new();
@@ -104,8 +102,6 @@ fn historical_finding_never_prices_even_when_still_current() {
     );
     assert_eq!(recommendations(&view, &assessment), current);
 
-    // This exact old FindingView is both historical (from section a) and
-    // still current (section b). It must not price in either role.
     let stale_finding = view
         .section("containers-b")
         .expect("old current section")

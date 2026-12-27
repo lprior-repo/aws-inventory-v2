@@ -1,7 +1,6 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// Stable check IDs — one per policy slice. Never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -39,7 +38,6 @@ pub enum WorkloadClass {
     Other,
 }
 
-/// Per-workload evidence. Absence means unknown, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkloadEvidence {
@@ -74,7 +72,6 @@ pub(super) struct RateBinding {
     pub usd_scaled_per_hour: i128,
 }
 
-/// Resolved on-demand USD rate in 10^-10 USD per hour. `None` means not resolved.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OnDemandRate {
@@ -85,8 +82,6 @@ pub struct OnDemandRate {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl OnDemandRate {
-    /// Construct an unbound rate for pure classification only. The consuming
-    /// report boundary rejects it for priced publication.
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == unbound_rate_spec(usd_scaled_per_hour),
     ))]
@@ -325,7 +320,7 @@ pub open spec fn classify_spec(
     }
 }
 
-} // verus!
+}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

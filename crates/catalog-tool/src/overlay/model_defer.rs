@@ -24,8 +24,6 @@ pub(super) fn deferred() -> OperationOverlay {
     }
 }
 
-// Diagnostics only: neither the model nor a missing trait can change membership,
-// review class, binding, or the generator's permission to replace a hand policy.
 pub(super) fn add_diagnostics(
     policy: &mut ServiceOverlay,
     value: &Value,

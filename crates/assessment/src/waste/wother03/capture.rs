@@ -21,7 +21,6 @@ pub struct MeterMetricBinding<'a> {
     pub identity: MetricIdentity<'a>,
 }
 
-/// Ordered frames use the same requested series positions throughout the lookback.
 #[derive(Clone, Copy, Debug)]
 pub struct MeterCapture<'a, 'm> {
     pub resource: CapturedResource<'a>,
@@ -59,8 +58,6 @@ pub enum MeterCaptureError {
     InvalidSeriesEvidence,
 }
 
-/// The meter codec admits at most seven days per frame. A 30-day policy can
-/// therefore only be evaluated by joining a gap-free sequence of frames.
 pub fn assess_meter_wother03_batch<'a>(
     input: SectionInput<'a, '_>,
     finding_resources: &[FindingResourceBinding<'a>],
@@ -107,7 +104,6 @@ fn meter_metrics<'m>(
     request: &MeterCapture<'_, 'm>,
     end: u64,
 ) -> Result<Vec<CapturedMetric<'m>>, MeterCaptureError> {
-    // One frame per day suffices even at five-minute resolution (288 points).
     if request.frames.is_empty() || request.frames.len() > 30 {
         return Err(MeterCaptureError::InvalidWindow);
     }
@@ -253,8 +249,6 @@ fn exact_meter_value(value: f64) -> Result<u64, MeterCaptureError> {
     if !value.is_finite() || value < 0.0 || value.fract() != 0.0 {
         return Err(MeterCaptureError::InvalidMeterValue);
     }
-    // The meter caps samples below 2^52. Recover the integer significand
-    // without a saturating float-to-integer cast.
     let bits = value.to_bits();
     let shift = (1023_u64 + 52)
         .checked_sub(bits >> 52)

@@ -1,7 +1,3 @@
-//! wec207 — EC2 off-hours non-production runtime and unmatched reservation
-//! coverage. The pure decision core lives in `wec207/decision.rs` and is used
-//! unchanged by the native consumer and the Verus root proof.
-
 mod decision;
 
 #[cfg(not(inventory_verus))]

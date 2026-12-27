@@ -29,7 +29,6 @@ fn list_channel_configurations(items: &str) -> Result<OperationOverlay, NameErro
     })
 }
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateToConfiguration, CreateChimeWebhookConfiguration, CreateCustomAction,
     CreateMicrosoftTeamsChannelConfiguration, CreateSlackChannelConfiguration,

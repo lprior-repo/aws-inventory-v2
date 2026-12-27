@@ -221,8 +221,6 @@ fn deployed_public_intake_is_unpriced_repeatable_and_recovers_per_id() -> Result
         let accepted_report = public_batch_report(&accepted, &view)?;
         assert_unpriced_report(&accepted_report, check);
 
-        // Identical duplicate evidence is one subject/ID and the consumer
-        // preserves the same explicit unpriced result on a repeated intake.
         let repeated = assess(vec![input.clone(), input.clone()]);
         assert_item(
             &repeated,
@@ -233,8 +231,6 @@ fn deployed_public_intake_is_unpriced_repeatable_and_recovers_per_id() -> Result
         assert_eq!(repeated_report, accepted_report);
         assert_unpriced_report(&repeated_report, check);
 
-        // Remove the required observation interval immediately after the
-        // accepted case. The old unpriced row must not leak into this result.
         let mut adverse_input = input.clone();
         match check {
             CheckId::UnderutilizedEcsMemory => adverse_input.evidence.memory_observed = false,
@@ -259,8 +255,6 @@ fn deployed_public_intake_is_unpriced_repeatable_and_recovers_per_id() -> Result
         assert_eq!(recovered_report, accepted_report);
         assert_unpriced_report(&recovered_report, check);
 
-        // A missing dependency scope is reported as unknown scope, never as
-        // an unpriced savings row or a zero-saving recommendation.
         let unknown_finding = finding_for(&input, true)?;
         let unknown_view = view_for(&unknown_finding, &key, check)?;
         let unknown_report = public_batch_report(&accepted, &unknown_view)?;
@@ -275,9 +269,6 @@ fn deployed_public_intake_is_unpriced_repeatable_and_recovers_per_id() -> Result
 
 #[test]
 fn public_threshold_duplicates_and_cleanup_guards() -> Result<(), Box<dyn Error>> {
-    // These are pure threshold decisions, not injected production rates.
-    // Resolved rates are cfg-gated; the public intake path above deliberately
-    // remains explicitly MissingRate rather than simulating a priced row.
     let threshold_cases = [
         (9, 10, Classification::BelowThreshold { monthly_cost: 9 }),
         (

@@ -724,7 +724,6 @@ fn long_evidence_key_wrapped_lines_fit_within_reserved_canvas_height() {
             .iter()
             .any(|text| text.contains(&"e".repeat(120)))
     );
-    // A 20-byte prefix leaves 52 columns; 120 characters require three lines.
     assert_eq!(evidence.matches("<tspan ").count(), 3);
     assert!(
         last_tspan_y

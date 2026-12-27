@@ -1,9 +1,3 @@
-//! Shared native-export reader for the CLI and the offline desktop experience.
-//!
-//! The two passes are deliberately explicit: evidence is collected before any
-//! row is classified, and callers decide when a completely read selection may
-//! replace their current view. No network or database access happens here.
-
 mod decision;
 
 pub use decision::{
@@ -41,9 +35,6 @@ struct Header {
     catalog_digest: String,
 }
 
-/// The native version-2 records projection. Metadata defaults keep the shared
-/// classifier compatible with older minimal rows; desktop conversion requires
-/// the complete native metadata before it publishes a resource.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Row {
@@ -78,17 +69,14 @@ pub struct Counts {
     pub unreadable_kinds: BTreeMap<String, u64>,
 }
 
-/// Account, Region, kind and id of one export row.
 type RowId = [String; 4];
 
-/// Evidence collected by the first pass and rows whose evidence was unreadable.
 #[derive(Default)]
 pub struct Observed {
     evidence: Evidence,
     unreadable: Vec<RowId>,
 }
 
-/// One completely decoded classification input offered to a consuming adapter.
 pub struct SelectedRow<'a> {
     pub row: &'a Row,
     pub item: &'a [u8],
@@ -123,7 +111,6 @@ pub enum PortableError {
 }
 
 impl Counts {
-    /// Counts one row; `None` means it could not be read.
     fn record(&mut self, kind: &str, deployment: Option<Deployment>) -> Result<(), PortableError> {
         let (total, kinds) = match deployment {
             Some(Deployment::Deployed) => return bump(&mut self.deployed),
@@ -141,7 +128,6 @@ impl Counts {
         bump(total)
     }
 
-    /// Projection used by the command-line consumer.
     pub const fn cli_counts(&self) -> BoundaryCounts {
         BoundaryCounts {
             deployed: self.deployed,
@@ -207,8 +193,6 @@ impl Row {
         [&self.account, &self.region, &self.kind, &self.id]
     }
 
-    /// Converts the complete native wire row without consulting a database.
-    /// Optional sweep routing data absent from the export remains absent.
     pub fn stored_resource(&self) -> Result<StoredResource, PortableError> {
         let mut bytes = Vec::new();
         record_bytes(&self.record_cbor_hex, &mut bytes)?;
@@ -286,8 +270,6 @@ impl WireTagObservation {
     }
 }
 
-/// Decodes the record only when the shared rule needs its fields; `None`
-/// means that the row must be counted as unreadable, not as a negative.
 fn classify(
     row: &Row,
     catalog: Catalog<'_>,
@@ -301,7 +283,6 @@ fn classify(
     inventory_deployment::classify(row.stored(bytes), catalog, evidence).ok()
 }
 
-/// First pass: collect only the evidence needed by the shared deployment rule.
 pub fn snapshot_evidence(
     input: impl BufRead,
     catalog: Catalog<'_>,
@@ -330,9 +311,6 @@ pub fn snapshot_evidence(
     Ok(observed)
 }
 
-/// Second pass: classify every row and offer it to exactly one consumer.
-/// The caller controls staging/publication; an error never emits a synthetic
-/// successful row or converts unknown evidence into zero.
 pub fn select_rows(
     input: impl BufRead,
     catalog: Catalog<'_>,
@@ -372,7 +350,6 @@ pub fn select_rows(
     Ok(counts)
 }
 
-/// CLI adapter helper which retains the original byte-for-byte deployed export.
 pub fn write_deployed_rows(
     input: impl BufRead,
     mut output: impl Write,

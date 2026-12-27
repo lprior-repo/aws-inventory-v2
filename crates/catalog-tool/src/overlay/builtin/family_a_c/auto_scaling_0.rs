@@ -34,7 +34,6 @@ plans! { part_2 {
     ("UpdateAutoScalingGroup", deferred_missing_binding(&["AutoScalingGroupName"], "We strongly recommend that all Auto Scaling groups use launch templates to ensure full functionality for Amazon EC2 Auto Scaling and Amazon EC2. Updates the configuration for the specified Auto Scaling group. To update an Auto…")),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AttachInstances, AttachTrafficSources, BatchDeleteScheduledAction,
     BatchPutScheduledUpdateGroupAction, CancelInstanceRefresh, CompleteLifecycleAction,

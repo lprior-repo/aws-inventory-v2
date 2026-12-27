@@ -97,7 +97,6 @@ const SECRET: &[&str] = ops![
     BatchGetChannel BatchGetStreamKey GetChannel GetStreamKey GetStreamSession
 ];
 
-// The two IVS service variants share this exact reviewed listing shape.
 pub(super) fn tagged_listing(
     items: &str,
     queryable: &[&str],

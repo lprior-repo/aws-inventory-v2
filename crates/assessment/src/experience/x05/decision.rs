@@ -2,7 +2,6 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// The four tag-read states which can reach a portable resource row.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PortableTagCoverage {
@@ -12,7 +11,6 @@ pub enum PortableTagCoverage {
     Unobserved,
 }
 
-/// What the experience is allowed to claim about tag evidence.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TagEvidenceVisibility {
@@ -63,8 +61,6 @@ pub fn failed_tag_read_visible(visibility: TagEvidenceVisibility) -> bool {
     matches!(visibility, TagEvidenceVisibility::FailedVisible)
 }
 
-/// Aggregates per-row observations without allowing later valid rows to hide
-/// an earlier failure. `None` means that no row has supplied an observation.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     next == TagEvidenceVisibility::FailedVisible ==> result == TagEvidenceVisibility::FailedVisible,
@@ -86,8 +82,6 @@ pub fn merge_tag_evidence(
     }
 }
 
-/// Counts at the two consuming boundaries, kept as plain integers so the
-/// parity contract can be checked without a database or a UI runtime.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BoundaryCounts {
@@ -133,8 +127,6 @@ pub enum PortablePublication {
     RejectCountMismatch,
 }
 
-/// A failed refresh never publishes a partial replacement. In particular, a
-/// count mismatch is not repaired by preferring either consumer's numbers.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     !input_valid ==> result == PortablePublication::RejectInvalidInput,

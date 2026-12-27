@@ -329,11 +329,6 @@ fn caller_rejects_foreign_resource_claims() -> FixtureResult<()> {
     let specs = all_specs();
     let nat = fixtures.resource("AWS::EC2::NatGateway")?;
 
-    // A NAT gateway key must not price a genuinely foreign public-address
-    // claim: the inventory reports ownership completely and the address is
-    // not among the owned set, so the address is proven foreign — not merely
-    // unverified. An explicitly empty owned set proves foreignness just as
-    // firmly as a non-empty one that omits the address.
     let eip_only = [NetworkingResource {
         component: NetworkingComponent::PublicIpv4,
         hours: hours("1")?,
@@ -349,9 +344,6 @@ fn caller_rejects_foreign_resource_claims() -> FixtureResult<()> {
         "complete inventory omitting the address proves the claim foreign",
     )?;
 
-    // The same evidence under an unattested inventory is a different error:
-    // nothing is proven foreign, but an unattributable shared claim still
-    // cannot price.
     ensure_err(
         resolve_networking_price(
             &index,
@@ -362,8 +354,6 @@ fn caller_rejects_foreign_resource_claims() -> FixtureResult<()> {
         "an unattested inventory cannot prove a claim foreign, but it also cannot price it",
     )?;
 
-    // The same rule holds in the other direction: an EIP key must not price a
-    // NAT gateway hour.
     let eip = fixtures.resource("AWS::EC2::EIP")?;
     let nat_hour = [NetworkingResource {
         component: NetworkingComponent::NatGateway,
@@ -380,7 +370,6 @@ fn caller_rejects_foreign_resource_claims() -> FixtureResult<()> {
         "PublicIpv4 is not a permitted component for an EIP kind at all",
     )?;
 
-    // A load balancer key must not absorb VPC endpoint hours.
     let balancer = fixtures.resource("AWS::ElasticLoadBalancingV2::LoadBalancer")?;
     let endpoint = [NetworkingResource {
         component: NetworkingComponent::VpcEndpoint,
@@ -397,8 +386,6 @@ fn caller_rejects_foreign_resource_claims() -> FixtureResult<()> {
         "a load balancer key must not absorb VPC endpoint hours",
     )?;
 
-    // Evidence for a supported kind must still carry that kind's primary
-    // component; a bare secondary claim cannot complete a resource.
     let nat_public_only = [NetworkingResource {
         component: NetworkingComponent::PublicIpv4,
         hours: hours("1")?,
@@ -421,9 +408,6 @@ fn caller_rejects_foreign_resource_claims() -> FixtureResult<()> {
         "an unattested inventory cannot prove a claim foreign, but it also cannot price it",
     )?;
 
-    // A shared address the inventory proves is foreign makes the secondary
-    // claim a true foreign resource claim, and only because the inventory
-    // reported ownership completely; address text alone is never inspected.
     let nat_foreign_address = [NetworkingResource {
         component: NetworkingComponent::PublicIpv4,
         hours: hours("1")?,
@@ -454,9 +438,6 @@ fn unattested_shared_claim_never_prices_in_multi_component_evidence() -> Fixture
     let specs = all_specs();
     let nat = fixtures.resource("AWS::EC2::NatGateway")?;
 
-    // Primary plus an unattested shared address on the same key: the boundary
-    // must refuse to price the address hours even though the primary claim
-    // would succeed alone.
     let nat_with_unattested_address = [
         NetworkingResource {
             component: NetworkingComponent::NatGateway,
@@ -486,7 +467,6 @@ fn unattested_shared_claim_never_prices_in_multi_component_evidence() -> Fixture
         "an unattested shared address must be rejected even with a primary claim present",
     )?;
 
-    // With complete inventory attesting the address, the same evidence prices.
     let priced = resolve_networking_price(
         &index,
         evidence_with_owned(
@@ -520,8 +500,6 @@ fn caller_accepts_legitimate_shared_charges() -> FixtureResult<()> {
     let index = fixtures.index()?;
     let specs = all_specs();
 
-    // A NAT gateway owns its public address charges, so both components on one
-    // NAT key must still price.
     let nat = fixtures.resource("AWS::EC2::NatGateway")?;
     let nat_with_address = [
         NetworkingResource {
@@ -569,7 +547,6 @@ fn caller_accepts_legitimate_shared_charges() -> FixtureResult<()> {
         "owned address hours must join the NAT hour in the fixed subtotal",
     )?;
 
-    // A load balancer likewise owns its public address hours.
     let balancer = fixtures.resource("AWS::ElasticLoadBalancingV2::LoadBalancer")?;
     let balancer_with_address = [
         NetworkingResource {

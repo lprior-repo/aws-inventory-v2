@@ -483,10 +483,6 @@ fn price_ec2_item_tiers<'a>(
     offer: &'a SkuOffer,
     candidate: RateCandidate<'_>,
 ) -> Result<Ec2Price<'a>, Ec2PriceError> {
-    // Real provider offers carry source attributes beyond the query
-    // dimensions.  Generic matching stays exact, so the consumer supplies the
-    // selected offer's complete indexed dimension set after rechecking every
-    // requested dimension against it.
     if !expected_dimensions(query)
         .iter()
         .all(|(key, value)| unique_dimension_matches(offer.dimensions(), key, value))

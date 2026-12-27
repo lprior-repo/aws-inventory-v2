@@ -150,7 +150,6 @@ fn list_pool_correlated_items(key: &str, items: &str) -> Result<OperationOverlay
     })
 }
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AddUserPoolClientSecret, AdminAddUserToGroup, AdminConfirmSignUp, AdminCreateUser,
     AdminDeleteSoftwareToken, AdminDeleteUser, AdminDeleteUserAttributes,

@@ -88,8 +88,6 @@ pub struct DependencyScope {
     pub complete: bool,
 }
 
-/// A count of references to a load balancer target group, with whether the
-/// listing that produced the count was complete.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Listing {
@@ -341,8 +339,6 @@ pub struct Validated {
     pub unit: Unit,
     pub provenance: Provenance,
     pub evidence_reference: [u8; 32],
-    /// Billed reserved hours for a load balancer; `None` for a target group,
-    /// which has no quantity to price.
     pub quantity: Option<i128>,
 }
 
@@ -401,12 +397,6 @@ fn unpriced(validated: &Validated, reason: UnpricedReason) -> Assessment {
     assessed(validated, Decision::Unpriced(reason))
 }
 
-/// Checks the signal-specific evidence. Target groups must have complete,
-/// empty listener, rule and ASG reference listings; load balancers must have
-/// exact billed reserved hours that agree with a positive reserved unit count,
-/// no attached eligible targets, and no units held only for availability. A
-/// reservation entirely held for availability is excluded; a partial split
-/// between availability and unused units cannot be priced from billed hours.
 #[allow(clippy::result_large_err)]
 fn admitted_quantity(request: Request, signal: Signal) -> Result<Option<i128>, Assessment> {
     match signal {
@@ -575,9 +565,6 @@ fn decide(validated: Validated, quote: Result<Quote, UnpricedReason>) -> Assessm
     )
 }
 
-/// Without a clock, freshness cannot be established, so the interval is
-/// treated as not provably recent. A price that failed resolution carries its
-/// reason into the assessment rather than collapsing into a missing rate.
 fn evaluate_at(
     request: Request,
     quote: Result<Quote, UnpricedReason>,

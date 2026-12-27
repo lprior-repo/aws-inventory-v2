@@ -113,10 +113,6 @@ pub fn classify_resource_from_declarations(
     classify_source(coverage, reduce_declarations(decisions))
 }
 
-/// Consumer entry for real CloudFormation match results. Unverified relationship
-/// evidence remains unverified even when the matcher found an identity.
-/// Run the matcher and classify its real output; callers cannot accidentally
-/// classify bare identities while skipping relationship verification.
 pub fn match_and_classify_cloudformation(
     index: &CfnInventoryIndex<'_, '_, '_>,
     stack: &StackRecord,
@@ -130,7 +126,6 @@ pub fn match_and_classify_cloudformation(
 }
 
 impl MatchedCfnStack {
-    /// Classify the stack's matcher output against the source coverage boundary.
     pub fn adoption(&self, coverage: &StackCoverage<'_>) -> Adoption {
         classify_cloudformation_resource(coverage, &self.declarations)
     }

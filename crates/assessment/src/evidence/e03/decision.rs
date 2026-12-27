@@ -15,9 +15,6 @@ pub fn cost_admitted(spent: u64, next: u64, limit: u64) -> bool {
     }
 }
 
-/// A query may only be published after the batch succeeded, every prior
-/// page completed, the current page completed, and no continuation token
-/// remains.
 pub fn published_after_page(
     batch_succeeded: bool,
     previous_pages_complete: bool,
@@ -27,9 +24,6 @@ pub fn published_after_page(
     batch_succeeded && previous_pages_complete && current_page_complete && !has_next_token
 }
 
-/// A page response is valid only within the response-byte limit, with the
-/// token-size bound, a token presence flag consistent with the token byte
-/// count, and approved provenance.
 pub fn page_response_valid(
     bytes: usize,
     response_limit: usize,

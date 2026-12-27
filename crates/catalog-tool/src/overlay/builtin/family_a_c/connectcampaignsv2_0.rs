@@ -19,7 +19,6 @@ plans! { part_0 {
     arn_listing("ListCampaigns", "campaignSummaryList", "arn", "nextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CreateCampaign, DeleteCampaign, DeleteCampaignChannelSubtypeConfig,
     DeleteCampaignCommunicationLimits, DeleteCampaignCommunicationTime, DeleteCampaignEntryLimits,

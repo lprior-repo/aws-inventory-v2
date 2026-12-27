@@ -95,8 +95,6 @@ pub fn verified_endpoints(source: &Path) -> Result<BTreeMap<String, VerifiedEndp
     verified_endpoints_where(&models, &files, |_| true)
 }
 
-/// Verifies endpoint rules only for `selected` services; the service bound counts only those.
-/// An empty selection returns no endpoints and performs no model discovery.
 pub fn verified_endpoints_for(
     source: &Path,
     selected: &BTreeSet<String>,

@@ -36,7 +36,6 @@ plans! { part_2 {
     key_listing("ListExportImageTasks", "ExportImageTasks", "TaskId", "NextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateAppBlockBuilderAppBlock, AssociateApplicationFleet, AssociateApplicationToEntitlement,
     AssociateFleet, AssociateSoftwareToImageBuilder, BatchAssociateUserStack,

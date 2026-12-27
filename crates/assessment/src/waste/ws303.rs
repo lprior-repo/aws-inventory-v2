@@ -1,46 +1,20 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
-//! ws303 — S3 hygiene checks: `unbounded version accumulation` and
-//! `cold standard objects`.
-//!
-//! Pure, deterministic, table-driven; no I/O. No production S3 price resolver
-//! currently binds rates to region, currency, and effective interval. The
-//! public API therefore exposes unresolved rates only and cannot emit savings.
-//! Internal arithmetic fixtures are not AWS pricing evidence. Unknown or partial
-//! evidence is not proof of completion.
-//! A hygiene flag alone never produces a billing claim: flagged
-//! evidence with unproven quantities or rates is `NotAssessed`, never a zero,
-//! a negative, or an invented savings figure. Unknown or partial evidence is
-//! not a negative, a zero, or proof of completion.
-//!
-//! Each check ID is isolated: a bucket only ever matches the check whose
-//! signal it actually exhibits, and only its own evidence and priced
-//! component are emitted. Object-lock retention blocks cleanup guidance for
-//! both checks.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
-
-// The pure core is one executable implementation under Cargo and Verus. The
 
 #[path = "ws303/flux_core.rs"]
 mod ws303_arithmetic;
 
-// specifications below describe its checked i128 operations; they do not
-// replace it with unbounded arithmetic.
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// Noncurrent S3 object versions accumulate without a lifecycle rule.
     S3VersionAccumulation,
-    /// Standard-class objects never touched within the lookback window.
     S3ColdStandardObjects,
 }
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
-    /// Stable registration key.
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::S3VersionAccumulation => "s3.unbounded_version_accumulation",
@@ -49,44 +23,26 @@ impl CheckId {
     }
 }
 
-/// S3 versioning state as observed.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Versioning {
     Enabled,
     Suspended,
     Disabled,
-    /// Versioning state was not observed; absence is unknown, not disabled.
     Unknown,
 }
 
-/// Proven per-bucket evidence. All quantities are proven; absent means
-/// unknown, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BucketEvidence {
     pub versioning: Versioning,
-    /// Noncurrent-version percentage growth for each of the last three
-    /// complete calendar months, in basis points. `None` means a month is
-    /// incomplete or was not observed.
     pub monthly_growth_basis_points: Option<[i128; 3]>,
-    /// Stored GiB of noncurrent versions; `None` when not observed.
     pub noncurrent_version_bytes_gib: Option<i128>,
-    /// Stored GiB of STANDARD-class objects; `None` when not observed.
     pub standard_object_bytes_gib: Option<i128>,
-    /// Whole days since the most recent STANDARD-class access; `None` when
-    /// the lookback signal was not observed.
     pub days_since_last_access: Option<i128>,
-    /// Days covered by the inventory observation supporting the access signal.
-    /// `None` or less than the policy window means the signal is unverified.
     pub lookback_coverage_days: Option<i128>,
-    /// A lifecycle rule expiring noncurrent versions exists? `None` unknown.
     pub has_noncurrent_expiration_rule: Option<bool>,
-    /// A lifecycle rule transitioning STANDARD objects to a colder class
-    /// exists? `None` unknown.
     pub has_cold_transition_rule: Option<bool>,
-    /// Object-lock retention or legal hold protects the bucket's objects?
-    /// `None` unknown; `Some(true)` blocks cleanup guidance for both checks.
     pub retention_protection: Option<bool>,
 }
 
@@ -139,22 +95,13 @@ pub fn unresolved_rates() -> Rates {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
-    /// A quantity (count, GiB, days) is negative.
     InvalidQuantity,
-    /// A resolved USD-micros-per-GiB-month rate is negative.
     InvalidRate,
-    /// The versioning state was not observed.
     MissingVersioningState,
-    /// The check's evidenced signal (count or last-access lookback) was not
-    /// observed, or the required lifecycle-rule fact is unknown.
     MissingSignal,
-    /// The flagged signal needs a stored quantity that was not proven.
     MissingQuantity,
-    /// The flagged signal needs a rate that was not resolved.
     MissingRate,
-    /// Multiplication or subtraction would overflow i128.
     ArithmeticOverflow,
-    /// Object-lock retention or legal hold blocks cleanup guidance.
     RetentionProtected,
 }
 
@@ -162,17 +109,12 @@ pub enum NotAssessedReason {
 #[cfg_attr(flux, flux::refined_by(kind: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    /// Priced monthly savings in USD micros per month for this check ID only.
     #[cfg_attr(flux, flux::variant((i128) -> Classification[0]))]
     Priced { monthly_savings: i128 },
-    /// The evidenced signal is below the threshold, or the priced delta is
-    /// not a positive saving; the signal value is carried for audit.
     #[cfg_attr(flux, flux::variant((i128) -> Classification[1]))]
     BelowThreshold { signal: i128 },
-    /// Evidence insufficient — no savings claim is made.
     #[cfg_attr(flux, flux::variant((NotAssessedReason) -> Classification[2]))]
     NotAssessed(NotAssessedReason),
-    /// The bucket does not exhibit this check's signal.
     #[cfg_attr(flux, flux::variant(Classification[3]))]
     NotEligible,
 }
@@ -210,8 +152,6 @@ verus! {
         }
     }
 
-    /// Non-negative quantity fields. Monthly growth is a signed change, so a
-/// decrease is valid evidence and naturally remains below the positive threshold.
     pub open spec fn quantities_valid(evidence: BucketEvidence) -> bool {
         opt_nonneg(evidence.noncurrent_version_bytes_gib)
             && opt_nonneg(evidence.standard_object_bytes_gib)
@@ -219,12 +159,10 @@ verus! {
             && opt_nonneg(evidence.lookback_coverage_days)
     }
 
-    /// Mirrors the cargo quantity half of `classify`.
     pub closed spec fn evidence_quantities_valid(evidence: BucketEvidence) -> bool {
         quantities_valid(evidence)
     }
 
-    /// A negative resolved rate would invent or erase savings.
     pub closed spec fn noncurrent_rate_spec(rates: Rates) -> Option<i128> {
         rates.noncurrent_per_gib_month
     }
@@ -247,7 +185,6 @@ verus! {
         rates.authoritative_s3_scope
     }
 
-    /// Mirrors the cargo rate validation half of `classify`.
     pub closed spec fn classification_rates_valid(rates: Rates) -> bool {
         rates_are_authoritative(rates) && rates_valid(rates)
     }
@@ -265,8 +202,6 @@ verus! {
         i128::MIN as int <= value && value <= i128::MAX as int
     }
 
-    /// Exact checked specification of version pricing. The mathematical
-    /// product is bounded before it becomes an executable i128 result.
     pub open spec fn version_savings(
         bytes_gib: i128,
         rate: i128,
@@ -279,10 +214,6 @@ verus! {
         }
     }
 
-    /// Exact specification of the deployed cold calculation: check both
-    /// products, then check their subtraction. In particular, an overflowing
-    /// intermediate product is `ArithmeticOverflow` even if the final delta
-    /// would fit in i128.
     pub open spec fn cold_savings(
         bytes_gib: i128,
         standard_rate: i128,
@@ -298,8 +229,6 @@ verus! {
         }
     }
 
-    /// The single threshold decision in USD micros per month: a strictly positive
-    /// delta at or above the threshold flags; anything else does not.
     pub open spec fn threshold_classification_spec(delta: i128, threshold: i128) -> Classification {
         if delta > 0 && delta >= threshold {
             Classification::Priced { monthly_savings: delta }
@@ -336,8 +265,6 @@ verus! {
         }
     }
 
-    /// Mirrors cargo `classify_version_accumulation` ordering: retention gate,
-    /// versioning eligibility, signal presence, threshold, then priced join.
     pub open spec fn classify_version_accumulation_spec(
         evidence: BucketEvidence,
         rates: Rates,
@@ -379,7 +306,6 @@ verus! {
         }
     }
 
-    /// Mirrors cargo `classify_cold_standard_objects` ordering.
     pub open spec fn classify_cold_standard_objects_spec(
         evidence: BucketEvidence,
         rates: Rates,
@@ -427,7 +353,6 @@ verus! {
         }
     }
 
-    /// One (check, bucket) classification, mirroring cargo `classify` exactly.
     pub open spec fn classify_spec(
         check: CheckId,
         evidence: BucketEvidence,
@@ -446,9 +371,6 @@ verus! {
         }
     }
 
-    /// The either-side invariant, with delta and threshold in USD micros per
-    /// month: Priced always has positive savings >= threshold and equals the
-    /// delta; BelowThreshold never does.
     pub closed spec fn either_side(delta: i128, threshold: i128) -> bool {
         match threshold_classification_spec(delta, threshold) {
             Classification::Priced { monthly_savings } => {
@@ -506,7 +428,6 @@ fn monthly_growth_signal(evidence: BucketEvidence) -> Option<i128> {
     result
 }
 
-/// Every quantity must be non-negative; absent means unknown, not zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if quantities_valid(evidence) { Ok(()) } else { Err(NotAssessedReason::InvalidQuantity) },
@@ -523,8 +444,6 @@ fn validate_quantities(evidence: BucketEvidence) -> Result<(), NotAssessedReason
     }
 }
 
-/// Caller-supplied rates cannot authorize S3 savings claims; no production
-/// resolver binds a price to region, currency, and effective interval.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(rates_validation_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -544,10 +463,6 @@ fn validate_rates(rates: Rates) -> Result<(), NotAssessedReason> {
     }
 }
 
-/// The single threshold decision in USD micros per month: a strictly positive
-/// delta at or above the threshold flags; anything else (below threshold, zero
-/// or negative) does not, so a non-positive threshold can never turn a zero or
-/// a loss into a savings claim.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     inventory_verus,
@@ -597,8 +512,6 @@ fn checked_cold_savings(
     }
 }
 
-/// Price the version-accumulation check on proven quantities only. Stored GiB
-/// × USD micros/(GiB·month) produces monthly savings in USD micros.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     inventory_verus,
@@ -629,7 +542,6 @@ fn price_version_accumulation(
     Ok(classification)
 }
 
-/// Classify one bucket against the unbounded version accumulation check.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_version_accumulation_spec(evidence, rates, count_threshold, savings_threshold),
@@ -736,9 +648,6 @@ pub fn classify_version_accumulation(
     result
 }
 
-/// Classify one bucket against the cold standard objects check. The priced
-/// delta is GiB × (standard − cold) USD micros/(GiB·month), in USD micros per
-/// month. Both products and the subtraction are checked, matching the spec.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_cold_standard_objects_spec(evidence, rates, days_threshold, savings_threshold),
@@ -814,10 +723,6 @@ pub fn classify_cold_standard_objects(
     result
 }
 
-/// Classify one bucket against one check. Returns `NotEligible` when the
-/// bucket does not exhibit the check's signal, `NotAssessed` when required
-/// evidence is missing, otherwise the threshold comparison decides `Priced`
-/// vs `BelowThreshold`.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, evidence, rates, count_threshold, days_threshold, savings_threshold),
@@ -850,34 +755,18 @@ pub fn classify(
     result
 }
 
-// =====================================================================
-// Cargo-native table-driven policy slice. The classifier API above is shared;
-// string-valued policy metadata remains outside the verified core.
-// =====================================================================
-
-/// Table-driven policy slice: eligible kind, AWS source and units, evidenced
-/// signal, threshold, lookback, exclusions, and remediation per check ID.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyEntry {
     pub check: CheckId,
     pub id: &'static str,
-    /// Resource kind this check applies to.
     pub eligible_kind: &'static str,
-    /// AWS source the signal is read from.
     pub aws_source: &'static str,
-    /// Units of the evidenced signal.
     pub signal_units: &'static str,
-    /// Human description of the evidenced signal.
     pub signal: &'static str,
-    /// Conditions that suppress a match or block cleanup guidance.
     pub exclusions: &'static str,
-    /// Numeric signal threshold in the signal's declared units; growth compares
-    /// strictly greater than this value.
     pub signal_threshold: i128,
-    /// Observation lookback required by this check.
     pub lookback: &'static str,
-    /// Remediation taken when the check flags.
     pub remediation: &'static str,
 }
 
@@ -887,8 +776,6 @@ pub const VERSION_GROWTH_THRESHOLD_BASIS_POINTS: i128 = 1_000;
 pub const COLD_DAYS_THRESHOLD: i128 = 90;
 #[cfg(not(inventory_verus))]
 pub const LOOKBACK_DAYS: i128 = 90;
-/// Minimum positive monthly savings delta in USD micros per month required
-/// before a flagged check is priced. One unit is 0.000001 USD per month.
 #[cfg(not(inventory_verus))]
 pub const SAVINGS_THRESHOLD: i128 = 1;
 

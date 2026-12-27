@@ -170,14 +170,6 @@ where
 const INVALID_BINDING: Classification =
     Classification::NotAssessed(NotAssessedReason::InvalidBinding);
 
-/// Folds another row for the same (check, resource, source, stable ID) into the
-/// retained one. The outcome does not depend on row order:
-///
-/// - identical rows are idempotent;
-/// - a row that does not bind to the current finding is not evidence about it,
-///   so it never displaces, or conflicts with, a row that does;
-/// - any other disagreement fails closed. An exclusion wins, as in `wlambda02`,
-///   otherwise the evidence conflicts. Disputed observations become unknown.
 fn merge_duplicate(existing: &mut LambdaResult, new: LambdaResult) {
     if *existing == new {
         return;
@@ -207,14 +199,12 @@ fn merge_conflicting(current: Classification, new: Classification) -> Classifica
     }
 }
 
-/// The agreed observation, or unknown when the rows disagree.
 fn agreed<T: PartialEq>(left: Option<T>, right: Option<T>) -> Option<T> {
     if left == right { left } else { None }
 }
 
 fn merge_evidence(left: FunctionEvidence, right: FunctionEvidence) -> FunctionEvidence {
     FunctionEvidence {
-        // Architecture has no unknown value. Arm64 is the ineligible one.
         architecture: if left.architecture == right.architecture {
             left.architecture
         } else {
@@ -244,8 +234,6 @@ fn merge_evidence(left: FunctionEvidence, right: FunctionEvidence) -> FunctionEv
     }
 }
 
-/// Resource, source and stable ID already agree. The provenance pair has no
-/// unknown value, so the smallest one is kept to stay independent of row order.
 fn merge_binding(existing: &mut LambdaBinding, new: LambdaBinding) {
     if (new.period, new.evidence_reference.as_bytes())
         < (existing.period, existing.evidence_reference.as_bytes())

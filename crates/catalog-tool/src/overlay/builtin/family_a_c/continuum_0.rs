@@ -6,7 +6,6 @@ plans! { part_0 {
     arn_listing("ListIntegrations", "items", "integrationArn", "nextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociateCollector, CreateCodeFinding, CreateCodeScan, CreateEnvironment, CreateIntegration,
     DeleteCollector, DeleteEnvironment, DeleteIntegration, DisassociateCollector, GetCodeFinding,

@@ -16,7 +16,6 @@ plans! { part_0 {
         }),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CloneBackend, CreateBackend, CreateBackendAPI, CreateBackendAuth, CreateBackendConfig,
     CreateBackendStorage, CreateToken, DeleteBackend, DeleteBackendAPI, DeleteBackendAuth,

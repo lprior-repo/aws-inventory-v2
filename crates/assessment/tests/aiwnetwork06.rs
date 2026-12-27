@@ -13,8 +13,6 @@ use proptest::test_runner::Config as ProptestConfig;
 const SUBJECT: SubjectId = SubjectId(42);
 const REGION: RegionId = RegionId(7);
 const RESOLVER_QUANTITY_SCALED: i128 = 1_000_000_000;
-// Rate 1e9 units per hour at scale 10^10 (0.1 USD/h) times 0.1 h gives 0.01 USD,
-// which is 100_000_000 scaled units.
 const RESOLVER_RATE_SCALED: i128 = 1_000_000_000;
 const RESOLVER_AMOUNT_SCALED: i128 = 100_000_000;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;

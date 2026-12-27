@@ -224,8 +224,6 @@ fn missing_page_size(configured: Option<i64>) -> Result<Option<Value>, RuntimeCa
     }
 }
 
-/// The model-maximum default never overrides a member the overlay already
-/// fixes or binds, at top level or in any execution branch.
 fn overlay_claims(overlay: &OperationOverlay, path: &str) -> bool {
     let overlaps = |claimed: &str| {
         let (short, long) = if claimed.len() <= path.len() {

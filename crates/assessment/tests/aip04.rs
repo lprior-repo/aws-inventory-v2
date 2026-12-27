@@ -965,8 +965,6 @@ fn ec2_pricing_supports_rich_provider_attributes_and_keeps_exact_generic_matchin
         Err(Ec2PriceError::AmbiguousProduct)
     ));
 
-    // The generic quote contract stays exact: the seven EC2 query dimensions
-    // alone no longer identify an offer carrying richer source attributes.
     let dimension_code = format!("{SKU_LINUX}.EARLY.hourly");
     let candidate = RateCandidate {
         sku: SKU_LINUX,

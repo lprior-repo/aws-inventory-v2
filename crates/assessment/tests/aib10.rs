@@ -483,9 +483,6 @@ fn duplicate_rows_and_linked_currency_mismatch_reject_atomically() {
     ));
 }
 
-/// Each declared discount links to exactly one usage row, so allocation is
-/// linear in the row count. The old per-discount source scan was quadratic and
-/// took far longer than this bound on 100k CUR rows.
 #[test]
 fn declared_discount_allocation_scales_to_the_cur_row_limit()
 -> Result<(), Box<dyn std::error::Error>> {

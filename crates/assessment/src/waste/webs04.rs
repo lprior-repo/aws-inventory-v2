@@ -68,7 +68,6 @@ pub struct VolumeEvidence {
     pub observed_iops_p95: Option<UtilizationObservation>,
     pub guest_filesystem_mounted: Option<bool>,
     pub guest_unmounted_days: Option<i128>,
-    /// Whether guest telemetry confirms a raw-device consumer.
     pub raw_device_consumer: Option<bool>,
     pub protection: ProtectionState,
 }
@@ -233,7 +232,6 @@ fn classify_iops(evidence: &VolumeEvidence) -> Disposition {
     if !flux_core::io2_qualifies(provisioned, observation.p95) {
         return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity);
     }
-    // The qualification guard bounds this subtraction to at least 3,000 IOPS.
     let removable_quantity = match provisioned.checked_sub(observation.p95) {
         Some(quantity) => quantity,
         None => return Disposition::NotAssessed(NotAssessedReason::InvalidQuantity),

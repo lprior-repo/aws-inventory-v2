@@ -1,5 +1,3 @@
-//! Small arithmetic kernels shared by the production assessment path and Flux.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 

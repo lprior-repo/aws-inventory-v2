@@ -13,7 +13,6 @@ plans! { part_1 {
     ("ListDatasetGenerations", deferred("Runtime DatasetGeneration list operation on bedrock-agentcore data-plane service. Lists dataset generations for a dataset; not an inventory resource.")),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     BatchCreateMemoryRecords, BatchDeleteMemoryRecords, BatchUpdateMemoryRecords,
     CompleteResourceTokenAuth, CreateABTest, CreateEvent, CreatePaymentInstrument,

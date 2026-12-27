@@ -1,33 +1,6 @@
-//! wlambda02 — Lambda unused-function hygiene and unreferenced published
-//! version waste checks. Pure, deterministic, table-driven; no I/O.
-//!
-//! Two stable IDs, isolated per subject:
-//!
-//! - `wlambda02.unused_function_hygiene`: a deployed non-`$LATEST` `AWS::Lambda::Function`
-//!   with zero invocations over a complete 90-day lookback and complete reference closure
-//!   flag hygiene (cleanup guidance). A hygiene flag NEVER produces a billing
-//!   claim: the result is [`Classification::Flagged`], never `Priced`.
-//! - `wlambda02.unreferenced_published_version`: a deployed
-//!   published `AWS::Lambda::Version` (never `$LATEST`) referenced by no alias,
-//!   event mapping or API target
-//!   in a complete reference scope. The flag is cleanup guidance for owner
-//!   retention review; no storage size, price or savings is claimed.
-//!
-//! Missing required evidence yields [`Classification::NotAssessed`] — unknown,
-//! never zero, never negative, never proof of completion. An active
-//! counterexample (invoked function, referenced version) is `NotEligible`: no
-//! match, no savings. A protected or retention-held subject blocks cleanup
-//! guidance (`NotEligible`). Duplicate evidence is idempotent: one
-//! classification per (check, subject).
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-// =====================================================================
-// Verus-native definitions. The pure core lives inside `verus!` so Verus
-// derives PartialEq/Eq structurally and reduces concrete equality on the
-// witnesses in specs/verus/proofAiwlambda02.rs.
-// =====================================================================
 #[cfg(inventory_verus)]
 verus! {
 
@@ -40,41 +13,23 @@ pub enum CheckId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
     Function,
-    /// A published, immutable version: the only version kind this check flags.
     Version,
-    /// `$LATEST`, the mutable unpublished version. It is never eligible for
-    /// version retention guidance.
     LatestVersion,
 }
 
-/// Per-subject evidence. Absence means unknown, never zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaEvidence {
     pub resource_kind: ResourceKind,
-    /// Proven invocation count over the lookback window; `None` unobserved.
     pub invocations_over_lookback: Option<i128>,
-    /// Proven lookback window in whole days; `None` unobserved.
     pub lookback_days: Option<i128>,
-    /// Whether every day in the invocation observation window is covered.
     pub lookback_complete: Option<bool>,
-    /// Whether aliases, triggers, dependencies and protected-resource refs were checked.
     pub reference_closure_complete: Option<bool>,
-    /// Alias/trigger reference count; `None` unobserved.
     pub alias_references: Option<i128>,
-    /// Event-source, API, and other version-ARN target count; absent if unknown.
     pub invocation_targets: Option<i128>,
-    /// Whether the version's complete alias/event/API/version-ARN closure is complete.
     pub version_reference_closure_complete: Option<bool>,
-    /// Provisioned version code size in whole KiB; `None` unobserved. Evidence
-    /// only: it never gates a classification.
     pub version_size_kib: Option<i128>,
-    /// Retained Lambda version storage price. Unused by classification: no
-    /// price-list adapter is connected to this slice, so no savings are claimed.
     pub storage_rate_per_gib_month: Option<i128>,
-    /// Reserved concurrency or retention policy holds the subject; when true,
-    /// cleanup guidance is blocked.
     pub protected: bool,
-    /// Digest of the deployed resource identity; `None` means not deployed.
     pub deployed_resource_digest: Option<[u8; 32]>,
 }
 
@@ -92,24 +47,17 @@ pub enum NotAssessedReason {
     MissingVersionReferenceClosure,
     IncompleteVersionReferenceClosure,
     InvalidQuantity,
-    /// Rows for one (check, subject) disagree.
     ConflictingEvidence,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    /// Proven monthly savings. No classifier in this slice produces it; the
-    /// savings pipeline consumes it once a production price adapter exists.
     Priced { monthly_savings: i128 },
-    /// Cleanup guidance with no billing claim.
     Flagged,
-    /// Evidence insufficient — unknown, no savings claim.
     NotAssessed(NotAssessedReason),
-    /// Subject does not match this check, is invoked/referenced, or is protected.
     NotEligible,
 }
 
-/// `None` or a non-negative value.
 pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
     match value {
         Some(v) => v >= 0,
@@ -117,7 +65,6 @@ pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
     }
 }
 
-/// `Some(v)` with `v > 0`.
 pub open spec fn some_positive(value: Option<i128>) -> bool {
     match value {
         Some(v) => v > 0,
@@ -125,7 +72,6 @@ pub open spec fn some_positive(value: Option<i128>) -> bool {
     }
 }
 
-/// `Some(v)` with `v != 0`.
 pub open spec fn some_nonzero(value: Option<i128>) -> bool {
     match value {
         Some(v) => v != 0,
@@ -133,7 +79,6 @@ pub open spec fn some_nonzero(value: Option<i128>) -> bool {
     }
 }
 
-/// `Some(v)` with `v < floor`.
 pub open spec fn some_below(value: Option<i128>, floor: i128) -> bool {
     match value {
         Some(v) => v < floor,
@@ -141,7 +86,6 @@ pub open spec fn some_below(value: Option<i128>, floor: i128) -> bool {
     }
 }
 
-/// The hygiene lookback floor: the stricter of the caller's minimum and 90 days.
 pub open spec fn lookback_floor(min_lookback_days: i128) -> i128 {
     if min_lookback_days > 90 {
         min_lookback_days
@@ -150,7 +94,6 @@ pub open spec fn lookback_floor(min_lookback_days: i128) -> i128 {
     }
 }
 
-/// Every observed usage or size quantity must be non-negative.
 pub open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
     opt_nonneg(e.invocations_over_lookback)
         && opt_nonneg(e.lookback_days)
@@ -159,10 +102,6 @@ pub open spec fn quantities_valid_spec(e: LambdaEvidence) -> bool {
         && opt_nonneg(e.version_size_kib)
 }
 
-/// Classification for the unused-function-hygiene ID, mirroring the cargo
-/// ordering exactly: identity, kind eligibility, protection, invocations,
-/// lookback presence, zero-invocation signal, completeness, references,
-/// targets, then the minimum-lookback requirement.
 pub open spec fn classify_hygiene_spec(
     e: LambdaEvidence,
     min_lookback_days: i128,
@@ -200,10 +139,6 @@ pub open spec fn classify_hygiene_spec(
     }
 }
 
-/// Classification for the unreferenced-published-version ID: identity, kind
-/// eligibility, protection, alias and target references, and both reference
-/// closures. No size or price gate: a complete unreferenced version is a
-/// cleanup flag without a savings claim.
 pub open spec fn classify_version_spec(e: LambdaEvidence) -> Classification {
     if e.deployed_resource_digest.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
@@ -230,7 +165,6 @@ pub open spec fn classify_version_spec(e: LambdaEvidence) -> Classification {
     }
 }
 
-/// One (check, subject) classification, mirroring cargo `classify` exactly.
 pub open spec fn classify_spec(
     check: CheckId,
     e: LambdaEvidence,
@@ -246,28 +180,20 @@ pub open spec fn classify_spec(
     }
 }
 
-} // verus!
-
-// =====================================================================
-// Cargo-native definitions (mirror the verus versions above).
-// =====================================================================
+}
 
 #[path = "wlambda02/flux_core.rs"]
 mod flux_core;
 
-/// Stable check IDs — one per policy slice. Never renumbered.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// Deployed function with zero proven invocations over the lookback.
     UnusedFunctionHygiene,
-    /// Published version referenced by no alias and no invocation target.
     UnreferencedPublishedVersion,
 }
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
-    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnusedFunctionHygiene => "wlambda02.unused_function_hygiene",
@@ -276,98 +202,58 @@ impl CheckId {
     }
 }
 
-/// Lambda resource kinds this slice distinguishes.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
     Function,
-    /// A published, immutable version: the only version kind this check flags.
     Version,
-    /// `$LATEST`, the mutable unpublished version. It is never eligible for
-    /// version retention guidance.
     LatestVersion,
 }
 
-/// Per-subject evidence. Absence means unknown, never zero.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaEvidence {
     pub resource_kind: ResourceKind,
-    /// Proven invocation count over the lookback window; `None` unobserved.
     pub invocations_over_lookback: Option<i128>,
-    /// Proven lookback window in whole days; `None` unobserved.
     pub lookback_days: Option<i128>,
-    /// Whether every day in the invocation observation window is covered.
     pub lookback_complete: Option<bool>,
-    /// Whether aliases, triggers, dependencies and protected-resource refs were checked.
     pub reference_closure_complete: Option<bool>,
-    /// Alias/trigger reference count for a published version; `None` unobserved.
     pub alias_references: Option<i128>,
-    /// Proven event-source, API, and other version-ARN target count; absent if closure is incomplete.
     pub invocation_targets: Option<i128>,
-    /// Whether the version's complete reference inventory was checked.
     pub version_reference_closure_complete: Option<bool>,
-    /// Proven version code size in whole KiB; `None` unobserved. Evidence
-    /// only: it never gates a classification.
     pub version_size_kib: Option<i128>,
-    /// Retained Lambda version storage price. Unused by classification: no
-    /// price-list adapter is connected to this slice, so no savings are claimed.
     pub storage_rate_per_gib_month: Option<i128>,
-    /// Reserved concurrency or retention policy holds the subject.
     pub protected: bool,
-    /// Digest of the deployed resource identity; `None` means not deployed.
     pub deployed_resource_digest: Option<[u8; 32]>,
 }
 
-/// Why a check could not be assessed; always maps to "no savings claim".
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
-    /// The subject has no proven deployed identity.
     MissingDeployedIdentity,
-    /// Invocation count over the lookback was not observed.
     MissingInvocations,
-    /// The lookback window was not observed.
     MissingLookback,
-    /// The lookback window has no completeness evidence.
     MissingLookbackCompleteness,
-    /// The observation window is incomplete: it has missing days or covers
-    /// fewer than the required complete period.
     IncompleteLookback,
-    /// The alias/trigger reference count was not observed.
     MissingAliasReferences,
-    /// Reference inventory completeness is unknown.
     MissingReferenceClosure,
-    /// Reference inventory is known incomplete.
     IncompleteReferenceClosure,
-    /// The complete version-ARN reference scan was not available.
     MissingInvocationTargets,
-    /// Version aliases, API and event-source reference closure is unknown.
     MissingVersionReferenceClosure,
-    /// Version alias, API or event-source reference closure is incomplete.
     IncompleteVersionReferenceClosure,
-    /// A proven quantity is negative.
     InvalidQuantity,
-    /// Rows for one (check, subject) disagree.
     ConflictingEvidence,
 }
 
-/// The outcome for one (check, subject) pair.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    /// Proven monthly savings. No classifier in this slice produces it; the
-    /// savings pipeline consumes it once a production price adapter exists.
     Priced { monthly_savings: i128 },
-    /// Cleanup guidance with no billing claim.
     Flagged,
-    /// Evidence insufficient — unknown, no savings claim.
     NotAssessed(NotAssessedReason),
-    /// Subject does not match this check, is invoked/referenced, or is protected.
     NotEligible,
 }
 
-/// `None` or a non-negative value; Verus-visible so `quantities_valid` has a spec to prove.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == opt_nonneg(value),
@@ -379,7 +265,6 @@ fn opt_nonneg_exec(value: Option<i128>) -> bool {
     }
 }
 
-/// The hygiene lookback floor: the stricter of the caller's minimum and 90 days.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == lookback_floor(min_lookback_days),
@@ -392,7 +277,6 @@ fn lookback_floor_exec(min_lookback_days: i128) -> i128 {
     }
 }
 
-/// Every observed usage or size quantity must be non-negative; absent price is not an input.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == quantities_valid_spec(e),
@@ -405,9 +289,6 @@ fn quantities_valid(e: LambdaEvidence) -> bool {
         && opt_nonneg_exec(e.version_size_kib)
 }
 
-/// Classify one subject against one check. `NotEligible` when the subject kind
-/// does not match, is invoked/referenced, or is protected; `NotAssessed` when
-/// required evidence is missing; otherwise the hygiene or version flag is returned.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, min_lookback_days),
@@ -422,7 +303,6 @@ pub fn classify(check: CheckId, e: LambdaEvidence, min_lookback_days: i128) -> C
     }
 }
 
-/// True for the function kind; a match keeps the kind test transparent to Verus.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (kind == ResourceKind::Function),
@@ -434,7 +314,6 @@ fn is_function(kind: ResourceKind) -> bool {
     }
 }
 
-/// True for the version kind; a match keeps the kind test transparent to Verus.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (kind == ResourceKind::Version),
@@ -599,8 +478,6 @@ mod tests {
         classify(CheckId::UnreferencedPublishedVersion, e, MIN_LOOKBACK_DAYS)
     }
 
-    // ---- happy path: one ID per deployed example ----
-
     #[test]
     fn unused_function_flags_without_a_billing_claim() {
         let c = assess_hygiene(unused_function(90));
@@ -609,7 +486,6 @@ mod tests {
 
     #[test]
     fn unreferenced_version_flags_without_size_or_price() {
-        // Neither a size nor a storage rate is required for the cleanup flag.
         assert_eq!(
             assess_version(unreferenced_version()),
             Classification::Flagged
@@ -634,8 +510,6 @@ mod tests {
         let f = unused_function(45);
         assert_eq!(assess_hygiene(f), assess_hygiene(f));
     }
-
-    // ---- adverse: required field removed ----
 
     #[test]
     fn missing_invocations_is_not_assessed() {
@@ -815,8 +689,6 @@ mod tests {
         );
     }
 
-    // ---- adverse: active counterexample ----
-
     #[test]
     fn invoked_function_is_not_eligible() {
         let e = LambdaEvidence {
@@ -867,8 +739,6 @@ mod tests {
 
     #[test]
     fn no_stale_success_after_a_valid_case() {
-        // Valid case first, then the adverse case: the second result is the
-        // adverse one — no stale publication of the first.
         let first = assess_hygiene(unused_function(90));
         let second = assess_hygiene(LambdaEvidence {
             invocations_over_lookback: None,
@@ -881,11 +751,8 @@ mod tests {
         );
     }
 
-    // ---- boundary: minimum lookback either side ----
-
     #[test]
     fn hygiene_lookback_boundary() {
-        // Exactly the minimum lookback flags; one day less is not a complete period.
         assert_eq!(assess_hygiene(unused_function(90)), Classification::Flagged);
         assert_eq!(
             assess_hygiene(unused_function(89)),
@@ -896,8 +763,6 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::IncompleteLookback)
         );
     }
-
-    // ---- protection / retention blocks cleanup guidance ----
 
     #[test]
     fn protected_function_gets_no_guidance() {
@@ -916,8 +781,6 @@ mod tests {
         };
         assert_eq!(assess_version(e), Classification::NotEligible);
     }
-
-    // ---- invalid quantities ----
 
     #[test]
     fn negative_quantities_are_invalid_never_negative_savings() {

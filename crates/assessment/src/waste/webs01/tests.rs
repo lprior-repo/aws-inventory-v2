@@ -72,7 +72,6 @@ fn full_rates() -> ResolvedRates {
     rates(Some(8_000_000), Some(1_000_000))
 }
 
-// Price-list amounts are scaled by 1e10: $0.10/GiB-month resolves to 100,000 micros.
 #[test]
 fn price_rate_adapter_preserves_usd_micros_and_validates_units() {
     use crate::prices::p01::{Currency, Money, PriceDate, Rate, Unit};
@@ -275,8 +274,6 @@ fn stale_iops_non_io1_io2_known_types_are_not_eligible() {
         VolumeType::St1,
         VolumeType::Gp3,
     ] {
-        // Even a large proven IOPS count and past the stale window is not
-        // eligible: these types never bill provisioned IOPS separately.
         let v = available(volume_type, 100, Some(5000), 31);
         assert_eq!(
             classify(CheckId::DetachedStaleIops, v, rates),

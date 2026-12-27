@@ -20,4 +20,4 @@ fn linked_consumer_preserves_class_and_signed_amount(
     classify_cost(state, amount)
 }
 
-} // verus!
+}

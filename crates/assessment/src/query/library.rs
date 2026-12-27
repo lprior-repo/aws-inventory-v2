@@ -1,9 +1,3 @@
-//! Public offline inventory questions built on the validated named-query catalog.
-//!
-//! Every question uses the captured `inventory_resources` relation. Its inputs are
-//! account IDs and AWS regions (plain UTF-8 identifiers); SQL result schemas and
-//! evidence eligibility are published in [`QuestionDocumentation`].
-
 pub mod ailib01;
 pub mod ailib02;
 pub mod ailib03;
@@ -85,9 +79,7 @@ pub struct ResultColumn {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuestionDocumentation {
     pub stable_name: &'static str,
-    /// Values are UTF-8 account IDs and region names; SQL binds them as text.
     pub input_units: &'static str,
-    /// Eligibility is a complete captured subject scope; partial/unavailable scope is unknown.
     pub eligibility: &'static str,
     pub result_schema: &'static [ResultColumn],
 }
@@ -297,8 +289,6 @@ pub enum LibraryRunError {
     QueryId(#[from] QueryIdError),
 }
 
-/// One subject's catalog. Catalogs remain per-pack because Q07 intentionally
-/// bounds each validated catalog to sixteen definitions.
 pub struct InventoryPack<'schema> {
     subject: Subject,
     catalog: ValidatedQueryCatalog<'schema>,
@@ -341,8 +331,6 @@ impl<'schema> InventoryPack<'schema> {
         question.documentation_for(self.subject)
     }
 
-    /// Executes one named offline question after the single, proof-bridged
-    /// coverage admission decision. Empty account/region binds mean unfiltered.
     #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
@@ -369,8 +357,6 @@ impl<'schema> InventoryPack<'schema> {
     }
 }
 
-/// The public twenty-subject registry. Each entry uses the same captured row
-/// schema but carries a distinct kind-bound query set and stable query IDs.
 pub struct InventoryLibrary<'schema> {
     packs: Vec<InventoryPack<'schema>>,
 }

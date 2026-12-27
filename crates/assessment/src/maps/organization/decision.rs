@@ -36,7 +36,7 @@ pub(crate) open spec fn edge_count_admitted_spec(edge_count: usize) -> bool {
     edge_count <= MAX_ORGANIZATION_EDGES
 }
 
-} // verus!
+}
 #[cfg_attr(
     inventory_verus,
     verus_spec(admitted => ensures
@@ -105,7 +105,7 @@ pub(crate) open spec fn owner_edge_decision_spec(
     }
 }
 
-} // verus!
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
@@ -156,7 +156,7 @@ pub(crate) open spec fn owner_assignment_complete_spec(
     snapshot_complete && every_account_assigned && every_evidence_admitted
 }
 
-} // verus!
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
@@ -184,7 +184,7 @@ pub open spec fn owner_assignment_admitted_spec(owner_found: bool, conflict: boo
     owner_found && !conflict
 }
 
-} // verus!
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
@@ -242,4 +242,4 @@ proof fn organization_edge_bound_is_inclusive() {
     assert(!edge_count_admitted_spec(MAX_ORGANIZATION_EDGES_PLUS_ONE));
 }
 
-} // verus!
+}

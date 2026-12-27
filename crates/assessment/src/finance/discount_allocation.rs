@@ -184,7 +184,6 @@ pub fn allocate_discount(
     source_row_number: usize,
     declared_rows: &DeclaredCurRows<'_>,
 ) -> Result<DiscountAllocation, DiscountAllocationError> {
-    // `DeclaredCurRows::from_rows` sorts rows by their unique row number.
     let rows = &declared_rows.rows;
     let Some(discount) = rows
         .binary_search_by_key(&source_row_number, |row| row.row_number())

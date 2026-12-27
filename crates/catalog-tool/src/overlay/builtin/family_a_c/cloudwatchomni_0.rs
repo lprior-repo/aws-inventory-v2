@@ -28,7 +28,6 @@ plans! { part_2 {
     ("ListOmniSlos", deferred("Requires spaceId; no reviewed space-scoped enumeration or stable SLO identity is available.")),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CreateAccessGrant, CreateAccessProfile, CreateAlert, CreateDomain,
     CreateDomainAccessGrantForOrganization, CreateDomainForOrganization, CreateIntegration,

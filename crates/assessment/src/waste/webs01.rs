@@ -1,40 +1,3 @@
-//! webs01 — EBS waste checks: `unattached volume` and `detached stale provisioned
-//! IOPS`.
-//!
-//! Pure, deterministic, table-driven; no I/O. Two independent stable IDs share the
-//! EC2 volume observation (`ec2:DescribeVolumes`) but never share a priced
-//! component:
-//!
-//! | ID | Eligible kind | AWS source / units | Evidenced signal | Threshold / lookback | Priced component |
-//! |---|---|---|---|---|---|
-//! | `ebs.unattached_volume` | any evidenced `available` EBS volume | `ec2:DescribeVolumes` state, `Size` (GiB), and `VolumeType`; GiB-month | `state = available` continuously across the observed interval; a single `CreateTime` does not prove detach duration | `unattached_days >= 31` (exactly 30 days is NoFinding; 31 days meets threshold), 30-day pricing period | `provisioned_gib * storage_rate_per_gib_month` |
-//! | `ebs.detached_stale_provisioned_iops` | evidenced `available` io1/io2 volume with proven provisioned IOPS > 0 | `ec2:DescribeVolumes` state, `VolumeType`, `Iops`; IOPS-month | `state = available` across the observed interval plus proven `provisioned_iops` | `unattached_days >= 31` (exactly 30 days is NoFinding; 31 days meets threshold), 30-day pricing period | `provisioned_iops * iops_rate_per_unit_month` |
-//!
-//! Exactly 30 days is below threshold for both checks; exactly 31 days meets it.
-//!
-//! Unattached duration requires a bounded history/observation interval that
-//! confirms the volume remained `available`; volume creation time alone is not
-//! evidence of how long it has been detached. The caller supplies that proven
-//! duration in `unattached_days`; absent history is not assessed.
-//!
-//! Provisioned-IOPS eligibility is limited to `io1` and `io2`. `gp3` is not
-//! included in this check, and `gp2` derives IOPS from size. Other known volume
-//! types are not eligible; unknown volume type or IOPS is not assessed.
-//!
-//! Exclusions: a volume whose evidenced state is `in-use` is not eligible; an
-//! unknown state, a missing observation interval, or an unknown dependency scope
-//! is not assessed. A retention-locked volume that would otherwise be priced is
-//! [`Classification::Protected`]: an exclusion with no savings amount and no
-//! cleanup guidance. A hygiene flag alone never produces a billing claim: the
-//! priced component is the computed monthly cost of the proven quantity. Pricing
-//! is joined only on proven quantities; missing required evidence yields
-//! [`Classification::NotAssessed`], never a zero, a negative, or a savings claim.
-//!
-//! The consumer boundary [`assess_ebs`] deduplicates repeated evidence per
-//! `(subject, ID)`, fails closed on conflicting evidence for a subject, and emits
-//! one item per subject and stable ID. Each check ID is isolated: only its own
-//! evidence and priced component are emitted.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -51,17 +14,12 @@ macro_rules! webs01_exec {
     ($($item:item)*) => { $($item)* };
 }
 
-// The production types and classifier are shared by Cargo and Verus. Verified
-// contracts below describe the public entry; there is no alternate classifier.
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// Any evidenced `available` volume unattached for at least the stale window.
     #[cfg_attr(flux, flux::variant(CheckId[0]))]
     UnattachedVolume,
-    /// An evidenced `available` io1/io2 volume with provisioned IOPS > 0.
     #[cfg_attr(flux, flux::variant(CheckId[1]))]
     DetachedStaleIops,
 }
@@ -101,20 +59,15 @@ pub enum VolumeType {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolumeState {
-    /// Evidenced unattached (`available`) in `ec2:DescribeVolumes`.
     Available,
-    /// Evidenced attached to an instance.
     InUse,
-    /// The state was not observed; unknown is never treated as unattached.
     Unknown,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DependencyScope {
-    /// Evidence was read from the `ec2:DescribeVolumes` dependency scope.
     Ec2DescribeVolumes,
-    /// The dependency scope was not established; affected IDs are not assessed.
     Unknown,
 }
 
@@ -134,20 +87,13 @@ pub enum Remediation {
 pub struct VolumeEvidence {
     pub volume_type: VolumeType,
     pub state: VolumeState,
-    /// Provisioned GiB (whole units, scaled 1:1).
     #[cfg_attr(flux, flux::field(i128[gib]))]
     pub provisioned_gib: i128,
-    /// Provisioned IOPS when separately proven; `None` when not observed.
     #[cfg_attr(flux, flux::field(Option<i128>[iops_present]))]
     pub provisioned_iops: Option<i128>,
-    /// Observed unattached duration in days; `None` means the observation
-    /// interval is unknown, never zero.
     #[cfg_attr(flux, flux::field(Option<i128>[days_present]))]
     pub unattached_days: Option<i128>,
-    /// Retention/protection lock. A volume that would otherwise be priced is
-    /// [`Classification::Protected`]: no savings amount and no cleanup guidance.
     pub retention_locked: bool,
-    /// Dependency scope that produced the evidence; unknown fails closed.
     pub scope: DependencyScope,
 }
 
@@ -155,17 +101,12 @@ pub struct VolumeEvidence {
 #[cfg_attr(flux, flux::refined_by(storage_present: bool, iops_present: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResolvedRates {
-    /// Monthly USD micros per GiB-month, resolved from an authoritative price;
-    /// `None` means no supported price is available.
     #[cfg_attr(flux, flux::field(Option<i128>[storage_present]))]
     pub(crate) storage_usd_micros_per_gib_month: Option<i128>,
-    /// Monthly USD micros per provisioned IOPS-month; `None` means no supported
-    /// price is available. Values use the USD-micros scale, not whole dollars.
     #[cfg_attr(flux, flux::field(Option<i128>[iops_present]))]
     pub(crate) iops_usd_micros_per_unit_month: Option<i128>,
 }
 
-/// A resolved EBS price cannot be represented as a USD-micros rate.
 #[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RateResolutionError {
@@ -229,8 +170,6 @@ impl ResolvedRates {
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 impl ResolvedRates {
-    /// Constructs rates already resolved to USD micros per billing unit.
-    /// Prefer [`Self::from_price_rates`] whenever authoritative price data exists.
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures
         result.storage_usd_micros_per_gib_month == storage_usd_micros_per_gib_month,
@@ -247,7 +186,6 @@ impl ResolvedRates {
         }
     }
 
-    /// Monthly USD micros per GiB-month, if an authoritative rate was resolved.
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures
         storage_rate(self) == result
@@ -256,7 +194,6 @@ impl ResolvedRates {
         self.storage_usd_micros_per_gib_month
     }
 
-    /// Monthly USD micros per provisioned IOPS-month, if resolved.
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures
         iops_rate(self) == result
@@ -268,7 +205,6 @@ impl ResolvedRates {
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 impl ResolvedRates {
-    /// USD-micros-per-unit scale, validating currency, unit, and exactness.
     pub fn from_price_rates(
         storage: Option<crate::prices::p01::Rate>,
         iops: Option<crate::prices::p01::Rate>,
@@ -303,8 +239,6 @@ impl ResolvedRates {
 
 #[cfg(all(not(inventory_verus), any(test, kani)))]
 impl ResolvedRates {
-    /// Synthetic fixture: both rates resolved with placeholder values. Test and
-    /// proof builds only; production callers must supply resolved rates.
     pub const fn fully_proven() -> Self {
         Self {
             storage_usd_micros_per_gib_month: Some(8_000_000),
@@ -316,46 +250,31 @@ impl ResolvedRates {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
-    /// The evidenced volume state was not observed.
     StateUnknown,
-    /// The unattached-duration observation interval is missing.
     MissingObservationInterval,
-    /// The dependency scope that produced the evidence is unknown.
     MissingDependencyScope,
-    /// Repeated evidence for one subject disagrees; no claim is made.
     ConflictingEvidence,
-    /// A quantity (GiB, days, IOPS) is negative.
     InvalidQuantity,
-    /// The volume type required for the IOPS check was not observed.
     MissingVolumeType,
-    /// The storage rate was not resolved for the affected ID.
     MissingStorageRate,
-    /// The IOPS rate was not resolved for the affected ID.
     MissingIopsRate,
-    /// Provisioned IOPS were required but not proven for the affected ID.
     MissingProvisionedIops,
-    /// A resolved per-unit rate is negative.
     InvalidRate,
-    /// A required multiply would overflow i128.
     ArithmeticOverflow,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    /// Priced monthly savings from the proven quantity and its cleanup guidance.
     Priced {
         monthly_savings: i128,
         remediation: Remediation,
     },
-    /// Retention-locked volume whose waste would otherwise be priced: a
-    /// protected-resource exclusion with no savings claim and no guidance.
     Protected,
-    /// Evidence complete but the stale window or a priced quantity was not met.
-    BelowThreshold { unattached_days: i128 },
-    /// Evidence insufficient — no savings claim is made.
+    BelowThreshold {
+        unattached_days: i128,
+    },
     NotAssessed(NotAssessedReason),
-    /// Evidenced state excludes the volume from the waste boundary.
     NotEligible,
 }
 
@@ -376,7 +295,6 @@ verus! {
     pub open spec fn quantities_valid_spec(vol: VolumeEvidence) -> bool {
         vol.provisioned_gib >= 0
     }
-
 
     pub closed spec fn storage_rate(rates: ResolvedRates) -> Option<i128> {
         rates.storage_usd_micros_per_gib_month
@@ -419,8 +337,6 @@ verus! {
     }
 }
 
-/// One row of the policy table: the stable ID, its AWS source and units, the
-/// evidenced signal, threshold and lookback, exclusions, and remediation.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckSpec {
@@ -464,7 +380,6 @@ const STALE_IOPS_SPEC: CheckSpec = CheckSpec {
     remediation: Remediation::ReduceIopsToBaseline,
 };
 
-/// The policy table; one row per stable ID.
 #[cfg(not(inventory_verus))]
 pub const CHECK_TABLE: [CheckSpec; 2] = [UNATTACHED_SPEC, STALE_IOPS_SPEC];
 
@@ -531,7 +446,6 @@ pub const fn remediation_for(check: CheckId) -> Remediation {
 
 #[path = "webs01/flux_core.rs"]
 pub(crate) mod flux_core;
-/// Shared evidence-to-savings adapter for this slice; see [`intake`] docs.
 #[cfg(all(not(inventory_verus), not(flux)))]
 #[path = "webs01/intake.rs"]
 pub mod intake;
@@ -853,11 +767,9 @@ pub fn classify(check: CheckId, vol: VolumeEvidence, rates: ResolvedRates) -> Cl
 }
 }
 
-/// Maximum evidence rows accepted by the consumer boundary.
 #[cfg(not(inventory_verus))]
 pub const MAX_EVIDENCE_ROWS: usize = 1024;
 
-/// One emitted assessment for a subject and stable check ID.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment<'a> {
@@ -866,7 +778,6 @@ pub struct Assessment<'a> {
     pub classification: Classification,
 }
 
-/// Consumer intake failure; no partial publication is produced.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConsumerError {
@@ -891,11 +802,6 @@ fn push_assessment<'a>(
     Ok(())
 }
 
-/// Consumer boundary: turns observed EBS evidence into assessments, one item per
-/// `(subject, stable ID)`. Repeated identical evidence is deduplicated; repeated
-/// evidence that disagrees for one subject fails closed as `ConflictingEvidence`
-/// for both IDs of that subject. Input beyond [`MAX_EVIDENCE_ROWS`] is rejected
-/// before any assessment is produced.
 #[cfg(not(inventory_verus))]
 pub fn assess_ebs<'a>(
     rows: &[(&'a str, VolumeEvidence)],
@@ -914,7 +820,6 @@ pub fn assess_ebs<'a>(
     }
     let mut out = Vec::new();
     for &(subject, _) in rows {
-        // Removing the subject emits it once, at its first row.
         let Some((evidence, conflicting)) = subjects.remove(subject) else {
             continue;
         };

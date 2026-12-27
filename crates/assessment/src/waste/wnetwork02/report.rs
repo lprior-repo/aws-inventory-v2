@@ -225,8 +225,6 @@ fn project_assessment<'a>(
         _ => 0,
     };
     let scope = format!("aws/{}", input.subject.account);
-    // A match has complete 30-day coverage; a missing quote leaves the amount
-    // uncertain, not the coverage. Only an unknown assessment is an evidence gap.
     let (coverage, reason, basis) = match (daily.as_ref(), matched) {
         (Some((_, micros)), _) => (
             CoverageClass::Fresh,

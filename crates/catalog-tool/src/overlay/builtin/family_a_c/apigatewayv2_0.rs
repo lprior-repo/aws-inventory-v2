@@ -77,7 +77,6 @@ plans! { part_4 {
             super::regional_arn("RoutingRules", "RoutingRuleArn", Some(("NextToken", "NextToken")))?, ["RoutingRuleArn", "RoutingRuleId"],
             expand: from_binding("DomainName", "GetDomainNames", "DomainName")?)),
 }}
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CreateApi, CreateApiMapping, CreateAuthorizer, CreateDeployment, CreateDomainName,
     CreateIntegration, CreateIntegrationResponse, CreateModel, CreatePortal, CreatePortalProduct,

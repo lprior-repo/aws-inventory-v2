@@ -1,44 +1,15 @@
-//! wcontainers03 — Containers waste checks: unattached persistent volume and
-//! empty EKS cluster.
-//!
-//! Pure, deterministic, table-driven; no I/O. Pricing is joined only on proven
-//! quantities: the resolved per-unit rate and the proven monthly billable
-//! quantity (GiB for volumes, control-plane cluster-hours for clusters). Missing required
-//! evidence yields [`Classification::NotAssessed`], never a zero or a savings
-//! claim. A hygiene flag alone (unattached volume, zero-node cluster) never
-//! produces a billing claim without a proven quantity and resolved rate.
-//!
-//! Each check ID is isolated: a volume only ever matches the unattached-volume
-//! check, a cluster only the empty-cluster check, and only that ID's evidence
-//! and priced component are emitted. Retention (idle age below the configured
-//! days) blocks cleanup guidance for both IDs.
-//!
-//! Production-facing projection: `recommendations` joins each assessed result to
-//! the real evidence `FindingView` for its full resource key, account, source,
-//! stable identity and exact observation. It produces a
-//! [`wcontainers03::SavingsRecommendation`] carrying that bound evidence.
-//! `current_recommendations` restricts the join to the current (non-historical)
-//! sections of a view, so historical recommendations are never priced. Amounts
-//! stay `None` unless the check
-//! actually priced the subject with a proven quantity and resolved rate; the
-//! existing report::csv::savings consumer gates them behind cost consent.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// Stable check IDs — one per Containers waste signal.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// Persistent EBS volume AWS reports as unattached.
     UnattachedVolume,
-    /// EKS cluster with a proven zero-node observation interval.
     EmptyCluster,
 }
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
-    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnattachedVolume => "wcontainers03.unattached_volume",
@@ -46,7 +17,6 @@ impl CheckId {
         }
     }
 
-    /// AWS source and billable unit described by the check.
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnattachedVolume => ("ec2:DescribeVolumes", "GiB-month"),
@@ -55,7 +25,6 @@ impl CheckId {
     }
 }
 
-/// Resource kinds this slice distinguishes.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -63,39 +32,27 @@ pub enum ResourceKind {
     EksCluster,
 }
 
-/// Proven per-subject evidence. Absent observations are never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainersEvidence {
     pub resource_kind: ResourceKind,
-    /// Volume state: true when AWS reports the volume unattached.
     pub unattached: bool,
-    /// Whether a node-count observation interval was available.
     pub nodes_observed: bool,
-    /// Observed node count (meaningful only when `nodes_observed`).
     pub node_count: i128,
-    /// Proven monthly billable quantity: GiB for volumes and control-plane
-    /// cluster-hours for clusters. An empty cluster has zero node-hours; its
-    /// priced quantity is instead the separately evidenced cluster-hours.
     pub quantity: i128,
-    /// Proven age in days of the unattached/empty state.
     pub age_days: i128,
 }
 
-/// Policy knobs: monthly cost gates per check and the idle-age lookback.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainersPolicy {
     pub volume_threshold: i128,
     pub cluster_threshold: i128,
-    /// Minimum idle age in days before cleanup guidance applies.
     pub retention_days: i128,
 }
 
 #[cfg(not(inventory_verus))]
 impl ContainersPolicy {
-    /// Conservative starting policy: monthly cost gates of 10 for volumes and
-    /// 24 for clusters, with a 30-day idle lookback.
     pub const fn default_policy() -> Self {
         Self {
             volume_threshold: 10,
@@ -105,10 +62,6 @@ impl ContainersPolicy {
     }
 }
 
-/// Resolved rate for the evidence unit. `None` means unresolved — the subject
-/// is not-assessed rather than priced at a guess. Volume quantity is monthly
-/// GiB and cluster quantity is monthly control-plane cluster-hours, so each
-/// product is a monthly cost rather than a hygiene-flag billing claim.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContainersRates {
@@ -117,7 +70,6 @@ pub struct ContainersRates {
 
 #[cfg(any(test, kani))]
 impl ContainersRates {
-    /// Resolved rate fixture; test and proof builds only.
     pub const fn resolved(rate_per_unit: i128) -> Self {
         Self {
             rate_per_unit: Some(rate_per_unit),
@@ -125,7 +77,6 @@ impl ContainersRates {
     }
 }
 
-/// Why a check could not be assessed; always maps to "no savings claim".
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
@@ -140,7 +91,6 @@ pub enum NotAssessedReason {
     ArithmeticOverflow,
 }
 
-/// The outcome for one (check, subject) pair.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
@@ -246,10 +196,6 @@ verus! {
     }
 }
 
-/// Full resource and exact evidence identity bound to one assessment row.
-/// `ResourceKey` equality includes account, region, kind and resource ID; the
-/// assessment view separately validates the finding's account scope and source
-/// link for that key.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersBinding {
@@ -263,7 +209,6 @@ pub struct ContainersBinding {
 #[cfg(not(inventory_verus))]
 live_consumer::impl_binding_matches!(ContainersBinding);
 
-/// One bound subject/check input row.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersInput {
@@ -272,7 +217,6 @@ pub struct ContainersInput {
     pub evidence: ContainersEvidence,
 }
 
-/// One bound subject/check result carrying its evidence and outcome.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersResult {
@@ -282,7 +226,6 @@ pub struct ContainersResult {
     pub classification: Classification,
 }
 
-/// Request consumed by the assessment boundary.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersRequest {
@@ -291,40 +234,29 @@ pub struct ContainersRequest {
     pub policy: ContainersPolicy,
 }
 
-/// Published assessment boundary output.
-///
-/// Its state is private: consumers read it through accessors and must obtain it
-/// from [`assess_containers`], so a projection cannot mint a priced result.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainersAssessment {
     items: Vec<ContainersResult>,
     priced_total_monthly_savings: i128,
-    /// Only priced results are published; unpriced reasons are never savings.
     publication: Vec<ContainersResult>,
 }
 
 #[cfg(not(inventory_verus))]
 impl ContainersAssessment {
-    /// All assessed subject/check results, including explicit unpriced reasons.
     pub fn items(&self) -> &[ContainersResult] {
         &self.items
     }
 
-    /// Sum of the authentic priced components in this assessment.
     pub fn priced_total_monthly_savings(&self) -> i128 {
         self.priced_total_monthly_savings
     }
 
-    /// Only the priced results eligible for publication.
     pub fn publication(&self) -> &[ContainersResult] {
         &self.publication
     }
 }
 
-/// Classify one subject against one check. Active counterexamples return
-/// `NotEligible`; required evidence is validated before retention can block
-/// cleanup, so an unobserved interval or unresolved rate remains `NotAssessed`.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, policy, rates),
@@ -498,9 +430,6 @@ fn priced_gate(
     result
 }
 
-/// The single threshold decision: a strictly positive monthly cost at or above
-/// the threshold flags; anything else (below threshold, zero or negative) does
-/// not, so a non-positive threshold can never turn a zero into a savings claim.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(cost, threshold),
@@ -522,14 +451,6 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     result
 }
 
-/// Evaluate a batch of inputs against the authoritative current view,
-/// validating each binding before deduplicating by full resource, check, source
-/// and stable identity. The first authentic observation wins, and an invalid
-/// duplicate cannot suppress a later authentic one. Without an authentic
-/// observation, the first invalid result is retained. The same bare ID in
-/// another account or source is distinct. A priced, below-threshold, or
-/// rate-unresolved result whose identity or observation does not exactly match
-/// that view is invalid-binding and never reaches publication totals.
 #[cfg(not(inventory_verus))]
 pub fn classify_batch(
     view: &AssessmentView<'_>,
@@ -579,8 +500,6 @@ pub fn classify_batch(
     results
 }
 
-/// Consuming boundary: validates every input against the current view before
-/// evaluating publication and publishes only authentic priced items.
 #[cfg(not(inventory_verus))]
 pub fn assess_containers(
     view: &AssessmentView<'_>,
@@ -599,13 +518,6 @@ pub fn assess_containers(
     }
 }
 
-/// A Containers projection bound to an evidence finding.
-///
-/// Authentic values come from [`recommendations`] and an assessment returned by
-/// [`assess_containers`]. These public fields are only a projection claim:
-/// [`savings_input`] rederives the finding, outcome and amount from the private
-/// assessment instead of trusting them. `NotPriced` carries an explicit unpriced
-/// reason and never an amount.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavingsRecommendation<'view> {
@@ -614,9 +526,6 @@ pub struct SavingsRecommendation<'view> {
     pub outcome: SavingsOutcome,
 }
 
-/// The projected pricing outcome. Authentic `Priced` values carry a proven,
-/// strictly positive monthly savings figure; the consumer rejects nonpositive
-/// or assessment-mismatched public projections.
 #[cfg(not(inventory_verus))]
 pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;
 
@@ -628,9 +537,6 @@ live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
 
 #[cfg(not(inventory_verus))]
 impl<'view> SavingsRecommendation<'view> {
-    /// The positive priced component, present only for priced outcomes. Zero
-    /// and negative public projections return `None`; authentic pricing requires
-    /// a positive proven cost at or above the check's threshold.
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
         live_consumer::priced_micros(&self.outcome)
     }
@@ -658,11 +564,6 @@ fn finding_for_result<'view>(
     .filter(|finding| result_evidence_matches(result, finding))
 }
 
-/// Join each assessed Containers result to its exact current-view finding.
-/// Active counterexamples (`NotEligible`) produce no recommendation. Priced
-/// results carry their proven component; not-assessed and below-threshold
-/// results retain an explicit unpriced outcome. A subject with no matching
-/// current finding is skipped, never priced at a guess.
 #[cfg(not(inventory_verus))]
 pub fn recommendations<'view>(
     view: &'view AssessmentView<'view>,
@@ -681,10 +582,6 @@ pub fn recommendations<'view>(
     )
 }
 
-/// Render the priced monthly savings as a bounded decimal string in USD
-/// micros. `None` when the check did not price the subject or the public
-/// projection carries a nonpositive forged outcome. The savings consumer must
-/// still validate the originating assessment through [`savings_input`].
 #[cfg(not(inventory_verus))]
 pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
     recommendation
@@ -692,17 +589,6 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
         .map(format_priced_amount)
 }
 
-/// Build a report::csv::savings recommendation from an authentic Containers
-/// assessment and its current finding. `amount` must be the current proven
-/// amount so the borrowed text outlives the input.
-///
-/// The assessment must come from [`assess_containers`]; its private results are
-/// the sole source of the expected outcome and amount. The public recommendation
-/// is only a projection claim: its finding, subject, check and outcome must all
-/// match that assessment, and nonpositive priced outcomes are rejected. A
-/// finding in any historical section is rejected even if an identical finding
-/// also remains current; historical identity deliberately ignores section-local
-/// rank changes. Unpriced outcomes are never projected.
 #[cfg(not(inventory_verus))]
 pub fn savings_input<'view, 'data>(
     view: &AssessmentView<'data>,
@@ -747,9 +633,6 @@ where
     live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
 }
 
-/// Current-only recommendations for the existing report::csv::savings consumer.
-/// Exact historical findings are excluded individually; a new observation with
-/// the same stable subject ID remains eligible after replacing an older one.
 #[cfg(not(inventory_verus))]
 pub fn current_recommendations<'view>(
     view: &'view AssessmentView<'view>,

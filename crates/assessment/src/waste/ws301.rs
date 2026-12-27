@@ -37,13 +37,10 @@ pub struct MultipartEvidence {
     pub standard_storage: Option<bool>,
     pub has_abort_rule: Option<bool>,
     pub protection: Option<bool>,
-    /// Number of incomplete uploads in a complete listing; `None` when the listing is missing or truncated.
     pub incomplete_upload_count: Option<i128>,
-    /// Age in days of the oldest incomplete upload; `None` when unknown.
     pub oldest_incomplete_upload_age_days: Option<i128>,
 }
 
-/// The policy gap needs an incomplete upload strictly older than this many days.
 #[cfg(not(inventory_verus))]
 pub const POLICY_GAP_MIN_UPLOAD_AGE_DAYS: i128 = 7;
 #[cfg(inventory_verus)]

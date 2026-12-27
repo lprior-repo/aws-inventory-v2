@@ -1,14 +1,3 @@
-//! Network waste policies for unassociated IPAM allocations and orphaned
-//! interface VPC endpoints.
-//!
-//! The core is a deterministic, table-driven transformation.  An outer
-//! `Option` means that an AWS field was not observed; an inner `None` in the
-//! IPAM `resource_id` field is the observed AWS null value.  This distinction
-//! keeps missing evidence away from negative evidence. Public evidence
-//! construction uses native stored resources, snapshot time, and resolved p06
-//! component charges. Callers cannot assert signals, quantity provenance,
-//! orphan duration, price validity, or an AWS price source directly.
-
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
@@ -296,7 +285,6 @@ impl PriceQuote {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal<'a> {
     IpamAllocation {
-        /// Outer None: field absent.  Some(None): observed AWS null.
         resource_id: Option<Option<&'a str>>,
     },
     InterfaceEndpoint {
@@ -438,8 +426,6 @@ fn price_instant_ms(instant: PriceInstant) -> Option<u64> {
 
 #[cfg(not(any(inventory_verus, flux)))]
 impl<'a> ProvenQuantity<'a> {
-    /// Derive allocation size from the schema-assigned `IpamPoolAllocations.Cidr`
-    /// field captured in an inventory record.
     pub fn from_ipam_allocation(
         observation: &'a Observation,
         cidr_field: FieldId,
@@ -458,7 +444,6 @@ impl<'a> ProvenQuantity<'a> {
         ))
     }
 
-    /// One captured VPC endpoint resource is one endpoint-hour quantity unit.
     pub fn from_vpc_endpoint(observation: &'a Observation) -> Result<Self, EvidenceError> {
         let subject = inventory_subject(observation, NetworkKind::VpcEndpoint)?;
         Ok(Self::from_observed_subject(
@@ -536,7 +521,6 @@ fn allocation_addresses(cidr: &str) -> Result<u64, EvidenceError> {
 
 #[cfg(not(any(inventory_verus, flux)))]
 impl PriceQuote {
-    /// Convert a p06 charge using the exact index and scope supplied to the real query.
     pub fn from_p06(
         id: PolicyId,
         charge: PricedComponent<'_>,
@@ -614,7 +598,6 @@ impl PriceQuote {
         if amount.currency() != Currency::USD {
             return Err(EvidenceError::UnsupportedCurrency);
         }
-        // p01 stores 10^-10 USD; this policy stores integer 10^-6 USD.
         const P01_UNITS_PER_MICRO_USD: i128 = 10_000;
         let scaled = amount.scaled_units();
         if scaled < 0 || scaled % P01_UNITS_PER_MICRO_USD != 0 {
@@ -948,7 +931,6 @@ fn native_endpoint_evidence<'a>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence<'a> {
     pub subject: &'a str,
-    /// Native inventory identity: account, region, and resource ID.
     pub resource_identity: Option<(&'a str, &'a str, &'a str)>,
     pub kind: NetworkKind,
     pub source: AwsSource,
@@ -2291,8 +2273,6 @@ pub fn threshold_met(amount: u64) -> bool {
     amount >= MIN_SAVINGS_MICRO_USD
 }
 
-/// Assess exactly one observation.  No result is cached, so a later rejected
-/// observation cannot inherit an earlier successful publication.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(assess_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == assess_spec(observation),))]

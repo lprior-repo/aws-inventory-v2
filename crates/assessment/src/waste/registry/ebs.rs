@@ -101,7 +101,7 @@ fn image_references<'a>(
             return Err(());
         };
         match mapping.get_field(fields.ebs).map_err(|_| ())? {
-            None => (), // Ephemeral/no-device mapping.
+            None => (),
             Some(ValueRef::Map(ebs)) => {
                 out.extend(reference(ebs, fields.snapshot)?);
             }

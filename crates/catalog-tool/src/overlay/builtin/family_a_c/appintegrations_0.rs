@@ -25,7 +25,6 @@ plans! { part_1 {
             super::regional_arn("EventIntegrations", "EventIntegrationArn", Some(("NextToken", "NextToken")))?, ["EventIntegrationArn"], tags: Some(path("Tags")?))),
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     CreateApplication, CreateDataIntegration, CreateDataIntegrationAssociation,
     CreateEventIntegration, DeleteApplication, DeleteDataIntegration, DeleteEventIntegration,

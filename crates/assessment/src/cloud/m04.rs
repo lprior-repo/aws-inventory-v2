@@ -332,9 +332,6 @@ fn unmapped_facet(resource: &NativeResourceFacet, reason: UnmappedReason) -> Nat
     }
 }
 
-/// Azure resource types are case-insensitive and Azure Resource Graph reports
-/// them in lower case; map them to the canonical spelling that the verified
-/// category decision matches exactly.
 fn category_kind(provider: CloudProvider, kind: &str) -> &str {
     if provider != CloudProvider::Azure {
         return kind;
@@ -417,7 +414,6 @@ fn project_resource(
     }
 }
 
-/// Pure application grouping; only complete, supported native evidence may publish a group.
 pub fn group_application_facets(
     mut snapshot: CloudFacetSnapshot,
     application_tag_key: &str,
@@ -474,7 +470,6 @@ pub fn group_application_facets(
     })
 }
 
-/// Preserve an AWS-only inventory view when existing consumers have native tag observations.
 pub fn aws_snapshot(
     observations: &[TagObservation],
     scopes: &BTreeMap<String, ScopeOutcome>,
@@ -555,7 +550,6 @@ fn azure_facet(observed: &super::AzureObservedResource) -> NativeResourceFacet {
     }
 }
 
-/// Map Azure's typed adapter observations without changing their scope or source errors.
 pub fn azure_snapshot(coverage: &super::AzureCoverage) -> CloudFacetSnapshot {
     let resources = coverage.resources.iter().map(azure_facet).collect();
     let mut errors = coverage
@@ -580,7 +574,6 @@ pub fn azure_snapshot(coverage: &super::AzureCoverage) -> CloudFacetSnapshot {
     }
 }
 
-/// Map GCP's typed asset observations without changing their scope or source errors.
 fn gcp_facet(observed: &super::GcpObservedAsset) -> NativeResourceFacet {
     let (tag_coverage, tags, native_fields) =
         tags_from_json(CloudProvider::Gcp, observed.labels.as_ref());

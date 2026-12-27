@@ -1,6 +1,3 @@
-//! Consumer-level regression tests for the wml04 savings projection. Every
-//! case drives the public `project_savings_row` / `project_savings_batch`
-//! API on deterministic fixtures; no synthetic report evidence is injected.
 use std::error::Error;
 
 use super::consumer::{SavingsProjectionError, project_savings_batch, project_savings_row};
@@ -226,7 +223,6 @@ fn live_report_projection_and_evidence_recovery() -> Result<(), Box<dyn Error>> 
                 1_000_000,
             )?;
             assert!(priced.contains("275.308441,USD,monthly,"));
-            // Removing the required utilization observation yields not-assessed.
             let unobserved = project_savings_row(
                 CheckId::GpuInferenceHeadroom,
                 view,
@@ -350,8 +346,6 @@ fn endpoint_projection_without_ec2_identity_requires_sagemaker_binding()
                 ))
             ));
             assert!(priced.is_err());
-            // Rule validation rejects the wrong-check binding before evidence or
-            // endpoint pricing is considered.
             assert!(matches!(
                 project_savings_row(
                     CheckId::GpuInferenceHeadroom,

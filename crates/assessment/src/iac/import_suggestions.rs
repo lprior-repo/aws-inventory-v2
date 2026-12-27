@@ -37,8 +37,6 @@ impl ImportCommand {
         &self.arguments
     }
 
-    /// Render an inert POSIX-shell preview. Every word is single-quoted and
-    /// embedded single quotes use the exact `'\''` sequence.
     pub fn preview(&self) -> Result<String, ImportSuggestionError> {
         let mut total = 0usize;
         for (index, value) in self.words().enumerate() {

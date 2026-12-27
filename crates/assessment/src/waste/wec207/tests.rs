@@ -3,10 +3,6 @@ use super::{
     classify, threshold_classification,
 };
 
-// Every test drives the one real production classifier; the Verus proof
-// harness in specs/verus/proofAiwec207.rs proves the same symbols, so these
-// are regression guards rather than a parallel model.
-
 const THRESHOLD: i128 = 100;
 const RATE: i128 = 10_000;
 
@@ -40,9 +36,6 @@ fn evidence(
     }
 }
 
-// ---------------------------------------------------------------------
-// Off-hours non-production runtime
-// ---------------------------------------------------------------------
 #[test]
 fn unmatched_requires_running_hours_and_interval() {
     let missing_hours = evidence(
@@ -362,9 +355,6 @@ fn nonpositive_threshold_never_flags_loss() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Unmatched reserved instance
-// ---------------------------------------------------------------------
 #[test]
 fn unmatched_happy_path() {
     let e = evidence(
@@ -580,9 +570,6 @@ fn check_ids_are_stable() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Threshold boundary properties
-// ---------------------------------------------------------------------
 #[test]
 fn threshold_decision_is_exclusive() {
     assert_eq!(

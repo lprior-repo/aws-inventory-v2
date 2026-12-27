@@ -1,7 +1,3 @@
-//! Shared fixtures for the `aimNN`/`aiqNN`/`airNN`/`meterNN` integration tests.
-//!
-//! Include from an integration test with
-//! `#[path = "../test_support/tests_mqr_support.rs"] mod tests_mqr_support;`.
 #![allow(dead_code)]
 
 use inventory_assessment::evidence::fact::{

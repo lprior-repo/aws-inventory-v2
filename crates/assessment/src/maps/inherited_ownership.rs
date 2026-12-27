@@ -24,10 +24,6 @@ pub enum InheritedOwnershipError {
     },
 }
 
-/// Caller-assembled bounded ownership query for the canonical graph. Every
-/// borrowed slice is validated to stay inside the graph before the engine
-/// walks it, and the assembled query is returned with the same lifetimes the
-/// caller provided.
 pub struct InheritedOwnershipQuery<'a> {
     pub resource: &'a ResourceKey,
     pub account_class: AccountClass,
@@ -42,8 +38,6 @@ pub struct InheritedOwnershipQuery<'a> {
 }
 
 impl<'a> InheritedOwnershipQuery<'a> {
-    /// Bind the assembled query to the pure inheritance engine unchanged.
-    /// The engine validates the query, including the hop bound, itself.
     pub(crate) fn engine_query(&self) -> InheritanceQuery<'a> {
         InheritanceQuery {
             resource: self.resource,
@@ -61,10 +55,6 @@ impl<'a> InheritedOwnershipQuery<'a> {
     }
 }
 
-/// The public consumption boundary for `resolve_inherited_owner`.
-/// Every referenced resource is bound to the canonical graph before the
-/// pure engine runs; the resulting outcome is preserved verbatim so the
-/// caller observes the same hops, provenance and evidence the engine chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InheritedOwnershipView {
     resource: ResourceKey,
@@ -101,13 +91,10 @@ impl InheritedOwnershipView {
         const_value status: InheritedOwnershipStatus;
     }
 
-    /// Borrow the operational explanation without repeating selection logic.
     pub fn operational_owner(&self) -> OperationalOwner<'_> {
         OperationalOwner::new(&self.outcome)
     }
 
-    /// The assigned owner, present only for the three owner outcomes.
-    /// Unknown, Unowned, NotAssigned and Conflicting never expose one.
     pub fn owner(&self) -> Option<&OwnerId> {
         self.operational_owner().owner()
     }
@@ -158,9 +145,6 @@ fn require_graph_node(
     Ok(())
 }
 
-/// Single-slot publication for inherited ownership. Every replacement first
-/// clears the previous view, so a rejected or adverse run can never leave a
-/// stale owner or a partially updated publication behind.
 #[derive(Debug, Default)]
 pub struct InheritedOwnershipPublication {
     view: Option<InheritedOwnershipView>,
@@ -377,7 +361,6 @@ mod tests {
             publication.get().map(|view| view.status()),
             Some(InheritedOwnershipStatus::Assigned)
         );
-        // Same evidence without the opt-in: shared account must never publish.
         let adverse = InheritedOwnershipQuery {
             resource: &service,
             account_class: AccountClass::Shared,

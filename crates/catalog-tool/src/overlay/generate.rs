@@ -43,7 +43,6 @@ pub fn run(
     snapshot.publish(root, &generated, mode)
 }
 
-/// Effective policies for the configured selection, without a TOML round trip.
 pub(super) fn policies(
     root: &Path,
     source: &Path,

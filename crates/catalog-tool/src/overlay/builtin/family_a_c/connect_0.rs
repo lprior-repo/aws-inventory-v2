@@ -1,6 +1,5 @@
 use super::support::*;
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     ActivateEvaluationForm, AssociateAnalyticsDataSet, AssociateApprovedOrigin, AssociateBot,
     AssociateContactWithUser, AssociateDefaultVocabulary, AssociateEmailAddressAlias, AssociateFlow,

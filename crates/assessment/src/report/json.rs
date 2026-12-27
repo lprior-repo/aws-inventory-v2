@@ -307,9 +307,6 @@ pub fn encode_with_rds_support(
     )
 }
 
-/// Encodes the view with one extra root key. A key the report format itself
-/// uses (`is_known_root_field`) is refused: the known fields are written after
-/// the extensions and would silently replace it.
 pub fn encode_with_extension(
     view: &AssessmentView<'_>,
     extension: Option<(&str, Value)>,

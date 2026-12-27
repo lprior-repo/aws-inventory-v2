@@ -371,7 +371,6 @@ fn publish_recorded_section<'a>(
             findings.push(finding);
             bindings.push(FindingResourceBinding::new(finding, view.resource()));
         }
-        // Every retained finding and coverage-only resource already has its link here.
         source_links.extend(
             section
                 .source_links()
@@ -454,7 +453,6 @@ fn publish_recorded_section<'a>(
     if observed_at_ms == 0 {
         observed_at_ms = fallback_observed_at_ms;
     }
-    // A late update for one resource must not move the whole section back in time.
     observed_at_ms = observed_at_ms.max(retained_observed_at_ms);
     let unknown_coverage = resource_coverage
         .iter()

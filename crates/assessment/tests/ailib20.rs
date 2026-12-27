@@ -67,10 +67,6 @@ const STACK_B1: &str = "arn:aws:cloudformation:us-east-1:222222222222:stack/stac
 const STACK_B2: &str = "arn:aws:cloudformation:us-west-2:222222222222:stack/stack-b2/1";
 const STACK_STATUS_FIELD: u32 = 25_956;
 
-/// Native kind schema for the catalog-backed CloudFormation `StackStatus` field.
-///
-/// The field id is resolved against the real captured catalog so a silent
-/// renumbering cannot pass as a stack status projection.
 fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     let catalog = RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?;
     let kind = Kind::parse(KIND)?;
@@ -127,11 +123,6 @@ fn resource(
     ))
 }
 
-/// Two-account captured fixture with independent stack semantics:
-/// a complete CREATE_COMPLETE stack, a truncated stack with an observed
-/// status, a complete stack whose observed status is absent (a NULL state
-/// group per the documented observation contract), a status the client has
-/// never modeled, and a complete DELETE_COMPLETE stack.
 fn fixture() -> FixtureResult<CapturedQuestionFixture> {
     let (schema, status_path) = native_schema()?;
     let kind = schema.kind();
@@ -205,7 +196,6 @@ fn row(values: Vec<Scalar>) -> EvalRow {
     EvalRow(values)
 }
 
-/// Independent expected answers, derived from the native fixture rows only.
 fn expected(question: Question) -> Vec<EvalRow> {
     match question {
         Question::Identifiers => vec![
@@ -236,8 +226,6 @@ fn expected(question: Question) -> Vec<EvalRow> {
                 text("UPDATE_COMPLETE"),
                 integer(1),
             ]),
-            // A complete stack whose observed status is absent yields an
-            // observed NULL state group, not an excluded row.
             row(vec![text(ACCOUNT_A), text(WEST), Scalar::Null, integer(1)]),
             row(vec![
                 text(ACCOUNT_B),
@@ -374,9 +362,6 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
         ensure!(documentation.input_units.contains("UTF-8"));
         ensure!(!documentation.eligibility.is_empty());
         if question == Question::ByState {
-            // Semantic check: the documented eligibility distinguishes an
-            // observed absent status (NULL group) from unavailable evidence
-            // (excluded), instead of matching wording.
             ensure!(
                 documentation
                     .eligibility

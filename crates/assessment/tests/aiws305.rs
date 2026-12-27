@@ -1,6 +1,3 @@
-//! ws305 through its public intake: captured S3 observations and an offline
-//! Price List go in, assessment sections and the savings CSV come out.
-
 #[path = "aiws305/public_report.rs"]
 mod public_report;
 
@@ -131,7 +128,6 @@ fn fixture_transition_quote<'a>(region: &'a Region, at: PriceInstant) -> Transit
     }
 }
 
-/// The Price List fixture with some rates replaced.
 fn price_index(rates: &[(&str, &str)]) -> Result<PriceIndex, Box<dyn Error>> {
     let mut source = String::from_utf8(PRICE_SOURCE.to_vec())?;
     for (from, to) in rates {
@@ -159,7 +155,6 @@ fn bucket(name: &str) -> Result<ResourceKey, Box<dyn Error>> {
     )?)
 }
 
-/// 1,000 objects moved 45 days ago to a tier that bills at least 128 KiB each.
 fn small_objects(bytes_per_object: i128) -> BucketEvidence {
     BucketEvidence {
         transition_rule: TransitionRule::Observed,
@@ -181,7 +176,6 @@ fn small_objects(bytes_per_object: i128) -> BucketEvidence {
     }
 }
 
-/// A replica nobody referenced or read during complete 90-day logs.
 fn unused_replica(gib: i128) -> BucketEvidence {
     BucketEvidence {
         transition_rule: TransitionRule::NotObserved,
@@ -295,7 +289,6 @@ impl<'a> Observation<'a> {
     }
 }
 
-/// One account's finding log and its current sections.
 #[derive(Default)]
 struct Ledger {
     log: FindingLog,
@@ -342,7 +335,6 @@ impl Ledger {
         )
     }
 
-    /// Status of a section and the amount of each finding it shows.
     fn section(&self, id: &str) -> Result<(SectionStatus, Vec<AmountBasis>), Box<dyn Error>> {
         let view = self.sections.view(&self.log)?;
         let section = view.section(id).ok_or("section missing")?;
@@ -388,8 +380,6 @@ fn unavailable() -> (SectionStatus, Vec<AmountBasis>) {
     (SectionStatus::Unavailable, Vec::new())
 }
 
-/// $0.020 a month in Standard against $0.030 in the candidate tier for 1,000
-/// objects of 32 KiB.
 const CONTRACT_QUOTE: &[(&str, &str)] = &[
     ("0.0230000000", "0.6553600000"),
     ("0.0125000000", "0.2457600000"),

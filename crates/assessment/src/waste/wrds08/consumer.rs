@@ -41,8 +41,6 @@ pub enum EconomicEffect {
     NoEconomicClaim(NoSavingsReason),
 }
 
-/// `savings_csv` is the share-safe output. `finding` keeps its raw identity and
-/// must not be shared without its own redaction pass.
 #[derive(Clone, Debug)]
 pub struct UnpricedPublication {
     pub finding: Finding,
@@ -53,9 +51,7 @@ pub struct UnpricedPublication {
     pub default_resources: ResourceDenominator,
     pub expected_scopes: ScopeDenominator,
     pub savings_csv: String,
-    /// Categories the caller's policy removed from the shared report.
     pub applied_redactions: AppliedRedactions,
-    /// Whether the caller's policy consented to sharing cost data.
     pub cost_consent: bool,
 }
 
@@ -85,9 +81,6 @@ pub enum PublishError {
     Redaction(#[from] RedactionError),
 }
 
-/// Publishes one unpriced finding under the caller's redaction policy. The view
-/// is built here, so the policy is applied to it here: a report shared from
-/// another view would not match. Cost consent is only ever the caller's.
 pub fn publish_unpriced(
     observation: UnpricedObservation<'_>,
     item: &AssessmentItem,

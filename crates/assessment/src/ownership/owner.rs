@@ -9,8 +9,6 @@ use super::u03::{
 
 pub(crate) mod decision;
 
-/// Operational disposition of an ownership outcome. Incomplete evidence is
-/// never collapsed into the conclusive `Unowned` negative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperationalOwnerStatus {
     Assigned,
@@ -20,8 +18,6 @@ pub enum OperationalOwnerStatus {
     Conflicting,
 }
 
-/// A borrowing explanation of the owner selected by the real inheritance
-/// engine. It adds no precedence rules and retains the engine's evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SelectedOwner<'a> {
     owner: &'a OwnerId,
@@ -71,8 +67,6 @@ impl<'a> SelectedOwner<'a> {
         value unsupported_relations: &'a [Relation];
     }
 
-    /// Directory outcomes carry one coverage value. Candidate outcomes keep
-    /// coverage on their original direct evidence instead of inventing one.
     pub const fn evidence_coverage(&self) -> Option<ScopeOutcome> {
         self.evidence_coverage
     }
@@ -81,8 +75,6 @@ impl<'a> SelectedOwner<'a> {
         self.direct_candidate
     }
 
-    /// Confidence belongs to direct candidates only; directory evidence does
-    /// not acquire a synthetic score.
     pub fn confidence(&self) -> Option<Confidence> {
         self.direct_candidate.map(|candidate| candidate.confidence)
     }
@@ -93,7 +85,6 @@ impl<'a> SelectedOwner<'a> {
     }
 }
 
-/// Complete operational explanation, including adverse and missing evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnerExplanation<'a> {
     Assigned(SelectedOwner<'a>),
@@ -117,7 +108,6 @@ pub enum OwnerExplanation<'a> {
     },
 }
 
-/// Pure, deterministic projection of the production inheritance outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OperationalOwner<'a> {
     outcome: &'a InheritanceOutcome,

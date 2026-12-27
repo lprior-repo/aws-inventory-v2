@@ -94,8 +94,6 @@ struct ProviderLookup<'scope, 'data> {
 
 type NodeIdentity<'a> = (&'a str, &'a str, &'a str, &'a str);
 type ScopedIdentity<'a> = (&'a str, &'a str, &'a str);
-/// Account, region, physical id, then the ASCII-lowercased service and type
-/// name, so CloudFormation-cased inventory kinds meet lower-case Pulumi types.
 type ProviderTypeIdentity<'a> = (&'a str, &'a str, &'a str, String, String);
 
 struct InventoryLookup<'inventory> {

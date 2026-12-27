@@ -31,7 +31,6 @@ struct LockPackage {
     version: String,
 }
 
-/// Crate name → every version present in the lockfile.
 type Lock = BTreeMap<String, Vec<String>>;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -87,8 +86,6 @@ fn load(root: &Path) -> Result<(Vec<Operation>, Lock), Box<dyn Error>> {
     Ok((catalog.operations, versions))
 }
 
-/// Pure comparison: every operation's `sdk_version` must be the single version
-/// its `sdk_crate` resolves to in the lockfile.
 fn mismatches(ops: &[Operation], lock: &Lock) -> Vec<Mismatch> {
     ops.iter()
         .filter_map(|op| match lock.get(&op.sdk_crate) {

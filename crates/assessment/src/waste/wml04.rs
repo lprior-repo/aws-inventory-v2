@@ -1,9 +1,3 @@
-//! wml04 — ML GPU inference headroom and idle async endpoint hygiene.
-//! The pure decision core lives in `wml04/decision.rs` and is used unchanged
-//! by the native consumer and the Verus root proof. No billing claim is made
-//! from a hygiene flag alone: pricing joins only on a proven rate binding for
-//! the deployed finding and its evidenced quantity.
-
 mod decision;
 
 #[cfg(not(inventory_verus))]

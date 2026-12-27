@@ -198,9 +198,6 @@ pub(crate) fn project_savings_row<P: ProjectionPolicy>(
 macro_rules! impl_ec2_rate_binding {
     () => {
         impl OnDemandRate {
-            /// Bind a resolved EC2 quote to the exact deployed finding and observed
-            /// quantity. Pricing metadata comes from the validated price index; no
-            /// caller-supplied region, SKU, date, source, currency or amount is trusted.
             pub fn from_ec2_quote(
                 price: crate::prices::p04::Ec2Price<'_>,
                 finding: crate::evidence::view::FindingView<'_>,

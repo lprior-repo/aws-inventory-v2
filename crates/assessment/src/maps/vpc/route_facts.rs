@@ -509,9 +509,6 @@ fn unique_route_text<'a>(map: MapRef<'a>, fields: &[Option<FieldId>]) -> RouteTe
     }
 }
 
-/// DescribeRouteTables reports both `InstanceId` and the instance's
-/// `NetworkInterfaceId` for a route through an instance (e.g. a NAT
-/// instance); that pair names one target, the instance.
 fn instance_with_its_interface(first: &str, second: &str) -> bool {
     matches!(
         (first, second),

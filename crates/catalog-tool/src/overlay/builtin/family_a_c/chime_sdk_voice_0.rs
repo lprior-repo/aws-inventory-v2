@@ -44,7 +44,6 @@ plans! { part_2 {
     arn_listing("ListVoiceProfileDomains", "VoiceProfileDomains", "VoiceProfileDomainArn", "NextToken")?,
 }}
 
-// Explicit review decisions; Smithy supplies diagnostic text only.
 model_deferrals! { pub(super),
     AssociatePhoneNumbersWithVoiceConnector, AssociatePhoneNumbersWithVoiceConnectorGroup,
     CreatePhoneNumberOrder, CreateProxySession, CreateSipRule, CreateVoiceConnectorGroup,
