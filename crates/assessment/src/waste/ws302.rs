@@ -37,12 +37,9 @@ pub struct PolicyFinding {
 
 #[cfg(not(inventory_verus))]
 impl PolicyFinding {
-    pub fn assessment(&self) -> &Assessment {
-        &self.assessment
-    }
-
-    pub fn finding(&self) -> &crate::evidence::fact::Finding {
-        &self.finding
+    read_fields! {
+        borrow assessment: &Assessment;
+        borrow finding: &crate::evidence::fact::Finding;
     }
 }
 
@@ -106,12 +103,9 @@ pub struct PolicyFindingReportRow<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> PolicyFindingReportRow<'a> {
-    pub fn row(&self) -> crate::report::redaction::SafeFindingRow<'a> {
-        self.row
-    }
-
-    pub fn policy_finding(&self) -> &'a PolicyFinding {
-        self.policy_finding
+    read_fields! {
+        value row: crate::report::redaction::SafeFindingRow<'a>;
+        value policy_finding: &'a PolicyFinding;
     }
 }
 

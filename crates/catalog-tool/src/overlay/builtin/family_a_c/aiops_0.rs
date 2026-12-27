@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetInvestigationGroup", arn_expanded("$", "arn", None, &["arn"], ("identifier", "ListInvestigationGroups", "arn"))?),
     arn_listing("ListInvestigationGroups", "investigationGroups", "arn", "nextToken")?,
 }}

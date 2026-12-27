@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetReportDefinition", key_query_cursor("$", &["reportId"], Paginator::None, &["reportId"], None, Some(("reportId", "ListReportDefinitions", "reportId")))?),
     key_listing("ListReportDefinitions", "reportDefinitions", "reportId", "nextToken")?,
 }}

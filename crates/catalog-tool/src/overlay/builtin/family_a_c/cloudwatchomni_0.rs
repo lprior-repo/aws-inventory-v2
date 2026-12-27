@@ -1,18 +1,12 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetIntelligenceConfiguration", key_query_cursor("$", &["accountId"], Paginator::None, &["accountId"], None, None)?),
-}}
-
-plans! { part_1 {
     arn_listing("ListAccessGrants", "items", "grantArn", "nextToken")?,
     arn_listing("ListDomains", "items", "domainArn", "nextToken")?,
     arn_listing("ListIntegrations", "items", "integrationArn", "nextToken")?,
     arn_listing("ListSpaces", "items", "spaceArn", "nextToken")?,
     key_listing("ListViews", "items", "name", "nextToken")?,
-}}
-
-plans! { part_2 {
     ("BatchGetOmniSloReport", deferred("SLO report batches have no reviewed stable identity or safe summary projection.")),
     ("GetExperiment", deferred("Requires an experiment identifier that no reviewed inventory operation produces.")),
     ("GetExperimentRun", deferred("Requires an experiment-run identifier that no reviewed inventory operation produces.")),

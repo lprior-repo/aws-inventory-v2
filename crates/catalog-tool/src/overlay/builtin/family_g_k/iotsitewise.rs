@@ -125,29 +125,20 @@ reviewed_service! {
 }
 
 fn monitor_child(items: &str, input: &str, parent: &str) -> Result<OperationOverlay, NameError> {
-    policy::bound_listing(
-        items,
-        Identity::CorrelatedKey(vec![
+    listing!(
+        items, Identity::CorrelatedKey(vec![
             IdentityField::Request(MemberPath::new(input)?),
             IdentityField::Selected(MemberPath::new("id")?),
-        ]),
-        policy::NEXT_LOWER,
-        input,
-        parent,
-        "id",
+        ]), policy::NEXT_LOWER,
         &["id", "name"],
+        bind: (input, parent, "id"),
     )
 }
 
 fn workspace_child(items: &str, arn: &str) -> Result<OperationOverlay, NameError> {
-    policy::bound_listing(
-        items,
-        policy::arn(arn)?,
-        policy::NEXT_LOWER,
-        "workspaceName",
-        "ListWorkspaces",
-        "name",
-        &[arn],
+    listing!(
+        items, policy::arn(arn)?, policy::NEXT_LOWER, &[arn],
+        bind: ("workspaceName", "ListWorkspaces", "name"),
     )
 }
 

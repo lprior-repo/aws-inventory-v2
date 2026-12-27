@@ -2,7 +2,7 @@ use super::support::*;
 
 const CHIME_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Amazon Chime reached full shutdown on February 20, 2026; ListAccounts is retired.";
 
-plans! { part_0 {
+plans! { plans {
     ("ListAccounts", deferred(CHIME_RETIRED)),
 }}
 

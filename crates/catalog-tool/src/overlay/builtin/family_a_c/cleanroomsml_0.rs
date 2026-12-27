@@ -1,10 +1,7 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     arn_listing("ListAudienceGenerationJobs", "audienceGenerationJobs", "audienceGenerationJobArn", "nextToken")?,
-}}
-
-plans! { part_1 {
     arn_listing("ListAudienceModels", "audienceModels", "audienceModelArn", "nextToken")?,
     arn_listing("ListConfiguredAudienceModels", "configuredAudienceModels", "configuredAudienceModelArn", "nextToken")?,
     ("ListConfiguredModelAlgorithmAssociations", deferred("Requires membershipIdentifier, but CleanRoomsML has no callable same-service membership list; the identifier comes from Clean Rooms, and cross-service bindings are unsupported.")),

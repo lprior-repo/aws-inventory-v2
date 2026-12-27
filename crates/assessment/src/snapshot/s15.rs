@@ -60,12 +60,9 @@ impl SourceObservationKey {
         }
     }
 
-    pub fn resource(&self) -> &ResourceKey {
-        &self.resource
-    }
-
-    pub fn content_hash(&self) -> ContentHash {
-        self.content_hash
+    read_fields! {
+        borrow resource: &ResourceKey;
+        value content_hash: ContentHash;
     }
 }
 
@@ -159,12 +156,9 @@ pub struct ChildPublication<'a> {
 }
 
 impl ChildPublication<'_> {
-    pub fn source(&self) -> &SourceObservationKey {
-        self.source
-    }
-
-    pub fn children(&self) -> &[&ScopeKey] {
-        &self.children
+    read_fields! {
+        value source: &SourceObservationKey;
+        borrow children: &[&ScopeKey];
     }
 
     pub fn validate_source_mapping(

@@ -1,5 +1,5 @@
 use super::support::*;
-plans! { part_2 {
+plans! { plans {
     ("ListStacks", project!(
             read("StackSummaries", Identity::Arn(path("StackId")?), Scope::Region, same_token("NextToken")?)?, ["StackId"],
             fixed: fixed_strings(

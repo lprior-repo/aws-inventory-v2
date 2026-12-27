@@ -1,11 +1,8 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetAgent", denied(DenyReason::Content)),
     ("GetFlow", denied(DenyReason::Content)),
-}}
-
-plans! { part_1 {
     ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], None, Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")))?),
     ("GetPrompt", denied(DenyReason::Content)),
     ("ListAgentActionGroups", project!(
@@ -26,9 +23,6 @@ plans! { part_1 {
     ("ListFlowAliases", arn_expanded("flowAliasSummaries", "arn", NEXT_TOKEN, &["id"], ("flowIdentifier", "ListFlows", "arn"))?),
     arn_listing("ListFlows", "flowSummaries", "arn", "nextToken")?,
     key_listing("ListKnowledgeBases", "knowledgeBaseSummaries", "knowledgeBaseId", "nextToken")?,
-}}
-
-plans! { part_2 {
     arn_listing("ListPrompts", "promptSummaries", "arn", "nextToken")?,
     arn_listing("ListRetrievalInstructions", "retrievalInstructionSummaries", "retrievalInstructionArn", "nextToken")?,
     ("ListVpcConfigurations", project!(

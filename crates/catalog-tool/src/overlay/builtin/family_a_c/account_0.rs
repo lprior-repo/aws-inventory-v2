@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetAccountInformation", project!(read("$", keys(&["AccountId"])?, Scope::Account, Paginator::None)?, ["AccountId"])),
     ("GetGovCloudAccountInformation", project!(
             read("$", keys(&["GovCloudAccountId"])?, Scope::Account, Paginator::None)?, ["GovCloudAccountId"])),

@@ -1,7 +1,7 @@
 use super::support::*;
 use crate::overlay::ContextSource;
 
-plans! { part_0 {
+plans! { plans {
     ("GetAnalyzer", arn_expanded_tagged("analyzer", "arn", None, &["arn"], ("analyzerName", "ListAnalyzers", "name"), "tags")?),
     ("GetArchiveRule", project!(
             read("archiveRule", correlated(&["analyzerName"], &["ruleName"])?, Scope::Region, Paginator::None)?, ["ruleName"],

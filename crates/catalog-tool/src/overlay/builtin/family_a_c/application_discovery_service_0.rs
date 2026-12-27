@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     key_listing("DescribeAgents", "agentsInfo", "agentId", "nextToken")?,
     key_listing("DescribeContinuousExports", "descriptions", "exportId", "nextToken")?,
     ("DescribeExportConfigurations", project!(

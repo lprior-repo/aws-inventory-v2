@@ -1,12 +1,9 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeScraper", denied(DenyReason::Content)),
     ("DescribeWorkspace", arn_expanded_tagged("workspace", "arn", None, &["arn"], ("workspaceId", "ListWorkspaces", "workspaceId"), "tags")?),
     ("ListAnomalyDetectors", arn_expanded_tagged("anomalyDetectors", "arn", NEXT_TOKEN, &["arn"], ("workspaceId", "ListWorkspaces", "workspaceId"), "tags")?),
-}}
-
-plans! { part_1 {
     ("ListRuleGroupsNamespaces", arn_expanded_tagged("ruleGroupsNamespaces", "arn", NEXT_TOKEN, &["arn"], ("workspaceId", "ListWorkspaces", "workspaceId"), "tags")?),
     ("ListScrapers", arn_tagged("scrapers", "arn", NEXT_TOKEN, &["arn"], "tags")?),
     ("ListWorkspaces", arn_tagged("workspaces", "arn", NEXT_TOKEN, &["arn"], "tags")?),

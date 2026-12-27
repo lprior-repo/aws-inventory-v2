@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListCollectors", arn_query("items", "collectorArn", None, &["collectorArn"])?),
     arn_listing("ListEnvironments", "items", "environmentArn", "nextToken")?,
     arn_listing("ListIntegrations", "items", "integrationArn", "nextToken")?,

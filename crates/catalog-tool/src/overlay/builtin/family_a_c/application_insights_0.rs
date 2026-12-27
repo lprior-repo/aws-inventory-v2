@@ -1,11 +1,8 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeApplication", key_query_cursor("ApplicationInfo", &["ResourceGroupName"], Paginator::None, &["ResourceGroupName"], None, Some(("ResourceGroupName", "ListApplications", "ResourceGroupName")))?),
     key_listing("ListApplications", "ApplicationInfoList", "ResourceGroupName", "NextToken")?,
-}}
-
-plans! { part_1 {
     ("UpdateWorkload", deferred_missing_binding(&[ "ResourceGroupName", "ComponentName", "WorkloadConfiguration", ], "Adds a workload to a component. Each component can have at most five workloads.")),
 }}
 

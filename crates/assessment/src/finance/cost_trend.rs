@@ -1,5 +1,5 @@
 use crate::finance::bill::BillReconciliation;
-use crate::finance::cur_line::BillingPeriod;
+use crate::finance::cur_line::{BillingPeriod, next_month};
 use crate::prices::p01::{Currency, Money, PriceError};
 use std::cmp::Ordering;
 use thiserror::Error;
@@ -751,12 +751,7 @@ fn coverage_entry<'a>(
 }
 
 fn periods_are_adjacent(previous: BillingPeriod<'_>, current: BillingPeriod<'_>) -> bool {
-    if previous.month() < 12 {
-        previous.year() == current.year()
-            && previous.month().checked_add(1) == Some(current.month())
-    } else {
-        previous.year().checked_add(1) == Some(current.year()) && current.month() == 1
-    }
+    next_month(previous.year(), previous.month()) == Some((current.year(), current.month()))
 }
 
 fn period_index(periods: &[BillingPeriod<'_>], target: BillingPeriod<'_>) -> Option<usize> {

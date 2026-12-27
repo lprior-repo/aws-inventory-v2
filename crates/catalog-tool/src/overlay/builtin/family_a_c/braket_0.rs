@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("SearchDevices", deferred("Requires filters, a list of SearchDevicesFilter structures. An unfiltered search needs an empty structure-list; FixedValue currently supports only scalar values and string lists, not a typed empty structure-list.")),
     ("SearchSpendingLimits", arn_query("spendingLimits", "spendingLimitArn", NEXT_TOKEN, &[])?),
 }}

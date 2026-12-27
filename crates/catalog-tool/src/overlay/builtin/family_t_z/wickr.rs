@@ -1,39 +1,34 @@
-use super::{Policy, reviewed};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::rows::{BindingSpec, NEXT_LOWER, Row};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
-        "wickr",
-        super::rows::compiled(super::wickr_plans_1::ROWS)?,
-        &[
-            (
-                "BatchCreateUser BatchDeleteUser CreateBot CreateDataRetentionBot CreateDataRetentionBotChallenge CreateNetwork CreateSecurityGroup DeleteBot DeleteDataRetentionBot DeleteNetwork DeleteSecurityGroup RegisterOidcConfig RegisterOidcConfigTest RegisterOpentdfConfig UpdateBot UpdateDataRetention UpdateGuestUser UpdateNetwork UpdateNetworkSettings UpdateSecurityGroup UpdateUser",
-                Policy::Mutating,
-            ),
-            ("GetOidcInfo GetOpentdfConfig", Policy::Secret),
-            ("BatchLookupUserUname", Policy::Missing("networkId, unames")),
-            ("BatchReinviteUser", Policy::Missing("networkId, userIds")),
-            (
-                "BatchResetDevicesForUser",
-                Policy::Missing("networkId, userId, appIds"),
-            ),
-            (
-                "BatchToggleUserSuspendStatus",
-                Policy::Missing("networkId, suspend, userIds"),
-            ),
-            ("GetBot", Policy::Missing("networkId, botId")),
-            (
-                "GetBotsCount GetDataRetentionBot GetGuestUserHistoryCount GetNetworkSettings GetUsersCount ListBlockedGuestUsers ListBots ListGuestUsers ListSecurityGroups ListUsers",
-                Policy::Missing("networkId"),
-            ),
-            (
-                "GetSecurityGroup ListSecurityGroupUsers",
-                Policy::Missing("networkId, groupId"),
-            ),
-            (
-                "GetUser ListDevicesForUser",
-                Policy::Missing("networkId, userId"),
-            ),
-        ],
-    )
+const ROWS: &[Row] = plans! {
+    GetNetwork => "$", Arn("networkArn"), NETWORK_FIELDS,
+        bindings: &[BindingSpec::same("networkId", "ListNetworks")];
+    ListNetworks => "networks", Arn("networkArn"), NETWORK_FIELDS, tokens: NEXT_LOWER,
+        page_size: Some(100);
+};
+
+reviewed_service! {
+    "wickr", ROWS;
+    Mutating => "BatchCreateUser BatchDeleteUser CreateBot CreateDataRetentionBot CreateDataRetentionBotChallenge CreateNetwork CreateSecurityGroup DeleteBot DeleteDataRetentionBot DeleteNetwork DeleteSecurityGroup RegisterOidcConfig RegisterOidcConfigTest RegisterOpentdfConfig UpdateBot UpdateDataRetention UpdateGuestUser UpdateNetwork UpdateNetworkSettings UpdateSecurityGroup UpdateUser";
+    Secret => "GetOidcInfo GetOpentdfConfig";
+    Missing("networkId, unames") => "BatchLookupUserUname";
+    Missing("networkId, userIds") => "BatchReinviteUser";
+    Missing("networkId, userId, appIds") => "BatchResetDevicesForUser";
+    Missing("networkId, suspend, userIds") => "BatchToggleUserSuspendStatus";
+    Missing("networkId, botId") => "GetBot";
+    Missing("networkId") => "GetBotsCount GetDataRetentionBot GetGuestUserHistoryCount GetNetworkSettings GetUsersCount ListBlockedGuestUsers ListBots ListGuestUsers ListSecurityGroups ListUsers";
+    Missing("networkId, groupId") => "GetSecurityGroup ListSecurityGroupUsers";
+    Missing("networkId, userId") => "GetUser ListDevicesForUser";
 }
+
+const NETWORK_FIELDS: &[&str] = &[
+    "networkId",
+    "networkName",
+    "accessLevel",
+    "awsAccountId",
+    "networkArn",
+    "standing",
+    "freeTrialExpiration",
+    "migrationState",
+    "encryptionKeyArn",
+];

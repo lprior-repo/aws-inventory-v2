@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeBudgets", OperationOverlay {
             bind: [(path("AccountId")?, Binding::Account)]
                 .into_iter()

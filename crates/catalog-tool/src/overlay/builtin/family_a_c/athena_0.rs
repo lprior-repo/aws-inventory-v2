@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_1 {
+plans! { plans {
     key_listing("ListCapacityReservations", "CapacityReservations", "Name", "NextToken")?,
     key_listing("ListDataCatalogs", "DataCatalogsSummary", "CatalogName", "NextToken")?,
     ("ListDatabases", project!(

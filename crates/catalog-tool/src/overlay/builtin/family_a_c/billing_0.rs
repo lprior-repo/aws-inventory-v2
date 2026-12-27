@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListBillingViews", project!(
             read("billingViews", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),
 }}

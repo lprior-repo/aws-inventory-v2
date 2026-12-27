@@ -3,13 +3,10 @@ use crate::overlay::{
     ContextSource, MissingSelected, RowOperand, RowPolicy, RowPredicate, RowValueType,
 };
 
-plans! { part_1 {
+plans! { plans {
     ("DescribeUserImportJob", denied(DenyReason::Secret)),
     ("DescribeUserPool", deferred("Returns message and email templates and Lambda configuration, not just the safe ListUserPools summary; this broad response is not authorized by selecting only metadata.")),
     ("DescribeUserPoolClient", denied(DenyReason::Secret)),
-}}
-
-plans! { part_2 {
     ("ListGroups", list_pool_keyed_items("GroupName", "Groups")?),
     ("ListIdentityProviders", list_pool_correlated_items("ProviderName", "Providers")?),
     ("ListResourceServers", OperationOverlay {

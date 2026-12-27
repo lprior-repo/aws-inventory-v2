@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListDashboards", project!(read("dashboards", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),
     ("ListScheduledReports", project!(
             read("scheduledReports", arn("arn")?, Scope::Account, same_token("nextToken")?)?, ["arn"])),

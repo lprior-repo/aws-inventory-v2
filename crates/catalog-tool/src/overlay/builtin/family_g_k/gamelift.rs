@@ -37,55 +37,31 @@ reviewed_service! {
         ), policy::NEXT)?,
         (
             "DescribeAlias",
-            policy::bound_listing(
-                "Alias",
-                policy::arn("AliasArn")?,
-                None,
-                "AliasId",
-                "ListAliases",
-                "AliasId",
-                &["AliasArn"],
+            listing!(
+                "Alias", policy::arn("AliasArn")?, None, &["AliasArn"],
+                bind: ("AliasId", "ListAliases", "AliasId"),
             )?,
         ),
         (
             "DescribeBuild",
-            policy::bound_listing(
-                "Build",
-                policy::arn("BuildArn")?,
-                None,
-                "BuildId",
-                "ListBuilds",
-                "BuildId",
-                &["BuildArn"],
+            listing!(
+                "Build", policy::arn("BuildArn")?, None, &["BuildArn"],
+                bind: ("BuildId", "ListBuilds", "BuildId"),
             )?,
         ),
         regional!(DescribeMatchmakingRuleSets => "RuleSets", arn("RuleSetArn"), policy::NEXT)?,
         (
             "DescribeGameServerInstances",
-            policy::bound_listing(
-                "GameServerInstances",
-                policy::key("InstanceId")?,
-                policy::NEXT,
-                "GameServerGroupName",
-                "ListGameServerGroups",
-                "GameServerGroupName",
-                &[
-                    "GameServerGroupName",
-                    "GameServerGroupArn",
-                    "InstanceId",
-                    "InstanceStatus",
-                ],
+            listing!(
+                "GameServerInstances", policy::key("InstanceId")?, policy::NEXT,
+                &["GameServerGroupName", "GameServerGroupArn", "InstanceId", "InstanceStatus"],
+                bind: ("GameServerGroupName", "ListGameServerGroups", "GameServerGroupName"),
             )?,
         ),
         (
             "DescribeInstances",
-            policy::bound_listing(
-                "Instances",
-                policy::key("InstanceId")?,
-                policy::NEXT,
-                "FleetId",
-                "DescribeFleetAttributes",
-                "FleetId",
+            listing!(
+                "Instances", policy::key("InstanceId")?, policy::NEXT,
                 &[
                     "FleetId",
                     "FleetArn",
@@ -96,17 +72,13 @@ reviewed_service! {
                     "CreationTime",
                     "Location",
                 ],
+                bind: ("FleetId", "DescribeFleetAttributes", "FleetId"),
             )?,
         ),
         (
             "DescribeScalingPolicies",
-            policy::bound_listing(
-                "ScalingPolicies",
-                scaling_policy_identity()?,
-                policy::NEXT,
-                "FleetId",
-                "DescribeFleetAttributes",
-                "FleetId",
+            listing!(
+                "ScalingPolicies", scaling_policy_identity()?, policy::NEXT,
                 &[
                     "FleetId",
                     "FleetArn",
@@ -122,17 +94,13 @@ reviewed_service! {
                     "UpdateStatus",
                     "Location",
                 ],
+                bind: ("FleetId", "DescribeFleetAttributes", "FleetId"),
             )?,
         ),
         (
             "ListCompute",
-            policy::bound_listing(
-                "ComputeList",
-                policy::arn("ComputeArn")?,
-                policy::NEXT,
-                "FleetId",
-                "DescribeFleetAttributes",
-                "FleetId",
+            listing!(
+                "ComputeList", policy::arn("ComputeArn")?, policy::NEXT,
                 &[
                     "ComputeArn",
                     "FleetArn",
@@ -145,17 +113,13 @@ reviewed_service! {
                     "OperatingSystem",
                     "Type",
                 ],
+                bind: ("FleetId", "DescribeFleetAttributes", "FleetId"),
             )?,
         ),
         (
             "ListGameServers",
-            policy::bound_listing(
-                "GameServers",
-                game_server_identity()?,
-                policy::NEXT,
-                "GameServerGroupName",
-                "ListGameServerGroups",
-                "GameServerGroupName",
+            listing!(
+                "GameServers", game_server_identity()?, policy::NEXT,
                 &[
                     "GameServerGroupName",
                     "GameServerGroupArn",
@@ -167,6 +131,7 @@ reviewed_service! {
                     "LastClaimTime",
                     "LastHealthCheckTime",
                 ],
+                bind: ("GameServerGroupName", "ListGameServerGroups", "GameServerGroupName"),
             )?,
         ),
     ];

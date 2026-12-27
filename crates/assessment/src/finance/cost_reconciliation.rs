@@ -2,6 +2,7 @@ use crate::finance::cost_explorer_adapter::{
     CeMetric, CeObservation, CePeriod, CostPoint, CoverageStatus, DimensionKind,
 };
 use crate::finance::cost_explorer_query::{CostExplorerQuery, PageCoverage, RangeCoverage};
+use crate::finance::cur_line::next_month;
 use crate::finance::cur2_adapter::{Cur2Line, MAX_CUR2_ROWS};
 use crate::prices::p01::{Currency, Money, PriceDate, PriceError};
 use thiserror::Error;
@@ -33,16 +34,8 @@ impl ComparisonPeriod {
         self.month
     }
 
-    fn next_month(self) -> Option<(u16, u8)> {
-        if self.month == 12 {
-            self.year.checked_add(1).map(|year| (year, 1))
-        } else {
-            self.month.checked_add(1).map(|month| (self.year, month))
-        }
-    }
-
     fn bounds(self) -> Option<(PriceDate, PriceDate)> {
-        let (end_year, end_month) = self.next_month()?;
+        let (end_year, end_month) = next_month(self.year, self.month)?;
         Some((
             PriceDate::new(self.year, self.month, 1).ok()?,
             PriceDate::new(end_year, end_month, 1).ok()?,
@@ -55,7 +48,7 @@ impl ComparisonPeriod {
         start.year() == self.year
             && start.month() == self.month
             && start.day() == 1
-            && self.next_month().is_some_and(|(year, month)| {
+            && next_month(self.year, self.month).is_some_and(|(year, month)| {
                 end.year() == year && end.month() == month && end.day() == 1
             })
     }

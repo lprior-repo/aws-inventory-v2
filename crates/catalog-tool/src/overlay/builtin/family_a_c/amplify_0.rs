@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetApp", project!(
             super::regional_arn("app", "appArn", None)?, ["appId"],
             exclude: paths(&["app.basicAuthCredentials", "app.buildSpec", "app.autoBranchCreationConfig.basicAuthCredentials", "app.autoBranchCreationConfig.buildSpec", "app.environmentVariables", "app.autoBranchCreationConfig.environmentVariables"])?,

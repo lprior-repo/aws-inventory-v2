@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_1 {
+plans! { plans {
     arn_listing("DescribeAppBlockBuilders", "AppBlockBuilders", "Arn", "NextToken")?,
     arn_listing("DescribeAppBlocks", "AppBlocks", "Arn", "NextToken")?,
     arn_listing("DescribeApplications", "Applications", "Arn", "NextToken")?,
@@ -12,9 +12,6 @@ plans! { part_1 {
             expand: from_binding("StackName", "DescribeStacks", "Name")?)),
     arn_listing("DescribeFleets", "Fleets", "Arn", "NextToken")?,
     arn_listing("DescribeImageBuilders", "ImageBuilders", "Arn", "NextToken")?,
-}}
-
-plans! { part_2 {
     ("DescribeImages", project!(
             super::regional_arn("Images", "Arn", NEXT_TOKEN_UPPER)?, ["Arn"],
             fixed: fixed_string("Type", "PRIVATE")?)),

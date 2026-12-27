@@ -1,10 +1,7 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetSipMediaApplication", arn_expanded("SipMediaApplication", "SipMediaApplicationArn", None, &["SipMediaApplicationArn"], ("SipMediaApplicationId", "ListSipMediaApplications", "SipMediaApplicationId"))?),
-}}
-
-plans! { part_1 {
     ("GetSipRule", key_query_cursor("SipRule", &["SipRuleId"], Paginator::None, &["SipRuleId"], None, Some(("SipRuleId", "ListSipRules", "SipRuleId")))?),
     ("GetVoiceConnector", arn_expanded("VoiceConnector", "VoiceConnectorArn", None, &["VoiceConnectorArn"], ("VoiceConnectorId", "ListVoiceConnectors", "VoiceConnectorId"))?),
     ("GetVoiceConnectorGroup", arn_expanded("VoiceConnectorGroup", "VoiceConnectorGroupArn", None, &["VoiceConnectorGroupArn"], ("VoiceConnectorGroupId", "ListVoiceConnectorGroups", "VoiceConnectorGroupId"))?),
@@ -12,9 +9,6 @@ plans! { part_1 {
             super::regional_arn("PhoneNumbers", "PhoneNumberArn", NEXT_TOKEN_UPPER)?, ["PhoneNumberArn"],
             exclude: paths(&["PhoneNumbers.E164PhoneNumber"])?,
             page_size: Some(99))),
-}}
-
-plans! { part_2 {
     arn_listing("ListSipMediaApplications", "SipMediaApplications", "SipMediaApplicationArn", "NextToken")?,
     key_listing("ListSipRules", "SipRules", "SipRuleId", "NextToken")?,
     ("ListVoiceConnectorGroups", project!(

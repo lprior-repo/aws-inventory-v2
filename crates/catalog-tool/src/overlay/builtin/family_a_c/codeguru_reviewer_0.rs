@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeRepositoryAssociation", arn_expanded("RepositoryAssociation", "AssociationArn", None, &["AssociationArn"], ("AssociationArn", "ListRepositoryAssociations", "AssociationArn"))?),
     arn_listing("ListRepositoryAssociations", "RepositoryAssociationSummaries", "AssociationArn", "NextToken")?,
 }}

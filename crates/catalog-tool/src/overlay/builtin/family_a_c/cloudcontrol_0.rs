@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListResources", deferred("Requires TypeName: complete collection needs a CloudFormation resource-type discovery stream and cross-service binding. No reviewed same-service parent supplies TypeName; a single fixed type would silently narrow inventory.")),
 }}
 

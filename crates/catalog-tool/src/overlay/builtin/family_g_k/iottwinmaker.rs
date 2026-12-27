@@ -5,50 +5,33 @@ reviewed_service! {
         regional!(ListWorkspaces => "workspaceSummaries", arn("arn"), policy::NEXT_LOWER)?,
         (
             "GetWorkspace",
-            policy::bound_listing(
-                "$",
-                policy::arn("arn")?,
-                None,
-                "workspaceId",
-                "ListWorkspaces",
-                "workspaceId",
-                &["arn"],
+            listing!(
+                "$", policy::arn("arn")?, None, &["arn"],
+                bind: ("workspaceId", "ListWorkspaces", "workspaceId"),
             )?,
         ),
         (
             "ListEntities",
-            policy::bound_listing(
-                "entitySummaries",
-                policy::arn("arn")?,
-                policy::NEXT_LOWER,
-                "workspaceId",
-                "ListWorkspaces",
-                "workspaceId",
+            listing!(
+                "entitySummaries", policy::arn("arn")?, policy::NEXT_LOWER,
                 &["arn", "entityId", "parentEntityId"],
+                bind: ("workspaceId", "ListWorkspaces", "workspaceId"),
             )?,
         ),
         (
             "ListScenes",
-            policy::bound_listing(
-                "sceneSummaries",
-                policy::arn("arn")?,
-                policy::NEXT_LOWER,
-                "workspaceId",
-                "ListWorkspaces",
-                "workspaceId",
+            listing!(
+                "sceneSummaries", policy::arn("arn")?, policy::NEXT_LOWER,
                 &["arn", "sceneId", "contentLocation"],
+                bind: ("workspaceId", "ListWorkspaces", "workspaceId"),
             )?,
         ),
         (
             "ListSyncJobs",
-            policy::bound_listing(
-                "syncJobSummaries",
-                policy::arn("arn")?,
-                policy::NEXT_LOWER,
-                "workspaceId",
-                "ListWorkspaces",
-                "workspaceId",
+            listing!(
+                "syncJobSummaries", policy::arn("arn")?, policy::NEXT_LOWER,
                 &["arn", "workspaceId", "syncSource"],
+                bind: ("workspaceId", "ListWorkspaces", "workspaceId"),
             )?,
         ),
     ];

@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_1 {
+plans! { plans {
     ("GetAccount", project!(
             read("$", Identity::Template("apigateway-account:{partition}:{account}:{region}".to_owned()), Scope::Region, Paginator::None)?, [])),
     ("GetApiKeys", project!(
@@ -11,9 +11,6 @@ plans! { part_1 {
     ("GetClientCertificates", key_query_cursor("items", &["clientCertificateId"], token("position", "position")?, &["clientCertificateId"], Some("tags"), None)?),
     ("GetBasePathMappings", deferred("GetDomainNames includes PRIVATE endpoint domains, but GetBasePathMappings is supported only for public custom domains and this binding cannot filter by endpoint type.")),
     ("GetDomainName", arn_expanded_tagged("$", "domainNameArn", None, &["domainNameArn"], ("domainName", "GetDomainNames", "domainName"), "tags")?),
-}}
-
-plans! { part_2 {
     ("GetDomainNameAccessAssociations", project!(
             super::regional_arn("items", "domainNameAccessAssociationArn", Some(("position", "position")))?, ["domainNameAccessAssociationArn"], tags: Some(path("tags")?))),
     ("GetDomainNames", project!(
@@ -27,16 +24,10 @@ plans! { part_2 {
             ..expanded_correlated("items", "restApiId", "GetRestApis", "id", "name", &["name"], token("position", "position")?)?
         }),
     ("GetUsagePlanKeys", denied(DenyReason::Secret)),
-}}
-
-plans! { part_3 {
     ("GetUsagePlan", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), Some(("usagePlanId", "GetUsagePlans", "id")))?),
     ("GetUsagePlans", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), None)?),
     ("GetVpcLink", key_query_cursor("$", &["id"], Paginator::None, &["id"], Some("tags"), Some(("vpcLinkId", "GetVpcLinks", "id")))?),
     ("GetVpcLinks", key_query_cursor("items", &["id"], token("position", "position")?, &["id"], Some("tags"), None)?),
-}}
-
-plans! { part_4 {
     ("UpdateAccount", deferred("No safe resource collection plan is approved for this modeled operation. Its output is cloudwatchRoleArn, throttleSettings, features, apiKeyVersion; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Changes information about the current Account resource.")),
 }}
 

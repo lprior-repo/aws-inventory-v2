@@ -1,10 +1,7 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListABTests", deferred("No safe resource collection plan is approved for this modeled operation. Its output is abTests; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Lists all A/B tests in the account.")),
-}}
-
-plans! { part_1 {
     ("ListEvents", denied(DenyReason::Content)),
     ("ListMemoryRecords", denied(DenyReason::Content)),
     ("GetAgentInsight", deferred("Runtime AgentInsight detail operation on bedrock-agentcore data-plane service. Returns the full Agent Insight including sample sessions and root causes; not an inventory resource.")),

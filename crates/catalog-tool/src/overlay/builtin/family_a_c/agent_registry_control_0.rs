@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetRegistry", denied(DenyReason::Content)),
     ("GetPublisher", project!(
             super::regional_arn("$", "publisherArn", None)?, ["publisherArn"],

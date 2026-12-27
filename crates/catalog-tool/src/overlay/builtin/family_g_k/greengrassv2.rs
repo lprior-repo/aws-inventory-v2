@@ -5,63 +5,43 @@ reviewed_service! {
     "greengrassv2", vec![
         (
             "ListComponents",
-            policy::fixed_listing(
-                "components",
-                policy::arn("arn")?,
-                policy::NEXT_LOWER,
-                "scope",
-                "PRIVATE",
-                &["arn"],
+            listing!(
+                "components", policy::arn("arn")?, policy::NEXT_LOWER, &["arn"],
+                fixed: ("scope", "PRIVATE"),
             )?,
         ),
         (
             "ListComponentVersions",
-            policy::bound_listing(
-                "componentVersions",
-                policy::arn("arn")?,
-                policy::NEXT_LOWER,
-                "arn",
-                "ListComponents",
-                "arn",
-                &["arn"],
+            listing!(
+                "componentVersions", policy::arn("arn")?, policy::NEXT_LOWER, &["arn"],
+                bind: ("arn", "ListComponents", "arn"),
             )?,
         ),
         regional!(ListCoreDevices => "coreDevices", key("coreDeviceThingName"), policy::NEXT_LOWER)?,
         (
             "ListDeployments",
-            policy::fixed_listing(
-                "deployments",
-                policy::key("deploymentId")?,
-                policy::NEXT_LOWER,
-                "historyFilter",
-                "ALL",
+            listing!(
+                "deployments", policy::key("deploymentId")?, policy::NEXT_LOWER,
                 &["deploymentId"],
+                fixed: ("historyFilter", "ALL"),
             )?,
         ),
         (
             "ListClientDevicesAssociatedWithCoreDevice",
-            policy::bound_listing(
-                "associatedClientDevices",
-                Identity::CorrelatedKey(vec![
+            listing!(
+                "associatedClientDevices", Identity::CorrelatedKey(vec![
                     IdentityField::Request(MemberPath::new("coreDeviceThingName")?),
                     IdentityField::Selected(MemberPath::selected("thingName")?),
-                ]),
-                policy::NEXT_LOWER,
-                "coreDeviceThingName",
-                "ListCoreDevices",
-                "coreDeviceThingName",
+                ]), policy::NEXT_LOWER,
                 &["thingName", "associationTimestamp"],
+                bind: ("coreDeviceThingName", "ListCoreDevices", "coreDeviceThingName"),
             )?,
         ),
         (
             "DescribeComponent",
-            policy::tagged_bound_listing(
-                "$",
-                policy::arn("arn")?,
-                None,
-                ("arn", "ListComponentVersions", "arn"),
-                "tags",
-                &["arn"],
+            listing!(
+                "$", policy::arn("arn")?, None, &["arn"],
+                bind: ("arn", "ListComponentVersions", "arn"), tags: "tags",
             )?,
         ),
     ];

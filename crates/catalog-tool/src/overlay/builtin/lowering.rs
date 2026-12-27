@@ -166,7 +166,10 @@ pub(super) type Operation = (&'static str, OperationOverlay);
 pub(super) type Plans = fn() -> Result<Vec<Operation>, NameError>;
 
 pub(super) fn collect_plans(plans: &[Plans]) -> Result<Vec<Operation>, NameError> {
-    plans.iter().try_fold(Vec::new(), |mut entries, build| {
+    let Some((first, rest)) = plans.split_first() else {
+        return Ok(Vec::new());
+    };
+    rest.iter().try_fold(first()?, |mut entries, build| {
         entries.extend(build()?);
         Ok(entries)
     })

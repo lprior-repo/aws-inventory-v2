@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeCertificateAuthority", project!(
             super::regional_arn("CertificateAuthority", "Arn", None)?, ["Arn"],
             exclude: paths(&["CertificateAuthority.CertificateAuthorityConfiguration.CsrExtensions.SubjectInformationAccess.AccessLocation.Rfc822Name"])?,

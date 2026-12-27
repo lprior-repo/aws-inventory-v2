@@ -33,15 +33,12 @@ fn list_arn(items: &str) -> Result<OperationOverlay, NameError> {
     ))
 }
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeMesh", expand_arn("ListMeshes", MESH, "mesh", "metadata.arn", None)?),
     ("ListGatewayRoutes", list_children("ListVirtualGateways", &["meshName", "virtualGatewayName", "meshOwner"], "gatewayRoutes", )?),
     ("ListMeshes", list_arn("meshes")?),
     ("ListRoutes", list_children("ListVirtualRouters", &["meshName", "virtualRouterName", "meshOwner"], "routes", )?),
     ("ListVirtualGateways", list_children("ListMeshes", MESH, "virtualGateways")?),
-}}
-
-plans! { part_1 {
     ("ListVirtualNodes", list_children("ListMeshes", MESH, "virtualNodes")?),
     ("ListVirtualRouters", list_children("ListMeshes", MESH, "virtualRouters")?),
     ("ListVirtualServices", list_children("ListMeshes", MESH, "virtualServices")?),

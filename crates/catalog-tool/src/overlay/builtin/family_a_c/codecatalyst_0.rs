@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("CreateAccessToken", deferred("CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Creates a personal access token (PAT) for the current user. A personal access token (PAT) is similar to a password. It is associated with your user identity for use across all spaces and projects in Amazon CodeCatalyst. You use…")),
     ("CreateDevEnvironment", deferred("CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Creates a Dev Environment in Amazon CodeCatalyst, a cloud-based development environment that you can use to quickly work on the code stored in the source repositories of your project. When created in the Amazon CodeCatalyst…")),
     ("CreateProject", deferred("CodeCatalyst requires AWS Builder ID bearer authentication and a space/project context; the current SigV4 inventory runtime has no reviewed bearer-auth credential source. Model: Creates a project in a specified space.")),

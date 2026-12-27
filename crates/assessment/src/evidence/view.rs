@@ -312,12 +312,9 @@ impl<'a> SectionView<'a> {
         self.status
     }
 
-    pub fn findings(&self) -> &[FindingView<'a>] {
-        &self.findings
-    }
-
-    pub fn eligible_resources(&self) -> ResourceDenominator {
-        self.eligible_resources
+    read_fields! {
+        borrow findings: &[FindingView<'a>];
+        value eligible_resources: ResourceDenominator;
     }
 
     pub fn observed_resources(&self) -> Option<u32> {

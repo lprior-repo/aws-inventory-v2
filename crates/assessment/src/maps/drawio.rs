@@ -6,7 +6,10 @@ extern crate flux_core;
 use vstd::prelude::*;
 
 use super::budget::{BudgetError, BudgetInput, BudgetLimits, BudgetResource, estimate_budget};
-use super::graph::{CanonicalGraph, GraphPublication, MAX_GRAPH_EDGES, MAX_GRAPH_NODES};
+use super::graph::{
+    CanonicalGraph, GraphPublication, MAX_GRAPH_EDGES, MAX_GRAPH_NODES,
+    endpoint_parts as endpoint_fields, resource_parts as identity_fields,
+};
 use super::layout::LayoutError;
 use super::scene::{ExportScene, SceneNode, SceneRoute, prepare_scene};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
@@ -60,15 +63,6 @@ pub enum RenderError {
         error("draw.io output requires {estimate} bytes; limit is {limit}")
     )]
     OutputLimitExceeded { estimate: usize, limit: usize },
-}
-
-fn identity_fields(key: &ResourceKey) -> [&str; 4] {
-    [
-        key.account.as_str(),
-        key.region.as_str(),
-        key.kind.as_str(),
-        key.id.as_str(),
-    ]
 }
 
 #[cfg_attr(flux, flux::sig(fn(value: &str) -> bool))]
@@ -147,14 +141,6 @@ fn target_fields<'a>(edge: &ReferenceOutcome<'a>) -> [&'a str; 4] {
         target.region(),
         target.kind(),
         target.value(),
-    ]
-}
-fn endpoint_fields(endpoint: Endpoint<'_>) -> [&str; 4] {
-    [
-        endpoint.account(),
-        endpoint.region(),
-        endpoint.kind(),
-        endpoint.id(),
     ]
 }
 fn stable_hash_text(hash: &mut Sha256, value: &str) -> Result<(), RenderError> {

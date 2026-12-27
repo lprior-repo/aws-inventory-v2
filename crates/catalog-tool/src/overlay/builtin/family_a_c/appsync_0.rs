@@ -1,10 +1,7 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetApi", arn_expanded_tagged("api", "apiArn", None, &["apiArn"], ("apiId", "ListApis", "apiId"), "tags")?),
-}}
-
-plans! { part_1 {
     ("GetDomainName", key_query_cursor("domainNameConfig", &["domainName"], Paginator::None, &["domainName"], Some("tags"), Some(("domainName", "ListDomainNames", "domainName")))?),
     ("GetFunction", denied(DenyReason::Content)),
     ("GetGraphqlApi", arn_expanded_tagged("graphqlApi", "arn", None, &["arn"], ("apiId", "ListGraphqlApis", "apiId"), "tags")?),
@@ -12,9 +9,6 @@ plans! { part_1 {
     ("ListApis", arn_tagged("apis", "apiArn", NEXT_TOKEN, &["apiArn"], "tags")?),
     ("ListChannelNamespaces", arn_expanded_tagged("channelNamespaces", "channelNamespaceArn", NEXT_TOKEN, &["channelNamespaceArn"], ("apiId", "ListApis", "apiId"), "tags")?),
     ("ListDataSources", arn_expanded("dataSources", "dataSourceArn", NEXT_TOKEN, &[], ("apiId", "ListGraphqlApis", "apiId"))?),
-}}
-
-plans! { part_2 {
     ("ListDomainNames", key_query_cursor("domainNameConfigs", &["domainName"], same_token("nextToken")?, &["domainName"], Some("tags"), None)?),
     ("ListFunctions", project!(
             super::regional_arn("functions", "functionArn", NEXT_TOKEN)?, [],

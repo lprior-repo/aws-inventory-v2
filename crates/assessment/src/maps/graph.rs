@@ -9,8 +9,9 @@ use crate::evidence::edge::{
     EdgeIndex, EdgeIndexError, NeighborhoodAssessment, NeighborhoodDecision, ScopeEvidence,
 };
 use crate::evidence::fact::{Finding, ObservationKey};
-use crate::snapshot::s05::{ReferenceOutcome, Resolution, ResolutionStatus};
+use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
+use std::fmt::{self, Write as FmtWrite};
 #[cfg(inventory_verus)]
 use vstd::string::StringSliceAdditionalSpecFns;
 
@@ -30,6 +31,38 @@ pub(crate) fn node_identity(key: &ResourceKey) -> decision::ResourceIdentity<'_>
         key.kind.as_str(),
         key.id.as_str(),
     )
+}
+
+pub(crate) fn resource_parts(key: &ResourceKey) -> [&str; 4] {
+    [
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    ]
+}
+
+pub(crate) fn endpoint_parts(endpoint: Endpoint<'_>) -> [&str; 4] {
+    [
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    ]
+}
+
+pub(crate) fn endpoint_matches_key(endpoint: Endpoint<'_>, key: &ResourceKey) -> bool {
+    endpoint_parts(endpoint) == resource_parts(key)
+}
+
+#[derive(Default)]
+pub(crate) struct ByteCounter(pub(crate) usize);
+
+impl FmtWrite for ByteCounter {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        self.0 = self.0.checked_add(value.len()).ok_or(fmt::Error)?;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

@@ -28,11 +28,9 @@ impl FieldRef {
         Ok(Self { relation, column })
     }
 
-    pub fn relation(&self) -> &str {
-        &self.relation
-    }
-    pub fn column(&self) -> &str {
-        &self.column
+    read_fields! {
+        borrow relation: &str;
+        borrow column: &str;
     }
 }
 
@@ -251,11 +249,9 @@ impl BillingPeriod {
         Ok(Self { year, month })
     }
 
-    pub const fn year(self) -> u16 {
-        self.year
-    }
-    pub const fn month(self) -> u8 {
-        self.month
+    read_fields! {
+        const_take year: u16;
+        const_take month: u8;
     }
 }
 

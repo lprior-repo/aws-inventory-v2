@@ -429,6 +429,27 @@ fn validate_optional_identity(value: Option<&str>, field: CurField) -> Result<()
     }
 }
 
+pub(crate) fn next_month(year: u16, month: u8) -> Option<(u16, u8)> {
+    if month == 12 {
+        year.checked_add(1).map(|year| (year, 1))
+    } else {
+        month.checked_add(1).map(|month| (year, month))
+    }
+}
+
+pub(crate) fn month_ordinal(year: u16, month: u8) -> Option<u32> {
+    u32::from(year)
+        .checked_mul(12)?
+        .checked_add(u32::from(month.checked_sub(1)?))
+}
+
+pub(crate) fn month_from_ordinal(ordinal: u32) -> Option<(u16, u8)> {
+    Some((
+        u16::try_from(ordinal / 12).ok()?,
+        u8::try_from(ordinal.checked_rem(12)?.checked_add(1)?).ok()?,
+    ))
+}
+
 #[cfg(kani)]
 mod kani_proofs {
     use super::{

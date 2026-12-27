@@ -1,6 +1,7 @@
 use self::decision::{CandidateSelection, item_candidate_selection, item_unit_candidate_selection};
 use super::p01::{
-    Currency, DecimalScaled, PriceError, PricedAmount, Unit, UsageQuantity, price_quantity,
+    Currency, PriceError, PricedAmount, Unit, UsageQuantity, decimal_units, indexed_unit,
+    price_quantity,
 };
 use super::p02::{IndexedRate, PriceIndex, PriceInstant, SkuOffer};
 use super::p03::{TieredPrice, TieredPriceError, price_tiered_usage};
@@ -204,7 +205,7 @@ fn tier_end(rate: &IndexedRate) -> Result<Option<i128>, PriceError> {
     if rate.end_range() == "Inf" {
         Ok(None)
     } else {
-        Ok(Some(DecimalScaled::parse(rate.end_range())?.scaled_units()))
+        Ok(Some(decimal_units(rate.end_range())?))
     }
 }
 
@@ -287,7 +288,7 @@ fn collect_item_tiers<'index>(
         let tier = ItemTier {
             resolved: ResolvedRate::sibling_at(anchor, position)
                 .ok_or(TieredPriceError::MixedOffers)?,
-            begin: DecimalScaled::parse(rate.begin_range())?.scaled_units(),
+            begin: decimal_units(rate.begin_range())?,
             end: tier_end(rate)?,
         };
         if requested_currency {
@@ -387,22 +388,7 @@ pub fn resolve_item_rate_for_quantity<'index, 'query>(
 }
 
 fn item_rate_unit_matches(rate_unit: &str, quantity_unit: Unit) -> bool {
-    match quantity_unit {
-        Unit::Hours => matches!(rate_unit, "Hrs" | "Hours" | "hours"),
-        Unit::GBMonth => rate_unit == "GB-Mo",
-        Unit::Requests => rate_unit == "Requests",
-        Unit::ProvisionedConcurrency => rate_unit == "Concurrency",
-        Unit::CacheUnits => rate_unit == "Cache",
-        Unit::InferenceUnits => rate_unit == "Inference",
-        Unit::DatabaseThroughputUnits => rate_unit == "DatabaseThroughput",
-        Unit::IOPS => rate_unit == "IOPS",
-        Unit::MonthlyIOPS => rate_unit == "IOPS-Mo",
-        Unit::Throughput => rate_unit == "Throughput",
-        Unit::MonthlyThroughput => rate_unit == "MBps-Mo",
-        Unit::Bytes => rate_unit == "Bytes",
-        Unit::VcpuHours => rate_unit == "vCPU-hour",
-        Unit::FixedFee => false,
-    }
+    indexed_unit(rate_unit) == Some(quantity_unit)
 }
 
 pub fn resolve_item_rate<'index, 'query>(

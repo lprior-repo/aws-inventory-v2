@@ -1,20 +1,4 @@
 use super::rows::{BindingSpec, NEXT_LOWER, Row};
-use super::{Policy, reviewed};
-use crate::overlay::{NameError, ServiceOverlay};
-
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
-        "timestream-influxdb",
-        super::rows::compiled(ROWS)?,
-        &[
-            (
-                "CreateDbBackup CreateDbCluster CreateDbInstance CreateDbParameterGroup DeleteDbBackup DeleteDbCluster DeleteDbInstance RebootDbCluster RebootDbInstance RestoreFromDbBackup TagResource UntagResource UpdateDbCluster UpdateDbInstance",
-                Policy::Mutating,
-            ),
-            ("ListTagsForResource", Policy::TagOnly),
-        ],
-    )
-}
 
 const ROWS: &[Row] = plans! {
     GetDbBackup => "$", Arn("arn"), BACKUP_GET_FIELDS,
@@ -33,6 +17,13 @@ const ROWS: &[Row] = plans! {
     ListDbParameterGroups => "items", Key(&["id"]), PARAMETER_GROUP_FIELDS, tokens: NEXT_LOWER,
         page_size: Some(100);
 };
+
+reviewed_service! {
+    "timestream-influxdb", ROWS;
+    Mutating => "CreateDbBackup CreateDbCluster CreateDbInstance CreateDbParameterGroup DeleteDbBackup DeleteDbCluster DeleteDbInstance RebootDbCluster RebootDbInstance RestoreFromDbBackup TagResource UntagResource UpdateDbCluster UpdateDbInstance";
+    TagOnly => "ListTagsForResource";
+}
+
 const PARAMETER_GROUP_FIELDS: &[&str] = &["id", "name", "arn", "description"];
 
 const BACKUP_GET_FIELDS: &[&str] = &[

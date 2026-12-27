@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeAppInstance", denied(DenyReason::Content)),
     ("DescribeAppInstanceBot", denied(DenyReason::Content)),
     ("DescribeAppInstanceUser", denied(DenyReason::Content)),

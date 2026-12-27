@@ -1,13 +1,10 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListBillEstimates", list_pricing_items()?),
     ("ListBillScenarios", list_pricing_items()?),
     ("ListWorkloadEstimates", list_pricing_items()?),
     ("GetUsageLinesEstimatedCost", deferred("Estimates the cost of usage lines; a cost estimate is not a resource, so this operation is not inventory collection. Model: Retrieves the estimated cost of a list of usage lines.")),
-}}
-
-plans! { part_1 {
     ("UpdatePreferences", deferred("No safe resource collection plan is approved for this modeled operation. Its output is managementAccountRateTypeSelections, memberAccountRateTypeSelections, standaloneAccountRateTypeSelections; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Updates the preferences for Pricing Calculator.")),
 }}
 

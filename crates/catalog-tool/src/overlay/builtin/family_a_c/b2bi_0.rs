@@ -1,14 +1,11 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetPartnership", get_contact_redacted("partnershipId", "ListPartnerships")?),
     ("GetProfile", get_contact_redacted("profileId", "ListProfiles")?),
     ("GetTransformer", denied(DenyReason::Content)),
     key_listing("ListCapabilities", "capabilities", "capabilityId", "nextToken")?,
     key_listing("ListPartnerships", "partnerships", "partnershipId", "nextToken")?,
-}}
-
-plans! { part_1 {
     key_listing("ListProfiles", "profiles", "profileId", "nextToken")?,
     ("ListTransformers", denied(DenyReason::Content)),
 }}

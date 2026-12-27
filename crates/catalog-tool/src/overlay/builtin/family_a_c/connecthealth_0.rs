@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetMedicalCodingJob", denied(DenyReason::Content)),
     ("ListDatasets", arn_expanded("items", "arn", NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
     arn_listing("ListDomains", "domains", "arn", "nextToken")?,

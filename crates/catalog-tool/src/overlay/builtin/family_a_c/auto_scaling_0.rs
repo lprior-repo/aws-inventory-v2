@@ -1,21 +1,15 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeAutoScalingGroups", arn_tagged("AutoScalingGroups", "AutoScalingGroupARN", NEXT_TOKEN_UPPER, &["AutoScalingGroupARN"], "Tags")?),
     ("DescribeAutoScalingInstances", deferred("This operation returns AutoScalingInstances keyed by InstanceId and maps to AWS::EC2::Instance, duplicating EC2 instance inventory instead of representing an Auto Scaling resource.")),
     ("DescribeLaunchConfigurations", denied(DenyReason::Content)),
     ("DescribeNotificationConfigurations", project!(
             read("NotificationConfigurations", correlated(&[], &["AutoScalingGroupName", "TopicARN", "NotificationType"])?, Scope::Region, same_token("NextToken")?)?, ["AutoScalingGroupName", "TopicARN"],
             fixed: fixed_flag("IncludeManagedResources", false)?)),
-}}
-
-plans! { part_1 {
     arn_listing("DescribePolicies", "ScalingPolicies", "PolicyARN", "NextToken")?,
     arn_listing("DescribeScheduledActions", "ScheduledUpdateGroupActions", "ScheduledActionARN", "NextToken")?,
     ("DescribeWarmPool", deferred("This operation's Instances collection maps to AWS::EC2::Instance by InstanceId and duplicates EC2 runtime instance inventory; no distinct warm-pool configuration kind is available here.")),
-}}
-
-plans! { part_2 {
     ("UpdateAutoScalingGroup", deferred_missing_binding(&["AutoScalingGroupName"], "We strongly recommend that all Auto Scaling groups use launch templates to ensure full functionality for Amazon EC2 Auto Scaling and Amazon EC2. Updates the configuration for the specified Auto Scaling group. To update an Auto…")),
 }}
 

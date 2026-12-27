@@ -1,11 +1,8 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetDomain", arn_expanded_tagged("$", "domainArn", None, &["domainArn"], ("domainId", "ListDomains", "domainId"), "tags")?),
     arn_listing("ListDomains", "domains", "domainArn", "nextToken")?,
-}}
-
-plans! { part_1 {
     ("ListLayouts", arn_expanded("layouts", "layoutArn", NEXT_TOKEN, &["layoutArn"], ("domainId", "ListDomains", "domainId"))?),
     ("ListTemplates", arn_expanded("templates", "templateArn", NEXT_TOKEN, &["templateArn"], ("domainId", "ListDomains", "domainId"))?),
 }}

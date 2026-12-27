@@ -4,7 +4,7 @@ use super::{
 use crate::evidence::fact::{EvidenceReference, ResourceScope, ScopeId, StableId};
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
-use crate::waste::live_consumer::{self, format_priced_amount, hash_option_i128};
+use crate::waste::live_consumer::{self, hash_option_i128};
 use inventory_core::inventory::ResourceKey;
 
 impl DynamoDbRates {
@@ -578,37 +578,7 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &DynamoDbAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    live_consumer::project_recommendations(
-        view,
-        &assessment.items,
-        |result| !matches!(result.classification, Classification::NotEligible),
-        finding_for_result,
-        |result, finding| SavingsRecommendation {
-            check: result.check,
-            finding,
-            outcome: outcome_from_classification(result.classification),
-        },
-    )
-}
-
-#[cfg(not(inventory_verus))]
-pub fn current_recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &DynamoDbAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    recommendations(view, assessment)
-}
-
-#[cfg(not(inventory_verus))]
-pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
-    recommendation
-        .priced_monthly_savings_micros()
-        .map(format_priced_amount)
-}
+live_consumer::impl_recommendations!(DynamoDbAssessment);
 
 #[cfg(not(inventory_verus))]
 live_consumer::impl_savings_input!(DynamoDbAssessment, coverage: crate::evidence::fact::CoverageClass::Fresh);

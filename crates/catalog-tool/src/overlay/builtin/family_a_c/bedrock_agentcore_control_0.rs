@@ -1,17 +1,11 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("CreateGateway", deferred_missing_binding(&["name", "roleArn", "authorizerType"], "Creates a gateway for Amazon Bedrock Agent. A gateway serves as an integration point between your agent and external services. If you specify CUSTOM_JWT as the authorizerType , you must provide an authorizerConfiguration .")),
-}}
-
-plans! { part_1 {
     ("GetBrowser", arn_expanded("$", "browserArn", None, &["browserArn"], ("browserId", "ListBrowsers", "browserId"))?),
     ("GetCodeInterpreter", arn_expanded("$", "codeInterpreterArn", None, &["codeInterpreterArn"], ("codeInterpreterId", "ListCodeInterpreters", "codeInterpreterId"))?),
     ("GetAgentInsightStore", arn_expanded("$", "agentInsightStoreArn", None, &["agentInsightStoreArn"], ("agentInsightStoreId", "ListAgentInsightStores", "agentInsightStoreId"))?),
     arn_listing("ListAgentInsightStores", "agentInsightStores", "agentInsightStoreArn", "nextToken")?,
-}}
-
-plans! { part_2 {
     ("GetMemory", denied(DenyReason::Content)),
     ("ListAgentRuntimeEndpoints", arn_expanded("runtimeEndpoints", "agentRuntimeEndpointArn", NEXT_TOKEN, &["agentRuntimeEndpointArn"], ("agentRuntimeId", "ListAgentRuntimes", "agentRuntimeId"))?),
     ("ListAgentRuntimeVersions", deferred("Lists immutable runtime version history rather than current runtime endpoint inventory.")),
@@ -19,9 +13,6 @@ plans! { part_2 {
     ("ListAgentRuntimes", arn_query("agentRuntimes", "agentRuntimeArn", NEXT_TOKEN, &["agentRuntimeArn", "agentRuntimeId"])?),
     arn_listing("ListApiKeyCredentialProviders", "credentialProviders", "credentialProviderArn", "nextToken")?,
     arn_listing("ListBrowserProfiles", "profileSummaries", "profileArn", "nextToken")?,
-}}
-
-plans! { part_3 {
     ("ListBrowsers", project!(
             super::regional_arn("browserSummaries", "browserArn", NEXT_TOKEN)?, ["browserArn"],
             fixed: fixed_string("type", "CUSTOM")?)),

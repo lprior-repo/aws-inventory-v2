@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeNotificationRule", arn_expanded_tagged("$", "Arn", None, &["Arn"], ("Arn", "ListNotificationRules", "Arn"), "Tags")?),
     arn_listing("ListNotificationRules", "NotificationRules", "Arn", "NextToken")?,
 }}

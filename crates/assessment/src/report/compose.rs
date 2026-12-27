@@ -480,14 +480,10 @@ impl ReportPresentation {
         Arc::ptr_eq(&self.source_view_identity, view.provenance_identity())
     }
 
-    pub fn sections(&self) -> &[PresentationSection] {
-        &self.sections
-    }
-    pub fn safe_json(&self) -> &Value {
-        &self.safe_json
-    }
-    pub fn redactions(&self) -> AppliedRedactions {
-        self.redactions
+    read_fields! {
+        borrow sections: &[PresentationSection];
+        borrow safe_json: &Value;
+        value redactions: AppliedRedactions;
     }
 
     pub fn ownership_coverage(&self) -> Option<&str> {

@@ -1,5 +1,5 @@
 use super::support::*;
-plans! { part_1 {
+plans! { plans {
     key_listing("ListGeneratedTemplates", "Summaries", "GeneratedTemplateId", "NextToken")?,
     key_listing("ListResourceScans", "ResourceScanSummaries", "ResourceScanId", "NextToken")?,
     ("ListStackResources", project!(

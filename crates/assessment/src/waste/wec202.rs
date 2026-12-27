@@ -83,20 +83,11 @@ pub struct PriceBoundAssessment<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> PriceBoundAssessment<'a> {
-    pub const fn check(&self) -> CheckId {
-        self.check
-    }
-
-    pub const fn classification(&self) -> Classification {
-        self.classification
-    }
-
-    pub const fn identity(&self) -> &crate::snapshot::s03::ResourceIdentity<'a> {
-        &self.identity
-    }
-
-    pub const fn resource_identity_digest(&self) -> [u8; 32] {
-        self.resource_identity_digest
+    read_fields! {
+        const_value check: CheckId;
+        const_value classification: Classification;
+        const_borrow identity: &crate::snapshot::s03::ResourceIdentity<'a>;
+        const_value resource_identity_digest: [u8; 32];
     }
 }
 

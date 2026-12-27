@@ -9,14 +9,10 @@ reviewed_service! {
         regional!(ListThingGroups => "thingGroups", arn("groupArn", "groupName"), policy::NEXT_LOWER)?,
         (
             "ListAttachedPolicies",
-            policy::bound_listing(
-                "policies",
-                qualified("target", "policyArn")?,
-                policy::MARKER,
-                "target",
-                "ListThingGroups",
-                "groupArn",
+            listing!(
+                "policies", qualified("target", "policyArn")?, policy::MARKER,
                 &["policyArn", "policyName"],
+                bind: ("target", "ListThingGroups", "groupArn"),
             )?,
         ),
         (
@@ -265,19 +261,10 @@ reviewed_service! {
         regional!(ListCertificates => "certificates", arn("certificateArn", "certificateId"), policy::MARKER)?,
         (
             "ListCertificatesByCA",
-            policy::bound_listing(
-                "certificates",
-                policy::arn("certificateArn")?,
-                policy::MARKER,
-                "caCertificateId",
-                "ListCACertificates",
-                "certificateId",
-                &[
-                    "certificateArn",
-                    "certificateId",
-                    "status",
-                    "certificateMode",
-                ],
+            listing!(
+                "certificates", policy::arn("certificateArn")?, policy::MARKER,
+                &["certificateArn", "certificateId", "status", "certificateMode"],
+                bind: ("caCertificateId", "ListCACertificates", "certificateId"),
             )?,
         ),
         regional!(ListCertificateProviders => "certificateProviders", arn(
@@ -323,33 +310,24 @@ reviewed_service! {
         ("ListPackageVersions", package_versions()?),
         (
             "ListPolicyVersions",
-            policy::bound_listing(
-                "policyVersions",
-                qualified("policyName", "versionId")?,
-                None,
-                "policyName",
-                "ListPolicies",
-                "policyName",
-                &["versionId"],
+            listing!(
+                "policyVersions", qualified("policyName", "versionId")?, None, &["versionId"],
+                bind: ("policyName", "ListPolicies", "policyName"),
             )?,
         ),
         (
             "ListProvisioningTemplateVersions",
-            policy::bound_listing(
-                "versions",
-                Identity::CorrelatedKey(vec![
+            listing!(
+                "versions", Identity::CorrelatedKey(vec![
                     IdentityField::Request(crate::overlay::MemberPath::selected("templateName")?),
                     IdentityField::SelectedInteger {
                         path: crate::overlay::MemberPath::selected("versionId")?,
                         minimum: i64::from(i32::MIN),
                         maximum: i64::from(i32::MAX),
                     },
-                ]),
-                policy::NEXT_LOWER,
-                "templateName",
-                "ListProvisioningTemplates",
-                "templateName",
+                ]), policy::NEXT_LOWER,
                 &["versionId"],
+                bind: ("templateName", "ListProvisioningTemplates", "templateName"),
             )?,
         ),
         policy::regional_query(
@@ -434,14 +412,10 @@ reviewed_service! {
 }
 
 fn package_versions() -> Result<OperationOverlay, NameError> {
-    let mut value = policy::bound_listing(
-        "packageVersionSummaries",
-        qualified("packageName", "versionName")?,
-        policy::NEXT_LOWER,
-        "packageName",
-        "ListPackages",
-        "packageName",
+    let mut value = listing!(
+        "packageVersionSummaries", qualified("packageName", "versionName")?, policy::NEXT_LOWER,
         &["packageName", "versionName"],
+        bind: ("packageName", "ListPackages", "packageName"),
     )?;
     value
         .row_policy

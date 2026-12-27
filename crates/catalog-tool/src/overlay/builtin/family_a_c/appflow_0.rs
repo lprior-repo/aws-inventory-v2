@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     arn_listing("DescribeConnectorProfiles", "connectorProfileDetails", "connectorProfileArn", "nextToken")?,
     ("DescribeFlow", arn_expanded_tagged("$", "flowArn", None, &["flowArn"], ("flowName", "ListFlows", "flowName"), "tags")?),
     key_listing("ListConnectors", "connectors", "connectorLabel", "nextToken")?,

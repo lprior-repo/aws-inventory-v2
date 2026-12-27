@@ -5,13 +5,9 @@ reviewed_service! {
         regional!(ListMonitors => "Monitors", arn("MonitorArn"), policy::NEXT)?,
         (
             "GetMonitor",
-            policy::tagged_bound_listing(
-                "$",
-                policy::arn("MonitorArn")?,
-                None,
-                ("MonitorName", "ListMonitors", "MonitorName"),
-                "Tags",
-                &["MonitorArn"],
+            listing!(
+                "$", policy::arn("MonitorArn")?, None, &["MonitorArn"],
+                bind: ("MonitorName", "ListMonitors", "MonitorName"), tags: "Tags",
             )?,
         ),
     ];

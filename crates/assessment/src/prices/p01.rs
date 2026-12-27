@@ -66,6 +66,25 @@ pub enum Unit {
     VcpuHours,
 }
 
+pub(crate) fn indexed_unit(unit: &str) -> Option<Unit> {
+    match unit {
+        "Hrs" | "Hours" | "hours" => Some(Unit::Hours),
+        "GB-Mo" => Some(Unit::GBMonth),
+        "Requests" => Some(Unit::Requests),
+        "Concurrency" => Some(Unit::ProvisionedConcurrency),
+        "Cache" => Some(Unit::CacheUnits),
+        "Inference" => Some(Unit::InferenceUnits),
+        "DatabaseThroughput" => Some(Unit::DatabaseThroughputUnits),
+        "IOPS" => Some(Unit::IOPS),
+        "IOPS-Mo" => Some(Unit::MonthlyIOPS),
+        "Throughput" => Some(Unit::Throughput),
+        "MBps-Mo" => Some(Unit::MonthlyThroughput),
+        "Bytes" => Some(Unit::Bytes),
+        "vCPU-hour" => Some(Unit::VcpuHours),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct UsageQuantity {
@@ -232,6 +251,10 @@ impl DecimalScaled {
     pub fn parse(value: &str) -> Result<Self, PriceError> {
         parse_decimal(value)
     }
+}
+
+pub(crate) fn decimal_units(value: &str) -> Result<i128, PriceError> {
+    DecimalScaled::parse(value).map(DecimalScaled::scaled_units)
 }
 
 #[cfg(inventory_verus)]

@@ -71,12 +71,9 @@ pub struct BoundBoundaryOutcome<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> BoundBoundaryOutcome<'a> {
-    pub fn finding(&self) -> FindingView<'a> {
-        self.finding
-    }
-
-    pub fn outcome(&self) -> BoundaryOutcome {
-        self.outcome
+    read_fields! {
+        value finding: FindingView<'a>;
+        value outcome: BoundaryOutcome;
     }
 
     pub fn check(&self) -> CheckId {

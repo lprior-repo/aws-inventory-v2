@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListExports", project!(
             read("Exports", arn("ExportArn")?, Scope::Account, same_token("NextToken")?)?, ["ExportArn"])),
     ("ListTables", deferred("Lists AWS-managed data-export table schemas, not account-owned export resources.")),

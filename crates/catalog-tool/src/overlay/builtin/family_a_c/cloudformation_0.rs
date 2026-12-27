@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeStacks", project!(
             read("Stacks", Identity::Key(vec![path("StackId")?]), Scope::Region, same_token("NextToken")?)?, [],
             exclude: paths(&["Stacks.Parameters.ParameterValue", "Stacks.Outputs.OutputValue"])?)),

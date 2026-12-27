@@ -1,9 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
-    ("ListWorkloadIdentities", list_arn_items("workloadIdentityArn", "workloadIdentities")?),
-}}
-plans! { part_4 {
+plans! { plans {
     key_listing("ListGateways", "items", "gatewayId", "nextToken")?,
     ("ListGatewayRateLimits", project!(
             read("rateLimits", correlated(&["gatewayIdentifier"], &["rateLimitId"])?, Scope::Region, same_token("nextToken")?)?, ["rateLimitId"],
@@ -37,6 +34,7 @@ plans! { part_4 {
             read("policies", arn("policyArn")?, Scope::Region, same_token("nextToken")?)?, ["policyArn"],
             expand: from_binding( "policyEngineId", "ListPolicyEngineSummaries", "policyEngineId", )?)),
     ("ListRegistries", deferred("Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: the bedrock-agentcore namespace for AWS Agent Registry shut down on October 30, 2026; enumerate registries with agent-registry-control ListRegistries.")),
+    ("ListWorkloadIdentities", list_arn_items("workloadIdentityArn", "workloadIdentities")?),
 }}
 
 fn list_arn_items(arn: &str, items: &str) -> Result<OperationOverlay, NameError> {

@@ -353,12 +353,9 @@ impl BoundSignal {
         })
     }
 
-    pub fn reference(&self) -> crate::evidence::fact::EvidenceReference {
-        self.reference
-    }
-
-    pub fn observed_at_ms(&self) -> u64 {
-        self.observed_at_ms
+    read_fields! {
+        value reference: crate::evidence::fact::EvidenceReference;
+        value observed_at_ms: u64;
     }
 
     pub(crate) fn apply_to(self, check: CheckId, evidence: &mut Evidence) -> bool {

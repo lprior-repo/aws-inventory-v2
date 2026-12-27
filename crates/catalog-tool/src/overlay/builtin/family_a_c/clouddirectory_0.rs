@@ -1,10 +1,7 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     arn_listing("ListDevelopmentSchemaArns", "SchemaArns", "$", "NextToken")?,
-}}
-
-plans! { part_1 {
     arn_listing("ListDirectories", "Directories", "DirectoryArn", "NextToken")?,
     ("ListObjectAttributes", denied(DenyReason::Content)),
     arn_listing("ListPublishedSchemaArns", "SchemaArns", "$", "NextToken")?,

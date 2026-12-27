@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeIdentityPool", key_query_cursor("$", &["IdentityPoolId"], Paginator::None, &["IdentityPoolId"], Some("IdentityPoolTags"), Some(("IdentityPoolId", "ListIdentityPools", "IdentityPoolId")))?),
     ("GetId", denied(DenyReason::Mutating)),
     ("ListIdentityPools", project!(

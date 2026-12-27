@@ -6,26 +6,16 @@ reviewed_service! {
         regional!(ListChannels => "ChannelSummaries", arn("ChannelARN"), policy::NEXT)?,
         (
             "ListStreamConsumers",
-            policy::bound_listing(
-                "Consumers",
-                policy::arn("ConsumerARN")?,
-                policy::NEXT,
-                "StreamARN",
-                "ListStreams",
-                "StreamARN",
-                &["ConsumerARN"],
+            listing!(
+                "Consumers", policy::arn("ConsumerARN")?, policy::NEXT, &["ConsumerARN"],
+                bind: ("StreamARN", "ListStreams", "StreamARN"),
             )?,
         ),
         (
             "DescribeStreamSummary",
-            policy::bound_listing(
-                "StreamDescriptionSummary",
-                policy::arn("StreamARN")?,
-                None,
-                "StreamARN",
-                "ListStreams",
-                "StreamARN",
-                &["StreamARN"],
+            listing!(
+                "StreamDescriptionSummary", policy::arn("StreamARN")?, None, &["StreamARN"],
+                bind: ("StreamARN", "ListStreams", "StreamARN"),
             )?,
         ),
     ];

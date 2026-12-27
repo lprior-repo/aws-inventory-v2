@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetControl", deferred("Public control-catalog reference definitions, not account-owned deployed resources. Model: Returns details about a specific control, most notably a list of Amazon Web Services Regions where this control is supported. Input a value for the ControlArn parameter, in ARN form. GetControl accepts controltower or…")),
     ("ListCommonControls", deferred("Public control-catalog reference definitions, not account-owned deployed resources. Model: Returns a paginated list of common controls from the Amazon Web Services Control Catalog. You can apply an optional filter to see common controls that have a specific objective. If you don’t provide a filter, the operation…")),
     ("ListControlMappings", deferred("Public control-catalog reference definitions, not account-owned deployed resources. Model: Returns a paginated list of control mappings from the Control Catalog. Control mappings show relationships between controls and other entities, such as common controls or compliance frameworks.")),

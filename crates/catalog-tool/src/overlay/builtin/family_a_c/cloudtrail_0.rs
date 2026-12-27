@@ -1,14 +1,11 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeTrails", project!(
             super::regional_arn("trailList", "TrailARN", None)?, ["TrailARN"],
             fixed: fixed_flag("includeShadowTrails", false)?)),
     ("GetChannel", arn_expanded("$", "ChannelArn", None, &["ChannelArn"], ("Channel", "ListChannels", "ChannelArn"))?),
     ("GetEventDataStore", arn_expanded("$", "EventDataStoreArn", None, &["EventDataStoreArn"], ("EventDataStore", "ListEventDataStores", "EventDataStoreArn"))?),
-}}
-
-plans! { part_1 {
     ("GetTrail", arn_expanded("Trail", "TrailARN", None, &["TrailARN"], ("Name", "DescribeTrails", "TrailARN"))?),
     arn_listing("ListChannels", "Channels", "ChannelArn", "NextToken")?,
     ("ListDashboards", project!(

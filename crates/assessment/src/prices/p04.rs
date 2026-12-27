@@ -1,4 +1,4 @@
-use super::p01::{Currency, DecimalScaled, Money, PriceDate, PriceError, Unit, UsageQuantity};
+use super::p01::{Currency, Money, PriceDate, PriceError, Unit, UsageQuantity, decimal_units};
 use super::p02::{IndexedRate, PriceIndex, PriceInstant, SkuOffer};
 use super::p03::TieredPriceError;
 use super::quote::{
@@ -434,9 +434,7 @@ fn hourly_anchor<'offer>(
         ) {
             return Err(Ec2PriceError::MissingOperatingSystem);
         }
-        let begin = DecimalScaled::parse(rate.begin_range())
-            .map_err(|_| Ec2PriceError::Unpriced)?
-            .scaled_units();
+        let begin = decimal_units(rate.begin_range()).map_err(|_| Ec2PriceError::Unpriced)?;
         if begin == 0 {
             if anchor_candidate.is_some() {
                 return Err(Ec2PriceError::AmbiguousRate);

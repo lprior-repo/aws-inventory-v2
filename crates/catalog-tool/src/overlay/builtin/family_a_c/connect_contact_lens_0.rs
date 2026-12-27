@@ -1,5 +1,5 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListRealtimeContactAnalysisSegments", denied(DenyReason::Content)),
 }}

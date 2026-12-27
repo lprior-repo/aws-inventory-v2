@@ -393,16 +393,10 @@ pub struct WmlAssessment {
 
 #[cfg(not(inventory_verus))]
 impl WmlAssessment {
-    pub fn items(&self) -> &[WmlResult] {
-        &self.items
-    }
-
-    pub fn priced_total_monthly_savings(&self) -> i128 {
-        self.priced_total_monthly_savings
-    }
-
-    pub fn publication(&self) -> &[WmlResult] {
-        &self.publication
+    read_fields! {
+        borrow items: &[WmlResult];
+        value priced_total_monthly_savings: i128;
+        borrow publication: &[WmlResult];
     }
 }
 
@@ -786,43 +780,13 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &WmlAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    live_consumer::project_recommendations(
-        view,
-        &assessment.items,
-        |result| !matches!(result.classification, Classification::NotEligible),
-        finding_for_result,
-        |result, finding| SavingsRecommendation {
-            check: result.check,
-            finding,
-            outcome: outcome_from_classification(result.classification),
-        },
-    )
-}
-
-#[cfg(not(inventory_verus))]
-pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
-    recommendation
-        .priced_monthly_savings_micros()
-        .map(format_priced_amount)
-}
+live_consumer::impl_recommendations!(WmlAssessment);
 
 #[cfg(not(inventory_verus))]
 live_consumer::impl_savings_input!(WmlAssessment);
 
 #[cfg(not(inventory_verus))]
-pub fn current_recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &WmlAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    recommendations(view, assessment)
-}
-
-#[cfg(not(inventory_verus))]
-use super::live_consumer::{self, format_priced_amount};
+use super::live_consumer;
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
 #[cfg(not(inventory_verus))]

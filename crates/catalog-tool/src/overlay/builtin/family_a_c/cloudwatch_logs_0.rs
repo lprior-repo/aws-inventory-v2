@@ -4,11 +4,8 @@ use crate::overlay::{
     IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate, ItemSelector,
 };
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeDeliveries", arn_tagged("deliveries", "arn", NEXT_TOKEN, &["arn"], "tags")?),
-}}
-
-plans! { part_1 {
     ("DescribeDeliveryDestinations", arn_tagged("deliveryDestinations", "arn", NEXT_TOKEN, &["arn"], "tags")?),
     ("DescribeDeliverySources", arn_tagged("deliverySources", "arn", NEXT_TOKEN, &["arn"], "tags")?),
     arn_listing("DescribeDestinations", "destinations", "arn", "nextToken")?,
@@ -16,9 +13,6 @@ plans! { part_1 {
     key_listing("DescribeImportTasks", "imports", "importId", "nextToken")?,
     arn_listing("DescribeLogGroups", "logGroups", "logGroupArn", "nextToken")?,
     ("DescribeLogStreams", arn_expanded("logStreams", "arn", NEXT_TOKEN, &["arn"], ("logGroupName", "DescribeLogGroups", "logGroupName"))?),
-}}
-
-plans! { part_2 {
     arn_listing("DescribeLookupTables", "lookupTables", "lookupTableArn", "nextToken")?,
     ("DescribeMetricFilters", project!(
             read("metricFilters", Identity::Key(vec![path("logGroupName")?, path("filterName")?]), Scope::Region, same_token("nextToken")?)?, ["logGroupName", "filterName"])),
@@ -57,9 +51,6 @@ plans! { part_2 {
             ..empty()
         }),
     ("GetLogEvents", denied(DenyReason::Content)),
-}}
-
-plans! { part_3 {
     ("ListAnomalies", denied(DenyReason::Content)),
     ("ListIntegrations", key_query_cursor("integrationSummaries", &["integrationName"], Paginator::None, &["integrationName"], None, None)?),
     arn_listing("ListLogAnomalyDetectors", "anomalyDetectors", "anomalyDetectorArn", "nextToken")?,

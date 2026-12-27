@@ -390,29 +390,7 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &LambdaAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    live_consumer::project_recommendations(
-        view,
-        &assessment.items,
-        |result| !matches!(result.classification, Classification::NotEligible),
-        finding_for_result,
-        |result, finding| SavingsRecommendation {
-            check: result.check,
-            finding,
-            outcome: outcome_from_classification(result.classification),
-        },
-    )
-}
-
-#[cfg(not(inventory_verus))]
-pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
-    recommendation
-        .priced_monthly_savings_micros()
-        .map(format_priced_amount)
-}
+live_consumer::impl_recommendations!(LambdaAssessment);
 
 #[cfg(not(inventory_verus))]
 fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, SavingsInputError> {
@@ -477,21 +455,13 @@ where
 }
 
 #[cfg(not(inventory_verus))]
-pub fn current_recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &LambdaAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    recommendations(view, assessment)
-}
-
-#[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 #[cfg(not(inventory_verus))]
-use crate::waste::live_consumer::{self, format_priced_amount, is_historical, source_link_matches};
+use crate::waste::live_consumer::{self, is_historical, source_link_matches};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
 

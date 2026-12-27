@@ -9,22 +9,16 @@ reviewed_service! {
         regional!(ListFHIRDatastores => "DatastorePropertiesList", arn("DatastoreArn"), policy::NEXT)?,
         (
             "DescribeFHIRDatastore",
-            policy::bound_listing(
-                "DatastoreProperties",
-                policy::arn("DatastoreArn")?,
-                None,
-                "DatastoreId",
-                "ListFHIRDatastores",
-                "DatastoreId",
-                &["DatastoreArn"],
+            listing!(
+                "DatastoreProperties", policy::arn("DatastoreArn")?, None, &["DatastoreArn"],
+                bind: ("DatastoreId", "ListFHIRDatastores", "DatastoreId"),
             )?,
         ),
         ("ListDataTransformationProfiles", profiles()?),
         (
             "ListDataTransformationProfileVersions",
-            policy::bound_listing(
-                "Items",
-                Identity::CorrelatedKey(vec![
+            listing!(
+                "Items", Identity::CorrelatedKey(vec![
                     IdentityField::Context {
                         operation: OperationName::new("ListDataTransformationProfiles")?,
                         source: ContextSource::Request,
@@ -36,12 +30,9 @@ reviewed_service! {
                         minimum: 0,
                         maximum: 99,
                     },
-                ]),
-                policy::NEXT,
-                "ProfileId",
-                "ListDataTransformationProfiles",
-                "ProfileId",
+                ]), policy::NEXT,
                 &["SourceFormat", "ProfileId", "Version"],
+                bind: ("ProfileId", "ListDataTransformationProfiles", "ProfileId"),
             )?,
         ),
     ];

@@ -63,14 +63,9 @@ fn detector_child(items: &str, id: &str) -> Result<OperationOverlay, NameError> 
         IdentityField::Request(MemberPath::new("DetectorId")?),
         IdentityField::Selected(MemberPath::selected(id)?),
     ]);
-    policy::bound_listing(
-        items,
-        identity,
-        policy::NEXT,
-        "DetectorId",
-        "ListDetectors",
-        "$",
-        &[id],
+    listing!(
+        items, identity, policy::NEXT, &[id],
+        bind: ("DetectorId", "ListDetectors", "$"),
     )
 }
 

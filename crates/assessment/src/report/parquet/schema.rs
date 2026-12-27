@@ -60,12 +60,9 @@ impl Column {
         }
     }
 
-    pub const fn name(&self) -> &'static str {
-        self.name
-    }
-
-    pub const fn data_type(&self) -> ColumnType {
-        self.data_type
+    read_fields! {
+        const_value name: &'static str;
+        const_value data_type: ColumnType;
     }
 
     pub const fn is_nullable(&self) -> bool {

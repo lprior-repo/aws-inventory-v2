@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     key_listing("ListEnvironments", "environmentIds", "$", "nextToken")?,
 }}
 

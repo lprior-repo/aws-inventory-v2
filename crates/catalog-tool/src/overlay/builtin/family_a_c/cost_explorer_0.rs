@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("CreateAnomalyMonitor", denied(DenyReason::Paid)),
     ("CreateAnomalySubscription", denied(DenyReason::Paid)),
     ("CreateCostCategoryDefinition", denied(DenyReason::Paid)),
@@ -22,9 +22,6 @@ plans! { part_0 {
     ("GetDimensionValues", denied(DenyReason::Paid)),
     ("GetReservationCoverage", denied(DenyReason::Paid)),
     ("GetReservationPurchaseRecommendation", denied(DenyReason::Paid)),
-}}
-
-plans! { part_1 {
     ("GetReservationUtilization", denied(DenyReason::Paid)),
     ("GetRightsizingRecommendation", denied(DenyReason::Paid)),
     ("GetSavingsPlanPurchaseRecommendationDetails", denied(DenyReason::Paid)),
@@ -46,9 +43,6 @@ plans! { part_1 {
     ("StartCostAllocationTagBackfill", denied(DenyReason::Paid)),
     ("StartSavingsPlansPurchaseRecommendationGeneration", denied(DenyReason::Paid)),
     ("TagResource", denied(DenyReason::Paid)),
-}}
-
-plans! { part_2 {
     ("UntagResource", denied(DenyReason::Paid)),
     ("UpdateAnomalyMonitor", denied(DenyReason::Paid)),
     ("UpdateAnomalySubscription", denied(DenyReason::Paid)),

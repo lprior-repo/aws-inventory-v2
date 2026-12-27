@@ -1,12 +1,9 @@
 use super::support::*;
 
-plans! { part_1 {
+plans! { plans {
     ("GetCustomModel", arn_expanded("$", "modelArn", None, &["modelArn"], ("modelIdentifier", "ListCustomModels", "modelArn"))?),
     ("GetImportedModel", arn_expanded("$", "modelArn", None, &["modelArn"], ("modelIdentifier", "ListImportedModels", "modelArn"))?),
     ("GetProvisionedModelThroughput", arn_expanded("$", "provisionedModelArn", None, &["provisionedModelArn"], ("provisionedModelId", "ListProvisionedModelThroughputs", "provisionedModelArn"))?),
-}}
-
-plans! { part_2 {
     arn_listing("ListAdvancedPromptOptimizationJobs", "jobSummaries", "jobArn", "nextToken")?,
     arn_listing("ListAutomatedReasoningPolicies", "automatedReasoningPolicySummaries", "policyArn", "nextToken")?,
     arn_listing("ListCustomModelDeployments", "modelDeploymentSummaries", "customModelDeploymentArn", "nextToken")?,
@@ -19,9 +16,6 @@ plans! { part_2 {
     ("ListInferenceProfiles", project!(
             super::regional_arn("inferenceProfileSummaries", "inferenceProfileArn", NEXT_TOKEN)?, ["inferenceProfileArn"],
             fixed: fixed_string("typeEquals", "APPLICATION")?)),
-}}
-
-plans! { part_3 {
     arn_listing("ListMarketplaceModelEndpoints", "marketplaceModelEndpoints", "endpointArn", "nextToken")?,
     arn_listing("ListModelCopyJobs", "modelCopyJobSummaries", "jobArn", "nextToken")?,
     arn_listing("ListModelCustomizationJobs", "modelCustomizationJobSummaries", "jobArn", "nextToken")?,
@@ -31,6 +25,16 @@ plans! { part_3 {
             super::regional_arn("promptRouterSummaries", "promptRouterArn", NEXT_TOKEN)?, [],
             fixed: fixed_string("type", "custom")?)),
     arn_listing("ListProvisionedModelThroughputs", "provisionedModelSummaries", "provisionedModelArn", "nextToken")?,
+    arn_listing("ListProjects", "projectSummaries", "arn", "nextToken")?,
+    ("GetProject", arn_expanded("$", "arn", None, &["arn"], ("projectIdentifier", "ListProjects", "arn"))?),
+    key_listing("ListTrustedAccessPrograms", "programSummaries", "programId", "nextToken")?,
+    ("GetTrustedAccessProgram", key_query_cursor("$", &["programId"], Paginator::None, &["programId"], None, Some(("programIdentifier", "ListTrustedAccessPrograms", "programId")))?),
+    ("GetAccountDataRetentionStorage", denied(DenyReason::Content)),
+    ("GetOrganizationDataRetentionStorage", denied(DenyReason::Content)),
+    ("GetProjectDataRetentionStorage", denied(DenyReason::Content)),
+    ("GetTrustedAccessProgramAccountEnrollment", denied(DenyReason::Content)),
+    ("GetTrustedAccessProgramOrganizationEnrollment", denied(DenyReason::Content)),
+    ("GetTrustedAccessProgramProjectEnrollment", denied(DenyReason::Content)),
 }}
 
 model_deferrals! { pub(super),
@@ -62,18 +66,6 @@ model_deferrals! { pub(super),
     UpdateAutomatedReasoningPolicyTestCase, UpdateCustomModelDeployment,
     UpdateMarketplaceModelEndpoint,
 }
-plans! { part_5 {
-    arn_listing("ListProjects", "projectSummaries", "arn", "nextToken")?,
-    ("GetProject", arn_expanded("$", "arn", None, &["arn"], ("projectIdentifier", "ListProjects", "arn"))?),
-    key_listing("ListTrustedAccessPrograms", "programSummaries", "programId", "nextToken")?,
-    ("GetTrustedAccessProgram", key_query_cursor("$", &["programId"], Paginator::None, &["programId"], None, Some(("programIdentifier", "ListTrustedAccessPrograms", "programId")))?),
-    ("GetAccountDataRetentionStorage", denied(DenyReason::Content)),
-    ("GetOrganizationDataRetentionStorage", denied(DenyReason::Content)),
-    ("GetProjectDataRetentionStorage", denied(DenyReason::Content)),
-    ("GetTrustedAccessProgramAccountEnrollment", denied(DenyReason::Content)),
-    ("GetTrustedAccessProgramOrganizationEnrollment", denied(DenyReason::Content)),
-    ("GetTrustedAccessProgramProjectEnrollment", denied(DenyReason::Content)),
-}}
 
 reviewed_deferrals! {
     "BatchDeleteEvaluationJob" => Requires(&["jobIdentifiers"], "Deletes a batch of evaluation jobs. An evaluation job can only be deleted if it has following status FAILED , COMPLETED , and STOPPED . You can request up to 25 model evaluation jobs be deleted in a single request."),

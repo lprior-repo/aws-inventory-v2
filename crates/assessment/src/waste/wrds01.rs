@@ -334,16 +334,10 @@ pub struct RdsAssessment {
 
 #[cfg(not(inventory_verus))]
 impl RdsAssessment {
-    pub fn items(&self) -> &[RdsResult] {
-        &self.items
-    }
-
-    pub fn priced_total_monthly_savings(&self) -> i128 {
-        self.priced_total_monthly_savings
-    }
-
-    pub fn publication(&self) -> &[RdsResult] {
-        &self.publication
+    read_fields! {
+        borrow items: &[RdsResult];
+        value priced_total_monthly_savings: i128;
+        borrow publication: &[RdsResult];
     }
 }
 
@@ -852,44 +846,10 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &RdsAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    live_consumer::project_recommendations(
-        view,
-        &assessment.items,
-        |result| {
-            !matches!(result.classification, Classification::NotEligible)
-                && (!matches!(result.classification, Classification::Priced { .. })
-                    || assessment.publication.contains(result))
-        },
-        finding_for_result,
-        |result, finding| SavingsRecommendation {
-            check: result.check,
-            finding,
-            outcome: outcome_from_classification(result.classification),
-        },
-    )
-}
-
-#[cfg(not(inventory_verus))]
-pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
-    recommendation
-        .priced_monthly_savings_micros()
-        .map(format_priced_amount)
-}
+live_consumer::impl_recommendations!(RdsAssessment, publication: publication);
 
 #[cfg(not(inventory_verus))]
 live_consumer::impl_savings_input!(RdsAssessment, publication: publication);
-
-#[cfg(not(inventory_verus))]
-pub fn current_recommendations<'view>(
-    view: &'view AssessmentView<'view>,
-    assessment: &RdsAssessment,
-) -> Vec<SavingsRecommendation<'view>> {
-    recommendations(view, assessment)
-}
 
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{EvidenceReference, StableId};
@@ -898,7 +858,7 @@ use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 #[cfg(not(inventory_verus))]
-use crate::waste::live_consumer::{self, format_priced_amount};
+use crate::waste::live_consumer;
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
 

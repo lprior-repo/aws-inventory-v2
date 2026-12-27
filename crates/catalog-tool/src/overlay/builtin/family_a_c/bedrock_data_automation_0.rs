@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListBlueprints", project!(
             super::regional_arn("blueprints", "blueprintArn", NEXT_TOKEN)?, ["blueprintArn"],
             fixed: fixed_string("resourceOwner", "ACCOUNT")?)),

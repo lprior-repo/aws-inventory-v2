@@ -1,12 +1,9 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeInstance", project!(
             read("Instance", arn("Arn")?, Scope::Region, Paginator::None)?, ["Arn"],
             expand: from_binding("InstanceId", "ListInstances", "Id")?, tags: Some(path("Tags")?))),
-}}
-
-plans! { part_1 {
     ("GetMetricData", denied(DenyReason::Paid)),
     ("ListAgentStatuses", project!(
             read("AgentStatusSummaryList", Identity::Arn(path("Arn")?), Scope::Region, same_token("NextToken")?)?, ["Arn"],

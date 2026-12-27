@@ -182,11 +182,9 @@ impl ActionPlanReport {
         std::sync::Arc::ptr_eq(&self.source_view_identity, view.provenance_identity())
     }
 
-    pub fn windows(&self) -> &[ActionWindowReport; 3] {
-        &self.windows
-    }
-    pub fn unprioritized(&self) -> &[UnprioritizedActionReport] {
-        &self.unprioritized
+    read_fields! {
+        borrow windows: &[ActionWindowReport; 3];
+        borrow unprioritized: &[UnprioritizedActionReport];
     }
     pub fn requires_review(&self) -> bool {
         !self.unprioritized.is_empty()
@@ -269,11 +267,9 @@ impl<'a> ActionPlan<'a> {
         Ok(plan)
     }
 
-    pub fn windows(&self) -> &[ActionWindow<'a>; 3] {
-        &self.windows
-    }
-    pub fn unprioritized(&self) -> &[PlannedAction<'a>] {
-        &self.unprioritized
+    read_fields! {
+        borrow windows: &[ActionWindow<'a>; 3];
+        borrow unprioritized: &[PlannedAction<'a>];
     }
 }
 

@@ -3,7 +3,7 @@ use crate::overlay::{
     ExecutionBranch, TagEndpoint, TagEndpointParent, TagEndpointRequest, TagEndpointSelector,
 };
 
-plans! { part_0 {
+plans! { part_1 {
     ("DescribeCertificate", project!(
             super::regional_arn("Certificate", "CertificateArn", None)?, ["CertificateArn"],
             exclude: paths(&["Certificate.DomainValidationOptions.ValidationEmails", "Certificate.RenewalSummary.DomainValidationOptions.ValidationEmails"])?,
@@ -13,9 +13,6 @@ plans! { part_0 {
     ("GetInventoryInsights", deferred("No reviewed inventory root or endpoint contract is available.")),
     ("ListAcmeDomainValidations", arn_expanded("AcmeDomainValidations", "AcmeDomainValidationArn", NEXT_TOKEN_UPPER, &["AcmeDomainValidationArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
     arn_listing("ListAcmeEndpoints", "AcmeEndpoints", "AcmeEndpointArn", "NextToken")?,
-}}
-
-plans! { part_1 {
     ("ListAcmeExternalAccountBindings", arn_expanded("ExternalAccountBindings", "AcmeExternalAccountBindingArn", NEXT_TOKEN_UPPER, &["AcmeExternalAccountBindingArn"], ("AcmeEndpointArn", "ListAcmeEndpoints", "AcmeEndpointArn"))?),
     ("ListInventoryFindings", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable finding identity is available.")),
     ("ListInventoryRelatedResources", deferred("Requires CertificateIdentifier, but no reviewed inventory-root producer or stable related-resource identity is available.")),

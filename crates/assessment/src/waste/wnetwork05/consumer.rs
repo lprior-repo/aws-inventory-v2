@@ -17,12 +17,9 @@ pub struct NetworkReport<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> NetworkReport<'a> {
-    pub fn items(&self) -> &[Assessment<'a>] {
-        &self.items
-    }
-
-    pub const fn priced_total_micro_usd(&self) -> u128 {
-        self.priced_total_micro_usd
+    read_fields! {
+        borrow items: &[Assessment<'a>];
+        const_value priced_total_micro_usd: u128;
     }
 
     pub fn priced_items(&self) -> impl Iterator<Item = &Assessment<'a>> {

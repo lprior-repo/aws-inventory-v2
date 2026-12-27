@@ -1,3 +1,4 @@
+use super::graph::{ByteCounter, endpoint_matches_key};
 use super::html_path::{HtmlPathRenderError, HtmlPathSelection, MAX_HTML_PATH_OUTPUT_BYTES};
 use super::layout::{MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
 use super::scene::{ExportScene, SceneRoute};
@@ -9,7 +10,7 @@ use inventory_core::inventory::ResourceKey;
 mod decision;
 #[path = "html/render.rs"]
 mod render;
-use render::{ByteCounter, reference_mode_label, render_document, status_label};
+use render::{reference_mode_label, render_document, status_label};
 
 pub const MAX_HTML_NODES: usize = MAX_LAYOUT_NODES;
 pub const MAX_HTML_EDGES: usize = MAX_LAYOUT_EDGES;
@@ -260,13 +261,6 @@ fn route_endpoints_admitted(route: &SceneRoute<'_, '_>) -> bool {
         ) => true,
         _ => false,
     }
-}
-
-fn endpoint_matches_key(endpoint: Endpoint<'_>, key: &ResourceKey) -> bool {
-    endpoint.account() == key.account.as_str()
-        && endpoint.region() == key.region.as_str()
-        && endpoint.kind() == key.kind.as_str()
-        && endpoint.id() == key.id.as_str()
 }
 
 fn evidence_label_bytes(edge: &ReferenceOutcome<'_>) -> Result<usize, RenderError> {

@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeApiDestination", arn_expanded("$", "ApiDestinationArn", None, &["ApiDestinationArn"], ("Name", "ListApiDestinations", "Name"))?),
     ("DescribeArchive", key_query_cursor("$", &["ArchiveName"], Paginator::None, &["ArchiveName", "ArchiveArn"], None, Some(("ArchiveName", "ListArchives", "ArchiveName")))?),
     ("DescribeConnection", project!(
@@ -8,9 +8,6 @@ plans! { part_0 {
             exclude: paths(&["AuthParameters.InvocationHttpParameters.BodyParameters.Value", "AuthParameters.InvocationHttpParameters.HeaderParameters.Value", "AuthParameters.InvocationHttpParameters.QueryStringParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.BodyParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.HeaderParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.QueryStringParameters.Value"])?,
             expand: from_binding("Name", "ListConnections", "Name")?)),
     ("DescribeEventBus", arn_expanded("$", "Arn", None, &["Arn"], ("Name", "ListEventBuses", "Name"))?),
-}}
-
-plans! { part_1 {
     arn_listing("ListApiDestinations", "ApiDestinations", "ApiDestinationArn", "NextToken")?,
     ("ListArchives", key_query_cursor("Archives", &["ArchiveName"], same_token("NextToken")?, &["ArchiveName", "EventSourceArn"], None, None)?),
     arn_listing("ListConnections", "Connections", "ConnectionArn", "NextToken")?,

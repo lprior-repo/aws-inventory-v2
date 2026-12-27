@@ -3,12 +3,9 @@ use crate::overlay::{Identity, IdentityField, KindClassification, MemberPath};
 
 reviewed_service! {
     "kafka", {
-        let mut clusters = policy::tagged_listing_for(
-            "ClusterInfoList",
-            policy::arn("ClusterArn")?,
-            policy::NEXT,
-            "Tags",
-            &["ClusterArn", "ClusterType"],
+        let mut clusters = listing!(
+            "ClusterInfoList", policy::arn("ClusterArn")?, policy::NEXT,
+            &["ClusterArn", "ClusterType"], tags: "Tags",
         )?;
         clusters.classification = Some(KindClassification {
             field: crate::overlay::MemberPath::new("ClusterType")?,
@@ -31,70 +28,45 @@ reviewed_service! {
             ), policy::NEXT)?,
             (
                 "ListClientVpcConnections",
-                policy::bound_listing(
-                    "ClientVpcConnections",
-                    policy::arn("VpcConnectionArn")?,
-                    policy::NEXT,
-                    "ClusterArn",
-                    "ListClustersV2",
-                    "ClusterArn",
+                listing!(
+                    "ClientVpcConnections", policy::arn("VpcConnectionArn")?, policy::NEXT,
                     &["VpcConnectionArn", "Owner", "State"],
+                    bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
                 )?,
             ),
             (
                 "ListClusterOperationsV2",
-                policy::bound_listing(
-                    "ClusterOperationInfoList",
-                    policy::arn("OperationArn")?,
-                    policy::NEXT,
-                    "ClusterArn",
-                    "ListClustersV2",
-                    "ClusterArn",
-                    &[
-                        "OperationArn",
-                        "ClusterArn",
-                        "OperationType",
-                        "OperationState",
-                    ],
+                listing!(
+                    "ClusterOperationInfoList", policy::arn("OperationArn")?, policy::NEXT,
+                    &["OperationArn", "ClusterArn", "OperationType", "OperationState"],
+                    bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
                 )?,
             ),
             (
                 "ListTopics",
-                policy::bound_listing(
-                    "Topics",
-                    policy::arn("TopicArn")?,
-                    policy::NEXT,
-                    "ClusterArn",
-                    "ListClustersV2",
-                    "ClusterArn",
+                listing!(
+                    "Topics", policy::arn("TopicArn")?, policy::NEXT,
                     &["TopicArn", "TopicName"],
+                    bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
                 )?,
             ),
             (
                 "ListChannels",
-                policy::bound_listing(
-                    "Channels",
-                    policy::arn("ChannelArn")?,
-                    policy::NEXT,
-                    "ClusterArn",
-                    "ListClustersV2",
-                    "ClusterArn",
+                listing!(
+                    "Channels", policy::arn("ChannelArn")?, policy::NEXT,
                     &["ChannelArn", "ChannelName"],
+                    bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
                 )?,
             ),
             (
                 "ListConfigurationRevisions",
-                policy::bound_listing(
-                    "Revisions",
-                    Identity::CorrelatedKey(vec![
+                listing!(
+                    "Revisions", Identity::CorrelatedKey(vec![
                         IdentityField::Request(MemberPath::new("Arn")?),
                         IdentityField::Selected(MemberPath::new("Revision")?),
-                    ]),
-                    policy::NEXT,
-                    "Arn",
-                    "ListConfigurations",
-                    "Arn",
+                    ]), policy::NEXT,
                     &["Revision"],
+                    bind: ("Arn", "ListConfigurations", "Arn"),
                 )?,
             ),
         ];

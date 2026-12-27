@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     arn_listing("ListManagedResources", "items", "arn", "nextToken")?,
     key_listing("ListZonalShifts", "items", "zonalShiftId", "nextToken")?,
 }}

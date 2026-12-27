@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     arn_listing("ListSearchJobs", "SearchJobs", "SearchJobArn", "NextToken")?,
     ("ListSearchResultExportJobs", deferred("Operation documentation says this operation exports search results, although its input/output look like metadata listing. Fail closed on the conflicting side-effect documentation; do not approve by the List prefix.")),
 }}

@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeBackups", key_query_cursor("Backups", &["BackupId"], same_token("NextToken")?, &["BackupId"], Some("TagList"), None)?),
     ("DescribeClusters", project!(
             read("Clusters", Identity::Key(vec![path("ClusterId")?]), Scope::Region, same_token("NextToken")?)?, [],

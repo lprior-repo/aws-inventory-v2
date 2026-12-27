@@ -1,13 +1,10 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetPipeline", denied(DenyReason::Secret)),
     ("GetPipelineExecution", denied(DenyReason::Secret)),
     key_listing("ListPipelines", "pipelines", "name", "nextToken")?,
     ("ListWebhooks", arn_tagged("webhooks", "arn", NEXT_TOKEN_UPPER, &["arn"], "tags")?),
-}}
-
-plans! { part_1 {
     ("RegisterWebhookWithThirdParty", deferred("No safe resource collection plan is approved for this modeled operation. Its output is not an inventory record; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Configures a connection between the webhook that was created and the external tool with events to be detected.")),
 }}
 

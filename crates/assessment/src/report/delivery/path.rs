@@ -84,12 +84,9 @@ pub struct FileIdentity {
 }
 
 impl FileIdentity {
-    pub fn device(&self) -> u64 {
-        self.device
-    }
-
-    pub fn inode(&self) -> u64 {
-        self.inode
+    read_fields! {
+        value device: u64;
+        value inode: u64;
     }
 }
 

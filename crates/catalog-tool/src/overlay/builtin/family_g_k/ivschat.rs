@@ -4,22 +4,15 @@ reviewed_service! {
     "ivschat", vec![
         (
             "ListRooms",
-            policy::tagged_listing_for(
-                "rooms",
-                policy::arn("arn")?,
-                policy::NEXT_LOWER,
-                "tags",
-                &["arn"],
+            listing!(
+                "rooms", policy::arn("arn")?, policy::NEXT_LOWER, &["arn"], tags: "tags",
             )?,
         ),
         (
             "ListLoggingConfigurations",
-            policy::tagged_listing_for(
-                "loggingConfigurations",
-                policy::arn("arn")?,
-                policy::NEXT_LOWER,
-                "tags",
-                &["arn"],
+            listing!(
+                "loggingConfigurations", policy::arn("arn")?, policy::NEXT_LOWER, &["arn"],
+                tags: "tags",
             )?,
         ),
     ];

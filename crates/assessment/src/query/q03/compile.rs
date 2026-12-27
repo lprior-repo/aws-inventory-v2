@@ -43,11 +43,9 @@ pub struct ReadAst<'a> {
 }
 
 impl ReadAst<'_> {
-    pub fn sql(&self) -> &str {
-        self.sql
-    }
-    pub fn node_count(&self) -> usize {
-        self.node_count
+    read_fields! {
+        value sql: &str;
+        value node_count: usize;
     }
 }
 
@@ -171,11 +169,9 @@ impl CompiledReadPlan {
             .iter()
             .map(|source| (source.relation.as_str(), source.alias.as_str()))
     }
-    pub fn source_schema(&self) -> &[RelationSchema] {
-        &self.source_schema
-    }
-    pub fn dependencies(&self) -> &[PlanDependency] {
-        &self.dependencies
+    read_fields! {
+        borrow source_schema: &[RelationSchema];
+        borrow dependencies: &[PlanDependency];
     }
     pub fn projection(&self) -> impl Iterator<Item = (&ExprPlan, &ColumnSchema)> {
         self.projection
@@ -203,11 +199,9 @@ impl CompiledReadPlan {
             .iter()
             .any(|item| contains_aggregate(&item.expression))
     }
-    pub fn parameters(&self) -> &[Scalar] {
-        &self.parameters
-    }
-    pub fn parameter_types(&self) -> &[ScalarType] {
-        &self.parameter_types
+    read_fields! {
+        borrow parameters: &[Scalar];
+        borrow parameter_types: &[ScalarType];
     }
 }
 

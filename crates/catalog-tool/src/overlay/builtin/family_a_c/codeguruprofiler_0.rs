@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeProfilingGroup", arn_expanded_tagged("profilingGroup", "arn", None, &["arn"], ("profilingGroupName", "ListProfilingGroups", "name"), "tags")?),
     ("ListProfilingGroups", project!(
             super::regional_arn("profilingGroups", "arn", NEXT_TOKEN)?, ["arn"],

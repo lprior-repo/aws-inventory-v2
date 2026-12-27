@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeCampaign", project!(
             super::regional_arn("campaign", "arn", None)?, ["arn"],
             exclude: paths(&["campaign.outboundCallConfig.connectSourcePhoneNumber"])?,

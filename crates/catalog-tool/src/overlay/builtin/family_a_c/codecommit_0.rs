@@ -2,11 +2,8 @@ use super::super::empty;
 use super::support::*;
 use crate::overlay::ItemSelector;
 
-plans! { part_0 {
+plans! { plans {
     ("GetBranch", deferred("No safe resource collection plan is approved for this modeled operation. Its output is branch; settings, reference data, histories, content, and state-changing calls are not promoted by a read-like name. Model: Returns information about a repository branch, including its name and the last commit ID.")),
-}}
-
-plans! { part_1 {
     ("GetRepository", key_query_cursor("repositoryMetadata", &["repositoryId"], Paginator::None, &["repositoryId"], None, Some(("repositoryName", "ListRepositories", "repositoryName")))?),
     key_listing("ListApprovalRuleTemplates", "approvalRuleTemplateNames", "$", "nextToken")?,
     ("ListBranches", OperationOverlay {

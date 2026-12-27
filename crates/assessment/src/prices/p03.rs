@@ -1,4 +1,6 @@
-use super::p01::{DecimalScaled, Money, PriceError, Unit, UsageQuantity};
+use super::p01::{
+    DecimalScaled, Money, PriceError, Unit, UsageQuantity, decimal_units, indexed_unit,
+};
 use super::p02::{IndexedRate, MAX_RATES, PriceIndex, RateMetadata, SkuOffer};
 use super::rate::ResolvedRate;
 use std::collections::HashMap;
@@ -246,9 +248,7 @@ fn collect_tier<'a>(
 }
 
 fn tier_bound(value: &str) -> Result<i128, TieredPriceError> {
-    DecimalScaled::parse(value)
-        .map(DecimalScaled::scaled_units)
-        .map_err(|_| TieredPriceError::InvalidTierRange)
+    decimal_units(value).map_err(|_| TieredPriceError::InvalidTierRange)
 }
 
 fn checked_usage_unit(value: &str, expected: Unit) -> Result<Unit, TieredPriceError> {
@@ -354,23 +354,4 @@ fn validate_tier_sequence(tiers: &[Tier<'_>]) -> Result<(), TieredPriceError> {
         expected_begin = end;
     }
     Ok(())
-}
-
-fn indexed_unit(unit: &str) -> Option<Unit> {
-    match unit {
-        "Hrs" | "Hours" | "hours" => Some(Unit::Hours),
-        "GB-Mo" => Some(Unit::GBMonth),
-        "Requests" => Some(Unit::Requests),
-        "Concurrency" => Some(Unit::ProvisionedConcurrency),
-        "Cache" => Some(Unit::CacheUnits),
-        "Inference" => Some(Unit::InferenceUnits),
-        "DatabaseThroughput" => Some(Unit::DatabaseThroughputUnits),
-        "IOPS" => Some(Unit::IOPS),
-        "IOPS-Mo" => Some(Unit::MonthlyIOPS),
-        "MBps-Mo" => Some(Unit::MonthlyThroughput),
-        "Throughput" => Some(Unit::Throughput),
-        "Bytes" => Some(Unit::Bytes),
-        "vCPU-hour" => Some(Unit::VcpuHours),
-        _ => None,
-    }
 }

@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_1 {
+plans! { plans {
     ("ListConsumableResources", project!(
             read("consumableResources", arn("consumableResourceArn")?, Scope::Region, same_token("nextToken")?)?, ["consumableResourceArn"])),
     ("ListJobs", project!(

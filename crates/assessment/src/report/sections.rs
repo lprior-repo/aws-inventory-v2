@@ -73,12 +73,9 @@ impl<'view, 'data> ReportSections<'view, 'data> {
         Ok(Self { sections, coverage })
     }
 
-    pub fn sections(&self) -> &[&'view SectionView<'data>] {
-        &self.sections
-    }
-
-    pub fn coverage(&self) -> SectionCoverageSummary {
-        self.coverage
+    read_fields! {
+        borrow sections: &[&'view SectionView<'data>];
+        value coverage: SectionCoverageSummary;
     }
 
     pub fn is_green(&self) -> bool {

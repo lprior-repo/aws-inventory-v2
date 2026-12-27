@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeDomains", arn_query("DomainStatusList", "ARN", None, &["ARN"])?),
 }}
 

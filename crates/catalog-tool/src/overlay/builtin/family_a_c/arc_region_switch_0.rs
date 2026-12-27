@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     arn_listing("ListPlans", "plans", "arn", "nextToken")?,
     arn_listing("ListPlansInRegion", "plans", "arn", "nextToken")?,
 }}

@@ -1,14 +1,11 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListContactFlowModules", list_instance_items("ContactFlowModulesSummaryList")?),
     ("ListContactFlows", list_instance_items("ContactFlowSummaryList")?),
     ("ListDataTablePrimaryValues", denied(DenyReason::Content)),
     ("ListDataTableValues", denied(DenyReason::Content)),
     ("ListHoursOfOperations", list_instance_items("HoursOfOperationSummaryList")?),
-}}
-
-plans! { part_1 {
     ("ListInstances", project!(
             read("InstanceSummaryList", arn("Arn")?, Scope::Region, same_token("NextToken")?)?, ["Arn"])),
     ("ListPhoneNumbersV2", project!(
@@ -18,9 +15,6 @@ plans! { part_1 {
     ("ListQueues", list_instance_items("QueueSummaryList")?),
     ("ListQuickConnects", list_instance_items("QuickConnectSummaryList")?),
     ("ListRealtimeContactAnalysisSegmentsV2", denied(DenyReason::Content)),
-}}
-
-plans! { part_2 {
     ("ListRoutingProfiles", list_instance_items("RoutingProfileSummaryList")?),
     ("ListSecurityProfiles", list_instance_items("SecurityProfileSummaryList")?),
     ("ListTrafficDistributionGroups", project!(

@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeScalableTargets", deferred("Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources.")),
     ("DescribeScalingPolicies", deferred("Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources.")),
     ("DescribeScheduledActions", deferred("Required ServiceNamespace is an enum; complete collection needs one request stream per modeled namespace. Current policy runtime has one fixed-input plan per operation and no enum-product fan-out. Selecting only ECS would silently omit other resources.")),

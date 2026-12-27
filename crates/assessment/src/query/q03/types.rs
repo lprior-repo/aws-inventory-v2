@@ -160,12 +160,9 @@ impl SnapshotTable {
         }
     }
 
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn rows(&self) -> &[Vec<Scalar>] {
-        &self.rows
+    read_fields! {
+        borrow name: &str;
+        borrow rows: &[Vec<Scalar>];
     }
 }
 

@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     key_listing("ListIdentityPoolUsage", "IdentityPoolUsages", "IdentityPoolId", "NextToken")?,
     ("ListRecords", denied(DenyReason::Content)),
 }}

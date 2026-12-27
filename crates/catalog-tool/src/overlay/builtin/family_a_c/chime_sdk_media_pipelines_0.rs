@@ -1,13 +1,10 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     arn_listing("ListMediaCapturePipelines", "MediaCapturePipelines", "MediaPipelineArn", "NextToken")?,
     arn_listing("ListMediaInsightsPipelineConfigurations", "MediaInsightsPipelineConfigurations", "MediaInsightsPipelineConfigurationArn", "NextToken")?,
     arn_listing("ListMediaPipelineKinesisVideoStreamPools", "KinesisVideoStreamPools", "PoolArn", "NextToken")?,
     arn_listing("ListMediaPipelines", "MediaPipelines", "MediaPipelineArn", "NextToken")?,
-}}
-
-plans! { part_1 {
     ("UpdateMediaPipelineKinesisVideoStreamPool", deferred_missing_binding(&["Identifier"], "Updates an Amazon Kinesis Video Stream pool in a media pipeline.")),
 }}
 

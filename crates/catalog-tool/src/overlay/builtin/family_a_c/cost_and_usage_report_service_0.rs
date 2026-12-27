@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeReportDefinitions", project!(
             read("ReportDefinitions", keys(&["ReportName"])?, Scope::Account, same_token("NextToken")?)?, ["ReportName"])),
 }}

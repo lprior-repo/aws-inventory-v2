@@ -91,6 +91,8 @@ pub enum CodecError {
     Encode,
 }
 
+cbor_errors!(CodecError, Malformed);
+
 impl<'a> ObservationHistory<'a> {
     read_fields! {
         borrow identity: &ResourceIdentity<'a>;
@@ -144,55 +146,39 @@ impl<'a> ObservationHistory<'a> {
 
     pub fn encode(&self, output: &mut Vec<u8>) -> Result<(), CodecError> {
         let mut encoder = Encoder::new(output);
-        encoder.array(FIELDS).map_err(|_| CodecError::Encode)?;
-        encoder.u8(VERSION).map_err(|_| CodecError::Encode)?;
-        encoder
-            .str(self.identity.account)
-            .map_err(|_| CodecError::Encode)?;
-        encoder
-            .str(self.identity.region)
-            .map_err(|_| CodecError::Encode)?;
-        encoder
-            .str(self.identity.kind)
-            .map_err(|_| CodecError::Encode)?;
-        encoder
-            .str(self.identity.id)
-            .map_err(|_| CodecError::Encode)?;
-        encoder
-            .bytes(self.content_hash)
-            .map_err(|_| CodecError::Encode)?;
-        encoder
-            .u64(self.first_seen)
-            .map_err(|_| CodecError::Encode)?;
-        encoder
-            .u64(self.last_changed)
-            .map_err(|_| CodecError::Encode)?;
-        encoder
-            .str(self.provenance)
-            .map_err(|_| CodecError::Encode)?;
+        encoder.array(FIELDS)?;
+        encoder.u8(VERSION)?;
+        encoder.str(self.identity.account)?;
+        encoder.str(self.identity.region)?;
+        encoder.str(self.identity.kind)?;
+        encoder.str(self.identity.id)?;
+        encoder.bytes(self.content_hash)?;
+        encoder.u64(self.first_seen)?;
+        encoder.u64(self.last_changed)?;
+        encoder.str(self.provenance)?;
         Ok(())
     }
 
     pub fn decode(input: &'a [u8]) -> Result<Self, CodecError> {
         let mut decoder = Decoder::new(input);
-        if decoder.array().map_err(|_| CodecError::Malformed)? != Some(FIELDS) {
+        if decoder.array()? != Some(FIELDS) {
             return Err(CodecError::Malformed);
         }
-        if decoder.u8().map_err(|_| CodecError::Malformed)? != VERSION {
+        if decoder.u8()? != VERSION {
             return Err(CodecError::Version);
         }
-        let account = decoder.str().map_err(|_| CodecError::Malformed)?;
-        let region = decoder.str().map_err(|_| CodecError::Malformed)?;
-        let kind = decoder.str().map_err(|_| CodecError::Malformed)?;
-        let id = decoder.str().map_err(|_| CodecError::Malformed)?;
-        let hash = decoder.bytes().map_err(|_| CodecError::Malformed)?;
+        let account = decoder.str()?;
+        let region = decoder.str()?;
+        let kind = decoder.str()?;
+        let id = decoder.str()?;
+        let hash = decoder.bytes()?;
         if !digest_admitted(hash.len()) {
             return Err(CodecError::Malformed);
         }
         let content_hash = hash.try_into().map_err(|_| CodecError::Malformed)?;
-        let first_seen = decoder.u64().map_err(|_| CodecError::Malformed)?;
-        let last_changed = decoder.u64().map_err(|_| CodecError::Malformed)?;
-        let provenance = decoder.str().map_err(|_| CodecError::Malformed)?;
+        let first_seen = decoder.u64()?;
+        let last_changed = decoder.u64()?;
+        let provenance = decoder.str()?;
         if decoder.position() != input.len() {
             return Err(CodecError::Trailing);
         }

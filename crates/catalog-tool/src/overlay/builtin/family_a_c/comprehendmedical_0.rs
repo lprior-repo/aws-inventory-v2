@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListEntitiesDetectionV2Jobs", list_async_jobs()?),
     ("ListICD10CMInferenceJobs", list_async_jobs()?),
     ("ListPHIDetectionJobs", list_async_jobs()?),

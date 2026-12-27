@@ -1,15 +1,9 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeBackupVault", arn_expanded("$", "BackupVaultArn", None, &["BackupVaultArn"], ("BackupVaultName", "ListBackupVaults", "BackupVaultName"))?),
-}}
-
-plans! { part_1 {
     ("DescribeFramework", arn_expanded("$", "FrameworkArn", None, &["FrameworkArn"], ("FrameworkName", "ListFrameworks", "FrameworkName"))?),
     ("DescribeReportPlan", arn_expanded("ReportPlan", "ReportPlanArn", None, &["ReportPlanArn"], ("ReportPlanName", "ListReportPlans", "ReportPlanName"))?),
-}}
-
-plans! { part_2 {
     arn_listing("ListBackupAccessPoints", "BackupAccessPoints", "AccessPointArn", "NextToken")?,
     key_listing("ListBackupJobs", "BackupJobs", "BackupJobId", "NextToken")?,
     arn_listing("ListBackupPlans", "BackupPlansList", "BackupPlanArn", "NextToken")?,
@@ -20,18 +14,12 @@ plans! { part_2 {
     key_listing("ListCopyJobs", "CopyJobs", "CopyJobId", "NextToken")?,
     arn_listing("ListFrameworks", "Frameworks", "FrameworkArn", "NextToken")?,
     arn_listing("ListIndexedRecoveryPoints", "IndexedRecoveryPoints", "RecoveryPointArn", "NextToken")?,
-}}
-
-plans! { part_3 {
     arn_listing("ListLegalHolds", "LegalHolds", "LegalHoldArn", "NextToken")?,
     arn_listing("ListProtectedResources", "Results", "ResourceArn", "NextToken")?,
     ("ListRecoveryPointsByBackupVault", arn_expanded("RecoveryPoints", "RecoveryPointArn", NEXT_TOKEN_UPPER, &["RecoveryPointArn"], ("BackupVaultName", "ListBackupVaults", "BackupVaultName"))?),
     key_listing("ListReportJobs", "ReportJobs", "ReportJobId", "NextToken")?,
     arn_listing("ListReportPlans", "ReportPlans", "ReportPlanArn", "NextToken")?,
     key_listing("ListRestoreJobs", "RestoreJobs", "RestoreJobId", "NextToken")?,
-}}
-
-plans! { part_4 {
     arn_listing("ListRestoreTestingPlans", "RestoreTestingPlans", "RestoreTestingPlanArn", "NextToken")?,
     ("ListRestoreTestingSelections", project!(
             read("RestoreTestingSelections", Identity::Key(vec![path("RestoreTestingPlanName")?, path("RestoreTestingSelectionName")?]), Scope::Region, same_token("NextToken")?)?, ["RestoreTestingPlanName", "RestoreTestingSelectionName"],

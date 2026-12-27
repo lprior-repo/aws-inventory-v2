@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeComputeEnvironments", arn_tagged("computeEnvironments", "computeEnvironmentArn", NEXT_TOKEN, &["computeEnvironmentArn"], "tags")?),
     ("DescribeJobDefinitions", denied(DenyReason::Secret)),
     ("DescribeJobQueues", arn_tagged("jobQueues", "jobQueueArn", NEXT_TOKEN, &["jobQueueArn"], "tags")?),

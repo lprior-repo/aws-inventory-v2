@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     arn_listing("ListAsyncInvokes", "asyncInvokeSummaries", "invocationArn", "nextToken")?,
 }}
 

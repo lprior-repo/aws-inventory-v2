@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_1 {
+plans! { plans {
     ("UpdateViewContent", deferred_missing_binding(&["InstanceId", "ViewId", "Status", "Content"], "Updates the view content of the given view identifier in the specified Connect Customer instance. It performs content validation if Status is set to SAVED and performs full content validation if Status is PUBLISHED . Note that…")),
 }}
 

@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListS3Buckets", project!(
             read("Buckets", Identity::Template("arn:{partition}:s3:::{Name}".to_owned()), Scope::Account, Paginator::Token(crate::overlay::TokenPair { input: path("NextToken")?, output: path("NextToken")?, optional: false }))?, ["Name"])),
 }}

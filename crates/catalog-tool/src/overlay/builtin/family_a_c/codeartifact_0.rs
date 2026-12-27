@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeDomain", project!(
             super::regional_arn("domain", "arn", None)?, ["arn"],
             expand: bindings(&[("domain", "ListDomains", "name"), ("domainOwner", "ListDomains", "owner")])?)),
@@ -8,9 +8,6 @@ plans! { part_0 {
             super::regional_arn("repository", "arn", None)?, ["arn"],
             expand: bindings(&[("domain", "ListRepositories", "domainName"), ("repository", "ListRepositories", "name"), ("domainOwner", "ListRepositories", "domainOwner")])?)),
     ("GetAuthorizationToken", denied(DenyReason::Secret)),
-}}
-
-plans! { part_1 {
     arn_listing("ListDomains", "domains", "arn", "nextToken")?,
     ("ListPackageGroups", project!(
             super::regional_arn("packageGroups", "arn", NEXT_TOKEN)?, ["arn"],

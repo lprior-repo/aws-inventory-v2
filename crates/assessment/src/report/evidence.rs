@@ -48,12 +48,9 @@ impl EvidenceLabel {
 }
 
 impl EvidenceLink {
-    pub const fn anchor(self) -> EvidenceAnchor {
-        self.anchor
-    }
-
-    pub const fn label(self) -> EvidenceLabel {
-        self.label
+    read_fields! {
+        const_take anchor: EvidenceAnchor;
+        const_take label: EvidenceLabel;
     }
 }
 
@@ -487,12 +484,9 @@ impl EvidenceReport {
         render_report(&Self::from_view_with_scope(view, render_scope)?)
     }
 
-    pub fn coverage(&self) -> &EvidenceCoverage {
-        &self.coverage
-    }
-
-    pub fn findings(&self) -> &[FindingEvidence] {
-        &self.findings
+    read_fields! {
+        borrow coverage: &EvidenceCoverage;
+        borrow findings: &[FindingEvidence];
     }
 
     pub fn find_finding(

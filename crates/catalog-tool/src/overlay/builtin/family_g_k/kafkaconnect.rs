@@ -9,26 +9,17 @@ reviewed_service! {
         ), policy::NEXT_LOWER)?,
         (
             "DescribeCustomPlugin",
-            policy::bound_listing(
-                "$",
-                policy::arn("customPluginArn")?,
-                None,
-                "customPluginArn",
-                "ListCustomPlugins",
-                "customPluginArn",
-                &["customPluginArn"],
+            listing!(
+                "$", policy::arn("customPluginArn")?, None, &["customPluginArn"],
+                bind: ("customPluginArn", "ListCustomPlugins", "customPluginArn"),
             )?,
         ),
         (
             "ListConnectorOperations",
-            policy::bound_listing(
-                "connectorOperations",
-                policy::arn("connectorOperationArn")?,
-                policy::NEXT_LOWER,
-                "connectorArn",
-                "ListConnectors",
-                "connectorArn",
+            listing!(
+                "connectorOperations", policy::arn("connectorOperationArn")?, policy::NEXT_LOWER,
                 &["connectorOperationArn"],
+                bind: ("connectorArn", "ListConnectors", "connectorArn"),
             )?,
         ),
     ];

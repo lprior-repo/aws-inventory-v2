@@ -1,17 +1,17 @@
-use super::{Policy, reviewed};
-use crate::overlay::{NameError, ServiceOverlay};
+use super::rows::{BindingSpec, NEXT, Row};
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    reviewed(
-        "workspaces-instances",
-        super::rows::compiled(super::workspaces_instances_plans_1::ROWS)?,
-        &[
-            (
-                "AssociateVolume CreateVolume CreateWorkspaceInstance DeleteVolume DeleteWorkspaceInstance DisassociateVolume ModifyVolume TagResource UntagResource",
-                Policy::Mutating,
-            ),
-            ("ListInstanceTypes ListRegions", Policy::ReferenceData),
-            ("ListTagsForResource", Policy::TagOnly),
-        ],
-    )
+const ROWS: &[Row] = plans! {
+    GetWorkspaceInstance => "$", Key(&["WorkspaceInstanceId"]), WORKSPACE_INSTANCE_FIELDS,
+        bindings: &[BindingSpec::same("WorkspaceInstanceId", "ListWorkspaceInstances")];
+    ListWorkspaceInstances => "WorkspaceInstances", Key(&["WorkspaceInstanceId"]),
+        WORKSPACE_INSTANCE_FIELDS, tokens: NEXT, page_size: Some(25);
+};
+
+reviewed_service! {
+    "workspaces-instances", ROWS;
+    Mutating => "AssociateVolume CreateVolume CreateWorkspaceInstance DeleteVolume DeleteWorkspaceInstance DisassociateVolume ModifyVolume TagResource UntagResource";
+    ReferenceData => "ListInstanceTypes ListRegions";
+    TagOnly => "ListTagsForResource";
 }
+
+const WORKSPACE_INSTANCE_FIELDS: &[&str] = &["ProvisionState", "WorkspaceInstanceId"];

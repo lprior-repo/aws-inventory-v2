@@ -1,11 +1,8 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetApplication", key_query_cursor("application", &["applicationName"], Paginator::None, &["applicationName"], None, Some(("applicationName", "ListApplications", "$")))?),
     ("GetDeploymentConfig", key_query_cursor("deploymentConfigInfo", &["deploymentConfigName"], Paginator::None, &["deploymentConfigName"], None, Some(("deploymentConfigName", "ListDeploymentConfigs", "$")))?),
-}}
-
-plans! { part_1 {
     ("ListApplications", list_string_items("applications")?),
     ("ListDeploymentConfigs", list_string_items("deploymentConfigsList")?),
     ("ListDeploymentGroups", project!(

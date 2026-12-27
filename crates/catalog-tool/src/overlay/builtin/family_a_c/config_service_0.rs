@@ -1,13 +1,10 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     arn_listing("DescribeAggregationAuthorizations", "AggregationAuthorizations", "AggregationAuthorizationArn", "NextToken")?,
     arn_listing("DescribeConfigRuleEvaluationStatus", "ConfigRulesEvaluationStatus", "ConfigRuleArn", "NextToken")?,
     arn_listing("DescribeConfigRules", "ConfigRules", "ConfigRuleArn", "NextToken")?,
     arn_listing("DescribeConfigurationAggregators", "ConfigurationAggregators", "ConfigurationAggregatorArn", "NextToken")?,
-}}
-
-plans! { part_1 {
     ("DescribeConfigurationRecorderStatus", arn_query("ConfigurationRecordersStatus", "arn", None, &["arn"])?),
     ("DescribeConfigurationRecorders", arn_query("ConfigurationRecorders", "arn", None, &["arn"])?),
     arn_listing("DescribeConformancePackStatus", "ConformancePackStatusDetails", "ConformancePackArn", "NextToken")?,
@@ -16,9 +13,6 @@ plans! { part_1 {
     arn_listing("DescribeOrganizationConfigRules", "OrganizationConfigRules", "OrganizationConfigRuleArn", "NextToken")?,
     arn_listing("DescribeOrganizationConformancePacks", "OrganizationConformancePacks", "OrganizationConformancePackArn", "NextToken")?,
     key_listing("DescribeRetentionConfigurations", "RetentionConfigurations", "Name", "NextToken")?,
-}}
-
-plans! { part_2 {
     arn_listing("ListConfigurationRecorders", "ConfigurationRecorderSummaries", "arn", "NextToken")?,
     arn_listing("ListConnectors", "ConnectorSummaries", "arn", "NextToken")?,
     key_listing("ListResourceEvaluations", "ResourceEvaluations", "ResourceEvaluationId", "NextToken")?,

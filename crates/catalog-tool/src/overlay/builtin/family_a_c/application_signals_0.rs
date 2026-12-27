@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetServiceLevelObjective", arn_expanded("Slo", "Arn", None, &["Arn"], ("Id", "ListServiceLevelObjectives", "Arn"))?),
     ("ListGroupingAttributeDefinitions", key_query_cursor("GroupingAttributeDefinitions", &["GroupingName"], same_token("NextToken")?, &[], None, None)?),
     ("ListServiceLevelObjectiveExclusionWindows", deferred("ExclusionWindow has no modeled unique ID; StartTime and RecurrenceRule are optional, while required Window.Duration and Window.DurationUnit can repeat across distinct windows, so List items cannot receive a guaranteed unique inventory identity.")),

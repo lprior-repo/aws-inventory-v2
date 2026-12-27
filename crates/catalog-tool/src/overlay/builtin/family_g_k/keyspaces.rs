@@ -26,14 +26,10 @@ reviewed_service! {
             keyspaces,
             (
                 "ListTables",
-                policy::bound_listing(
-                    "tables",
-                    policy::arn("resourceArn")?,
-                    policy::NEXT_LOWER,
-                    "keyspaceName",
-                    "ListKeyspaces",
-                    "keyspaceName",
+                listing!(
+                    "tables", policy::arn("resourceArn")?, policy::NEXT_LOWER,
                     &["resourceArn", "keyspaceName"],
+                    bind: ("keyspaceName", "ListKeyspaces", "keyspaceName"),
                 )?,
             ),
             (
@@ -55,17 +51,13 @@ reviewed_service! {
             ),
             (
                 "ListTypes",
-                policy::bound_listing(
-                    "types",
-                    Identity::CorrelatedKey(vec![
+                listing!(
+                    "types", Identity::CorrelatedKey(vec![
                         IdentityField::Request(MemberPath::new("keyspaceName")?),
                         IdentityField::Selected(MemberPath::selected("$")?),
-                    ]),
-                    policy::NEXT_LOWER,
-                    "keyspaceName",
-                    "ListKeyspaces",
-                    "keyspaceName",
+                    ]), policy::NEXT_LOWER,
                     &["$"],
+                    bind: ("keyspaceName", "ListKeyspaces", "keyspaceName"),
                 )?,
             ),
         ];

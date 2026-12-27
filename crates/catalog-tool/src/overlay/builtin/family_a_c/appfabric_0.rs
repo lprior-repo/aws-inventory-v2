@@ -1,7 +1,7 @@
 use super::support::*;
 use crate::overlay::ContextSource;
 
-plans! { part_0 {
+plans! { plans {
     ("GetAppBundle", arn_expanded("appBundle", "arn", None, &["arn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
     ("ListAppAuthorizations", arn_expanded("appAuthorizationSummaryList", "appAuthorizationArn", NEXT_TOKEN, &["appAuthorizationArn"], ("appBundleIdentifier", "ListAppBundles", "arn"))?),
     arn_listing("ListAppBundles", "appBundleSummaryList", "arn", "nextToken")?,

@@ -1,14 +1,8 @@
 use super::support::*;
 
-plans! { part_1 {
+plans! { plans {
     ("GetDomain", key_query_cursor("$", &["DomainName"], Paginator::None, &["DomainName"], Some("Tags"), Some(("DomainName", "ListDomains", "DomainName")))?),
-}}
-
-plans! { part_2 {
     ("ListDomains", key_query_cursor("Items", &["DomainName"], same_token("NextToken")?, &["DomainName"], Some("Tags"), None)?),
-}}
-
-plans! { part_3 {
     ("UpdateDomain", deferred_missing_binding(&["DomainName"], "Updates the properties of a domain, including creating or selecting a dead letter queue or an encryption key. After a domain is created, the name can’t be changed. Use this API or CreateDomain to enable identity resolution : set…")),
 }}
 

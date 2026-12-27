@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeChimeWebhookConfigurations", list_channel_configurations("WebhookConfigurations")?),
     ("DescribeSlackChannelConfigurations", list_channel_configurations("SlackChannelConfigurations")?),
     ("DescribeSlackUserIdentities", deferred("Slack user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
@@ -8,9 +8,6 @@ plans! { part_0 {
     ("ListAssociations", deferred("Model requires ChatConfiguration. No reviewed complete parent binding and selected-item resource identity is authorized for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resources associated with a channel configuration, for example, a custom action.")),
     ("ListCustomActions", project!(
             read("CustomActions", arn("$")?, Scope::Account, same_token("NextToken")?)?, ["$"])),
-}}
-
-plans! { part_1 {
     ("ListMicrosoftTeamsChannelConfigurations", list_channel_configurations("TeamChannelConfigurations")?),
     ("ListMicrosoftTeamsConfiguredTeams", deferred("Microsoft Teams team references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
     ("ListMicrosoftTeamsUserIdentities", deferred("Microsoft Teams user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),

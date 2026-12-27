@@ -1,3 +1,16 @@
+macro_rules! listing {
+    ($items:expr, $identity:expr, $token:expr, $members:expr
+        $(, bind: ($input:expr, $parent:expr, $field:expr))?
+        $(, fixed: ($key:expr, $value:expr))?
+        $(, tags: $tags:expr)? $(,)?) => {{
+        let plan = super::policy::enumerate($items, $identity, $token)?;
+        $(let plan = super::policy::bind(plan, $input, $parent, $field)?;)?
+        $(let plan = super::policy::fixed(plan, $key, $value)?;)?
+        $(let plan = super::policy::tags(plan, $tags)?;)?
+        super::policy::query(plan, $members)
+    }};
+}
+
 macro_rules! regional {
     ($operation:ident => $items:literal, $identity:ident($id:literal $(, $field:literal)*), $token:expr) => {
         super::policy::regional_query(

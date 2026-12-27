@@ -1,16 +1,10 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetCollaboration", arn_expanded("collaboration", "arn", None, &["arn"], ("collaborationIdentifier", "ListCollaborations", "id"))?),
-}}
-
-plans! { part_1 {
     ("GetConfiguredTable", arn_expanded("configuredTable", "arn", None, &["arn"], ("configuredTableIdentifier", "ListConfiguredTables", "id"))?),
     ("GetMembership", arn_expanded("membership", "arn", None, &["arn"], ("membershipIdentifier", "ListMemberships", "id"))?),
     ("ListAnalysisTemplates", arn_expanded("analysisTemplateSummaries", "arn", NEXT_TOKEN, &["arn"], ("membershipIdentifier", "ListMemberships", "id"))?),
-}}
-
-plans! { part_2 {
     arn_listing("ListCollaborations", "collaborationList", "arn", "nextToken")?,
     ("ListConfiguredAudienceModelAssociations", arn_expanded("configuredAudienceModelAssociationSummaries", "arn", NEXT_TOKEN, &["arn", "configuredAudienceModelArn"], ("membershipIdentifier", "ListMemberships", "id"))?),
     ("ListConfiguredTableAssociations", arn_expanded("configuredTableAssociationSummaries", "arn", NEXT_TOKEN, &["arn", "configuredTableId"], ("membershipIdentifier", "ListMemberships", "id"))?),

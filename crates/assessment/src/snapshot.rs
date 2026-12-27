@@ -1,3 +1,19 @@
+macro_rules! cbor_errors {
+    ($error:ty, $invalid:ident) => {
+        impl<E> From<minicbor::encode::Error<E>> for $error {
+            fn from(_: minicbor::encode::Error<E>) -> Self {
+                Self::Encode
+            }
+        }
+
+        impl From<minicbor::decode::Error> for $error {
+            fn from(_: minicbor::decode::Error) -> Self {
+                Self::$invalid
+            }
+        }
+    };
+}
+
 mod base;
 mod codec;
 mod compatibility;

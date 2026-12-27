@@ -13,12 +13,9 @@ pub struct InventoryBoundApplicationGrouping {
 }
 
 impl InventoryBoundApplicationGrouping {
-    pub fn generation(&self) -> [u8; 32] {
-        self.generation
-    }
-
-    pub fn outcome(&self) -> &ApplicationGroupingOutcome {
-        &self.outcome
+    read_fields! {
+        value generation: [u8; 32];
+        borrow outcome: &ApplicationGroupingOutcome;
     }
 
     pub fn evaluated_resources(&self) -> &[ResourceKey] {

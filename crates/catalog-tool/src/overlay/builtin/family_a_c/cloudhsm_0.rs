@@ -2,15 +2,12 @@ use super::support::*;
 
 const CLOUDHSM_CLASSIC_RETIRED: &str = "AWS CloudHSM Classic reached end of support on April 1, 2020; use CloudHSM v2 for current inventory.";
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeHapg", deferred(CLOUDHSM_CLASSIC_RETIRED)),
     ("DescribeHsm", deferred(CLOUDHSM_CLASSIC_RETIRED)),
     ("DescribeLunaClient", denied(DenyReason::Content)),
     ("ListHapgs", deferred(CLOUDHSM_CLASSIC_RETIRED)),
     ("ListHsms", deferred(CLOUDHSM_CLASSIC_RETIRED)),
-}}
-
-plans! { part_1 {
     ("ListLunaClients", deferred(CLOUDHSM_CLASSIC_RETIRED)),
 }}
 

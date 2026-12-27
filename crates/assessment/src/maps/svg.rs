@@ -1,12 +1,13 @@
 use super::graph::{
-    CanonicalGraph, MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE, MAX_GRAPH_NODES, SnapshotCoverage,
+    ByteCounter, CanonicalGraph, MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE, MAX_GRAPH_NODES,
+    SnapshotCoverage, endpoint_parts, resource_parts as identity_parts,
 };
 use super::layout::LayoutError;
 use super::scene::{ExportScene, prepare_scene};
 use crate::evidence::fact::{Finding, ResourceScope};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
-use std::fmt::{self, Write as FmtWrite};
+use std::fmt::Write as FmtWrite;
 mod decision;
 mod edges;
 mod findings;
@@ -315,24 +316,6 @@ fn label_bytes(scene: &ExportScene<'_>, findings: &[&Finding]) -> Result<usize, 
     Ok(total)
 }
 
-fn identity_parts(key: &ResourceKey) -> [&str; 4] {
-    [
-        key.account.as_str(),
-        key.region.as_str(),
-        key.kind.as_str(),
-        key.id.as_str(),
-    ]
-}
-
-fn endpoint_parts(endpoint: Endpoint<'_>) -> [&str; 4] {
-    [
-        endpoint.account(),
-        endpoint.region(),
-        endpoint.kind(),
-        endpoint.id(),
-    ]
-}
-
 fn validate_xml_text(value: &str) -> Result<(), RenderError> {
     if value.chars().all(xml_10_character) {
         Ok(())
@@ -592,14 +575,4 @@ fn decimal_digits(mut value: usize) -> Result<usize, RenderError> {
         digits = digits.checked_add(1).ok_or(RenderError::SizeOverflow)?;
     }
     Ok(digits)
-}
-
-#[derive(Default)]
-struct ByteCounter(usize);
-
-impl FmtWrite for ByteCounter {
-    fn write_str(&mut self, value: &str) -> fmt::Result {
-        self.0 = self.0.checked_add(value.len()).ok_or(fmt::Error)?;
-        Ok(())
-    }
 }

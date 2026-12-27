@@ -4,24 +4,18 @@ reviewed_service! {
     "glacier", vec![
         (
             "ListVaults",
-            policy::fixed_listing(
-                "VaultList",
-                policy::arn("VaultARN")?,
-                Some(("marker", "Marker")),
-                "accountId",
-                "-",
+            listing!(
+                "VaultList", policy::arn("VaultARN")?, Some(("marker", "Marker")),
                 &["VaultARN"],
+                fixed: ("accountId", "-"),
             )?,
         ),
         (
             "ListProvisionedCapacity",
-            policy::fixed_listing(
-                "ProvisionedCapacityList",
-                policy::key("CapacityId")?,
-                None,
-                "accountId",
-                "-",
+            listing!(
+                "ProvisionedCapacityList", policy::key("CapacityId")?, None,
                 &["CapacityId", "StartDate", "ExpirationDate"],
+                fixed: ("accountId", "-"),
             )?,
         ),
     ];

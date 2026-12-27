@@ -1,13 +1,10 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListBillingGroups", list_account_items("BillingGroups")?),
     ("ListCustomLineItems", list_account_items("CustomLineItems")?),
     ("ListPricingPlans", list_account_items("PricingPlans")?),
     ("ListPricingRules", list_account_items("PricingRules")?),
-}}
-
-plans! { part_1 {
     ("TagResource", deferred_missing_binding(&["ResourceArn", "Tags"], "Associates the specified tags to a resource with the specified resourceArn . If existing tags on a resource are not specified in the request parameters, they are not changed.")),
 }}
 

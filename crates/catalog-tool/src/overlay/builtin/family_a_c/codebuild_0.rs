@@ -1,14 +1,11 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("BatchGetBuildBatches", denied(DenyReason::Secret)),
     ("BatchGetBuilds", denied(DenyReason::Secret)),
     ("BatchGetProjects", denied(DenyReason::Secret)),
     key_listing("ListBuildBatches", "ids", "$", "nextToken")?,
     key_listing("ListBuilds", "ids", "$", "nextToken")?,
-}}
-
-plans! { part_1 {
     ("ListCommandExecutionsForSandbox", denied(DenyReason::Content)),
     key_listing("ListFleets", "fleets", "$", "nextToken")?,
     ("ListProjects", project!(
@@ -17,9 +14,6 @@ plans! { part_1 {
     arn_listing("ListReports", "reports", "$", "nextToken")?,
     key_listing("ListSandboxes", "ids", "$", "nextToken")?,
     ("ListSourceCredentials", arn_query("sourceCredentialsInfos", "arn", None, &["arn"])?),
-}}
-
-plans! { part_2 {
     ("UpdateProjectVisibility", deferred_missing_binding(&["projectArn", "projectVisibility"], "Changes the public visibility for a project. The project's build results, logs, and artifacts are available to the general public. For more information, see Public build projects in the CodeBuild User Guide . The following should…")),
 }}
 

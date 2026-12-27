@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("DescribeScalingPlans", project!(
             read("ScalingPlans", Identity::Key(vec![path("ScalingPlanName")?, path("ScalingPlanVersion")?]), Scope::Region, same_token("NextToken")?)?, ["ScalingPlanName", "ScalingPlanVersion"])),
 }}

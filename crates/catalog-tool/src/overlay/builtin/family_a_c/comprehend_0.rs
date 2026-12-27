@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_1 {
+plans! { plans {
     ("ListDatasets", project!(
             super::regional_arn("DatasetPropertiesList", "DatasetArn", NEXT_TOKEN_UPPER)?, ["DatasetArn"],
             expand: from_binding("FlywheelArn", "ListFlywheels", "FlywheelArn")?)),
@@ -10,9 +10,6 @@ plans! { part_1 {
     arn_listing("ListEndpoints", "EndpointPropertiesList", "EndpointArn", "NextToken")?,
     arn_listing("ListEntitiesDetectionJobs", "EntitiesDetectionJobPropertiesList", "JobArn", "NextToken")?,
     arn_listing("ListEntityRecognizers", "EntityRecognizerPropertiesList", "EntityRecognizerArn", "NextToken")?,
-}}
-
-plans! { part_2 {
     arn_listing("ListEventsDetectionJobs", "EventsDetectionJobPropertiesList", "JobArn", "NextToken")?,
     arn_listing("ListFlywheels", "FlywheelSummaryList", "FlywheelArn", "NextToken")?,
     arn_listing("ListKeyPhrasesDetectionJobs", "KeyPhrasesDetectionJobPropertiesList", "JobArn", "NextToken")?,

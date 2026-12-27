@@ -218,11 +218,9 @@ impl SubjectFieldPath {
         }
     }
 
-    pub const fn subject(&self) -> Subject {
-        self.subject
-    }
-    pub fn path(&self) -> &[FieldId] {
-        &self.path
+    read_fields! {
+        const_value subject: Subject;
+        borrow path: &[FieldId];
     }
 }
 
@@ -441,12 +439,9 @@ impl BoundProjection {
         }
     }
 
-    pub const fn tables(&self) -> &SnapshotTables {
-        &self.tables
-    }
-
-    pub const fn coverage(&self) -> &CoverageReport {
-        &self.coverage
+    read_fields! {
+        const_borrow tables: &SnapshotTables;
+        const_borrow coverage: &CoverageReport;
     }
 }
 

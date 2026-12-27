@@ -10,17 +10,10 @@ reviewed_service! {
         regional!(ListSatellites => "satellites", arn("satelliteArn"), policy::NEXT_LOWER)?,
         (
             "GetMissionProfile",
-            policy::tagged_bound_listing(
-                "$",
-                policy::arn("missionProfileArn")?,
-                None,
-                (
-                    "missionProfileId",
-                    "ListMissionProfiles",
-                    "missionProfileId",
-                ),
-                "tags",
-                &["missionProfileArn"],
+            listing!(
+                "$", policy::arn("missionProfileArn")?, None, &["missionProfileArn"],
+                bind: ("missionProfileId", "ListMissionProfiles", "missionProfileId"),
+                tags: "tags",
             )?,
         ),
     ];

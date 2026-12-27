@@ -1,12 +1,9 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("ListAssessmentFrameworks", project!(
             super::regional_arn("frameworkMetadataList", "arn", NEXT_TOKEN)?, [],
             fixed: fixed_string("frameworkType", "Custom")?)),
-}}
-
-plans! { part_1 {
     key_listing("ListAssessmentReports", "assessmentReports", "id", "nextToken")?,
     key_listing("ListAssessments", "assessmentMetadata", "id", "nextToken")?,
     ("ListControls", project!(

@@ -80,12 +80,9 @@ impl ShareRedactionManifest {
 }
 
 impl ShareReport {
-    pub fn safe_view(&self) -> &serde_json::Value {
-        &self.safe_view
-    }
-
-    pub fn manifest(&self) -> &ShareRedactionManifest {
-        &self.manifest
+    read_fields! {
+        borrow safe_view: &serde_json::Value;
+        borrow manifest: &ShareRedactionManifest;
     }
 
     pub fn into_parts(self) -> (serde_json::Value, ShareRedactionManifest) {

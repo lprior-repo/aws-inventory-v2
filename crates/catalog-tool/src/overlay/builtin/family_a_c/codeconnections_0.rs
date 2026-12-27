@@ -1,6 +1,6 @@
 use super::support::*;
 
-plans! { part_0 {
+plans! { plans {
     ("GetConnection", arn_expanded("Connection", "ConnectionArn", None, &["ConnectionArn"], ("ConnectionArn", "ListConnections", "ConnectionArn"))?),
     ("GetHost", deferred("Host metadata response does not repeat HostArn. Current selected-record identities cannot use the bound HostArn; ListHosts already supplies stable ARN summaries.")),
     ("GetRepositoryLink", arn_expanded("RepositoryLinkInfo", "RepositoryLinkArn", None, &["RepositoryLinkArn"], ("RepositoryLinkId", "ListRepositoryLinks", "RepositoryLinkId"))?),

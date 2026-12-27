@@ -272,12 +272,9 @@ impl<'a> ShareSafeReport<'a> {
         self.applied
     }
 
-    pub const fn cost_consent(&self) -> bool {
-        self.cost_consent
-    }
-
-    pub fn safe_view(&self) -> &Value {
-        &self.safe_view
+    read_fields! {
+        const_value cost_consent: bool;
+        borrow safe_view: &Value;
     }
 
     pub fn resources(&self) -> SafeResourceIter<'_, '_> {
@@ -689,12 +686,9 @@ pub struct SafeOwnerBinding<'a> {
 }
 
 impl<'a> SafeOwnerBinding<'a> {
-    pub const fn resolved(self) -> bool {
-        self.resolved
-    }
-
-    pub const fn owner(self) -> Option<&'a str> {
-        self.owner
+    read_fields! {
+        const_take resolved: bool;
+        const_take owner: Option<&'a str>;
     }
 }
 #[derive(Debug, PartialEq, Eq)]

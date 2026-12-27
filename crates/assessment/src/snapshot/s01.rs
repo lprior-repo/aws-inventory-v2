@@ -1,5 +1,4 @@
 use sha2::{Digest, Sha256};
-use std::convert::Infallible;
 
 mod decision;
 
@@ -128,6 +127,8 @@ pub enum DirectoryError {
     Encode,
 }
 
+cbor_errors!(DirectoryError, Malformed);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionDirectory {
     required_bitmap: u8,
@@ -182,20 +183,19 @@ impl SectionDirectory {
 fn decode_frames(
     decoder: &mut minicbor::Decoder<'_>,
 ) -> Result<(u8, Vec<SectionFrame>, u8), DirectoryError> {
-    if decoder.array().map_err(|_| DirectoryError::Malformed)? != Some(4) {
+    if decoder.array()? != Some(4) {
         return Err(DirectoryError::Malformed);
     }
-    let version = decoder.u8().map_err(|_| DirectoryError::Malformed)?;
+    let version = decoder.u8()?;
     if version != DIRECTORY_VERSION {
         return Err(DirectoryError::Version(version));
     }
-    let required = decoder.u8().map_err(|_| DirectoryError::Malformed)?;
-    let count = usize::from(decoder.u8().map_err(|_| DirectoryError::Malformed)?);
+    let required = decoder.u8()?;
+    let count = usize::from(decoder.u8()?);
     if count > MAX_SECTIONS {
         return Err(DirectoryError::TooManySections);
     }
-    if decoder.array().map_err(|_| DirectoryError::Malformed)?
-        != Some(u64::try_from(count).map_err(|_| DirectoryError::TooManySections)?)
+    if decoder.array()? != Some(u64::try_from(count).map_err(|_| DirectoryError::TooManySections)?)
     {
         return Err(DirectoryError::Malformed);
     }
@@ -211,11 +211,11 @@ fn decode_frame(
     decoder: &mut minicbor::Decoder<'_>,
     seen: &mut u8,
 ) -> Result<SectionFrame, DirectoryError> {
-    if decoder.array().map_err(|_| DirectoryError::Malformed)? != Some(7) {
+    if decoder.array()? != Some(7) {
         return Err(DirectoryError::Malformed);
     }
-    let kind = SectionKind::from_byte(decoder.u8().map_err(|_| DirectoryError::Malformed)?)?;
-    let version = decoder.u8().map_err(|_| DirectoryError::Malformed)?;
+    let kind = SectionKind::from_byte(decoder.u8()?)?;
+    let version = decoder.u8()?;
     if version != DIRECTORY_VERSION {
         return Err(DirectoryError::Version(version));
     }
@@ -224,13 +224,12 @@ fn decode_frame(
         return Err(DirectoryError::DuplicateKind);
     }
     *seen |= bit;
-    let codec = SectionCodec::from_byte(decoder.u8().map_err(|_| DirectoryError::Malformed)?)?;
-    let count = decoder.u32().map_err(|_| DirectoryError::Malformed)?;
-    let offset = decoder.u64().map_err(|_| DirectoryError::Malformed)?;
-    let length = decoder.u64().map_err(|_| DirectoryError::Malformed)?;
+    let codec = SectionCodec::from_byte(decoder.u8()?)?;
+    let count = decoder.u32()?;
+    let offset = decoder.u64()?;
+    let length = decoder.u64()?;
     let digest: [u8; 32] = decoder
-        .bytes()
-        .map_err(|_| DirectoryError::Malformed)?
+        .bytes()?
         .try_into()
         .map_err(|_| DirectoryError::Malformed)?;
     if count > MAX_RECORDS {
@@ -316,12 +315,9 @@ impl SectionDirectory {
         self.file_length
     }
 
-    pub fn required_bitmap(&self) -> u8 {
-        self.required_bitmap
-    }
-
-    pub fn frames(&self) -> &[SectionFrame] {
-        &self.frames
+    read_fields! {
+        value required_bitmap: u8;
+        borrow frames: &[SectionFrame];
     }
 
     pub fn verify<'file>(
@@ -366,24 +362,22 @@ impl SectionDirectory {
     pub fn encode(&self) -> Result<Vec<u8>, DirectoryError> {
         let mut output = crate::try_vec_exact(self.encoded_length(), DirectoryError::Allocation)?;
         let mut encoder = minicbor::Encoder::new(&mut output);
-        encoder.array(4).map_err(encode_error)?;
-        encoder.u8(DIRECTORY_VERSION).map_err(encode_error)?;
-        encoder.u8(self.required_bitmap).map_err(encode_error)?;
-        encoder
-            .u8(u8::try_from(self.frames.len()).map_err(|_| DirectoryError::TooManySections)?)
-            .map_err(encode_error)?;
-        encoder
-            .array(u64::try_from(self.frames.len()).map_err(|_| DirectoryError::TooManySections)?)
-            .map_err(encode_error)?;
+        encoder.array(4)?;
+        encoder.u8(DIRECTORY_VERSION)?;
+        encoder.u8(self.required_bitmap)?;
+        encoder.u8(u8::try_from(self.frames.len()).map_err(|_| DirectoryError::TooManySections)?)?;
+        encoder.array(
+            u64::try_from(self.frames.len()).map_err(|_| DirectoryError::TooManySections)?,
+        )?;
         for frame in &self.frames {
-            encoder.array(7).map_err(encode_error)?;
-            encoder.u8(frame.kind.byte()).map_err(encode_error)?;
-            encoder.u8(frame.version).map_err(encode_error)?;
-            encoder.u8(frame.codec.byte()).map_err(encode_error)?;
-            encoder.u32(frame.count).map_err(encode_error)?;
-            encoder.u64(frame.offset).map_err(encode_error)?;
-            encoder.u64(frame.length).map_err(encode_error)?;
-            encoder.bytes(&frame.digest).map_err(encode_error)?;
+            encoder.array(7)?;
+            encoder.u8(frame.kind.byte())?;
+            encoder.u8(frame.version)?;
+            encoder.u8(frame.codec.byte())?;
+            encoder.u32(frame.count)?;
+            encoder.u64(frame.offset)?;
+            encoder.u64(frame.length)?;
+            encoder.bytes(&frame.digest)?;
         }
         Ok(output)
     }
@@ -410,10 +404,6 @@ fn join_adjacent<'file>(
         return Err(DirectoryError::NotAdjacent);
     }
     Ok((first_verified, second_verified))
-}
-
-fn encode_error(_: minicbor::encode::Error<Infallible>) -> DirectoryError {
-    DirectoryError::Encode
 }
 
 #[cfg(kani)]
