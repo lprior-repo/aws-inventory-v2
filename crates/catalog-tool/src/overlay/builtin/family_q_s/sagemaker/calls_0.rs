@@ -1,39 +1,23 @@
-use super::super::construction::{Inventory, arn, key};
+use super::super::construction::Inventory;
 
-pub(super) const CALLS: &[Inventory] = &[
-    arn("ListEndpoints", "Endpoints", "EndpointArn"),
-    arn(
-        "ListEndpointConfigs",
-        "EndpointConfigs",
-        "EndpointConfigArn",
-    ),
-    arn("ListModels", "Models", "ModelArn"),
-    arn(
-        "ListNotebookInstances",
-        "NotebookInstances",
-        "NotebookInstanceArn",
-    ),
-    arn(
+pub(super) const CALLS: &[Inventory] = inventory_calls! {
+    Arn("ListEndpoints", "Endpoints", "EndpointArn"),
+    Arn("ListEndpointConfigs", "EndpointConfigs", "EndpointConfigArn"),
+    Arn("ListModels", "Models", "ModelArn"),
+    Arn("ListNotebookInstances", "NotebookInstances", "NotebookInstanceArn"),
+    Arn(
         "ListNotebookInstanceLifecycleConfigs",
         "NotebookInstanceLifecycleConfigs",
-        "NotebookInstanceLifecycleConfigArn",
+        "NotebookInstanceLifecycleConfigArn"
     ),
-    arn("ListDomains", "Domains", "DomainArn"),
-    key(
-        "ListUserProfiles",
-        "UserProfiles",
-        &["DomainId", "UserProfileName"],
-    ),
-    key("ListSpaces", "Spaces", &["DomainId", "SpaceName"]),
-    arn(
-        "ListFeatureGroups",
-        "FeatureGroupSummaries",
-        "FeatureGroupArn",
-    ),
-    arn(
+    Arn("ListDomains", "Domains", "DomainArn"),
+    Key("ListUserProfiles", "UserProfiles", &["DomainId", "UserProfileName"]),
+    Key("ListSpaces", "Spaces", &["DomainId", "SpaceName"]),
+    Arn("ListFeatureGroups", "FeatureGroupSummaries", "FeatureGroupArn"),
+    Arn(
         "ListModelPackageGroups",
         "ModelPackageGroupSummaryList",
-        "ModelPackageGroupArn",
+        "ModelPackageGroupArn"
     )
     .query(&["ModelPackageGroupName"]),
-];
+};

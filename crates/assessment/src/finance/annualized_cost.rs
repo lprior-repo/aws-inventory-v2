@@ -37,11 +37,9 @@ impl<'a> ObservationWindow<'a> {
         }
     }
 
-    pub const fn start(self) -> BillingPeriod<'a> {
-        self.start
-    }
-    pub const fn end(self) -> BillingPeriod<'a> {
-        self.end
+    read_fields! {
+        const_take start: BillingPeriod<'a>;
+        const_take end: BillingPeriod<'a>;
     }
 
     pub const fn is_zero_duration(self) -> bool {

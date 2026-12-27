@@ -117,12 +117,9 @@ pub struct ManagedDbPrice<'a> {
 }
 
 impl<'a> ManagedDbPrice<'a> {
-    pub const fn amount(&self) -> Money {
-        self.amount
-    }
-
-    pub const fn usage_hours_scaled(&self) -> i128 {
-        self.usage_hours_scaled
+    read_fields! {
+        const_value amount: Money;
+        const_value usage_hours_scaled: i128;
     }
 
     pub const fn hour_basis(&self) -> HourBasis {

@@ -79,12 +79,9 @@ pub struct ClassifiedCost {
 }
 
 impl ClassifiedCost {
-    pub const fn class(self) -> SharedCostClass {
-        self.class
-    }
-
-    pub const fn amount(self) -> Money {
-        self.amount
+    read_fields! {
+        const_take class: SharedCostClass;
+        const_take amount: Money;
     }
 }
 
@@ -173,12 +170,9 @@ pub struct SharedCostReport {
 }
 
 impl SharedCostReport {
-    pub const fn ledger_status(&self) -> BillCalculationStatus {
-        self.ledger_status
-    }
-
-    pub fn currencies(&self) -> &[SharedCostTotals] {
-        &self.currencies
+    read_fields! {
+        const_value ledger_status: BillCalculationStatus;
+        borrow currencies: &[SharedCostTotals];
     }
 
     pub fn totals(&self, currency: Currency) -> Option<&SharedCostTotals> {

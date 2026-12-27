@@ -67,11 +67,9 @@ pub struct Cur2ReadResult {
 }
 
 impl Cur2ReadResult {
-    pub const fn coverage(&self) -> Cur2Coverage {
-        self.coverage
-    }
-    pub fn loaded_shards(&self) -> &[LoadedShard] {
-        &self.loaded_shards
+    read_fields! {
+        const_value coverage: Cur2Coverage;
+        borrow loaded_shards: &[LoadedShard];
     }
     pub const fn ledger(&self) -> Option<&Cur2Ledger> {
         self.ledger.as_ref()
@@ -278,11 +276,9 @@ impl CurManifest {
     pub fn billing_period(&self) -> &str {
         &self.period
     }
-    pub const fn version(&self) -> u32 {
-        self.version
-    }
-    pub const fn expected_shards(&self) -> usize {
-        self.expected_shards
+    read_fields! {
+        const_value version: u32;
+        const_value expected_shards: usize;
     }
     pub fn shard_count(&self) -> usize {
         self.shards.len()
@@ -463,11 +459,9 @@ impl ReadPlan {
     pub fn selected_partitions(&self) -> impl Iterator<Item = &str> {
         self.shards.iter().map(|shard| shard.partition.as_str())
     }
-    pub const fn expected_shards(&self) -> usize {
-        self.expected_shards
-    }
-    pub const fn missing_shards(&self) -> usize {
-        self.missing_shards
+    read_fields! {
+        const_value expected_shards: usize;
+        const_value missing_shards: usize;
     }
     pub fn billing_period(&self) -> &str {
         &self.period

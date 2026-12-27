@@ -503,12 +503,7 @@ pub fn assess_containers(
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Debug, PartialEq)]
-pub struct SavingsRecommendation<'view> {
-    pub check: CheckId,
-    pub finding: FindingView<'view>,
-    pub outcome: SavingsOutcome,
-}
+crate::waste::live_consumer::savings_recommendation!();
 
 #[cfg(not(inventory_verus))]
 pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;

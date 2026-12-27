@@ -25,16 +25,10 @@ pub struct Position<'a> {
 }
 
 impl<'a> Position<'a> {
-    pub fn node(&self) -> &'a inventory_core::inventory::ResourceKey {
-        self.node
-    }
-
-    pub fn x(&self) -> usize {
-        self.x
-    }
-
-    pub fn y(&self) -> usize {
-        self.y
+    read_fields! {
+        value node: &'a inventory_core::inventory::ResourceKey;
+        value x: usize;
+        value y: usize;
     }
 }
 
@@ -54,26 +48,17 @@ pub struct Route<'a> {
 }
 
 impl<'a> Route<'a> {
-    pub fn edge(&self) -> &'a ReferenceOutcome<'a> {
-        self.edge
-    }
-
-    pub fn source_index(&self) -> usize {
-        self.source_index
-    }
-
-    pub fn target_index(&self) -> Option<usize> {
-        self.target_index
+    read_fields! {
+        value edge: &'a ReferenceOutcome<'a>;
+        value source_index: usize;
+        value target_index: Option<usize>;
     }
 }
 
 impl<'a> Layout<'a> {
-    pub fn positions(&self) -> &[Position<'a>] {
-        &self.positions
-    }
-
-    pub fn routes(&self) -> &[Route<'a>] {
-        &self.routes
+    read_fields! {
+        borrow positions: &[Position<'a>];
+        borrow routes: &[Route<'a>];
     }
 }
 

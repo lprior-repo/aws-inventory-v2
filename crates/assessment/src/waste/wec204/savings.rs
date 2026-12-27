@@ -148,12 +148,9 @@ pub struct ConsumedBatch<'a> {
 }
 
 impl<'a> ConsumedBatch<'a> {
-    pub fn publications(&self) -> &[Publication<'a>] {
-        &self.publications
-    }
-
-    pub fn savings_csv(&self) -> &str {
-        &self.savings_csv
+    read_fields! {
+        borrow publications: &[Publication<'a>];
+        borrow savings_csv: &str;
     }
 }
 

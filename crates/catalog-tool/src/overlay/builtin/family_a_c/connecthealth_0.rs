@@ -1,26 +1,25 @@
-use super::support::*;
-
-plans! { plans {
-    ("GetMedicalCodingJob", denied(DenyReason::Content)),
-    ("ListDatasets", arn_expanded("items", "arn", NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
-    arn_listing("ListDomains", "domains", "arn", "nextToken")?,
-    ("ListSubscriptions", arn_expanded("subscriptions", "arn", NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
-}}
-
-reviewed_deferrals! {
-    "ActivateSubscription" => Requires(&["domainId", "subscriptionId"], "Activates a Subscription to enable billing for a user."),
-    "CreateDomain" => Requires(&["name"], "Creates a new Domain for managing HealthAgent resources."),
-    "CreateSubscription" => Requires(&["domainId"], "Creates a new Subscription within a Domain for billing and user management."),
-    "DeactivateSubscription" => Requires(&["domainId", "subscriptionId"], "Deactivates a Subscription to stop billing for a user."),
-    "DeleteDomain" => Requires(&["domainId"], "Deletes a Domain and all associated resources."),
-    "GetDataset" => Requires(&["domainId", "datasetId"], "Retrieves information about a Dataset, including its status and, after it is built, its results. A dataset whose status is DELETED returns ResourceNotFoundException. Datasets are in preview release and are subject to change."),
-    "GetDomain" => Requires(&["domainId"], "Retrieves information about a Domain."),
-    "GetMedicalScribeListeningSession" => Requires(&["sessionId", "domainId", "subscriptionId"], "Retrieves details about an existing Medical Scribe listening session"),
-    "GetPatientInsightsJob" => Requires(&["domainId", "jobId"], "Get details of a started patient insights job."),
-    "GetSubscription" => Requires(&["domainId", "subscriptionId"], "Retrieves information about a Subscription."),
-    "ListTagsForResource" => Requires(&["resourceArn"], "Lists the tags associated with the specified resource"),
-    "StartMedicalScribeListeningSession" => Requires(&["sessionId", "domainId", "subscriptionId", "languageCode", "mediaSampleRateHertz", "mediaEncoding"], "Starts a new Medical Scribe listening session for real-time audio transcription"),
-    "StartPatientInsightsJob" => Requires(&["domainId", "patientContext", "insightsContext", "encounterContext", "userContext", "inputDataConfig", "outputDataConfig"], "Starts a new patient insights job."),
-    "TagResource" => Requires(&["resourceArn", "tags"], "Associates the specified tags with the specified resource"),
-    "UntagResource" => Requires(&["resourceArn", "tagKeys"], "Removes the specified tags from the specified resource"),
+service_policy! { "connecthealth";
+    calls plans [
+        ("GetMedicalCodingJob", denied(DenyReason::Content)),
+        ("ListDatasets", arn_expanded("items", "arn", NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
+        arn_listing("ListDomains", "domains", "arn", "nextToken")?,
+        ("ListSubscriptions", arn_expanded("subscriptions", "arn", NEXT_TOKEN, &["arn"], ("domainId", "ListDomains", "domainId"))?),
+    ]
+    review {
+        "ActivateSubscription" => Requires(&["domainId", "subscriptionId"], "Activates a Subscription to enable billing for a user."),
+        "CreateDomain" => Requires(&["name"], "Creates a new Domain for managing HealthAgent resources."),
+        "CreateSubscription" => Requires(&["domainId"], "Creates a new Subscription within a Domain for billing and user management."),
+        "DeactivateSubscription" => Requires(&["domainId", "subscriptionId"], "Deactivates a Subscription to stop billing for a user."),
+        "DeleteDomain" => Requires(&["domainId"], "Deletes a Domain and all associated resources."),
+        "GetDataset" => Requires(&["domainId", "datasetId"], "Retrieves information about a Dataset, including its status and, after it is built, its results. A dataset whose status is DELETED returns ResourceNotFoundException. Datasets are in preview release and are subject to change."),
+        "GetDomain" => Requires(&["domainId"], "Retrieves information about a Domain."),
+        "GetMedicalScribeListeningSession" => Requires(&["sessionId", "domainId", "subscriptionId"], "Retrieves details about an existing Medical Scribe listening session"),
+        "GetPatientInsightsJob" => Requires(&["domainId", "jobId"], "Get details of a started patient insights job."),
+        "GetSubscription" => Requires(&["domainId", "subscriptionId"], "Retrieves information about a Subscription."),
+        "ListTagsForResource" => Requires(&["resourceArn"], "Lists the tags associated with the specified resource"),
+        "StartMedicalScribeListeningSession" => Requires(&["sessionId", "domainId", "subscriptionId", "languageCode", "mediaSampleRateHertz", "mediaEncoding"], "Starts a new Medical Scribe listening session for real-time audio transcription"),
+        "StartPatientInsightsJob" => Requires(&["domainId", "patientContext", "insightsContext", "encounterContext", "userContext", "inputDataConfig", "outputDataConfig"], "Starts a new patient insights job."),
+        "TagResource" => Requires(&["resourceArn", "tags"], "Associates the specified tags with the specified resource"),
+        "UntagResource" => Requires(&["resourceArn", "tagKeys"], "Removes the specified tags from the specified resource"),
+    }
 }

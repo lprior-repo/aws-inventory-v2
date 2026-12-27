@@ -335,12 +335,9 @@ impl<'a> RateProvenance<'a> {
         })
     }
 
-    pub const fn monthly_cents(&self) -> i128 {
-        self.monthly_cents
-    }
-
-    pub const fn source_sha256(&self) -> &[u8; 32] {
-        &self.source_sha256
+    read_fields! {
+        const_value monthly_cents: i128;
+        const_borrow source_sha256: &[u8; 32];
     }
 }
 

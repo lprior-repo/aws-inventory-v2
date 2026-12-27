@@ -8,13 +8,10 @@ reviewed_service! {
         ), policy::NEXT_LOWER)?,
         regional!(ListMissionProfiles => "missionProfileList", arn("missionProfileArn"), policy::NEXT_LOWER)?,
         regional!(ListSatellites => "satellites", arn("satelliteArn"), policy::NEXT_LOWER)?,
-        (
-            "GetMissionProfile",
-            listing!(
-                "$", policy::arn("missionProfileArn")?, None, &["missionProfileArn"],
-                bind: ("missionProfileId", "ListMissionProfiles", "missionProfileId"),
-                tags: "tags",
-            )?,
+        listing!(GetMissionProfile =>
+            "$", policy::arn("missionProfileArn")?, None, &["missionProfileArn"],
+            bind: ("missionProfileId", "ListMissionProfiles", "missionProfileId"),
+            tags: "tags",
         ),
     ];
     defer "ListGroundStations exposes AWS-managed station reference data, so ListAntennas cannot bind from an owned parent. ListContacts and ListEphemerides require caller-supplied time windows, and ListContactVersions lacks a callable contact parent. ListGroundStationReservations is reservation/purchase history, not owned resource configuration." => [

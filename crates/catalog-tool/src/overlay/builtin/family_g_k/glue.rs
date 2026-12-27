@@ -45,21 +45,15 @@ reviewed_service! {
             ],
         )?,
         regional!(ListGlossaries => "Items", key("Id", "Name", "CreatedAt", "UpdatedAt"), policy::NEXT)?,
-        (
-            "ListGlossaryTerms",
-            listing!(
-                "Items", policy::key("Id")?, policy::NEXT,
-                &["Id", "Name", "CreatedAt", "UpdatedAt"],
-                bind: ("GlossaryIdentifier", "ListGlossaries", "Id"),
-            )?,
+        listing!(ListGlossaryTerms =>
+            "Items", policy::key("Id")?, policy::NEXT,
+            &["Id", "Name", "CreatedAt", "UpdatedAt"],
+            bind: ("GlossaryIdentifier", "ListGlossaries", "Id"),
         ),
-        (
-            "ListSchemaVersions",
-            listing!(
-                "Schemas", policy::key("SchemaVersionId")?, policy::NEXT,
-                &["SchemaArn", "SchemaVersionId", "VersionNumber", "Status", "CreatedTime"],
-                bind: ("SchemaId.SchemaArn", "ListSchemas", "SchemaArn"),
-            )?,
+        listing!(ListSchemaVersions =>
+            "Schemas", policy::key("SchemaVersionId")?, policy::NEXT,
+            &["SchemaArn", "SchemaVersionId", "VersionNumber", "Status", "CreatedTime"],
+            bind: ("SchemaId.SchemaArn", "ListSchemas", "SchemaArn"),
         ),
         regional!(GetTriggers => "Triggers", key(
             "Name", "Type", "State", "Schedule", "WorkflowName"

@@ -1,58 +1,42 @@
-use super::super::construction::{Input, Inventory, arn, correlated, key};
+use super::super::construction::{Input, Inventory};
 
-pub(super) const CALLS: &[Inventory] = &[
-    arn("ListHumanTaskUis", "HumanTaskUiSummaries", "HumanTaskUiArn"),
-    arn(
+pub(super) const CALLS: &[Inventory] = inventory_calls! {
+    Arn("ListHumanTaskUis", "HumanTaskUiSummaries", "HumanTaskUiArn"),
+    Arn(
         "ListHyperParameterTuningJobs",
         "HyperParameterTuningJobSummaries",
-        "HyperParameterTuningJobArn",
+        "HyperParameterTuningJobArn"
     ),
-    key(
-        "ListInferenceExperiments",
-        "InferenceExperiments",
-        &["Name"],
-    ),
-    arn(
-        "ListLabelingJobs",
-        "LabelingJobSummaryList",
-        "LabelingJobArn",
-    ),
-    arn(
+    Key("ListInferenceExperiments", "InferenceExperiments", &["Name"]),
+    Arn("ListLabelingJobs", "LabelingJobSummaryList", "LabelingJobArn"),
+    Arn(
         "ListModelBiasJobDefinitions",
         "JobDefinitionSummaries",
-        "MonitoringJobDefinitionArn",
+        "MonitoringJobDefinitionArn"
     ),
-    arn("ListModelCards", "ModelCardSummaries", "ModelCardArn"),
-    arn(
+    Arn("ListModelCards", "ModelCardSummaries", "ModelCardArn"),
+    Arn(
         "ListModelExplainabilityJobDefinitions",
         "JobDefinitionSummaries",
-        "MonitoringJobDefinitionArn",
+        "MonitoringJobDefinitionArn"
     ),
-    arn(
-        "ListModelPackages",
-        "ModelPackageSummaryList",
-        "ModelPackageArn",
-    )
-    .query(&["ModelPackageGroupName"]),
-    arn(
+    Arn("ListModelPackages", "ModelPackageSummaryList", "ModelPackageArn")
+        .query(&["ModelPackageGroupName"]),
+    Arn(
         "ListModelQualityJobDefinitions",
         "JobDefinitionSummaries",
-        "MonitoringJobDefinitionArn",
+        "MonitoringJobDefinitionArn"
     ),
-    arn(
+    Arn(
         "ListMonitoringSchedules",
         "MonitoringScheduleSummaries",
-        "MonitoringScheduleArn",
+        "MonitoringScheduleArn"
     ),
-    correlated(
+    Correlated(
         "ListModelCardVersions",
         "ModelCardVersionSummaryList",
         "ModelCardName",
-        &["ModelCardVersion"],
+        &["ModelCardVersion"]
     )
-    .input(&[Input::Parent(
-        "ModelCardName",
-        "ListModelCards",
-        "ModelCardName",
-    )]),
-];
+    .input(&[Input::Parent("ModelCardName", "ListModelCards", "ModelCardName")]),
+};

@@ -147,12 +147,9 @@ pub struct FindingEvidence {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl FindingEvidence {
-    pub const fn finding_id(&self) -> Option<StableId> {
-        self.finding_id
-    }
-
-    pub const fn observation_key(&self) -> Option<ObservationKey> {
-        self.observation_key
+    read_fields! {
+        const_value finding_id: Option<StableId>;
+        const_value observation_key: Option<ObservationKey>;
     }
 
     #[cfg_attr(flux, flux::sig(fn(&self) -> EvidenceAvailability{availability:

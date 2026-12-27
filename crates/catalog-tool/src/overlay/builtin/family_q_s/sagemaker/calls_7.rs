@@ -1,63 +1,57 @@
-use super::super::construction::{Input, Inventory, arn, correlated, key};
+use super::super::construction::{Input, Inventory};
 
-pub(super) const CALLS: &[Inventory] = &[
-    arn(
+pub(super) const CALLS: &[Inventory] = inventory_calls! {
+    Arn(
         "ListCodeRepositories",
         "CodeRepositorySummaryList",
-        "CodeRepositoryArn",
+        "CodeRepositoryArn"
     ),
-    arn(
+    Arn(
         "ListInferenceRecommendationsJobs",
         "InferenceRecommendationsJobs",
-        "JobArn",
+        "JobArn"
     ),
-    key("ListApps", "Apps", &["DomainId", "AppType", "AppName"]).query(&[
-        "DomainId",
-        "UserProfileName",
-        "SpaceName",
-    ]),
-    correlated(
+    Key("ListApps", "Apps", &["DomainId", "AppType", "AppName"])
+        .query(&["DomainId", "UserProfileName", "SpaceName"]),
+    Correlated(
         "ListAliases",
         "SageMakerImageVersionAliases",
         "ImageName",
-        &["$"],
+        &["$"]
     )
     .input(&[Input::Parent("ImageName", "ListImages", "ImageName")]),
-    correlated(
+    Correlated(
         "ListCandidatesForAutoMLJob",
         "Candidates",
         "AutoMLJobName",
-        &["CandidateName"],
+        &["CandidateName"]
     )
     .input(&[Input::Parent(
         "AutoMLJobName",
         "ListAutoMLJobs",
-        "AutoMLJobName",
+        "AutoMLJobName"
     )]),
-    key("ListClusterEvents", "Events", &["ClusterName", "EventId"])
+    Key("ListClusterEvents", "Events", &["ClusterName", "EventId"])
         .input(&[Input::Parent("ClusterName", "ListClusters", "ClusterName")])
         .query(&["ClusterName"]),
-    key("ListClusterExtensions", "Extensions", &["ExtensionArn"]).input(&[Input::Parent(
-        "ClusterArn",
-        "ListClusters",
-        "ClusterArn",
-    )]),
-    correlated(
+    Key("ListClusterExtensions", "Extensions", &["ExtensionArn"])
+        .input(&[Input::Parent("ClusterArn", "ListClusters", "ClusterArn")]),
+    Correlated(
         "DescribeTrainingPlanExtensionHistory",
         "TrainingPlanExtensions",
         "TrainingPlanArn",
-        &["TrainingPlanExtensionOfferingId"],
+        &["TrainingPlanExtensionOfferingId"]
     )
     .input(&[Input::Parent(
         "TrainingPlanArn",
         "ListTrainingPlans",
-        "TrainingPlanArn",
+        "TrainingPlanArn"
     )]),
-    correlated(
+    Correlated(
         "ListClusterNodes",
         "ClusterNodeSummaries",
         "ClusterName",
-        &["InstanceId"],
+        &["InstanceId"]
     )
     .input(&[Input::Parent("ClusterName", "ListClusters", "ClusterName")]),
-];
+};

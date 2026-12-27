@@ -26,48 +26,33 @@ reviewed_service! {
             regional!(ListVpcConnections => "VpcConnections", arn(
                 "VpcConnectionArn", "TargetClusterArn"
             ), policy::NEXT)?,
-            (
-                "ListClientVpcConnections",
-                listing!(
-                    "ClientVpcConnections", policy::arn("VpcConnectionArn")?, policy::NEXT,
-                    &["VpcConnectionArn", "Owner", "State"],
-                    bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
-                )?,
+            listing!(ListClientVpcConnections =>
+                "ClientVpcConnections", policy::arn("VpcConnectionArn")?, policy::NEXT,
+                &["VpcConnectionArn", "Owner", "State"],
+                bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
             ),
-            (
-                "ListClusterOperationsV2",
-                listing!(
-                    "ClusterOperationInfoList", policy::arn("OperationArn")?, policy::NEXT,
-                    &["OperationArn", "ClusterArn", "OperationType", "OperationState"],
-                    bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
-                )?,
+            listing!(ListClusterOperationsV2 =>
+                "ClusterOperationInfoList", policy::arn("OperationArn")?, policy::NEXT,
+                &["OperationArn", "ClusterArn", "OperationType", "OperationState"],
+                bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
             ),
-            (
-                "ListTopics",
-                listing!(
-                    "Topics", policy::arn("TopicArn")?, policy::NEXT,
-                    &["TopicArn", "TopicName"],
-                    bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
-                )?,
+            listing!(ListTopics =>
+                "Topics", policy::arn("TopicArn")?, policy::NEXT,
+                &["TopicArn", "TopicName"],
+                bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
             ),
-            (
-                "ListChannels",
-                listing!(
-                    "Channels", policy::arn("ChannelArn")?, policy::NEXT,
-                    &["ChannelArn", "ChannelName"],
-                    bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
-                )?,
+            listing!(ListChannels =>
+                "Channels", policy::arn("ChannelArn")?, policy::NEXT,
+                &["ChannelArn", "ChannelName"],
+                bind: ("ClusterArn", "ListClustersV2", "ClusterArn"),
             ),
-            (
-                "ListConfigurationRevisions",
-                listing!(
-                    "Revisions", Identity::CorrelatedKey(vec![
-                        IdentityField::Request(MemberPath::new("Arn")?),
-                        IdentityField::Selected(MemberPath::new("Revision")?),
-                    ]), policy::NEXT,
-                    &["Revision"],
-                    bind: ("Arn", "ListConfigurations", "Arn"),
-                )?,
+            listing!(ListConfigurationRevisions =>
+                "Revisions", Identity::CorrelatedKey(vec![
+                    IdentityField::Request(MemberPath::new("Arn")?),
+                    IdentityField::Selected(MemberPath::new("Revision")?),
+                ]), policy::NEXT,
+                &["Revision"],
+                bind: ("Arn", "ListConfigurations", "Arn"),
             ),
         ];
         approved

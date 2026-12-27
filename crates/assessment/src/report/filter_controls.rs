@@ -169,15 +169,11 @@ fn build_controls<'data, 'selection>(
     }
     for item in metadata {
         if let Some(service) = item.service() {
-            services
-                .try_reserve(1)
-                .map_err(|_| FilterError::Allocation)?;
+            services.try_reserve(1)?;
             services.push(service.as_str());
         }
         if let Some(lifecycle) = item.lifecycle() {
-            lifecycles
-                .try_reserve(1)
-                .map_err(|_| FilterError::Allocation)?;
+            lifecycles.try_reserve(1)?;
             lifecycles.push(lifecycle.as_str());
         }
     }
@@ -224,13 +220,9 @@ fn add_resource_options<'data>(
     accounts: &mut Vec<&'data str>,
     regions: &mut Vec<&'data str>,
 ) -> Result<(), FilterError> {
-    accounts
-        .try_reserve(1)
-        .map_err(|_| FilterError::Allocation)?;
+    accounts.try_reserve(1)?;
     accounts.push(resource.account.as_str());
-    regions
-        .try_reserve(1)
-        .map_err(|_| FilterError::Allocation)?;
+    regions.try_reserve(1)?;
     regions.push(resource.region.as_str());
     Ok(())
 }
@@ -241,17 +233,11 @@ fn add_scope_options<'data>(
     regions: &mut Vec<&'data str>,
     services: &mut Vec<&'data str>,
 ) -> Result<(), FilterError> {
-    accounts
-        .try_reserve(1)
-        .map_err(|_| FilterError::Allocation)?;
+    accounts.try_reserve(1)?;
     accounts.push(scope.account().as_str());
-    regions
-        .try_reserve(1)
-        .map_err(|_| FilterError::Allocation)?;
+    regions.try_reserve(1)?;
     regions.push(scope.region().as_str());
-    services
-        .try_reserve(1)
-        .map_err(|_| FilterError::Allocation)?;
+    services.try_reserve(1)?;
     services.push(scope.service().as_str());
     Ok(())
 }

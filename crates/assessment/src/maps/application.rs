@@ -36,12 +36,9 @@ pub struct ApplicationMembershipEdge<'a> {
 }
 
 impl<'a> ApplicationMembershipEdge<'a> {
-    pub fn group(&self) -> &'a ApplicationGroup {
-        self.group
-    }
-
-    pub fn member(&self) -> &'a ApplicationMember {
-        self.member
+    read_fields! {
+        value group: &'a ApplicationGroup;
+        value member: &'a ApplicationMember;
     }
 
     pub fn resource(&self) -> &'a ResourceKey {
@@ -182,12 +179,9 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         Ok(())
     }
 
-    pub fn graph(&self) -> &CanonicalGraph<'data> {
-        self.graph
-    }
-
-    pub fn grouping(&self) -> &ApplicationGroupingOutcome {
-        &self.grouping
+    read_fields! {
+        value graph: &CanonicalGraph<'data>;
+        borrow grouping: &ApplicationGroupingOutcome;
     }
 
     pub fn groups(&self) -> &[ApplicationGroup] {

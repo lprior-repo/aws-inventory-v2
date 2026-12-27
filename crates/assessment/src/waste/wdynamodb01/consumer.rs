@@ -516,12 +516,7 @@ pub type SavingsOutcome = live_consumer::SavingsOutcome<NotAssessedReason>;
 
 live_consumer::impl_outcome_from_classification!(Classification, SavingsOutcome);
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct SavingsRecommendation<'view> {
-    pub check: CheckId,
-    pub finding: FindingView<'view>,
-    pub outcome: SavingsOutcome,
-}
+crate::waste::live_consumer::savings_recommendation!();
 
 live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation, priced);
 

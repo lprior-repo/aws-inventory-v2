@@ -162,6 +162,8 @@ pub enum CapacityInventoryError {
     EdgeIndex(#[from] EdgeIndexError),
 }
 
+reserve_error!(CapacityInventoryError => Allocation);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CapacityScopeCoverage {
     account: AccountId,
@@ -433,20 +435,14 @@ fn derive_capacity_inventory_bound<'observation>(
         evidenced_count,
         duplicate_count,
     } = unique_capacity_resources(observations, fields, snapshot, &mut coverage)?;
-    unresolved
-        .try_reserve(census_unresolved.len())
-        .map_err(|_| CapacityInventoryError::Allocation)?;
+    unresolved.try_reserve(census_unresolved.len())?;
     unresolved.extend(census_unresolved);
     let outcome_count = relationships
         .len()
         .checked_mul(2)
         .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-    unresolved
-        .try_reserve(outcome_count)
-        .map_err(|_| CapacityInventoryError::Allocation)?;
-    measurement_issues
-        .try_reserve(outcome_count)
-        .map_err(|_| CapacityInventoryError::Allocation)?;
+    unresolved.try_reserve(outcome_count)?;
+    measurement_issues.try_reserve(outcome_count)?;
     let mut relationship_issues =
         crate::try_vec(outcome_count, CapacityInventoryError::Allocation)?;
     let mut measures = Vec::new();

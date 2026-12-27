@@ -1,6 +1,24 @@
+use super::lowering::{cursor, operations, plan};
+use super::path;
+use crate::overlay::{FixedValue, Identity, IdentityChoice, IdentityLeaf, RequestRouting};
+
 super::lowering::reviewed_service! {
     "s3", "2026-11-15", "Automated Sol model review; no human approval";
-    plans [part_0, part_2];
+    plans operations! {
+        "ListBuckets" => plan!(
+            Enumerate Account "Buckets", Identity::Template("arn:{partition}:s3:::{Name}".to_owned()), cursor("ContinuationToken", "ContinuationToken")?,
+            routing: RequestRouting::S3,
+            queryable: vec![path("Name")?, path("BucketRegion")?, path("CreationDate")?],
+            fixed: [(path("MaxBuckets")?, FixedValue::Integer(10000))]
+                    .into_iter()
+                    .collect()),
+        "ListDirectoryBuckets" => plan!(Enumerate Region "Buckets", Identity::Choice(IdentityChoice::PreferArn {
+            path: path("BucketArn")?, fallback: IdentityLeaf::Key(vec![path("Name")?]),
+            review: "ListDirectoryBuckets returns caller-owned regional directory buckets; BucketArn is optional and Name is the regional bucket identity. BucketRegion is not populated for this operation.".to_owned(),
+        }), cursor("ContinuationToken", "ContinuationToken")?,
+            routing: RequestRouting::S3ExpressControl,
+            queryable: vec![path("Name")?, path("BucketArn")?]),
+    }?;
     deny {
         Content => [
             GetObject, GetObjectAcl, GetObjectAnnotation, GetObjectAttributes, GetObjectLegalHold,

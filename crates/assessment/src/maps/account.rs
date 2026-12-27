@@ -86,12 +86,9 @@ impl<'a> AccountSnapshot<'a> {
         self.coverage == AccountCoverage::Complete
     }
 
-    pub fn resources(&self) -> &[&'a ResourceKey] {
-        &self.resources
-    }
-
-    pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
-        &self.edges
+    read_fields! {
+        borrow resources: &[&'a ResourceKey];
+        borrow edges: &[&'a ReferenceOutcome<'a>];
     }
 
     pub fn child_scopes(&self) -> &[&'a (ScopeKey, ScopeOutcome)] {

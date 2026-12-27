@@ -319,12 +319,9 @@ impl UsageQuantity {
         Ok(Self { unit, amount })
     }
 
-    pub const fn unit(self) -> Unit {
-        self.unit
-    }
-
-    pub const fn amount(self) -> DecimalScaled {
-        self.amount
+    read_fields! {
+        const_take unit: Unit;
+        const_take amount: DecimalScaled;
     }
 }
 impl PriceDate {
@@ -358,37 +355,20 @@ impl PriceDate {
 }
 
 impl Rate {
-    pub const fn new(amount: Money, unit: Unit, rate_date: PriceDate) -> Self {
-        Self {
-            amount,
-            unit,
-            rate_date,
-        }
-    }
+    new_from_fields!(pub const (amount: Money, unit: Unit, rate_date: PriceDate));
 
-    pub const fn amount(self) -> Money {
-        self.amount
-    }
-
-    pub const fn unit(self) -> Unit {
-        self.unit
-    }
-
-    pub const fn rate_date(self) -> PriceDate {
-        self.rate_date
+    read_fields! {
+        const_take amount: Money;
+        const_take unit: Unit;
+        const_take rate_date: PriceDate;
     }
 }
 
 impl PricedAmount {
-    pub const fn unit(self) -> Unit {
-        self.unit
-    }
-    pub const fn amount(self) -> Money {
-        self.amount
-    }
-
-    pub const fn rate_date(self) -> PriceDate {
-        self.rate_date
+    read_fields! {
+        const_take unit: Unit;
+        const_take amount: Money;
+        const_take rate_date: PriceDate;
     }
 }
 

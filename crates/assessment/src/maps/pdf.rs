@@ -68,6 +68,8 @@ pub enum PdfError {
     Encoder(#[from] EncoderError),
 }
 
+reserve_error!(PdfError => Allocation);
+
 pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u8>, PdfError> {
     let layout = layout_graph(graph)?;
     let line_count = layout
@@ -104,8 +106,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             .and_then(|n| n.checked_add(40))
             .ok_or(PdfError::SizeOverflow)?;
         let mut line = String::new();
-        line.try_reserve_exact(capacity)
-            .map_err(|_| PdfError::Allocation)?;
+        line.try_reserve_exact(capacity)?;
         write!(
             &mut line,
             "NODE {id} {} / {} / {} / {} at {},{}",
@@ -159,8 +160,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             .and_then(|n| n.checked_add(48))
             .ok_or(PdfError::SizeOverflow)?;
         let mut line = String::new();
-        line.try_reserve_exact(capacity)
-            .map_err(|_| PdfError::Allocation)?;
+        line.try_reserve_exact(capacity)?;
         write!(&mut line, "EDGE {edge_index} {status} {}", edge.relation())
             .map_err(|_| PdfError::Allocation)?;
         let vector = layout.routes().get(edge_index).and_then(|route| {
@@ -207,8 +207,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             .and_then(|n| n.checked_add(96))
             .ok_or(PdfError::SizeOverflow)?;
         let mut line = String::new();
-        line.try_reserve_exact(capacity)
-            .map_err(|_| PdfError::Allocation)?;
+        line.try_reserve_exact(capacity)?;
         write!(
             &mut line,
             "EVIDENCE {evidence_index} period={} stable-id=",
@@ -228,9 +227,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
     }
     if lines.is_empty() {
         let mut empty = String::new();
-        empty
-            .try_reserve_exact("EMPTY INVENTORY MAP".len())
-            .map_err(|_| PdfError::Allocation)?;
+        empty.try_reserve_exact("EMPTY INVENTORY MAP".len())?;
         empty.push_str("EMPTY INVENTORY MAP");
         lines.push(StyledPdfLine::regular(empty).positioned(map_text_position(0)?));
     }
@@ -267,8 +264,7 @@ fn push_map_line(
         }
         let chunk = remaining.get(..end).ok_or(PdfError::SceneLimitExceeded)?;
         let mut part = String::new();
-        part.try_reserve_exact(end)
-            .map_err(|_| PdfError::Allocation)?;
+        part.try_reserve_exact(end)?;
         part.push_str(chunk);
         let position = map_text_position(lines.len())?;
         let styled = if evidence {
@@ -277,7 +273,7 @@ fn push_map_line(
             StyledPdfLine::regular(part)
         }
         .positioned(position);
-        lines.try_reserve(1).map_err(|_| PdfError::Allocation)?;
+        lines.try_reserve(1)?;
         lines.push(if first {
             if let Some(vector) = vector {
                 styled.with_vector(vector)

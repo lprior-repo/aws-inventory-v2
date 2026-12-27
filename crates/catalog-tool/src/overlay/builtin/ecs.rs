@@ -1,6 +1,66 @@
+use super::lowering::{arn, cursor, from_binding, keys, operations, plan};
+use super::path;
+use crate::overlay::{ExecutionBranch, FixedValue, MemberPath, NameError, Paginator, Scope};
+
 super::lowering::reviewed_service! {
     "ecs", "2026-11-15", "Automated Sol model review; no human approval";
-    plans [part_0, part_1];
+    plans operations! {
+        "ListAccountSettings" => plan!(
+            Enumerate Region "settings", keys(&["principalArn", "name"])?, cursor("nextToken", "nextToken")?,
+            page_size: Some(10),
+            fixed: [(path("effectiveSettings")?, FixedValue::Boolean(true))].into_iter().collect()),
+        "ListDaemonTaskDefinitions" => plan!(
+            Enumerate Region "daemonTaskDefinitions", arn("arn")?, cursor("nextToken", "nextToken")?,
+            fixed: [(path("maxResults")?, FixedValue::Integer(100))].into_iter().collect()),
+        "ListGatewayClusterAssociations" => plan!(
+            Enumerate Region "gatewayClusterAssociations", keys(&["gatewayArn", "clusterArn"])?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100)),
+        "ListGatewayRoutes" => plan!(
+            Enumerate Region "gatewayRoutes", arn("gatewayRouteArn")?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100)),
+        "ListGateways" => plan!(
+            Enumerate Region "gateways", arn("gatewayArn")?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100)),
+        "DescribeGateway" => plan!(Expand Region "gateway", arn("gatewayArn")?, Paginator::None,
+            tags: Some(path("tags")?),
+            exclude_from_hash: vec![path("updatedAt")?],
+            bind: from_binding("gateway", "ListGateways", "gatewayArn")?),
+        "DescribeGatewayRoute" => plan!(Expand Region "gatewayRoute", arn("gatewayRouteArn")?, Paginator::None,
+            bind: from_binding("gatewayRouteArn", "ListGatewayRoutes", "gatewayRouteArn")?),
+        "DescribeDaemon" => plan!(Expand Region "daemon", arn("daemonArn")?, Paginator::None,
+            exclude_from_hash: vec![path("updatedAt")?],
+            bind: from_binding("daemonArn", "ListDaemons", "daemonArn")?),
+        "ListAttributes" => plan!(
+            Enumerate Region "attributes", keys(&["targetId", "name"])?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100),
+            bind: from_binding("cluster", "ListClusters", "$")?,
+            fixed: [(path("targetType")?, FixedValue::String("container-instance".to_owned()))].into_iter().collect()),
+        "ListClusters" => plan!(Enumerate Region "clusterArns", arn("$")?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100)),
+        "ListContainerInstances" => plan!(
+            Enumerate Region "containerInstanceArns", arn("$")?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100),
+            bind: from_binding("cluster", "ListClusters", "$")?),
+        "ListDaemonDeployments" => plan!(
+            Enumerate Region "daemonDeployments", arn("daemonDeploymentArn")?, cursor("nextToken", "nextToken")?,
+            bind: from_binding("daemonArn", "ListDaemons", "daemonArn")?,
+            fixed: [(path("maxResults")?, FixedValue::Integer(100))].into_iter().collect()),
+        "ListDaemons" => plan!(
+            Enumerate Region "daemonSummariesList", arn("daemonArn")?, cursor("nextToken", "nextToken")?,
+            bind: from_binding("clusterArn", "ListClusters", "$")?,
+            fixed: [(path("maxResults")?, FixedValue::Integer(100))].into_iter().collect()),
+        "ListServices" => plan!(Enumerate Region "serviceArns", arn("$")?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100),
+            bind: from_binding("cluster", "ListClusters", "$")?),
+        "ListTaskDefinitionFamilies" => plan!(
+            Enumerate Region "families", keys(&["$"])?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100)),
+        "ListTaskDefinitions" => plan!(
+            Enumerate Region "taskDefinitionArns", arn("$")?, cursor("nextToken", "nextToken")?,
+            page_size: Some(100),
+            fixed: [(path("sort")?, FixedValue::String("ASC".to_owned()))].into_iter().collect(),
+            branches: task_definition_status_branches()?),
+    }?;
     deny {
         Content => [
             DescribeDaemonTaskDefinition, DescribeExpressGatewayService, DescribeTaskDefinition,
@@ -43,4 +103,26 @@ super::lowering::reviewed_service! {
         "ListTagsForResource" => "Required resourceArn needs a reviewed heterogeneous resource source and output tags contains only key/value, without the resource ARN. Need parent-context identity/tag enrichment rather than treating tag keys as independent region-wide resources or overwriting the parent resource.",
         "ListTasks" => "Scalar taskArns is now representable, but complete discovery needs RUNNING/STOPPED desiredStatus fanout and retained cluster context. Current fixed inputs cannot express a status-product plan; PENDING is modeled but never a desired status. DescribeTasks remains content-denied because overrides returns plaintext environment/command content.",
     }
+}
+
+fn task_definition_status_branches() -> Result<Vec<ExecutionBranch>, NameError> {
+    ["ACTIVE", "INACTIVE", "DELETE_IN_PROGRESS"]
+        .into_iter()
+        .map(|status| {
+            Ok(ExecutionBranch {
+                discriminator: status.to_owned(),
+                fixed: [(
+                    MemberPath::new("status")?,
+                    FixedValue::String(status.to_owned()),
+                )]
+                .into_iter()
+                .collect(),
+                bind: Default::default(),
+                emission: None,
+                row_policy: None,
+                scope: Scope::Region,
+                request_region: None,
+            })
+        })
+        .collect()
 }

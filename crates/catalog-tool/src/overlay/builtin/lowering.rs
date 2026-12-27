@@ -163,16 +163,14 @@ pub(super) fn denied(reason: DenyReason) -> OperationOverlay {
 }
 
 pub(super) type Operation = (&'static str, OperationOverlay);
-pub(super) type Plans = fn() -> Result<Vec<Operation>, NameError>;
+type Plan = (&'static str, fn() -> Result<OperationOverlay, NameError>);
 
-pub(super) fn collect_plans(plans: &[Plans]) -> Result<Vec<Operation>, NameError> {
-    let Some((first, rest)) = plans.split_first() else {
-        return Ok(Vec::new());
-    };
-    rest.iter().try_fold(first()?, |mut entries, build| {
-        entries.extend(build()?);
-        Ok(entries)
-    })
+pub(super) fn build_operations(plans: &[Plan]) -> Result<Vec<Operation>, NameError> {
+    let mut operations = Vec::with_capacity(plans.len());
+    for &(name, build) in plans {
+        operations.push((name, build()?));
+    }
+    Ok(operations)
 }
 
 pub(super) fn keys(fields: &[&str]) -> Result<Identity, NameError> {
@@ -197,7 +195,7 @@ pub(super) fn from_binding(
 
 macro_rules! operations {
     ($($name:literal => $policy:expr,)+) => {
-        vec![$(($name, $policy)),+]
+        $crate::overlay::builtin::lowering::build_operations(&[$(($name, || Ok($policy))),+])
     };
 }
 
@@ -226,16 +224,14 @@ pub(super) use {model_deferrals, operations, plan};
 
 macro_rules! reviewed_service {
     ($name:literal, $date:literal, $reviewer:literal;
-        plans [$($part:ident),+];
+        plans $plans:expr;
         deny { $($reason:ident => [$($denied:ident),+ $(,)?],)* }
         defer { $($deferred:literal => $detail:literal,)* }
     ) => {
-        $(mod $part;)+
-
         pub(super) fn overlay() -> Result<$crate::overlay::ServiceOverlay, $crate::overlay::NameError> {
             $crate::overlay::builtin::lowering::reviewed(
                 $name, $date, $reviewer,
-                &[$($part::operations),+],
+                $plans,
                 &[$(($crate::classes::DenyReason::$reason, &[$(stringify!($denied)),+])),*],
                 &[$(($deferred, $detail)),*],
             )
@@ -249,11 +245,10 @@ pub(super) fn reviewed(
     name: &str,
     date: &str,
     reviewer: &str,
-    plans: &[Plans],
+    mut operations: Vec<Operation>,
     denials: &[(DenyReason, &[&'static str])],
     deferrals: &[(&'static str, &str)],
 ) -> Result<crate::overlay::ServiceOverlay, NameError> {
-    let mut operations = collect_plans(plans)?;
     for &(reason, names) in denials {
         operations.extend(names.iter().map(|&operation| (operation, denied(reason))));
     }

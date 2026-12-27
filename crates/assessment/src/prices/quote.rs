@@ -85,12 +85,9 @@ pub struct ResolvedItemRate<'index, 'query> {
 }
 
 impl<'index, 'query> ResolvedItemRate<'index, 'query> {
-    pub const fn candidate(self) -> RateCandidate<'query> {
-        self.candidate
-    }
-
-    pub const fn resolved(self) -> ResolvedRate<'index> {
-        self.resolved
+    read_fields! {
+        const_take candidate: RateCandidate<'query>;
+        const_take resolved: ResolvedRate<'index>;
     }
 
     pub const fn source(self) -> &'index PriceIndex {

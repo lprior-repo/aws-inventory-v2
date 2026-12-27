@@ -19,9 +19,7 @@ fn pdf_text_bounded(value: &str, field: &'static str, maximum: usize) -> Result<
             .ok_or(PdfError::TooManyBytes)
     })?;
     let mut output = String::new();
-    output
-        .try_reserve_exact(encoded_length)
-        .map_err(|_| PdfError::Allocation)?;
+    output.try_reserve_exact(encoded_length)?;
     for character in value.chars() {
         if character.is_ascii_graphic() || character == ' ' {
             output.push(character);
@@ -67,7 +65,7 @@ pub(super) fn push_line(lines: &mut Vec<String>, line: &str) -> Result<(), PdfEr
     if !line_fits(&normalized) {
         return push_wrapped(lines, &normalized);
     }
-    lines.try_reserve(1).map_err(|_| PdfError::Allocation)?;
+    lines.try_reserve(1)?;
     lines.push(normalized);
     Ok(())
 }
@@ -92,17 +90,11 @@ fn push_wrapped_normalized(
     prefix: &str,
 ) -> Result<(), PdfError> {
     let mut current = String::new();
-    current
-        .try_reserve_exact(LINE_WIDTH_UNITS / 500)
-        .map_err(|_| PdfError::Allocation)?;
-    current
-        .try_reserve(prefix.len())
-        .map_err(|_| PdfError::Allocation)?;
+    current.try_reserve_exact(LINE_WIDTH_UNITS / 500)?;
+    current.try_reserve(prefix.len())?;
     current.push_str(prefix);
     for word in text.split_ascii_whitespace() {
-        current
-            .try_reserve(word.len())
-            .map_err(|_| PdfError::Allocation)?;
+        current.try_reserve(word.len())?;
         let word_width = line_width(word).ok_or(PdfError::TooManyBytes)?;
         let current_width = line_width(&current).ok_or(PdfError::TooManyBytes)?;
         let separator = usize::from(!current.is_empty() && !current.ends_with(' '));
@@ -113,7 +105,7 @@ fn push_wrapped_normalized(
             .ok_or(PdfError::TooManyBytes)?;
         if word_width > LINE_WIDTH_UNITS {
             if separator == 1 {
-                current.try_reserve(1).map_err(|_| PdfError::Allocation)?;
+                current.try_reserve(1)?;
                 current.push(' ');
             }
             push_long_word(lines, &mut current, word, LINE_WIDTH_UNITS)?;
@@ -158,11 +150,9 @@ fn flush_line(lines: &mut Vec<String>, current: &mut String) -> Result<(), PdfEr
     if lines.len() >= PAGE_LINES * MAX_PDF_PAGES {
         return Err(PdfError::TooManyPages);
     }
-    lines.try_reserve(1).map_err(|_| PdfError::Allocation)?;
+    lines.try_reserve(1)?;
     lines.push(std::mem::take(current));
-    current
-        .try_reserve_exact(LINE_WIDTH_UNITS / 500)
-        .map_err(|_| PdfError::Allocation)?;
+    current.try_reserve_exact(LINE_WIDTH_UNITS / 500)?;
     Ok(())
 }
 

@@ -329,16 +329,10 @@ impl Window {
         })
     }
 
-    pub fn start_ms(&self) -> i64 {
-        self.start_ms
-    }
-
-    pub fn end_ms(&self) -> i64 {
-        self.end_ms
-    }
-
-    pub fn bucket_ms(&self) -> i64 {
-        self.bucket_ms
+    read_fields! {
+        value start_ms: i64;
+        value end_ms: i64;
+        value bucket_ms: i64;
     }
 
     pub fn bucket_count(&self) -> u32 {

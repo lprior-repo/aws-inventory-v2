@@ -4,19 +4,13 @@ reviewed_service! {
     "kinesis", vec![
         regional!(ListStreams => "StreamSummaries", arn("StreamARN"), policy::NEXT)?,
         regional!(ListChannels => "ChannelSummaries", arn("ChannelARN"), policy::NEXT)?,
-        (
-            "ListStreamConsumers",
-            listing!(
-                "Consumers", policy::arn("ConsumerARN")?, policy::NEXT, &["ConsumerARN"],
-                bind: ("StreamARN", "ListStreams", "StreamARN"),
-            )?,
+        listing!(ListStreamConsumers =>
+            "Consumers", policy::arn("ConsumerARN")?, policy::NEXT, &["ConsumerARN"],
+            bind: ("StreamARN", "ListStreams", "StreamARN"),
         ),
-        (
-            "DescribeStreamSummary",
-            listing!(
-                "StreamDescriptionSummary", policy::arn("StreamARN")?, None, &["StreamARN"],
-                bind: ("StreamARN", "ListStreams", "StreamARN"),
-            )?,
+        listing!(DescribeStreamSummary =>
+            "StreamDescriptionSummary", policy::arn("StreamARN")?, None, &["StreamARN"],
+            bind: ("StreamARN", "ListStreams", "StreamARN"),
         ),
     ];
     defer "Stream/channel summaries, stream-bound consumers and stream-summary detail are metadata. Record retrieval/iterators are denied. Remaining shards, policies and tag traversal are not approved." => [

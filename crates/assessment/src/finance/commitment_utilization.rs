@@ -118,12 +118,9 @@ pub struct ExactRatio {
 }
 
 impl ExactRatio {
-    pub const fn numerator(self) -> i128 {
-        self.numerator
-    }
-
-    pub const fn denominator(self) -> i128 {
-        self.denominator
+    read_fields! {
+        const_take numerator: i128;
+        const_take denominator: i128;
     }
 }
 

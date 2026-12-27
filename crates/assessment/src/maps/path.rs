@@ -101,6 +101,8 @@ pub enum PathError {
     TraversalInvariant,
 }
 
+reserve_error!(PathError => Allocation);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Path<'a> {
     nodes: Vec<&'a ResourceKey>,
@@ -115,11 +117,9 @@ impl<'a> Path<'a> {
         Self { nodes, edges }
     }
 
-    pub fn nodes(&self) -> &[&'a ResourceKey] {
-        &self.nodes
-    }
-    pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
-        &self.edges
+    read_fields! {
+        borrow nodes: &[&'a ResourceKey];
+        borrow edges: &[&'a ReferenceOutcome<'a>];
     }
 }
 
@@ -557,9 +557,7 @@ impl<'g, 'a> SearchState<'g, 'a> {
             self.truncation = Some(PathBound::Visits);
             return Ok(());
         }
-        self.unresolved
-            .try_reserve(1)
-            .map_err(|_| PathError::Allocation)?;
+        self.unresolved.try_reserve(1)?;
         let mut prefix_nodes = reserve_vec(self.node_path.len())?;
         prefix_nodes.extend_from_slice(&self.node_path);
         let mut prefix_edges = reserve_vec(self.edge_path.len())?;
@@ -600,9 +598,7 @@ impl<'g, 'a> SearchState<'g, 'a> {
         if !route_step_matches(source, target, edge) {
             return Err(PathError::TraversalInvariant);
         }
-        self.paths
-            .try_reserve(1)
-            .map_err(|_| PathError::Allocation)?;
+        self.paths.try_reserve(1)?;
         let mut nodes = reserve_vec(
             self.node_path
                 .len()
@@ -633,15 +629,9 @@ impl<'g, 'a> SearchState<'g, 'a> {
         if !route_step_matches(source, node, edge) {
             return Err(PathError::TraversalInvariant);
         }
-        self.frames
-            .try_reserve(1)
-            .map_err(|_| PathError::Allocation)?;
-        self.node_path
-            .try_reserve(1)
-            .map_err(|_| PathError::Allocation)?;
-        self.edge_path
-            .try_reserve(1)
-            .map_err(|_| PathError::Allocation)?;
+        self.frames.try_reserve(1)?;
+        self.node_path.try_reserve(1)?;
+        self.edge_path.try_reserve(1)?;
         let (start, end) = outgoing_edge_range(self.graph.edges(), node);
         self.consume_node(node_index)?;
         self.frames.push(SearchFrame {

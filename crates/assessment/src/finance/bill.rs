@@ -93,12 +93,9 @@ impl BillSourceEvidence {
         self.source_identity.checksum()
     }
 
-    pub const fn first_source_row_index(self) -> usize {
-        self.first_source_row_index
-    }
-
-    pub const fn source_row_count(self) -> usize {
-        self.source_row_count
+    read_fields! {
+        const_take first_source_row_index: usize;
+        const_take source_row_count: usize;
     }
 }
 
@@ -153,24 +150,18 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
         })
     }
 
-    pub const fn file_id(&self) -> &'rows str {
-        self.file_id
-    }
-
-    pub const fn source_identity(&self) -> BillSourceIdentity {
-        self.source_identity
+    read_fields! {
+        const_value file_id: &'rows str;
+        const_value source_identity: BillSourceIdentity;
     }
 
     pub const fn content_checksum(&self) -> [u8; 32] {
         self.source_identity.checksum()
     }
 
-    pub fn lines(&self) -> &[Cur2Line<'data>] {
-        &self.lines
-    }
-
-    pub fn source_row_numbers(&self) -> &[usize] {
-        &self.source_row_numbers
+    read_fields! {
+        borrow lines: &[Cur2Line<'data>];
+        borrow source_row_numbers: &[usize];
     }
 }
 
@@ -188,36 +179,15 @@ pub struct BillKey<'a> {
 }
 
 impl<'a> BillKey<'a> {
-    pub const fn payer_account(self) -> &'a str {
-        self.payer_account
-    }
-
-    pub const fn usage_account(self) -> Option<&'a str> {
-        self.usage_account
-    }
-
-    pub const fn region(self) -> &'a str {
-        self.region
-    }
-
-    pub const fn service(self) -> &'a str {
-        self.service
-    }
-
-    pub const fn usage(self) -> &'a str {
-        self.usage
-    }
-
-    pub const fn period(self) -> BillingPeriod<'a> {
-        self.period
-    }
-
-    pub const fn currency(self) -> Currency {
-        self.currency
-    }
-
-    pub const fn resource_id(self) -> Option<&'a str> {
-        self.resource_id
+    read_fields! {
+        const_take payer_account: &'a str;
+        const_take usage_account: Option<&'a str>;
+        const_take region: &'a str;
+        const_take service: &'a str;
+        const_take usage: &'a str;
+        const_take period: BillingPeriod<'a>;
+        const_take currency: Currency;
+        const_take resource_id: Option<&'a str>;
     }
 }
 
@@ -233,20 +203,11 @@ pub struct BillTotal<'a> {
 }
 
 impl<'a> BillTotal<'a> {
-    pub const fn key(self) -> BillKey<'a> {
-        self.key
-    }
-
-    pub const fn charges(self) -> Money {
-        self.charges
-    }
-
-    pub const fn credits(self) -> Money {
-        self.credits
-    }
-
-    pub const fn net(self) -> Money {
-        self.net
+    read_fields! {
+        const_take key: BillKey<'a>;
+        const_take charges: Money;
+        const_take credits: Money;
+        const_take net: Money;
     }
 }
 
@@ -268,20 +229,11 @@ impl<'id, 'data> BillContribution<'id, 'data> {
         self.source_line.amount()
     }
 
-    pub const fn source_line(self) -> Cur2Line<'data> {
-        self.source_line
-    }
-
-    pub const fn source_file_id(self) -> &'id str {
-        self.source_file_id
-    }
-
-    pub const fn source_file_index(self) -> usize {
-        self.source_file_index
-    }
-
-    pub const fn source_line_index(self) -> usize {
-        self.source_line_index
+    read_fields! {
+        const_take source_line: Cur2Line<'data>;
+        const_take source_file_id: &'id str;
+        const_take source_file_index: usize;
+        const_take source_line_index: usize;
     }
 }
 
@@ -309,20 +261,11 @@ impl<'id, 'data> BillReconciliation<'id, 'data> {
         BillCalculationStatus::ProvisionalUnverified
     }
 
-    pub const fn line_count(&self) -> usize {
-        self.line_count
-    }
-
-    pub fn totals(&self) -> &[BillTotal<'data>] {
-        &self.totals
-    }
-
-    pub fn contributions(&self) -> &[BillContribution<'id, 'data>] {
-        &self.contributions
-    }
-
-    pub fn source_evidence(&self) -> &[BillSourceEvidence] {
-        &self.source_evidence
+    read_fields! {
+        const_value line_count: usize;
+        borrow totals: &[BillTotal<'data>];
+        borrow contributions: &[BillContribution<'id, 'data>];
+        borrow source_evidence: &[BillSourceEvidence];
     }
 
     pub fn source_rows(&self, source_index: usize) -> Option<(&BillSourceEvidence, &[usize])> {

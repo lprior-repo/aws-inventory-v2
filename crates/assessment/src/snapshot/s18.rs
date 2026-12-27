@@ -104,12 +104,9 @@ pub struct ReferenceResult<'a> {
 }
 
 impl<'a> ReferenceResult<'a> {
-    pub const fn reference(&self) -> Endpoint<'a> {
-        self.reference
-    }
-
-    pub const fn resolution(&self) -> &Resolution {
-        &self.resolution
+    read_fields! {
+        const_value reference: Endpoint<'a>;
+        const_borrow resolution: &Resolution;
     }
 }
 

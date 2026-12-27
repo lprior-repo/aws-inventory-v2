@@ -59,12 +59,9 @@ impl ReadStatus {
         }
     }
 
-    pub fn snapshot_id(&self) -> u64 {
-        self.snapshot_id
-    }
-
-    pub fn outcome(&self) -> ScopeOutcome {
-        self.outcome
+    read_fields! {
+        value snapshot_id: u64;
+        value outcome: ScopeOutcome;
     }
 }
 
@@ -337,12 +334,9 @@ impl EdgeFrame {
         self.snapshot_id
     }
 
-    pub fn source_status(&self) -> ReadStatus {
-        self.source_status
-    }
-
-    pub fn reference_status(&self) -> ReadStatus {
-        self.reference_status
+    read_fields! {
+        value source_status: ReadStatus;
+        value reference_status: ReadStatus;
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]

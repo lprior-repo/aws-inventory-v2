@@ -24,13 +24,10 @@ reviewed_service! {
         });
         let approved = vec![
             keyspaces,
-            (
-                "ListTables",
-                listing!(
-                    "tables", policy::arn("resourceArn")?, policy::NEXT_LOWER,
-                    &["resourceArn", "keyspaceName"],
-                    bind: ("keyspaceName", "ListKeyspaces", "keyspaceName"),
-                )?,
+            listing!(ListTables =>
+                "tables", policy::arn("resourceArn")?, policy::NEXT_LOWER,
+                &["resourceArn", "keyspaceName"],
+                bind: ("keyspaceName", "ListKeyspaces", "keyspaceName"),
             ),
             (
                 "GetTable",
@@ -49,16 +46,13 @@ reviewed_service! {
                     &["resourceArn"],
                 )?,
             ),
-            (
-                "ListTypes",
-                listing!(
-                    "types", Identity::CorrelatedKey(vec![
-                        IdentityField::Request(MemberPath::new("keyspaceName")?),
-                        IdentityField::Selected(MemberPath::selected("$")?),
-                    ]), policy::NEXT_LOWER,
-                    &["$"],
-                    bind: ("keyspaceName", "ListKeyspaces", "keyspaceName"),
-                )?,
+            listing!(ListTypes =>
+                "types", Identity::CorrelatedKey(vec![
+                    IdentityField::Request(MemberPath::new("keyspaceName")?),
+                    IdentityField::Selected(MemberPath::selected("$")?),
+                ]), policy::NEXT_LOWER,
+                &["$"],
+                bind: ("keyspaceName", "ListKeyspaces", "keyspaceName"),
             ),
         ];
         approved

@@ -202,12 +202,9 @@ pub struct CePeriod {
 }
 
 impl CePeriod {
-    pub const fn start(self) -> PriceDate {
-        self.start
-    }
-
-    pub const fn end(self) -> PriceDate {
-        self.end
+    read_fields! {
+        const_take start: PriceDate;
+        const_take end: PriceDate;
     }
 }
 
@@ -233,12 +230,9 @@ pub struct CeGroupKey<'a> {
 }
 
 impl<'a> CeGroupKey<'a> {
-    pub const fn dimensions(&self) -> &'a [CeDimension<'a>] {
-        self.dimensions
-    }
-
-    pub const fn values(&self) -> &'a [&'a str] {
-        self.values
+    read_fields! {
+        const_value dimensions: &'a [CeDimension<'a>];
+        const_value values: &'a [&'a str];
     }
 
     pub fn ordered(&self) -> impl Iterator<Item = (CeDimension<'a>, &'a str)> + '_ {

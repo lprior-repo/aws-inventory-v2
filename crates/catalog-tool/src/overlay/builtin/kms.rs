@@ -1,6 +1,8 @@
+mod part_0;
+
 super::lowering::reviewed_service! {
     "kms", "2026-11-15", "Automated Sol model review; no human approval";
-    plans [part_0];
+    plans part_0::operations()?;
     deny {
         Content => [
             Decrypt,

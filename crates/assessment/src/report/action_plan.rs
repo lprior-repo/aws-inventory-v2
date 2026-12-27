@@ -25,19 +25,12 @@ pub struct ActionScheduleInput<'a> {
 }
 
 impl<'a> ActionScheduleInput<'a> {
-    pub const fn new(
+    new_from_fields!(pub const (
         finding_id: StableId,
         resource: &'a ResourceKey,
         urgency: Option<ActionUrgency>,
         day: Option<u16>,
-    ) -> Self {
-        Self {
-            finding_id,
-            resource,
-            urgency,
-            day,
-        }
-    }
+    ));
 
     read_fields! {
         const_take finding_id: StableId;

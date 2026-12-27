@@ -7,33 +7,27 @@ use crate::overlay::{
 reviewed_service! {
     "healthlake", vec![
         regional!(ListFHIRDatastores => "DatastorePropertiesList", arn("DatastoreArn"), policy::NEXT)?,
-        (
-            "DescribeFHIRDatastore",
-            listing!(
-                "DatastoreProperties", policy::arn("DatastoreArn")?, None, &["DatastoreArn"],
-                bind: ("DatastoreId", "ListFHIRDatastores", "DatastoreId"),
-            )?,
+        listing!(DescribeFHIRDatastore =>
+            "DatastoreProperties", policy::arn("DatastoreArn")?, None, &["DatastoreArn"],
+            bind: ("DatastoreId", "ListFHIRDatastores", "DatastoreId"),
         ),
         ("ListDataTransformationProfiles", profiles()?),
-        (
-            "ListDataTransformationProfileVersions",
-            listing!(
-                "Items", Identity::CorrelatedKey(vec![
-                    IdentityField::Context {
-                        operation: OperationName::new("ListDataTransformationProfiles")?,
-                        source: ContextSource::Request,
-                        path: MemberPath::new("SourceFormat")?,
-                    },
-                    IdentityField::Request(MemberPath::new("ProfileId")?),
-                    IdentityField::SelectedInteger {
-                        path: MemberPath::new("Version")?,
-                        minimum: 0,
-                        maximum: 99,
-                    },
-                ]), policy::NEXT,
-                &["SourceFormat", "ProfileId", "Version"],
-                bind: ("ProfileId", "ListDataTransformationProfiles", "ProfileId"),
-            )?,
+        listing!(ListDataTransformationProfileVersions =>
+            "Items", Identity::CorrelatedKey(vec![
+                IdentityField::Context {
+                    operation: OperationName::new("ListDataTransformationProfiles")?,
+                    source: ContextSource::Request,
+                    path: MemberPath::new("SourceFormat")?,
+                },
+                IdentityField::Request(MemberPath::new("ProfileId")?),
+                IdentityField::SelectedInteger {
+                    path: MemberPath::new("Version")?,
+                    minimum: 0,
+                    maximum: 99,
+                },
+            ]), policy::NEXT,
+            &["SourceFormat", "ProfileId", "Version"],
+            bind: ("ProfileId", "ListDataTransformationProfiles", "ProfileId"),
         ),
     ];
     defer "Datastore infrastructure and transformation-profile/version configuration are account-owned inventory; never collect FHIR records or transformation definitions. Both CCDA and CSV roots are required. Transformation-job summaries and DescribeDataTransformationJob details remain deferred pending review of execution metadata and input/output configuration." => [

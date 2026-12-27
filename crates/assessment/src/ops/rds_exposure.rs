@@ -136,11 +136,9 @@ pub struct RdsCostReport<'a> {
 }
 
 impl<'a> RdsCostReport<'a> {
-    pub const fn lifecycle(&self) -> &RdsExposureReport<'a, 'a> {
-        &self.lifecycle
-    }
-    pub const fn extended_support(&self) -> &ExtendedSupportAssessment<'a> {
-        &self.extended_support
+    read_fields! {
+        const_borrow lifecycle: &RdsExposureReport<'a, 'a>;
+        const_borrow extended_support: &ExtendedSupportAssessment<'a>;
     }
     pub fn lifecycle_milestones(&self) -> impl ExactSizeIterator<Item = &'a RdsMilestone> + '_ {
         self.calendar.iter().copied()

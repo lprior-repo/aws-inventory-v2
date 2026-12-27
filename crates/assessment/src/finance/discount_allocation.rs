@@ -19,12 +19,9 @@ pub struct AllocatedChargeGroup {
 }
 
 impl AllocatedChargeGroup {
-    pub const fn row_number(self) -> usize {
-        self.row_number
-    }
-
-    pub const fn amount(self) -> Money {
-        self.amount
+    read_fields! {
+        const_take row_number: usize;
+        const_take amount: Money;
     }
 }
 
@@ -179,6 +176,8 @@ pub enum DiscountAllocationError {
         export_completeness: ExportCompleteness,
     },
 }
+
+reserve_error!(DiscountAllocationError => AllocationFailure);
 
 pub fn allocate_discount(
     source_row_number: usize,
@@ -337,9 +336,7 @@ fn plan_linked_usage(
         if allocated != 0 {
             remainder = target_decision::remaining_after_allocation(remainder, allocated)
                 .ok_or(DiscountAllocationError::RemainderOverflow)?;
-            allocations
-                .try_reserve(1)
-                .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+            allocations.try_reserve(1)?;
             allocations.push(AllocatedChargeGroup {
                 row_number: usage.row_number(),
                 amount: Money::new(allocated, currency),
@@ -364,9 +361,7 @@ pub fn allocate_declared_discounts(
         if category != ChargeCategory::Discount && category != ChargeCategory::Credit {
             continue;
         }
-        outcomes
-            .try_reserve(1)
-            .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+        outcomes.try_reserve(1)?;
         match allocate_discount_targets(declared_rows, source, Some(&mut capacities)) {
             Ok(allocation) => outcomes.push(DeclaredDiscountOutcome::Allocated(allocation)),
             Err(DiscountAllocationError::NoEligibleTarget {
@@ -430,9 +425,7 @@ fn initial_usage_capacities(
     declared_rows: &DeclaredCurRows<'_>,
 ) -> Result<HashMap<usize, i128>, DiscountAllocationError> {
     let mut capacities = HashMap::new();
-    capacities
-        .try_reserve(declared_rows.rows.len())
-        .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+    capacities.try_reserve(declared_rows.rows.len())?;
     for row in &declared_rows.rows {
         if classify_cur_line(row).category() == ChargeCategory::Usage {
             capacities.insert(row.row_number(), row.amount().scaled_units().max(0));
@@ -445,9 +438,7 @@ fn index_eligible_usage<'data>(
     rows: &[Cur2Line<'data>],
 ) -> Result<HashMap<LinkageKey<'data>, Vec<Cur2Line<'data>>>, DiscountAllocationError> {
     let mut index = HashMap::new();
-    index
-        .try_reserve(rows.len())
-        .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+    index.try_reserve(rows.len())?;
     for row in rows {
         let is_eligible = classify_cur_line(row).category() == ChargeCategory::Usage
             && row.amount().scaled_units() > 0
@@ -462,10 +453,7 @@ fn index_eligible_usage<'data>(
                 entry.insert(targets);
             }
             std::collections::hash_map::Entry::Occupied(mut entry) => {
-                entry
-                    .get_mut()
-                    .try_reserve(1)
-                    .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+                entry.get_mut().try_reserve(1)?;
                 entry.get_mut().push(*row);
             }
         }
@@ -484,9 +472,7 @@ fn adapt_rows<'data>(
 
 fn validate_unique_rows(rows: &[Cur2Line<'_>]) -> Result<(), DiscountAllocationError> {
     let mut row_numbers = HashSet::new();
-    row_numbers
-        .try_reserve(rows.len())
-        .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+    row_numbers.try_reserve(rows.len())?;
     for row in rows {
         if !row_numbers.insert(row.row_number()) {
             return Err(DiscountAllocationError::DuplicateRowNumber {

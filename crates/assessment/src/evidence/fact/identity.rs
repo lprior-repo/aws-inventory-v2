@@ -106,12 +106,9 @@ impl EvidenceContext {
         }
     }
 
-    pub fn eligibility(&self) -> Eligibility {
-        self.eligibility
-    }
-
-    pub fn scope(&self) -> ResourceScope {
-        self.scope
+    read_fields! {
+        value eligibility: Eligibility;
+        value scope: ResourceScope;
     }
 }
 

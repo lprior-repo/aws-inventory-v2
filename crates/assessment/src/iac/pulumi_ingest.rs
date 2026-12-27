@@ -107,12 +107,9 @@ impl<'artifact, 'source, 'inventory> PulumiImport<'artifact, 'source, 'inventory
         self.parsed.source()
     }
 
-    pub fn matches(&self) -> &[PulumiImportMatch<'inventory>] {
-        &self.matches
-    }
-
-    pub fn coverage(&self) -> ScopeOutcome {
-        self.coverage
+    read_fields! {
+        borrow matches: &[PulumiImportMatch<'inventory>];
+        value coverage: ScopeOutcome;
     }
 
     pub fn declaration(&self, index: usize) -> Option<&PulumiResource> {

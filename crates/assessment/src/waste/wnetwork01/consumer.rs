@@ -45,12 +45,9 @@ pub struct NetworkSavingsReport {
 }
 
 impl NetworkSavingsReport {
-    pub fn decisions(&self) -> &[Decision] {
-        &self.decisions
-    }
-
-    pub fn savings_csv(&self) -> &str {
-        &self.savings_csv
+    read_fields! {
+        borrow decisions: &[Decision];
+        borrow savings_csv: &str;
     }
 }
 

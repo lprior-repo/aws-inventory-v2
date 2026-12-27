@@ -9,9 +9,7 @@ pub(super) fn paginate(lines: &[String]) -> Result<Vec<&[String]>, PdfError> {
         return Err(PdfError::TooManyPages);
     }
     let mut pages = Vec::new();
-    pages
-        .try_reserve_exact(count)
-        .map_err(|_| PdfError::Allocation)?;
+    pages.try_reserve_exact(count)?;
     if lines.is_empty() {
         pages.push(lines);
     } else {
@@ -204,8 +202,7 @@ fn write_pages_object(
         .checked_mul(12)
         .and_then(|value| value.checked_add(64))
         .ok_or(PdfError::TooManyBytes)?;
-    body.try_reserve_exact(capacity)
-        .map_err(|_| PdfError::Allocation)?;
+    body.try_reserve_exact(capacity)?;
     write!(&mut body, "<< /Type /Pages /Count {count} /Kids [")
         .map_err(|_| PdfError::Allocation)?;
     for index in 0..count {
@@ -227,8 +224,7 @@ fn write_page_object(
     page_size: (usize, usize),
 ) -> Result<(), PdfError> {
     let mut body = String::new();
-    body.try_reserve_exact(128)
-        .map_err(|_| PdfError::Allocation)?;
+    body.try_reserve_exact(128)?;
     if includes_evidence {
         write!(
             &mut body,
@@ -335,9 +331,7 @@ fn page_content_for_page<L: PdfLine>(
             .ok_or(PdfError::TooManyBytes)
     })?;
     let mut content = Vec::new();
-    content
-        .try_reserve_exact(capacity)
-        .map_err(|_| PdfError::Allocation)?;
+    content.try_reserve_exact(capacity)?;
     for line in lines
         .iter()
         .filter(|line| matches!(line.vector(), Some(PdfVector::Edge { .. })))
@@ -417,7 +411,7 @@ fn write_object(
     body: &[u8],
 ) -> Result<(), PdfError> {
     let offset = u64::try_from(output.len()).map_err(|_| PdfError::InvalidOffset)?;
-    offsets.try_reserve(1).map_err(|_| PdfError::Allocation)?;
+    offsets.try_reserve(1)?;
     offsets.push(offset);
     output.push(format!("{object_id} 0 obj\n").as_bytes())?;
     output.push(body)?;
@@ -473,8 +467,7 @@ impl PdfBuffer {
             .filter(|total| *total <= self.limit)
             .ok_or(PdfError::TooManyBytes)?;
         self.bytes
-            .try_reserve(total.saturating_sub(self.bytes.len()))
-            .map_err(|_| PdfError::Allocation)?;
+            .try_reserve(total.saturating_sub(self.bytes.len()))?;
         self.bytes.extend_from_slice(bytes);
         Ok(())
     }

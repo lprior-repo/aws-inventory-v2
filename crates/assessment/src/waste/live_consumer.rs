@@ -298,6 +298,19 @@ macro_rules! impl_savings_input {
 
 pub(crate) use impl_savings_input;
 
+macro_rules! savings_recommendation {
+    () => {
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct SavingsRecommendation<'view> {
+            pub check: CheckId,
+            pub finding: FindingView<'view>,
+            pub outcome: SavingsOutcome,
+        }
+    };
+}
+
+pub(crate) use savings_recommendation;
+
 macro_rules! impl_savings_recommendation_accessors {
     ($name:ident, priced) => {
         $crate::waste::live_consumer::impl_savings_recommendation_accessors!($name);

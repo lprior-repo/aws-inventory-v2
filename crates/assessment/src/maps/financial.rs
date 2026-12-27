@@ -132,12 +132,9 @@ pub struct FinancialView<'data> {
 }
 
 impl<'data> FinancialView<'data> {
-    pub const fn availability(&self) -> FinancialAvailability {
-        self.availability
-    }
-
-    pub fn nodes(&self) -> &[FinancialNode<'data>] {
-        &self.nodes
+    read_fields! {
+        const_value availability: FinancialAvailability;
+        borrow nodes: &[FinancialNode<'data>];
     }
 
     pub fn unattributed(&self) -> Option<&FinancialNode<'data>> {

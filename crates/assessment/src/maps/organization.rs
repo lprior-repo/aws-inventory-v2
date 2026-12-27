@@ -31,12 +31,9 @@ pub struct Organization<'a> {
 }
 
 impl<'a> Organization<'a> {
-    pub fn key(&self) -> &'a ResourceKey {
-        self.key
-    }
-
-    pub fn accounts(&self) -> &[&'a ResourceKey] {
-        &self.accounts
+    read_fields! {
+        value key: &'a ResourceKey;
+        borrow accounts: &[&'a ResourceKey];
     }
 }
 

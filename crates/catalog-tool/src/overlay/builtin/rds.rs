@@ -1,6 +1,125 @@
+use super::lowering::{arn, cursor, from_binding, keys, operations, plan};
+use super::path;
+use crate::overlay::{
+    ContextSource, ExecutionBranch, FixedValue, Identity, IdentityField, NameError, Paginator,
+    RowOperand, RowPolicy, RowPredicate, RowValueType, Scope,
+};
+
 super::lowering::reviewed_service! {
     "rds", "2026-11-15", "Automated Sol model review (gpt-6.1-sol)";
-    plans [part_2, part_3, part_4, part_5];
+    plans operations! {
+        "DescribeAccountAttributes" => plan!(
+            Enumerate Region "AccountQuotas", keys(&["AccountQuotaName"])?, Paginator::None),
+        "DescribeBlueGreenDeployments" => plan!(
+            Enumerate Region "BlueGreenDeployments", keys(&["BlueGreenDeploymentIdentifier"])?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?)),
+        "DescribeDBCapacityReservations" => plan!(
+            Enumerate Region "DBCapacityReservations", arn("DBCapacityReservationArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?)),
+        "DescribeDBClusterAutomatedBackups" => plan!(
+            Enumerate Region "DBClusterAutomatedBackups", arn("DBClusterAutomatedBackupsArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?)),
+        "DescribeDBClusterEndpoints" => plan!(
+            Enumerate Region "DBClusterEndpoints", arn("DBClusterEndpointArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBClusterParameterGroups" => plan!(
+            Enumerate Region "DBClusterParameterGroups", arn("DBClusterParameterGroupArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBClusterParameters" => plan!(Expand Region "Parameters", Identity::CorrelatedKey(vec![
+            IdentityField::Request(path("DBClusterParameterGroupName")?),
+            IdentityField::Selected(path("ParameterName")?),
+        ]), cursor("Marker", "Marker")?,
+            bind: from_binding("DBClusterParameterGroupName", "DescribeDBClusterParameterGroups", "DBClusterParameterGroupName")?,
+            exclude_response_members: vec![path("Parameters.ParameterValue")?],
+            page_size: Some(100)),
+        "DescribeDBClusterSnapshots" => plan!(
+            Enumerate Region "DBClusterSnapshots", arn("DBClusterSnapshotArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?),
+            fixed: [(path("IncludeShared")?, FixedValue::Boolean(false)), (path("IncludePublic")?, FixedValue::Boolean(false))].into_iter().collect()),
+        "DescribeDBClusters" => plan!(
+            Enumerate Region "DBClusters", keys(&["DbClusterResourceId"])?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?),
+            row_policy: owned_rds_engine()?,
+            exclude_response_members: vec![path("DBClusters.PendingModifiedValues.MasterUserPassword")?]),
+        "DescribeDBInstanceAutomatedBackups" => plan!(
+            Enumerate Region "DBInstanceAutomatedBackups", keys(&["Region", "DbiResourceId"])?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?)),
+        "DescribeDBInstances" => plan!(
+            Enumerate Region "DBInstances", keys(&["DbiResourceId"])?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?),
+            row_policy: owned_rds_engine()?,
+            exclude_response_members: vec![path("DBInstances.PendingModifiedValues.MasterUserPassword")?]),
+        "DescribeDBParameterGroups" => plan!(
+            Enumerate Region "DBParameterGroups", arn("DBParameterGroupArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBParameters" => plan!(Expand Region "Parameters", Identity::CorrelatedKey(vec![
+            IdentityField::Request(path("DBParameterGroupName")?),
+            IdentityField::Selected(path("ParameterName")?),
+        ]), cursor("Marker", "Marker")?,
+            bind: from_binding("DBParameterGroupName", "DescribeDBParameterGroups", "DBParameterGroupName")?,
+            exclude_response_members: vec![path("Parameters.ParameterValue")?],
+            page_size: Some(100)),
+        "DescribeDBProxies" => plan!(
+            Enumerate Region "DBProxies", arn("DBProxyArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBProxyEndpoints" => plan!(
+            Enumerate Region "DBProxyEndpoints", arn("DBProxyEndpointArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBSecurityGroups" => plan!(
+            Enumerate Region "DBSecurityGroups", arn("DBSecurityGroupArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeDBShardGroups" => plan!(
+            Enumerate Region "DBShardGroups", arn("DBShardGroupArn")?, cursor("Marker", "Marker")?,
+            tags: Some(path("TagList")?),
+            fixed: [(path("MaxRecords")?, FixedValue::Integer(100))].into_iter().collect()),
+        "DescribeDBSnapshots" => plan!(
+            Enumerate Region "DBSnapshots", arn("DBSnapshotArn")?, cursor("Marker", "Marker")?,
+            tags: Some(path("TagList")?),
+            queryable: vec![path("DBSnapshotArn")?],
+            branches: ["manual", "automated", "awsbackup"].into_iter().map(|kind| Ok(ExecutionBranch {
+            discriminator: kind.to_owned(),
+            fixed: [(path("SnapshotType")?, FixedValue::String(kind.to_owned()))].into(),
+            scope: Scope::Region, request_region: None,
+            bind: Default::default(), emission: None, row_policy: None,
+        })).collect::<Result<_, NameError>>()?),
+        "DescribeDBSubnetGroups" => plan!(
+            Enumerate Region "DBSubnetGroups", arn("DBSubnetGroupArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeEventSubscriptions" => plan!(
+            Enumerate Region "EventSubscriptionsList", arn("EventSubscriptionArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeExportTasks" => plan!(
+            Enumerate Region "ExportTasks", keys(&["ExportTaskIdentifier"])?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeGlobalClusters" => plan!(
+            Enumerate Account "GlobalClusters", arn("GlobalClusterArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("TagList")?)),
+        "DescribeIntegrations" => plan!(
+            Enumerate Region "Integrations", arn("IntegrationArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            tags: Some(path("Tags")?)),
+        "DescribeOptionGroups" => plan!(
+            Enumerate Region "OptionGroupsList", arn("OptionGroupArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100),
+            exclude_response_members: vec![path("OptionGroupsList.Options.OptionSettings.Value")?]),
+        "DescribePendingMaintenanceActions" => plan!(
+            Enumerate Region "PendingMaintenanceActions", arn("ResourceIdentifier")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeReservedDBInstances" => plan!(
+            Enumerate Region "ReservedDBInstances", arn("ReservedDBInstanceArn")?, cursor("Marker", "Marker")?,
+            page_size: Some(100)),
+        "DescribeTenantDatabases" => plan!(
+            Enumerate Region "TenantDatabases", arn("TenantDatabaseARN")?, cursor("Marker", "Marker")?,
+            exclude_response_members: vec![path("TenantDatabases.PendingModifiedValues.MasterUserPassword")?]),
+    }?;
     deny {
         Content => [
             DescribeDBProxyTargetGroups, DescribeEvents, DownloadDBLogFilePortion,
@@ -65,4 +184,18 @@ super::lowering::reviewed_service! {
         "DescribeDBSnapshotTenantDatabases" => "SnapshotType supports automated, manual and awsbackup owned snapshots, but the model does not document the omitted-type coverage. Needs explicit owned-type request variants and deduplication; shared/public reference snapshots must not be enabled to approximate complete inventory.",
         "ListTagsForResource" => "ResourceName requires the union of all supported resource ARN sources, then a parent tag merge. Binding::From accepts one source only and identity cannot retain bound parent ARN for TagList items. Choosing one parent would silently drop tags on other RDS resource kinds.",
     }
+}
+
+fn owned_rds_engine() -> Result<RowPolicy, NameError> {
+    Ok(RowPolicy {
+        owned: Some(RowPredicate::StringNotIn {
+            operand: RowOperand {
+                source: ContextSource::SelectedItem,
+                path: path("Engine")?,
+                value_type: RowValueType::String,
+            },
+            values: vec!["docdb".to_owned(), "neptune".to_owned()],
+        }),
+        ..RowPolicy::default()
+    })
 }

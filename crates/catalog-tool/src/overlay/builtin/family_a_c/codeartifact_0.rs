@@ -1,42 +1,40 @@
-use super::support::*;
-
-plans! { plans {
-    ("DescribeDomain", project!(
-            super::regional_arn("domain", "arn", None)?, ["arn"],
-            expand: bindings(&[("domain", "ListDomains", "name"), ("domainOwner", "ListDomains", "owner")])?)),
-    ("DescribeRepository", project!(
-            super::regional_arn("repository", "arn", None)?, ["arn"],
-            expand: bindings(&[("domain", "ListRepositories", "domainName"), ("repository", "ListRepositories", "name"), ("domainOwner", "ListRepositories", "domainOwner")])?)),
-    ("GetAuthorizationToken", denied(DenyReason::Secret)),
-    arn_listing("ListDomains", "domains", "arn", "nextToken")?,
-    ("ListPackageGroups", project!(
-            super::regional_arn("packageGroups", "arn", NEXT_TOKEN)?, ["arn"],
-            expand: bindings(&[("domain", "ListDomains", "name"), ("domainOwner", "ListDomains", "owner")])?)),
-    arn_listing("ListRepositories", "repositories", "arn", "nextToken")?,
-}}
-
-model_deferrals! { pub(super),
-    AssociateExternalConnection, CreateDomain, CreateRepository, DeleteDomain,
-    DeleteDomainPermissionsPolicy, DeletePackage, DeletePackageGroup, DeleteRepository,
-    DeleteRepositoryPermissionsPolicy, DescribePackage, DescribePackageGroup,
-    DescribePackageVersion, DisassociateExternalConnection, GetAssociatedPackageGroup,
-    GetDomainPermissionsPolicy, GetPackageVersionAsset, GetPackageVersionReadme,
-    GetRepositoryEndpoint, GetRepositoryPermissionsPolicy, ListAllowedRepositoriesForGroup,
-    ListPackageVersionAssets, ListPackageVersionDependencies, ListPackageVersions, ListPackages,
-    ListRepositoriesInDomain, ListTagsForResource, PublishPackageVersion,
-    PutPackageOriginConfiguration, TagResource, UntagResource,
-    UpdatePackageGroupOriginConfiguration, UpdateRepository,
-}
-
-reviewed_deferrals! {
-    "CopyPackageVersions" => Requires(&["domain", "sourceRepository", "destinationRepository", "format", "package"], "Copies package versions from one repository to another repository in the same domain. You must specify versions or versionRevisions . You cannot specify both."),
-    "CreatePackageGroup" => Requires(&["domain", "packageGroup"], "Creates a package group. For more information about creating package groups, including example CLI commands, see Create a package group in the CodeArtifact User Guide ."),
-    "DeletePackageVersions" => Requires(&["domain", "repository", "format", "package", "versions"], "Deletes one or more versions of a package. A deleted package version cannot be restored in your repository. If you want to remove a package version from your repository and be able to restore it later, set its status to Archived…"),
-    "DisposePackageVersions" => Requires(&["domain", "repository", "format", "package", "versions"], "Deletes the assets in package versions and sets the package versions' status to Disposed . A disposed package version cannot be restored in your repository because its assets are deleted. To view all disposed package versions in…"),
-    "ListAssociatedPackages" => Requires(&["domain", "packageGroup"], "Returns a list of packages associated with the requested package group. For information package group association and matching, see Package group definition syntax and matching behavior in the CodeArtifact User Guide ."),
-    "ListSubPackageGroups" => Requires(&["domain", "packageGroup"], "Returns a list of direct children of the specified package group. For information package group hierarchy, see Package group definition syntax and matching behavior in the CodeArtifact User Guide ."),
-    "PutDomainPermissionsPolicy" => Requires(&["domain", "policyDocument"], "Sets a resource policy on a domain that specifies permissions to access it. When you call PutDomainPermissionsPolicy , the resource policy on the domain is ignored when evaluting permissions. This ensures that the owner of a…"),
-    "PutRepositoryPermissionsPolicy" => Requires(&["domain", "repository", "policyDocument"], "Sets the resource policy on a repository that specifies permissions to access it. When you call PutRepositoryPermissionsPolicy , the resource policy on the repository is ignored when evaluting permissions. This ensures that the…"),
-    "UpdatePackageGroup" => Requires(&["domain", "packageGroup"], "Updates a package group. This API cannot be used to update a package group's origin configuration or pattern. To update a package group's origin configuration, use UpdatePackageGroupOriginConfiguration ."),
-    "UpdatePackageVersionsStatus" => Requires(&["domain", "repository", "format", "package", "versions", "targetStatus"], "Updates the status of one or more versions of a package. Using UpdatePackageVersionsStatus , you can update the status of package versions to Archived , Published , or Unlisted . To set the status of a package version to Disposed…"),
+service_policy! { "codeartifact";
+    calls plans [
+        ("DescribeDomain", project!(
+                super::regional_arn("domain", "arn", None)?, ["arn"],
+                expand: bindings(&[("domain", "ListDomains", "name"), ("domainOwner", "ListDomains", "owner")])?)),
+        ("DescribeRepository", project!(
+                super::regional_arn("repository", "arn", None)?, ["arn"],
+                expand: bindings(&[("domain", "ListRepositories", "domainName"), ("repository", "ListRepositories", "name"), ("domainOwner", "ListRepositories", "domainOwner")])?)),
+        ("GetAuthorizationToken", denied(DenyReason::Secret)),
+        arn_listing("ListDomains", "domains", "arn", "nextToken")?,
+        ("ListPackageGroups", project!(
+                super::regional_arn("packageGroups", "arn", NEXT_TOKEN)?, ["arn"],
+                expand: bindings(&[("domain", "ListDomains", "name"), ("domainOwner", "ListDomains", "owner")])?)),
+        arn_listing("ListRepositories", "repositories", "arn", "nextToken")?,
+    ]
+    review {
+        "CopyPackageVersions" => Requires(&["domain", "sourceRepository", "destinationRepository", "format", "package"], "Copies package versions from one repository to another repository in the same domain. You must specify versions or versionRevisions . You cannot specify both."),
+        "CreatePackageGroup" => Requires(&["domain", "packageGroup"], "Creates a package group. For more information about creating package groups, including example CLI commands, see Create a package group in the CodeArtifact User Guide ."),
+        "DeletePackageVersions" => Requires(&["domain", "repository", "format", "package", "versions"], "Deletes one or more versions of a package. A deleted package version cannot be restored in your repository. If you want to remove a package version from your repository and be able to restore it later, set its status to Archived…"),
+        "DisposePackageVersions" => Requires(&["domain", "repository", "format", "package", "versions"], "Deletes the assets in package versions and sets the package versions' status to Disposed . A disposed package version cannot be restored in your repository because its assets are deleted. To view all disposed package versions in…"),
+        "ListAssociatedPackages" => Requires(&["domain", "packageGroup"], "Returns a list of packages associated with the requested package group. For information package group association and matching, see Package group definition syntax and matching behavior in the CodeArtifact User Guide ."),
+        "ListSubPackageGroups" => Requires(&["domain", "packageGroup"], "Returns a list of direct children of the specified package group. For information package group hierarchy, see Package group definition syntax and matching behavior in the CodeArtifact User Guide ."),
+        "PutDomainPermissionsPolicy" => Requires(&["domain", "policyDocument"], "Sets a resource policy on a domain that specifies permissions to access it. When you call PutDomainPermissionsPolicy , the resource policy on the domain is ignored when evaluting permissions. This ensures that the owner of a…"),
+        "PutRepositoryPermissionsPolicy" => Requires(&["domain", "repository", "policyDocument"], "Sets the resource policy on a repository that specifies permissions to access it. When you call PutRepositoryPermissionsPolicy , the resource policy on the repository is ignored when evaluting permissions. This ensures that the…"),
+        "UpdatePackageGroup" => Requires(&["domain", "packageGroup"], "Updates a package group. This API cannot be used to update a package group's origin configuration or pattern. To update a package group's origin configuration, use UpdatePackageGroupOriginConfiguration ."),
+        "UpdatePackageVersionsStatus" => Requires(&["domain", "repository", "format", "package", "versions", "targetStatus"], "Updates the status of one or more versions of a package. Using UpdatePackageVersionsStatus , you can update the status of package versions to Archived , Published , or Unlisted . To set the status of a package version to Disposed…"),
+    }
+    model [
+        AssociateExternalConnection, CreateDomain, CreateRepository, DeleteDomain,
+        DeleteDomainPermissionsPolicy, DeletePackage, DeletePackageGroup, DeleteRepository,
+        DeleteRepositoryPermissionsPolicy, DescribePackage, DescribePackageGroup,
+        DescribePackageVersion, DisassociateExternalConnection, GetAssociatedPackageGroup,
+        GetDomainPermissionsPolicy, GetPackageVersionAsset, GetPackageVersionReadme,
+        GetRepositoryEndpoint, GetRepositoryPermissionsPolicy, ListAllowedRepositoriesForGroup,
+        ListPackageVersionAssets, ListPackageVersionDependencies, ListPackageVersions, ListPackages,
+        ListRepositoriesInDomain, ListTagsForResource, PublishPackageVersion,
+        PutPackageOriginConfiguration, TagResource, UntagResource,
+        UpdatePackageGroupOriginConfiguration, UpdateRepository,
+    ]
 }

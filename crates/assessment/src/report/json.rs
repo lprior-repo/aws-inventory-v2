@@ -209,20 +209,11 @@ impl AssessmentJson {
         SUPPORTED_SCHEMA_VERSION
     }
 
-    pub fn coverage_state(&self) -> &CoverageState {
-        &self.coverage_state
-    }
-
-    pub fn is_green(&self) -> bool {
-        self.is_green
-    }
-
-    pub fn sections(&self) -> &[Value] {
-        &self.sections
-    }
-
-    pub fn historical_sections(&self) -> &[Value] {
-        &self.historical_sections
+    read_fields! {
+        borrow coverage_state: &CoverageState;
+        value is_green: bool;
+        borrow sections: &[Value];
+        borrow historical_sections: &[Value];
     }
 
     pub fn finance_attribution(&self) -> Option<&Value> {

@@ -8,19 +8,12 @@ pub(super) struct TraversalContext<'a> {
 }
 
 impl<'a> TraversalContext<'a> {
-    pub(super) fn new(
+    new_from_fields!(pub(super) (
         directory_index: &'a [&'a ServiceOwnerDirectoryFact],
         queue: &'a mut VecDeque<WalkState>,
         result: &'a mut WalkResult,
         work: &'a mut usize,
-    ) -> Self {
-        Self {
-            directory_index,
-            queue,
-            result,
-            work,
-        }
-    }
+    ));
 }
 
 fn process_edge(
@@ -156,16 +149,12 @@ fn enqueue_target(
     if queue.len() >= MAX_INHERITANCE_STATES {
         return Err(InheritanceError::WorkLimit);
     }
-    queue
-        .try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    queue.try_reserve(1)?;
     let mut path = state.path.clone();
-    path.try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    path.try_reserve(1)?;
     path.push(edge.to.clone());
     let mut hops = state.hops.clone();
-    hops.try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    hops.try_reserve(1)?;
     hops.push(InheritanceHop {
         depth,
         from: edge.from.clone(),
@@ -188,8 +177,7 @@ fn record_cycle(
     result: &mut WalkResult,
 ) -> Result<(), InheritanceError> {
     let mut path = state.path.clone();
-    path.try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    path.try_reserve(1)?;
     path.push(edge.to.clone());
     result.cycle = Some(path);
     Ok(())
@@ -205,10 +193,7 @@ pub(super) fn push_relation_unknown(
     if result.evidence.len() >= MAX_INHERITANCE_OUTPUT_ITEMS {
         return Err(InheritanceError::WorkLimit);
     }
-    result
-        .evidence
-        .try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    result.evidence.try_reserve(1)?;
     result.evidence.push(UnknownEvidence {
         resource: resource.clone(),
         kind: UnknownEvidenceKind::Relation {
@@ -227,10 +212,7 @@ pub(super) fn push_unsupported(
     if result.unsupported_relations.len() >= MAX_INHERITANCE_OUTPUT_ITEMS {
         return Err(InheritanceError::WorkLimit);
     }
-    result
-        .unsupported_relations
-        .try_reserve(1)
-        .map_err(|_| InheritanceError::Allocation)?;
+    result.unsupported_relations.try_reserve(1)?;
     result.unsupported_relations.push(relation);
     Ok(())
 }

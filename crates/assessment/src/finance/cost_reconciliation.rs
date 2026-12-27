@@ -26,12 +26,9 @@ impl ComparisonPeriod {
         Ok(Self { year, month })
     }
 
-    pub const fn year(self) -> u16 {
-        self.year
-    }
-
-    pub const fn month(self) -> u8 {
-        self.month
+    read_fields! {
+        const_take year: u16;
+        const_take month: u8;
     }
 
     fn bounds(self) -> Option<(PriceDate, PriceDate)> {
@@ -333,12 +330,9 @@ impl ComparisonPolicy {
         })
     }
 
-    pub const fn fractional_digits(self) -> u8 {
-        self.fractional_digits
-    }
-
-    pub const fn tolerance(self) -> Money {
-        self.tolerance
+    read_fields! {
+        const_take fractional_digits: u8;
+        const_take tolerance: Money;
     }
 }
 
@@ -536,23 +530,14 @@ pub struct ReconciliationRequest<'a> {
 }
 
 impl<'a> ReconciliationRequest<'a> {
-    pub const fn new(
+    new_from_fields!(pub const (
         cur_scope: ComparisonScope<'a>,
         ce_scope: ComparisonScope<'a>,
         cur_coverage: SourceCoverage,
         cur_precision: SourcePrecision,
         ce_precision: SourcePrecision,
         policy: ComparisonPolicy,
-    ) -> Self {
-        Self {
-            cur_scope,
-            ce_scope,
-            cur_coverage,
-            cur_precision,
-            ce_precision,
-            policy,
-        }
-    }
+    ));
 }
 
 pub fn reconcile_cur_and_cost_explorer(

@@ -288,12 +288,9 @@ impl<'a> BillingPeriod<'a> {
         self.raw
     }
 
-    pub const fn year(self) -> u16 {
-        self.year
-    }
-
-    pub const fn month(self) -> u8 {
-        self.month
+    read_fields! {
+        const_take year: u16;
+        const_take month: u8;
     }
 }
 

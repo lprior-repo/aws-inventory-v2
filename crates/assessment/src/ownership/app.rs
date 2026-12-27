@@ -124,21 +124,13 @@ pub struct CatalogEntry {
 }
 
 impl CatalogEntry {
-    pub fn new(
+    new_from_fields!(pub (
         catalog_id: ServiceCatalogId,
         service_id: ServiceId,
         application_id: ApplicationId,
         environment_id: Option<EnvironmentId>,
         source_ref: SourceRef,
-    ) -> Self {
-        Self {
-            catalog_id,
-            service_id,
-            application_id,
-            environment_id,
-            source_ref,
-        }
-    }
+    ));
 
     read_fields! {
         borrow catalog_id: &ServiceCatalogId;

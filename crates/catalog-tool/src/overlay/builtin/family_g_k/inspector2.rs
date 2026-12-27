@@ -2,30 +2,21 @@ use super::policy;
 
 reviewed_service! {
     "inspector2", vec![
-        (
-            "ListFilters",
-            listing!(
-                "filters", policy::arn("arn")?, policy::NEXT_LOWER, &["arn"], tags: "tags",
-            )?,
+        listing!(ListFilters =>
+            "filters", policy::arn("arn")?, policy::NEXT_LOWER, &["arn"], tags: "tags",
         ),
-        (
-            "ListCisScanConfigurations",
-            listing!(
-                "scanConfigurations", policy::arn("scanConfigurationArn")?, policy::NEXT_LOWER,
-                &["scanConfigurationArn"], tags: "tags",
-            )?,
+        listing!(ListCisScanConfigurations =>
+            "scanConfigurations", policy::arn("scanConfigurationArn")?, policy::NEXT_LOWER,
+            &["scanConfigurationArn"], tags: "tags",
         ),
         regional!(ListCodeSecurityScanConfigurations => "configurations", arn(
             "scanConfigurationArn"
         ), policy::NEXT_LOWER)?,
         regional!(ListCodeSecurityIntegrations => "integrations", arn("integrationArn"), policy::NEXT_LOWER)?,
-        (
-            "ListConnectors",
-            listing!(
-                "items", policy::arn("connectorArn")?, policy::NEXT_LOWER,
-                &["connectorArn", "awsConfigConnectorArn", "scopeConfiguration", "enablementStatus"],
-                tags: "tags",
-            )?,
+        listing!(ListConnectors =>
+            "items", policy::arn("connectorArn")?, policy::NEXT_LOWER,
+            &["connectorArn", "awsConfigConnectorArn", "scopeConfiguration", "enablementStatus"],
+            tags: "tags",
         ),
         regional!(ListConnectorScanConfigurations => "scanConfigurations", arn(
             "awsConfigConnectorArn", "connectorArns", "scanConfiguration"

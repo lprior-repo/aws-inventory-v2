@@ -23,19 +23,12 @@ pub struct ReadBudget {
 }
 
 impl ReadBudget {
-    pub const fn new(
+    new_from_fields!(pub const (
         time_limit: Duration,
         cost_limit_micros: u64,
         max_calls: usize,
         max_response_bytes: usize,
-    ) -> Self {
-        Self {
-            time_limit,
-            cost_limit_micros,
-            max_calls,
-            max_response_bytes,
-        }
-    }
+    ));
 
     pub fn is_valid(self) -> bool {
         self.time_limit <= MAX_TIME
@@ -125,13 +118,7 @@ pub struct EnrichmentRequest<Q> {
 }
 
 impl<Q> EnrichmentRequest<Q> {
-    pub fn new(batches: Vec<ReadBatch<Q>>, consent: ReadConsent, budget: ReadBudget) -> Self {
-        Self {
-            batches,
-            consent,
-            budget,
-        }
-    }
+    new_from_fields!(pub (batches: Vec<ReadBatch<Q>>, consent: ReadConsent, budget: ReadBudget));
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

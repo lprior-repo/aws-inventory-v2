@@ -154,3 +154,5 @@ pub enum OrganizationHealthError {
     #[error("organization Health operation scope evidence is inconsistent")]
     InvalidScopeEvidence,
 }
+
+reserve_error!(OrganizationHealthError => Allocation);

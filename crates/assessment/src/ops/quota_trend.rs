@@ -35,20 +35,11 @@ pub struct QuotaNetChange {
 }
 
 impl QuotaNetChange {
-    pub const fn direction(&self) -> QuotaTrendDirection {
-        self.direction
-    }
-
-    pub const fn whole(&self) -> u128 {
-        self.whole
-    }
-
-    pub const fn fractional(&self) -> u32 {
-        self.fractional
-    }
-
-    pub const fn scale(&self) -> u8 {
-        self.scale
+    read_fields! {
+        const_value direction: QuotaTrendDirection;
+        const_value whole: u128;
+        const_value fractional: u32;
+        const_value scale: u8;
     }
 }
 
@@ -61,16 +52,10 @@ pub struct QuotaTrend {
 }
 
 impl QuotaTrend {
-    pub const fn minimum(&self) -> QuotaQuantity {
-        self.minimum
-    }
-
-    pub const fn maximum(&self) -> QuotaQuantity {
-        self.maximum
-    }
-
-    pub const fn net_change(&self) -> Option<QuotaNetChange> {
-        self.net_change
+    read_fields! {
+        const_value minimum: QuotaQuantity;
+        const_value maximum: QuotaQuantity;
+        const_value net_change: Option<QuotaNetChange>;
     }
 }
 

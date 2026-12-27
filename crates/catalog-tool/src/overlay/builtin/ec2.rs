@@ -1,9 +1,333 @@
-use super::{lowering, path};
-use crate::overlay::{NameError, OperationOverlay, OverlayClass, Paginator, Scope};
+mod part_15;
+
+use super::lowering::{cursor, from_binding, keys, operations, plan};
+use super::{empty, lowering, path};
+use crate::overlay::{
+    Binding, BindingTransform, FixedValue, Identity, IdentityField, ItemSelector, NameError,
+    NestedItems, OperationName, OperationOverlay, OverlayClass, Paginator, Scope,
+};
 
 super::lowering::reviewed_service! {
     "ec2", "2026-11-15", "Automated Sol (openai-codex/gpt-6.1-sol) model review; no human approval; not protocol/emulator verified";
-    plans [part_0, part_1, part_2, part_3, part_4, part_5, part_6, part_7, part_8, part_9, part_10, part_11, part_12, part_13, part_14, part_15];
+    plans {
+        let mut plans = operations! {
+            "DescribeVpcs" => tagged_list("Vpcs", "VpcId")?,
+            "DescribeSubnets" => tagged_list("Subnets", "SubnetId")?,
+            "DescribeRegions" => plan!(Enumerate Account "Regions", keys(&["RegionName"])?, Paginator::None,
+                fixed: [(path("AllRegions")?, FixedValue::Boolean(false))].into_iter().collect()),
+            "DescribeInstances" => OperationOverlay {
+            class: Some(OverlayClass::Enumerate),
+            scope: Some(Scope::Region),
+            items: Some(ItemSelector::Nested(NestedItems {
+                parents: path("Reservations")?,
+                items: path("Instances")?,
+                owner: path("OwnerId")?,
+            })),
+            page_size: Some(1000),
+            tags: Some(path("Tags")?),
+            identity: Some(keys(&["InstanceId"])?),
+            paginator: Some(cursor("NextToken", "NextToken")?),
+            ..empty()
+        },
+            "DescribeInternetGateways" => tagged_list("InternetGateways", "InternetGatewayId")?,
+            "DescribeNatGateways" => tagged_list("NatGateways", "NatGatewayId")?,
+            "DescribeNetworkAcls" => tagged_list("NetworkAcls", "NetworkAclId")?,
+            "DescribeNetworkInterfaces" => plan!(
+                Enumerate Region "NetworkInterfaces", keys(&["NetworkInterfaceId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("TagSet")?),
+                fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect()),
+            "DescribeRouteTables" => tagged_list("RouteTables", "RouteTableId")?,
+            "DescribeSecurityGroups" => tagged_list("SecurityGroups", "GroupId")?,
+            "DescribeVolumes" => plan!(
+                Enumerate Region "Volumes", keys(&["VolumeId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect()),
+            "DescribeVpcEndpoints" => tagged_list("VpcEndpoints", "VpcEndpointId")?,
+            "DescribeVpcPeeringConnections" => tagged_list("VpcPeeringConnections", "VpcPeeringConnectionId")?,
+            "DescribeAccountAttributes" => plan!(
+                Enumerate Region "AccountAttributes", keys(&["AttributeName"])?, Paginator::None),
+            "DescribeAddressTransfers" => plan!(
+                Enumerate Region "AddressTransfers", keys(&["AllocationId"])?, cursor("NextToken", "NextToken")?,
+                page_size: Some(10)),
+            "DescribeAddresses" => plan!(
+                Enumerate Region "Addresses", keys(&["PublicIp"])?, Paginator::None, tags: Some(path("Tags")?)),
+            "DescribeAddressesAttribute" => regional_list("Addresses", "AllocationId")?,
+            "DescribeApplicationStatusChecks" => tagged_list("ApplicationStatusChecks", "ApplicationStatusCheckId")?,
+            "DescribeBundleTasks" => plan!(Enumerate Region "BundleTasks", keys(&["BundleId"])?, Paginator::None,
+                exclude_response_members: vec![
+                    path("BundleTasks.Storage.S3.UploadPolicy")?,
+                    path("BundleTasks.Storage.S3.UploadPolicySignature")?,
+        ]),
+            "DescribeByoipCidrs" => plan!(
+                Enumerate Region "ByoipCidrs", keys(&["Cidr"])?, cursor("NextToken", "NextToken")?,
+                page_size: Some(100)),
+            "DescribeCapacityBlockStatus" => regional_list("CapacityBlockStatuses", "CapacityBlockId")?,
+            "DescribeCapacityBlocks" => tagged_list("CapacityBlocks", "CapacityBlockId")?,
+            "DescribeCapacityManagerDataExports" => tagged_list("CapacityManagerDataExports", "CapacityManagerDataExportId")?,
+            "DescribeCapacityReservationCancellationQuotes" => tagged_list("CapacityReservationCancellationQuotes", "CapacityReservationCancellationQuoteId")?,
+            "DescribeCapacityReservationDateChangeQuotes" => tagged_list("CapacityReservationModificationQuotes", "CapacityReservationModificationQuoteId")?,
+            "DescribeCapacityReservationFleets" => tagged_list("CapacityReservationFleets", "CapacityReservationFleetId")?,
+            "DescribeCapacityReservationTopology" => regional_list("CapacityReservations", "CapacityReservationId")?,
+            "DescribeCapacityReservations" => tagged_list("CapacityReservations", "CapacityReservationId")?,
+            "DescribeCarrierGateways" => tagged_list("CarrierGateways", "CarrierGatewayId")?,
+            "DescribeClassicLinkInstances" => regional_list("Instances", "InstanceId")?,
+            "DescribeClientVpnConnections" => plan!(
+                Expand Region "Connections", keys(&["ClientVpnEndpointId", "ConnectionId"])?, cursor("NextToken", "NextToken")?,
+                bind: from_binding("ClientVpnEndpointId", "DescribeClientVpnEndpoints", "ClientVpnEndpointId")?),
+            "DescribeClientVpnEndpoints" => tagged_list("ClientVpnEndpoints", "ClientVpnEndpointId")?,
+            "DescribeClientVpnTargetNetworks" => plan!(
+                Expand Region "ClientVpnTargetNetworks", keys(&["AssociationId"])?, cursor("NextToken", "NextToken")?,
+                bind: from_binding("ClientVpnEndpointId", "DescribeClientVpnEndpoints", "ClientVpnEndpointId")?),
+            "DescribeCoipPools" => paged_tagged_list("CoipPools", "PoolId", 255)?,
+            "DescribeCustomerGateways" => plan!(
+                Enumerate Region "CustomerGateways", keys(&["CustomerGatewayId"])?, Paginator::None, tags: Some(path("Tags")?)),
+            "DescribeDeclarativePoliciesReports" => tagged_list("Reports", "ReportId")?,
+            "DescribeDhcpOptions" => tagged_list("DhcpOptions", "DhcpOptionsId")?,
+            "DescribeEgressOnlyInternetGateways" => tagged_list("EgressOnlyInternetGateways", "EgressOnlyInternetGatewayId")?,
+            "DescribeElasticGpus" => tagged_list("ElasticGpuSet", "ElasticGpuId")?,
+            "DescribeExportImageTasks" => tagged_list("ExportImageTasks", "ExportImageTaskId")?,
+            "DescribeExportTasks" => plan!(
+                Enumerate Region "ExportTasks", keys(&["ExportTaskId"])?, Paginator::None, tags: Some(path("Tags")?)),
+            "DescribeFastLaunchImages" => regional_list("FastLaunchImages", "ImageId")?,
+            "DescribeFastSnapshotRestores" => plan!(
+                Enumerate Region "FastSnapshotRestores", keys(&["SnapshotId", "AvailabilityZone"])?, cursor("NextToken", "NextToken")?),
+            "DescribeFlowLogs" => tagged_list("FlowLogs", "FlowLogId")?,
+            "DescribeFpgaImages" => plan!(
+                Enumerate Region "FpgaImages", keys(&["FpgaImageId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                fixed: [(path("Owners")?, FixedValue::Strings(vec!["self".to_owned()]))].into_iter().collect()),
+            "DescribeHostReservations" => tagged_list("HostReservationSet", "HostReservationId")?,
+            "DescribeHosts" => tagged_list("Hosts", "HostId")?,
+            "DescribeIamInstanceProfileAssociations" => regional_list("IamInstanceProfileAssociations", "AssociationId")?,
+            "DescribeIdFormat" => plan!(Enumerate Region "Statuses", keys(&["Resource"])?, Paginator::None),
+            "DescribeImageUsageReportEntries" => plan!(
+                Enumerate Region "ImageUsageReportEntries", keys(&["ReportId", "AccountId", "ImageId", "ResourceType"])?, cursor("NextToken", "NextToken")?),
+            "DescribeImageUsageReports" => tagged_list("ImageUsageReports", "ReportId")?,
+            "DescribeImages" => plan!(
+                Enumerate Region "Images", keys(&["ImageId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                fixed: [(path("Owners")?, FixedValue::Strings(vec!["self".to_owned()])), (path("IncludeDeprecated")?, FixedValue::Boolean(true)), (path("IncludeDisabled")?, FixedValue::Boolean(true))].into_iter().collect()),
+            "DescribeInstanceConnectEndpoints" => tagged_list("InstanceConnectEndpoints", "InstanceConnectEndpointId")?,
+            "DescribeInstanceCreditSpecifications" => regional_list("InstanceCreditSpecifications", "InstanceId")?,
+            "DescribeInstanceEventWindows" => tagged_list("InstanceEventWindows", "InstanceEventWindowId")?,
+            "DescribeInstanceImageMetadata" => tagged_list("InstanceImageMetadata", "InstanceId")?,
+            "DescribeInstanceSqlHaStates" => regional_list("Instances", "InstanceId")?,
+            "DescribeInstanceStatus" => plan!(
+                Enumerate Region "InstanceStatuses", keys(&["InstanceId"])?, cursor("NextToken", "NextToken")?,
+                fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true)), (path("IncludeAllInstances")?, FixedValue::Boolean(true))].into_iter().collect()),
+            "DescribeInstanceTopology" => regional_list("Instances", "InstanceId")?,
+            "DescribeIpamByoasn" => plan!(
+                Enumerate Region "Byoasns", keys(&["IpamId", "Asn"])?, cursor("NextToken", "NextToken")?),
+            "DescribeIpamInternetRegistryAssociations" => tagged_list("IpamInternetRegistryAssociations", "IpamInternetRegistryAssociationId")?,
+            "DescribeIpamPolicies" => tagged_list("IpamPolicies", "IpamPolicyId")?,
+            "DescribeIpamPoolAllocations" => tagged_list("IpamPoolAllocations", "IpamPoolAllocationId")?,
+            "DescribeIpamPools" => paged_tagged_list("IpamPools", "IpamPoolId", 100)?,
+            "DescribeIpamPrefixListResolverTargets" => paged_tagged_list("IpamPrefixListResolverTargets", "IpamPrefixListResolverTargetId", 100)?,
+            "DescribeIpamPrefixListResolvers" => paged_tagged_list("IpamPrefixListResolvers", "IpamPrefixListResolverId", 100)?,
+            "DescribeIpamResourceDiscoveries" => paged_tagged_list("IpamResourceDiscoveries", "IpamResourceDiscoveryId", 100)?,
+            "DescribeIpamResourceDiscoveryAssociations" => paged_tagged_list("IpamResourceDiscoveryAssociations", "IpamResourceDiscoveryAssociationId", 100)?,
+            "DescribeIpamScopes" => paged_tagged_list("IpamScopes", "IpamScopeId", 100)?,
+            "DescribeIpams" => paged_tagged_list("Ipams", "IpamId", 100)?,
+            "DescribeIpv6Pools" => paged_tagged_list("Ipv6Pools", "PoolId", 10)?,
+            "DescribeKeyPairs" => plan!(Enumerate Region "KeyPairs", keys(&["KeyPairId"])?, Paginator::None,
+                tags: Some(path("Tags")?),
+                fixed: [(path("IncludePublicKey")?, FixedValue::Boolean(false))].into_iter().collect()),
+            "DescribeLaunchTemplates" => plan!(
+                Enumerate Region "LaunchTemplates", keys(&["LaunchTemplateId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect()),
+            "DescribeLocalGatewayRouteTableVirtualInterfaceGroupAssociations" => tagged_list("LocalGatewayRouteTableVirtualInterfaceGroupAssociations", "LocalGatewayRouteTableVirtualInterfaceGroupAssociationId")?,
+            "DescribeLocalGatewayRouteTableVpcAssociations" => tagged_list("LocalGatewayRouteTableVpcAssociations", "LocalGatewayRouteTableVpcAssociationId")?,
+            "DescribeLocalGatewayRouteTables" => tagged_list("LocalGatewayRouteTables", "LocalGatewayRouteTableId")?,
+            "DescribeLocalGatewayVirtualInterfaceGroups" => tagged_list("LocalGatewayVirtualInterfaceGroups", "LocalGatewayVirtualInterfaceGroupId")?,
+            "DescribeLocalGatewayVirtualInterfaces" => tagged_list("LocalGatewayVirtualInterfaces", "LocalGatewayVirtualInterfaceId")?,
+            "DescribeLocalGateways" => tagged_list("LocalGateways", "LocalGatewayId")?,
+            "DescribeLockedSnapshots" => regional_list("Snapshots", "SnapshotId")?,
+            "DescribeMacHosts" => regional_list("MacHosts", "HostId")?,
+            "DescribeMacModificationTasks" => tagged_list("MacModificationTasks", "MacModificationTaskId")?,
+            "DescribeManagedPrefixLists" => tagged_list("PrefixLists", "PrefixListId")?,
+            "DescribeMetricCategories" => tagged_list("MetricCategories", "MetricCategoryId")?,
+            "DescribeMovingAddresses" => regional_list("MovingAddressStatuses", "PublicIp")?,
+            "DescribeNetworkInsightsAccessScopeAnalyses" => tagged_list("NetworkInsightsAccessScopeAnalyses", "NetworkInsightsAccessScopeAnalysisId")?,
+            "DescribeNetworkInsightsAccessScopes" => tagged_list("NetworkInsightsAccessScopes", "NetworkInsightsAccessScopeId")?,
+            "DescribeNetworkInsightsAnalyses" => plan!(
+                Expand Region "NetworkInsightsAnalyses", keys(&["NetworkInsightsAnalysisId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                bind: from_binding("NetworkInsightsPathId", "DescribeNetworkInsightsPaths", "NetworkInsightsPathId")?),
+            "DescribeNetworkInsightsPaths" => tagged_list("NetworkInsightsPaths", "NetworkInsightsPathId")?,
+            "DescribeNetworkInterfacePermissions" => regional_list("NetworkInterfacePermissions", "NetworkInterfacePermissionId")?,
+            "DescribeNetworkingFlexCostAllocationPolicies" => tagged_list("FlexCostAllocationPolicies", "FcaPolicyId")?,
+            "DescribeNetworkingFlexCostAllocationPolicyAssociations" => regional_list("FcaPolicyAssociations", "FcaPolicyAssociationId")?,
+            "DescribeOutpostLags" => tagged_list("OutpostLags", "OutpostLagId")?,
+            "DescribePlacementGroups" => plan!(
+                Enumerate Region "PlacementGroups", keys(&["GroupId"])?, Paginator::None, tags: Some(path("Tags")?)),
+            "DescribePrincipalIdFormat" => regional_list("Principals", "Arn")?,
+            "DescribePublicIpv4Pools" => tagged_list("PublicIpv4Pools", "PoolId")?,
+            "DescribeReplaceRootVolumeTasks" => plan!(
+                Enumerate Region "ReplaceRootVolumeTasks", keys(&["ReplaceRootVolumeTaskId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                bind: [(
+                path("Filters")?,
+                Binding::Transformed {
+                    binding: Box::new(Binding::From {
+                        operation: OperationName::new("DescribeInstances")?,
+                        path: path("InstanceId")?,
+                    }),
+                    transform: BindingTransform::FilterList("instance-id".to_owned()),
+                },
+            )]
+            .into_iter()
+            .collect()),
+            "DescribeReservedInstances" => plan!(
+                Enumerate Region "ReservedInstances", keys(&["ReservedInstancesId"])?, Paginator::None, tags: Some(path("Tags")?)),
+            "DescribeReservedInstancesListings" => plan!(
+                Enumerate Region "ReservedInstancesListings", keys(&["ReservedInstancesListingId"])?, Paginator::None, tags: Some(path("Tags")?)),
+            "DescribeReservedInstancesModifications" => regional_list("ReservedInstancesModifications", "ReservedInstancesModificationId")?,
+            "DescribeRouteServerEndpoints" => tagged_list("RouteServerEndpoints", "RouteServerEndpointId")?,
+            "DescribeRouteServerPeers" => tagged_list("RouteServerPeers", "RouteServerPeerId")?,
+            "DescribeRouteServers" => tagged_list("RouteServers", "RouteServerId")?,
+            "DescribeScheduledInstances" => regional_list("ScheduledInstanceSet", "ScheduledInstanceId")?,
+            "DescribeSecondaryInterfaces" => tagged_list("SecondaryInterfaces", "SecondaryInterfaceId")?,
+            "DescribeSecondaryNetworks" => tagged_list("SecondaryNetworks", "SecondaryNetworkId")?,
+            "DescribeSecondarySubnets" => tagged_list("SecondarySubnets", "SecondarySubnetId")?,
+            "DescribeSecurityGroupRules" => tagged_list("SecurityGroupRules", "SecurityGroupRuleId")?,
+            "DescribeSecurityGroupVpcAssociations" => plan!(
+                Enumerate Region "SecurityGroupVpcAssociations", keys(&["GroupId", "VpcId"])?, cursor("NextToken", "NextToken")?),
+            "DescribeServiceLinkVirtualInterfaces" => tagged_list("ServiceLinkVirtualInterfaces", "ServiceLinkVirtualInterfaceId")?,
+            "DescribeSnapshotTierStatus" => regional_list("SnapshotTierStatuses", "SnapshotId")?,
+            "DescribeSnapshots" => plan!(
+                Enumerate Region "Snapshots", keys(&["SnapshotId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                fixed: [(path("OwnerIds")?, FixedValue::Strings(vec!["self".to_owned()]))].into_iter().collect()),
+            "DescribeSpotDatafeedSubscription" => plan!(
+                Enumerate Region "$", keys(&["SpotDatafeedSubscription.OwnerId"])?, Paginator::None),
+            "DescribeStaleSecurityGroups" => plan!(
+                Expand Region "StaleSecurityGroupSet", keys(&["GroupId"])?, cursor("NextToken", "NextToken")?,
+                bind: from_binding("VpcId", "DescribeVpcs", "VpcId")?),
+            "DescribeTags" => plan!(
+                Enumerate Region "Tags", keys(&["ResourceId", "Key"])?, cursor("NextToken", "NextToken")?),
+            "DescribeTrafficMirrorFilterRules" => tagged_list("TrafficMirrorFilterRules", "TrafficMirrorFilterRuleId")?,
+            "DescribeTrafficMirrorFilters" => tagged_list("TrafficMirrorFilters", "TrafficMirrorFilterId")?,
+            "DescribeTrafficMirrorSessions" => tagged_list("TrafficMirrorSessions", "TrafficMirrorSessionId")?,
+            "DescribeTrafficMirrorTargets" => tagged_list("TrafficMirrorTargets", "TrafficMirrorTargetId")?,
+            "DescribeTransitGatewayAttachments" => tagged_list("TransitGatewayAttachments", "TransitGatewayAttachmentId")?,
+            "DescribeTransitGatewayConnectPeers" => tagged_list("TransitGatewayConnectPeers", "TransitGatewayConnectPeerId")?,
+            "DescribeTransitGatewayConnects" => tagged_list("TransitGatewayConnects", "TransitGatewayAttachmentId")?,
+            "DescribeTransitGatewayMeteringPolicies" => tagged_list("TransitGatewayMeteringPolicies", "TransitGatewayMeteringPolicyId")?,
+            "DescribeTransitGatewayMulticastDomains" => tagged_list("TransitGatewayMulticastDomains", "TransitGatewayMulticastDomainId")?,
+            "DescribeTransitGatewayPeeringAttachments" => tagged_list("TransitGatewayPeeringAttachments", "TransitGatewayAttachmentId")?,
+            "DescribeTransitGatewayPolicyTables" => tagged_list("TransitGatewayPolicyTables", "TransitGatewayPolicyTableId")?,
+            "DescribeTransitGatewayRouteTableAnnouncements" => tagged_list("TransitGatewayRouteTableAnnouncements", "TransitGatewayRouteTableAnnouncementId")?,
+            "DescribeTransitGatewayRouteTables" => tagged_list("TransitGatewayRouteTables", "TransitGatewayRouteTableId")?,
+            "DescribeTransitGatewayVpcAttachments" => tagged_list("TransitGatewayVpcAttachments", "TransitGatewayAttachmentId")?,
+            "DescribeTransitGateways" => tagged_list("TransitGateways", "TransitGatewayId")?,
+            "DescribeTrunkInterfaceAssociations" => tagged_list("InterfaceAssociations", "AssociationId")?,
+            "DescribeVerifiedAccessEndpoints" => paged_tagged_list("VerifiedAccessEndpoints", "VerifiedAccessEndpointId", 200)?,
+            "DescribeVerifiedAccessGroups" => paged_tagged_list("VerifiedAccessGroups", "VerifiedAccessGroupId", 200)?,
+            "DescribeVerifiedAccessInstanceLoggingConfigurations" => regional_list("LoggingConfigurations", "VerifiedAccessInstanceId")?,
+            "DescribeVerifiedAccessInstances" => tagged_list("VerifiedAccessInstances", "VerifiedAccessInstanceId")?,
+            "DescribeVolumeStatus" => plan!(
+                Enumerate Region "VolumeStatuses", keys(&["VolumeId"])?, cursor("NextToken", "NextToken")?,
+                fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect()),
+            "DescribeVolumesModifications" => plan!(
+                Enumerate Region "VolumesModifications", keys(&["VolumeId"])?, cursor("NextToken", "NextToken")?,
+                fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect()),
+            "DescribeVpcBlockPublicAccessExclusions" => plan!(
+                Enumerate Region "VpcBlockPublicAccessExclusions", keys(&["ExclusionId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                fixed: [(path("MaxResults")?, FixedValue::Integer(100))].into_iter().collect()),
+            "DescribeVpcBlockPublicAccessOptions" => plan!(
+                Enumerate Region "$", keys(&["VpcBlockPublicAccessOptions.AwsAccountId", "VpcBlockPublicAccessOptions.AwsRegion"])?, Paginator::None),
+            "DescribeVpcClassicLink" => plan!(Enumerate Region "Vpcs", keys(&["VpcId"])?, Paginator::None),
+            "DescribeVpcClassicLinkDnsSupport" => regional_list("Vpcs", "VpcId")?,
+            "DescribeVpcEncryptionControls" => tagged_list("VpcEncryptionControls", "VpcEncryptionControlId")?,
+            "DescribeVpcEndpointAssociations" => tagged_list("VpcEndpointAssociations", "Id")?,
+            "DescribeVpcEndpointConnectionNotifications" => regional_list("ConnectionNotificationSet", "ConnectionNotificationId")?,
+            "DescribeVpcEndpointConnections" => tagged_list("VpcEndpointConnections", "VpcEndpointConnectionId")?,
+            "DescribeVpcEndpointServiceConfigurations" => tagged_list("ServiceConfigurations", "ServiceId")?,
+            "DescribeVpcEndpointServicePermissions" => plan!(
+                Expand Region "AllowedPrincipals", keys(&["ServiceId", "ServicePermissionId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                bind: from_binding("ServiceId", "DescribeVpcEndpointServiceConfigurations", "ServiceId")?),
+            "DescribeVpnConcentrators" => tagged_list("VpnConcentrators", "VpnConcentratorId")?,
+            "DescribeVpnConnections" => plan!(
+                Enumerate Region "VpnConnections", keys(&["VpnConnectionId"])?, Paginator::None,
+                tags: Some(path("Tags")?),
+                exclude_response_members: vec![
+                    path("VpnConnections.CustomerGatewayConfiguration")?,
+                    path("VpnConnections.Options.TunnelOptions.PreSharedKey")?,
+            ]),
+            "DescribeVpnGateways" => plan!(
+                Enumerate Region "VpnGateways", keys(&["VpnGatewayId"])?, Paginator::None, tags: Some(path("Tags")?)),
+            "GetAssociatedIpv6PoolCidrs" => plan!(
+                Expand Region "Ipv6CidrAssociations", Identity::CorrelatedKey(vec![IdentityField::Request(path("PoolId")?), IdentityField::Selected(path("Ipv6Cidr")?)]), cursor("NextToken", "NextToken")?,
+                bind: from_binding("PoolId", "DescribeIpv6Pools", "PoolId")?),
+            "GetClientVpnEndpointAuthorizationPolicy" => plan!(Expand Region "$", keys(&["ClientVpnEndpointId"])?, Paginator::None,
+                bind: from_binding("ClientVpnEndpointId", "DescribeClientVpnEndpoints", "ClientVpnEndpointId")?),
+            "GetDeclarativePoliciesReportSummary" => plan!(Expand Region "$", keys(&["ReportId"])?, Paginator::None,
+                bind: from_binding("ReportId", "DescribeDeclarativePoliciesReports", "ReportId")?),
+            "GetGroupsForCapacityReservation" => plan!(
+                Expand Region "CapacityReservationGroups", Identity::CorrelatedKey(vec![IdentityField::Request(path("CapacityReservationId")?), IdentityField::Selected(path("GroupArn")?)]), cursor("NextToken", "NextToken")?,
+                bind: from_binding("CapacityReservationId", "DescribeCapacityReservations", "CapacityReservationId")?),
+            "GetIpamPoolAllocations" => plan!(
+                Expand Region "IpamPoolAllocations", keys(&["IpamPoolAllocationId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                bind: from_binding("IpamPoolId", "DescribeIpamPools", "IpamPoolId")?),
+            "GetIpamPoolCidrs" => plan!(
+                Expand Region "IpamPoolCidrs", keys(&["IpamPoolCidrId"])?, cursor("NextToken", "NextToken")?,
+                bind: from_binding("IpamPoolId", "DescribeIpamPools", "IpamPoolId")?),
+            "GetIpamResourceCidrs" => plan!(
+                Expand Region "IpamResourceCidrs", keys(&["IpamScopeId", "ResourceRegion", "ResourceOwnerId", "ResourceId", "ResourceCidr"])?, cursor("NextToken", "NextToken")?,
+                bind: from_binding("IpamScopeId", "DescribeIpamScopes", "IpamScopeId")?),
+            "GetNetworkInsightsAccessScopeAnalysisFindings" => plan!(
+                Expand Region "AnalysisFindings", keys(&["NetworkInsightsAccessScopeAnalysisId", "FindingId"])?, cursor("NextToken", "NextToken")?,
+                bind: from_binding("NetworkInsightsAccessScopeAnalysisId", "DescribeNetworkInsightsAccessScopeAnalyses", "NetworkInsightsAccessScopeAnalysisId")?),
+            "GetNetworkInsightsAccessScopeContent" => plan!(
+                Expand Region "$", keys(&["NetworkInsightsAccessScopeContent.NetworkInsightsAccessScopeId"])?, Paginator::None,
+                bind: from_binding("NetworkInsightsAccessScopeId", "DescribeNetworkInsightsAccessScopes", "NetworkInsightsAccessScopeId")?),
+            "GetNetworkingFlexCostAllocationPolicyVersions" => plan!(
+                Expand Region "FcaPolicyVersions", keys(&["FcaPolicyId", "Version"])?, Paginator::None,
+                bind: from_binding("FcaPolicyId", "DescribeNetworkingFlexCostAllocationPolicies", "FcaPolicyId")?),
+            "GetRouteServerAssociations" => plan!(
+                Expand Region "RouteServerAssociations", keys(&["RouteServerId", "VpcId"])?, Paginator::None,
+                bind: from_binding("RouteServerId", "DescribeRouteServers", "RouteServerId")?),
+            "GetRouteServerPropagations" => plan!(
+                Expand Region "RouteServerPropagations", keys(&["RouteServerId", "RouteTableId"])?, Paginator::None,
+                bind: from_binding("RouteServerId", "DescribeRouteServers", "RouteServerId")?),
+            "GetSecurityGroupsForVpc" => plan!(
+                Expand Region "SecurityGroupForVpcs", keys(&["GroupId"])?, cursor("NextToken", "NextToken")?,
+                tags: Some(path("Tags")?),
+                bind: from_binding("VpcId", "DescribeVpcs", "VpcId")?),
+            "GetTransitGatewayAttachmentNatConfiguration" => plan!(Expand Region "$", keys(&["TransitGatewayAttachmentId"])?, Paginator::None,
+                bind: from_binding("TransitGatewayAttachmentId", "DescribeTransitGatewayAttachments", "TransitGatewayAttachmentId")?),
+            "GetTransitGatewayAttachmentPropagations" => plan!(
+                Expand Region "TransitGatewayAttachmentPropagations", Identity::CorrelatedKey(vec![IdentityField::Request(path("TransitGatewayAttachmentId")?), IdentityField::Selected(path("TransitGatewayRouteTableId")?)]), cursor("NextToken", "NextToken")?,
+                bind: from_binding("TransitGatewayAttachmentId", "DescribeTransitGatewayAttachments", "TransitGatewayAttachmentId")?),
+            "GetTransitGatewayPolicyTableAssociations" => plan!(
+                Expand Region "Associations", keys(&["TransitGatewayPolicyTableId", "TransitGatewayAttachmentId"])?, cursor("NextToken", "NextToken")?,
+                bind: from_binding("TransitGatewayPolicyTableId", "DescribeTransitGatewayPolicyTables", "TransitGatewayPolicyTableId")?),
+            "GetTransitGatewayPrefixListReferences" => plan!(
+                Expand Region "TransitGatewayPrefixListReferences", keys(&["TransitGatewayRouteTableId", "PrefixListId"])?, cursor("NextToken", "NextToken")?,
+                bind: from_binding("TransitGatewayRouteTableId", "DescribeTransitGatewayRouteTables", "TransitGatewayRouteTableId")?),
+            "GetTransitGatewayRouteTableAssociations" => plan!(
+                Expand Region "Associations", Identity::CorrelatedKey(vec![IdentityField::Request(path("TransitGatewayRouteTableId")?), IdentityField::Selected(path("TransitGatewayAttachmentId")?)]), cursor("NextToken", "NextToken")?,
+                bind: from_binding("TransitGatewayRouteTableId", "DescribeTransitGatewayRouteTables", "TransitGatewayRouteTableId")?),
+            "GetVpcResourcesBlockingEncryptionEnforcement" => plan!(
+                Expand Region "NonCompliantResources", keys(&["Id"])?, cursor("NextToken", "NextToken")?,
+                bind: from_binding("VpcId", "DescribeVpcs", "VpcId")?),
+            "ListImagesInRecycleBin" => regional_list("Images", "ImageId")?,
+            "ListSnapshotsInRecycleBin" => regional_list("Snapshots", "SnapshotId")?,
+            "ListVolumesInRecycleBin" => regional_list("Volumes", "VolumeId")?,
+            "DescribeVerifiedAccessTrustProviders" => plan!(
+                Enumerate Region "VerifiedAccessTrustProviders", keys(&["VerifiedAccessTrustProviderId"])?, cursor("NextToken", "NextToken")?,
+                exclude_response_members: vec![path(
+                        "VerifiedAccessTrustProviders.OidcOptions.ClientSecret",
+                    )?],
+                tags: Some(path("Tags")?)),
+        }?;
+        plans.extend(part_15::operations()?);
+        plans
+    };
     deny {
         Content => [
             DescribeConversionTasks, DescribeImportImageTasks, DescribeImportSnapshotTasks,
@@ -127,5 +451,12 @@ fn tagged_list(items: &str, key: &str) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         tags: Some(path("Tags")?),
         ..regional_list(items, key)?
+    })
+}
+
+fn paged_tagged_list(items: &str, key: &str, size: i64) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        page_size: Some(size),
+        ..tagged_list(items, key)?
     })
 }

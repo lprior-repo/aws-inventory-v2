@@ -1,4 +1,7 @@
 macro_rules! listing {
+    ($operation:ident => $($plan:tt)+) => {
+        (stringify!($operation), listing!($($plan)+)?)
+    };
     ($items:expr, $identity:expr, $token:expr, $members:expr
         $(, bind: ($input:expr, $parent:expr, $field:expr))?
         $(, fixed: ($key:expr, $value:expr))?

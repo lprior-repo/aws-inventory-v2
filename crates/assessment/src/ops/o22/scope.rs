@@ -77,12 +77,8 @@ fn scope_keys(
         .map_err(|_| OrganizationHealthError::InvalidScopeEvidence)?;
     let mut events = Vec::new();
     let mut entities = Vec::new();
-    events
-        .try_reserve_exact(count)
-        .map_err(|_| OrganizationHealthError::Allocation)?;
-    entities
-        .try_reserve_exact(count)
-        .map_err(|_| OrganizationHealthError::Allocation)?;
+    events.try_reserve_exact(count)?;
+    entities.try_reserve_exact(count)?;
     for account in accounts {
         for region in regions {
             events.push(scope_key(account, region, &service, EVENTS_OPERATION)?);

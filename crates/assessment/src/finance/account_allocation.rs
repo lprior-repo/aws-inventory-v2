@@ -150,6 +150,8 @@ pub enum AccountAllocationError {
     Overflow,
 }
 
+reserve_error!(AccountAllocationError => AllocationFailure);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountCategoryTotal<'data, 'source> {
     period: BillingPeriod<'data>,
@@ -435,9 +437,7 @@ fn push_category<'data, 'source>(
     entries: &[Entry<'data, 'source>],
 ) -> Result<(), AccountAllocationError> {
     let first = entries.first().ok_or(AccountAllocationError::Overflow)?;
-    output
-        .try_reserve(1)
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    output.try_reserve(1)?;
     let mut source_ids =
         crate::try_vec_exact(entries.len(), AccountAllocationError::AllocationFailure)?;
     for entry in entries {
@@ -475,9 +475,7 @@ fn aggregate_accounts<'data, 'source>(
         let first = group.first().ok_or(AccountAllocationError::Overflow)?;
         let amount = checked_sum(group.iter().map(|total| total.amount.scaled_units()))?;
         let line_count = checked_line_count(group.iter().map(|total| total.line_count))?;
-        output
-            .try_reserve(1)
-            .map_err(|_| AccountAllocationError::AllocationFailure)?;
+        output.try_reserve(1)?;
         output.push(AccountTotal {
             period: first.period,
             payer_account: first.payer_account,
@@ -555,9 +553,7 @@ fn push_scope<'data, 'source>(
             .filter(|total| total.account.is_unallocated())
             .map(|total| total.line_count),
     )?;
-    output
-        .try_reserve(1)
-        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+    output.try_reserve(1)?;
     output.push(AccountScopeTotal {
         period: first.period,
         payer_account: first.payer_account,

@@ -65,13 +65,7 @@ pub struct ToolBudget {
 }
 
 impl ToolBudget {
-    const fn new(max_rows: usize, max_bytes: usize, deadline_ms: u64) -> Self {
-        Self {
-            max_rows,
-            max_bytes,
-            deadline_ms,
-        }
-    }
+    new_from_fields!(const (max_rows: usize, max_bytes: usize, deadline_ms: u64));
 
     pub const fn search_default() -> Self {
         Self::new(100, 65_536, 1_000)

@@ -77,17 +77,11 @@ pub struct OwnershipMapping {
 }
 
 impl OwnershipMapping {
-    pub fn new(
+    new_from_fields!(pub (
         resource_key: FieldRef,
         owner_absent: FieldRef,
         evidence_complete: FieldRef,
-    ) -> Self {
-        Self {
-            resource_key,
-            owner_absent,
-            evidence_complete,
-        }
-    }
+    ));
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,19 +93,12 @@ pub struct BillingMapping {
 }
 
 impl BillingMapping {
-    pub fn new(
+    new_from_fields!(pub (
         resource_key: FieldRef,
         amount_minor: FieldRef,
         currency: FieldRef,
         period: FieldRef,
-    ) -> Self {
-        Self {
-            resource_key,
-            amount_minor,
-            currency,
-            period,
-        }
-    }
+    ));
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

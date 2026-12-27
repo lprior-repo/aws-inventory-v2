@@ -14,6 +14,33 @@ macro_rules! service_decisions {
     };
 }
 
+macro_rules! inventory_calls {
+    (
+        $(
+            $kind:ident($($args:tt)*)
+            $(.$method:ident($($mod_args:tt)*))*
+        ),* $(,)?
+    ) => {
+        &[
+            $(
+                inventory_calls!(@row $kind($($args)*))
+                $(.$method($($mod_args)*))*
+            ),*
+        ]
+    };
+    (@row Arn($operation:literal, $items:literal, $member:literal)) => {
+        super::super::construction::arn($operation, $items, $member)
+    };
+    (@row Key($operation:literal, $items:literal, $members:expr)) => {
+        super::super::construction::key($operation, $items, $members)
+    };
+    (@row Correlated($operation:literal, $items:literal, $request:literal, $selected:expr)) => {
+        super::super::construction::correlated(
+            $operation, $items, $request, $selected,
+        )
+    };
+}
+
 macro_rules! family_service {
     ($name:ident { service: $key:literal, calls: [$($calls:ident),*], decisions: [$($decisions:ident),*] $(, adjustments: [$($adjustment:expr),*])? }) => {
         family_service!($name, $key, [$($calls),*], [$($decisions),*], [$($($adjustment),*)?]);

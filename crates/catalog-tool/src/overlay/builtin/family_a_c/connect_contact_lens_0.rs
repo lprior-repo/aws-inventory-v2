@@ -1,5 +1,5 @@
-use super::support::*;
-
-plans! { plans {
-    ("ListRealtimeContactAnalysisSegments", denied(DenyReason::Content)),
-}}
+service_policy! { "connect-contact-lens";
+    calls plans [
+        ("ListRealtimeContactAnalysisSegments", denied(DenyReason::Content)),
+    ]
+}

@@ -152,11 +152,9 @@ impl<'a> Ec2Price<'a> {
     pub const fn hourly_rate(self) -> Money {
         self.priced_rate
     }
-    pub const fn rate_date(self) -> PriceDate {
-        self.rate_date
-    }
-    pub const fn hours(self) -> UsageQuantity {
-        self.hours
+    read_fields! {
+        const_take rate_date: PriceDate;
+        const_take hours: UsageQuantity;
     }
 }
 

@@ -103,6 +103,8 @@ pub enum FactError {
     },
 }
 
+reserve_error!(FactError => AllocationFailed);
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
@@ -565,35 +567,19 @@ impl FindingLog {
             revoked: Vec::new(),
             invalid_replays: Vec::new(),
         };
-        staged
-            .entries
-            .try_reserve_exact(self.entries.len())
-            .map_err(|_| FactError::AllocationFailed)?;
+        staged.entries.try_reserve_exact(self.entries.len())?;
         staged.entries.extend_from_slice(&self.entries);
-        staged
-            .entries
-            .try_reserve(inputs.len())
-            .map_err(|_| FactError::AllocationFailed)?;
-        staged
-            .revoked
-            .try_reserve_exact(self.revoked.len())
-            .map_err(|_| FactError::AllocationFailed)?;
+        staged.entries.try_reserve(inputs.len())?;
+        staged.revoked.try_reserve_exact(self.revoked.len())?;
         staged.revoked.extend_from_slice(&self.revoked);
-        staged
-            .revoked
-            .try_reserve(inputs.len())
-            .map_err(|_| FactError::AllocationFailed)?;
+        staged.revoked.try_reserve(inputs.len())?;
         staged
             .invalid_replays
-            .try_reserve_exact(self.invalid_replays.len())
-            .map_err(|_| FactError::AllocationFailed)?;
+            .try_reserve_exact(self.invalid_replays.len())?;
         staged
             .invalid_replays
             .extend_from_slice(&self.invalid_replays);
-        staged
-            .invalid_replays
-            .try_reserve(inputs.len())
-            .map_err(|_| FactError::AllocationFailed)?;
+        staged.invalid_replays.try_reserve(inputs.len())?;
         for input in inputs {
             staged.record_observation(*input)?;
         }

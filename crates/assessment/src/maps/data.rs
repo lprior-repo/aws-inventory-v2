@@ -185,12 +185,9 @@ impl<'a> DataView<'a> {
         )
     }
 
-    pub fn stores(&self) -> &[&'a ResourceKey] {
-        &self.stores
-    }
-
-    pub fn links(&self) -> &[DataLink<'a>] {
-        &self.links
+    read_fields! {
+        borrow stores: &[&'a ResourceKey];
+        borrow links: &[DataLink<'a>];
     }
 
     pub fn access_links(&self) -> impl Iterator<Item = &DataLink<'a>> {

@@ -9,7 +9,7 @@ use decision::{
 };
 use inventory_core::{
     catalog::{Catalog, runtime::RuntimeCatalog},
-    inventory::{AccountId, Kind, Region, ResourceId},
+    inventory::{AccountId, Kind, KindSchema, Region, ResourceId},
     record::{FieldId, KeyRef, MapRef, RecordError, ValueRef},
 };
 use inventory_fleet_core::Partition;
@@ -460,13 +460,7 @@ fn scan_unknown_kind_evidence<'a>(
     if after.is_some() {
         coverage = q01::ScopeCoverageState::Partial;
     }
-    let relation_coverage = coverage;
-    let unknown_coverage = if after.is_some() {
-        q01::ScopeCoverageState::Partial
-    } else {
-        coverage
-    };
-    Ok((evidence, unknown_coverage, relation_coverage, as_of_ms))
+    Ok((evidence, coverage, coverage, as_of_ms))
 }
 
 pub fn project_service_view<'a>(
@@ -492,9 +486,6 @@ pub fn project_service_view<'a>(
         KindState::Unknown(_) => return Err(ProjectionError::UnknownKind),
     };
     if identity_kind != kind.source_kind() {
-        return Err(ProjectionError::KindMismatch);
-    }
-    if scope.account != Some(identity.account) || scope.region != Some(identity.region) {
         return Err(ProjectionError::KindMismatch);
     }
     let schema = catalog
@@ -612,9 +603,15 @@ fn map_relation_error(error: RelationError) -> ProjectionError {
     }
 }
 
+const MAX_SOURCE_PATH_FIELDS: usize = 4;
+
+fn valid_source_path(path: &[SourceField]) -> bool {
+    !path.is_empty() && path.len() <= MAX_SOURCE_PATH_FIELDS
+}
+
 fn project_record<'a>(
     catalog: Catalog<'_>,
-    schema: &inventory_core::inventory::KindSchema,
+    schema: &KindSchema,
     record: &'a [u8],
     kind: ServiceKind,
     identity_id: &'a str,
@@ -712,7 +709,7 @@ fn project_path<'a>(
     root: MapRef<'a>,
     field: &MappingField,
 ) -> Result<Option<ProjectedValue<'a>>, ProjectionError> {
-    if field.source_path.is_empty() || field.source_path.len() > 4 {
+    if !valid_source_path(field.source_path) {
         return Err(ProjectionError::MappingUnavailable);
     }
     let (last, parents) = field
@@ -882,7 +879,7 @@ fn collect_unknown_fields(
 
 fn validate_mapping(
     catalog: Catalog<'_>,
-    schema: &inventory_core::inventory::KindSchema,
+    schema: &KindSchema,
     kind: ServiceKind,
     mapping: &[MappingField],
 ) -> Result<(), ProjectionError> {
@@ -890,7 +887,7 @@ fn validate_mapping(
         return Err(ProjectionError::MappingUnavailable);
     }
     for (index, field) in mapping.iter().enumerate() {
-        if field.source_path.is_empty() || field.source_path.len() > 4 {
+        if !valid_source_path(field.source_path) {
             return Err(ProjectionError::MappingUnavailable);
         }
         for source in field.source_path {

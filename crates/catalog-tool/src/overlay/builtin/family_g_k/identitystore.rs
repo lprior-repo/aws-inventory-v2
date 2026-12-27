@@ -19,12 +19,9 @@ reviewed_service! {
             });
         let approved = vec![
             regional!(ListIdentityStores => "IdentityStores", arn("IdentityStoreArn"), policy::NEXT)?,
-            (
-                "DescribeIdentityStore",
-                listing!(
-                    "$", policy::arn("IdentityStoreArn")?, None, &["IdentityStoreArn"],
-                    bind: ("IdentityStoreId", "ListIdentityStores", "IdentityStoreId"),
-                )?,
+            listing!(DescribeIdentityStore =>
+                "$", policy::arn("IdentityStoreArn")?, None, &["IdentityStoreArn"],
+                bind: ("IdentityStoreId", "ListIdentityStores", "IdentityStoreId"),
             ),
             ("ListGroups", groups),
         ];

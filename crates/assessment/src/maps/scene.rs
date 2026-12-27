@@ -104,12 +104,9 @@ pub fn prepare_published_aggregated_scene<'v, 'a, 'g>(
 }
 
 impl<'g> ExportScene<'g> {
-    pub fn layout(&self) -> &Layout<'g> {
-        &self.layout
-    }
-
-    pub fn financial(&self) -> Option<&FinancialView<'g>> {
-        self.financial
+    read_fields! {
+        borrow layout: &Layout<'g>;
+        value financial: Option<&FinancialView<'g>>;
     }
 
     pub fn nodes(&self) -> impl Iterator<Item = SceneNode<'_, 'g>> + '_ {

@@ -7,73 +7,35 @@ use crate::overlay::{
 reviewed_service! {
     "iot", vec![
         regional!(ListThingGroups => "thingGroups", arn("groupArn", "groupName"), policy::NEXT_LOWER)?,
-        (
-            "ListAttachedPolicies",
-            listing!(
-                "policies", qualified("target", "policyArn")?, policy::MARKER,
-                &["policyArn", "policyName"],
-                bind: ("target", "ListThingGroups", "groupArn"),
-            )?,
+        listing!(ListAttachedPolicies =>
+            "policies", qualified("target", "policyArn")?, policy::MARKER,
+            &["policyArn", "policyName"],
+            bind: ("target", "ListThingGroups", "groupArn"),
         ),
-        (
-            "DescribeCertificateProvider",
-            bound_config(
-                "certificateProviderName",
-                "ListCertificateProviders",
-                "certificateProviderName",
-                policy::arn("certificateProviderArn")?,
-                &[
-                    "certificateProviderArn",
-                    "certificateProviderName",
-                    "lambdaFunctionArn",
-                    "accountDefaultForOperations",
-                    "creationDate",
-                    "lastModifiedDate",
-                ],
-                &[],
-            )?,
-        ),
-        (
-            "DescribeAuthorizer",
-            bound_config(
-                "authorizerName",
-                "ListAuthorizers",
-                "authorizerName",
-                policy::arn("authorizerDescription.authorizerArn")?,
-                &[
-                    "authorizerDescription.authorizerArn",
-                    "authorizerDescription.authorizerName",
-                    "authorizerDescription.status",
-                ],
-                &["authorizerDescription.tokenSigningPublicKeys"],
-            )?,
-        ),
-        (
-            "DescribeBillingGroup",
-            bound_config(
-                "billingGroupName",
-                "ListBillingGroups",
-                "groupName",
-                policy::arn("billingGroupArn")?,
-                &[
-                    "billingGroupArn",
-                    "billingGroupName",
-                    "billingGroupMetadata",
-                ],
-                &[],
-            )?,
-        ),
-        (
-            "DescribeCustomMetric",
-            bound_config(
-                "metricName",
-                "ListCustomMetrics",
-                "$",
-                policy::arn("metricArn")?,
-                &["metricArn", "metricName", "metricType", "displayName"],
-                &[],
-            )?,
-        ),
+        bound_config(
+            "DescribeCertificateProvider", ("certificateProviderName", "ListCertificateProviders", "certificateProviderName"),
+            "certificateProviderArn", &[
+                "certificateProviderArn", "certificateProviderName", "lambdaFunctionArn",
+                "accountDefaultForOperations", "creationDate", "lastModifiedDate"
+            ], &[],
+        )?,
+        bound_config(
+            "DescribeAuthorizer", ("authorizerName", "ListAuthorizers", "authorizerName"),
+            "authorizerDescription.authorizerArn", &[
+                "authorizerDescription.authorizerArn", "authorizerDescription.authorizerName",
+                "authorizerDescription.status"
+            ], &["authorizerDescription.tokenSigningPublicKeys"],
+        )?,
+        bound_config(
+            "DescribeBillingGroup", ("billingGroupName", "ListBillingGroups", "groupName"),
+            "billingGroupArn", &[
+                "billingGroupArn", "billingGroupName", "billingGroupMetadata"
+            ], &[],
+        )?,
+        bound_config(
+            "DescribeCustomMetric", ("metricName", "ListCustomMetrics", "$"),
+            "metricArn", &["metricArn", "metricName", "metricType", "displayName"], &[],
+        )?,
         (
             "DescribeDefaultAuthorizer",
             query_config(
@@ -90,138 +52,57 @@ reviewed_service! {
                 &["authorizerDescription.tokenSigningPublicKeys"],
             )?,
         ),
-        (
-            "DescribeDimension",
-            bound_config(
-                "name",
-                "ListDimensions",
-                "$",
-                policy::arn("arn")?,
-                &["arn", "name", "type", "stringValues"],
-                &[],
-            )?,
-        ),
-        (
-            "DescribeDomainConfiguration",
-            bound_config(
-                "domainConfigurationName",
-                "ListDomainConfigurations",
-                "domainConfigurationName",
-                policy::arn("domainConfigurationArn")?,
-                &[
-                    "domainConfigurationArn",
-                    "domainConfigurationName",
-                    "domainConfigurationStatus",
-                    "domainName",
-                    "domainType",
-                    "serviceType",
-                    "authenticationType",
-                    "applicationProtocol",
-                ],
-                &[],
-            )?,
-        ),
-        (
-            "DescribeFleetMetric",
-            bound_config(
-                "metricName",
-                "ListFleetMetrics",
-                "metricName",
-                policy::arn("metricArn")?,
-                &[
-                    "metricArn",
-                    "metricName",
-                    "aggregationField",
-                    "aggregationType",
-                    "indexName",
-                    "period",
-                    "queryVersion",
-                    "unit",
-                    "version",
-                ],
-                &[],
-            )?,
-        ),
-        (
-            "DescribeMitigationAction",
-            bound_config(
-                "actionName",
-                "ListMitigationActions",
-                "actionName",
-                policy::arn("actionArn")?,
-                &["actionArn", "actionName", "actionType", "roleArn"],
-                &["actionParams"],
-            )?,
-        ),
-        (
-            "DescribeRoleAlias",
-            bound_config(
-                "roleAlias",
-                "ListRoleAliases",
-                "$",
-                policy::arn("roleAliasDescription.roleAliasArn")?,
-                &[
-                    "roleAliasDescription.roleAlias",
-                    "roleAliasDescription.roleAliasArn",
-                    "roleAliasDescription.roleArn",
-                    "roleAliasDescription.credentialDurationSeconds",
-                ],
-                &[],
-            )?,
-        ),
-        (
-            "DescribeScheduledAudit",
-            bound_config(
-                "scheduledAuditName",
-                "ListScheduledAudits",
-                "scheduledAuditName",
-                policy::arn("scheduledAuditArn")?,
-                &[
-                    "scheduledAuditArn",
-                    "scheduledAuditName",
-                    "frequency",
-                    "dayOfMonth",
-                    "dayOfWeek",
-                    "targetCheckNames",
-                ],
-                &[],
-            )?,
-        ),
-        (
-            "DescribeSecurityProfile",
-            bound_config(
-                "securityProfileName",
-                "ListSecurityProfiles",
-                "name",
-                policy::arn("securityProfileArn")?,
-                &[
-                    "securityProfileArn",
-                    "securityProfileName",
-                    "securityProfileDescription",
-                    "creationDate",
-                    "lastModifiedDate",
-                    "version",
-                ],
-                &[],
-            )?,
-        ),
-        (
-            "DescribeThingGroup",
-            bound_config(
-                "thingGroupName",
-                "ListThingGroups",
-                "groupName",
-                policy::arn("thingGroupArn")?,
-                &[
-                    "thingGroupArn",
-                    "thingGroupName",
-                    "thingGroupId",
-                    "thingGroupMetadata",
-                    "thingGroupProperties",
-                ],
-                &[],
-            )?,
-        ),
+        bound_config(
+            "DescribeDimension", ("name", "ListDimensions", "$"),
+            "arn", &["arn", "name", "type", "stringValues"], &[],
+        )?,
+        bound_config(
+            "DescribeDomainConfiguration", ("domainConfigurationName", "ListDomainConfigurations", "domainConfigurationName"),
+            "domainConfigurationArn", &[
+                "domainConfigurationArn", "domainConfigurationName", "domainConfigurationStatus",
+                "domainName", "domainType", "serviceType", "authenticationType",
+                "applicationProtocol"
+            ], &[],
+        )?,
+        bound_config(
+            "DescribeFleetMetric", ("metricName", "ListFleetMetrics", "metricName"),
+            "metricArn", &[
+                "metricArn", "metricName", "aggregationField", "aggregationType", "indexName",
+                "period", "queryVersion", "unit", "version"
+            ], &[],
+        )?,
+        bound_config(
+            "DescribeMitigationAction", ("actionName", "ListMitigationActions", "actionName"),
+            "actionArn", &["actionArn", "actionName", "actionType", "roleArn"], &["actionParams"],
+        )?,
+        bound_config(
+            "DescribeRoleAlias", ("roleAlias", "ListRoleAliases", "$"),
+            "roleAliasDescription.roleAliasArn", &[
+                "roleAliasDescription.roleAlias", "roleAliasDescription.roleAliasArn",
+                "roleAliasDescription.roleArn", "roleAliasDescription.credentialDurationSeconds"
+            ], &[],
+        )?,
+        bound_config(
+            "DescribeScheduledAudit", ("scheduledAuditName", "ListScheduledAudits", "scheduledAuditName"),
+            "scheduledAuditArn", &[
+                "scheduledAuditArn", "scheduledAuditName", "frequency", "dayOfMonth", "dayOfWeek",
+                "targetCheckNames"
+            ], &[],
+        )?,
+        bound_config(
+            "DescribeSecurityProfile", ("securityProfileName", "ListSecurityProfiles", "name"),
+            "securityProfileArn", &[
+                "securityProfileArn", "securityProfileName", "securityProfileDescription",
+                "creationDate", "lastModifiedDate", "version"
+            ], &[],
+        )?,
+        bound_config(
+            "DescribeThingGroup", ("thingGroupName", "ListThingGroups", "groupName"),
+            "thingGroupArn", &[
+                "thingGroupArn", "thingGroupName", "thingGroupId", "thingGroupMetadata",
+                "thingGroupProperties"
+            ], &[],
+        )?,
         regional!(ListThingTypes => "thingTypes", arn("thingTypeArn"), policy::NEXT_LOWER)?,
         regional!(ListPolicies => "policies", arn("policyArn", "policyName"), policy::MARKER)?,
         regional!(ListBillingGroups => "billingGroups", arn("groupArn", "groupName"), policy::NEXT_LOWER)?,
@@ -259,13 +140,10 @@ reviewed_service! {
             "certificateArn", "certificateId"
         ), policy::MARKER)?,
         regional!(ListCertificates => "certificates", arn("certificateArn", "certificateId"), policy::MARKER)?,
-        (
-            "ListCertificatesByCA",
-            listing!(
-                "certificates", policy::arn("certificateArn")?, policy::MARKER,
-                &["certificateArn", "certificateId", "status", "certificateMode"],
-                bind: ("caCertificateId", "ListCACertificates", "certificateId"),
-            )?,
+        listing!(ListCertificatesByCA =>
+            "certificates", policy::arn("certificateArn")?, policy::MARKER,
+            &["certificateArn", "certificateId", "status", "certificateMode"],
+            bind: ("caCertificateId", "ListCACertificates", "certificateId"),
         ),
         regional!(ListCertificateProviders => "certificateProviders", arn(
             "certificateProviderArn", "certificateProviderName"
@@ -308,27 +186,21 @@ reviewed_service! {
         regional!(ListOTAUpdates => "otaUpdates", arn("otaUpdateArn", "otaUpdateId"), policy::NEXT_LOWER)?,
         regional!(ListJobs => "jobs", arn("jobArn", "jobId"), policy::NEXT_LOWER)?,
         ("ListPackageVersions", package_versions()?),
-        (
-            "ListPolicyVersions",
-            listing!(
-                "policyVersions", qualified("policyName", "versionId")?, None, &["versionId"],
-                bind: ("policyName", "ListPolicies", "policyName"),
-            )?,
+        listing!(ListPolicyVersions =>
+            "policyVersions", qualified("policyName", "versionId")?, None, &["versionId"],
+            bind: ("policyName", "ListPolicies", "policyName"),
         ),
-        (
-            "ListProvisioningTemplateVersions",
-            listing!(
-                "versions", Identity::CorrelatedKey(vec![
-                    IdentityField::Request(crate::overlay::MemberPath::selected("templateName")?),
-                    IdentityField::SelectedInteger {
-                        path: crate::overlay::MemberPath::selected("versionId")?,
-                        minimum: i64::from(i32::MIN),
-                        maximum: i64::from(i32::MAX),
-                    },
-                ]), policy::NEXT_LOWER,
-                &["versionId"],
-                bind: ("templateName", "ListProvisioningTemplates", "templateName"),
-            )?,
+        listing!(ListProvisioningTemplateVersions =>
+            "versions", Identity::CorrelatedKey(vec![
+                IdentityField::Request(crate::overlay::MemberPath::selected("templateName")?),
+                IdentityField::SelectedInteger {
+                    path: crate::overlay::MemberPath::selected("versionId")?,
+                    minimum: i64::from(i32::MIN),
+                    maximum: i64::from(i32::MAX),
+                },
+            ]), policy::NEXT_LOWER,
+            &["versionId"],
+            bind: ("templateName", "ListProvisioningTemplates", "templateName"),
         ),
         policy::regional_query(
             "ListAuditSuppressions",
@@ -436,20 +308,19 @@ fn qualified(parent: &str, member: &str) -> Result<Identity, NameError> {
     ]))
 }
 fn bound_config(
-    input: &str,
-    parent: &str,
-    parent_member: &str,
-    identity: Identity,
+    name: &'static str,
+    (input, parent, parent_member): (&str, &str, &str),
+    arn: &str,
     members: &[&str],
     exclusions: &[&str],
-) -> Result<OperationOverlay, NameError> {
+) -> Result<(&'static str, OperationOverlay), NameError> {
     let operation = policy::bind(
-        policy::enumerate("$", identity, None)?,
+        policy::enumerate("$", policy::arn(arn)?, None)?,
         input,
         parent,
         parent_member,
     )?;
-    query_config(operation, members, exclusions)
+    Ok((name, query_config(operation, members, exclusions)?))
 }
 
 fn query_config(

@@ -123,12 +123,9 @@ pub struct DeclaredIdentity<'a> {
 }
 
 impl<'a> DeclaredIdentity<'a> {
-    pub fn authority(&self) -> DeclaredIdentityAuthority<'a> {
-        self.authority
-    }
-
-    pub fn resource_id(&self) -> Option<&'a str> {
-        self.resource_id
+    read_fields! {
+        value authority: DeclaredIdentityAuthority<'a>;
+        value resource_id: Option<&'a str>;
     }
 }
 

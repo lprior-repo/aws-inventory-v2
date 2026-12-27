@@ -172,12 +172,9 @@ impl StoragePrice<'_> {
             && attribute(self.capacity_offer, CUR_USAGE_TYPE_ATTRIBUTE) == Some(usage)
     }
 
-    pub const fn effective_interval(&self) -> (PriceInstant, Option<PriceInstant>) {
-        self.effective_interval
-    }
-
-    pub const fn total(&self) -> Money {
-        self.total
+    read_fields! {
+        const_value effective_interval: (PriceInstant, Option<PriceInstant>);
+        const_value total: Money;
     }
 }
 

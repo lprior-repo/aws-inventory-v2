@@ -55,12 +55,9 @@ impl<'a> TriggerCoverageEvidence<'a> {
         Self { function, coverage }
     }
 
-    pub fn function(&self) -> crate::snapshot::s05::Endpoint<'a> {
-        self.function
-    }
-
-    pub fn coverage(&self) -> SnapshotCoverage {
-        self.coverage
+    read_fields! {
+        value function: crate::snapshot::s05::Endpoint<'a>;
+        value coverage: SnapshotCoverage;
     }
 }
 

@@ -187,9 +187,7 @@ impl SnapshotBudget {
     fn copy(&mut self, value: &str) -> Result<String, AccountAllocationError> {
         self.reserve(value.len())?;
         let mut owned = String::new();
-        owned
-            .try_reserve_exact(value.len())
-            .map_err(|_| AccountAllocationError::AllocationFailure)?;
+        owned.try_reserve_exact(value.len())?;
         owned.push_str(value);
         Ok(owned)
     }

@@ -44,12 +44,9 @@ impl LambdaMilestone {
         }
     }
 
-    pub fn date(&self) -> CalendarDate {
-        self.date
-    }
-
-    pub fn source_id(&self) -> &str {
-        &self.source_id
+    read_fields! {
+        value date: CalendarDate;
+        borrow source_id: &str;
     }
 
     pub fn deprecation(&self) -> Option<CalendarDate> {

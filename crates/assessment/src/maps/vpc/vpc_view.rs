@@ -119,12 +119,9 @@ pub struct VpcEdge<'a> {
 }
 
 impl<'a> VpcEdge<'a> {
-    pub fn verified(self) -> bool {
-        self.verified
-    }
-
-    pub fn outcome(self) -> &'a ReferenceOutcome<'a> {
-        self.outcome
+    read_fields! {
+        take verified: bool;
+        take outcome: &'a ReferenceOutcome<'a>;
     }
 }
 

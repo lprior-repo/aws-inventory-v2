@@ -1,36 +1,34 @@
-use super::support::*;
-
-plans! { plans {
-    ("DescribeChimeWebhookConfigurations", list_channel_configurations("WebhookConfigurations")?),
-    ("DescribeSlackChannelConfigurations", list_channel_configurations("SlackChannelConfigurations")?),
-    ("DescribeSlackUserIdentities", deferred("Slack user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
-    ("DescribeSlackWorkspaces", deferred("Slack workspace authorizations are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
-    ("ListAssociations", deferred("Model requires ChatConfiguration. No reviewed complete parent binding and selected-item resource identity is authorized for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resources associated with a channel configuration, for example, a custom action.")),
-    ("ListCustomActions", project!(
-            read("CustomActions", arn("$")?, Scope::Account, same_token("NextToken")?)?, ["$"])),
-    ("ListMicrosoftTeamsChannelConfigurations", list_channel_configurations("TeamChannelConfigurations")?),
-    ("ListMicrosoftTeamsConfiguredTeams", deferred("Microsoft Teams team references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
-    ("ListMicrosoftTeamsUserIdentities", deferred("Microsoft Teams user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
-}}
+service_policy! { "chatbot";
+    calls plans [
+        ("DescribeChimeWebhookConfigurations", list_channel_configurations("WebhookConfigurations")?),
+        ("DescribeSlackChannelConfigurations", list_channel_configurations("SlackChannelConfigurations")?),
+        ("DescribeSlackUserIdentities", deferred("Slack user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
+        ("DescribeSlackWorkspaces", deferred("Slack workspace authorizations are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
+        ("ListAssociations", deferred("Model requires ChatConfiguration. No reviewed complete parent binding and selected-item resource identity is authorized for this operation; arbitrary identifiers, credentials, payloads, or a single fixed namespace are not supplied. Model: Lists the resources associated with a channel configuration, for example, a custom action.")),
+        ("ListCustomActions", project!(
+                read("CustomActions", arn("$")?, Scope::Account, same_token("NextToken")?)?, ["$"])),
+        ("ListMicrosoftTeamsChannelConfigurations", list_channel_configurations("TeamChannelConfigurations")?),
+        ("ListMicrosoftTeamsConfiguredTeams", deferred("Microsoft Teams team references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
+        ("ListMicrosoftTeamsUserIdentities", deferred("Microsoft Teams user identity references are external to AWS. No reviewed complete parent binding and selected-item resource identity is authorized for this operation.")),
+    ]
+    review {
+        "GetAccountPreferences" => Output("AccountPreferences", "Returns AWS Chatbot account preferences."),
+        "UpdateAccountPreferences" => Output("AccountPreferences", "Updates AWS Chatbot account preferences."),
+    }
+    model [
+        AssociateToConfiguration, CreateChimeWebhookConfiguration, CreateCustomAction,
+        CreateMicrosoftTeamsChannelConfiguration, CreateSlackChannelConfiguration,
+        DeleteChimeWebhookConfiguration, DeleteCustomAction, DeleteMicrosoftTeamsChannelConfiguration,
+        DeleteMicrosoftTeamsConfiguredTeam, DeleteMicrosoftTeamsUserIdentity,
+        DeleteSlackChannelConfiguration, DeleteSlackUserIdentity, DeleteSlackWorkspaceAuthorization,
+        DisassociateFromConfiguration, GetCustomAction, GetMicrosoftTeamsChannelConfiguration,
+        ListTagsForResource, TagResource, UntagResource, UpdateChimeWebhookConfiguration,
+        UpdateCustomAction, UpdateMicrosoftTeamsChannelConfiguration, UpdateSlackChannelConfiguration,
+    ]
+}
 
 fn list_channel_configurations(items: &str) -> Result<OperationOverlay, NameError> {
     Ok(project!(
             read(items, Identity::Arn(path("ChatConfigurationArn")?), Scope::Account, same_token("NextToken")?)?, ["ChatConfigurationArn"],
             tags: Some(path("Tags")?)))
-}
-
-model_deferrals! { pub(super),
-    AssociateToConfiguration, CreateChimeWebhookConfiguration, CreateCustomAction,
-    CreateMicrosoftTeamsChannelConfiguration, CreateSlackChannelConfiguration,
-    DeleteChimeWebhookConfiguration, DeleteCustomAction, DeleteMicrosoftTeamsChannelConfiguration,
-    DeleteMicrosoftTeamsConfiguredTeam, DeleteMicrosoftTeamsUserIdentity,
-    DeleteSlackChannelConfiguration, DeleteSlackUserIdentity, DeleteSlackWorkspaceAuthorization,
-    DisassociateFromConfiguration, GetCustomAction, GetMicrosoftTeamsChannelConfiguration,
-    ListTagsForResource, TagResource, UntagResource, UpdateChimeWebhookConfiguration,
-    UpdateCustomAction, UpdateMicrosoftTeamsChannelConfiguration, UpdateSlackChannelConfiguration,
-}
-
-reviewed_deferrals! {
-    "GetAccountPreferences" => Output("AccountPreferences", "Returns AWS Chatbot account preferences."),
-    "UpdateAccountPreferences" => Output("AccountPreferences", "Updates AWS Chatbot account preferences."),
 }

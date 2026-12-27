@@ -27,12 +27,9 @@ impl ImportCommand {
         })
     }
 
-    pub fn program(&self) -> &str {
-        self.program
-    }
-
-    pub fn arguments(&self) -> &[String] {
-        &self.arguments
+    read_fields! {
+        value program: &str;
+        borrow arguments: &[String];
     }
 
     pub fn preview(&self) -> Result<String, ImportSuggestionError> {

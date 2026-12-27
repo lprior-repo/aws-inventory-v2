@@ -31,12 +31,9 @@ impl PartialEq for TieredCharge<'_> {
 impl Eq for TieredCharge<'_> {}
 
 impl<'a> TieredCharge<'a> {
-    pub const fn rate(&self) -> &'a IndexedRate {
-        self.rate
-    }
-
-    pub const fn quantity(&self) -> DecimalScaled {
-        self.quantity
+    read_fields! {
+        const_value rate: &'a IndexedRate;
+        const_value quantity: DecimalScaled;
     }
 
     pub fn amount(&self) -> Result<Money, PriceError> {

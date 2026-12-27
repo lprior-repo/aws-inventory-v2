@@ -308,12 +308,7 @@ pub fn assess_lambda_with_price_index_and_usage(
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct SavingsRecommendation<'view> {
-    pub check: CheckId,
-    pub finding: FindingView<'view>,
-    pub outcome: SavingsOutcome,
-}
+crate::waste::live_consumer::savings_recommendation!();
 
 pub type SavingsOutcome = live_consumer::SavingsOutcome<NotAssessedReason>;
 

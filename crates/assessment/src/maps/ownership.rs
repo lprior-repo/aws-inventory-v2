@@ -59,12 +59,9 @@ impl<'a> OwnerGroup<'a> {
         decision::resource_owner_status(!self.resources.is_empty(), true)
     }
 
-    pub fn resources(&self) -> &[&'a ResourceKey] {
-        &self.resources
-    }
-
-    pub fn evidence(&self) -> &[&'a OwnershipEvidence<'a>] {
-        &self.evidence
+    read_fields! {
+        borrow resources: &[&'a ResourceKey];
+        borrow evidence: &[&'a OwnershipEvidence<'a>];
     }
 }
 
@@ -79,12 +76,9 @@ impl<'a> UnresolvedOwnerGroup<'a> {
         decision::resource_owner_status(false, false)
     }
 
-    pub fn resources(&self) -> &[&'a ResourceKey] {
-        &self.resources
-    }
-
-    pub fn evidence(&self) -> &[&'a OwnershipEvidence<'a>] {
-        &self.evidence
+    read_fields! {
+        borrow resources: &[&'a ResourceKey];
+        borrow evidence: &[&'a OwnershipEvidence<'a>];
     }
 }
 

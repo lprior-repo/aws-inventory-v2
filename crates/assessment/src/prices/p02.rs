@@ -197,12 +197,9 @@ impl IndexedRate {
         Some(Rate::new(self.amount, unit, self.effective.starts_on()))
     }
 
-    pub fn begin_range(&self) -> &str {
-        &self.begin_range
-    }
-
-    pub fn end_range(&self) -> &str {
-        &self.end_range
+    read_fields! {
+        borrow begin_range: &str;
+        borrow end_range: &str;
     }
 
     pub(crate) fn is_untiered(&self) -> bool {
@@ -231,12 +228,9 @@ pub struct RateMetadata<'a> {
 }
 
 impl<'a> RateMetadata<'a> {
-    pub const fn term_attributes(&self) -> &'a [(String, String)] {
-        self.term_attributes
-    }
-
-    pub const fn applies_to(&self) -> &'a [String] {
-        self.applies_to
+    read_fields! {
+        const_value term_attributes: &'a [(String, String)];
+        const_value applies_to: &'a [String];
     }
 }
 
@@ -296,12 +290,9 @@ impl SkuOffer {
         self.product_family.as_deref()
     }
 
-    pub fn dimensions(&self) -> &[(String, String)] {
-        &self.dimensions
-    }
-
-    pub fn rates(&self) -> &[IndexedRate] {
-        &self.rates
+    read_fields! {
+        borrow dimensions: &[(String, String)];
+        borrow rates: &[IndexedRate];
     }
 
     pub fn rate_metadata(&self, position: usize) -> Option<RateMetadata<'_>> {

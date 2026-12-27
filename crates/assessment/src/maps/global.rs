@@ -73,12 +73,9 @@ impl<'data> GlobalEdge<'data> {
         }
     }
 
-    pub fn relationship(&self) -> &'data ReferenceOutcome<'data> {
-        self.relationship
-    }
-
-    pub fn topology(&self) -> EdgeTopology {
-        self.topology
+    read_fields! {
+        value relationship: &'data ReferenceOutcome<'data>;
+        value topology: EdgeTopology;
     }
 
     pub fn resolution_status(&self) -> crate::snapshot::s05::ResolutionStatus {

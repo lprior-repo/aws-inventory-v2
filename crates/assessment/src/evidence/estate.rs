@@ -92,6 +92,8 @@ pub enum EstateError {
     AllocationFailed,
 }
 
+reserve_error!(EstateError => AllocationFailed);
+
 #[derive(Clone, Copy)]
 enum EvidenceFamily {
     Vpc,
@@ -134,17 +136,13 @@ fn mark_incomplete_owned(
     family: EvidenceFamily,
 ) -> Result<(), EstateError> {
     if !incomplete_evidence.contains_key(stored.account) {
-        incomplete_evidence
-            .try_reserve(1)
-            .map_err(|_| EstateError::AllocationFailed)?;
+        incomplete_evidence.try_reserve(1)?;
     }
     let regions = incomplete_evidence
         .entry(stored.account.to_owned())
         .or_default();
     if !regions.contains_key(stored.region) {
-        regions
-            .try_reserve(1)
-            .map_err(|_| EstateError::AllocationFailed)?;
+        regions.try_reserve(1)?;
     }
     regions
         .entry(stored.region.to_owned())
@@ -297,9 +295,7 @@ impl EstateClassifier {
             self.mark_unreadable(identity.clone())?;
             return Ok(());
         }
-        self.input_fingerprints
-            .try_reserve(1)
-            .map_err(|_| EstateError::AllocationFailed)?;
+        self.input_fingerprints.try_reserve(1)?;
         self.input_fingerprints.insert(
             identity.clone(),
             ObservedInput {
@@ -347,9 +343,7 @@ impl EstateClassifier {
                 !observed.inconsistent
             }
             None => {
-                self.input_fingerprints
-                    .try_reserve(1)
-                    .map_err(|_| EstateError::AllocationFailed)?;
+                self.input_fingerprints.try_reserve(1)?;
                 self.input_fingerprints.insert(
                     identity.clone(),
                     ObservedInput {
@@ -422,9 +416,7 @@ impl EstateClassifier {
     }
 
     fn mark_unreadable(&mut self, identity: [String; 4]) -> Result<(), EstateError> {
-        self.unreadable_evidence_rows
-            .try_reserve(1)
-            .map_err(|_| EstateError::AllocationFailed)?;
+        self.unreadable_evidence_rows.try_reserve(1)?;
         self.unreadable_evidence_rows.insert(identity);
         Ok(())
     }

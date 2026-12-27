@@ -7,20 +7,14 @@ reviewed_service! {
         regional!(ListWorkerConfigurations => "workerConfigurations", arn(
             "workerConfigurationArn"
         ), policy::NEXT_LOWER)?,
-        (
-            "DescribeCustomPlugin",
-            listing!(
-                "$", policy::arn("customPluginArn")?, None, &["customPluginArn"],
-                bind: ("customPluginArn", "ListCustomPlugins", "customPluginArn"),
-            )?,
+        listing!(DescribeCustomPlugin =>
+            "$", policy::arn("customPluginArn")?, None, &["customPluginArn"],
+            bind: ("customPluginArn", "ListCustomPlugins", "customPluginArn"),
         ),
-        (
-            "ListConnectorOperations",
-            listing!(
-                "connectorOperations", policy::arn("connectorOperationArn")?, policy::NEXT_LOWER,
-                &["connectorOperationArn"],
-                bind: ("connectorArn", "ListConnectors", "connectorArn"),
-            )?,
+        listing!(ListConnectorOperations =>
+            "connectorOperations", policy::arn("connectorOperationArn")?, policy::NEXT_LOWER,
+            &["connectorOperationArn"],
+            bind: ("connectorArn", "ListConnectors", "connectorArn"),
         ),
     ];
     defer "Connector/plugin/worker-configuration summaries and plugin metadata detail are approved. Worker detail returns sensitive propertiesFileContent and is denied, not projected away. Other detail/operation paths remain unapproved." => [DescribeConnector DescribeConnectorOperation ListTagsForResource];
