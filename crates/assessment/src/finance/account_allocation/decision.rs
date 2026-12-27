@@ -310,6 +310,37 @@ pub(super) fn add_magnitude_limbs(
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (if negative {
+        magnitude192(low, middle, high) <= 170141183460469231731687303715884105728int
+    } else {
+        magnitude192(low, middle, high) <= 170141183460469231731687303715884105727int
+    }),
+    result.is_some() ==> result->Some_0 as int == (if negative {
+        -magnitude192(low, middle, high)
+    } else {
+        magnitude192(low, middle, high)
+    }),
+))]
+#[cfg_attr(flux, flux::sig(fn(low: u64, middle: u64, high: u64, negative: bool) ->
+    Option<i128[if negative { -(low + 18446744073709551616 * middle) } else { low + 18446744073709551616 * middle }]>
+        [high == 0 && (middle < 9223372036854775808 || (negative && middle == 9223372036854775808 && low == 0))]))]
+pub(super) fn signed_magnitude(low: u64, middle: u64, high: u64, negative: bool) -> Option<i128> {
+    if high != 0 {
+        return None;
+    }
+    if middle >= 9223372036854775808u64 {
+        return if negative && middle == 9223372036854775808u64 && low == 0 {
+            Some(i128::MIN)
+        } else {
+            None
+        };
+    }
+    let amount = (middle as i128) * 18446744073709551616i128 + low as i128;
+    Some(if negative { -amount } else { amount })
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 struct WideSum {
@@ -413,23 +444,7 @@ impl WideSum {
                 (low, middle, high, true)
             }
         };
-        if high != 0 {
-            return None;
-        }
-        let magnitude = u128::from(middle)
-            .checked_shl(64)?
-            .checked_add(u128::from(low))?;
-        if negative {
-            if magnitude > i128::MIN.unsigned_abs() {
-                None
-            } else if magnitude == i128::MIN.unsigned_abs() {
-                Some(i128::MIN)
-            } else {
-                i128::try_from(magnitude).ok().and_then(i128::checked_neg)
-            }
-        } else {
-            i128::try_from(magnitude).ok()
-        }
+        signed_magnitude(low, middle, high, negative)
     }
 }
 
