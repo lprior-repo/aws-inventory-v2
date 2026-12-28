@@ -392,6 +392,59 @@ pub(super) fn add_magnitude(
     false
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (if magnitude192(left_low, left_middle, left_high) < magnitude192(right_low, right_middle, right_high) {
+        -1i8
+    } else if magnitude192(left_low, left_middle, left_high) == magnitude192(right_low, right_middle, right_high) {
+        0i8
+    } else {
+        1i8
+    }),
+))]
+#[cfg_attr(flux, flux::sig(fn(left_low: u64, left_middle: u64, left_high: u64,
+    right_low: u64, right_middle: u64, right_high: u64)
+    -> i8[if left_high < right_high || (left_high == right_high && (left_middle < right_middle || (left_middle == right_middle && left_low < right_low))) {
+        -1
+    } else if left_high == right_high && left_middle == right_middle && left_low == right_low {
+        0
+    } else {
+        1
+    }]))]
+pub(super) fn magnitude_order(
+    left_low: u64,
+    left_middle: u64,
+    left_high: u64,
+    right_low: u64,
+    right_middle: u64,
+    right_high: u64,
+) -> i8 {
+    if left_high < right_high
+        || (left_high == right_high
+            && (left_middle < right_middle
+                || (left_middle == right_middle && left_low < right_low)))
+    {
+        -1
+    } else if left_high == right_high && left_middle == right_middle && left_low == right_low {
+        0
+    } else {
+        1
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result as int == (if value < 0 { -(value as int) } else { value as int }),
+))]
+#[cfg_attr(flux, flux::sig(fn(value: i128) -> u128[if value < 0 { -value } else { value }]))]
+pub(super) fn signed_abs(value: i128) -> u128 {
+    if value < 0 {
+        (-(value + 1)) as u128 + 1
+    } else {
+        value as u128
+    }
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 struct WideSum {
@@ -434,46 +487,43 @@ impl WideSum {
                 &mut self.positive_high,
             )
         };
-        add_magnitude(low, middle, high, value.unsigned_abs())
-    }
-
-    fn compare_magnitudes(&self) -> Ordering {
-        (self.positive_high, self.positive_middle, self.positive_low).cmp(&(
-            self.negative_high,
-            self.negative_middle,
-            self.negative_low,
-        ))
+        add_magnitude(low, middle, high, signed_abs(value))
     }
 
     fn to_i128(self) -> Option<i128> {
         if let Some(total) = self.fast {
             return Some(total);
         }
-        let comparison = self.compare_magnitudes();
-        let (low, middle, high, negative) = match comparison {
-            Ordering::Equal => return Some(0),
-            Ordering::Greater => {
-                let (low, middle, high) = subtract_magnitudes(
-                    self.positive_low,
-                    self.positive_middle,
-                    self.positive_high,
-                    self.negative_low,
-                    self.negative_middle,
-                    self.negative_high,
-                )?;
-                (low, middle, high, false)
-            }
-            Ordering::Less => {
-                let (low, middle, high) = subtract_magnitudes(
-                    self.negative_low,
-                    self.negative_middle,
-                    self.negative_high,
-                    self.positive_low,
-                    self.positive_middle,
-                    self.positive_high,
-                )?;
-                (low, middle, high, true)
-            }
+        let comparison = magnitude_order(
+            self.positive_low,
+            self.positive_middle,
+            self.positive_high,
+            self.negative_low,
+            self.negative_middle,
+            self.negative_high,
+        );
+        let (low, middle, high, negative) = if comparison == 0 {
+            return Some(0);
+        } else if comparison > 0 {
+            let (low, middle, high) = subtract_magnitudes(
+                self.positive_low,
+                self.positive_middle,
+                self.positive_high,
+                self.negative_low,
+                self.negative_middle,
+                self.negative_high,
+            )?;
+            (low, middle, high, false)
+        } else {
+            let (low, middle, high) = subtract_magnitudes(
+                self.negative_low,
+                self.negative_middle,
+                self.negative_high,
+                self.positive_low,
+                self.positive_middle,
+                self.positive_high,
+            )?;
+            (low, middle, high, true)
         };
         signed_magnitude(low, middle, high, negative)
     }
