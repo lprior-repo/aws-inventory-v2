@@ -25,25 +25,30 @@ pub(super) fn group_end<T, F: Fn(&T, &T) -> bool>(
     if start >= items.len() {
         return None;
     }
-    let first = &items[start];
-    let mut end = start + 1;
+    let first = items.get(start);
+    let mut end = start;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
-            start < end <= items@.len(),
-            first == &items[start as int],
+            start <= end < items@.len(),
+            first == Some(&items[start as int]),
             forall|i: int| start < i < items@.len() ==>
                 call_requires(same_group, (&items[start as int], &items[i])),
-            forall|i: int| start < i < end ==>
+            forall|i: int| start < i <= end ==>
                 call_ensures(same_group, (&items[start as int], &items[i]), true),
         decreases items@.len() - end,
     ))]
-    while end < items.len() {
-        if !same_group(first, &items[end]) {
-            return Some(end);
+    loop {
+        let Some(next) = end.checked_add(1) else {
+            return Some(items.len());
+        };
+        if next >= items.len() {
+            return Some(items.len());
         }
-        end += 1;
+        match (first, items.get(next)) {
+            (Some(head), Some(item)) if same_group(head, item) => end = next,
+            _ => return Some(next),
+        }
     }
-    Some(end)
 }
 
 #[cfg(all(test, not(any(inventory_verus, flux))))]

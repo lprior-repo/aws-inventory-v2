@@ -61,9 +61,9 @@ extern crate flux_core;
 #[cfg(not(inventory_verus))]
 use std::cmp::Ordering;
 #[cfg(inventory_verus)]
-use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
-#[cfg(inventory_verus)]
 use vstd::std_specs::iter::IteratorSpec;
+#[cfg(inventory_verus)]
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[cfg(inventory_verus)]
 verus! {
@@ -295,11 +295,10 @@ pub(super) fn subtract_magnitudes(
     right_high: u64,
 ) -> Option<(u64, u64, u64)> {
     let (low, borrow_low) = subtract_limb(left_low, right_low);
-    let (middle, borrow_middle) = subtract_middle_with_borrow(left_middle, right_middle, borrow_low);
-    match subtract_high_with_borrow(left_high, right_high, borrow_middle) {
-        Some(high) => Some((low, middle, high)),
-        None => None,
-    }
+    let (middle, borrow_middle) =
+        subtract_middle_with_borrow(left_middle, right_middle, borrow_low);
+    let high = subtract_high_with_borrow(left_high, right_high, borrow_middle)?;
+    Some((low, middle, high))
 }
 
 #[cfg(inventory_verus)]
@@ -433,10 +432,8 @@ pub(super) fn add_magnitude_limbs(
 ) -> Option<(u64, u64, u64)> {
     let (next_low, carry_low) = add_limb(low, value_low);
     let (next_middle, carry_middle) = add_middle_with_carry(middle, value_middle, carry_low);
-    match add_high_with_carry(high, carry_middle) {
-        Some(next_high) => Some((next_low, next_middle, next_high)),
-        None => None,
-    }
+    let next_high = add_high_with_carry(high, carry_middle)?;
+    Some((next_low, next_middle, next_high))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -466,8 +463,13 @@ pub(super) fn signed_magnitude(low: u64, middle: u64, high: u64, negative: bool)
             None
         };
     }
-    let amount = (middle as i128) * 18446744073709551616i128 + low as i128;
-    Some(if negative { -amount } else { amount })
+    let upper = i128::from(middle).checked_mul(18446744073709551616)?;
+    let amount = upper.checked_add(i128::from(low))?;
+    if negative {
+        0i128.checked_sub(amount)
+    } else {
+        Some(amount)
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -480,11 +482,9 @@ pub(super) fn signed_magnitude(low: u64, middle: u64, high: u64, negative: bool)
 #[cfg_attr(flux, flux::sig(fn(value: u128[@v]) ->
     Option<(u64[v % 18446744073709551616], u64[v / 18446744073709551616])>[v / 18446744073709551616 <= u64::MAX]))]
 pub(super) fn split_u128(value: u128) -> Option<(u64, u64)> {
-    let middle = value / 18446744073709551616u128;
-    if middle > u64::MAX as u128 {
-        return None;
-    }
-    Some(((value % 18446744073709551616u128) as u64, middle as u64))
+    let low = u64::try_from(value % 18446744073709551616u128).ok()?;
+    let middle = u64::try_from(value / 18446744073709551616u128).ok()?;
+    Some((low, middle))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -500,12 +500,7 @@ pub(super) fn split_u128(value: u128) -> Option<(u64, u64)> {
     ensures low: u64[if (v / 18446744073709551616) > u64::MAX || h + (if m + (v / 18446744073709551616) > u64::MAX || flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) > u64::MAX { l } else { flux_core::num::wrap_once(l + (v % 18446744073709551616), 0, u64::MAX) }],
             middle: u64[if (v / 18446744073709551616) > u64::MAX || h + (if m + (v / 18446744073709551616) > u64::MAX || flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) > u64::MAX { m } else { flux_core::num::wrap_once(flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }), 0, u64::MAX) }],
             high: u64[if (v / 18446744073709551616) > u64::MAX || h + (if m + (v / 18446744073709551616) > u64::MAX || flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) > u64::MAX { h } else { h + (if m + (v / 18446744073709551616) > u64::MAX || flux_core::num::wrap_once(m + (v / 18446744073709551616), 0, u64::MAX) + (if l + (v % 18446744073709551616) > u64::MAX { 1 } else { 0 }) > u64::MAX { 1 } else { 0 }) }]))]
-pub(super) fn add_magnitude(
-    low: &mut u64,
-    middle: &mut u64,
-    high: &mut u64,
-    value: u128,
-) -> bool {
+pub(super) fn add_magnitude(low: &mut u64, middle: &mut u64, high: &mut u64, value: u128) -> bool {
     let (low_part, middle_part) = match split_u128(value) {
         Some(parts) => parts,
         None => return true,
@@ -567,11 +562,15 @@ pub(super) fn magnitude_order(
 ))]
 #[cfg_attr(flux, flux::sig(fn(value: i128) -> u128[if value < 0 { -value } else { value }]))]
 pub(super) fn signed_abs(value: i128) -> u128 {
-    if value < 0 {
-        (-(value + 1)) as u128 + 1
+    let magnitude = if value < 0 {
+        0i128.wrapping_sub(value)
     } else {
-        value as u128
-    }
+        value
+    };
+    let Ok(amount) = u128::try_from(magnitude) else {
+        return 170141183460469231731687303715884105728u128;
+    };
+    amount
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
