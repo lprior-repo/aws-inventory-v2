@@ -134,10 +134,15 @@ fn module_list(address: SocketAddr, auth: &str) -> Result<String, HarnessError> 
 
 fn instance_password() -> Result<String, HarnessError> {
     let mut bytes = [0_u8; 32];
-    let filled = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())
-        .map_err(std::io::Error::from)?;
-    if filled != bytes.len() {
-        return Err(HarnessError::invalid("incomplete Redis password entropy"));
+    #[cfg(target_os = "macos")]
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let filled = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())
+            .map_err(std::io::Error::from)?;
+        if filled != bytes.len() {
+            return Err(HarnessError::invalid("incomplete Redis password entropy"));
+        }
     }
     Ok(hex::encode(bytes))
 }
