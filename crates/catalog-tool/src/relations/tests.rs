@@ -381,7 +381,12 @@ fn given_report_commit_failure_when_published_then_rows_stay_unchanged() -> Test
     match error {
         report::ReportError::Io { file, source } => {
             assert_eq!(file, report_path);
-            assert_eq!(source.kind(), std::io::ErrorKind::IsADirectory);
+            let expected = if cfg!(windows) {
+                std::io::ErrorKind::PermissionDenied
+            } else {
+                std::io::ErrorKind::IsADirectory
+            };
+            assert_eq!(source.kind(), expected);
         }
         other => return Err(format!("unexpected report error: {other}").into()),
     }

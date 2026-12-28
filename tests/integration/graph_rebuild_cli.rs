@@ -125,10 +125,14 @@ async fn offline_rebuild(database: &str) -> anyhow::Result<()> {
 
     let result = async {
         let directory = tempfile::tempdir()?;
-        let graph_url = format!(
-            "redis+unix://{}",
-            directory.path().join("unused.sock").display()
-        );
+        let graph_url = if cfg!(unix) {
+            format!(
+                "redis+unix://{}",
+                directory.path().join("unused.sock").display()
+            )
+        } else {
+            "redis://127.0.0.1:1".to_owned()
+        };
         let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
             .args(["rebuild-graph", "--database", database, "--catalog"])
             .arg(catalog)

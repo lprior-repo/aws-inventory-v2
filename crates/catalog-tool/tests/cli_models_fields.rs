@@ -59,7 +59,9 @@ fn bootstrap_deduplicates_structure_union_and_reversed_models()
 fn second_write_preserves_bytes_and_modification_time() -> Result<(), Box<dyn std::error::Error>> {
     let root = field_fixture()?;
     success_silent(&fields(root.path(), &["--write"])?);
-    let file = std::fs::File::options().write(true).open(registry_path(root.path()))?;
+    let file = std::fs::File::options()
+        .write(true)
+        .open(registry_path(root.path()))?;
     let old = std::time::UNIX_EPOCH
         .checked_add(std::time::Duration::from_secs(1))
         .ok_or("time")?;
@@ -150,7 +152,7 @@ fn malformed_registry_never_changes_on_write_or_check() -> Result<(), Box<dyn st
 fn malformed_model_error(root: &std::path::Path) -> String {
     format!(
         "invalid JSON in {}: EOF while parsing an object at line 1 column 1\n",
-        root.join("models/z-last.json").display()
+        root.join("models").join("z-last.json").display()
     )
 }
 
@@ -185,10 +187,11 @@ fn malformed_later_model_preserves_existing_bytes() -> Result<(), Box<dyn std::e
 #[test]
 fn missing_registry_is_io_failure_not_staleness() -> Result<(), Box<dyn std::error::Error>> {
     let root = field_fixture()?;
-    let message = format!(
-        "{}: No such file or directory (os error 2)\n",
-        registry_path(root.path()).display()
-    );
+    let path = registry_path(root.path());
+    let missing = std::fs::metadata(&path)
+        .err()
+        .ok_or("registry unexpectedly present")?;
+    let message = format!("{}: {missing}\n", path.display());
     failure(&fields(root.path(), &["--check"])?, &message);
     assert!(!root.path().join("catalog").exists());
     Ok(())

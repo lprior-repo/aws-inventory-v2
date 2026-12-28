@@ -130,7 +130,13 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
             )?;
             let observation =
                 Observation::new(key.clone(), row.clone(), &Exclusions::none(), None)?;
-            let request = input::root_bindings(parent_plan, Some(&key.account), Some(&key.region))?;
+            let branch = parent_plan.branches().first();
+            let request = input::root_bindings_branch(
+                parent_plan,
+                branch,
+                Some(&key.account),
+                Some(&key.region),
+            )?;
             let context = ChildContext {
                 parent_plan,
                 plan: tag_plan,
@@ -153,13 +159,16 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     "missing reviewed request source must not schedule an invented identifier"
                 );
             }
-            let scope = ScopeKey::new(
+            let mut scope = ScopeKey::new(
                 key.account.clone(),
                 key.region.clone(),
                 ServiceId::parse(source.service)?,
                 OperationId::parse(operation)?,
                 None,
             )?;
+            if let Some(branch) = branch {
+                scope = scope.with_branch(branch.discriminator.clone())?;
+            }
             store
                 .seed_planned(&[WorkSpec::new(
                     sweep.clone(),
@@ -266,7 +275,7 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     ("environment".into(), "production".into())
                 ]
             );
-            for (suffix, body, expected) in [
+            for (suffix, body, expected, committed_at) in [
                 (
                     "absent",
                     json!({}),
@@ -274,6 +283,7 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                         ("empty".to_owned(), "".to_owned()),
                         ("environment".to_owned(), "production".to_owned()),
                     ],
+                    5,
                 ),
                 (
                     "empty",
@@ -283,6 +293,7 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                         json!({"Tags":[]})
                     },
                     Vec::new(),
+                    7,
                 ),
             ] {
                 let attempt = SweepId::new(format!("{}-{index}-{suffix}", source.service))?;
@@ -307,13 +318,16 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                 )?
                 .ok_or("reviewed source was not rescheduled")?;
                 attempt_child.mark_scope_member(key.id.clone());
-                let attempt_root = ScopeKey::new(
+                let mut attempt_root = ScopeKey::new(
                     key.account.clone(),
                     key.region.clone(),
                     ServiceId::parse(source.service)?,
                     OperationId::parse(operation)?,
                     None,
                 )?;
+                if let Some(branch) = branch {
+                    attempt_root = attempt_root.with_branch(branch.discriminator.clone())?;
+                }
                 store
                     .seed_planned(&[WorkSpec::new(
                         attempt.clone(),
@@ -322,7 +336,7 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                         request.as_bytes().to_vec(),
                     )?])
                     .await?;
-                let listing = claim(&store, &attempt, 3).await?;
+                let listing = claim(&store, &attempt, committed_at - 2).await?;
                 store
                     .commit_page(PageCommit {
                         lease: listing,
@@ -342,12 +356,12 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                         continuation_digest: None,
                         children: vec![attempt_child],
                         done: true,
-                        observed_at_ms: 3,
+                        observed_at_ms: committed_at - 2,
                     })
                     .await?;
                 store.close().await;
                 store = crate::test_store::open(&database).await?;
-                let lease = claim(&store, &attempt, 4).await?;
+                let lease = claim(&store, &attempt, committed_at - 1).await?;
                 let parts = prepare_page(
                     &catalog,
                     &key.account,
@@ -357,7 +371,7 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     decode_cursor(lease.token())?,
                     decode(&compiled.fields, &body, source.map)?,
                 )?;
-                commit(&store, lease, parts, 5).await?;
+                commit(&store, lease, parts, committed_at).await?;
                 store.close().await;
                 store = crate::test_store::open(&database).await?;
                 assert_eq!(tags(&store, &key).await?, expected);

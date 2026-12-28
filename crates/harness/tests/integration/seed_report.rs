@@ -98,6 +98,7 @@ async fn given_rejected_parent_when_running_then_dependents_skip_and_sorted_orac
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn given_no_python_path_when_seed_cli_runs_then_rejections_still_write_both_reports_and_exit_zero()
 -> Result {
@@ -111,6 +112,7 @@ async fn given_no_python_path_when_seed_cli_runs_then_rejections_still_write_bot
     Ok(())
 }
 
+#[cfg(unix)]
 fn assert_sorted(text: &str) {
     assert!(
         text.lines()
@@ -119,6 +121,7 @@ fn assert_sorted(text: &str) {
     );
 }
 
+#[cfg(unix)]
 async fn execute_cli(server: &Server, work: &Path) -> Result {
     let mut command = seed_command(server, work)?;
     let replies = [(200, CALLER), (200, VPC_Z), (400, DENIED), (200, VPC_A)];
@@ -136,6 +139,7 @@ async fn execute_cli(server: &Server, work: &Path) -> Result {
     Ok(())
 }
 
+#[cfg(unix)]
 fn seed_command(server: &Server, work: &Path) -> Result<tokio::process::Command> {
     let seeds = work.join("seeds");
     std::fs::create_dir(&seeds)?;
@@ -154,6 +158,7 @@ fn seed_command(server: &Server, work: &Path) -> Result<tokio::process::Command>
     Ok(command)
 }
 
+#[cfg(unix)]
 fn configure(command: &mut tokio::process::Command, server: &Server) -> Result {
     command
         .arg("--endpoint")

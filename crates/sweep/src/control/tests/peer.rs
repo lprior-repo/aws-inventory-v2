@@ -108,17 +108,45 @@ async fn serve(
     if let Mode::Fanout(state) = mode {
         return fanout::serve(listener, acceptor, stop, state).await;
     }
-    for _ in 0..32 {
-        let (socket, _) = tokio::select! {
-            () = stop.cancelled() => return Ok(()),
-            accepted = listener.accept() => accepted?,
-        };
+    let mode = Arc::new(mode);
+    let concurrent = matches!(*mode, Mode::PauseFirstContinuation(_));
+    let mut connections = JoinSet::new();
+    let mut budget = 32_u8;
+    while budget > 0 || !connections.is_empty() {
         tokio::select! {
             () = stop.cancelled() => return Ok(()),
-            result = tokio::time::timeout(Duration::from_secs(10), handle(socket, &acceptor, &mode)) => result??,
+            accepted = listener.accept(), if budget > 0 && (concurrent || connections.is_empty()) => {
+                let (socket, _) = accepted?;
+                budget -= 1;
+                let acceptor = acceptor.clone();
+                let mode = Arc::clone(&mode);
+                connections.spawn(async move {
+                    tokio::time::timeout(Duration::from_secs(10), handle(socket, &acceptor, &mode)).await?
+                });
+            }
+            Some(finished) = connections.join_next(), if !connections.is_empty() => {
+                if let Err(error) = finished?
+                    && !client_left(error.as_ref())
+                {
+                    return Err(error);
+                }
+            }
         }
     }
     Err("control peer exhausted its fixed request budget".into())
+}
+
+fn client_left(error: &(dyn std::error::Error + 'static)) -> bool {
+    use std::io::ErrorKind;
+    error.downcast_ref::<std::io::Error>().is_some_and(|error| {
+        matches!(
+            error.kind(),
+            ErrorKind::BrokenPipe
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::ConnectionReset
+                | ErrorKind::UnexpectedEof
+        )
+    })
 }
 
 async fn handle(socket: tokio::net::TcpStream, acceptor: &TlsAcceptor, mode: &Mode) -> TestResult {
@@ -291,6 +319,10 @@ async fn record_and_pause_continuation(request: &str, operation: &str, mode: &Mo
     let Mode::PauseFirstContinuation(pause) = mode else {
         return false;
     };
+    if operation == "GetQueueAttributes" && !pause.release.is_cancelled() {
+        pause.release.cancelled().await;
+        return true;
+    }
     if operation != "ListQueues" {
         return false;
     }

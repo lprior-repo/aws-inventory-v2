@@ -113,7 +113,7 @@ fn given_different_settings_when_override_used_then_warning_is_explicit() -> Tes
     Ok(())
 }
 #[test]
-#[cfg(feature = "collector")]
+#[cfg(all(unix, feature = "collector"))]
 fn given_zero_runs_when_sweep_requested_then_cli_refuses_before_launching() -> TestResult {
     let output = Command::new(env!("CARGO_BIN_EXE_cmdb-bench"))
         .args([

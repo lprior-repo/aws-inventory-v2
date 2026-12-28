@@ -19,8 +19,14 @@ struct Package {
 }
 
 fn cargo_output(arguments: &[&str]) -> Result<Vec<u8>> {
-    let output = Command::new("timeout")
-        .args(["120", env!("CARGO")])
+    let mut command = if cfg!(unix) {
+        let mut command = Command::new("timeout");
+        command.args(["120", env!("CARGO")]);
+        command
+    } else {
+        Command::new(env!("CARGO"))
+    };
+    let output = command
         .args(arguments)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()?;

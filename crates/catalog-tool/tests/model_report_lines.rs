@@ -45,7 +45,7 @@ fn check_reports_each_missing_line_not_only_a_line_count() -> Result<(), Box<dyn
 fn sparse_oversized_file_fails_the_binary_before_output() -> Result<(), Box<dyn std::error::Error>>
 {
     let dir = fixture()?;
-    let path = dir.path().join("models/z-oversized.json");
+    let path = dir.path().join("models").join("z-oversized.json");
     std::fs::File::create(&path)?.set_len(67_108_865)?;
 
     let output = report(dir.path(), &[])?;
@@ -71,7 +71,7 @@ fn malformed_models_fail_in_ascending_path_order() -> Result<(), Box<dyn std::er
         String::from_utf8(output.stderr)?,
         format!(
             "invalid JSON in {}: EOF while parsing an object at line 1 column 1\n",
-            dir.path().join("models/a-first.json").display()
+            dir.path().join("models").join("a-first.json").display()
         )
     );
     Ok(())

@@ -71,12 +71,12 @@ fn missing_report_is_silent_and_names_the_missing_path() -> Result<(), Box<dyn s
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"");
     let path = dir.path().join("catalog/aws-models.report");
+    let missing = std::fs::metadata(&path)
+        .err()
+        .ok_or("report unexpectedly present")?;
     assert_eq!(
         String::from_utf8(output.stderr)?,
-        format!(
-            "{}: No such file or directory (os error 2)\n",
-            path.display()
-        )
+        format!("{}: {missing}\n", path.display())
     );
     Ok(())
 }
@@ -99,7 +99,7 @@ fn malformed_later_model_never_prints_or_overwrites_partial_results()
         String::from_utf8(output.stderr)?,
         format!(
             "invalid JSON in {}: EOF while parsing an object at line 1 column 1\n",
-            dir.path().join("models/z-last.json").display()
+            dir.path().join("models").join("z-last.json").display()
         )
     );
     Ok(())

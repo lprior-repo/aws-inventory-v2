@@ -34,7 +34,7 @@ fn orphan_model_path_is_rejected_by_compiler_with_context() -> Result<(), Box<dy
     std::fs::remove_file(dir.path().join("models/service/deep/model.json"))?;
     write_fixture(dir.path(), "models/model.json", MODEL)?;
     let registry = catalog_tool::smithy::Registry::parse("Shared\n")?;
-    let model = dir.path().join("models/model.json");
+    let model = dir.path().join("models").join("model.json");
     assert!(matches!(
         catalog_tool::smithy::build_catalog(dir.path(), &registry, "fixture"),
         Err(catalog_tool::smithy::Error::Compile(

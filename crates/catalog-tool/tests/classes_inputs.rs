@@ -70,7 +70,7 @@ fn mixed_optional_and_required_members_are_one_expansion() -> TestResult {
 #[test]
 fn model_without_a_service_directory_is_rejected() -> TestResult {
     let dir = fixture()?;
-    let path = dir.path().join("models/model.json");
+    let path = dir.path().join("models").join("model.json");
     std::fs::write(&path, MODEL)?;
     assert!(
         matches!(build_report_with_policy(dir.path(), &DenyList::parse("")?),

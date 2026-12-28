@@ -11,7 +11,7 @@ fn no_service_has_its_own_filename_bearing_variant() -> Result<(), Box<dyn std::
         .err()
         .ok_or("missing NoService error")?;
     match error {
-        Error::NoService(file) => assert_eq!(file, dir.path().join("models/empty.json")),
+        Error::NoService(file) => assert_eq!(file, dir.path().join("models").join("empty.json")),
         other => return Err(format!("expected NoService, got {other:?}").into()),
     }
     Ok(())
@@ -30,7 +30,9 @@ fn several_services_have_their_own_filename_bearing_variant()
         .err()
         .ok_or("missing SeveralServices error")?;
     match error {
-        Error::SeveralServices(file) => assert_eq!(file, dir.path().join("models/two.json")),
+        Error::SeveralServices(file) => {
+            assert_eq!(file, dir.path().join("models").join("two.json"))
+        }
         other => return Err(format!("expected SeveralServices, got {other:?}").into()),
     }
     Ok(())
@@ -45,7 +47,8 @@ fn invalid_json_retains_filename_and_parser_error() -> Result<(), Box<dyn std::e
         .ok_or("missing InvalidJson error")?;
     match error {
         Error::ModelSource(source) => {
-            assert!(source.to_string().contains("models/broken.json"));
+            let broken = std::path::Path::new("models").join("broken.json");
+            assert!(source.to_string().contains(&broken.display().to_string()));
             let parser_error = std::error::Error::source(&source)
                 .and_then(|source| source.downcast_ref::<serde_json::Error>())
                 .ok_or("missing parser source")?;
@@ -61,7 +64,7 @@ fn invalid_json_retains_filename_and_parser_error() -> Result<(), Box<dyn std::e
 fn sparse_oversized_json_is_refused_before_parsing() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     std::fs::create_dir(dir.path().join("models"))?;
-    let path = dir.path().join("models/ordinary.json");
+    let path = dir.path().join("models").join("ordinary.json");
     std::fs::File::create(&path)?.set_len(67_108_865)?;
 
     let error = build_report(dir.path())
@@ -133,7 +136,7 @@ fn missing_models_and_empty_models_are_distinct() -> Result<(), Box<dyn std::err
 fn exactly_sixty_four_mib_reaches_the_json_reader() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     std::fs::create_dir(dir.path().join("models"))?;
-    let path = dir.path().join("models/at-limit.json");
+    let path = dir.path().join("models").join("at-limit.json");
     std::fs::File::create(&path)?.set_len(67_108_864)?;
 
     let error = build_report(dir.path())

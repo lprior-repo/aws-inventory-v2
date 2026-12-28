@@ -220,9 +220,12 @@ fn given_unwritable_report_path_when_written_then_existing_rows_are_unchanged() 
     let output = when_remap(root.path(), "--write")?;
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"");
+    let unwritable = fs::write(&report, b"")
+        .err()
+        .ok_or("report directory unexpectedly writable")?;
     assert_eq!(
         String::from_utf8(output.stderr)?,
-        format!("{}: Is a directory (os error 21)\n", report.display())
+        format!("{}: {unwritable}\n", report.display())
     );
     assert_eq!(fs::read(rows)?, b"old rows\n");
     assert_eq!(fs::read(report.join("old-report"))?, b"old report\n");

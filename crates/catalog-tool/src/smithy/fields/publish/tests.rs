@@ -41,7 +41,12 @@ fn rename_failure_removes_owned_temporary_file_and_preserves_original_error()
         return Err(format!("expected rename I/O error, got {result:?}").into());
     };
     assert_eq!(failed, path);
-    assert_eq!(source.kind(), io::ErrorKind::IsADirectory);
+    let expected = if cfg!(windows) {
+        io::ErrorKind::PermissionDenied
+    } else {
+        io::ErrorKind::IsADirectory
+    };
+    assert_eq!(source.kind(), expected);
     assert!(!temporary.exists());
     assert_eq!(fs::read(path.join("keep"))?, b"preserve\n");
     Ok(())
@@ -58,12 +63,15 @@ fn cleanup_failure_reports_both_the_original_and_cleanup_errors()
         path: root.path().join("field-ids.txt"),
     };
 
+    let unremovable = fs::remove_file(&temporary)
+        .err()
+        .ok_or("directory unexpectedly removed as a file")?;
     let error = cleanup_error(&temporary, original);
     assert_eq!(
         error.to_string(),
         format!(
             "registry changed during the run; rerun; failed to remove temporary {}: \
-         Is a directory (os error 21)",
+         {unremovable}",
             temporary.display()
         )
     );

@@ -42,7 +42,10 @@ async fn given_human_rules_when_report_is_written_then_original_bytes_and_timest
     let past = std::time::UNIX_EPOCH
         .checked_add(std::time::Duration::from_secs(946_684_800))
         .ok_or("invalid fixed timestamp")?;
-    std::fs::File::open(&args.differences)?.set_modified(past)?;
+    std::fs::File::options()
+        .write(true)
+        .open(&args.differences)?
+        .set_modified(past)?;
     write(&args, report()).await?;
     assert_eq!(std::fs::read_to_string(&args.differences)?, text);
     assert_eq!(std::fs::metadata(&args.differences)?.modified()?, past);

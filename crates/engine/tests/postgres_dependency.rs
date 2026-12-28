@@ -16,8 +16,15 @@ struct Package {
 }
 
 fn workspace_packages() -> Result<Vec<Package>, Box<dyn std::error::Error>> {
-    let output = Command::new("timeout")
-        .args(["120", env!("CARGO"), "metadata", "--locked", "--offline"])
+    let mut command = if cfg!(unix) {
+        let mut command = Command::new("timeout");
+        command.args(["120", env!("CARGO")]);
+        command
+    } else {
+        Command::new(env!("CARGO"))
+    };
+    let output = command
+        .args(["metadata", "--locked", "--offline"])
         .args(["--format-version", "1", "--all-features"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()?;

@@ -14,6 +14,7 @@ fn text(path: &Path) -> Result<&str, &'static str> {
     path.to_str().ok_or("temporary path is not UTF-8")
 }
 
+#[cfg(unix)]
 #[test]
 fn install_rejects_an_unknown_flag_before_creating_the_destination() -> TestResult {
     let directory = tempfile::tempdir()?;

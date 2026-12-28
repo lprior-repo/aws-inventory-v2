@@ -55,7 +55,7 @@ fn malformed_later_input_never_overwrites_a_preexisting_report() -> TestResult {
     let path = dir.path().join("catalog/aws-endpoints.report");
     std::fs::create_dir_all(dir.path().join("catalog"))?;
     std::fs::write(&path, "preserve\n")?;
-    std::fs::write(dir.path().join("models/z-malformed.json"), "{")?;
+    std::fs::write(dir.path().join("models").join("z-malformed.json"), "{")?;
     assert!(matches!(
         run(dir.path(), dir.path(), ReportMode::Write),
         Err(Error::Source(_))
@@ -69,7 +69,7 @@ fn duplicate_shape_names_are_rejected_at_the_shared_model_source_boundary() -> T
     let dir = tempfile::tempdir()?;
     std::fs::create_dir_all(dir.path().join("models"))?;
     std::fs::write(
-        dir.path().join("models/duplicate.json"),
+        dir.path().join("models").join("duplicate.json"),
         r#"{"shapes":{"sample#Svc":{"type":"service"},"sample#Svc":{"type":"service"}}}"#,
     )?;
     assert!(matches!(build_report(dir.path()), Err(Error::Source(_))));

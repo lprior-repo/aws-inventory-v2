@@ -30,7 +30,9 @@ fn fields(root: &Path, mode: &str) -> std::io::Result<std::process::Output> {
 }
 
 fn set_old_modified(root: &Path) -> std::io::Result<SystemTime> {
-    let file = std::fs::File::options().write(true).open(registry_path(root))?;
+    let file = std::fs::File::options()
+        .write(true)
+        .open(registry_path(root))?;
     let old = std::time::UNIX_EPOCH
         .checked_add(std::time::Duration::from_secs(1))
         .ok_or_else(|| std::io::Error::other("old modification time overflow"))?;
@@ -189,7 +191,10 @@ fn assert_registry_open_failure(
         .args(flags)
         .output()?;
     let path = registry_path(root);
-    let expected = format!("{}: Not a directory (os error 20)\n", path.display());
+    let unreadable = std::fs::read(&path)
+        .err()
+        .ok_or("registry path unexpectedly readable")?;
+    let expected = format!("{}: {unreadable}\n", path.display());
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(output.stdout, b"");
     assert_eq!(String::from_utf8(output.stderr)?, expected);

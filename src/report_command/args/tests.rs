@@ -198,6 +198,7 @@ fn output_names_the_publisher_rejects_are_argument_errors() {
     for (path, format) in [
         ("con.json", Format::Json),
         ("out/a:b.json", Format::Json),
+        #[cfg(unix)]
         ("a\\b.pdf", Format::Pdf),
         ("a?.pdf", Format::Pdf),
         ("NUL", Format::Csv),

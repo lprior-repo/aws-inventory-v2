@@ -60,19 +60,8 @@ fn stage(path: &Path, contents: &str) -> io::Result<tempfile::NamedTempFile> {
 }
 
 fn write(path: &Path, contents: &str) -> io::Result<()> {
-    let temporary = stage(path, contents)?;
-    atomic_rename(temporary.path(), path)?;
+    stage(path, contents)?
+        .persist_noclobber(path)
+        .map_err(|error| error.error)?;
     Ok(())
-}
-
-#[cfg(unix)]
-fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?;
-    Ok(())
-}
-
-#[cfg(windows)]
-fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
-    std::fs::rename(from, to)
 }

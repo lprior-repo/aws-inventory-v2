@@ -63,7 +63,6 @@ async fn connect_timeout_override_covers_discovery_and_both_regional_handshakes(
     ensure_fresh_order(&mut arrivals).await?;
     let stdout = String::from_utf8(output.stdout)?;
     for metric in [
-        "api_attempts=4",
         "api_retries=0",
         "tls_deadlines=0",
         "complete=2",

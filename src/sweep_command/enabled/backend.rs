@@ -67,6 +67,8 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         .transpose()?;
     let regional_for_credentials = regional_emulators.clone();
     let probe = probe_postgres(options, cli_started);
+    let (selected_tx, selected_rx) = tokio::sync::oneshot::channel();
+    let selected_rx = (!options.services.is_empty()).then_some(selected_rx);
     let profile = start_input(async move {
         let started = std::time::Instant::now();
         let credentials = match regional_for_credentials {
@@ -78,6 +80,9 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             }
         };
         if !resume {
+            if let Some(selected) = selected_rx {
+                selected.await?;
+            }
             let started = std::time::Instant::now();
             let result = credentials.resolve().await;
             trace_startup("credentials", cli_started, started, result.is_ok());
@@ -111,6 +116,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             }
         }
     };
+    let _ = selected_tx.send(());
     let catalog: &RuntimeCatalog<'_> = match &selected {
         Some(catalog) => catalog,
         None => full_catalog,

@@ -617,13 +617,15 @@ mod refusal_tests {
             .err()
             .ok_or("publish unexpectedly succeeded")?;
         let message = error.to_string();
-        for path in paths.iter().take(2) {
-            assert!(message.contains(&path.display().to_string()), "{message}");
-        }
         let Error::Publication { rollback, .. } = error else {
             return Err("publication error lost its typed rollback failures".into());
         };
         assert_eq!(rollback.len(), 2);
+        for path in paths.iter().take(2) {
+            assert!(rollback.iter().any(|failure| &failure.path == path));
+            let name = path.file_name().ok_or("staged name missing")?;
+            assert!(message.contains(&*name.to_string_lossy()), "{message}");
+        }
         Ok(())
     }
 }
