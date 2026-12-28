@@ -693,3 +693,27 @@ fn attributed_and_unresolved_lines_are_classified_only_with_their_actual_resourc
     let index = graph.neighborhood_index(&scopes)?;
     exercise_finance_boundary(&identity, &graph, &index, &catalog()?)
 }
+
+#[test]
+fn shared_cost_preserves_representable_net_after_large_signed_prefix() -> Result<(), Box<dyn Error>> {
+    let rows = [
+        row(1, "i-1", "17014118346046923173168730371.5884105727"),
+        row(2, "i-2", "0.0000000001"),
+        row(3, "i-3", "-17014118346046923173168730371.5884105727"),
+    ];
+    let exports = [BillExport::new("aib18-signed-prefix", &rows)];
+    let bill = reconcile_bill_exports(&exports)?;
+    check_eq!(bill.totals().len(), 3);
+    let report = classify_bill(&bill, &[])?;
+    check_eq!(report.ledger_status(), bill.status());
+    assert_bucket(&report, SharedCostClass::Shared, 0)?;
+    assert_bucket(&report, SharedCostClass::Exclusive, 0)?;
+    assert_bucket(&report, SharedCostClass::Unknown, 0)?;
+    assert_bucket(&report, SharedCostClass::Unallocated, 1)?;
+    let totals = report.totals(Currency::USD).ok_or("missing currency totals")?;
+    check_eq!(totals.total()?.scaled_units(), 1);
+    let overflow = [BillExport::new("aib18-real-overflow", &rows[..2])];
+    let overflow_bill = reconcile_bill_exports(&overflow)?;
+    assert!(matches!(classify_bill(&overflow_bill, &[]), Err(SharedCostError::Amount(inventory_assessment::prices::p01::PriceError::Overflow))));
+    Ok(())
+}
