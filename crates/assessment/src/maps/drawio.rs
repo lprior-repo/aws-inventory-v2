@@ -65,6 +65,9 @@ pub enum RenderError {
     OutputLimitExceeded { estimate: usize, limit: usize },
 }
 
+map_failure!(std::fmt::Error => RenderError::Allocation);
+map_failure!(std::collections::TryReserveError => RenderError::Allocation);
+
 #[cfg_attr(flux, flux::sig(fn(value: &str) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 fn valid_xml_characters(value: &str) -> bool {
@@ -278,9 +281,7 @@ fn write_document(
     output: &mut impl std::fmt::Write,
     scene: &ExportScene<'_>,
 ) -> Result<(), RenderError> {
-    output
-        .write_str("<mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>")
-        .map_err(|_| RenderError::Allocation)?;
+    output.write_str("<mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>")?;
     for node in scene.nodes() {
         write_node(output, node)?;
     }
@@ -300,7 +301,7 @@ fn write_document(
     }
     output
         .write_str("</root></mxGraphModel>")
-        .map_err(|_| RenderError::Allocation)
+        .map_err(Into::into)
 }
 
 #[cfg_attr(flux, flux::sig(fn(fields: [&str; 4]) -> Option<usize>))]
@@ -323,9 +324,7 @@ fn write_identity_fields(
         });
     }
     let mut measured = MeasuredWriter { output, length: 0 };
-    measured
-        .write_str(prefix)
-        .map_err(|_| RenderError::Allocation)?;
+    measured.write_str(prefix)?;
     for field in fields {
         let component_size = decision::identity_component_size(field.len())
             .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
@@ -345,21 +344,13 @@ fn write_identity_fields(
         for position in 0..decision::IDENTITY_LENGTH_DIGITS {
             let digit = decision::identity_length_hex_digit(field.len(), position)
                 .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
-            measured
-                .write_char(char::from(digit))
-                .map_err(|_| RenderError::Allocation)?;
+            measured.write_char(char::from(digit))?;
         }
-        measured
-            .write_char(':')
-            .map_err(|_| RenderError::Allocation)?;
+        measured.write_char(':')?;
         for byte in field.bytes() {
             let (high, low) = decision::hexadecimal_byte_digits(byte);
-            measured
-                .write_char(char::from(high))
-                .map_err(|_| RenderError::Allocation)?;
-            measured
-                .write_char(char::from(low))
-                .map_err(|_| RenderError::Allocation)?;
+            measured.write_char(char::from(high))?;
+            measured.write_char(char::from(low))?;
         }
         if measured
             .length
@@ -391,9 +382,7 @@ fn write_escaped(output: &mut impl std::fmt::Write, value: &str) -> Result<(), R
             if escaped.len() != emission.byte_len {
                 return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));
             }
-            output
-                .write_str(escaped)
-                .map_err(|_| RenderError::Allocation)?;
+            output.write_str(escaped)?;
             continue;
         }
         if emission.kind != decision::XmlEscapeKind::Plain
@@ -401,9 +390,7 @@ fn write_escaped(output: &mut impl std::fmt::Write, value: &str) -> Result<(), R
         {
             return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));
         }
-        output
-            .write_char(character)
-            .map_err(|_| RenderError::Allocation)?;
+        output.write_char(character)?;
     }
     Ok(())
 }
@@ -417,28 +404,18 @@ fn write_node(
         .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
     let y = decision::coordinate(node.y(), decision::NODE_ROW_PITCH)
         .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
-    output
-        .write_str("<mxCell id=\"")
-        .map_err(|_| RenderError::Allocation)?;
+    output.write_str("<mxCell id=\"")?;
     write_identity_id(output, "n", identity)?;
-    output
-        .write_str("\" account=\"")
-        .map_err(|_| RenderError::Allocation)?;
+    output.write_str("\" account=\"")?;
     write_escaped(output, identity.account.as_str())?;
-    output
-        .write_str("\" region=\"")
-        .map_err(|_| RenderError::Allocation)?;
+    output.write_str("\" region=\"")?;
     write_escaped(output, identity.region.as_str())?;
-    output
-        .write_str("\" kind=\"")
-        .map_err(|_| RenderError::Allocation)?;
+    output.write_str("\" kind=\"")?;
     write_escaped(output, identity.kind.as_str())?;
-    output
-        .write_str("\" value=\"")
-        .map_err(|_| RenderError::Allocation)?;
+    output.write_str("\" value=\"")?;
     write_escaped(output, identity.id.as_str())?;
     write!(output, "\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"{x}\" y=\"{y}\" width=\"{}\" height=\"{}\" as=\"geometry\"/></mxCell>", decision::NODE_PIXEL_WIDTH, decision::NODE_PIXEL_HEIGHT)
-        .map_err(|_| RenderError::Allocation)
+        .map_err(Into::into)
 }
 
 fn resolution_text(edge: &ReferenceOutcome<'_>) -> &'static str {
@@ -455,9 +432,7 @@ fn write_edge_endpoints(
     route: &SceneRoute<'_, '_>,
     source: &ResourceKey,
 ) -> Result<(), RenderError> {
-    output
-        .write_str("\" edge=\"1\" parent=\"1\" source=\"")
-        .map_err(|_| RenderError::Allocation)?;
+    output.write_str("\" edge=\"1\" parent=\"1\" source=\"")?;
     let observed_target_fields = route
         .destination()
         .map(|target| identity_fields(target.node()));
@@ -466,27 +441,17 @@ fn write_edge_endpoints(
             .ok_or(RenderError::Layout(LayoutError::GraphRejected))?;
     write_identity_fields(output, "n", endpoints.source)?;
     if let Some(target_identity) = endpoints.target {
-        output
-            .write_str("\" target=\"")
-            .map_err(|_| RenderError::Allocation)?;
+        output.write_str("\" target=\"")?;
         write_identity_fields(output, "n", target_identity)
     } else {
-        output
-            .write_str("\" targetAccount=\"")
-            .map_err(|_| RenderError::Allocation)?;
+        output.write_str("\" targetAccount=\"")?;
         let fields = target_fields(route.edge());
         write_escaped(output, fields[0])?;
-        output
-            .write_str("\" targetRegion=\"")
-            .map_err(|_| RenderError::Allocation)?;
+        output.write_str("\" targetRegion=\"")?;
         write_escaped(output, fields[1])?;
-        output
-            .write_str("\" targetKind=\"")
-            .map_err(|_| RenderError::Allocation)?;
+        output.write_str("\" targetKind=\"")?;
         write_escaped(output, fields[2])?;
-        output
-            .write_str("\" targetValue=\"")
-            .map_err(|_| RenderError::Allocation)?;
+        output.write_str("\" targetValue=\"")?;
         write_escaped(output, fields[3])?;
         Ok(())
     }
@@ -498,11 +463,9 @@ fn write_edge_candidates(
 ) -> Result<(), RenderError> {
     if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
         for (index, candidate) in candidates.iter().enumerate() {
-            write!(output, " candidate{index}=\"").map_err(|_| RenderError::Allocation)?;
+            write!(output, " candidate{index}=\"")?;
             write_identity_fields(output, "n", endpoint_fields(*candidate))?;
-            output
-                .write_char('"')
-                .map_err(|_| RenderError::Allocation)?;
+            output.write_char('"')?;
         }
     }
     Ok(())
@@ -517,18 +480,14 @@ fn write_edge(
     let Some(source) = route.source() else {
         return Err(RenderError::Layout(LayoutError::GraphRejected));
     };
-    output
-        .write_str("<mxCell id=\"e")
-        .map_err(|_| RenderError::Allocation)?;
+    output.write_str("<mxCell id=\"e")?;
     for byte in &edge_digest {
-        write!(output, "{byte:02x}").map_err(|_| RenderError::Allocation)?;
+        write!(output, "{byte:02x}")?;
     }
     if duplicate_id > 0 {
-        write!(output, "-{duplicate_id}").map_err(|_| RenderError::Allocation)?;
+        write!(output, "-{duplicate_id}")?;
     }
-    output
-        .write_str("\" value=\"")
-        .map_err(|_| RenderError::Allocation)?;
+    output.write_str("\" value=\"")?;
     write_escaped(output, route.edge().relation())?;
     write_edge_endpoints(output, &route, source.node())?;
     write!(
@@ -536,19 +495,16 @@ fn write_edge(
         "\" resolution=\"{}\" provenance=\"{}\"",
         resolution_text(route.edge()),
         route.edge().provenance().as_str()
-    )
-    .map_err(|_| RenderError::Allocation)?;
+    )?;
     write_edge_candidates(output, route.edge())?;
     for (index, key) in route.edge().evidence_keys().iter().enumerate() {
-        write!(output, " evidenceKey{index}=\"").map_err(|_| RenderError::Allocation)?;
+        write!(output, " evidenceKey{index}=\"")?;
         write_escaped(output, key)?;
-        output
-            .write_char('"')
-            .map_err(|_| RenderError::Allocation)?;
+        output.write_char('"')?;
     }
     output
         .write_str("><mxGeometry relative=\"1\" as=\"geometry\"/></mxCell>")
-        .map_err(|_| RenderError::Allocation)
+        .map_err(Into::into)
 }
 
 #[cfg_attr(flux, flux::sig(fn(limits: RenderLimits) -> RenderLimits))]
@@ -589,9 +545,7 @@ fn render_scene(scene: &ExportScene<'_>, limits: RenderLimits) -> Result<String,
         });
     }
     let mut output = String::new();
-    output
-        .try_reserve_exact(counter.length)
-        .map_err(|_| RenderError::Allocation)?;
+    output.try_reserve_exact(counter.length)?;
     write_document(&mut output, scene)?;
     if output.len() != counter.length {
         return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));

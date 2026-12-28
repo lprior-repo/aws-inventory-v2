@@ -121,12 +121,14 @@ impl<'scope, 'data> NativeAuthorityEvidence<'scope, 'data> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NeighborhoodIdentity<'a> {
-    account: &'a str,
-    region: &'a str,
-    kind: &'a str,
-    id: &'a str,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct NeighborhoodIdentity<'a> {
+        account: &'a str => value,
+        region: &'a str => value,
+        kind: &'a str => value,
+        id: &'a str => value,
+    }
 }
 
 impl<'a> NeighborhoodIdentity<'a> {
@@ -137,13 +139,6 @@ impl<'a> NeighborhoodIdentity<'a> {
             kind: endpoint.kind(),
             id: endpoint.id(),
         }
-    }
-
-    read_fields! {
-        value account: &'a str;
-        value region: &'a str;
-        value kind: &'a str;
-        value id: &'a str;
     }
 }
 
@@ -204,16 +199,18 @@ pub enum EdgeIndexError {
     InvalidScopeEvidence,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ScopeEvidence<'scope, 'data> {
-    target: Endpoint<'data>,
-    expected_count: usize,
-    outcomes: &'scope [ScopeOutcome],
-    source: Option<&'scope ReferenceOutcome<'data>>,
-    authority: Option<(&'scope AuthoritySnapshot<'data>, usize, u32)>,
-    native_authority: Option<&'scope NativeAuthorityEvidence<'scope, 'data>>,
-    native_member_scope: Option<usize>,
-    state: ScopeState,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct ScopeEvidence<'scope, 'data> {
+        target: Endpoint<'data> => value,
+        expected_count: usize => value,
+        outcomes: &'scope [ScopeOutcome] => value,
+        source: Option<&'scope ReferenceOutcome<'data>> => value,
+        authority: Option<(&'scope AuthoritySnapshot<'data>, usize, u32)>,
+        native_authority: Option<&'scope NativeAuthorityEvidence<'scope, 'data>>,
+        native_member_scope: Option<usize>,
+        state: ScopeState => value,
+    }
 }
 
 impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
@@ -350,23 +347,17 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
             .is_some_and(|source| std::ptr::eq(source, outcome))
     }
 
-    read_fields! {
-        value source: Option<&'scope ReferenceOutcome<'data>>;
-        value target: Endpoint<'data>;
-        value expected_count: usize;
-        value outcomes: &'scope [ScopeOutcome];
-        value state: ScopeState;
-    }
-
     pub fn completeness(&self) -> ScopeCompleteness {
         scope_completeness(self.state)
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ReverseReference<'index, 'data> {
-    target: Endpoint<'data>,
-    outcome: &'index ReferenceOutcome<'data>,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct ReverseReference<'index, 'data> {
+        target: Endpoint<'data> => value,
+        outcome: &'index ReferenceOutcome<'data> => value,
+    }
 }
 
 impl PartialEq for ReverseReference<'_, '_> {
@@ -376,13 +367,6 @@ impl PartialEq for ReverseReference<'_, '_> {
 }
 
 impl Eq for ReverseReference<'_, '_> {}
-
-impl<'index, 'data> ReverseReference<'index, 'data> {
-    read_fields! {
-        value target: Endpoint<'data>;
-        value outcome: &'index ReferenceOutcome<'data>;
-    }
-}
 
 type EndpointOffset<'data> = (Endpoint<'data>, (usize, usize), ReferenceState);
 
@@ -515,29 +499,22 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Neighborhood<'query, 'index, 'data, 'scope> {
-    forward: &'query [&'index ReferenceOutcome<'data>],
-    reverse: &'query [ReverseReference<'index, 'data>],
-    reference_state: ReferenceState,
-    scope_outcomes: Option<&'scope [ScopeOutcome]>,
-    scope_source: Option<&'scope ReferenceOutcome<'data>>,
-    authority: Option<(&'scope AuthoritySnapshot<'data>, usize, u32)>,
-    expected_scope_count: Option<usize>,
-    scope_state: ScopeState,
-    index_storage_bytes: usize,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct Neighborhood<'query, 'index, 'data, 'scope> {
+        forward: &'query [&'index ReferenceOutcome<'data>] => value,
+        reverse: &'query [ReverseReference<'index, 'data>] => value,
+        reference_state: ReferenceState => value,
+        scope_outcomes: Option<&'scope [ScopeOutcome]> => value,
+        scope_source: Option<&'scope ReferenceOutcome<'data>> => value,
+        authority: Option<(&'scope AuthoritySnapshot<'data>, usize, u32)>,
+        expected_scope_count: Option<usize> => value,
+        scope_state: ScopeState,
+        index_storage_bytes: usize,
+    }
 }
 
 impl<'query, 'index, 'data, 'scope> Neighborhood<'query, 'index, 'data, 'scope> {
-    read_fields! {
-        value forward: &'query [&'index ReferenceOutcome<'data>];
-        value reverse: &'query [ReverseReference<'index, 'data>];
-        value reference_state: ReferenceState;
-        value scope_outcomes: Option<&'scope [ScopeOutcome]>;
-        value scope_source: Option<&'scope ReferenceOutcome<'data>>;
-        value expected_scope_count: Option<usize>;
-    }
-
     pub fn authority_snapshot(&self) -> Option<&'scope AuthoritySnapshot<'data>> {
         self.authority.map(|(authority, _, _)| authority)
     }

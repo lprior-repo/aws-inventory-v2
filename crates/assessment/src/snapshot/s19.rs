@@ -129,14 +129,16 @@ pub enum MissTransition {
     RebasedFirstMiss,
 }
 
-#[derive(Debug)]
-pub struct MissTracker {
-    resource: ResourceKey,
-    scope: ScopeKey,
-    authority: Option<ComparableAuthority>,
-    last_sequence: Option<u64>,
-    completed_sweeps: HashSet<String>,
-    state: MissState,
+record! {
+    #[derive(Debug)]
+    pub struct MissTracker {
+        resource: ResourceKey => borrow &ResourceKey,
+        scope: ScopeKey => borrow &ScopeKey,
+        authority: Option<ComparableAuthority>,
+        last_sequence: Option<u64>,
+        completed_sweeps: HashSet<String>,
+        state: MissState => value,
+    }
 }
 
 impl MissTracker {
@@ -220,12 +222,6 @@ impl MissTracker {
             completed_sweeps: HashSet::new(),
             state: MissState::Clear,
         })
-    }
-
-    read_fields! {
-        borrow resource: &ResourceKey;
-        borrow scope: &ScopeKey;
-        value state: MissState;
     }
 
     pub fn completed_sweeps(&self) -> usize {

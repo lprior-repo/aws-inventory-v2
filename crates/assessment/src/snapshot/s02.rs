@@ -40,27 +40,32 @@ pub struct SweepIdentityInput {
     pub sweep_id: ResourceId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SweepIdentity {
-    partition: Partition,
-    accounts: Vec<AccountId>,
-    regions: Vec<Region>,
-    services: Vec<ServiceId>,
-    operations: Vec<OperationId>,
-    mode: SweepMode,
-    started_at: EpochMillis,
-    finished_at: EpochMillis,
-    completion: SweepCompletion,
-    sweep_id: ResourceId,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct SweepIdentity {
+        partition: Partition => value,
+        accounts: Vec<AccountId> => borrow &[AccountId],
+        regions: Vec<Region> => borrow &[Region],
+        services: Vec<ServiceId> => borrow &[ServiceId],
+        operations: Vec<OperationId> => borrow &[OperationId],
+        mode: SweepMode => value,
+        started_at: EpochMillis => value,
+        finished_at: EpochMillis => value,
+        completion: SweepCompletion => value,
+        sweep_id: ResourceId => borrow &ResourceId,
+    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScopeCoverage {
-    account: AccountId,
-    region: Region,
-    service: ServiceId,
-    operation: OperationId,
-    outcome: ScopeOutcome,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ScopeCoverage {
+        @new(pub);
+        account: AccountId => borrow &AccountId,
+        region: Region => borrow &Region,
+        service: ServiceId => borrow &ServiceId,
+        operation: OperationId => borrow &OperationId,
+        outcome: ScopeOutcome => value,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,37 +130,6 @@ impl SweepIdentity {
             completion,
             sweep_id,
         })
-    }
-
-    read_fields! {
-        value partition: Partition;
-        borrow accounts: &[AccountId];
-        borrow regions: &[Region];
-        borrow services: &[ServiceId];
-        borrow operations: &[OperationId];
-        value mode: SweepMode;
-        value started_at: EpochMillis;
-        value finished_at: EpochMillis;
-        value completion: SweepCompletion;
-        borrow sweep_id: &ResourceId;
-    }
-}
-
-impl ScopeCoverage {
-    new_from_fields!(pub (
-        account: AccountId,
-        region: Region,
-        service: ServiceId,
-        operation: OperationId,
-        outcome: ScopeOutcome,
-    ));
-
-    read_fields! {
-        borrow account: &AccountId;
-        borrow region: &Region;
-        borrow service: &ServiceId;
-        borrow operation: &OperationId;
-        value outcome: ScopeOutcome;
     }
 }
 

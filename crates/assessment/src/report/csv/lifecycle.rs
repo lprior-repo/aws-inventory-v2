@@ -172,7 +172,7 @@ pub enum LifecycleCsvError {
     FutureObservation,
 }
 
-reserve_error!(LifecycleCsvError => Allocation);
+map_failure!(std::collections::TryReserveError => LifecycleCsvError::Allocation);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LifecycleRow<'resource, 'state> {

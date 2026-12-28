@@ -68,14 +68,16 @@ pub enum AggregatedItem<'a, 'g> {
     Aggregate(AggregateNode<'a, 'g>),
 }
 
-#[derive(Debug, PartialEq)]
-pub struct AggregatedView<'a, 'g> {
-    source_graph: &'g CanonicalGraph<'a>,
-    members: &'g [&'a ResourceKey],
-    items: Vec<AggregatedItem<'a, 'g>>,
-    budget: AggregationBudget,
-    coverage: SnapshotCoverage,
-    unresolved_edges: usize,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct AggregatedView<'a, 'g> {
+        source_graph: &'g CanonicalGraph<'a>,
+        members: &'g [&'a ResourceKey],
+        items: Vec<AggregatedItem<'a, 'g>> => borrow &[AggregatedItem<'a, 'g>],
+        budget: AggregationBudget => value,
+        coverage: SnapshotCoverage => value,
+        unresolved_edges: usize => value,
+    }
 }
 
 impl<'a, 'g> AggregatedView<'a, 'g> {
@@ -85,13 +87,6 @@ impl<'a, 'g> AggregatedView<'a, 'g> {
 
     pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
         self.source_graph.edges()
-    }
-
-    read_fields! {
-        borrow items: &[AggregatedItem<'a, 'g>];
-        value budget: AggregationBudget;
-        value coverage: SnapshotCoverage;
-        value unresolved_edges: usize;
     }
 
     pub fn member_count(&self) -> usize {
@@ -114,33 +109,21 @@ impl<'a, 'g> AggregatedView<'a, 'g> {
     }
 }
 
-#[derive(Debug)]
-pub struct AggregateProjectionNode<'v, 'a, 'g> {
-    item: &'v AggregatedItem<'a, 'g>,
-    x: usize,
-    y: usize,
-}
-
-impl<'v, 'a, 'g> AggregateProjectionNode<'v, 'a, 'g> {
-    read_fields! {
-        value item: &'v AggregatedItem<'a, 'g>;
-        value x: usize;
-        value y: usize;
+record! {
+    #[derive(Debug)]
+    pub struct AggregateProjectionNode<'v, 'a, 'g> {
+        item: &'v AggregatedItem<'a, 'g> => value,
+        x: usize => value,
+        y: usize => value,
     }
 }
 
-#[derive(Debug)]
-pub struct AggregateProjectionRoute<'a> {
-    edge: &'a ReferenceOutcome<'a>,
-    source_index: usize,
-    destination_index: Option<usize>,
-}
-
-impl<'a> AggregateProjectionRoute<'a> {
-    read_fields! {
-        value edge: &'a ReferenceOutcome<'a>;
-        value source_index: usize;
-        value destination_index: Option<usize>;
+record! {
+    #[derive(Debug)]
+    pub struct AggregateProjectionRoute<'a> {
+        edge: &'a ReferenceOutcome<'a> => value,
+        source_index: usize => value,
+        destination_index: Option<usize> => value,
     }
 }
 
@@ -194,22 +177,16 @@ fn clone_item<'a, 'g>(item: &AggregatedItem<'a, 'g>) -> AggregatedItem<'a, 'g> {
     }
 }
 
-#[derive(Debug)]
-pub struct AggregationProjection<'v, 'a, 'g> {
-    nodes: Vec<AggregateProjectionNode<'v, 'a, 'g>>,
-    routes: Vec<AggregateProjectionRoute<'a>>,
-    coverage: SnapshotCoverage,
-    unresolved_edges: usize,
-}
-
-impl<'v, 'a, 'g> AggregationProjection<'v, 'a, 'g> {
-    read_fields! {
-        borrow nodes: &[AggregateProjectionNode<'v, 'a, 'g>];
-        borrow routes: &[AggregateProjectionRoute<'a>];
-        value coverage: SnapshotCoverage;
-        value unresolved_edges: usize;
+record! {
+    #[derive(Debug)]
+    pub struct AggregationProjection<'v, 'a, 'g> {
+        nodes: Vec<AggregateProjectionNode<'v, 'a, 'g>> => borrow &[AggregateProjectionNode<'v, 'a, 'g>],
+        routes: Vec<AggregateProjectionRoute<'a>> => borrow &[AggregateProjectionRoute<'a>],
+        coverage: SnapshotCoverage => value,
+        unresolved_edges: usize => value,
     }
 }
+
 impl<'v, 'a, 'g> AggregationProjection<'v, 'a, 'g> {
     fn new(view: &'v AggregatedView<'a, 'g>) -> Result<Self, AggregateError> {
         let mut nodes = reserve(view.items().len())?;

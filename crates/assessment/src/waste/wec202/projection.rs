@@ -2,13 +2,15 @@ use super::{CheckId, Classification, NotAssessedReason, PriceBoundAssessment};
 
 use crate::snapshot::s03::ResourceIdentity;
 
-#[derive(Clone, PartialEq, Eq)]
-pub struct Finding<'a> {
-    identity: Option<ResourceIdentity<'a>>,
-    bound_identity_digest: Option<[u8; 32]>,
-    subject_id: String,
-    check: CheckId,
-    classification: Classification,
+record! {
+    #[derive(Clone, PartialEq, Eq)]
+    pub struct Finding<'a> {
+        identity: Option<ResourceIdentity<'a>>,
+        bound_identity_digest: Option<[u8; 32]>,
+        subject_id: String => borrow &str,
+        check: CheckId => const_value,
+        classification: Classification => const_value,
+    }
 }
 
 impl<'a> Finding<'a> {
@@ -31,12 +33,6 @@ impl<'a> Finding<'a> {
             check: assessment.check(),
             classification: assessment.classification(),
         }
-    }
-
-    read_fields! {
-        const_value check: CheckId;
-        const_value classification: Classification;
-        borrow subject_id: &str;
     }
 }
 

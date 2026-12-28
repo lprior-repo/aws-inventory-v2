@@ -80,17 +80,13 @@ impl<'a> ReservedHours<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct ProvisionedCapacityQuery<'reservations, 'resource, 'sku> {
-    conversion: UnitConversion<'sku>,
-    reservations: &'reservations [ReservedHours<'resource>],
-}
-
-impl<'reservations, 'resource, 'sku> ProvisionedCapacityQuery<'reservations, 'resource, 'sku> {
-    new_from_fields!(pub const (
+record! {
+    #[derive(Clone, Copy)]
+    pub struct ProvisionedCapacityQuery<'reservations, 'resource, 'sku> {
+        @new(pub const);
         conversion: UnitConversion<'sku>,
         reservations: &'reservations [ReservedHours<'resource>],
-    ));
+    }
 }
 
 pub struct CapacityCharge<'rates, 'input> {

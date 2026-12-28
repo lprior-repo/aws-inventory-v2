@@ -80,22 +80,14 @@ impl<'a> ComputeLinkPresentation<'a> {
     }
 }
 
-#[derive(Debug, PartialEq)]
-pub struct ComputePresentation<'a> {
-    coverage: SnapshotCoverage,
-    attachment_coverage: SnapshotCoverage,
-    resources: Vec<&'a ResourceKey>,
-    links: Vec<ComputeLinkPresentation<'a>>,
-    evidence: Vec<&'a Finding>,
-}
-
-impl<'a> ComputePresentation<'a> {
-    read_fields! {
-        value coverage: SnapshotCoverage;
-        value attachment_coverage: SnapshotCoverage;
-        borrow resources: &[&'a ResourceKey];
-        borrow links: &[ComputeLinkPresentation<'a>];
-        borrow evidence: &[&'a Finding];
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct ComputePresentation<'a> {
+        coverage: SnapshotCoverage => value,
+        attachment_coverage: SnapshotCoverage => value,
+        resources: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+        links: Vec<ComputeLinkPresentation<'a>> => borrow &[ComputeLinkPresentation<'a>],
+        evidence: Vec<&'a Finding> => borrow &[&'a Finding],
     }
 }
 
@@ -110,13 +102,15 @@ struct ConfiguredComputeLink<'a> {
 #[path = "compute/proofs.rs"]
 mod proofs;
 
-#[derive(Debug, PartialEq)]
-pub struct ComputeGraph<'a> {
-    coverage: SnapshotCoverage,
-    resources: Vec<&'a ResourceKey>,
-    edges: Vec<&'a ReferenceOutcome<'a>>,
-    relations_configured: Vec<bool>,
-    evidence: Vec<&'a Finding>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct ComputeGraph<'a> {
+        coverage: SnapshotCoverage,
+        resources: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+        edges: Vec<&'a ReferenceOutcome<'a>> => borrow &[&'a ReferenceOutcome<'a>],
+        relations_configured: Vec<bool>,
+        evidence: Vec<&'a Finding> => borrow &[&'a Finding],
+    }
 }
 
 impl<'a> ComputeGraph<'a> {
@@ -190,12 +184,6 @@ impl<'a> ComputeGraph<'a> {
         } else {
             SnapshotCoverage::Unobserved
         }
-    }
-
-    read_fields! {
-        borrow resources: &[&'a ResourceKey];
-        borrow edges: &[&'a ReferenceOutcome<'a>];
-        borrow evidence: &[&'a Finding];
     }
 
     pub fn presentation(&self) -> Result<ComputePresentation<'a>, ComputeError> {

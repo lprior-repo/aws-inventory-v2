@@ -57,22 +57,14 @@ pub struct EstateReport {
     pub records: Vec<EstateRecord>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EstateCounts {
-    total: usize,
-    deployed: usize,
-    excluded: usize,
-    unknown: usize,
-    unreadable: usize,
-}
-
-impl EstateCounts {
-    read_fields! {
-        const_take total: usize;
-        const_take deployed: usize;
-        const_take excluded: usize;
-        const_take unknown: usize;
-        const_take unreadable: usize;
+record! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EstateCounts {
+        total: usize => const_take,
+        deployed: usize => const_take,
+        excluded: usize => const_take,
+        unknown: usize => const_take,
+        unreadable: usize => const_take,
     }
 }
 
@@ -92,7 +84,7 @@ pub enum EstateError {
     AllocationFailed,
 }
 
-reserve_error!(EstateError => AllocationFailed);
+map_failure!(std::collections::TryReserveError => EstateError::AllocationFailed);
 
 #[derive(Clone, Copy)]
 enum EvidenceFamily {

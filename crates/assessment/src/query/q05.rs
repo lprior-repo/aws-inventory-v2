@@ -61,10 +61,12 @@ impl<'a> PeriodId<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SourceProvenance<'a> {
-    source: &'a str,
-    evidence_id: &'a str,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SourceProvenance<'a> {
+        source: &'a str => const_take,
+        evidence_id: &'a str => const_take,
+    }
 }
 
 impl<'a> SourceProvenance<'a> {
@@ -76,11 +78,6 @@ impl<'a> SourceProvenance<'a> {
             source,
             evidence_id,
         })
-    }
-
-    read_fields! {
-        const_take source: &'a str;
-        const_take evidence_id: &'a str;
     }
 }
 

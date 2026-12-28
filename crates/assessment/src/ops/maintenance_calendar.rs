@@ -126,20 +126,16 @@ fn compare_rejected_signals(left: &RejectedSignal<'_>, right: &RejectedSignal<'_
         .then_with(|| compare_targets(&left.target, &right.target))
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CalendarBuild<'a> {
-    dated: Vec<CalendarEntry<'a>>,
-    undated: Vec<UndatedSignal<'a>>,
-    rejected: Vec<RejectedSignal<'a>>,
+record! {
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct CalendarBuild<'a> {
+        dated: Vec<CalendarEntry<'a>> => borrow &[CalendarEntry<'a>],
+        undated: Vec<UndatedSignal<'a>> => borrow &[UndatedSignal<'a>],
+        rejected: Vec<RejectedSignal<'a>> => borrow &[RejectedSignal<'a>],
+    }
 }
 
 impl<'a> CalendarBuild<'a> {
-    read_fields! {
-        borrow dated: &[CalendarEntry<'a>];
-        borrow undated: &[UndatedSignal<'a>];
-        borrow rejected: &[RejectedSignal<'a>];
-    }
-
     pub fn replace(
         &mut self,
         changes: &'a [ScheduledChange],

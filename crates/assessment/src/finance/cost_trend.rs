@@ -16,24 +16,13 @@ pub enum CoverageStatus {
     Unobserved,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CoverageEvidence<'a> {
-    scope: TrendScope<'a>,
-    period: BillingPeriod<'a>,
-    status: CoverageStatus,
-}
-
-impl<'a> CoverageEvidence<'a> {
-    new_from_fields!(pub const (
-        scope: TrendScope<'a>,
-        period: BillingPeriod<'a>,
-        status: CoverageStatus,
-    ));
-
-    read_fields! {
-        const_take scope: TrendScope<'a>;
-        const_take period: BillingPeriod<'a>;
-        const_take status: CoverageStatus;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CoverageEvidence<'a> {
+        @new(pub const);
+        scope: TrendScope<'a> => const_take,
+        period: BillingPeriod<'a> => const_take,
+        status: CoverageStatus => const_take,
     }
 }
 
@@ -73,16 +62,11 @@ pub enum DriftUnavailable {
     CurrentPeriodIncomplete,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExactRatio {
-    numerator: i128,
-    denominator: u128,
-}
-
-impl ExactRatio {
-    read_fields! {
-        const_take numerator: i128;
-        const_take denominator: u128;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ExactRatio {
+        numerator: i128 => const_take,
+        denominator: u128 => const_take,
     }
 }
 
@@ -101,53 +85,27 @@ pub enum Drift {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrendPoint<'a> {
-    period: BillingPeriod<'a>,
-    coverage: PeriodCoverage,
-    value: PointValue,
-    drift: Drift,
-}
-
-impl<'a> TrendPoint<'a> {
-    read_fields! {
-        const_take period: BillingPeriod<'a>;
-        const_take coverage: PeriodCoverage;
-        const_take value: PointValue;
-        const_take drift: Drift;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct TrendPoint<'a> {
+        period: BillingPeriod<'a> => const_take,
+        coverage: PeriodCoverage => const_take,
+        value: PointValue => const_take,
+        drift: Drift => const_take,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrendScope<'a> {
-    payer_account: &'a str,
-    usage_account: Option<&'a str>,
-    region: &'a str,
-    service: &'a str,
-    usage: &'a str,
-    resource_id: Option<&'a str>,
-    currency: Currency,
-}
-
-impl<'a> TrendScope<'a> {
-    new_from_fields!(pub const (
-        payer_account: &'a str,
-        usage_account: Option<&'a str>,
-        region: &'a str,
-        service: &'a str,
-        usage: &'a str,
-        resource_id: Option<&'a str>,
-        currency: Currency,
-    ));
-
-    read_fields! {
-        const_take payer_account: &'a str;
-        const_take usage_account: Option<&'a str>;
-        const_take region: &'a str;
-        const_take service: &'a str;
-        const_take usage: &'a str;
-        const_take resource_id: Option<&'a str>;
-        const_take currency: Currency;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct TrendScope<'a> {
+        @new(pub const);
+        payer_account: &'a str => const_take,
+        usage_account: Option<&'a str> => const_take,
+        region: &'a str => const_take,
+        service: &'a str => const_take,
+        usage: &'a str => const_take,
+        resource_id: Option<&'a str> => const_take,
+        currency: Currency => const_take,
     }
 }
 
@@ -180,44 +138,28 @@ impl PartialOrd for TrendScope<'_> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TrendSeries<'a> {
-    scope: TrendScope<'a>,
-    points: Vec<TrendPoint<'a>>,
-}
-
-impl<'a> TrendSeries<'a> {
-    read_fields! {
-        const_value scope: TrendScope<'a>;
-        borrow points: &[TrendPoint<'a>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TrendSeries<'a> {
+        scope: TrendScope<'a> => const_value,
+        points: Vec<TrendPoint<'a>> => borrow &[TrendPoint<'a>],
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrendPeriodCoverage<'a> {
-    scope: TrendScope<'a>,
-    period: BillingPeriod<'a>,
-    status: PeriodCoverage,
-}
-
-impl<'a> TrendPeriodCoverage<'a> {
-    read_fields! {
-        const_take scope: TrendScope<'a>;
-        const_take period: BillingPeriod<'a>;
-        const_take status: PeriodCoverage;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct TrendPeriodCoverage<'a> {
+        scope: TrendScope<'a> => const_take,
+        period: BillingPeriod<'a> => const_take,
+        status: PeriodCoverage => const_take,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CostTrend<'a> {
-    coverage: Vec<TrendPeriodCoverage<'a>>,
-    series: Vec<TrendSeries<'a>>,
-}
-
-impl<'a> CostTrend<'a> {
-    read_fields! {
-        borrow coverage: &[TrendPeriodCoverage<'a>];
-        borrow series: &[TrendSeries<'a>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CostTrend<'a> {
+        coverage: Vec<TrendPeriodCoverage<'a>> => borrow &[TrendPeriodCoverage<'a>],
+        series: Vec<TrendSeries<'a>> => borrow &[TrendSeries<'a>],
     }
 }
 

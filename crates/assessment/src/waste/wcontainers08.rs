@@ -220,20 +220,13 @@ pub enum AssessmentError {
     Fact(#[from] FactError),
 }
 
-#[derive(Debug)]
-pub struct Assessment {
-    items: Vec<AssessmentItem>,
-    findings: FindingLog,
-    account: AccountId,
-    region: Region,
-}
-
-impl Assessment {
-    read_fields! {
-        borrow items: &[AssessmentItem];
-        borrow findings: &FindingLog;
-        borrow account: &AccountId;
-        borrow region: &Region;
+record! {
+    #[derive(Debug)]
+    pub struct Assessment {
+        items: Vec<AssessmentItem> => borrow &[AssessmentItem],
+        findings: FindingLog => borrow &FindingLog,
+        account: AccountId => borrow &AccountId,
+        region: Region => borrow &Region,
     }
 }
 

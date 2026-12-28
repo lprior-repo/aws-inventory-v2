@@ -110,20 +110,16 @@ pub enum ViewError {
     FinanceAttributionReport(#[from] FinanceAttributionReportError),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FindingView<'a> {
-    finding: &'a Finding,
-    resource: &'a ResourceKey,
-    rank: u32,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct FindingView<'a> {
+        finding: &'a Finding => value,
+        resource: &'a ResourceKey => value,
+        rank: u32 => value,
+    }
 }
 
 impl<'a> FindingView<'a> {
-    read_fields! {
-        value finding: &'a Finding;
-        value resource: &'a ResourceKey;
-        value rank: u32;
-    }
-
     pub fn stable_id(&self) -> super::fact::StableId {
         self.finding.stable_id()
     }
@@ -141,61 +137,38 @@ impl<'a> FindingView<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FindingResourceBinding<'a> {
-    finding: &'a Finding,
-    resource: &'a ResourceKey,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct FindingResourceBinding<'a> {
+        finding: &'a Finding => value,
+        resource: &'a ResourceKey => value,
+    }
 }
 
 impl<'a> FindingResourceBinding<'a> {
     pub fn new(finding: &'a Finding, resource: &'a ResourceKey) -> Self {
         Self { finding, resource }
     }
+}
 
-    read_fields! {
-        value finding: &'a Finding;
-        value resource: &'a ResourceKey;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ScopeOutcomeEvidence<'a> {
+        @new(pub);
+        scope: &'a ScopeKey => value,
+        outcome: ScopeOutcome => value,
+        evidence_source: &'a [u8] => value,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScopeOutcomeEvidence<'a> {
-    scope: &'a ScopeKey,
-    outcome: ScopeOutcome,
-    evidence_source: &'a [u8],
-}
-
-impl<'a> ScopeOutcomeEvidence<'a> {
-    new_from_fields!(pub (scope: &'a ScopeKey, outcome: ScopeOutcome, evidence_source: &'a [u8]));
-
-    read_fields! {
-        value scope: &'a ScopeKey;
-        value outcome: ScopeOutcome;
-        value evidence_source: &'a [u8];
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScopeExplanation<'a> {
-    outcome: ScopeOutcome,
-    scope: &'a ScopeKey,
-    evidence_source: &'a [u8],
-    explanation: &'a [u8],
-}
-
-impl<'a> ScopeExplanation<'a> {
-    new_from_fields!(pub (
-        outcome: ScopeOutcome,
-        scope: &'a ScopeKey,
-        evidence_source: &'a [u8],
-        explanation: &'a [u8],
-    ));
-
-    read_fields! {
-        value outcome: ScopeOutcome;
-        value scope: &'a ScopeKey;
-        value evidence_source: &'a [u8];
-        value explanation: &'a [u8];
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ScopeExplanation<'a> {
+        @new(pub);
+        outcome: ScopeOutcome => value,
+        scope: &'a ScopeKey => value,
+        evidence_source: &'a [u8] => value,
+        explanation: &'a [u8] => value,
     }
 }
 
@@ -205,23 +178,19 @@ pub struct SourceLink<'a> {
     evidence_source: &'a [u8],
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResourceCoverageEvidence<'a> {
-    resource: &'a ResourceKey,
-    eligibility: Eligibility,
-    observed: bool,
-    evidence_source: &'a [u8],
-}
-
-impl<'a> ResourceCoverageEvidence<'a> {
-    new_from_fields!(pub (
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ResourceCoverageEvidence<'a> {
+        @new(pub);
         resource: &'a ResourceKey,
         eligibility: Eligibility,
         observed: bool,
         evidence_source: &'a [u8],
-    ));
+    }
+}
 
+impl<'a> ResourceCoverageEvidence<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures
         value.account.as_str()@ == self.resource.account.as_str()@,
@@ -260,25 +229,27 @@ impl<'a> SourceLink<'a> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct SectionView<'a> {
-    id: &'a str,
-    status: SectionStatus,
-    findings: Vec<FindingView<'a>>,
-    eligible_resources: ResourceDenominator,
-    default_resources: ResourceDenominator,
-    unknown_resources: u32,
-    expected_scopes: ScopeDenominator,
-    complete_scopes: u32,
-    partial_scopes: u32,
-    unavailable_scopes: u32,
-    unknown_scopes: u32,
-    source_links: Vec<SourceLink<'a>>,
-    scope_outcomes: Vec<ScopeOutcomeEvidence<'a>>,
-    resource_coverage: Vec<ResourceCoverageEvidence<'a>>,
-    scope_explanations: Vec<ScopeExplanation<'a>>,
-    evidence_complete: bool,
-    observed_at_ms: u64,
+record! {
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SectionView<'a> {
+        id: &'a str,
+        status: SectionStatus,
+        findings: Vec<FindingView<'a>> => borrow &[FindingView<'a>],
+        eligible_resources: ResourceDenominator => value,
+        default_resources: ResourceDenominator,
+        unknown_resources: u32 => value,
+        expected_scopes: ScopeDenominator => value,
+        complete_scopes: u32 => value,
+        partial_scopes: u32 => value,
+        unavailable_scopes: u32 => value,
+        unknown_scopes: u32 => value,
+        source_links: Vec<SourceLink<'a>> => borrow &[SourceLink<'a>],
+        scope_outcomes: Vec<ScopeOutcomeEvidence<'a>> => borrow &[ScopeOutcomeEvidence<'a>],
+        resource_coverage: Vec<ResourceCoverageEvidence<'a>>,
+        scope_explanations: Vec<ScopeExplanation<'a>> => borrow &[ScopeExplanation<'a>],
+        evidence_complete: bool,
+        observed_at_ms: u64,
+    }
 }
 
 impl<'a> SectionView<'a> {
@@ -292,11 +263,6 @@ impl<'a> SectionView<'a> {
         self.status
     }
 
-    read_fields! {
-        borrow findings: &[FindingView<'a>];
-        value eligible_resources: ResourceDenominator;
-    }
-
     pub fn observed_resources(&self) -> Option<u32> {
         self.eligible_resources.counts().1
     }
@@ -307,18 +273,6 @@ impl<'a> SectionView<'a> {
 
     pub fn observed_default_resources(&self) -> Option<u32> {
         self.default_resources.counts().1
-    }
-
-    read_fields! {
-        value unknown_resources: u32;
-        value expected_scopes: ScopeDenominator;
-        value complete_scopes: u32;
-        value partial_scopes: u32;
-        value unavailable_scopes: u32;
-        value unknown_scopes: u32;
-        borrow source_links: &[SourceLink<'a>];
-        borrow scope_explanations: &[ScopeExplanation<'a>];
-        borrow scope_outcomes: &[ScopeOutcomeEvidence<'a>];
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]

@@ -196,21 +196,15 @@ pub struct QueryRequest<'a> {
     pub after: Option<ServiceCursor<'a>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ServiceCursor<'a> {
-    identity: q01::ResourceIdentity<'a>,
-    scope: Scope<'a>,
-    kind: ServiceKind,
-    mapping_version: u16,
-    as_of_ms: i64,
-    snapshot_fingerprint: [u8; 32],
-}
-
-impl ServiceCursor<'_> {
-    read_fields! {
-        value identity: q01::ResourceIdentity<'_>;
-        value scope: Scope<'_>;
-        value as_of_ms: i64;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ServiceCursor<'a> {
+        identity: q01::ResourceIdentity<'a> => value q01::ResourceIdentity<'_>,
+        scope: Scope<'a> => value Scope<'_>,
+        kind: ServiceKind,
+        mapping_version: u16,
+        as_of_ms: i64 => value,
+        snapshot_fingerprint: [u8; 32],
     }
 }
 

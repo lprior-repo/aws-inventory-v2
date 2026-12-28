@@ -6,18 +6,15 @@ use crate::snapshot::s18::{CompleteInventory, InventoryMembership};
 use inventory_core::inventory::ResourceKey;
 use thiserror::Error;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InventoryBoundApplicationGrouping {
-    outcome: ApplicationGroupingOutcome,
-    generation: [u8; 32],
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct InventoryBoundApplicationGrouping {
+        outcome: ApplicationGroupingOutcome => borrow &ApplicationGroupingOutcome,
+        generation: [u8; 32] => value,
+    }
 }
 
 impl InventoryBoundApplicationGrouping {
-    read_fields! {
-        value generation: [u8; 32];
-        borrow outcome: &ApplicationGroupingOutcome;
-    }
-
     pub fn evaluated_resources(&self) -> &[ResourceKey] {
         self.outcome.evaluated_resources()
     }

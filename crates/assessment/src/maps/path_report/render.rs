@@ -1,5 +1,4 @@
 use super::PathReport;
-use crate::maps::graph::SnapshotCoverage;
 use crate::maps::path::{Path, PathBound, PathSearch, UnresolvedReason};
 use crate::snapshot::s05::{ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
@@ -70,7 +69,7 @@ pub(super) fn render_report(report: &PathReport<'_>) -> Result<String, PathRepor
     let mut output = BoundedText::new();
     output.append_fmt(format_args!(
         "coverage={}\n",
-        coverage_name(report.coverage())
+        crate::maps::coverage_label(report.coverage())
     ))?;
     match report.result() {
         PathSearch::Paths { paths, .. } => {
@@ -268,15 +267,6 @@ fn edge_matches(source: &ResourceKey, target: &ResourceKey, edge: &ReferenceOutc
         Resolution::Ambiguous(_) | Resolution::Unresolved => false,
     };
     from_matches && target_matches && edge.resolution() == ResolutionStatus::VerifiedResolved
-}
-
-fn coverage_name(coverage: SnapshotCoverage) -> &'static str {
-    match coverage {
-        SnapshotCoverage::Complete => "complete",
-        SnapshotCoverage::Partial => "partial",
-        SnapshotCoverage::Failed => "failed",
-        SnapshotCoverage::Unobserved => "unobserved",
-    }
 }
 
 fn status_name(status: ResolutionStatus) -> &'static str {

@@ -36,7 +36,7 @@ pub enum FilterError {
     Allocation,
 }
 
-reserve_error!(FilterError => Allocation);
+map_failure!(std::collections::TryReserveError => FilterError::Allocation);
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum LifecycleStateError {
@@ -76,33 +76,24 @@ impl<'a> LifecycleState<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResourceMetadata<'a> {
-    resource: &'a ResourceKey,
-    service: Option<&'a ServiceId>,
-    lifecycle: Option<LifecycleState<'a>>,
-}
-
-impl<'a> ResourceMetadata<'a> {
-    new_from_fields!(pub (
-        resource: &'a ResourceKey,
-        service: Option<&'a ServiceId>,
-        lifecycle: Option<LifecycleState<'a>>,
-    ));
-
-    read_fields! {
-        value resource: &'a ResourceKey;
-        value service: Option<&'a ServiceId>;
-        value lifecycle: Option<LifecycleState<'a>>;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ResourceMetadata<'a> {
+        @new(pub);
+        resource: &'a ResourceKey => value,
+        service: Option<&'a ServiceId> => value,
+        lifecycle: Option<LifecycleState<'a>> => value,
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ReportFilter<'a> {
-    account: Option<&'a str>,
-    region: Option<&'a str>,
-    service: Option<&'a str>,
-    lifecycle: Option<LifecycleState<'a>>,
+record! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ReportFilter<'a> {
+        account: Option<&'a str> => value,
+        region: Option<&'a str> => value,
+        service: Option<&'a str> => value,
+        lifecycle: Option<LifecycleState<'a>> => value,
+    }
 }
 
 impl<'a> ReportFilter<'a> {
@@ -140,13 +131,6 @@ impl<'a> ReportFilter<'a> {
             && self.region.is_none()
             && self.service.is_none()
             && self.lifecycle.is_none()
-    }
-
-    read_fields! {
-        value account: Option<&'a str>;
-        value region: Option<&'a str>;
-        value service: Option<&'a str>;
-        value lifecycle: Option<LifecycleState<'a>>;
     }
 
     pub fn project<'view, 'data>(
@@ -296,44 +280,34 @@ struct ResourceMatch {
     unknown: UnknownDimensions,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UnknownResource<'a> {
-    section_id: &'a str,
-    resource: &'a ResourceKey,
-    dimensions: UnknownDimensions,
-}
-
-impl<'a> UnknownResource<'a> {
-    read_fields! {
-        take section_id: &'a str;
-        take resource: &'a ResourceKey;
-        take dimensions: UnknownDimensions;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct UnknownResource<'a> {
+        section_id: &'a str => take,
+        resource: &'a ResourceKey => take,
+        dimensions: UnknownDimensions => take,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UnknownScope<'a> {
-    section_id: &'a str,
-    scope: &'a ScopeKey,
-    dimensions: UnknownDimensions,
-}
-
-impl<'a> UnknownScope<'a> {
-    read_fields! {
-        take section_id: &'a str;
-        take scope: &'a ScopeKey;
-        take dimensions: UnknownDimensions;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct UnknownScope<'a> {
+        section_id: &'a str => take,
+        scope: &'a ScopeKey => take,
+        dimensions: UnknownDimensions => take,
     }
 }
 
-#[derive(Debug, PartialEq)]
-pub struct FilteredSection<'view, 'data> {
-    source: &'view SectionView<'data>,
-    findings: Vec<FindingView<'data>>,
-    resource_coverage: Vec<ResourceCoverageEvidence<'data>>,
-    scope_outcomes: Vec<ScopeOutcomeEvidence<'data>>,
-    scope_explanations: Vec<ScopeExplanation<'data>>,
-    source_links: Vec<&'view SourceLink<'data>>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct FilteredSection<'view, 'data> {
+        source: &'view SectionView<'data>,
+        findings: Vec<FindingView<'data>> => borrow &[FindingView<'data>],
+        resource_coverage: Vec<ResourceCoverageEvidence<'data>> => borrow &[ResourceCoverageEvidence<'data>],
+        scope_outcomes: Vec<ScopeOutcomeEvidence<'data>> => borrow &[ScopeOutcomeEvidence<'data>],
+        scope_explanations: Vec<ScopeExplanation<'data>> => borrow &[ScopeExplanation<'data>],
+        source_links: Vec<&'view SourceLink<'data>> => borrow &[&'view SourceLink<'data>],
+    }
 }
 
 impl<'view, 'data> FilteredSection<'view, 'data> {
@@ -374,14 +348,6 @@ impl<'view, 'data> FilteredSection<'view, 'data> {
         self.source.observed_at_ms()
     }
 
-    read_fields! {
-        borrow findings: &[FindingView<'data>];
-        borrow resource_coverage: &[ResourceCoverageEvidence<'data>];
-        borrow scope_outcomes: &[ScopeOutcomeEvidence<'data>];
-        borrow scope_explanations: &[ScopeExplanation<'data>];
-        borrow source_links: &[&'view SourceLink<'data>];
-    }
-
     pub const fn coverage_is_recomputed(&self) -> bool {
         false
     }
@@ -391,26 +357,19 @@ impl<'view, 'data> FilteredSection<'view, 'data> {
     }
 }
 
-#[derive(Debug, PartialEq)]
-pub struct FilteredReport<'view, 'data> {
-    sections: Vec<FilteredSection<'view, 'data>>,
-    historical_sections: Vec<FilteredSection<'view, 'data>>,
-    source_was_green: bool,
-    had_rejected_sections: bool,
-    unknown_resources: Vec<UnknownResource<'data>>,
-    unknown_scopes: Vec<UnknownScope<'data>>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct FilteredReport<'view, 'data> {
+        sections: Vec<FilteredSection<'view, 'data>> => borrow &[FilteredSection<'view, 'data>],
+        historical_sections: Vec<FilteredSection<'view, 'data>> => borrow &[FilteredSection<'view, 'data>],
+        source_was_green: bool => value,
+        had_rejected_sections: bool => value,
+        unknown_resources: Vec<UnknownResource<'data>> => borrow &[UnknownResource<'data>],
+        unknown_scopes: Vec<UnknownScope<'data>> => borrow &[UnknownScope<'data>],
+    }
 }
 
 impl<'view, 'data> FilteredReport<'view, 'data> {
-    read_fields! {
-        borrow sections: &[FilteredSection<'view, 'data>];
-        borrow historical_sections: &[FilteredSection<'view, 'data>];
-        value source_was_green: bool;
-        value had_rejected_sections: bool;
-        borrow unknown_resources: &[UnknownResource<'data>];
-        borrow unknown_scopes: &[UnknownScope<'data>];
-    }
-
     pub const fn coverage_is_recomputed(&self) -> bool {
         false
     }

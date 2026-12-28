@@ -107,21 +107,18 @@ pub enum ManagedDbPriceError {
     Arithmetic,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ManagedDbPrice<'a> {
-    amount: Money,
-    rate: ResolvedRate<'a>,
-    basis: HourBasis,
-    usage_hours_scaled: i128,
-    rate_date: PriceDate,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct ManagedDbPrice<'a> {
+        amount: Money => const_value,
+        rate: ResolvedRate<'a>,
+        basis: HourBasis,
+        usage_hours_scaled: i128 => const_value,
+        rate_date: PriceDate,
+    }
 }
 
 impl<'a> ManagedDbPrice<'a> {
-    read_fields! {
-        const_value amount: Money;
-        const_value usage_hours_scaled: i128;
-    }
-
     pub const fn hour_basis(&self) -> HourBasis {
         self.basis
     }

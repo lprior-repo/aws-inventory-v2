@@ -39,10 +39,12 @@ pub enum CostInputError {
     InvalidClusterIdentity,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EksClusterIdentity {
-    key: ResourceKey,
-    version: EksVersion,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct EksClusterIdentity {
+        key: ResourceKey => const_borrow &ResourceKey,
+        version: EksVersion => const_value,
+    }
 }
 
 impl EksClusterIdentity {
@@ -53,21 +55,19 @@ impl EksClusterIdentity {
         Ok(Self { key, version })
     }
 
-    read_fields! {
-        const_borrow key: &ResourceKey;
-        const_value version: EksVersion;
-    }
     pub fn key_hash(&self) -> ResourceKeyHash {
         self.key.digest()
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CoverageProvenance<'a> {
-    scope: &'a ScopeKey,
-    cluster_hash: ResourceKeyHash,
-    outcome: ScopeOutcome,
-    source: &'a [u8],
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CoverageProvenance<'a> {
+        scope: &'a ScopeKey => const_take,
+        cluster_hash: ResourceKeyHash => const_take,
+        outcome: ScopeOutcome => const_take,
+        source: &'a [u8] => const_take,
+    }
 }
 
 impl<'a> CoverageProvenance<'a> {
@@ -84,19 +84,14 @@ impl<'a> CoverageProvenance<'a> {
             source,
         }
     }
-
-    read_fields! {
-        const_take scope: &'a ScopeKey;
-        const_take cluster_hash: ResourceKeyHash;
-        const_take outcome: ScopeOutcome;
-        const_take source: &'a [u8];
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BillingPeriod {
-    start: EpochMillis,
-    end: EpochMillis,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct BillingPeriod {
+        start: EpochMillis => const_take,
+        end: EpochMillis => const_take,
+    }
 }
 
 impl BillingPeriod {
@@ -106,61 +101,38 @@ impl BillingPeriod {
         }
         Ok(Self { start, end })
     }
+}
 
-    read_fields! {
-        const_take start: EpochMillis;
-        const_take end: EpochMillis;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RateProvenance<'a> {
+        region: &'a Region => const_value,
+        sku: &'a str => const_value,
+        term_type: &'a str => const_value,
+        dimension_code: &'a str => const_value,
+        dimensions: &'a [(&'a str, &'a str)] => const_value,
+        tier: u64 => const_value,
+        currency: Currency => const_value,
+        evaluated_at: PriceInstant => const_value,
+        effective_start: PriceInstant => const_value,
+        effective_end: Option<PriceInstant> => const_value,
+        rate_date: PriceDate => const_value,
+        source_sha256: [u8; 32] => const_borrow &[u8; 32],
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RateProvenance<'a> {
-    region: &'a Region,
-    sku: &'a str,
-    term_type: &'a str,
-    dimension_code: &'a str,
-    dimensions: &'a [(&'a str, &'a str)],
-    tier: u64,
-    currency: Currency,
-    evaluated_at: PriceInstant,
-    effective_start: PriceInstant,
-    effective_end: Option<PriceInstant>,
-    rate_date: PriceDate,
-    source_sha256: [u8; 32],
-}
-
-impl<'a> RateProvenance<'a> {
-    read_fields! {
-        const_value region: &'a Region;
-        const_value sku: &'a str;
-        const_value term_type: &'a str;
-        const_value dimension_code: &'a str;
-        const_value dimensions: &'a [(&'a str, &'a str)];
-        const_value tier: u64;
-        const_value currency: Currency;
-        const_value evaluated_at: PriceInstant;
-        const_value effective_start: PriceInstant;
-        const_value effective_end: Option<PriceInstant>;
-        const_value rate_date: PriceDate;
-        const_borrow source_sha256: &[u8; 32];
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CostEstimate<'a> {
+        conclusion: CostConclusion => const_value,
+        amount: Option<Money> => const_value,
+        billable_millis: Option<i64> => const_value,
+        rate_provenance: Option<RateProvenance<'a>>,
+        coverage: CoverageProvenance<'a>,
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CostEstimate<'a> {
-    conclusion: CostConclusion,
-    amount: Option<Money>,
-    billable_millis: Option<i64>,
-    rate_provenance: Option<RateProvenance<'a>>,
-    coverage: CoverageProvenance<'a>,
 }
 
 impl<'a> CostEstimate<'a> {
-    read_fields! {
-        const_value conclusion: CostConclusion;
-        const_value amount: Option<Money>;
-        const_value billable_millis: Option<i64>;
-    }
     pub const fn rate_date(&self) -> Option<PriceDate> {
         match self.rate_provenance {
             Some(rate) => Some(rate.rate_date()),

@@ -51,12 +51,14 @@ enum FinancialTarget<'data> {
     Unattributed,
 }
 
-#[derive(Debug, PartialEq)]
-pub struct FinancialNode<'data> {
-    target: FinancialTarget<'data>,
-    amounts: Vec<Money>,
-    ownership: Option<OwnershipStatus>,
-    line_count: usize,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct FinancialNode<'data> {
+        target: FinancialTarget<'data>,
+        amounts: Vec<Money> => borrow &[Money],
+        ownership: Option<OwnershipStatus> => const_value,
+        line_count: usize => const_value,
+    }
 }
 
 impl<'data> FinancialNode<'data> {
@@ -65,12 +67,6 @@ impl<'data> FinancialNode<'data> {
             FinancialTarget::Resource(resource) => Some(resource),
             FinancialTarget::Unattributed => None,
         }
-    }
-
-    read_fields! {
-        borrow amounts: &[Money];
-        const_value ownership: Option<OwnershipStatus>;
-        const_value line_count: usize;
     }
 
     pub const fn is_unattributed(&self) -> bool {
@@ -116,27 +112,24 @@ impl<'data> PartialEq for GraphBinding<'data> {
     }
 }
 
-#[derive(Debug, PartialEq)]
-pub struct FinancialView<'data> {
-    availability: FinancialAvailability,
-    nodes: Vec<FinancialNode<'data>>,
-    graph_binding: GraphBinding<'data>,
-    graph_coverage: SnapshotCoverage,
-    ownership_complete: bool,
-    attribution_complete: bool,
-    line_count: usize,
-    matched_count: usize,
-    unresolved_count: usize,
-    source_status: Option<BillCalculationStatus>,
-    source_qualification: Option<BillEvidenceQualification>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct FinancialView<'data> {
+        availability: FinancialAvailability => const_value,
+        nodes: Vec<FinancialNode<'data>> => borrow &[FinancialNode<'data>],
+        graph_binding: GraphBinding<'data>,
+        graph_coverage: SnapshotCoverage,
+        ownership_complete: bool => const_value,
+        attribution_complete: bool => const_value,
+        line_count: usize => const_value,
+        matched_count: usize => const_value,
+        unresolved_count: usize => const_value,
+        source_status: Option<BillCalculationStatus> => const_value,
+        source_qualification: Option<BillEvidenceQualification> => const_value,
+    }
 }
 
 impl<'data> FinancialView<'data> {
-    read_fields! {
-        const_value availability: FinancialAvailability;
-        borrow nodes: &[FinancialNode<'data>];
-    }
-
     pub fn unattributed(&self) -> Option<&FinancialNode<'data>> {
         self.nodes.iter().find(|node| node.is_unattributed())
     }
@@ -150,16 +143,6 @@ impl<'data> FinancialView<'data> {
             && self.graph_binding.nodes.as_slice() == graph.nodes()
             && self.graph_binding.edges_match(graph.edges())
             && self.graph_binding.evidence.as_slice() == graph.evidence()
-    }
-
-    read_fields! {
-        const_value ownership_complete: bool;
-        const_value attribution_complete: bool;
-        const_value line_count: usize;
-        const_value matched_count: usize;
-        const_value unresolved_count: usize;
-        const_value source_status: Option<BillCalculationStatus>;
-        const_value source_qualification: Option<BillEvidenceQualification>;
     }
 
     pub const fn is_complete(&self) -> bool {

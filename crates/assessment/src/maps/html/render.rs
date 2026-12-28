@@ -100,7 +100,7 @@ fn render_route(
     }
     let target = route_target(&route);
     output.write_str("<li class=\"edge status-")?;
-    output.write_str(status_class(route.resolution()))?;
+    output.write_str(crate::maps::status_class(route.resolution()))?;
     output.write_str("\"")?;
     render_route_attributes(output, edge, source, target)?;
     render_route_content(output, &route, source, destination)?;
@@ -173,7 +173,7 @@ fn render_route_attributes(
 ) -> Result<(), RenderError> {
     let reference = edge.target();
     output.write_str(" data-direction=\"from-to\" data-evidence=\"")?;
-    output.write_str(status_class(edge.resolution()))?;
+    output.write_str(crate::maps::status_class(edge.resolution()))?;
     render_reference_attributes(output, reference)?;
     output.write_str("\" data-provenance=\"")?;
     escaped(output, edge.provenance().as_str())?;
@@ -485,14 +485,5 @@ pub(super) const fn status_label(status: ResolutionStatus) -> &'static str {
         ResolutionStatus::UnverifiedClaim => "Unknown evidence (unverified claim)",
         ResolutionStatus::VerifiedResolved => "verified resolved",
         ResolutionStatus::VerifiedAmbiguous => "verified ambiguous",
-    }
-}
-
-pub(super) const fn status_class(status: ResolutionStatus) -> &'static str {
-    match status {
-        ResolutionStatus::Unresolved => "unresolved",
-        ResolutionStatus::UnverifiedClaim => "unverified-claim",
-        ResolutionStatus::VerifiedResolved => "verified-resolved",
-        ResolutionStatus::VerifiedAmbiguous => "verified-ambiguous",
     }
 }

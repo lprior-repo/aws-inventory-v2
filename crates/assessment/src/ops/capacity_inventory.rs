@@ -162,62 +162,42 @@ pub enum CapacityInventoryError {
     EdgeIndex(#[from] EdgeIndexError),
 }
 
-reserve_error!(CapacityInventoryError => Allocation);
+map_failure!(std::collections::TryReserveError => CapacityInventoryError::Allocation);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapacityScopeCoverage {
-    account: AccountId,
-    region: Region,
-    unit: CapacityUnit,
-    state: CapacityCoverageState,
-}
-
-impl CapacityScopeCoverage {
-    read_fields! {
-        borrow account: &AccountId;
-        borrow region: &Region;
-        const_value unit: CapacityUnit;
-        const_value state: CapacityCoverageState;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapacityScopeCoverage {
+        account: AccountId => borrow &AccountId,
+        region: Region => borrow &Region,
+        unit: CapacityUnit => const_value,
+        state: CapacityCoverageState => const_value,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapacityTotal {
-    account: AccountId,
-    region: Region,
-    unit: CapacityUnit,
-    measure: CapacityMeasure,
-    observed: Option<u64>,
-    known_resources: usize,
-    state: CapacityTotalState,
-}
-
-impl CapacityTotal {
-    read_fields! {
-        borrow account: &AccountId;
-        borrow region: &Region;
-        const_value unit: CapacityUnit;
-        const_value measure: CapacityMeasure;
-        const_value observed: Option<u64>;
-        const_value known_resources: usize;
-        const_value state: CapacityTotalState;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapacityTotal {
+        account: AccountId => borrow &AccountId,
+        region: Region => borrow &Region,
+        unit: CapacityUnit => const_value,
+        measure: CapacityMeasure => const_value,
+        observed: Option<u64> => const_value,
+        known_resources: usize => const_value,
+        state: CapacityTotalState => const_value,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapacityResource {
-    key: ResourceKey,
-    unit: CapacityUnit,
-    values: [Option<u64>; 2],
-    reasons: [Option<CapacityUnknownReason>; 2],
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapacityResource {
+        key: ResourceKey => borrow &ResourceKey,
+        unit: CapacityUnit => const_value,
+        values: [Option<u64>; 2],
+        reasons: [Option<CapacityUnknownReason>; 2],
+    }
 }
 
 impl CapacityResource {
-    read_fields! {
-        borrow key: &ResourceKey;
-        const_value unit: CapacityUnit;
-    }
-
     pub const fn measure(&self, measure: CapacityMeasure) -> Option<u64> {
         match (self.unit, measure) {
             (CapacityUnit::Instances, CapacityMeasure::TotalInstances)
@@ -249,29 +229,22 @@ impl CapacityResource {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapacityInventory {
-    coverage: Vec<CapacityScopeCoverage>,
-    relationship_coverage: Vec<CapacityRelationshipCoverage>,
-    resources: Vec<CapacityResource>,
-    totals: Vec<CapacityTotal>,
-    relationships: Vec<CapacityRelationshipTotal>,
-    unresolved: Vec<UnresolvedCapacity>,
-    capacity_complete: bool,
-    relationships_complete: bool,
-    complete: bool,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapacityInventory {
+        coverage: Vec<CapacityScopeCoverage> => borrow &[CapacityScopeCoverage],
+        relationship_coverage: Vec<CapacityRelationshipCoverage> => borrow &[CapacityRelationshipCoverage],
+        resources: Vec<CapacityResource> => borrow &[CapacityResource],
+        totals: Vec<CapacityTotal> => borrow &[CapacityTotal],
+        relationships: Vec<CapacityRelationshipTotal> => borrow &[CapacityRelationshipTotal],
+        unresolved: Vec<UnresolvedCapacity> => borrow &[UnresolvedCapacity],
+        capacity_complete: bool,
+        relationships_complete: bool,
+        complete: bool,
+    }
 }
 
 impl CapacityInventory {
-    read_fields! {
-        borrow coverage: &[CapacityScopeCoverage];
-        borrow relationship_coverage: &[CapacityRelationshipCoverage];
-        borrow resources: &[CapacityResource];
-        borrow totals: &[CapacityTotal];
-        borrow relationships: &[CapacityRelationshipTotal];
-        borrow unresolved: &[UnresolvedCapacity];
-    }
-
     pub const fn is_complete(&self) -> bool {
         self.complete
     }

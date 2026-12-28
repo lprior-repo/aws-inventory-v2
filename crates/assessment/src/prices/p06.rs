@@ -98,22 +98,14 @@ pub enum NetworkingPriceError {
     MissingBytesSpec,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct PricedComponent<'index> {
-    component: NetworkingComponent,
-    rate: &'index IndexedRate,
-    billed_hours: DecimalScaled,
-    distinct_addresses: usize,
-    amount: Money,
-}
-
-impl<'index> PricedComponent<'index> {
-    read_fields! {
-        const_take component: NetworkingComponent;
-        const_take rate: &'index IndexedRate;
-        const_take billed_hours: DecimalScaled;
-        const_take distinct_addresses: usize;
-        const_take amount: Money;
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct PricedComponent<'index> {
+        component: NetworkingComponent => const_take,
+        rate: &'index IndexedRate => const_take,
+        billed_hours: DecimalScaled => const_take,
+        distinct_addresses: usize => const_take,
+        amount: Money => const_take,
     }
 }
 
@@ -154,21 +146,17 @@ impl VariableTraffic {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct NetworkingFixedPrice<'index> {
-    source: &'index PriceIndex,
-    charges: Vec<ComponentCharge<'index>>,
-    fixed_total: Money,
-    variable: VariableTraffic,
+record! {
+    #[derive(Clone, Debug)]
+    pub struct NetworkingFixedPrice<'index> {
+        source: &'index PriceIndex => const_value,
+        charges: Vec<ComponentCharge<'index>> => borrow &[ComponentCharge<'index>],
+        fixed_total: Money => const_value,
+        variable: VariableTraffic,
+    }
 }
 
 impl<'index> NetworkingFixedPrice<'index> {
-    read_fields! {
-        const_value source: &'index PriceIndex;
-        borrow charges: &[ComponentCharge<'index>];
-        const_value fixed_total: Money;
-    }
-
     pub fn is_fixed_complete(&self) -> bool {
         self.charges.iter().all(|charge| charge.is_priced())
     }

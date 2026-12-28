@@ -21,10 +21,12 @@ pub struct GlobalNode<'data> {
     resource: &'data ResourceKey,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct GlobalEdge<'data> {
-    relationship: &'data ReferenceOutcome<'data>,
-    topology: EdgeTopology,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct GlobalEdge<'data> {
+        relationship: &'data ReferenceOutcome<'data> => value,
+        topology: EdgeTopology => value,
+    }
 }
 
 pub fn project_global<'graph, 'data>(
@@ -71,11 +73,6 @@ impl<'data> GlobalEdge<'data> {
             relationship,
             topology: edge_topology(relationship),
         }
-    }
-
-    read_fields! {
-        value relationship: &'data ReferenceOutcome<'data>;
-        value topology: EdgeTopology;
     }
 
     pub fn resolution_status(&self) -> crate::snapshot::s05::ResolutionStatus {

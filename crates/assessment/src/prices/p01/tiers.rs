@@ -98,20 +98,13 @@ fn common_factor(mut a: i128, mut b: i128) -> Result<i128, PriceError> {
     Ok(a)
 }
 
-#[derive(Debug, Eq, PartialEq)]
-pub struct TierCharge<'a> {
-    amount: Money,
-    unit: Unit,
-    rate_date: PriceDate,
-    tiers: &'a [RateTier],
-}
-
-impl<'a> TierCharge<'a> {
-    read_fields! {
-        const_value unit: Unit;
-        const_value amount: Money;
-        const_value rate_date: PriceDate;
-        const_value tiers: &'a [RateTier];
+record! {
+    #[derive(Debug, Eq, PartialEq)]
+    pub struct TierCharge<'a> {
+        amount: Money => const_value,
+        unit: Unit => const_value,
+        rate_date: PriceDate => const_value,
+        tiers: &'a [RateTier] => const_value,
     }
 }
 

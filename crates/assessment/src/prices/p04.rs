@@ -127,13 +127,15 @@ pub enum Ec2PriceError {
     AllocationFailure,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Ec2Price<'a> {
-    amount: Money,
-    rate: ResolvedRate<'a>,
-    priced_rate: Money,
-    rate_date: PriceDate,
-    hours: UsageQuantity,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct Ec2Price<'a> {
+        amount: Money,
+        rate: ResolvedRate<'a>,
+        priced_rate: Money,
+        rate_date: PriceDate => const_take,
+        hours: UsageQuantity => const_take,
+    }
 }
 
 impl<'a> Ec2Price<'a> {
@@ -151,10 +153,6 @@ impl<'a> Ec2Price<'a> {
     }
     pub const fn hourly_rate(self) -> Money {
         self.priced_rate
-    }
-    read_fields! {
-        const_take rate_date: PriceDate;
-        const_take hours: UsageQuantity;
     }
 }
 

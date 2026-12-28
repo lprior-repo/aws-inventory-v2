@@ -3,7 +3,7 @@ use vstd::prelude::*;
 
 pub(crate) mod decision;
 
-use crate::evidence::view::{AssessmentView, SectionStatus};
+use crate::evidence::view::AssessmentView;
 use decision::{add_encoded_bytes, byte_limit_fits, chunk_fits, file_limit_fits};
 use std::ops::Range;
 
@@ -479,7 +479,7 @@ fn render_view_summary(
         output.write_chunk(b"Section: ")?;
         output.write_chunk(section.id().as_bytes())?;
         output.write_chunk(b" [")?;
-        output.write_chunk(section_status_label(section.status()).as_bytes())?;
+        output.write_chunk(crate::report::section_status(section.status()).as_bytes())?;
         output.write_chunk(b"]\n")?;
     }
     output.finish_file()
@@ -498,15 +498,6 @@ fn format_usize(mut value: usize, bytes: &mut [u8]) -> Result<&[u8], BoundsError
         }
     }
     bytes.get(index..).ok_or(BoundsError::SizeOverflow)
-}
-
-fn section_status_label(status: SectionStatus) -> &'static str {
-    match status {
-        SectionStatus::Unknown => "unknown",
-        SectionStatus::Complete => "complete",
-        SectionStatus::Partial => "partial",
-        SectionStatus::Unavailable => "unavailable",
-    }
 }
 
 pub fn render_bounded<E>(

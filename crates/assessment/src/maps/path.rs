@@ -24,13 +24,15 @@ pub enum PathBound {
     Results,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PathLimits {
-    max_depth: usize,
-    max_nodes: usize,
-    max_edges: usize,
-    max_visits: usize,
-    max_results: usize,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PathLimits {
+        max_depth: usize => take,
+        max_nodes: usize => take,
+        max_edges: usize => take,
+        max_visits: usize => take,
+        max_results: usize => take,
+    }
 }
 
 impl PathLimits {
@@ -72,14 +74,6 @@ impl PathLimits {
             max_results,
         })
     }
-
-    read_fields! {
-        take max_depth: usize;
-        take max_nodes: usize;
-        take max_edges: usize;
-        take max_visits: usize;
-        take max_results: usize;
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -101,12 +95,14 @@ pub enum PathError {
     TraversalInvariant,
 }
 
-reserve_error!(PathError => Allocation);
+map_failure!(std::collections::TryReserveError => PathError::Allocation);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Path<'a> {
-    nodes: Vec<&'a ResourceKey>,
-    edges: Vec<&'a ReferenceOutcome<'a>>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Path<'a> {
+        nodes: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+        edges: Vec<&'a ReferenceOutcome<'a>> => borrow &[&'a ReferenceOutcome<'a>],
+    }
 }
 
 impl<'a> Path<'a> {
@@ -115,11 +111,6 @@ impl<'a> Path<'a> {
         edges: Vec<&'a ReferenceOutcome<'a>>,
     ) -> Self {
         Self { nodes, edges }
-    }
-
-    read_fields! {
-        borrow nodes: &[&'a ResourceKey];
-        borrow edges: &[&'a ReferenceOutcome<'a>];
     }
 }
 
@@ -131,20 +122,13 @@ pub enum UnresolvedReason {
     MissingResolvedTarget,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnresolvedStep<'a> {
-    source: &'a ResourceKey,
-    edge: &'a ReferenceOutcome<'a>,
-    reason: UnresolvedReason,
-    known_prefix: Path<'a>,
-}
-
-impl<'a> UnresolvedStep<'a> {
-    read_fields! {
-        value source: &'a ResourceKey;
-        value edge: &'a ReferenceOutcome<'a>;
-        value reason: UnresolvedReason;
-        borrow known_prefix: &Path<'a>;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct UnresolvedStep<'a> {
+        source: &'a ResourceKey => value,
+        edge: &'a ReferenceOutcome<'a> => value,
+        reason: UnresolvedReason => value,
+        known_prefix: Path<'a> => borrow &Path<'a>,
     }
 }
 

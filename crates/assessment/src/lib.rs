@@ -18,10 +18,10 @@ fn try_vec<T, E>(capacity: usize, allocation_error: E) -> Result<Vec<T>, E> {
     Ok(values)
 }
 
-macro_rules! reserve_error {
-    ($error:ident => $variant:ident) => {
-        impl From<std::collections::TryReserveError> for $error {
-            fn from(_: std::collections::TryReserveError) -> Self {
+macro_rules! map_failure {
+    ($source:ty => $error:ident::$variant:ident) => {
+        impl From<$source> for $error {
+            fn from(_: $source) -> Self {
                 Self::$variant
             }
         }
@@ -46,6 +46,25 @@ macro_rules! read_fields {
     (@const_value $field:ident: $ty:ty) => { pub const fn $field(&self) -> $ty { self.$field } };
     (@const_borrow $field:ident: $ty:ty) => { pub const fn $field(&self) -> $ty { &self.$field } };
     (@const_take $field:ident: $ty:ty) => { pub const fn $field(self) -> $ty { self.$field } };
+}
+
+macro_rules! record {
+    ($(#[$attr:meta])* pub struct $name:ident $(<$($life:lifetime),+>)? {
+        $(@new($($ctor:tt)+);)?
+        $($field:ident: $ty:ty $(=> $mode:ident $($out:ty)?)?,)+
+    }) => {
+        $(#[$attr])*
+        pub struct $name $(<$($life),+>)? { $($field: $ty),+ }
+
+        impl $(<$($life),+>)? $name $(<$($life),+>)? {
+            record!(@constructor [$($($ctor)+)?] ($($field: $ty),+));
+            $($(record!(@read $mode $field: $ty $(=> $out)?);)?)+
+        }
+    };
+    (@constructor [] $fields:tt) => {};
+    (@constructor [$($ctor:tt)+] $fields:tt) => { new_from_fields!($($ctor)+ $fields); };
+    (@read $mode:ident $field:ident: $ty:ty) => { read_fields!(@$mode $field: $ty); };
+    (@read $mode:ident $field:ident: $ty:ty => $out:ty) => { read_fields!(@$mode $field: $out); };
 }
 
 pub mod cloud;
@@ -252,6 +271,27 @@ pub mod maps {
     pub mod serverless;
     pub mod svg;
     pub mod vpc;
+
+    use crate::snapshot::s05::ResolutionStatus;
+    use graph::SnapshotCoverage;
+
+    pub(crate) const fn coverage_label(coverage: SnapshotCoverage) -> &'static str {
+        match coverage {
+            SnapshotCoverage::Complete => "complete",
+            SnapshotCoverage::Partial => "partial",
+            SnapshotCoverage::Failed => "failed",
+            SnapshotCoverage::Unobserved => "unobserved",
+        }
+    }
+
+    const fn status_class(status: ResolutionStatus) -> &'static str {
+        match status {
+            ResolutionStatus::Unresolved => "unresolved",
+            ResolutionStatus::UnverifiedClaim => "unverified-claim",
+            ResolutionStatus::VerifiedResolved => "verified-resolved",
+            ResolutionStatus::VerifiedAmbiguous => "verified-ambiguous",
+        }
+    }
 }
 pub mod ops {
     pub mod calendar;
@@ -344,5 +384,39 @@ pub mod report {
     pub mod sections;
     pub mod share_manifest;
     pub mod template;
+
+    use crate::evidence::{fact::NextAction, view::SectionStatus};
+    use action_plan::ActionUrgency;
+
+    fn action_label(action: NextAction) -> &'static str {
+        match action {
+            NextAction::Assess => "assess",
+            NextAction::Refresh => "refresh",
+            NextAction::CollectMissing => "collect missing evidence",
+            NextAction::RestoreAccess => "restore access",
+            NextAction::ReviewRule => "review rule",
+            NextAction::ReviewSuppression => "review suppression",
+            NextAction::ReviewEligibility => "review eligibility",
+            NextAction::ResolveScope => "resolve scope",
+        }
+    }
+
+    fn urgency_label(urgency: ActionUrgency) -> &'static str {
+        match urgency {
+            ActionUrgency::Critical => "critical",
+            ActionUrgency::High => "high",
+            ActionUrgency::Medium => "medium",
+            ActionUrgency::Low => "low",
+        }
+    }
+
+    fn section_status(status: SectionStatus) -> &'static str {
+        match status {
+            SectionStatus::Unknown => "unknown",
+            SectionStatus::Complete => "complete",
+            SectionStatus::Partial => "partial",
+            SectionStatus::Unavailable => "unavailable",
+        }
+    }
 }
 pub mod snapshot;

@@ -28,16 +28,18 @@ pub enum PricingAdapterError {
     Networking(#[from] NetworkingCostError),
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ScopedPrice<'index, 'spec> {
-    price: Price<ObservationKey>,
-    original: Finding,
-    resource: &'spec ResourceKey,
-    index: &'index PriceIndex,
-    rate: &'index IndexedRate,
-    spec: ComponentRateSpec<'spec>,
-    billed_quantity: DecimalScaled,
-    currency: Currency,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct ScopedPrice<'index, 'spec> {
+        price: Price<ObservationKey>,
+        original: Finding,
+        resource: &'spec ResourceKey,
+        index: &'index PriceIndex => const_value,
+        rate: &'index IndexedRate => const_value,
+        spec: ComponentRateSpec<'spec> => const_value,
+        billed_quantity: DecimalScaled => const_value,
+        currency: Currency => const_value,
+    }
 }
 
 impl<'index, 'spec> ScopedPrice<'index, 'spec> {
@@ -55,14 +57,6 @@ impl<'index, 'spec> ScopedPrice<'index, 'spec> {
 
     pub fn period(&self) -> u64 {
         self.original.period()
-    }
-
-    read_fields! {
-        const_value index: &'index PriceIndex;
-        const_value rate: &'index IndexedRate;
-        const_value spec: ComponentRateSpec<'spec>;
-        const_value billed_quantity: DecimalScaled;
-        const_value currency: Currency;
     }
 }
 

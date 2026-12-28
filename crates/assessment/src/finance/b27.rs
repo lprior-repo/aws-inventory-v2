@@ -58,19 +58,17 @@ pub enum Cur2Coverage {
     IncompleteMissingShard,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cur2ReadResult {
-    coverage: Cur2Coverage,
-    loaded_shards: Vec<LoadedShard>,
-    ledger: Option<Cur2Ledger>,
-    cost_evidence: Option<Cur2CostEvidence>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Cur2ReadResult {
+        coverage: Cur2Coverage => const_value,
+        loaded_shards: Vec<LoadedShard> => borrow &[LoadedShard],
+        ledger: Option<Cur2Ledger>,
+        cost_evidence: Option<Cur2CostEvidence>,
+    }
 }
 
 impl Cur2ReadResult {
-    read_fields! {
-        const_value coverage: Cur2Coverage;
-        borrow loaded_shards: &[LoadedShard];
-    }
     pub const fn ledger(&self) -> Option<&Cur2Ledger> {
         self.ledger.as_ref()
     }
@@ -79,34 +77,27 @@ impl Cur2ReadResult {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LoadedShard {
-    partition: String,
-    sha256: [u8; 32],
-    row_count: usize,
-    selected_cost_column: Cur2CostColumn,
-    has_net_unblended_cost: bool,
-    has_unblended_cost: bool,
-}
-
-impl LoadedShard {
-    read_fields! {
-        borrow partition: &str;
-        const_value sha256: [u8; 32];
-        const_value row_count: usize;
-        const_value selected_cost_column: Cur2CostColumn;
-        const_value has_net_unblended_cost: bool;
-        const_value has_unblended_cost: bool;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LoadedShard {
+        partition: String => borrow &str,
+        sha256: [u8; 32] => const_value,
+        row_count: usize => const_value,
+        selected_cost_column: Cur2CostColumn => const_value,
+        has_net_unblended_cost: bool => const_value,
+        has_unblended_cost: bool => const_value,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cur2Ledger {
-    status: Cur2EvidenceStatus,
-    file_count: usize,
-    line_count: usize,
-    source_checksums: Vec<[u8; 32]>,
-    totals: Vec<Cur2Total>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Cur2Ledger {
+        status: Cur2EvidenceStatus => const_value,
+        file_count: usize => const_value,
+        line_count: usize => const_value,
+        source_checksums: Vec<[u8; 32]> => borrow &[[u8; 32]],
+        totals: Vec<Cur2Total> => borrow &[Cur2Total],
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,29 +105,21 @@ pub enum Cur2EvidenceStatus {
     ProvisionalManifestMatched,
 }
 
-impl Cur2Ledger {
-    read_fields! {
-        const_value status: Cur2EvidenceStatus;
-        const_value file_count: usize;
-        const_value line_count: usize;
-        borrow source_checksums: &[[u8; 32]];
-        borrow totals: &[Cur2Total];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Cur2Total {
+        payer_account: String,
+        usage_account: Option<String>,
+        region: String => borrow &str,
+        service: String => borrow &str,
+        usage: String => borrow &str,
+        period: String => borrow &str,
+        currency: [u8; 3] => const_value,
+        resource_id: Option<String>,
+        charges: i128 => const_value,
+        credits: i128 => const_value,
+        net: i128 => const_value,
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cur2Total {
-    payer_account: String,
-    usage_account: Option<String>,
-    region: String,
-    service: String,
-    usage: String,
-    period: String,
-    currency: [u8; 3],
-    resource_id: Option<String>,
-    charges: i128,
-    credits: i128,
-    net: i128,
 }
 
 impl Cur2Total {
@@ -146,29 +129,19 @@ impl Cur2Total {
     pub fn usage_account(&self) -> Option<&str> {
         self.usage_account.as_deref()
     }
-    read_fields! {
-        borrow region: &str;
-        borrow service: &str;
-        borrow usage: &str;
-        borrow period: &str;
-        const_value currency: [u8; 3];
-    }
     pub fn resource_id(&self) -> Option<&str> {
         self.resource_id.as_deref()
     }
-    read_fields! {
-        const_value charges: i128;
-        const_value credits: i128;
-        const_value net: i128;
-    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CurManifest {
-    period: String,
-    version: u32,
-    expected_shards: usize,
-    shards: Vec<ManifestShard>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CurManifest {
+        period: String,
+        version: u32 => const_value,
+        expected_shards: usize => const_value,
+        shards: Vec<ManifestShard>,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -249,13 +222,15 @@ pub enum ReadPlanError {
     Io,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReadPlan {
-    period: String,
-    expected_shards: usize,
-    shards: Vec<ManifestShard>,
-    missing_shards: usize,
-    bounds: ReadBounds,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ReadPlan {
+        period: String,
+        expected_shards: usize => const_value,
+        shards: Vec<ManifestShard>,
+        missing_shards: usize => const_value,
+        bounds: ReadBounds,
+    }
 }
 
 impl CurManifest {
@@ -275,10 +250,6 @@ impl CurManifest {
 
     pub fn billing_period(&self) -> &str {
         &self.period
-    }
-    read_fields! {
-        const_value version: u32;
-        const_value expected_shards: usize;
     }
     pub fn shard_count(&self) -> usize {
         self.shards.len()
@@ -458,10 +429,6 @@ pub fn plan_cur2_read(
 impl ReadPlan {
     pub fn selected_partitions(&self) -> impl Iterator<Item = &str> {
         self.shards.iter().map(|shard| shard.partition.as_str())
-    }
-    read_fields! {
-        const_value expected_shards: usize;
-        const_value missing_shards: usize;
     }
     pub fn billing_period(&self) -> &str {
         &self.period

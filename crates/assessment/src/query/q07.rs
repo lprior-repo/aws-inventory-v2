@@ -531,19 +531,13 @@ impl NamedValue {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BoundReadPlan {
-    id: QueryId,
-    version: u16,
-    plan_hash: [u8; 32],
-    plan: CompiledReadPlan,
-}
-
-impl BoundReadPlan {
-    read_fields! {
-        value id: QueryId;
-        value version: u16;
-        value plan_hash: [u8; 32];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct BoundReadPlan {
+        id: QueryId => value,
+        version: u16 => value,
+        plan_hash: [u8; 32] => value,
+        plan: CompiledReadPlan,
     }
 }
 

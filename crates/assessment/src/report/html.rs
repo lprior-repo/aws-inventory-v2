@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use crate::evidence::fact::{NextAction, StableId};
+use crate::evidence::fact::StableId;
 use crate::evidence::view::AssessmentView;
 use crate::report::action_plan::ActionPlanReport;
 use crate::report::branding::Branding;
@@ -506,9 +506,9 @@ fn write_action_plan(
             append(writer, " - Finding ")?;
             write_day(writer, u64::from(local_id))?;
             append(writer, " - ")?;
-            append(writer, urgency_label(entry.urgency()))?;
+            append(writer, crate::report::urgency_label(entry.urgency()))?;
             append(writer, " urgency - ")?;
-            append(writer, action_label(entry.next_action()))?;
+            append(writer, crate::report::action_label(entry.next_action()))?;
             append(writer, "</li>")?;
             rendered_entries = rendered_entries
                 .checked_add(1)
@@ -547,7 +547,7 @@ fn write_action_plan(
             )?;
             write_day(writer, u64::from(local_id))?;
             append(writer, "\">")?;
-            append(writer, action_label(action.next_action()))?;
+            append(writer, crate::report::action_label(action.next_action()))?;
             append(writer, "</p>")?;
             rendered_entries = rendered_entries
                 .checked_add(1)
@@ -951,26 +951,4 @@ fn write_day(writer: &mut BoundedHtmlWriter, day: u64) -> Result<(), StandaloneH
         .ok_or(StandaloneHtmlError::Allocation)?;
     let digits = std::str::from_utf8(digit_bytes).map_err(|_| StandaloneHtmlError::Allocation)?;
     append(writer, digits)
-}
-
-fn urgency_label(urgency: crate::report::action_plan::ActionUrgency) -> &'static str {
-    match urgency {
-        crate::report::action_plan::ActionUrgency::Critical => "critical",
-        crate::report::action_plan::ActionUrgency::High => "high",
-        crate::report::action_plan::ActionUrgency::Medium => "medium",
-        crate::report::action_plan::ActionUrgency::Low => "low",
-    }
-}
-
-fn action_label(action: NextAction) -> &'static str {
-    match action {
-        NextAction::Assess => "assess",
-        NextAction::Refresh => "refresh",
-        NextAction::CollectMissing => "collect missing evidence",
-        NextAction::RestoreAccess => "restore access",
-        NextAction::ReviewRule => "review rule",
-        NextAction::ReviewSuppression => "review suppression",
-        NextAction::ReviewEligibility => "review eligibility",
-        NextAction::ResolveScope => "resolve scope",
-    }
 }

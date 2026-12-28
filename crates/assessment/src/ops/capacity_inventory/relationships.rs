@@ -19,26 +19,23 @@ pub enum RelationshipCoverageState {
     Missing,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapacityRelationshipCoverage {
-    resource: ResourceKey,
-    state: RelationshipCoverageState,
-}
-
-impl CapacityRelationshipCoverage {
-    read_fields! {
-        borrow resource: &ResourceKey;
-        const_value state: RelationshipCoverageState;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapacityRelationshipCoverage {
+        resource: ResourceKey => borrow &ResourceKey,
+        state: RelationshipCoverageState => const_value,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnresolvedCapacity {
-    resource: ResourceKey,
-    unit: Option<CapacityUnit>,
-    reason: CapacityUnknownReason,
-    relation: Option<Relation>,
-    resolution: Option<ResolutionStatus>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct UnresolvedCapacity {
+        resource: ResourceKey => borrow &ResourceKey,
+        unit: Option<CapacityUnit> => const_value,
+        reason: CapacityUnknownReason => const_value,
+        relation: Option<Relation>,
+        resolution: Option<ResolutionStatus>,
+    }
 }
 
 pub(super) fn unresolved_capacity(
@@ -58,12 +55,6 @@ pub(super) fn unresolved_capacity(
 }
 
 impl UnresolvedCapacity {
-    read_fields! {
-        borrow resource: &ResourceKey;
-        const_value reason: CapacityUnknownReason;
-        const_value unit: Option<CapacityUnit>;
-    }
-
     pub fn relation(&self) -> Option<&Relation> {
         self.relation.as_ref()
     }
@@ -73,49 +64,29 @@ impl UnresolvedCapacity {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapacityRelationshipTotal {
-    account: AccountId,
-    region: Region,
-    unit: CapacityUnit,
-    relationship: Relation,
-    related: ResourceKey,
-    direction: CapacityDirection,
-    provenance: Vec<EdgeSource>,
-    members: Vec<ResourceKey>,
-    measures: [RelationshipMeasureTotal; 2],
-    state: CapacityTotalState,
-}
-
-impl CapacityRelationshipTotal {
-    read_fields! {
-        borrow account: &AccountId;
-        borrow region: &Region;
-        const_value unit: CapacityUnit;
-        borrow relationship: &Relation;
-        borrow related: &ResourceKey;
-        const_value direction: CapacityDirection;
-        borrow provenance: &[EdgeSource];
-        borrow members: &[ResourceKey];
-        borrow measures: &[RelationshipMeasureTotal; 2];
-        const_value state: CapacityTotalState;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapacityRelationshipTotal {
+        account: AccountId => borrow &AccountId,
+        region: Region => borrow &Region,
+        unit: CapacityUnit => const_value,
+        relationship: Relation => borrow &Relation,
+        related: ResourceKey => borrow &ResourceKey,
+        direction: CapacityDirection => const_value,
+        provenance: Vec<EdgeSource> => borrow &[EdgeSource],
+        members: Vec<ResourceKey> => borrow &[ResourceKey],
+        measures: [RelationshipMeasureTotal; 2] => borrow &[RelationshipMeasureTotal; 2],
+        state: CapacityTotalState => const_value,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RelationshipMeasureTotal {
-    measure: CapacityMeasure,
-    observed: Option<u64>,
-    known_resources: usize,
-    state: CapacityTotalState,
-}
-
-impl RelationshipMeasureTotal {
-    read_fields! {
-        const_value measure: CapacityMeasure;
-        const_value observed: Option<u64>;
-        const_value known_resources: usize;
-        const_value state: CapacityTotalState;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RelationshipMeasureTotal {
+        measure: CapacityMeasure => const_value,
+        observed: Option<u64> => const_value,
+        known_resources: usize => const_value,
+        state: CapacityTotalState => const_value,
     }
 }
 

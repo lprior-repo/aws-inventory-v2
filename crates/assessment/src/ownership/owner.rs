@@ -18,19 +18,21 @@ pub enum OperationalOwnerStatus {
     Conflicting,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SelectedOwner<'a> {
-    owner: &'a OwnerId,
-    source_strategy: OwnershipStrategy,
-    priority: u8,
-    source_ref: &'a SourceRef,
-    direct_candidate: Option<&'a DirectCandidate>,
-    origin: CandidateOrigin,
-    hops: &'a [InheritanceHop],
-    corroborating_candidates: &'a [InheritanceCandidate],
-    lower_candidates: &'a [InheritanceCandidate],
-    unsupported_relations: &'a [Relation],
-    evidence_coverage: Option<ScopeOutcome>,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SelectedOwner<'a> {
+        owner: &'a OwnerId => value,
+        source_strategy: OwnershipStrategy => const_value,
+        priority: u8 => const_value,
+        source_ref: &'a SourceRef => value,
+        direct_candidate: Option<&'a DirectCandidate> => const_value,
+        origin: CandidateOrigin => const_value,
+        hops: &'a [InheritanceHop] => value,
+        corroborating_candidates: &'a [InheritanceCandidate] => value,
+        lower_candidates: &'a [InheritanceCandidate] => value,
+        unsupported_relations: &'a [Relation] => value,
+        evidence_coverage: Option<ScopeOutcome> => const_value,
+    }
 }
 
 impl<'a> SelectedOwner<'a> {
@@ -53,23 +55,6 @@ impl<'a> SelectedOwner<'a> {
             unsupported_relations,
             evidence_coverage: None,
         }
-    }
-
-    read_fields! {
-        value owner: &'a OwnerId;
-        const_value source_strategy: OwnershipStrategy;
-        const_value priority: u8;
-        value source_ref: &'a SourceRef;
-        const_value origin: CandidateOrigin;
-        value hops: &'a [InheritanceHop];
-        value corroborating_candidates: &'a [InheritanceCandidate];
-        value lower_candidates: &'a [InheritanceCandidate];
-        value unsupported_relations: &'a [Relation];
-    }
-
-    read_fields! {
-        const_value evidence_coverage: Option<ScopeOutcome>;
-        const_value direct_candidate: Option<&'a DirectCandidate>;
     }
 
     pub fn confidence(&self) -> Option<Confidence> {

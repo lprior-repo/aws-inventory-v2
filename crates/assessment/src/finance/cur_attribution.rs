@@ -42,18 +42,15 @@ pub enum UnresolvedReason {
     IncompleteScopeEvidence,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AttributedContribution<'bill, 'line, 'data> {
-    contribution: &'bill BillContribution<'bill, 'line>,
-    attribution: Attribution<'data>,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct AttributedContribution<'bill, 'line, 'data> {
+        contribution: &'bill BillContribution<'bill, 'line> => const_value,
+        attribution: Attribution<'data> => const_borrow &Attribution<'data>,
+    }
 }
 
 impl<'bill, 'line, 'data> AttributedContribution<'bill, 'line, 'data> {
-    read_fields! {
-        const_value contribution: &'bill BillContribution<'bill, 'line>;
-        const_borrow attribution: &Attribution<'data>;
-    }
-
     pub fn key(&self) -> BillKey<'line> {
         self.contribution.key()
     }
@@ -81,33 +78,25 @@ impl<'bill, 'line, 'data> AttributedContribution<'bill, 'line, 'data> {
     }
 }
 
-#[derive(Debug)]
-pub struct AttributionReport<'bill, 'line, 'data> {
-    source_bill: &'bill BillReconciliation<'bill, 'line>,
-    contributions: Vec<AttributedContribution<'bill, 'line, 'data>>,
-    matched_count: usize,
-    unresolved_count: usize,
-    graph_coverage: SnapshotCoverage,
-    inventory_generation: Option<[u8; 32]>,
+record! {
+    #[derive(Debug)]
+    pub struct AttributionReport<'bill, 'line, 'data> {
+        source_bill: &'bill BillReconciliation<'bill, 'line> => value,
+        contributions: Vec<AttributedContribution<'bill, 'line, 'data>> => borrow &[AttributedContribution<'bill, 'line, 'data>],
+        matched_count: usize => const_value,
+        unresolved_count: usize => const_value,
+        graph_coverage: SnapshotCoverage => const_value,
+        inventory_generation: Option<[u8; 32]> => const_value,
+    }
 }
 
 impl<'bill, 'line, 'data> AttributionReport<'bill, 'line, 'data> {
-    read_fields! {
-        value source_bill: &'bill BillReconciliation<'bill, 'line>;
-        borrow contributions: &[AttributedContribution<'bill, 'line, 'data>];
-    }
-
     pub fn totals(&self) -> &[BillTotal<'line>] {
         self.source_bill.totals()
     }
 
     pub fn line_count(&self) -> usize {
         self.contributions.len()
-    }
-
-    read_fields! {
-        const_value matched_count: usize;
-        const_value unresolved_count: usize;
     }
 
     pub fn is_complete_attribution(&self) -> bool {
@@ -126,11 +115,6 @@ impl<'bill, 'line, 'data> AttributionReport<'bill, 'line, 'data> {
 
     pub fn source_evidence(&self) -> &[BillSourceEvidence] {
         self.source_bill.source_evidence()
-    }
-
-    read_fields! {
-        const_value graph_coverage: SnapshotCoverage;
-        const_value inventory_generation: Option<[u8; 32]>;
     }
 
     pub const fn is_provisional(&self) -> bool {
@@ -315,10 +299,12 @@ fn inventory_proves_complete_absence(
     Ok(true)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InventoryFreshness {
-    report_as_of: EpochMillis,
-    max_age_ms: u64,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct InventoryFreshness {
+        report_as_of: EpochMillis => const_value,
+        max_age_ms: u64 => const_value,
+    }
 }
 
 impl InventoryFreshness {
@@ -327,11 +313,6 @@ impl InventoryFreshness {
             report_as_of,
             max_age_ms,
         }
-    }
-
-    read_fields! {
-        const_value report_as_of: EpochMillis;
-        const_value max_age_ms: u64;
     }
 
     fn max_age_within_epoch_range(&self) -> i64 {

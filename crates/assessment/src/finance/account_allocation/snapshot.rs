@@ -8,35 +8,30 @@ use crate::finance::bill::BillReconciliation;
 use crate::finance::charge_category::ChargeCategory;
 use crate::prices::p01::{Currency, Money};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountAllocationSnapshot {
-    observation: AccountAggregationObservation,
-    categories: Vec<AccountCategorySnapshot>,
-    accounts: Vec<AccountTotalSnapshot>,
-    scopes: Vec<AccountScopeSnapshot>,
-}
-
-impl AccountAllocationSnapshot {
-    read_fields! {
-        const_value observation: AccountAggregationObservation;
-        borrow categories: &[AccountCategorySnapshot];
-        borrow accounts: &[AccountTotalSnapshot];
-        borrow scopes: &[AccountScopeSnapshot];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AccountAllocationSnapshot {
+        observation: AccountAggregationObservation => const_value,
+        categories: Vec<AccountCategorySnapshot> => borrow &[AccountCategorySnapshot],
+        accounts: Vec<AccountTotalSnapshot> => borrow &[AccountTotalSnapshot],
+        scopes: Vec<AccountScopeSnapshot> => borrow &[AccountScopeSnapshot],
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountCategorySnapshot {
-    period: String,
-    payer_account: String,
-    service: String,
-    region: String,
-    currency: Currency,
-    account: OwnedAccountIdentity,
-    category: ChargeCategory,
-    amount: Money,
-    line_count: usize,
-    source_ids: Vec<OwnedAccountSourceIdentity>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AccountCategorySnapshot {
+        period: String => borrow &str,
+        payer_account: String => borrow &str,
+        service: String => borrow &str,
+        region: String => borrow &str,
+        currency: Currency => const_value,
+        account: OwnedAccountIdentity => borrow &OwnedAccountIdentity,
+        category: ChargeCategory => const_value,
+        amount: Money => const_value,
+        line_count: usize => const_value,
+        source_ids: Vec<OwnedAccountSourceIdentity> => borrow &[OwnedAccountSourceIdentity],
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,74 +80,34 @@ impl OwnedAccountSourceIdentity {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountTotalSnapshot {
-    period: String,
-    payer_account: String,
-    service: String,
-    region: String,
-    currency: Currency,
-    account: OwnedAccountIdentity,
-    amount: Money,
-    line_count: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountScopeSnapshot {
-    period: String,
-    payer_account: String,
-    service: String,
-    region: String,
-    currency: Currency,
-    source_total: Money,
-    attributed_total: Money,
-    unallocated_total: Money,
-    source_line_count: usize,
-    attributed_line_count: usize,
-    unallocated_line_count: usize,
-}
-
-impl AccountCategorySnapshot {
-    read_fields! {
-        borrow period: &str;
-        borrow payer_account: &str;
-        borrow service: &str;
-        borrow region: &str;
-        const_value currency: Currency;
-        borrow account: &OwnedAccountIdentity;
-        const_value category: ChargeCategory;
-        const_value amount: Money;
-        const_value line_count: usize;
-        borrow source_ids: &[OwnedAccountSourceIdentity];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AccountTotalSnapshot {
+        period: String => borrow &str,
+        payer_account: String => borrow &str,
+        service: String => borrow &str,
+        region: String => borrow &str,
+        currency: Currency => const_value,
+        account: OwnedAccountIdentity => borrow &OwnedAccountIdentity,
+        amount: Money => const_value,
+        line_count: usize => const_value,
     }
 }
 
-impl AccountTotalSnapshot {
-    read_fields! {
-        borrow period: &str;
-        borrow payer_account: &str;
-        borrow service: &str;
-        borrow region: &str;
-        const_value currency: Currency;
-        borrow account: &OwnedAccountIdentity;
-        const_value amount: Money;
-        const_value line_count: usize;
-    }
-}
-
-impl AccountScopeSnapshot {
-    read_fields! {
-        borrow period: &str;
-        borrow payer_account: &str;
-        borrow service: &str;
-        borrow region: &str;
-        const_value currency: Currency;
-        const_value source_total: Money;
-        const_value attributed_total: Money;
-        const_value unallocated_total: Money;
-        const_value source_line_count: usize;
-        const_value attributed_line_count: usize;
-        const_value unallocated_line_count: usize;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AccountScopeSnapshot {
+        period: String => borrow &str,
+        payer_account: String => borrow &str,
+        service: String => borrow &str,
+        region: String => borrow &str,
+        currency: Currency => const_value,
+        source_total: Money => const_value,
+        attributed_total: Money => const_value,
+        unallocated_total: Money => const_value,
+        source_line_count: usize => const_value,
+        attributed_line_count: usize => const_value,
+        unallocated_line_count: usize => const_value,
     }
 }
 

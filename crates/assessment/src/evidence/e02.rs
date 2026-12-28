@@ -209,7 +209,7 @@ pub enum PlanError {
     DetailRuleMismatch,
 }
 
-reserve_error!(PlanError => Allocation);
+map_failure!(std::collections::TryReserveError => PlanError::Allocation);
 
 pub trait OperationKinds {
     fn supports(&self, scope: &ScopeKey, kind: &Kind) -> bool;

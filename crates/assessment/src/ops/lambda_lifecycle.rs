@@ -24,12 +24,14 @@ impl RuntimeId {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LambdaMilestone {
-    runtime: RuntimeId,
-    kind: LambdaKind,
-    date: CalendarDate,
-    source_id: String,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LambdaMilestone {
+        runtime: RuntimeId,
+        kind: LambdaKind,
+        date: CalendarDate => value,
+        source_id: String => borrow &str,
+    }
 }
 
 impl LambdaMilestone {
@@ -42,11 +44,6 @@ impl LambdaMilestone {
             LambdaKind::Deprecation => MilestoneKind::Deprecation,
             LambdaKind::Block => MilestoneKind::Block,
         }
-    }
-
-    read_fields! {
-        value date: CalendarDate;
-        borrow source_id: &str;
     }
 
     pub fn deprecation(&self) -> Option<CalendarDate> {

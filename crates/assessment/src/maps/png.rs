@@ -42,10 +42,12 @@ const EDGE_AMBIGUOUS: [u8; 4] = [217, 119, 6, 255];
 const EDGE_UNRESOLVED: [u8; 4] = [185, 28, 28, 255];
 const EDGE_UNVERIFIED: [u8; 4] = [124, 58, 237, 255];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PngDimensions {
-    width: usize,
-    height: usize,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PngDimensions {
+        width: usize => take,
+        height: usize => take,
+    }
 }
 
 impl PngDimensions {
@@ -63,11 +65,6 @@ impl PngDimensions {
             });
         }
         Ok(Self { width, height })
-    }
-
-    read_fields! {
-        take width: usize;
-        take height: usize;
     }
 }
 

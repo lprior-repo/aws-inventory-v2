@@ -44,20 +44,17 @@ pub enum ServerlessError {
     InvalidTriggerCoverage,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TriggerCoverageEvidence<'a> {
-    function: crate::snapshot::s05::Endpoint<'a>,
-    coverage: SnapshotCoverage,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct TriggerCoverageEvidence<'a> {
+        function: crate::snapshot::s05::Endpoint<'a> => value,
+        coverage: SnapshotCoverage => value,
+    }
 }
 
 impl<'a> TriggerCoverageEvidence<'a> {
     pub fn new(function: crate::snapshot::s05::Endpoint<'a>, coverage: SnapshotCoverage) -> Self {
         Self { function, coverage }
-    }
-
-    read_fields! {
-        value function: crate::snapshot::s05::Endpoint<'a>;
-        value coverage: SnapshotCoverage;
     }
 }
 

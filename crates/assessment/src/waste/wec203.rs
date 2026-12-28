@@ -80,33 +80,23 @@ impl PartialEq for Ec2Evidence<'_> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AssessmentOutcome<'a> {
-    check_id: CheckId,
-    resource: &'a ResourceKey,
-    subject_key: &'a str,
-    evidence_reference: EvidenceReference,
-    evidence_period: u64,
-    currency: Option<Currency>,
-    classification: Classification,
-    lookback_hours: Option<i128>,
-    remediation: Option<Remediation>,
-    credit_evidence: Option<CreditEvidenceStatus>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AssessmentOutcome<'a> {
+        check_id: CheckId => const_value,
+        resource: &'a ResourceKey => const_value,
+        subject_key: &'a str => const_value,
+        evidence_reference: EvidenceReference => const_value,
+        evidence_period: u64 => const_value,
+        currency: Option<Currency> => const_value,
+        classification: Classification => const_value,
+        lookback_hours: Option<i128> => const_value,
+        remediation: Option<Remediation> => const_value,
+        credit_evidence: Option<CreditEvidenceStatus>,
+    }
 }
 
 impl<'a> AssessmentOutcome<'a> {
-    read_fields! {
-        const_value check_id: CheckId;
-        const_value resource: &'a ResourceKey;
-        const_value subject_key: &'a str;
-        const_value evidence_reference: EvidenceReference;
-        const_value evidence_period: u64;
-        const_value currency: Option<Currency>;
-        const_value classification: Classification;
-        const_value lookback_hours: Option<i128>;
-        const_value remediation: Option<Remediation>;
-    }
-
     pub fn credit_evidence(&self) -> Option<&CreditEvidenceStatus> {
         self.credit_evidence.as_ref()
     }
@@ -857,16 +847,11 @@ pub fn encode_assessment_batch<'a>(
     encode_assessment_outcomes(view, safe_report, &outcomes, currency, billing_period)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AssessmentReportProjection<'a> {
-    csv: String,
-    outcomes: Vec<AssessmentOutcome<'a>>,
-}
-
-impl<'a> AssessmentReportProjection<'a> {
-    read_fields! {
-        borrow csv: &str;
-        borrow outcomes: &[AssessmentOutcome<'a>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AssessmentReportProjection<'a> {
+        csv: String => borrow &str,
+        outcomes: Vec<AssessmentOutcome<'a>> => borrow &[AssessmentOutcome<'a>],
     }
 }
 

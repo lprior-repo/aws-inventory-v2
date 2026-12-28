@@ -62,7 +62,7 @@ pub enum EvalError {
     WorkerUnavailable,
 }
 
-reserve_error!(EvalError => Allocation);
+map_failure!(std::collections::TryReserveError => EvalError::Allocation);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Evaluation {

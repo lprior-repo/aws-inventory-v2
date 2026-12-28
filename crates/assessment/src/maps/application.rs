@@ -29,18 +29,15 @@ pub enum ApplicationResourceStatus<'a> {
     NotObserved,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ApplicationMembershipEdge<'a> {
-    group: &'a ApplicationGroup,
-    member: &'a ApplicationMember,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ApplicationMembershipEdge<'a> {
+        group: &'a ApplicationGroup => value,
+        member: &'a ApplicationMember => value,
+    }
 }
 
 impl<'a> ApplicationMembershipEdge<'a> {
-    read_fields! {
-        value group: &'a ApplicationGroup;
-        value member: &'a ApplicationMember;
-    }
-
     pub fn resource(&self) -> &'a ResourceKey {
         self.member.resource()
     }

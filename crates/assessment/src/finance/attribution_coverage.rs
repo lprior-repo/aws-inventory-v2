@@ -19,41 +19,26 @@ pub const MAX_ATTRIBUTION_COVERAGE_LINES: usize = MAX_BILL_LINES;
 pub(crate) use decision::attribution_state_for;
 pub use decision::{AttributionCoverageState, AttributionCoverageTotals};
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AttributionCoverageEvidence {
-    observed_lines: usize,
-    matched_lines: usize,
-    unresolved_lines: usize,
-}
-
-impl AttributionCoverageEvidence {
-    read_fields! {
-        const_take observed_lines: usize;
-        const_take matched_lines: usize;
-        const_take unresolved_lines: usize;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AttributionCoverageEvidence {
+        observed_lines: usize => const_take,
+        matched_lines: usize => const_take,
+        unresolved_lines: usize => const_take,
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BillKeyCoverage<'bill> {
-    key: BillKey<'bill>,
-    state: AttributionCoverageState,
-    evidence: AttributionCoverageEvidence,
-    matched: Money,
-    unresolved: Money,
-    observed: Money,
-}
-
-impl<'bill> BillKeyCoverage<'bill> {
-    read_fields! {
-        const_take key: BillKey<'bill>;
-        const_take state: AttributionCoverageState;
-        const_take evidence: AttributionCoverageEvidence;
-        const_take matched: Money;
-        const_take unresolved: Money;
-        const_take observed: Money;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct BillKeyCoverage<'bill> {
+        key: BillKey<'bill> => const_take,
+        state: AttributionCoverageState => const_take,
+        evidence: AttributionCoverageEvidence => const_take,
+        matched: Money => const_take,
+        unresolved: Money => const_take,
+        observed: Money => const_take,
     }
 }
 
@@ -71,24 +56,20 @@ pub enum AttributionCoverageSource<'source, 'rows, 'line> {
     ObservedEmpty(&'source BillFile<'rows, 'line>),
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AttributionCoverage<'source, 'rows, 'line> {
-    state: AttributionCoverageState,
-    evidence: AttributionCoverageEvidence,
-    key_totals: Vec<BillKeyCoverage<'line>>,
-    source: AttributionCoverageSource<'source, 'rows, 'line>,
-    graph_coverage: Option<SnapshotCoverage>,
-    complete_attribution: Option<bool>,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AttributionCoverage<'source, 'rows, 'line> {
+        state: AttributionCoverageState => const_value,
+        evidence: AttributionCoverageEvidence => const_value,
+        key_totals: Vec<BillKeyCoverage<'line>> => borrow &[BillKeyCoverage<'line>],
+        source: AttributionCoverageSource<'source, 'rows, 'line>,
+        graph_coverage: Option<SnapshotCoverage>,
+        complete_attribution: Option<bool>,
+    }
 }
 
 impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
-    read_fields! {
-        const_value state: AttributionCoverageState;
-        const_value evidence: AttributionCoverageEvidence;
-        borrow key_totals: &[BillKeyCoverage<'line>];
-    }
-
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => requires
         forall|i: int| 0 <= i < self.key_totals@.len()

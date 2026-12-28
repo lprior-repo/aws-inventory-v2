@@ -166,22 +166,6 @@ pub(crate) fn binding_matches_observation(
         && period == finding.finding().period()
 }
 
-pub(crate) fn subject_id<'a>(finding: &FindingView<'a>) -> &'a str {
-    finding.resource().id.as_str()
-}
-
-pub(crate) fn evidence_reference(finding: &FindingView<'_>) -> EvidenceReference {
-    finding.finding().selected_provenance().evidence_reference()
-}
-
-pub(crate) fn evidence_period(finding: &FindingView<'_>) -> u64 {
-    finding.finding().period()
-}
-
-pub(crate) fn rule_id<'a>(finding: &FindingView<'a>) -> &'a [u8] {
-    finding.finding().rule_id()
-}
-
 pub(crate) fn priced_micros<Reason>(outcome: &SavingsOutcome<Reason>) -> Option<i128> {
     match outcome {
         SavingsOutcome::Priced {
@@ -323,7 +307,7 @@ macro_rules! impl_savings_recommendation_accessors {
     ($name:ident) => {
         impl<'view> $name<'view> {
             pub fn subject_id(&self) -> &str {
-                $crate::waste::live_consumer::subject_id(&self.finding)
+                self.finding.resource().id.as_str()
             }
 
             pub fn check_id(&self) -> &'static str {
@@ -331,15 +315,18 @@ macro_rules! impl_savings_recommendation_accessors {
             }
 
             pub fn evidence_reference(&self) -> $crate::evidence::fact::EvidenceReference {
-                $crate::waste::live_consumer::evidence_reference(&self.finding)
+                self.finding
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference()
             }
 
             pub fn evidence_period(&self) -> u64 {
-                $crate::waste::live_consumer::evidence_period(&self.finding)
+                self.finding.finding().period()
             }
 
             pub fn rule_id(&self) -> &[u8] {
-                $crate::waste::live_consumer::rule_id(&self.finding)
+                self.finding.finding().rule_id()
             }
         }
     };

@@ -146,10 +146,12 @@ impl Scalar {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SnapshotTable {
-    name: String,
-    rows: Vec<Vec<Scalar>>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct SnapshotTable {
+        name: String => borrow &str,
+        rows: Vec<Vec<Scalar>> => borrow &[Vec<Scalar>],
+    }
 }
 
 impl SnapshotTable {
@@ -158,11 +160,6 @@ impl SnapshotTable {
             name: name.into(),
             rows,
         }
-    }
-
-    read_fields! {
-        borrow name: &str;
-        borrow rows: &[Vec<Scalar>];
     }
 }
 
@@ -187,14 +184,16 @@ impl QueryProvenance {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SnapshotTables {
-    schema: Arc<SnapshotSchema>,
-    tables: Arc<[SnapshotTable]>,
-    provenance: QueryProvenance,
-    identity: Arc<u8>,
-    input_rows: usize,
-    input_cells: usize,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct SnapshotTables {
+        schema: Arc<SnapshotSchema>,
+        tables: Arc<[SnapshotTable]>,
+        provenance: QueryProvenance => borrow &QueryProvenance,
+        identity: Arc<u8>,
+        input_rows: usize => value,
+        input_cells: usize => value,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -274,11 +273,6 @@ impl SnapshotTables {
     }
     pub fn tables(&self) -> &[SnapshotTable] {
         self.tables.as_ref()
-    }
-    read_fields! {
-        borrow provenance: &QueryProvenance;
-        value input_rows: usize;
-        value input_cells: usize;
     }
     pub(super) fn identity_token(&self) -> &Arc<u8> {
         &self.identity

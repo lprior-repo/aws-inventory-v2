@@ -51,11 +51,13 @@ pub enum DimensionKind {
     Other,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CeDimension<'a> {
-    kind: DimensionKind,
-    name: &'a str,
-    key: Option<&'a str>,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct CeDimension<'a> {
+        kind: DimensionKind => const_take,
+        name: &'a str => const_take,
+        key: Option<&'a str> => const_take,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
@@ -133,12 +135,6 @@ impl<'a> CeDimension<'a> {
             key: Some(key),
         })
     }
-
-    read_fields! {
-        const_take kind: DimensionKind;
-        const_take name: &'a str;
-        const_take key: Option<&'a str>;
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -195,46 +191,32 @@ pub struct CeMetricAmount<'a> {
     pub unit: Option<&'a str>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CePeriod {
-    start: PriceDate,
-    end: PriceDate,
-}
-
-impl CePeriod {
-    read_fields! {
-        const_take start: PriceDate;
-        const_take end: PriceDate;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct CePeriod {
+        start: PriceDate => const_take,
+        end: PriceDate => const_take,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CeProvenance<'a> {
-    source_id: &'a str,
-    period_index: usize,
-    group_index: usize,
-}
-
-impl<'a> CeProvenance<'a> {
-    read_fields! {
-        const_take source_id: &'a str;
-        const_take period_index: usize;
-        const_take group_index: usize;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CeProvenance<'a> {
+        source_id: &'a str => const_take,
+        period_index: usize => const_take,
+        group_index: usize => const_take,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CeGroupKey<'a> {
-    dimensions: &'a [CeDimension<'a>],
-    values: &'a [&'a str],
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CeGroupKey<'a> {
+        dimensions: &'a [CeDimension<'a>] => const_value,
+        values: &'a [&'a str] => const_value,
+    }
 }
 
 impl<'a> CeGroupKey<'a> {
-    read_fields! {
-        const_value dimensions: &'a [CeDimension<'a>];
-        const_value values: &'a [&'a str];
-    }
-
     pub fn ordered(&self) -> impl Iterator<Item = (CeDimension<'a>, &'a str)> + '_ {
         self.dimensions
             .iter()
@@ -243,56 +225,34 @@ impl<'a> CeGroupKey<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CostPoint<'a> {
-    period: CePeriod,
-    key: CeGroupKey<'a>,
-    metric: CeMetric,
-    amount: Money,
-    estimated: bool,
-    provenance: CeProvenance<'a>,
-}
-
-impl<'a> CostPoint<'a> {
-    read_fields! {
-        const_take period: CePeriod;
-        const_value key: CeGroupKey<'a>;
-        const_take metric: CeMetric;
-        const_take amount: Money;
-        const_take estimated: bool;
-        const_take provenance: CeProvenance<'a>;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CostPoint<'a> {
+        period: CePeriod => const_take,
+        key: CeGroupKey<'a> => const_value,
+        metric: CeMetric => const_take,
+        amount: Money => const_take,
+        estimated: bool => const_take,
+        provenance: CeProvenance<'a> => const_take,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CeCoverage {
-    status: CoverageStatus,
-    periods_observed: usize,
-    groups_observed: usize,
-    estimated_periods: usize,
-}
-
-impl CeCoverage {
-    read_fields! {
-        const_take status: CoverageStatus;
-        const_take periods_observed: usize;
-        const_take groups_observed: usize;
-        const_take estimated_periods: usize;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CeCoverage {
+        status: CoverageStatus => const_take,
+        periods_observed: usize => const_take,
+        groups_observed: usize => const_take,
+        estimated_periods: usize => const_take,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CeObservation<'a> {
-    source_id: &'a str,
-    points: Vec<CostPoint<'a>>,
-    coverage: CeCoverage,
-}
-
-impl<'a> CeObservation<'a> {
-    read_fields! {
-        const_value source_id: &'a str;
-        borrow points: &[CostPoint<'a>];
-        const_value coverage: CeCoverage;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CeObservation<'a> {
+        source_id: &'a str => const_value,
+        points: Vec<CostPoint<'a>> => borrow &[CostPoint<'a>],
+        coverage: CeCoverage => const_value,
     }
 }
 

@@ -7,13 +7,15 @@ use super::codec::resource_key_valid;
 const VERSION: u8 = 1;
 const FIELDS: u64 = 9;
 
-#[derive(Clone, Copy, Debug)]
-pub struct ResourceIdentity<'a> {
-    account: &'a str,
-    account_bytes: &'a [u8; 12],
-    region: &'a str,
-    kind: &'a str,
-    id: &'a str,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct ResourceIdentity<'a> {
+        account: &'a str => value,
+        account_bytes: &'a [u8; 12],
+        region: &'a str => value,
+        kind: &'a str => value,
+        id: &'a str => value,
+    }
 }
 
 impl<'a> ResourceIdentity<'a> {
@@ -43,13 +45,6 @@ impl<'a> ResourceIdentity<'a> {
             id,
         })
     }
-
-    read_fields! {
-        value account: &'a str;
-        value region: &'a str;
-        value kind: &'a str;
-        value id: &'a str;
-    }
 }
 
 impl PartialEq for ResourceIdentity<'_> {
@@ -66,13 +61,15 @@ impl PartialEq for ResourceIdentity<'_> {
 
 impl Eq for ResourceIdentity<'_> {}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ObservationHistory<'a> {
-    identity: ResourceIdentity<'a>,
-    content_hash: &'a [u8; 32],
-    first_seen: u64,
-    last_changed: u64,
-    provenance: &'a str,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ObservationHistory<'a> {
+        identity: ResourceIdentity<'a> => borrow &ResourceIdentity<'a>,
+        content_hash: &'a [u8; 32] => value,
+        first_seen: u64 => value,
+        last_changed: u64 => value,
+        provenance: &'a str => value,
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -94,14 +91,6 @@ pub enum CodecError {
 cbor_errors!(CodecError, Malformed);
 
 impl<'a> ObservationHistory<'a> {
-    read_fields! {
-        borrow identity: &ResourceIdentity<'a>;
-        value content_hash: &'a [u8; 32];
-        value first_seen: u64;
-        value last_changed: u64;
-        value provenance: &'a str;
-    }
-
     pub fn new(
         identity: ResourceIdentity<'a>,
         content_hash: &'a [u8; 32],

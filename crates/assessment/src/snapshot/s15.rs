@@ -31,10 +31,12 @@ const SWEEP_CURRENT: u32 = 65_532;
 const SWEEP_PARTIAL: u32 = 65_533;
 const MAX_SWEEP_REQUEST_BYTES: usize = 65_000;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct SourceObservationKey {
-    resource: ResourceKey,
-    content_hash: ContentHash,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+    pub struct SourceObservationKey {
+        resource: ResourceKey => borrow &ResourceKey,
+        content_hash: ContentHash => value,
+    }
 }
 
 impl PartialOrd for SourceObservationKey {
@@ -58,11 +60,6 @@ impl SourceObservationKey {
             resource: observation.key().clone(),
             content_hash: observation.content_hash(),
         }
-    }
-
-    read_fields! {
-        borrow resource: &ResourceKey;
-        value content_hash: ContentHash;
     }
 }
 

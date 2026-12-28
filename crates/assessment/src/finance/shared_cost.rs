@@ -71,17 +71,12 @@ impl<'assignment> AssignmentIndexEntry<'assignment> {
 
 pub const MAX_OWNERSHIP_ASSIGNMENTS: usize = MAX_BILL_LINES;
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ClassifiedCost {
-    class: SharedCostClass,
-    amount: Money,
-}
-
-impl ClassifiedCost {
-    read_fields! {
-        const_take class: SharedCostClass;
-        const_take amount: Money;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ClassifiedCost {
+        class: SharedCostClass => const_take,
+        amount: Money => const_take,
     }
 }
 
@@ -123,14 +118,16 @@ impl<'a> OwnershipAssignment<'a> {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SharedCostTotals {
-    currency: Currency,
-    shared: Money,
-    exclusive: Money,
-    unallocated: Money,
-    unknown: Money,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SharedCostTotals {
+        currency: Currency,
+        shared: Money => const_take,
+        exclusive: Money => const_take,
+        unallocated: Money => const_take,
+        unknown: Money => const_take,
+    }
 }
 
 impl SharedCostTotals {
@@ -147,13 +144,6 @@ impl SharedCostTotals {
         }
     }
 
-    read_fields! {
-        const_take shared: Money;
-        const_take exclusive: Money;
-        const_take unallocated: Money;
-        const_take unknown: Money;
-    }
-
     pub fn total(self) -> Result<Money, PriceError> {
         self.shared
             .checked_add(self.exclusive)?
@@ -162,19 +152,16 @@ impl SharedCostTotals {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SharedCostReport {
-    ledger_status: BillCalculationStatus,
-    currencies: Vec<SharedCostTotals>,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct SharedCostReport {
+        ledger_status: BillCalculationStatus => const_value,
+        currencies: Vec<SharedCostTotals> => borrow &[SharedCostTotals],
+    }
 }
 
 impl SharedCostReport {
-    read_fields! {
-        const_value ledger_status: BillCalculationStatus;
-        borrow currencies: &[SharedCostTotals];
-    }
-
     pub fn totals(&self, currency: Currency) -> Option<&SharedCostTotals> {
         self.currencies
             .binary_search_by(|totals| totals.currency.code().cmp(&currency.code()))

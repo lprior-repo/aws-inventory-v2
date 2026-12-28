@@ -68,7 +68,9 @@ pub enum PdfError {
     Encoder(#[from] EncoderError),
 }
 
-reserve_error!(PdfError => Allocation);
+map_failure!(std::fmt::Error => PdfError::Allocation);
+
+map_failure!(std::collections::TryReserveError => PdfError::Allocation);
 
 pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u8>, PdfError> {
     let layout = layout_graph(graph)?;
@@ -116,8 +118,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             key.id,
             position.x(),
             position.y()
-        )
-        .map_err(|_| PdfError::Allocation)?;
+        )?;
         let grid_column = position.x().checked_rem(8).ok_or(PdfError::SizeOverflow)?;
         let grid_row = position
             .x()
@@ -161,8 +162,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             .ok_or(PdfError::SizeOverflow)?;
         let mut line = String::new();
         line.try_reserve_exact(capacity)?;
-        write!(&mut line, "EDGE {edge_index} {status} {}", edge.relation())
-            .map_err(|_| PdfError::Allocation)?;
+        write!(&mut line, "EDGE {edge_index} {status} {}", edge.relation())?;
         let vector = layout.routes().get(edge_index).and_then(|route| {
             let source = layout.positions().get(route.source_index())?;
             let point = |position: &super::layout::Position<'_>| {
@@ -212,10 +212,9 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             &mut line,
             "EVIDENCE {evidence_index} period={} stable-id=",
             finding.period()
-        )
-        .map_err(|_| PdfError::Allocation)?;
+        )?;
         for byte in id.as_bytes() {
-            write!(&mut line, "{byte:02x}").map_err(|_| PdfError::Allocation)?;
+            write!(&mut line, "{byte:02x}")?;
         }
         push_map_line(
             &mut lines,

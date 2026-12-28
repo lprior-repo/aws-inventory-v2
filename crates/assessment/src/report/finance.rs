@@ -640,11 +640,10 @@ fn append_compute_source_file(
 }
 
 fn reserved<T>(capacity: usize) -> Result<Vec<T>, FinanceAttributionReportError> {
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(capacity)
-        .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
-    Ok(values)
+    crate::try_vec_exact(
+        capacity,
+        report_error(FinanceAttributionReportErrorKind::Allocation),
+    )
 }
 
 fn checked_report_count(left: usize, right: usize) -> Result<usize, FinanceAttributionReportError> {

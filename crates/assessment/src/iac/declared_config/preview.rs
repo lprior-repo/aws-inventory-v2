@@ -47,22 +47,18 @@ pub enum DeclaredConfigPreviewInput<'a> {
     Pulumi(&'a [u8]),
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct DeclaredConfigPreview {
-    declaration_id: String,
-    physical_id: Option<String>,
-    deployable: bool,
-    configuration: DeclaredConfiguration,
-    source: DeclaredConfigSource,
+record! {
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct DeclaredConfigPreview {
+        declaration_id: String => borrow &str,
+        physical_id: Option<String>,
+        deployable: bool,
+        configuration: DeclaredConfiguration => borrow &DeclaredConfiguration,
+        source: DeclaredConfigSource => value,
+    }
 }
 
 impl DeclaredConfigPreview {
-    read_fields! {
-        borrow declaration_id: &str;
-        borrow configuration: &DeclaredConfiguration;
-        value source: DeclaredConfigSource;
-    }
-
     pub fn identity(&self) -> DeclaredIdentity<'_> {
         let resource_id = self.physical_id.as_deref();
         let authority = match (self.deployable, &self.source, resource_id) {
@@ -116,16 +112,11 @@ pub enum DeclaredIdentityAuthority<'a> {
     NonDeployable,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DeclaredIdentity<'a> {
-    authority: DeclaredIdentityAuthority<'a>,
-    resource_id: Option<&'a str>,
-}
-
-impl<'a> DeclaredIdentity<'a> {
-    read_fields! {
-        value authority: DeclaredIdentityAuthority<'a>;
-        value resource_id: Option<&'a str>;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct DeclaredIdentity<'a> {
+        authority: DeclaredIdentityAuthority<'a> => value,
+        resource_id: Option<&'a str> => value,
     }
 }
 

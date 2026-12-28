@@ -230,18 +230,20 @@ pub struct TransitionPriceQuote<'a> {
     pub retrieval: Option<RateQuery<'a>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RateProvenance<'a> {
-    check: CheckId,
-    resource: &'a ResourceKey,
-    period: u64,
-    observed_at_ms: u64,
-    quote_digest: [u8; 32],
-    evidence: BucketEvidence,
-    record_sha256: [u8; 32],
-    measurement: TransitionMeasurement,
-    monthly_cents: i128,
-    source_sha256: [u8; 32],
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RateProvenance<'a> {
+        check: CheckId,
+        resource: &'a ResourceKey,
+        period: u64,
+        observed_at_ms: u64,
+        quote_digest: [u8; 32],
+        evidence: BucketEvidence,
+        record_sha256: [u8; 32],
+        measurement: TransitionMeasurement,
+        monthly_cents: i128 => const_value,
+        source_sha256: [u8; 32] => const_borrow &[u8; 32],
+    }
 }
 
 impl<'a> RateProvenance<'a> {
@@ -333,11 +335,6 @@ impl<'a> RateProvenance<'a> {
             monthly_cents,
             source_sha256: *index.source_sha256(),
         })
-    }
-
-    read_fields! {
-        const_value monthly_cents: i128;
-        const_borrow source_sha256: &[u8; 32];
     }
 }
 

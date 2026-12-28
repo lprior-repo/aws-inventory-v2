@@ -77,16 +77,11 @@ enum Clobber {
     Never,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileIdentity {
-    device: u64,
-    inode: u64,
-}
-
-impl FileIdentity {
-    read_fields! {
-        value device: u64;
-        value inode: u64;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct FileIdentity {
+        device: u64 => value,
+        inode: u64 => value,
     }
 }
 

@@ -165,12 +165,14 @@ pub struct ScopeFinding<'a> {
     pub status: ScopeStatus,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IntakePlan<'a> {
-    findings: Vec<Finding<'a>>,
-    exclusions: Vec<ExclusionFinding<'a>>,
-    scopes: Vec<ScopeFinding<'a>>,
-    reason_counts: Vec<ReasonCount<'a>>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct IntakePlan<'a> {
+        findings: Vec<Finding<'a>> => borrow &[Finding<'a>],
+        exclusions: Vec<ExclusionFinding<'a>> => borrow &[ExclusionFinding<'a>],
+        scopes: Vec<ScopeFinding<'a>> => borrow &[ScopeFinding<'a>],
+        reason_counts: Vec<ReasonCount<'a>> => borrow &[ReasonCount<'a>],
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -191,12 +193,6 @@ pub struct ReasonCount<'a> {
 }
 
 impl<'a> IntakePlan<'a> {
-    read_fields! {
-        borrow findings: &[Finding<'a>];
-        borrow exclusions: &[ExclusionFinding<'a>];
-        borrow scopes: &[ScopeFinding<'a>];
-        borrow reason_counts: &[ReasonCount<'a>];
-    }
     pub fn reason_count(&self, reason: &str) -> Option<usize> {
         self.reason_counts
             .iter()

@@ -41,24 +41,19 @@ pub enum InheritanceRelation {
     Unsupported(Relation),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InheritanceEdge {
-    from: ResourceKey,
-    to: ResourceKey,
-    relation: InheritanceRelation,
-    source: EdgeSource,
-    coverage: ScopeOutcome,
-}
-
-impl InheritanceEdge {
-    new_from_fields!(pub (
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct InheritanceEdge {
+        @new(pub);
         from: ResourceKey,
         to: ResourceKey,
         relation: InheritanceRelation,
         source: EdgeSource,
         coverage: ScopeOutcome,
-    ));
+    }
+}
 
+impl InheritanceEdge {
     pub fn endpoints(&self) -> (&ResourceKey, &ResourceKey) {
         (&self.from, &self.to)
     }
@@ -87,15 +82,17 @@ impl DirectoryScope {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ServiceOwnerDirectoryFact {
-    service: ResourceKey,
-    scope: DirectoryScope,
-    owner_resource: ResourceKey,
-    owner: OwnerId,
-    source_ref: SourceRef,
-    source: EdgeSource,
-    coverage: ScopeOutcome,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ServiceOwnerDirectoryFact {
+        service: ResourceKey => borrow &ResourceKey,
+        scope: DirectoryScope,
+        owner_resource: ResourceKey => borrow &ResourceKey,
+        owner: OwnerId => borrow &OwnerId,
+        source_ref: SourceRef => borrow &SourceRef,
+        source: EdgeSource => const_value,
+        coverage: ScopeOutcome => const_value,
+    }
 }
 
 impl ServiceOwnerDirectoryFact {
@@ -144,15 +141,6 @@ impl ServiceOwnerDirectoryFact {
             EdgeSource::ReviewedRule,
             coverage,
         )
-    }
-
-    read_fields! {
-        borrow service: &ResourceKey;
-        borrow owner_resource: &ResourceKey;
-        borrow owner: &OwnerId;
-        borrow source_ref: &SourceRef;
-        const_value source: EdgeSource;
-        const_value coverage: ScopeOutcome;
     }
 }
 
@@ -207,30 +195,22 @@ pub enum CandidateOrigin {
     SharedAccountOptIn,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InheritanceCandidate {
-    owner: OwnerId,
-    source_strategy: OwnershipStrategy,
-    priority: u8,
-    source_ref: SourceRef,
-    direct_candidate: Option<DirectCandidate>,
-    origin: CandidateOrigin,
-    hops: Box<[InheritanceHop]>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct InheritanceCandidate {
+        owner: OwnerId => borrow &OwnerId,
+        source_strategy: OwnershipStrategy => const_value,
+        priority: u8 => const_value,
+        source_ref: SourceRef => borrow &SourceRef,
+        direct_candidate: Option<DirectCandidate>,
+        origin: CandidateOrigin => const_value,
+        hops: Box<[InheritanceHop]> => borrow &[InheritanceHop],
+    }
 }
 
 impl InheritanceCandidate {
-    read_fields! {
-        borrow owner: &OwnerId;
-        const_value source_strategy: OwnershipStrategy;
-        const_value priority: u8;
-        borrow source_ref: &SourceRef;
-    }
     pub fn direct_candidate(&self) -> Option<&DirectCandidate> {
         self.direct_candidate.as_ref()
-    }
-    read_fields! {
-        const_value origin: CandidateOrigin;
-        borrow hops: &[InheritanceHop];
     }
 }
 
@@ -336,7 +316,7 @@ pub enum InheritanceError {
     Allocation,
 }
 
-reserve_error!(InheritanceError => Allocation);
+map_failure!(std::collections::TryReserveError => InheritanceError::Allocation);
 
 pub struct InheritanceQuery<'a> {
     pub resource: &'a ResourceKey,

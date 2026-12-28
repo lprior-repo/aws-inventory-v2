@@ -24,18 +24,12 @@ pub enum HeadroomDirection {
     OverLimit,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QuotaHeadroom {
-    direction: HeadroomDirection,
-    whole: u128,
-    fractional_millionths: u32,
-}
-
-impl QuotaHeadroom {
-    read_fields! {
-        const_take direction: HeadroomDirection;
-        const_take whole: u128;
-        const_take fractional_millionths: u32;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct QuotaHeadroom {
+        direction: HeadroomDirection => const_take,
+        whole: u128 => const_take,
+        fractional_millionths: u32 => const_take,
     }
 }
 
@@ -68,25 +62,16 @@ impl<'a> QuotaPressureInput<'a> {
     ));
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RankedQuota<'a> {
-    quota: Option<&'a QuotaValue>,
-    pressure: QuotaPressure,
-    confidence: Confidence,
-    threshold_percent: Option<u8>,
-    headroom: Option<QuotaHeadroom>,
-    exhaustion_at_utc: Option<OffsetDateTime>,
-    ratio: Option<(QuotaQuantity, QuotaQuantity)>,
-}
-
-impl<'a> RankedQuota<'a> {
-    read_fields! {
-        const_take quota: Option<&'a QuotaValue>;
-        const_take pressure: QuotaPressure;
-        const_take confidence: Confidence;
-        const_take threshold_percent: Option<u8>;
-        const_take headroom: Option<QuotaHeadroom>;
-        const_take exhaustion_at_utc: Option<OffsetDateTime>;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RankedQuota<'a> {
+        quota: Option<&'a QuotaValue> => const_take,
+        pressure: QuotaPressure => const_take,
+        confidence: Confidence => const_take,
+        threshold_percent: Option<u8> => const_take,
+        headroom: Option<QuotaHeadroom> => const_take,
+        exhaustion_at_utc: Option<OffsetDateTime> => const_take,
+        ratio: Option<(QuotaQuantity, QuotaQuantity)>,
     }
 }
 

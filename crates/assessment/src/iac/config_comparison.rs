@@ -117,26 +117,19 @@ pub enum PropertyResult {
     Unknown(ComparisonUnknownReason),
 }
 
-#[derive(Clone, Debug)]
-pub struct PropertyComparison<'a> {
-    declaration_index: usize,
-    resource: Option<&'a ResourceKey>,
-    observation: Option<&'a Observation>,
-    property: &'a str,
-    result: PropertyResult,
-    source_association: Arc<DeclarationSourceAssociation>,
+record! {
+    #[derive(Clone, Debug)]
+    pub struct PropertyComparison<'a> {
+        declaration_index: usize => value,
+        resource: Option<&'a ResourceKey> => value,
+        observation: Option<&'a Observation> => value,
+        property: &'a str => value,
+        result: PropertyResult => borrow &PropertyResult,
+        source_association: Arc<DeclarationSourceAssociation> => borrow &DeclarationSourceAssociation,
+    }
 }
 
 impl<'a> PropertyComparison<'a> {
-    read_fields! {
-        value declaration_index: usize;
-        value resource: Option<&'a ResourceKey>;
-        value property: &'a str;
-        value observation: Option<&'a Observation>;
-        borrow result: &PropertyResult;
-        borrow source_association: &DeclarationSourceAssociation;
-    }
-
     pub fn source_key(&self) -> Option<SourceKey<'_>> {
         match self.source_association.as_ref() {
             DeclarationSourceAssociation::SourceLinked { source } => Some(source.source_key()),
@@ -145,22 +138,17 @@ impl<'a> PropertyComparison<'a> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConfigComparisonCounts {
-    evidence: usize,
-    unknown: usize,
-    conflict: usize,
-    missing: usize,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ConfigComparisonCounts {
+        evidence: usize => value,
+        unknown: usize => value,
+        conflict: usize => value,
+        missing: usize => value,
+    }
 }
 
 impl ConfigComparisonCounts {
-    read_fields! {
-        value evidence: usize;
-        value unknown: usize;
-        value conflict: usize;
-        value missing: usize;
-    }
-
     fn include(
         &mut self,
         comparison: &PropertyComparison<'_>,
@@ -222,18 +210,12 @@ impl<'a> DeploymentScopedPreview<'a> {
     }
 }
 
-#[derive(Debug)]
-pub struct ConfigComparisonReport<'a> {
-    comparisons: Box<[PropertyComparison<'a>]>,
-    source_associations: Box<[Arc<DeclarationSourceAssociation>]>,
-    counts: ConfigComparisonCounts,
-}
-
-impl<'a> ConfigComparisonReport<'a> {
-    read_fields! {
-        borrow comparisons: &[PropertyComparison<'a>];
-        borrow source_associations: &[Arc<DeclarationSourceAssociation>];
-        borrow counts: &ConfigComparisonCounts;
+record! {
+    #[derive(Debug)]
+    pub struct ConfigComparisonReport<'a> {
+        comparisons: Box<[PropertyComparison<'a>]> => borrow &[PropertyComparison<'a>],
+        source_associations: Box<[Arc<DeclarationSourceAssociation>]> => borrow &[Arc<DeclarationSourceAssociation>],
+        counts: ConfigComparisonCounts => borrow &ConfigComparisonCounts,
     }
 }
 

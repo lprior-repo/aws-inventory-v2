@@ -10,13 +10,15 @@ pub(super) mod decision;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(super) const QUANTITY_SCALE: i128 = 10_000_000_000;
 
-#[derive(Clone, Debug)]
-#[non_exhaustive]
-pub struct TieredCharge<'a> {
-    rate: &'a IndexedRate,
-    quantity: DecimalScaled,
-    amount_units: i128,
-    amount_remainder: i128,
+record! {
+    #[derive(Clone, Debug)]
+    #[non_exhaustive]
+    pub struct TieredCharge<'a> {
+        rate: &'a IndexedRate => const_value,
+        quantity: DecimalScaled => const_value,
+        amount_units: i128,
+        amount_remainder: i128,
+    }
 }
 
 impl PartialEq for TieredCharge<'_> {
@@ -31,11 +33,6 @@ impl PartialEq for TieredCharge<'_> {
 impl Eq for TieredCharge<'_> {}
 
 impl<'a> TieredCharge<'a> {
-    read_fields! {
-        const_value rate: &'a IndexedRate;
-        const_value quantity: DecimalScaled;
-    }
-
     pub fn amount(&self) -> Result<Money, PriceError> {
         if self.amount_remainder != 0 {
             return Err(PriceError::InexactAmount);
@@ -48,13 +45,15 @@ impl<'a> TieredCharge<'a> {
     }
 }
 
-#[derive(Clone, Debug)]
-#[non_exhaustive]
-pub struct TieredPrice<'a> {
-    source: &'a PriceIndex,
-    total: Money,
-    unit: Unit,
-    charges: Vec<TieredCharge<'a>>,
+record! {
+    #[derive(Clone, Debug)]
+    #[non_exhaustive]
+    pub struct TieredPrice<'a> {
+        source: &'a PriceIndex => const_value,
+        total: Money => const_value,
+        unit: Unit => const_value,
+        charges: Vec<TieredCharge<'a>> => borrow &[TieredCharge<'a>],
+    }
 }
 
 impl PartialEq for TieredPrice<'_> {
@@ -67,15 +66,6 @@ impl PartialEq for TieredPrice<'_> {
 }
 
 impl Eq for TieredPrice<'_> {}
-
-impl<'a> TieredPrice<'a> {
-    read_fields! {
-        const_value source: &'a PriceIndex;
-        const_value total: Money;
-        const_value unit: Unit;
-        borrow charges: &[TieredCharge<'a>];
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]

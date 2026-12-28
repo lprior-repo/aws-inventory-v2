@@ -136,19 +136,12 @@ pub struct LambdaRequest {
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LambdaAssessment {
-    items: Vec<LambdaResult>,
-    priced_total_monthly_savings: i128,
-    publication: Vec<LambdaResult>,
-}
-
-#[cfg(not(inventory_verus))]
-impl LambdaAssessment {
-    read_fields! {
-        borrow items: &[LambdaResult];
-        value priced_total_monthly_savings: i128;
-        borrow publication: &[LambdaResult];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LambdaAssessment {
+        items: Vec<LambdaResult> => borrow &[LambdaResult],
+        priced_total_monthly_savings: i128 => value,
+        publication: Vec<LambdaResult> => borrow &[LambdaResult],
     }
 }
 

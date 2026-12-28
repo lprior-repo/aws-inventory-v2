@@ -11,17 +11,12 @@ mod target_decision;
 
 pub use decision::{AllocationScope, ExportCompleteness, UnallocatedReason};
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AllocatedChargeGroup {
-    row_number: usize,
-    amount: Money,
-}
-
-impl AllocatedChargeGroup {
-    read_fields! {
-        const_take row_number: usize;
-        const_take amount: Money;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct AllocatedChargeGroup {
+        row_number: usize => const_take,
+        amount: Money => const_take,
     }
 }
 
@@ -37,27 +32,17 @@ pub enum DiscountQualification {
     EligibleLinkedUsage,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiscountAllocation {
-    source_row_number: usize,
-    allocations: Vec<AllocatedChargeGroup>,
-    remainder: Money,
-    provenance: DiscountAllocationProvenance,
-    scope: AllocationScope,
-    export_completeness: ExportCompleteness,
-    qualification: DiscountQualification,
-}
-
-impl DiscountAllocation {
-    read_fields! {
-        const_value source_row_number: usize;
-        borrow allocations: &[AllocatedChargeGroup];
-        const_value remainder: Money;
-        const_value provenance: DiscountAllocationProvenance;
-        const_value scope: AllocationScope;
-        const_value export_completeness: ExportCompleteness;
-        const_value qualification: DiscountQualification;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DiscountAllocation {
+        source_row_number: usize => const_value,
+        allocations: Vec<AllocatedChargeGroup> => borrow &[AllocatedChargeGroup],
+        remainder: Money => const_value,
+        provenance: DiscountAllocationProvenance => const_value,
+        scope: AllocationScope => const_value,
+        export_completeness: ExportCompleteness => const_value,
+        qualification: DiscountQualification => const_value,
     }
 }
 
@@ -177,7 +162,7 @@ pub enum DiscountAllocationError {
     },
 }
 
-reserve_error!(DiscountAllocationError => AllocationFailure);
+map_failure!(std::collections::TryReserveError => DiscountAllocationError::AllocationFailure);
 
 pub fn allocate_discount(
     source_row_number: usize,

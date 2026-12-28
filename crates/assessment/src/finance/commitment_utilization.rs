@@ -14,12 +14,14 @@ pub use summary::{
 
 pub const MAX_UTILIZATION_WINDOWS: usize = MAX_CUR2_ROWS;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RiIdentity<'a> {
-    region: RiRegionId<'a>,
-    account: RiAccountId<'a>,
-    service: RiService,
-    resource_id: &'a str,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RiIdentity<'a> {
+        region: RiRegionId<'a> => const_take,
+        account: RiAccountId<'a> => const_take,
+        service: RiService => const_take,
+        resource_id: &'a str => const_take,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,13 +54,6 @@ impl<'a> RiAccountId<'a> {
 impl<'a> RiIdentity<'a> {
     pub fn parse(value: &'a str) -> Option<Self> {
         parse_ri_identity(value)
-    }
-
-    read_fields! {
-        const_take region: RiRegionId<'a>;
-        const_take account: RiAccountId<'a>;
-        const_take service: RiService;
-        const_take resource_id: &'a str;
     }
 
     pub fn from_cur2_line(line: &Cur2Line<'a>) -> Option<Self> {
@@ -124,31 +119,22 @@ impl ExactRatio {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CommitmentUtilization<'a> {
-    identity: RiIdentity<'a>,
-    interval_start: &'a str,
-    interval_end: &'a str,
-    commitment_charge: Money,
-    committed: Money,
-    utilized: Money,
-    unused: Money,
-    ratio: ExactRatio,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CommitmentUtilization<'a> {
+        identity: RiIdentity<'a> => const_take,
+        interval_start: &'a str => const_take,
+        interval_end: &'a str => const_take,
+        commitment_charge: Money => const_take,
+        committed: Money => const_take,
+        utilized: Money => const_take,
+        unused: Money => const_take,
+        ratio: ExactRatio => const_take,
+    }
 }
 
 impl<'a> CommitmentUtilization<'a> {
-    read_fields! {
-        const_take identity: RiIdentity<'a>;
-        const_take interval_start: &'a str;
-        const_take interval_end: &'a str;
-        const_take commitment_charge: Money;
-        const_take committed: Money;
-        const_take utilized: Money;
-        const_take unused: Money;
-        const_take ratio: ExactRatio;
-    }
-
     pub const fn coverage_qualified_amount(self) -> Money {
         self.utilized
     }

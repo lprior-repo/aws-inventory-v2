@@ -241,19 +241,12 @@ pub struct MlRequest {
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MlAssessment {
-    items: Vec<MlResult>,
-    priced_total_monthly_savings: i128,
-    publication: Vec<MlResult>,
-}
-
-#[cfg(not(inventory_verus))]
-impl MlAssessment {
-    read_fields! {
-        borrow items: &[MlResult];
-        value priced_total_monthly_savings: i128;
-        borrow publication: &[MlResult];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct MlAssessment {
+        items: Vec<MlResult> => borrow &[MlResult],
+        priced_total_monthly_savings: i128 => value,
+        publication: Vec<MlResult> => borrow &[MlResult],
     }
 }
 

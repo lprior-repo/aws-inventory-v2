@@ -99,11 +99,13 @@ impl<'a> DataLink<'a> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct DataView<'a> {
-    coverage: SnapshotCoverage,
-    stores: Vec<&'a ResourceKey>,
-    links: Vec<DataLink<'a>>,
+record! {
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct DataView<'a> {
+        coverage: SnapshotCoverage,
+        stores: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+        links: Vec<DataLink<'a>> => borrow &[DataLink<'a>],
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -183,11 +185,6 @@ impl<'a> DataView<'a> {
                 DataTopology::Unknown
             },
         )
-    }
-
-    read_fields! {
-        borrow stores: &[&'a ResourceKey];
-        borrow links: &[DataLink<'a>];
     }
 
     pub fn access_links(&self) -> impl Iterator<Item = &DataLink<'a>> {

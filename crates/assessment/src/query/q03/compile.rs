@@ -34,18 +34,13 @@ impl Default for AstLimits {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ReadAst<'a> {
-    sql: &'a str,
-    statements: Vec<ast::Statement>,
-    node_count: usize,
-    bind_limit: usize,
-}
-
-impl ReadAst<'_> {
-    read_fields! {
-        value sql: &str;
-        value node_count: usize;
+record! {
+    #[derive(Clone, Debug)]
+    pub struct ReadAst<'a> {
+        sql: &'a str => value &str,
+        statements: Vec<ast::Statement>,
+        node_count: usize => value,
+        bind_limit: usize,
     }
 }
 
@@ -109,21 +104,17 @@ pub struct PlanDependency {
     pub columns: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReadPlanTemplate {
-    plan: CompiledReadPlan,
-    parameter_types: Vec<ScalarType>,
-    dependencies: Vec<PlanDependency>,
-    fingerprint: [u8; 32],
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ReadPlanTemplate {
+        plan: CompiledReadPlan,
+        parameter_types: Vec<ScalarType> => borrow &[ScalarType],
+        dependencies: Vec<PlanDependency> => borrow &[PlanDependency],
+        fingerprint: [u8; 32] => value,
+    }
 }
 
 impl ReadPlanTemplate {
-    read_fields! {
-        borrow parameter_types: &[ScalarType];
-        borrow dependencies: &[PlanDependency];
-        value fingerprint: [u8; 32];
-    }
-
     pub fn bind(&self, values: &[Scalar]) -> Result<CompiledReadPlan, BindError> {
         if values.len() < self.parameter_types.len() {
             return Err(BindError::MissingBindings {

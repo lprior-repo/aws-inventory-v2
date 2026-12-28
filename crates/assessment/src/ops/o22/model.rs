@@ -155,4 +155,4 @@ pub enum OrganizationHealthError {
     InvalidScopeEvidence,
 }
 
-reserve_error!(OrganizationHealthError => Allocation);
+map_failure!(std::collections::TryReserveError => OrganizationHealthError::Allocation);

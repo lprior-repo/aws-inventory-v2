@@ -55,11 +55,13 @@ impl<'a> InheritedOwnershipQuery<'a> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InheritedOwnershipView {
-    resource: ResourceKey,
-    outcome: InheritanceOutcome,
-    status: InheritedOwnershipStatus,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct InheritedOwnershipView {
+        resource: ResourceKey => borrow &ResourceKey,
+        outcome: InheritanceOutcome => borrow &InheritanceOutcome,
+        status: InheritedOwnershipStatus => const_value,
+    }
 }
 
 impl InheritedOwnershipView {
@@ -83,12 +85,6 @@ impl InheritedOwnershipView {
             status,
             outcome,
         })
-    }
-
-    read_fields! {
-        borrow resource: &ResourceKey;
-        borrow outcome: &InheritanceOutcome;
-        const_value status: InheritedOwnershipStatus;
     }
 
     pub fn operational_owner(&self) -> OperationalOwner<'_> {

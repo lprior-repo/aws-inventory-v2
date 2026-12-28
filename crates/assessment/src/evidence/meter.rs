@@ -66,13 +66,15 @@ pub struct Sample {
     pub value: f64,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Window {
-    start_ms: i64,
-    end_ms: i64,
-    bucket_ms: i64,
-    count: u32,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Window {
+        start_ms: i64 => value,
+        end_ms: i64 => value,
+        bucket_ms: i64 => value,
+        count: u32,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -327,12 +329,6 @@ impl Window {
             bucket_ms,
             count,
         })
-    }
-
-    read_fields! {
-        value start_ms: i64;
-        value end_ms: i64;
-        value bucket_ms: i64;
     }
 
     pub fn bucket_count(&self) -> u32 {

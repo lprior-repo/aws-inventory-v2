@@ -203,13 +203,12 @@ fn write_pages_object(
         .and_then(|value| value.checked_add(64))
         .ok_or(PdfError::TooManyBytes)?;
     body.try_reserve_exact(capacity)?;
-    write!(&mut body, "<< /Type /Pages /Count {count} /Kids [")
-        .map_err(|_| PdfError::Allocation)?;
+    write!(&mut body, "<< /Type /Pages /Count {count} /Kids [")?;
     for index in 0..count {
         let page_id = first_page_id
             .checked_add(index.checked_mul(2).ok_or(PdfError::TooManyBytes)?)
             .ok_or(PdfError::TooManyBytes)?;
-        write!(&mut body, " {page_id} 0 R").map_err(|_| PdfError::Allocation)?;
+        write!(&mut body, " {page_id} 0 R")?;
     }
     body.push_str(" ] >>");
     write_object(output, offsets, 2, body.as_bytes())
@@ -237,8 +236,7 @@ fn write_page_object(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>",
             page_size.0, page_size.1
         )
-    }
-    .map_err(|_| PdfError::Allocation)?;
+    }?;
     write_object(output, offsets, object_id, body.as_bytes())
 }
 
@@ -251,8 +249,7 @@ fn write_content_object<L: PdfLine>(
 ) -> Result<(), PdfError> {
     let content = page_content_for_page(lines, page_size)?;
     let mut header = String::new();
-    write!(&mut header, "<< /Length {} >>\nstream\n", content.len())
-        .map_err(|_| PdfError::Allocation)?;
+    write!(&mut header, "<< /Length {} >>\nstream\n", content.len())?;
     let body_limit = content
         .len()
         .checked_add(header.len())

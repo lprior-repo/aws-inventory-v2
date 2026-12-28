@@ -227,18 +227,12 @@ pub struct OwnershipPolicy {
     team_key: TeamKey,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TeamTagEvidenceState<'a> {
-    disposition: decision::EvidenceDisposition,
-    tag: Option<&'a Tag>,
-    claim_source: Option<TagSource>,
-}
-
-impl<'a> TeamTagEvidenceState<'a> {
-    read_fields! {
-        const_take disposition: decision::EvidenceDisposition;
-        const_take tag: Option<&'a Tag>;
-        const_take claim_source: Option<TagSource>;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct TeamTagEvidenceState<'a> {
+        disposition: decision::EvidenceDisposition => const_take,
+        tag: Option<&'a Tag> => const_take,
+        claim_source: Option<TagSource> => const_take,
     }
 }
 
@@ -271,24 +265,15 @@ pub enum OrderedTagEvidence<'a> {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TeamTagEvidence<'a> {
-    coverage: TagCoverage,
-    observation: &'a TagObservation,
-    precedence: &'static [OrderedStrategy; 8],
-    tags: &'a [Tag],
-    configured_claim: TeamTagEvidenceState<'a>,
-    ordered_evidence: [OrderedTagEvidence<'a>; 8],
-}
-
-impl<'a> TeamTagEvidence<'a> {
-    read_fields! {
-        const_value coverage: TagCoverage;
-        const_value observation: &'a TagObservation;
-        const_value precedence: &'static [OrderedStrategy; 8];
-        const_value tags: &'a [Tag];
-        const_value configured_claim: TeamTagEvidenceState<'a>;
-        const_borrow ordered_evidence: &[OrderedTagEvidence<'a>; 8];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TeamTagEvidence<'a> {
+        coverage: TagCoverage => const_value,
+        observation: &'a TagObservation => const_value,
+        precedence: &'static [OrderedStrategy; 8] => const_value,
+        tags: &'a [Tag] => const_value,
+        configured_claim: TeamTagEvidenceState<'a> => const_value,
+        ordered_evidence: [OrderedTagEvidence<'a>; 8] => const_borrow &[OrderedTagEvidence<'a>; 8],
     }
 }
 

@@ -53,22 +53,18 @@ pub struct RetirementNoticeRecord<'a> {
     pub effective: Option<&'a str>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RetirementNotice {
-    notice_id: NoticeId,
-    service: ServiceName,
-    feature_version: FeatureVersion,
-    resource: Option<ResourceSelector>,
-    effective: CalendarDate,
+record! {
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct RetirementNotice {
+        notice_id: NoticeId => borrow &NoticeId,
+        service: ServiceName => borrow &ServiceName,
+        feature_version: FeatureVersion => borrow &FeatureVersion,
+        resource: Option<ResourceSelector>,
+        effective: CalendarDate,
+    }
 }
 
 impl RetirementNotice {
-    read_fields! {
-        borrow notice_id: &NoticeId;
-        borrow service: &ServiceName;
-        borrow feature_version: &FeatureVersion;
-    }
-
     pub fn resource(&self) -> Option<&ResourceSelector> {
         self.resource.as_ref()
     }

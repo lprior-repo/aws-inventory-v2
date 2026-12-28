@@ -876,13 +876,15 @@ fn validate_token(cursor: Option<&[u8]>) -> Result<(), SweepError> {
     Ok(())
 }
 
-#[derive(Debug)]
-pub struct ScopeIdentity {
-    scope: Vec<u8>,
-    source: Option<super::s15::SourceObservationKey>,
-    bindings: Vec<u8>,
-    context: Vec<u8>,
-    unavailable: bool,
+record! {
+    #[derive(Debug)]
+    pub struct ScopeIdentity {
+        scope: Vec<u8>,
+        source: Option<super::s15::SourceObservationKey>,
+        bindings: Vec<u8> => borrow &[u8],
+        context: Vec<u8> => borrow &[u8],
+        unavailable: bool,
+    }
 }
 
 impl PartialEq for ScopeIdentity {
@@ -925,11 +927,6 @@ impl ScopeIdentity {
         address.logical_bytes()?;
         self.source = Some(source);
         Ok(self)
-    }
-
-    read_fields! {
-        borrow bindings: &[u8];
-        borrow context: &[u8];
     }
 
     pub fn is_unavailable(&self) -> bool {
@@ -998,25 +995,20 @@ impl ScopeCheckpoint<'_> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct QualifiedLeaseIdentity {
-    source: super::s15::SourceObservationKey,
-    sweep: Vec<u8>,
-    scope: Vec<u8>,
-    bindings: Vec<u8>,
-    context: Vec<u8>,
-    generation: i64,
-    token: Option<Vec<u8>>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct QualifiedLeaseIdentity {
+        source: super::s15::SourceObservationKey => borrow &super::s15::SourceObservationKey,
+        sweep: Vec<u8> => borrow &[u8],
+        scope: Vec<u8> => borrow &[u8],
+        bindings: Vec<u8>,
+        context: Vec<u8>,
+        generation: i64 => value,
+        token: Option<Vec<u8>>,
+    }
 }
 
 impl QualifiedLeaseIdentity {
-    read_fields! {
-        borrow source: &super::s15::SourceObservationKey;
-        value generation: i64;
-        borrow sweep: &[u8];
-        borrow scope: &[u8];
-    }
-
     pub fn lease(&self) -> LeaseIdentity<'_> {
         LeaseIdentity {
             sweep: &self.sweep,
@@ -1139,18 +1131,20 @@ pub enum SweepError {
     ChildLimit,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct ScopeState {
-    bindings: Vec<u8>,
-    context: Vec<u8>,
-    generation: i64,
-    token: Option<Vec<u8>>,
-    claimed_at_ms: Option<i64>,
-    until_ms: Option<i64>,
-    history: Vec<[u8; 32]>,
-    outcome: Option<Outcome>,
-    unavailable: bool,
-    prefix_complete: bool,
+record! {
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct ScopeState {
+        bindings: Vec<u8> => borrow &[u8],
+        context: Vec<u8> => borrow &[u8],
+        generation: i64 => value,
+        token: Option<Vec<u8>>,
+        claimed_at_ms: Option<i64> => value,
+        until_ms: Option<i64> => value,
+        history: Vec<[u8; 32]> => borrow &[[u8; 32]],
+        outcome: Option<Outcome> => value,
+        unavailable: bool,
+        prefix_complete: bool => value,
+    }
 }
 
 #[derive(Debug)]
@@ -1206,22 +1200,8 @@ impl ScopeState {
         .try_fold(total, |bytes, len| add_bytes(bytes, len, limit))
     }
 
-    read_fields! {
-        borrow bindings: &[u8];
-        borrow context: &[u8];
-        borrow history: &[[u8; 32]];
-        value generation: i64;
-    }
-
     pub fn token(&self) -> Option<&[u8]> {
         self.token.as_deref()
-    }
-
-    read_fields! {
-        value claimed_at_ms: Option<i64>;
-        value until_ms: Option<i64>;
-        value outcome: Option<Outcome>;
-        value prefix_complete: bool;
     }
 
     pub fn is_unavailable(&self) -> bool {

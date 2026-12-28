@@ -9,11 +9,13 @@ pub use crate::evidence_types::RuleCheck;
 pub const MAX_RULES: usize = 64;
 pub const MAX_EVALUATIONS: usize = 1_000_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RuleDefinition<'a> {
-    id: &'a str,
-    version: &'a str,
-    check: RuleCheck,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RuleDefinition<'a> {
+        id: &'a str => value &str,
+        version: &'a str => value &str,
+        check: RuleCheck => value,
+    }
 }
 
 impl<'a> RuleDefinition<'a> {
@@ -23,12 +25,6 @@ impl<'a> RuleDefinition<'a> {
         validate_identifier(version, super::fact::MAX_RULE_VERSION_BYTES)
             .map_err(|_| RegistryError::InvalidRuleVersion)?;
         Ok(Self { id, version, check })
-    }
-
-    read_fields! {
-        value id: &str;
-        value version: &str;
-        value check: RuleCheck;
     }
 }
 
@@ -107,43 +103,33 @@ pub enum RuleSkipReason<'a> {
     UnknownEvidence(FindingReason<'a>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RuleFinding<'p, 'data> {
-    rule_id: &'p str,
-    rule_version: &'p str,
-    check: RuleCheck,
-    fact: &'p IntakeFinding<'data>,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RuleFinding<'p, 'data> {
+        rule_id: &'p str => value &str,
+        rule_version: &'p str => value &str,
+        check: RuleCheck => value,
+        fact: &'p IntakeFinding<'data> => value &IntakeFinding<'data>,
+    }
 }
 
 impl<'p, 'data> RuleFinding<'p, 'data> {
-    read_fields! {
-        value rule_id: &str;
-        value rule_version: &str;
-        value check: RuleCheck;
-        value fact: &IntakeFinding<'data>;
-    }
-
     pub fn shares_fact_with(&self, other: &Self) -> bool {
         std::ptr::eq(self.fact, other.fact)
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RuleNonMatch<'p, 'data> {
-    rule_id: &'p str,
-    rule_version: &'p str,
-    check: RuleCheck,
-    fact: &'p IntakeFinding<'data>,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RuleNonMatch<'p, 'data> {
+        rule_id: &'p str => value &str,
+        rule_version: &'p str => value &str,
+        check: RuleCheck => value,
+        fact: &'p IntakeFinding<'data> => value &IntakeFinding<'data>,
+    }
 }
 
 impl<'p, 'data> RuleNonMatch<'p, 'data> {
-    read_fields! {
-        value rule_id: &str;
-        value rule_version: &str;
-        value check: RuleCheck;
-        value fact: &IntakeFinding<'data>;
-    }
-
     pub fn subject_key(&self) -> &ResourceKey {
         self.fact.key
     }
@@ -153,58 +139,39 @@ impl<'p, 'data> RuleNonMatch<'p, 'data> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RuleSkip<'p, 'data> {
-    fact: &'p IntakeFinding<'data>,
-    reason: RuleSkipReason<'data>,
-}
-
-impl<'p, 'data> RuleSkip<'p, 'data> {
-    read_fields! {
-        value fact: &IntakeFinding<'data>;
-        value reason: RuleSkipReason<'data>;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RuleSkip<'p, 'data> {
+        fact: &'p IntakeFinding<'data> => value &IntakeFinding<'data>,
+        reason: RuleSkipReason<'data> => value,
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RuleCoverage {
-    facts: usize,
-    findings: usize,
-    skipped: usize,
-    not_matched: usize,
-    evaluated: usize,
-}
-
-impl RuleCoverage {
-    read_fields! {
-        value facts: usize;
-        value findings: usize;
-        value skipped: usize;
-        value not_matched: usize;
-        value evaluated: usize;
+record! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RuleCoverage {
+        facts: usize => value,
+        findings: usize => value,
+        skipped: usize => value,
+        not_matched: usize => value,
+        evaluated: usize => value,
     }
 }
 
-#[derive(Debug)]
-pub struct RuleEvaluation<'p, 'data> {
-    rule_id: &'p str,
-    rule_version: &'p str,
-    check: RuleCheck,
-    coverage: RuleCoverage,
-    findings: Vec<RuleFinding<'p, 'data>>,
-    non_matches: Vec<RuleNonMatch<'p, 'data>>,
-    skips: Vec<RuleSkip<'p, 'data>>,
+record! {
+    #[derive(Debug)]
+    pub struct RuleEvaluation<'p, 'data> {
+        rule_id: &'p str => value &str,
+        rule_version: &'p str => value &str,
+        check: RuleCheck => value,
+        coverage: RuleCoverage => value,
+        findings: Vec<RuleFinding<'p, 'data>> => borrow &[RuleFinding<'p, 'data>],
+        non_matches: Vec<RuleNonMatch<'p, 'data>>,
+        skips: Vec<RuleSkip<'p, 'data>>,
+    }
 }
 
 impl<'p, 'data> RuleEvaluation<'p, 'data> {
-    read_fields! {
-        value rule_id: &str;
-        value rule_version: &str;
-        value check: RuleCheck;
-        value coverage: RuleCoverage;
-        borrow findings: &[RuleFinding<'p, 'data>];
-    }
-
     pub fn not_matched(&self) -> &[RuleNonMatch<'p, 'data>] {
         &self.non_matches
     }
@@ -214,18 +181,15 @@ impl<'p, 'data> RuleEvaluation<'p, 'data> {
     }
 }
 
-#[derive(Debug)]
-pub struct Evaluation<'p, 'data> {
-    facts: usize,
-    rules: Vec<RuleEvaluation<'p, 'data>>,
+record! {
+    #[derive(Debug)]
+    pub struct Evaluation<'p, 'data> {
+        facts: usize => value,
+        rules: Vec<RuleEvaluation<'p, 'data>> => borrow &[RuleEvaluation<'p, 'data>],
+    }
 }
 
 impl<'p, 'data> Evaluation<'p, 'data> {
-    read_fields! {
-        value facts: usize;
-        borrow rules: &[RuleEvaluation<'p, 'data>];
-    }
-
     pub fn rule(&self, id: &str) -> Option<&RuleEvaluation<'p, 'data>> {
         self.rules
             .binary_search_by(|result| result.rule_id.cmp(id))

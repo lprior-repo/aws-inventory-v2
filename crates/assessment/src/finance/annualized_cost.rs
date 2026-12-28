@@ -13,11 +13,13 @@ pub const MAX_ANNUALIZED_SERIES: usize = 100_000;
 pub const MAX_FX_RATES: usize = 128;
 pub const MAX_FX_REGION_BYTES: usize = 128;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ObservationWindow<'a> {
-    start: BillingPeriod<'a>,
-    end: BillingPeriod<'a>,
-    zero_duration: bool,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ObservationWindow<'a> {
+        start: BillingPeriod<'a> => const_take,
+        end: BillingPeriod<'a> => const_take,
+        zero_duration: bool,
+    }
 }
 
 impl<'a> ObservationWindow<'a> {
@@ -35,11 +37,6 @@ impl<'a> ObservationWindow<'a> {
             end: at,
             zero_duration: true,
         }
-    }
-
-    read_fields! {
-        const_take start: BillingPeriod<'a>;
-        const_take end: BillingPeriod<'a>;
     }
 
     pub const fn is_zero_duration(self) -> bool {
@@ -76,15 +73,17 @@ pub enum FxRateError {
     Decimal(#[from] PriceError),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RegionalFxRate<'a> {
-    region: &'a str,
-    source: Currency,
-    destination: Currency,
-    effective_start: BillingPeriod<'a>,
-    effective_end: BillingPeriod<'a>,
-    rate: DecimalScaled,
-    authenticator: [u8; 32],
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RegionalFxRate<'a> {
+        region: &'a str => const_take,
+        source: Currency => const_take,
+        destination: Currency => const_take,
+        effective_start: BillingPeriod<'a> => const_take,
+        effective_end: BillingPeriod<'a> => const_take,
+        rate: DecimalScaled => const_take,
+        authenticator: [u8; 32] => const_take,
+    }
 }
 
 impl<'a> RegionalFxRate<'a> {
@@ -116,16 +115,6 @@ impl<'a> RegionalFxRate<'a> {
             rate,
             authenticator,
         })
-    }
-
-    read_fields! {
-        const_take region: &'a str;
-        const_take source: Currency;
-        const_take destination: Currency;
-        const_take effective_start: BillingPeriod<'a>;
-        const_take effective_end: BillingPeriod<'a>;
-        const_take rate: DecimalScaled;
-        const_take authenticator: [u8; 32];
     }
 }
 
@@ -248,41 +237,25 @@ pub enum SeriesUnavailable {
     AllocationFailure,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AnnualizedPeriod<'a> {
-    period: BillingPeriod<'a>,
-    observed: Money,
-    fx_rate_scaled_units: i128,
-    destination: Currency,
-}
-
-impl<'a> AnnualizedPeriod<'a> {
-    read_fields! {
-        const_take period: BillingPeriod<'a>;
-        const_take observed: Money;
-        const_take fx_rate_scaled_units: i128;
-        const_take destination: Currency;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct AnnualizedPeriod<'a> {
+        period: BillingPeriod<'a> => const_take,
+        observed: Money => const_take,
+        fx_rate_scaled_units: i128 => const_take,
+        destination: Currency => const_take,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AnnualizedEstimate<'a> {
-    scope: TrendScope<'a>,
-    window: ObservationWindow<'a>,
-    source_total: Money,
-    annualized: Money,
-    months: u8,
-    periods: Vec<AnnualizedPeriod<'a>>,
-}
-
-impl<'a> AnnualizedEstimate<'a> {
-    read_fields! {
-        const_value scope: TrendScope<'a>;
-        const_value window: ObservationWindow<'a>;
-        const_value source_total: Money;
-        const_value annualized: Money;
-        const_value months: u8;
-        borrow periods: &[AnnualizedPeriod<'a>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AnnualizedEstimate<'a> {
+        scope: TrendScope<'a> => const_value,
+        window: ObservationWindow<'a> => const_value,
+        source_total: Money => const_value,
+        annualized: Money => const_value,
+        months: u8 => const_value,
+        periods: Vec<AnnualizedPeriod<'a>> => borrow &[AnnualizedPeriod<'a>],
     }
 }
 

@@ -36,12 +36,14 @@ pub struct RateQuery<'a> {
     pub tier: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ResolvedRate<'a> {
-    source: &'a PriceIndex,
-    offer: &'a SkuOffer,
-    rate: &'a IndexedRate,
-    metadata: RateMetadata<'a>,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct ResolvedRate<'a> {
+        source: &'a PriceIndex => const_take,
+        offer: &'a SkuOffer => const_take,
+        rate: &'a IndexedRate => const_take,
+        metadata: RateMetadata<'a> => const_take,
+    }
 }
 
 impl<'a> ResolvedRate<'a> {
@@ -57,13 +59,6 @@ impl<'a> ResolvedRate<'a> {
             rate,
             metadata,
         })
-    }
-
-    read_fields! {
-        const_take source: &'a PriceIndex;
-        const_take offer: &'a SkuOffer;
-        const_take rate: &'a IndexedRate;
-        const_take metadata: RateMetadata<'a>;
     }
 }
 

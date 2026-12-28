@@ -124,57 +124,37 @@ impl<'a> StorageInclusionEvidence<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StorageInclusions<'a> {
-    volume_api_name: &'a str,
-    included_iops: DecimalScaled,
-    included_throughput: DecimalScaled,
-}
-
-impl<'a> StorageInclusions<'a> {
-    read_fields! {
-        const_take volume_api_name: &'a str;
-        const_take included_iops: DecimalScaled;
-        const_take included_throughput: DecimalScaled;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct StorageInclusions<'a> {
+        volume_api_name: &'a str => const_take,
+        included_iops: DecimalScaled => const_take,
+        included_throughput: DecimalScaled => const_take,
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct StoragePrice<'a> {
-    source: &'a PriceIndex,
-    capacity_offer: &'a SkuOffer,
-    iops_offer: &'a SkuOffer,
-    throughput_offer: &'a SkuOffer,
-    inclusions: StorageInclusions<'a>,
-    capacity: TieredPrice<'a>,
-    excess_iops: TieredPrice<'a>,
-    excess_throughput: TieredPrice<'a>,
-    effective_interval: (PriceInstant, Option<PriceInstant>),
-    total: Money,
+record! {
+    #[derive(Clone, Debug)]
+    pub struct StoragePrice<'a> {
+        source: &'a PriceIndex => const_value &PriceIndex,
+        capacity_offer: &'a SkuOffer => const_value &SkuOffer,
+        iops_offer: &'a SkuOffer => const_value &SkuOffer,
+        throughput_offer: &'a SkuOffer => const_value &SkuOffer,
+        inclusions: StorageInclusions<'a> => const_value StorageInclusions<'_>,
+        capacity: TieredPrice<'a> => const_borrow &TieredPrice<'_>,
+        excess_iops: TieredPrice<'a> => const_borrow &TieredPrice<'_>,
+        excess_throughput: TieredPrice<'a> => const_borrow &TieredPrice<'_>,
+        effective_interval: (PriceInstant, Option<PriceInstant>) => const_value,
+        total: Money => const_value,
+    }
 }
 
 impl StoragePrice<'_> {
-    read_fields! {
-        const_value source: &PriceIndex;
-        const_value capacity_offer: &SkuOffer;
-        const_value iops_offer: &SkuOffer;
-        const_value throughput_offer: &SkuOffer;
-        const_value inclusions: StorageInclusions<'_>;
-        const_borrow capacity: &TieredPrice<'_>;
-        const_borrow excess_iops: &TieredPrice<'_>;
-        const_borrow excess_throughput: &TieredPrice<'_>;
-    }
-
     pub fn matches_meter(&self, usage: &str, service_code: &str) -> bool {
         attribute(self.capacity_offer, "servicecode") == Some(service_code)
             && attribute(self.capacity_offer, VOLUME_API_NAME_ATTRIBUTE)
                 == Some(self.inclusions.volume_api_name)
             && attribute(self.capacity_offer, CUR_USAGE_TYPE_ATTRIBUTE) == Some(usage)
-    }
-
-    read_fields! {
-        const_value effective_interval: (PriceInstant, Option<PriceInstant>);
-        const_value total: Money;
     }
 }
 

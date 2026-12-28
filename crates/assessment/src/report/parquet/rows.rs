@@ -1,8 +1,8 @@
 use super::decision;
 use super::schema::{
-    CURRENT_PARQUET_SCHEMA, MAX_PARQUET_BATCH_ROWS, ParquetCoverageRow, ParquetFindingRow,
-    ParquetFindingSummaryRow, ParquetResourceMetadata, ParquetResourceRow, Schema, SchemaError,
-    SchemaFamily, project_view, project_view_with_resource_metadata,
+    CURRENT_PARQUET_SCHEMA, MAX_PARQUET_BATCH_ROWS, ParquetBatch, ParquetCoverageRow,
+    ParquetFindingRow, ParquetFindingSummaryRow, ParquetResourceMetadata, ParquetResourceRow,
+    Schema, SchemaError, SchemaFamily, project_view, project_view_with_resource_metadata,
 };
 
 #[derive(Debug, PartialEq, thiserror::Error)]
@@ -23,14 +23,12 @@ pub enum ParquetRowsAudience {
     ShareSafe,
 }
 
-pub fn project_rows_for_audience<'data>(
-    view: &'_ crate::evidence::view::AssessmentView<'data>,
+fn project_for_audience<'data>(
     audience: ParquetRowsAudience,
+    project: impl FnOnce() -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError>,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
     match audience {
-        ParquetRowsAudience::Private if decision::private_projection_admitted(true) => {
-            project_private_rows(view)
-        }
+        ParquetRowsAudience::Private if decision::private_projection_admitted(true) => project(),
         ParquetRowsAudience::ShareSafe if !decision::private_projection_admitted(false) => {
             Err(ParquetRowsError::ShareProjectionUnavailable)
         }
@@ -40,22 +38,21 @@ pub fn project_rows_for_audience<'data>(
     }
 }
 
+pub fn project_rows_for_audience<'data>(
+    view: &'_ crate::evidence::view::AssessmentView<'data>,
+    audience: ParquetRowsAudience,
+) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
+    project_for_audience(audience, || project_private_rows(view))
+}
+
 pub fn project_rows_for_audience_with_resource_metadata<'data>(
     view: &'_ crate::evidence::view::AssessmentView<'data>,
     resource_metadata: &'_ [ParquetResourceMetadata<'data>],
     audience: ParquetRowsAudience,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
-    match audience {
-        ParquetRowsAudience::Private if decision::private_projection_admitted(true) => {
-            project_private_rows_with_resource_metadata(view, resource_metadata)
-        }
-        ParquetRowsAudience::ShareSafe if !decision::private_projection_admitted(false) => {
-            Err(ParquetRowsError::ShareProjectionUnavailable)
-        }
-        ParquetRowsAudience::Private | ParquetRowsAudience::ShareSafe => {
-            Err(ParquetRowsError::ShareProjectionUnavailable)
-        }
-    }
+    project_for_audience(audience, || {
+        project_private_rows_with_resource_metadata(view, resource_metadata)
+    })
 }
 
 #[derive(Debug)]
@@ -82,43 +79,30 @@ impl<'data> ParquetPrivateRowsBatch<'data> {
 pub fn project_private_rows<'data>(
     view: &'_ crate::evidence::view::AssessmentView<'data>,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
-    let projected = project_view(view)?;
-    materialize_rows(
-        projected.resource_rows(),
-        projected.finding_rows(),
-        projected.finding_summaries(),
-        projected.coverage_rows(),
-    )
+    materialize_rows(project_view(view)?)
 }
 
 pub fn project_private_rows_with_resource_metadata<'data>(
     view: &'_ crate::evidence::view::AssessmentView<'data>,
     resource_metadata: &'_ [ParquetResourceMetadata<'data>],
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
-    let projected = project_view_with_resource_metadata(view, resource_metadata)?;
-    materialize_rows(
-        projected.resource_rows(),
-        projected.finding_rows(),
-        projected.finding_summaries(),
-        projected.coverage_rows(),
-    )
+    materialize_rows(project_view_with_resource_metadata(
+        view,
+        resource_metadata,
+    )?)
 }
 
 fn materialize_rows<'data>(
-    resource_rows: impl Iterator<Item = ParquetResourceRow<'data>>,
-    finding_rows: impl Iterator<Item = ParquetFindingRow<'data>>,
-    finding_summaries: impl Iterator<Item = ParquetFindingSummaryRow<'data>>,
-    coverage_rows: impl Iterator<Item = ParquetCoverageRow<'data>>,
+    projected: ParquetBatch<'_, 'data>,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
-    let resource_rows = collect_bounded(SchemaFamily::Resource, resource_rows)?;
-    let finding_rows = collect_bounded(SchemaFamily::Finding, finding_rows)?;
-    let finding_summaries = collect_bounded(SchemaFamily::FindingSummary, finding_summaries)?;
-    let coverage_rows = collect_bounded(SchemaFamily::Coverage, coverage_rows)?;
     Ok(ParquetPrivateRowsBatch {
-        resource_rows,
-        finding_rows,
-        finding_summaries,
-        coverage_rows,
+        resource_rows: collect_bounded(SchemaFamily::Resource, projected.resource_rows())?,
+        finding_rows: collect_bounded(SchemaFamily::Finding, projected.finding_rows())?,
+        finding_summaries: collect_bounded(
+            SchemaFamily::FindingSummary,
+            projected.finding_summaries(),
+        )?,
+        coverage_rows: collect_bounded(SchemaFamily::Coverage, projected.coverage_rows())?,
     })
 }
 

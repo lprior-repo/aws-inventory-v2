@@ -15,7 +15,6 @@ use crate::finance::gpu_sagemaker_spend::{
     ComputeProduct, classify_codes, compute_service_code, gpu_usage_product_code,
     known_compute_service_code,
 };
-use crate::maps::graph::SnapshotCoverage;
 
 pub(super) fn serialize_report<S: Serializer>(
     report: &FinanceAttributionReport<'_>,
@@ -39,7 +38,7 @@ pub(super) fn serialize_report<S: Serializer>(
     )?;
     map.serialize_entry(
         "graph_coverage",
-        &report.graph_coverage().map(graph_coverage),
+        &report.graph_coverage().map(crate::maps::coverage_label),
     )?;
     map.serialize_entry("keys", &Rows(report.keys(), key_json))?;
     map.serialize_entry("source", &SourceJson(report.source()))?;
@@ -632,7 +631,7 @@ impl Serialize for SourceJson<'_> {
                 files,
             } => {
                 map.serialize_entry("files", &Rows(files, source_file_json))?;
-                map.serialize_entry("graph_coverage", graph_coverage(*graph))?;
+                map.serialize_entry("graph_coverage", crate::maps::coverage_label(*graph))?;
                 map.serialize_entry("kind", "reconciled")?;
                 map.serialize_entry("provisional", provisional)?;
                 map.serialize_entry("qualification", qualification_status(*qualification))?;
@@ -660,15 +659,6 @@ fn coverage_state(value: AttributionCoverageState) -> &'static str {
         AttributionCoverageState::Unknown => "unknown",
         AttributionCoverageState::Partial => "partial",
         AttributionCoverageState::Complete => "complete",
-    }
-}
-
-fn graph_coverage(value: SnapshotCoverage) -> &'static str {
-    match value {
-        SnapshotCoverage::Complete => "complete",
-        SnapshotCoverage::Partial => "partial",
-        SnapshotCoverage::Failed => "failed",
-        SnapshotCoverage::Unobserved => "unobserved",
     }
 }
 

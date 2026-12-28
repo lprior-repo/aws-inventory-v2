@@ -25,24 +25,19 @@ pub enum ProjectionError {
     Input(#[from] SavingsInputError),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Assessment {
-    check: CheckId,
-    subject_key: [u8; MAX_SUBJECT_KEY_BYTES],
-    subject_key_len: u16,
-    period: u64,
-    classification: Classification,
-    amount_basis: AmountBasis,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Assessment {
+        check: CheckId => const_take,
+        subject_key: [u8; MAX_SUBJECT_KEY_BYTES],
+        subject_key_len: u16,
+        period: u64 => const_take,
+        classification: Classification => const_take,
+        amount_basis: AmountBasis => const_take,
+    }
 }
 
 impl Assessment {
-    read_fields! {
-        const_take classification: Classification;
-        const_take amount_basis: AmountBasis;
-        const_take check: CheckId;
-        const_take period: u64;
-    }
-
     pub fn subject_key(&self) -> &[u8] {
         let (subject, _) = self.subject_key.split_at(usize::from(self.subject_key_len));
         subject
