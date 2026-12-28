@@ -607,7 +607,15 @@ impl Data {
         };
         format!(
             "{} · {} · {} · {}",
-            plural(counts.resources, "resource"),
+            plural(
+                counts.resources,
+                match self.filter.class {
+                    RecordClass::All => "inventory record",
+                    RecordClass::Deployed | RecordClass::WithoutBenchmarks => "resource",
+                    RecordClass::Excluded => "excluded record",
+                    RecordClass::Unknown => "unclassified record",
+                },
+            ),
             plural(counts.accounts, "account"),
             plural(counts.regions, "Region"),
             plural(counts.services, "service"),
