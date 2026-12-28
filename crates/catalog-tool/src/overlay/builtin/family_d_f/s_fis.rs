@@ -17,14 +17,12 @@ service_policy! {
         ListActions => Review::Custom("AWS-managed FIS action catalog is reference data, not account-owned inventory.", "Lists the available FIS actions."),
         ListTargetResourceTypes => Review::Custom("AWS-managed FIS target-resource-type catalog is reference data, not account-owned inventory.", "Lists the target resource types."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    CreateExperimentTemplate, CreateTargetAccountConfiguration, DeleteExperimentTemplate,
-    DeleteTargetAccountConfiguration, GetAction, GetExperiment,
-    GetExperimentTargetAccountConfiguration, GetExperimentTemplate, GetSafetyLever,
-    GetTargetAccountConfiguration, GetTargetResourceType, ListExperimentResolvedTargets,
-    ListTagsForResource, StartExperiment, StopExperiment, TagResource, UntagResource,
-    UpdateExperimentTemplate, UpdateSafetyLeverState, UpdateTargetAccountConfiguration,
+    model [
+        CreateExperimentTemplate, CreateTargetAccountConfiguration, DeleteExperimentTemplate,
+        DeleteTargetAccountConfiguration, GetAction, GetExperiment,
+        GetExperimentTargetAccountConfiguration, GetExperimentTemplate, GetSafetyLever,
+        GetTargetAccountConfiguration, GetTargetResourceType, ListExperimentResolvedTargets,
+        ListTagsForResource, StartExperiment, StopExperiment, TagResource, UntagResource,
+        UpdateExperimentTemplate, UpdateSafetyLeverState, UpdateTargetAccountConfiguration,
+    ]
 }

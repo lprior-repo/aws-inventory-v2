@@ -17,61 +17,42 @@ pub enum CapacityReportState {
     Unobserved,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapacityReportRow<'a> {
-    account: &'a AccountId,
-    region: &'a Region,
-    unit: CapacityUnit,
-    measure: CapacityMeasure,
-    state: CapacityReportState,
-    observed: Option<u64>,
-    known_resources: usize,
-    scope: CapacityCoverageState,
-    resource_count: usize,
-    unresolved_count: usize,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapacityReportRow<'a> {
+        account: &'a AccountId => value,
+        region: &'a Region => value,
+        unit: CapacityUnit => const_value,
+        measure: CapacityMeasure => const_value,
+        state: CapacityReportState => const_value,
+        observed: Option<u64> => const_value,
+        known_resources: usize => const_value,
+        scope: CapacityCoverageState => const_value,
+        resource_count: usize => const_value,
+        unresolved_count: usize => const_value,
+    }
 }
 
 impl<'a> CapacityReportRow<'a> {
-    read_fields! {
-        value account: &'a AccountId;
-        value region: &'a Region;
-        const_value unit: CapacityUnit;
-        const_value measure: CapacityMeasure;
-    }
-
     pub const fn semantics(&self) -> &'static str {
         self.unit.semantics()
     }
-
-    read_fields! {
-        const_value state: CapacityReportState;
-        const_value observed: Option<u64>;
-        const_value known_resources: usize;
-        const_value scope: CapacityCoverageState;
-        const_value resource_count: usize;
-        const_value unresolved_count: usize;
-    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapacityInventoryReport<'a> {
-    rows: Vec<CapacityReportRow<'a>>,
-    resources: &'a [CapacityResource],
-    relationships: &'a [CapacityRelationshipTotal],
-    unresolved: &'a [UnresolvedCapacity],
-    capacity_complete: bool,
-    relationships_complete: bool,
-    complete: bool,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapacityInventoryReport<'a> {
+        rows: Vec<CapacityReportRow<'a>> => borrow &[CapacityReportRow<'a>],
+        resources: &'a [CapacityResource] => value,
+        relationships: &'a [CapacityRelationshipTotal] => value,
+        unresolved: &'a [UnresolvedCapacity] => value,
+        capacity_complete: bool,
+        relationships_complete: bool,
+        complete: bool,
+    }
 }
 
 impl<'a> CapacityInventoryReport<'a> {
-    read_fields! {
-        borrow rows: &[CapacityReportRow<'a>];
-        value resources: &'a [CapacityResource];
-        value relationships: &'a [CapacityRelationshipTotal];
-        value unresolved: &'a [UnresolvedCapacity];
-    }
-
     pub const fn is_complete(&self) -> bool {
         self.complete
     }

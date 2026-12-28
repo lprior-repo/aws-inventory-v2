@@ -23,26 +23,19 @@ impl Cur2CostColumn {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cur2CostShardEvidence {
-    partition: String,
-    source_checksum: [u8; 32],
-    row_count: usize,
-    selected_cost_column: Cur2CostColumn,
-    has_net_unblended_cost: bool,
-    has_unblended_cost: bool,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Cur2CostShardEvidence {
+        partition: String => borrow &str,
+        source_checksum: [u8; 32] => const_value,
+        row_count: usize => const_value,
+        selected_cost_column: Cur2CostColumn => const_value,
+        has_net_unblended_cost: bool => const_value,
+        has_unblended_cost: bool => const_value,
+    }
 }
 
 impl Cur2CostShardEvidence {
-    read_fields! {
-        borrow partition: &str;
-        const_value source_checksum: [u8; 32];
-        const_value row_count: usize;
-        const_value selected_cost_column: Cur2CostColumn;
-        const_value has_net_unblended_cost: bool;
-        const_value has_unblended_cost: bool;
-    }
-
     pub(crate) fn from_verified_schema(
         partition: String,
         source_checksum: [u8; 32],
@@ -62,22 +55,17 @@ impl Cur2CostShardEvidence {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cur2CostRowEvidence {
-    shard_index: usize,
-    source_row_number: usize,
-    selected_cost_column: Cur2CostColumn,
-    amount: Money,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Cur2CostRowEvidence {
+        shard_index: usize => const_take,
+        source_row_number: usize => const_take,
+        selected_cost_column: Cur2CostColumn => const_take,
+        amount: Money => const_take,
+    }
 }
 
 impl Cur2CostRowEvidence {
-    read_fields! {
-        const_take shard_index: usize;
-        const_take source_row_number: usize;
-        const_take selected_cost_column: Cur2CostColumn;
-        const_take amount: Money;
-    }
-
     pub(crate) const fn from_verified_row(
         shard_index: usize,
         source_row_number: usize,
@@ -93,18 +81,15 @@ impl Cur2CostRowEvidence {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cur2CostEvidence {
-    shards: Vec<Cur2CostShardEvidence>,
-    rows: Vec<Cur2CostRowEvidence>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Cur2CostEvidence {
+        shards: Vec<Cur2CostShardEvidence> => borrow &[Cur2CostShardEvidence],
+        rows: Vec<Cur2CostRowEvidence> => borrow &[Cur2CostRowEvidence],
+    }
 }
 
 impl Cur2CostEvidence {
-    read_fields! {
-        borrow shards: &[Cur2CostShardEvidence];
-        borrow rows: &[Cur2CostRowEvidence];
-    }
-
     pub fn selected_cost_column(&self) -> Option<Cur2CostColumn> {
         let first = self.shards.first()?.selected_cost_column;
         self.shards

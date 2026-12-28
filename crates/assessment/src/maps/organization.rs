@@ -24,28 +24,25 @@ pub enum OrganizationError {
     Graph(#[from] GraphError),
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct Organization<'a> {
-    key: &'a ResourceKey,
-    accounts: Vec<&'a ResourceKey>,
-}
-
-impl<'a> Organization<'a> {
-    read_fields! {
-        value key: &'a ResourceKey;
-        borrow accounts: &[&'a ResourceKey];
+record! {
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct Organization<'a> {
+        key: &'a ResourceKey => value,
+        accounts: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
     }
 }
 
-#[derive(Debug, PartialEq)]
-pub struct OrganizationProjection<'a> {
-    coverage: SnapshotCoverage,
-    nodes: Vec<&'a ResourceKey>,
-    edges: Vec<&'a ReferenceOutcome<'a>>,
-    evidence: Vec<&'a Finding>,
-    owner_coverage: SnapshotCoverage,
-    organizations: Vec<Organization<'a>>,
-    unassigned: Vec<&'a ResourceKey>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct OrganizationProjection<'a> {
+        coverage: SnapshotCoverage => value,
+        nodes: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+        edges: Vec<&'a ReferenceOutcome<'a>> => borrow &[&'a ReferenceOutcome<'a>],
+        evidence: Vec<&'a Finding> => borrow &[&'a Finding],
+        owner_coverage: SnapshotCoverage => value,
+        organizations: Vec<Organization<'a>> => borrow &[Organization<'a>],
+        unassigned: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+    }
 }
 
 impl<'a> OrganizationProjection<'a> {
@@ -160,16 +157,6 @@ impl<'a> OrganizationProjection<'a> {
             organizations,
             unassigned,
         })
-    }
-
-    read_fields! {
-        value coverage: SnapshotCoverage;
-        borrow nodes: &[&'a ResourceKey];
-        borrow edges: &[&'a ReferenceOutcome<'a>];
-        borrow evidence: &[&'a Finding];
-        value owner_coverage: SnapshotCoverage;
-        borrow organizations: &[Organization<'a>];
-        borrow unassigned: &[&'a ResourceKey];
     }
 }
 

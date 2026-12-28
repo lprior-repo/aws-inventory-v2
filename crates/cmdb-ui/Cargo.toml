@@ -7,6 +7,8 @@ rust-version.workspace = true
 description = "Makepad desktop viewer for AWS inventory and resource relationships"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 makepad-widgets = { git = "https://github.com/makepad/makepad", rev = "15cf31c3a0f67f762acf7c382b8322554b6415d3", default-features = false }
 cmdb-view = { path = "../cmdb-view" }
 inventory-read.workspace = true
@@ -27,8 +29,6 @@ sha2.workspace = true
 tempfile = "3.27.0"
 proptest.workspace = true
 criterion = "=0.8.2"
-serde.workspace = true
-serde_json.workspace = true
 ciborium = "=0.2.2"
 base16ct.workspace = true
 

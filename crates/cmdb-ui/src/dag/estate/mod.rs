@@ -348,6 +348,14 @@ impl EstateMap {
             .and_then(|name| self.model.rank_of_service(name))
     }
 
+    pub fn resource_at(&self, cx: &Cx, abs: DVec2) -> Option<String> {
+        let area = self.draw_bg.area();
+        if !area.is_valid(cx) || !area.clipped_rect(cx).contains(abs) {
+            return None;
+        }
+        self.model.key(input::hit(self, abs)?).map(str::to_owned)
+    }
+
     pub fn selected_key(&self) -> Option<&str> {
         self.selected.and_then(|node| self.model.key(node))
     }

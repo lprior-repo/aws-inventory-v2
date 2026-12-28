@@ -443,6 +443,16 @@ impl DagView {
         })
     }
 
+    pub fn resource_at(&self, cx: &Cx, abs: DVec2) -> Option<String> {
+        let area = self.draw_bg.area();
+        if !area.is_valid(cx) || !area.clipped_rect(cx).contains(abs) {
+            return None;
+        }
+        let node = self.graph.node(input::hit_node(self, abs)?)?;
+        (node.kind().is_resource() && !crate::explore::canvas::is_stack(node.id()))
+            .then(|| node.id().to_owned())
+    }
+
     pub fn edge_at(&self, abs: DVec2) -> Option<usize> {
         let mut curves = Vec::new();
         let mut slots = Vec::new();

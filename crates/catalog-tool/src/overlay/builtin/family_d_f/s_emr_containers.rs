@@ -12,13 +12,11 @@ service_policy! {
         ListJobRuns => Content,
         ListManagedEndpoints => Secret,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    CancelJobRun, CreateJobTemplate, CreateManagedEndpoint, CreateSecurityConfiguration,
-    CreateVirtualCluster, DeleteJobTemplate, DeleteManagedEndpoint, DeleteSecurityConfiguration,
-    DeleteVirtualCluster, DescribeJobRun, DescribeJobTemplate, DescribeManagedEndpoint,
-    DescribeSecurityConfiguration, DescribeVirtualCluster, GetManagedEndpointSessionCredentials,
-    ListTagsForResource, StartJobRun, TagResource, UntagResource, UpdateVirtualCluster,
+    model [
+        CancelJobRun, CreateJobTemplate, CreateManagedEndpoint, CreateSecurityConfiguration,
+        CreateVirtualCluster, DeleteJobTemplate, DeleteManagedEndpoint, DeleteSecurityConfiguration,
+        DeleteVirtualCluster, DescribeJobRun, DescribeJobTemplate, DescribeManagedEndpoint,
+        DescribeSecurityConfiguration, DescribeVirtualCluster, GetManagedEndpointSessionCredentials,
+        ListTagsForResource, StartJobRun, TagResource, UntagResource, UpdateVirtualCluster,
+    ]
 }

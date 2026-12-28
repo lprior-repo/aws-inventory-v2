@@ -36,19 +36,16 @@ impl ExtendedSupportEnd {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct EksMilestone {
-    version: EksVersion,
-    standard_end: StandardSupportEnd,
-    extended_end: Option<ExtendedSupportEnd>,
+record! {
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct EksMilestone {
+        version: EksVersion => value,
+        standard_end: StandardSupportEnd => borrow &StandardSupportEnd,
+        extended_end: Option<ExtendedSupportEnd>,
+    }
 }
 
 impl EksMilestone {
-    read_fields! {
-        value version: EksVersion;
-        borrow standard_end: &StandardSupportEnd;
-    }
-
     pub fn extended_end(&self) -> Option<&ExtendedSupportEnd> {
         self.extended_end.as_ref()
     }

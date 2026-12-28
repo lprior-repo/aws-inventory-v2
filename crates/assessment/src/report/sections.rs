@@ -12,20 +12,24 @@ pub enum SectionSelectionError {
     Allocation,
 }
 
-#[derive(Debug, PartialEq)]
-pub struct ReportSections<'view, 'data> {
-    sections: Vec<&'view SectionView<'data>>,
-    coverage: SectionCoverageSummary,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct ReportSections<'view, 'data> {
+        sections: Vec<&'view SectionView<'data>> => borrow &[&'view SectionView<'data>],
+        coverage: SectionCoverageSummary => value,
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SectionCoverageSummary {
-    total_sections: usize,
-    complete_sections: usize,
-    partial_sections: usize,
-    unavailable_sections: usize,
-    unknown_sections: usize,
-    is_green: bool,
+record! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct SectionCoverageSummary {
+        total_sections: usize => value,
+        complete_sections: usize => value,
+        partial_sections: usize => value,
+        unavailable_sections: usize => value,
+        unknown_sections: usize => value,
+        is_green: bool => value,
+    }
 }
 
 impl SectionCoverageSummary {
@@ -52,15 +56,6 @@ impl SectionCoverageSummary {
             is_green: decision::presentation_is_green(!sections.is_empty(), all_green),
         }
     }
-
-    read_fields! {
-        value total_sections: usize;
-        value complete_sections: usize;
-        value partial_sections: usize;
-        value unavailable_sections: usize;
-        value unknown_sections: usize;
-        value is_green: bool;
-    }
 }
 
 impl<'view, 'data> ReportSections<'view, 'data> {
@@ -71,11 +66,6 @@ impl<'view, 'data> ReportSections<'view, 'data> {
         let sections = select_sections(template, view)?;
         let coverage = SectionCoverageSummary::from_sections(&sections);
         Ok(Self { sections, coverage })
-    }
-
-    read_fields! {
-        borrow sections: &[&'view SectionView<'data>];
-        value coverage: SectionCoverageSummary;
     }
 
     pub fn is_green(&self) -> bool {

@@ -1,7 +1,7 @@
 use super::decision;
 use super::findings::claim_kind;
 use super::identity::edge_identity_id;
-use super::labels::{status_class, status_label};
+use super::labels::status_label;
 use super::metrics::{reference_y, wrap_lines};
 use super::nodes::{TextWrap, WrapState};
 use super::{
@@ -10,6 +10,7 @@ use super::{
     mode_label, render_reference,
 };
 use crate::maps::scene::{ExportScene, SceneRoute};
+use crate::maps::status_class;
 use crate::snapshot::s05::{ReferenceOutcome, Resolution};
 use inventory_core::inventory::ResourceKey;
 use std::fmt::Write as FmtWrite;

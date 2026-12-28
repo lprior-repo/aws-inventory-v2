@@ -3,22 +3,24 @@ use crate::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity, price_qua
 use crate::prices::rate::{RateQuery, resolve_rate};
 use inventory_core::inventory::ResourceKey;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RdsPriceAuthority {
-    resource: ResourceKey,
-    region: String,
-    sku: String,
-    dimensions: Vec<(String, String)>,
-    instance_type_digest: [u8; 32],
-    alternative_instance_type_digest: [u8; 32],
-    currency: [u8; 3],
-    unit: crate::prices::p01::Unit,
-    rate_date: crate::prices::p01::PriceDate,
-    index_date: crate::prices::p01::PriceDate,
-    assessment_date: crate::prices::p01::PriceDate,
-    index_sha256: [u8; 32],
-    monthly_usd_micros: i128,
-    alternative_monthly_usd_micros: Option<i128>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RdsPriceAuthority {
+        resource: ResourceKey => borrow &ResourceKey,
+        region: String => borrow &str,
+        sku: String => borrow &str,
+        dimensions: Vec<(String, String)> => borrow &[(String, String)],
+        instance_type_digest: [u8; 32],
+        alternative_instance_type_digest: [u8; 32],
+        currency: [u8; 3] => const_value,
+        unit: crate::prices::p01::Unit => const_value,
+        rate_date: crate::prices::p01::PriceDate => const_value,
+        index_date: crate::prices::p01::PriceDate => const_value,
+        assessment_date: crate::prices::p01::PriceDate => const_value,
+        index_sha256: [u8; 32] => const_borrow &[u8; 32],
+        monthly_usd_micros: i128 => const_value,
+        alternative_monthly_usd_micros: Option<i128> => const_value,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,22 +291,5 @@ impl RdsRates {
 
     pub fn authority(&self) -> Option<&RdsPriceAuthority> {
         self.authority.as_ref()
-    }
-}
-
-impl RdsPriceAuthority {
-    read_fields! {
-        borrow resource: &ResourceKey;
-        borrow region: &str;
-        borrow sku: &str;
-        borrow dimensions: &[(String, String)];
-        const_value currency: [u8; 3];
-        const_value unit: crate::prices::p01::Unit;
-        const_value rate_date: crate::prices::p01::PriceDate;
-        const_value index_date: crate::prices::p01::PriceDate;
-        const_value assessment_date: crate::prices::p01::PriceDate;
-        const_borrow index_sha256: &[u8; 32];
-        const_value monthly_usd_micros: i128;
-        const_value alternative_monthly_usd_micros: Option<i128>;
     }
 }

@@ -86,122 +86,81 @@ pub enum EvidenceRefKind {
     Provenance,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SectionCoverage {
-    status: SectionStatus,
-    filtered_is_green: bool,
-    coverage_complete: bool,
-    eligible_resources: crate::evidence::view::ResourceDenominator,
-    default_resources: crate::evidence::view::ResourceDenominator,
-    expected_scopes: crate::evidence::view::ScopeDenominator,
-    unknown_resources: u32,
-    scope_counts: (u32, u32, u32, u32),
-    observed_at_ms: u64,
-}
-
-impl SectionCoverage {
-    read_fields! {
-        const_take status: SectionStatus;
-        const_take filtered_is_green: bool;
-        const_take coverage_complete: bool;
-        const_take eligible_resources: crate::evidence::view::ResourceDenominator;
-        const_take default_resources: crate::evidence::view::ResourceDenominator;
-        const_take expected_scopes: crate::evidence::view::ScopeDenominator;
-        const_take unknown_resources: u32;
-        const_take scope_counts: (u32, u32, u32, u32);
-        const_take observed_at_ms: u64;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SectionCoverage {
+        status: SectionStatus => const_take,
+        filtered_is_green: bool => const_take,
+        coverage_complete: bool => const_take,
+        eligible_resources: crate::evidence::view::ResourceDenominator => const_take,
+        default_resources: crate::evidence::view::ResourceDenominator => const_take,
+        expected_scopes: crate::evidence::view::ScopeDenominator => const_take,
+        unknown_resources: u32 => const_take,
+        scope_counts: (u32, u32, u32, u32) => const_take,
+        observed_at_ms: u64 => const_take,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResourceRow {
-    owner: u32,
-    reference: ResourceRef,
-    evidence: EvidenceRef,
-    eligibility: Eligibility,
-    observed: bool,
-    safe_index: usize,
-}
-
-impl ResourceRow {
-    read_fields! {
-        borrow reference: &ResourceRef;
-        borrow evidence: &EvidenceRef;
-        const_value eligibility: Eligibility;
-        const_value observed: bool;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ResourceRow {
+        owner: u32,
+        reference: ResourceRef => borrow &ResourceRef,
+        evidence: EvidenceRef => borrow &EvidenceRef,
+        eligibility: Eligibility => const_value,
+        observed: bool => const_value,
+        safe_index: usize,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FindingRow {
-    owner: u32,
-    reference: FindingRef,
-    resource: ResourceRef,
-    rank: u32,
-    evidence: Vec<EvidenceRef>,
-    safe_index: usize,
-}
-
-impl FindingRow {
-    read_fields! {
-        borrow reference: &FindingRef;
-        borrow resource: &ResourceRef;
-        const_value rank: u32;
-        borrow evidence: &[EvidenceRef];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FindingRow {
+        owner: u32,
+        reference: FindingRef => borrow &FindingRef,
+        resource: ResourceRef => borrow &ResourceRef,
+        rank: u32 => const_value,
+        evidence: Vec<EvidenceRef> => borrow &[EvidenceRef],
+        safe_index: usize,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EvidenceLink {
-    owner: u32,
-    resource: ResourceRef,
-    evidence: EvidenceRef,
-    safe_index: usize,
-}
-
-impl EvidenceLink {
-    read_fields! {
-        borrow resource: &ResourceRef;
-        borrow evidence: &EvidenceRef;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct EvidenceLink {
+        owner: u32,
+        resource: ResourceRef => borrow &ResourceRef,
+        evidence: EvidenceRef => borrow &EvidenceRef,
+        safe_index: usize,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScopeRow {
-    owner: u32,
-    reference: ScopeRef,
-    parent: Option<ResourceRef>,
-    evidence: EvidenceRef,
-    outcome: ScopeOutcome,
-    safe_index: usize,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ScopeRow {
+        owner: u32,
+        reference: ScopeRef => borrow &ScopeRef,
+        parent: Option<ResourceRef>,
+        evidence: EvidenceRef => borrow &EvidenceRef,
+        outcome: ScopeOutcome => const_value,
+        safe_index: usize,
+    }
 }
 
 impl ScopeRow {
-    read_fields! {
-        borrow reference: &ScopeRef;
-        borrow evidence: &EvidenceRef;
-        const_value outcome: ScopeOutcome;
-    }
-
     pub fn parent(&self) -> Option<&ResourceRef> {
         self.parent.as_ref()
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExplanationRow {
-    owner: u32,
-    scope: ScopeRef,
-    evidence: EvidenceRef,
-    outcome: ScopeOutcome,
-    safe_index: usize,
-}
-
-impl ExplanationRow {
-    read_fields! {
-        borrow scope: &ScopeRef;
-        borrow evidence: &EvidenceRef;
-        const_value outcome: ScopeOutcome;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ExplanationRow {
+        owner: u32,
+        scope: ScopeRef => borrow &ScopeRef,
+        evidence: EvidenceRef => borrow &EvidenceRef,
+        outcome: ScopeOutcome => const_value,
+        safe_index: usize,
     }
 }
 
@@ -227,36 +186,25 @@ impl UnknownScopeRow {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct PresentationSection {
-    identity: Arc<()>,
-    local_id: u32,
-    id: SectionId,
-    coverage: SectionCoverage,
-    resources: Vec<ResourceRow>,
-    findings: Vec<FindingRow>,
-    evidence_links: Vec<EvidenceLink>,
-    scopes: Vec<ScopeRow>,
-    explanations: Vec<ExplanationRow>,
-    unknown_resources: Vec<UnknownResourceRow>,
-    unknown_scopes: Vec<UnknownScopeRow>,
-    safe_value: Value,
+record! {
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PresentationSection {
+        identity: Arc<()>,
+        local_id: u32,
+        id: SectionId => const_value,
+        coverage: SectionCoverage => const_value,
+        resources: Vec<ResourceRow> => borrow &[ResourceRow],
+        findings: Vec<FindingRow> => borrow &[FindingRow],
+        evidence_links: Vec<EvidenceLink> => borrow &[EvidenceLink],
+        scopes: Vec<ScopeRow> => borrow &[ScopeRow],
+        explanations: Vec<ExplanationRow> => borrow &[ExplanationRow],
+        unknown_resources: Vec<UnknownResourceRow> => borrow &[UnknownResourceRow],
+        unknown_scopes: Vec<UnknownScopeRow> => borrow &[UnknownScopeRow],
+        safe_value: Value => borrow &Value,
+    }
 }
 
 impl PresentationSection {
-    read_fields! {
-        const_value id: SectionId;
-        const_value coverage: SectionCoverage;
-        borrow resources: &[ResourceRow];
-        borrow findings: &[FindingRow];
-        borrow evidence_links: &[EvidenceLink];
-        borrow scopes: &[ScopeRow];
-        borrow explanations: &[ExplanationRow];
-        borrow unknown_resources: &[UnknownResourceRow];
-        borrow unknown_scopes: &[UnknownScopeRow];
-        borrow safe_value: &Value;
-    }
-
     fn owns(&self, owner: u32, reference: &OpaqueId) -> bool {
         decision::row_owned_by_section(owner, self.local_id, reference.belongs_to(&self.identity))
     }

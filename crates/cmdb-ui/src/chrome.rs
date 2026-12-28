@@ -159,6 +159,8 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
     let table_widget = ui.widget(cx, ids!(table));
     let table = table_widget.borrow::<ResourceTable>()?;
     let filter = table.filter();
+    ui.button(cx, ids!(open_resource_graph))
+        .set_enabled(cx, table.can_drill() && table.selected_key().is_some());
     let show_counts = FACET_CONTROLS
         .iter()
         .all(|controls| controls.value(&filter).is_none());
@@ -257,7 +259,21 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
             .is_some_and(|counts| counts.accounts > 1),
     );
     let unfiltered = state.filter == Filter::initial() && state.changed == ChangedWithin::Any;
+    let restricted = crate::data::deployed_only();
+    if restricted {
+        ui.label(cx, ids!(isolated_caption))
+            .set_text(cx, "ISOLATED");
+    }
+    for row in [
+        ids!(class_all_row),
+        ids!(class_unknown_row),
+        ids!(class_excluded_row),
+    ] {
+        ui.widget(cx, row).set_visible(cx, !restricted);
+    }
     for (button, mark, overview, class) in RECORD_CLASSES {
+        ui.widget(cx, overview)
+            .set_visible(cx, !restricted || class.is_deployment_scope());
         let active = class == state.filter.class;
         set_chip_selection(ui.widget(cx, button), ui.widget(cx, mark), cx, active);
         let label = if active {

@@ -176,17 +176,13 @@ verus! {
 
     spec fn period_result(value: &str) -> Result<BillingPeriod<'_>, CurParseError> {
         let bytes = value.spec_bytes();
-        let year = decision::decimal::digits(bytes, 0, 4);
-        let month = decision::decimal::digits(bytes, 5, 7);
         if bytes.len() == 0 {
             Err(CurParseError::EmptyField(CurField::Period))
-        } else if bytes.len() == 7 && bytes[4] == 45
-            && decision::decimal::decimal_digits(bytes, 0, 4)
-            && decision::decimal::decimal_digits(bytes, 5, 7)
-            && 1 <= year <= 9999 && 1 <= month <= 12 {
-            Ok(BillingPeriod { raw: value, year: year as u16, month: month as u8 })
         } else {
-            Err(CurParseError::InvalidPeriod)
+            match decision::period_parts_spec(bytes) {
+                Some((year, month)) => Ok(BillingPeriod { raw: value, year, month }),
+                None => Err(CurParseError::InvalidPeriod),
+            }
         }
     }
 }
@@ -265,18 +261,7 @@ impl<'a> BillingPeriod<'a> {
             return Err(CurParseError::EmptyField(CurField::Period));
         }
         let error = CurParseError::InvalidPeriod;
-        let separator = *bytes.get(4).ok_or(error)?;
-        if !decision::period_syntax_valid(bytes.len(), separator) {
-            return Err(error);
-        }
-        let year = decision::period_number(bytes, 0, 4).ok_or(error)?;
-        let month = decision::period_number(bytes, 5, 7).ok_or(error)?;
-        let Ok(month) = u8::try_from(month) else {
-            return Err(error);
-        };
-        if !decision::month_valid(year, month) {
-            return Err(CurParseError::InvalidPeriod);
-        }
+        let (year, month) = decision::period_parts(bytes).ok_or(error)?;
         Ok(Self {
             raw: value,
             year,

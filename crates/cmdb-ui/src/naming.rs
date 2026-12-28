@@ -5,7 +5,15 @@ pub fn short_name<'a>(name: &'a str, id: &'a str) -> &'a str {
 }
 
 fn arn_tail(value: &str) -> Option<&str> {
-    let resource = value.strip_prefix("arn:")?.splitn(5, ':').nth(4)?;
+    let mut fields = value.strip_prefix("arn:")?.splitn(5, ':');
+    let service = fields.nth(1)?;
+    let resource = fields.nth(2)?;
+    if service == "cloudwatch"
+        && let Some(alarm_name) = resource.strip_prefix("alarm:")
+        && !alarm_name.is_empty()
+    {
+        return Some(alarm_name);
+    }
     let resource = resource.strip_suffix(":*").unwrap_or(resource);
     let resource = resource.trim_end_matches('/');
     let resource = match resource.rsplit_once(':') {
@@ -21,11 +29,7 @@ fn arn_tail(value: &str) -> Option<&str> {
     let mut segments = resource.rsplit('/').filter(|segment| !segment.is_empty());
     let last = segments.next().unwrap_or(resource);
     let last = match segments.next() {
-        Some(previous)
-            if generated_hex(last) && value.split(':').nth(2) == Some("elasticloadbalancing") =>
-        {
-            previous
-        }
+        Some(previous) if service == "elasticloadbalancing" && generated_hex(last) => previous,
         _ => last,
     };
     let tail = last
@@ -259,5 +263,34 @@ mod tests {
         ] {
             assert_eq!(grouped(count), expected, "{count}");
         }
+    }
+}
+
+#[cfg(test)]
+mod cloudwatch_alarm_name_regression {
+    use super::short_name;
+
+    #[test]
+    fn cloudwatch_alarm_arn_keeps_the_complete_name() {
+        assert_eq!(
+            short_name("", "arn:aws:cloudwatch:us-east-1:123456789012:alarm:app:1234"),
+            "app:1234"
+        );
+        assert_eq!(
+            short_name("", "arn:aws:cloudwatch:us-east-1:123456789012:alarm:app:warn"),
+            "app:warn"
+        );
+        assert_eq!(
+            short_name("", "arn:aws:cloudwatch:us-east-1:123456789012:alarm:1234"),
+            "1234"
+        );
+        assert_eq!(
+            short_name("", "arn:aws:cloudwatch:us-east-1:123456789012:alarm:app/warn"),
+            "app/warn"
+        );
+        assert_eq!(
+            short_name("", "arn:aws:cloudwatch:us-east-1:123456789012:alarm:normal"),
+            "normal"
+        );
     }
 }

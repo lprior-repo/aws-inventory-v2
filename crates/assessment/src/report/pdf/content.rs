@@ -24,11 +24,9 @@ fn pdf_text_bounded(value: &str, field: &'static str, maximum: usize) -> Result<
         if character.is_ascii_graphic() || character == ' ' {
             output.push(character);
         } else if character.is_whitespace() || character.is_control() {
-            write!(&mut output, "\\u{{{:04X}}}", u32::from(character))
-                .map_err(|_| PdfError::Allocation)?;
+            write!(&mut output, "\\u{{{:04X}}}", u32::from(character))?;
         } else {
-            write!(&mut output, "\\u{{{:X}}}", u32::from(character))
-                .map_err(|_| PdfError::Allocation)?;
+            write!(&mut output, "\\u{{{:X}}}", u32::from(character))?;
         }
     }
     Ok(output)

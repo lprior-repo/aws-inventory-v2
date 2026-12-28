@@ -118,14 +118,16 @@ pub struct GcpResourceKey {
     id: GcpResourceId,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CloudResourceRef<'a> {
-    provider: CloudProvider,
-    partition: Partition,
-    scope: &'a str,
-    location: &'a str,
-    kind: &'a str,
-    id: &'a str,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CloudResourceRef<'a> {
+        provider: CloudProvider => take,
+        partition: Partition => take,
+        scope: &'a str => take,
+        location: &'a str => take,
+        kind: &'a str => take,
+        id: &'a str => take,
+    }
 }
 
 impl<'a> PartialOrd for CloudResourceRef<'a> {
@@ -162,15 +164,6 @@ impl<'a> CloudResourceRef<'a> {
             kind,
             id,
         }
-    }
-
-    read_fields! {
-        take partition: Partition;
-        take provider: CloudProvider;
-        take scope: &'a str;
-        take location: &'a str;
-        take kind: &'a str;
-        take id: &'a str;
     }
 
     pub(crate) fn from_legacy_parts(

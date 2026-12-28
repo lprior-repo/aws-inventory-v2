@@ -84,13 +84,15 @@ impl<'a> SubjectFieldSource<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScopeCoverageSource<'a> {
-    scope: &'a ScopeKey,
-    outcome: ScopeOutcome,
-    sweep_digest: [u8; 32],
-    observed_at_ms: i64,
-    last_complete_at_ms: Option<i64>,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ScopeCoverageSource<'a> {
+        scope: &'a ScopeKey => value &ScopeKey,
+        outcome: ScopeOutcome => value,
+        sweep_digest: [u8; 32],
+        observed_at_ms: i64 => value,
+        last_complete_at_ms: Option<i64> => value,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,11 +144,6 @@ impl<'a> ScopeCoverageSource<'a> {
         })
     }
 
-    read_fields! {
-        value scope: &ScopeKey;
-        value outcome: ScopeOutcome;
-    }
-
     fn matches_sweep(&self, sweep_digest: &[u8; 32]) -> bool {
         self.sweep_digest == *sweep_digest
     }
@@ -162,11 +159,6 @@ impl<'a> ScopeCoverageSource<'a> {
             latest.observed_at_ms,
             latest.last_complete_at_ms,
         )
-    }
-
-    read_fields! {
-        value observed_at_ms: i64;
-        value last_complete_at_ms: Option<i64>;
     }
 }
 

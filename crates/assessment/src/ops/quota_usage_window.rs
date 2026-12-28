@@ -10,10 +10,12 @@ mod decision;
 #[cfg(kani)]
 mod proofs;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UtcWindow {
-    start: OffsetDateTime,
-    end: OffsetDateTime,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct UtcWindow {
+        start: OffsetDateTime => value,
+        end: OffsetDateTime => value,
+    }
 }
 
 impl UtcWindow {
@@ -29,27 +31,19 @@ impl UtcWindow {
             .ok_or(QuotaUsageWindowError::UtcConversionOutOfRange)?;
         Ok(Self { start, end })
     }
-
-    read_fields! {
-        value start: OffsetDateTime;
-        value end: OffsetDateTime;
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QuotaUsagePoint {
-    timestamp: OffsetDateTime,
-    usage: Option<QuotaQuantity>,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct QuotaUsagePoint {
+        timestamp: OffsetDateTime => const_value,
+        usage: Option<QuotaQuantity> => const_value,
+    }
 }
 
 impl QuotaUsagePoint {
     pub const fn new(timestamp: OffsetDateTime, usage: Option<QuotaQuantity>) -> Self {
         Self { timestamp, usage }
-    }
-
-    read_fields! {
-        const_value timestamp: OffsetDateTime;
-        const_value usage: Option<QuotaQuantity>;
     }
 }
 
@@ -63,11 +57,13 @@ pub enum QuotaUsageWindowError {
     Allocation,
 }
 
-#[derive(Debug)]
-pub struct QuotaUsageWindow<'a> {
-    window: UtcWindow,
-    unit: &'a QuotaUnit,
-    selected: Vec<decision::IndexedRow<'a, QuotaUsagePoint>>,
+record! {
+    #[derive(Debug)]
+    pub struct QuotaUsageWindow<'a> {
+        window: UtcWindow => const_borrow &UtcWindow,
+        unit: &'a QuotaUnit => const_value,
+        selected: Vec<decision::IndexedRow<'a, QuotaUsagePoint>>,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -110,11 +106,6 @@ impl<'rows, 'points> Iterator for ObservationIter<'rows, 'points> {
 }
 
 impl<'a> QuotaUsageWindow<'a> {
-    read_fields! {
-        const_borrow window: &UtcWindow;
-        const_value unit: &'a QuotaUnit;
-    }
-
     pub fn observation_count(&self) -> usize {
         self.selected.len()
     }

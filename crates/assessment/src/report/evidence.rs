@@ -29,10 +29,12 @@ pub struct EvidenceAnchor(pub(crate) EvidenceReference);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EvidenceLabel(pub(crate) EvidenceReference);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EvidenceLink {
-    anchor: EvidenceAnchor,
-    label: EvidenceLabel,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct EvidenceLink {
+        anchor: EvidenceAnchor => const_take,
+        label: EvidenceLabel => const_take,
+    }
 }
 
 impl EvidenceAnchor {
@@ -44,13 +46,6 @@ impl EvidenceAnchor {
 impl EvidenceLabel {
     pub const fn reference(self) -> EvidenceReference {
         self.0
-    }
-}
-
-impl EvidenceLink {
-    read_fields! {
-        const_take anchor: EvidenceAnchor;
-        const_take label: EvidenceLabel;
     }
 }
 
@@ -67,11 +62,13 @@ pub enum EvidenceResolution {
     Unresolved,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EvidenceReferenceRecord {
-    anchor: EvidenceAnchor,
-    reference: EvidenceReference,
-    resolution: EvidenceResolution,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct EvidenceReferenceRecord {
+        anchor: EvidenceAnchor => const_take,
+        reference: EvidenceReference => const_take,
+        resolution: EvidenceResolution => const_take,
+    }
 }
 
 fn evidence_reference_slot(report: &EvidenceReport, reference: EvidenceReference) -> Option<usize> {
@@ -128,14 +125,6 @@ impl EvidenceLink {
     }
 }
 
-impl EvidenceReferenceRecord {
-    read_fields! {
-        const_take anchor: EvidenceAnchor;
-        const_take reference: EvidenceReference;
-        const_take resolution: EvidenceResolution;
-    }
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FindingEvidence {
@@ -185,38 +174,44 @@ impl FindingEvidence {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Debug, PartialEq, Eq)]
-pub struct EvidenceReport {
-    findings: Vec<FindingEvidence>,
-    anchors: Vec<EvidenceAnchor>,
-    coverage: EvidenceCoverage,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct EvidenceReport {
+        findings: Vec<FindingEvidence> => borrow &[FindingEvidence],
+        anchors: Vec<EvidenceAnchor>,
+        coverage: EvidenceCoverage => borrow &EvidenceCoverage,
+    }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct EvidenceCoverage {
-    complete: bool,
-    partial: bool,
-    unknown: bool,
-    unavailable: bool,
-    sections: Vec<EvidenceSectionCoverage>,
-    historical_sections_omitted: usize,
-    scope: EvidenceCoverageScope,
-    render_scope: EvidenceRenderScope,
+record! {
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct EvidenceCoverage {
+        complete: bool,
+        partial: bool,
+        unknown: bool,
+        unavailable: bool,
+        sections: Vec<EvidenceSectionCoverage> => borrow &[EvidenceSectionCoverage],
+        historical_sections_omitted: usize => const_value,
+        scope: EvidenceCoverageScope => const_value,
+        render_scope: EvidenceRenderScope => const_value,
+    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EvidenceSectionCoverage {
-    status: SectionStatus,
-    complete: bool,
-    findings: usize,
-    eligible_known: bool,
-    defaults_known: bool,
-    scopes_known: bool,
-    unknown_resources: u32,
-    partial_scopes: u32,
-    unavailable_scopes: u32,
-    unknown_scopes: u32,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct EvidenceSectionCoverage {
+        status: SectionStatus => const_take,
+        complete: bool,
+        findings: usize,
+        eligible_known: bool => const_take,
+        defaults_known: bool => const_take,
+        scopes_known: bool => const_take,
+        unknown_resources: u32 => const_take,
+        partial_scopes: u32 => const_take,
+        unavailable_scopes: u32 => const_take,
+        unknown_scopes: u32 => const_take,
+    }
 }
 
 impl EvidenceSectionCoverage {
@@ -226,17 +221,6 @@ impl EvidenceSectionCoverage {
 
     pub const fn finding_count(self) -> usize {
         self.findings
-    }
-
-    read_fields! {
-        const_take status: SectionStatus;
-        const_take eligible_known: bool;
-        const_take defaults_known: bool;
-        const_take scopes_known: bool;
-        const_take unknown_resources: u32;
-        const_take partial_scopes: u32;
-        const_take unavailable_scopes: u32;
-        const_take unknown_scopes: u32;
     }
 }
 
@@ -324,13 +308,6 @@ impl EvidenceCoverage {
             && !self.unknown
             && !self.unavailable
             && self.historical_sections_omitted == 0
-    }
-
-    read_fields! {
-        borrow sections: &[EvidenceSectionCoverage];
-        const_value historical_sections_omitted: usize;
-        const_value render_scope: EvidenceRenderScope;
-        const_value scope: EvidenceCoverageScope;
     }
 }
 
@@ -479,11 +456,6 @@ impl EvidenceReport {
         render_scope: EvidenceRenderScope,
     ) -> Result<String, EvidenceReportError> {
         render_report(&Self::from_view_with_scope(view, render_scope)?)
-    }
-
-    read_fields! {
-        borrow coverage: &EvidenceCoverage;
-        borrow findings: &[FindingEvidence];
     }
 
     pub fn find_finding(

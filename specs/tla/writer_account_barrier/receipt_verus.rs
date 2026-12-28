@@ -1,7 +1,6 @@
 use vstd::prelude::*;
 
 verus! {
-    // First sampled poll only, with no competing timeout/cancel.
     fn inspect(target: usize, uncertain: bool, _unrelated_pending: bool) -> (code: u8)
         ensures
             (code == 0) <==> (target > 0),
@@ -14,7 +13,6 @@ verus! {
     }
 }
 
-// Native-only output adapter; the verified function has no calls into it.
 fn main() {
     for n in 0..=2 {
         for u in [true, false] {

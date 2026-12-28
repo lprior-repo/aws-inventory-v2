@@ -70,11 +70,13 @@ inventory_subjects! {
     Stacks => (20, 200, "aws::cloudformation::stack", "AWS::CloudFormation::Stack"),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SubjectFieldPath {
-    subject: Subject,
-    path: Box<[FieldId]>,
-    extractor: StateExtractor,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct SubjectFieldPath {
+        subject: Subject => const_value,
+        path: Box<[FieldId]> => borrow &[FieldId],
+        extractor: StateExtractor,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,11 +219,6 @@ impl SubjectFieldPath {
             },
         }
     }
-
-    read_fields! {
-        const_value subject: Subject;
-        borrow path: &[FieldId];
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,49 +235,36 @@ pub enum CapturedCoverage {
     Unknown(CoverageFailure),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapturedScope {
-    account: AccountId,
-    region: Region,
-    kind: Kind,
-    coverage: CapturedCoverage,
-}
-
-impl CapturedScope {
-    new_from_fields!(pub (account: AccountId, region: Region, kind: Kind, coverage: CapturedCoverage));
-
-    read_fields! {
-        borrow account: &AccountId;
-        borrow region: &Region;
-        borrow kind: &Kind;
-        const_value coverage: CapturedCoverage;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapturedScope {
+        @new(pub);
+        account: AccountId => borrow &AccountId,
+        region: Region => borrow &Region,
+        kind: Kind => borrow &Kind,
+        coverage: CapturedCoverage => const_value,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapturedResource {
-    key: ResourceKey,
-    record: Record,
-    detail: CapturedDetail,
-}
-
-impl CapturedResource {
-    new_from_fields!(pub (key: ResourceKey, record: Record, detail: CapturedDetail));
-
-    read_fields! {
-        borrow key: &ResourceKey;
-        borrow record: &Record;
-        const_value detail: CapturedDetail;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapturedResource {
+        @new(pub);
+        key: ResourceKey => borrow &ResourceKey,
+        record: Record => borrow &Record,
+        detail: CapturedDetail => const_value,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapturedInventory {
-    contract: NativeReadContract,
-    schemas: Vec<Arc<KindSchema>>,
-    subject_fields: Vec<SubjectFieldPath>,
-    scopes: Vec<CapturedScope>,
-    resources: Vec<CapturedResource>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CapturedInventory {
+        contract: NativeReadContract => borrow &NativeReadContract,
+        schemas: Vec<Arc<KindSchema>> => borrow &[Arc<KindSchema>],
+        subject_fields: Vec<SubjectFieldPath> => borrow &[SubjectFieldPath],
+        scopes: Vec<CapturedScope> => borrow &[CapturedScope],
+        resources: Vec<CapturedResource> => borrow &[CapturedResource],
+    }
 }
 
 impl CapturedInventory {
@@ -306,14 +290,6 @@ impl CapturedInventory {
             resources,
         })
     }
-
-    read_fields! {
-        borrow contract: &NativeReadContract;
-        borrow schemas: &[Arc<KindSchema>];
-        borrow subject_fields: &[SubjectFieldPath];
-        borrow scopes: &[CapturedScope];
-        borrow resources: &[CapturedResource];
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,22 +298,14 @@ pub enum ScopeStatus {
     Unknown(CoverageFailure),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScopeCoverage {
-    account: AccountId,
-    region: Region,
-    kind: Kind,
-    status: ScopeStatus,
-}
-
-impl ScopeCoverage {
-    new_from_fields!(pub (account: AccountId, region: Region, kind: Kind, status: ScopeStatus));
-
-    read_fields! {
-        borrow account: &AccountId;
-        borrow region: &Region;
-        borrow kind: &Kind;
-        const_value status: ScopeStatus;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ScopeCoverage {
+        @new(pub);
+        account: AccountId => borrow &AccountId,
+        region: Region => borrow &Region,
+        kind: Kind => borrow &Kind,
+        status: ScopeStatus => const_value,
     }
 }
 
@@ -388,10 +356,12 @@ impl Projection {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BoundProjection {
-    tables: SnapshotTables,
-    coverage: CoverageReport,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct BoundProjection {
+        tables: SnapshotTables => const_borrow &SnapshotTables,
+        coverage: CoverageReport => const_borrow &CoverageReport,
+    }
 }
 
 impl BoundProjection {
@@ -417,11 +387,6 @@ impl BoundProjection {
                 Err(LibraryRunError::CoverageIncomplete)
             }
         }
-    }
-
-    read_fields! {
-        const_borrow tables: &SnapshotTables;
-        const_borrow coverage: &CoverageReport;
     }
 }
 
@@ -599,7 +564,7 @@ pub enum ProjectionError {
     Record(#[from] RecordError),
 }
 
-reserve_error!(ProjectionError => Allocation);
+map_failure!(std::collections::TryReserveError => ProjectionError::Allocation);
 
 impl From<decision::ScopeLookupError> for ProjectionError {
     fn from(error: decision::ScopeLookupError) -> Self {

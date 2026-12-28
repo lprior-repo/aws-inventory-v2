@@ -35,20 +35,13 @@ pub enum StackListEvidence<'a> {
     },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct StackCoverage<'a> {
-    region: &'a Region,
-    state: CoverageState,
-    coverage_class: CoverageClass,
-    reason_code: ReasonCode,
-}
-
-impl StackCoverage<'_> {
-    read_fields! {
-        value region: &Region;
-        value state: CoverageState;
-        value coverage_class: CoverageClass;
-        value reason_code: ReasonCode;
+record! {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct StackCoverage<'a> {
+        region: &'a Region => value &Region,
+        state: CoverageState => value,
+        coverage_class: CoverageClass => value,
+        reason_code: ReasonCode => value,
     }
 }
 

@@ -103,7 +103,7 @@ pub enum FactError {
     },
 }
 
-reserve_error!(FactError => AllocationFailed);
+map_failure!(std::collections::TryReserveError => FactError::AllocationFailed);
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

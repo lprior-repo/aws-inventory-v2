@@ -41,14 +41,16 @@ pub struct SnapshotManifest<'snapshot, 'file> {
     pub frames: &'snapshot [s01::SectionFrame],
 }
 
-#[derive(Debug)]
-pub struct Snapshot<'a> {
-    directory: s01::SectionDirectory,
-    identity: SnapshotIdentity<'a>,
-    finished_at_ms: i64,
-    sweep: Arc<SweepSnapshot>,
-    generation: [u8; 32],
-    sections: [Option<VerifiedSection<'a>>; s01::MAX_SECTIONS],
+record! {
+    #[derive(Debug)]
+    pub struct Snapshot<'a> {
+        directory: s01::SectionDirectory,
+        identity: SnapshotIdentity<'a> => borrow &SnapshotIdentity<'a>,
+        finished_at_ms: i64 => value,
+        sweep: Arc<SweepSnapshot>,
+        generation: [u8; 32] => const_value,
+        sections: [Option<VerifiedSection<'a>>; s01::MAX_SECTIONS],
+    }
 }
 
 impl<'a> Snapshot<'a> {
@@ -71,12 +73,6 @@ impl<'a> Snapshot<'a> {
             finished_at_ms: self.finished_at_ms,
             frames: self.directory.frames(),
         }
-    }
-
-    read_fields! {
-        borrow identity: &SnapshotIdentity<'a>;
-        value finished_at_ms: i64;
-        const_value generation: [u8; 32];
     }
 
     pub fn section(&self, kind: s01::SectionKind) -> Option<VerifiedSection<'a>> {

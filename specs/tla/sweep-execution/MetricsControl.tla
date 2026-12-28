@@ -5,8 +5,6 @@ CONSTANTS Workers, ProgressEnabled, ChannelCapacity, MaxCounter, Times, Saturati
 
 SenderStates == {"Disabled", "Open", "Closed"}
 Events == {"Started", "Scope", "Page", "Queue", "Finished"}
-\* Rust uses u64::MAX to distinguish an unset timestamp from a valid 0 ms.
-\* The model uses a value outside all elapsed-time samples.
 NoTime == -1
 TimeValues == {NoTime} \cup Times
 PhaseSlots == {"first-request", "last-response", "final-commit", "exit"}
@@ -76,8 +74,6 @@ FirstRequest(t) ==
                     phaseReady, responseSamples, commitSamples, counters,
                     scopeWall, scopePages, scopeRetries>>
 
-\* call.rs::send_attempt marks a request before awaiting its response.
-\* A commit is allowed independently, including local page processing.
 SampleAllowed(slot, t) ==
     IF slot = "last-response"
     THEN \E sent \in requestSamples : sent <= t
@@ -111,8 +107,6 @@ LatestNoChange(slot, t) ==
                     phaseReady, phaseSlots, requestSamples, commitSamples,
                     counters, scopeWall, scopePages, scopeRetries>>
 
-\* finished() follows the awaited drain. A monotonic elapsed sample
-\* cannot predate any clock observation made by a settled worker.
 ExitStamp(t) == t
 StaleExitStamp(t) == Minimum(Times)
 ExitCollection(t) ==
@@ -352,8 +346,6 @@ FairSpec == Spec
     /\ WF_vars(FinishBegin)
     /\ WF_vars(FinishSendQueued \/ FinishSendDropped \/ FinishSendClosed)
     /\ WF_vars(FinishReadBack)
-\* Component checks share the exact actions above. Each omits steps that
-\* stutter on its observations. See README for the projection argument.
 ProgressSpec ==
     /\ Init /\ [][BeginCollection \/ ProgressStep]_vars
     /\ WF_vars(FinishSendQueued \/ FinishSendDropped \/ FinishSendClosed)

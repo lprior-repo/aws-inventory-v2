@@ -99,45 +99,28 @@ impl EvidenceCoverage {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApplicationEvidenceGap {
-    resource: ResourceKey,
-    source: ApplicationEvidenceSource,
-    coverage: EvidenceCoverage,
-}
-
-impl ApplicationEvidenceGap {
-    read_fields! {
-        borrow resource: &ResourceKey;
-        const_value source: ApplicationEvidenceSource;
-        const_value coverage: EvidenceCoverage;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ApplicationEvidenceGap {
+        resource: ResourceKey => borrow &ResourceKey,
+        source: ApplicationEvidenceSource => const_value,
+        coverage: EvidenceCoverage => const_value,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CatalogEntry {
-    catalog_id: ServiceCatalogId,
-    service_id: ServiceId,
-    application_id: ApplicationId,
-    environment_id: Option<EnvironmentId>,
-    source_ref: SourceRef,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CatalogEntry {
+        @new(pub);
+        catalog_id: ServiceCatalogId => borrow &ServiceCatalogId,
+        service_id: ServiceId => borrow &ServiceId,
+        application_id: ApplicationId => borrow &ApplicationId,
+        environment_id: Option<EnvironmentId>,
+        source_ref: SourceRef,
+    }
 }
 
 impl CatalogEntry {
-    new_from_fields!(pub (
-        catalog_id: ServiceCatalogId,
-        service_id: ServiceId,
-        application_id: ApplicationId,
-        environment_id: Option<EnvironmentId>,
-        source_ref: SourceRef,
-    ));
-
-    read_fields! {
-        borrow catalog_id: &ServiceCatalogId;
-        borrow service_id: &ServiceId;
-        borrow application_id: &ApplicationId;
-    }
-
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
     }
@@ -147,11 +130,13 @@ impl CatalogEntry {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ServiceCatalogRef {
-    catalog_id: ServiceCatalogId,
-    entries: Box<[CatalogEntry]>,
-    coverage: CatalogCoverage,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ServiceCatalogRef {
+        catalog_id: ServiceCatalogId => borrow &ServiceCatalogId,
+        entries: Box<[CatalogEntry]> => borrow &[CatalogEntry],
+        coverage: CatalogCoverage => const_value,
+    }
 }
 
 impl ServiceCatalogRef {
@@ -173,25 +158,21 @@ impl ServiceCatalogRef {
         })
     }
 
-    read_fields! {
-        borrow catalog_id: &ServiceCatalogId;
-        borrow entries: &[CatalogEntry];
-        const_value coverage: CatalogCoverage;
-    }
-
     fn contains(&self, candidate: &CatalogEntry) -> bool {
         self.entries.iter().any(|entry| entry == candidate)
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApprovedMapping {
-    mapping_id: String,
-    application_id: ApplicationId,
-    service_id: ServiceId,
-    environment_id: Option<EnvironmentId>,
-    source_ref: SourceRef,
-    verified: bool,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ApprovedMapping {
+        mapping_id: String => borrow &str,
+        application_id: ApplicationId => borrow &ApplicationId,
+        service_id: ServiceId => borrow &ServiceId,
+        environment_id: Option<EnvironmentId>,
+        source_ref: SourceRef => borrow &SourceRef,
+        verified: bool => const_value,
+    }
 }
 
 impl ApprovedMapping {
@@ -216,30 +197,21 @@ impl ApprovedMapping {
         })
     }
 
-    read_fields! {
-        borrow mapping_id: &str;
-        borrow application_id: &ApplicationId;
-        borrow service_id: &ServiceId;
-    }
-
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
     }
-
-    read_fields! {
-        borrow source_ref: &SourceRef;
-        const_value verified: bool;
-    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StackRelationship {
-    stack_id: String,
-    application_id: ApplicationId,
-    service_id: ServiceId,
-    environment_id: Option<EnvironmentId>,
-    resources: Box<[ResourceKey]>,
-    source_ref: SourceRef,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct StackRelationship {
+        stack_id: String => borrow &str,
+        application_id: ApplicationId => borrow &ApplicationId,
+        service_id: ServiceId => borrow &ServiceId,
+        environment_id: Option<EnvironmentId>,
+        resources: Box<[ResourceKey]> => borrow &[ResourceKey],
+        source_ref: SourceRef => borrow &SourceRef,
+    }
 }
 
 impl StackRelationship {
@@ -276,19 +248,8 @@ impl StackRelationship {
         })
     }
 
-    read_fields! {
-        borrow stack_id: &str;
-        borrow application_id: &ApplicationId;
-        borrow service_id: &ServiceId;
-    }
-
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
-    }
-
-    read_fields! {
-        borrow resources: &[ResourceKey];
-        borrow source_ref: &SourceRef;
     }
 }
 
@@ -327,15 +288,17 @@ impl StackRelationEvidence {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApplicationMembershipInput {
-    resource: ResourceKey,
-    service_name: String,
-    catalog_entries: Box<[CatalogEntry]>,
-    approved_mappings: Box<[ApprovedMapping]>,
-    stack_relations: Box<[StackRelationEvidence]>,
-    mapping_coverage: EvidenceCoverage,
-    stack_coverage: EvidenceCoverage,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ApplicationMembershipInput {
+        resource: ResourceKey => borrow &ResourceKey,
+        service_name: String => borrow &str,
+        catalog_entries: Box<[CatalogEntry]>,
+        approved_mappings: Box<[ApprovedMapping]>,
+        stack_relations: Box<[StackRelationEvidence]>,
+        mapping_coverage: EvidenceCoverage,
+        stack_coverage: EvidenceCoverage,
+    }
 }
 
 impl ApplicationMembershipInput {
@@ -368,11 +331,6 @@ impl ApplicationMembershipInput {
             mapping_coverage,
             stack_coverage,
         })
-    }
-
-    read_fields! {
-        borrow resource: &ResourceKey;
-        borrow service_name: &str;
     }
 }
 
@@ -415,29 +373,25 @@ impl ApplicationProvenance {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApplicationMember {
-    resource: ResourceKey,
-    region: String,
-    provenance: ApplicationProvenance,
-}
-
-impl ApplicationMember {
-    read_fields! {
-        borrow resource: &ResourceKey;
-        borrow region: &str;
-        borrow provenance: &ApplicationProvenance;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ApplicationMember {
+        resource: ResourceKey => borrow &ResourceKey,
+        region: String => borrow &str,
+        provenance: ApplicationProvenance => borrow &ApplicationProvenance,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApplicationGroup {
-    application_id: ApplicationId,
-    environment_id: Option<EnvironmentId>,
-    service_id: ServiceId,
-    members: Box<[ApplicationMember]>,
-    provenance: Box<[ApplicationProvenance]>,
-    member_provenance: Box<[(ResourceKey, Box<[ApplicationProvenance]>)]>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ApplicationGroup {
+        application_id: ApplicationId,
+        environment_id: Option<EnvironmentId>,
+        service_id: ServiceId => borrow &ServiceId,
+        members: Box<[ApplicationMember]> => borrow &[ApplicationMember],
+        provenance: Box<[ApplicationProvenance]> => borrow &[ApplicationProvenance],
+        member_provenance: Box<[(ResourceKey, Box<[ApplicationProvenance]>)]>,
+    }
 }
 
 impl ApplicationGroup {
@@ -447,12 +401,6 @@ impl ApplicationGroup {
 
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
-    }
-
-    read_fields! {
-        borrow service_id: &ServiceId;
-        borrow members: &[ApplicationMember];
-        borrow provenance: &[ApplicationProvenance];
     }
 
     pub fn provenance_for(&self, resource: &ResourceKey) -> &[ApplicationProvenance] {
@@ -470,12 +418,14 @@ impl ApplicationGroup {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ApplicationCandidateRef {
-    application_id: ApplicationId,
-    environment_id: Option<EnvironmentId>,
-    service_id: ServiceId,
-    provenance: ApplicationProvenance,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct ApplicationCandidateRef {
+        application_id: ApplicationId,
+        environment_id: Option<EnvironmentId>,
+        service_id: ServiceId => borrow &ServiceId,
+        provenance: ApplicationProvenance => borrow &ApplicationProvenance,
+    }
 }
 
 impl ApplicationCandidateRef {
@@ -485,11 +435,6 @@ impl ApplicationCandidateRef {
 
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
-    }
-
-    read_fields! {
-        borrow service_id: &ServiceId;
-        borrow provenance: &ApplicationProvenance;
     }
 }
 
@@ -529,16 +474,18 @@ pub enum ApplicationRejection {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ApplicationGroupingOutcome {
-    groups: Box<[ApplicationGroup]>,
-    rejected: Box<[ApplicationRejection]>,
-    unknown: Box<[ResourceKey]>,
-    evaluated_resources: Box<[ResourceKey]>,
-    group_indices: Box<[Option<usize>]>,
-    conflicting_resources: Box<[ResourceKey]>,
-    evidence_gaps: Box<[ApplicationEvidenceGap]>,
-    catalog_coverage: CatalogCoverage,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ApplicationGroupingOutcome {
+        groups: Box<[ApplicationGroup]> => borrow &[ApplicationGroup],
+        rejected: Box<[ApplicationRejection]> => borrow &[ApplicationRejection],
+        unknown: Box<[ResourceKey]> => borrow &[ResourceKey],
+        evaluated_resources: Box<[ResourceKey]> => borrow &[ResourceKey],
+        group_indices: Box<[Option<usize>]>,
+        conflicting_resources: Box<[ResourceKey]>,
+        evidence_gaps: Box<[ApplicationEvidenceGap]> => borrow &[ApplicationEvidenceGap],
+        catalog_coverage: CatalogCoverage => borrow &CatalogCoverage,
+    }
 }
 
 impl ApplicationGroupingOutcome {
@@ -553,11 +500,6 @@ impl ApplicationGroupingOutcome {
         let resource_index = self.evaluated_resources.binary_search(resource).ok()?;
         let group_index = self.group_indices.get(resource_index).copied().flatten()?;
         self.groups.get(group_index)
-    }
-
-    read_fields! {
-        borrow evaluated_resources: &[ResourceKey];
-        borrow catalog_coverage: &CatalogCoverage;
     }
 
     pub fn classify_members<'a>(
@@ -669,13 +611,6 @@ impl ApplicationGroupingOutcome {
                     resources.iter().any(|rejected| rejected == resource)
                 }
             })
-    }
-
-    read_fields! {
-        borrow groups: &[ApplicationGroup];
-        borrow rejected: &[ApplicationRejection];
-        borrow unknown: &[ResourceKey];
-        borrow evidence_gaps: &[ApplicationEvidenceGap];
     }
 }
 

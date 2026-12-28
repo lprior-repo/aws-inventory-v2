@@ -142,14 +142,23 @@ impl DagView {
             self.presentation.relationships(),
         );
         let dense = self.presentation.relationships() && labels.len() > DENSE_EDGES;
-        let selected_small = self.selection.is_some_and(|selected| {
-            labels
-                .iter()
-                .filter(|label| label.from == selected || label.to == selected)
-                .count()
-                <= SELECTED_LABEL_EDGES
-        });
         let grid = self.graph.grid_layout();
+        if (grid && self.highlight_pair.is_none() && self.hover.is_none())
+            || (dense && self.selection.is_none() && self.hover.is_none())
+        {
+            self.relation_chips = chips;
+            return;
+        }
+        let selected_small = dense
+            && self.selection.is_some_and(|selected| {
+                labels
+                    .iter()
+                    .filter(|label| label.from == selected || label.to == selected)
+                    .take(SELECTED_LABEL_EDGES + 1)
+                    .count()
+                    <= SELECTED_LABEL_EDGES
+            });
+        let mut last_fit: Option<(&str, FittedText)> = None;
         for (index, label) in labels.iter().enumerate() {
             if chips.len() >= MAX_EDGE_LABELS {
                 break;
@@ -195,7 +204,14 @@ impl DagView {
             if !edge_box(from, to).intersects(visible) {
                 continue;
             }
-            let text = text_fit::measure(&self.draw_text, cx, &label.text, max_text);
+            let text = match last_fit {
+                Some((previous, fit)) if previous == label.text.as_str() => fit,
+                _ => {
+                    let fit = text_fit::measure(&self.draw_text, cx, &label.text, max_text);
+                    last_fit = Some((&label.text, fit));
+                    fit
+                }
+            };
             if text.fit == LabelFit::Hidden {
                 continue;
             }

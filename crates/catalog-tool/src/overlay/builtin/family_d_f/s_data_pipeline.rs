@@ -12,12 +12,10 @@ service_policy! {
         GetPipelineDefinition => Content,
         EvaluateExpression => Content,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    ActivatePipeline, AddTags, CreatePipeline, DeactivatePipeline, DeletePipeline, DescribeObjects,
-    DescribePipelines, PollForTask, PutPipelineDefinition, QueryObjects, RemoveTags,
-    ReportTaskProgress, ReportTaskRunnerHeartbeat, SetStatus, SetTaskStatus,
-    ValidatePipelineDefinition,
+    model [
+        ActivatePipeline, AddTags, CreatePipeline, DeactivatePipeline, DeletePipeline, DescribeObjects,
+        DescribePipelines, PollForTask, PutPipelineDefinition, QueryObjects, RemoveTags,
+        ReportTaskProgress, ReportTaskRunnerHeartbeat, SetStatus, SetTaskStatus,
+        ValidatePipelineDefinition,
+    ]
 }

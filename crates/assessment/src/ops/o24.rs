@@ -28,11 +28,13 @@ pub const MAX_SUPPORT_EVIDENCE_ID_BYTES: usize = MAX_SOURCE_ID_BYTES;
 
 pub use decision::EnrollmentState;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SupportEnrollment<'a> {
-    deployment: &'a RdsDeployment<'a>,
-    state: EnrollmentState,
-    source_id: &'a str,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SupportEnrollment<'a> {
+        deployment: &'a RdsDeployment<'a>,
+        state: EnrollmentState => const_take,
+        source_id: &'a str => const_take,
+    }
 }
 
 impl<'a> SupportEnrollment<'a> {
@@ -48,11 +50,6 @@ impl<'a> SupportEnrollment<'a> {
             source_id,
         })
     }
-
-    read_fields! {
-        const_take state: EnrollmentState;
-        const_take source_id: &'a str;
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,24 +58,15 @@ pub enum ExtendedSupportTier {
     YearThree,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SupportTierWindow<'a> {
-    tier: ExtendedSupportTier,
-    start: PriceInstant,
-    end: PriceInstant,
-    usage_type: &'a str,
-    source_id: &'a str,
-    item: SupportRateItem<'a>,
-}
-
-impl SupportTierWindow<'_> {
-    read_fields! {
-        const_value item: SupportRateItem<'_>;
-        const_value tier: ExtendedSupportTier;
-        const_value start: PriceInstant;
-        const_value end: PriceInstant;
-        const_value usage_type: &str;
-        const_value source_id: &str;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SupportTierWindow<'a> {
+        tier: ExtendedSupportTier => const_value,
+        start: PriceInstant => const_value,
+        end: PriceInstant => const_value,
+        usage_type: &'a str => const_value &str,
+        source_id: &'a str => const_value &str,
+        item: SupportRateItem<'a> => const_value SupportRateItem<'_>,
     }
 }
 
@@ -113,18 +101,15 @@ impl<'a> SupportTierWindow<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SupportUsageWindow {
-    start: PriceInstant,
-    end: PriceInstant,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SupportUsageWindow {
+        start: PriceInstant => const_take,
+        end: PriceInstant => const_take,
+    }
 }
 
 impl SupportUsageWindow {
-    read_fields! {
-        const_take start: PriceInstant;
-        const_take end: PriceInstant;
-    }
-
     pub fn new(start: PriceInstant, end: PriceInstant) -> Result<Self, AssessmentInputError> {
         if start >= end {
             return Err(AssessmentInputError::InvalidInterval);
@@ -356,16 +341,11 @@ pub struct SupportCharge<'a> {
     pub tier_source_id: &'a str,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExtendedSupportCost<'a> {
-    total: Money,
-    charges: Vec<SupportCharge<'a>>,
-}
-
-impl ExtendedSupportCost<'_> {
-    read_fields! {
-        const_value total: Money;
-        borrow charges: &[SupportCharge<'_>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ExtendedSupportCost<'a> {
+        total: Money => const_value,
+        charges: Vec<SupportCharge<'a>> => borrow &[SupportCharge<'_>],
     }
 }
 

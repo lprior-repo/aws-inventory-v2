@@ -436,6 +436,7 @@ async fn reserve_batch(
         && (slots.primary().available_permits() == 0
             || slots.waiting.load(Ordering::Relaxed) != 0))
         .then(|| Waiting::register(slots));
+    let waiting = &slots.waiting;
     let slots = slots.primary();
     let mut permit = tokio::select! {
         biased;
@@ -456,15 +457,22 @@ async fn reserve_batch(
     }
     let missing = target.saturating_sub(permit.num_permits());
     if missing != 0 && queued.is_none() && !coalesce.is_zero() {
-        let missing = u32::try_from(missing)
+        let needed = u32::try_from(missing)
             .map_err(|_| SweepError::Operation("fleet admission count overflow"))?;
-        tokio::select! {
+        let result = tokio::select! {
             biased;
             () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
-            more = tokio::time::timeout(coalesce, Arc::clone(slots).acquire_many_owned(missing)) => {
-                if let Ok(Ok(more)) = more {
-                    permit.merge(more);
-                }
+            more = tokio::time::timeout(coalesce, Arc::clone(slots).acquire_many_owned(needed)) => more,
+        };
+        if let Ok(Ok(more)) = result {
+            permit.merge(more);
+        } else if result.is_err() && waiting.load(Ordering::Relaxed) == 0 {
+            let available = slots.available_permits().min(missing);
+            if available != 0
+                && let Ok(count) = u32::try_from(available)
+                && let Ok(more) = Arc::clone(slots).try_acquire_many_owned(count)
+            {
+                permit.merge(more);
             }
         }
     }
@@ -671,6 +679,27 @@ mod tests {
             drop(reservation);
             assert_eq!(slots.available_permits(), capacity);
         }
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timed_out_batch_uses_partial_releases_without_extending_the_window()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = PageSlots::new(8);
+        let mut held = Arc::clone(slots.primary()).acquire_many_owned(7).await?;
+        let released = held.split(3).ok_or("missing held permits")?;
+        let executor = ApiExecutor::new(ExecutorConfig::default())?;
+        let start = tokio::time::Instant::now();
+        let (reservation, ()) = tokio::join!(reserve(Some(&slots), 8, &executor), async move {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            drop(released);
+        });
+        let reservation = reservation?;
+        assert_eq!(start.elapsed(), CLAIM_COALESCE);
+        assert_eq!(reservation.count, 4);
+        assert_eq!(slots.available_permits(), 0);
+        drop((reservation, held));
+        assert_eq!(slots.available_permits(), 8);
         Ok(())
     }
 

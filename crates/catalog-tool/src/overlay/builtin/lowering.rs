@@ -214,13 +214,17 @@ macro_rules! plan {
     };
 }
 
-macro_rules! model_deferrals {
-    ($visibility:vis, $($operation:ident,)+) => {
-        $visibility const MODEL_DEFERRALS: &[&str] = &[$(stringify!($operation)),+];
+macro_rules! model_sources {
+    ($($entry:tt $(=> $source:ident)?),+ $(,)?) => {
+        pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
+            $(super::lowering::model_sources!(@row $entry $(=> $source)?)),+
+        ];
     };
+    (@row $module:ident) => { ($module::NAME, $module::MODEL_DEFERRALS) };
+    (@row $alias:literal => $module:ident) => { ($alias, $module::MODEL_DEFERRALS) };
 }
 
-pub(super) use {model_deferrals, operations, plan};
+pub(super) use {model_sources, operations, plan};
 
 macro_rules! reviewed_service {
     ($name:literal, $date:literal, $reviewer:literal;

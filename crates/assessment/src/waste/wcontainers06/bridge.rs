@@ -22,48 +22,34 @@ pub struct ClassifiedSubject<'a> {
     period: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnpricedContainersFinding {
-    check: crate::waste::wcontainers06::CheckId,
-    subject_id: String,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct UnpricedContainersFinding {
+        check: crate::waste::wcontainers06::CheckId => const_value,
+        subject_id: String => borrow &str,
+    }
 }
 
 impl UnpricedContainersFinding {
-    read_fields! {
-        const_value check: crate::waste::wcontainers06::CheckId;
-        borrow subject_id: &str;
-    }
-
     pub const fn reason(&self) -> crate::waste::wcontainers06::NotAssessedReason {
         crate::waste::wcontainers06::NotAssessedReason::MissingRate
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnknownScopeContainersFinding {
-    check: crate::waste::wcontainers06::CheckId,
-    subject_id: String,
-}
-
-impl UnknownScopeContainersFinding {
-    read_fields! {
-        const_value check: crate::waste::wcontainers06::CheckId;
-        borrow subject_id: &str;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct UnknownScopeContainersFinding {
+        check: crate::waste::wcontainers06::CheckId => const_value,
+        subject_id: String => borrow &str,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ContainersSavingsReport {
-    csv: String,
-    unpriced: Vec<UnpricedContainersFinding>,
-    unknown_scope: Vec<UnknownScopeContainersFinding>,
-}
-
-impl ContainersSavingsReport {
-    read_fields! {
-        borrow csv: &str;
-        borrow unpriced: &[UnpricedContainersFinding];
-        borrow unknown_scope: &[UnknownScopeContainersFinding];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ContainersSavingsReport {
+        csv: String => borrow &str,
+        unpriced: Vec<UnpricedContainersFinding> => borrow &[UnpricedContainersFinding],
+        unknown_scope: Vec<UnknownScopeContainersFinding> => borrow &[UnknownScopeContainersFinding],
     }
 }
 

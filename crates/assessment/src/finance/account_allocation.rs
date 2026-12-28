@@ -17,6 +17,10 @@ pub use snapshot::{
 };
 #[path = "account_allocation/decision.rs"]
 mod decision;
+#[path = "account_allocation/group.rs"]
+mod group;
+#[path = "account_allocation/period_order.rs"]
+mod period_order;
 pub use decision::AccountIdentity;
 #[cfg(inventory_verus)]
 #[path = "account_allocation/verus_proofs.rs"]
@@ -47,16 +51,18 @@ pub struct AccountChargeInput<'a> {
     pub category: ChargeCategory,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AccountCharge<'source, 'data> {
-    source_id: AccountSourceIdentity<'source>,
-    account_id: Option<&'data str>,
-    period: BillingPeriod<'data>,
-    payer_account: &'data str,
-    service: &'data str,
-    region: &'data str,
-    amount: Money,
-    category: ChargeCategory,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct AccountCharge<'source, 'data> {
+        source_id: AccountSourceIdentity<'source> => const_take,
+        account_id: Option<&'data str> => const_take,
+        period: BillingPeriod<'data> => const_take,
+        payer_account: &'data str,
+        service: &'data str,
+        region: &'data str,
+        amount: Money => const_take,
+        category: ChargeCategory => const_take,
+    }
 }
 
 impl<'data> AccountCharge<'data, 'data> {
@@ -122,14 +128,6 @@ impl<'source, 'data> AccountCharge<'source, 'data> {
             category: classify_cur_line(&line).category(),
         }
     }
-
-    read_fields! {
-        const_take source_id: AccountSourceIdentity<'source>;
-        const_take account_id: Option<&'data str>;
-        const_take period: BillingPeriod<'data>;
-        const_take amount: Money;
-        const_take category: ChargeCategory;
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
@@ -155,90 +153,52 @@ pub enum AccountAllocationError {
     Overflow,
 }
 
-reserve_error!(AccountAllocationError => AllocationFailure);
+map_failure!(std::collections::TryReserveError => AccountAllocationError::AllocationFailure);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountCategoryTotal<'data, 'source> {
-    period: BillingPeriod<'data>,
-    payer_account: &'data str,
-    service: &'data str,
-    region: &'data str,
-    currency: Currency,
-    account: AccountIdentity<'data>,
-    category: ChargeCategory,
-    amount: Money,
-    line_count: usize,
-    source_ids: Vec<AccountSourceIdentity<'source>>,
-}
-
-impl<'data, 'source> AccountCategoryTotal<'data, 'source> {
-    read_fields! {
-        const_value period: BillingPeriod<'data>;
-        const_value service: &'data str;
-        const_value region: &'data str;
-        const_value payer_account: &'data str;
-        const_value currency: Currency;
-        const_value account: AccountIdentity<'data>;
-        const_value category: ChargeCategory;
-        const_value amount: Money;
-        const_value line_count: usize;
-        borrow source_ids: &[AccountSourceIdentity<'source>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AccountCategoryTotal<'data, 'source> {
+        period: BillingPeriod<'data> => const_value,
+        payer_account: &'data str => const_value,
+        service: &'data str => const_value,
+        region: &'data str => const_value,
+        currency: Currency => const_value,
+        account: AccountIdentity<'data> => const_value,
+        category: ChargeCategory => const_value,
+        amount: Money => const_value,
+        line_count: usize => const_value,
+        source_ids: Vec<AccountSourceIdentity<'source>> => borrow &[AccountSourceIdentity<'source>],
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountTotal<'a> {
-    period: BillingPeriod<'a>,
-    payer_account: &'a str,
-    service: &'a str,
-    region: &'a str,
-    currency: Currency,
-    account: AccountIdentity<'a>,
-    amount: Money,
-    line_count: usize,
-}
-
-impl<'a> AccountTotal<'a> {
-    read_fields! {
-        const_value period: BillingPeriod<'a>;
-        const_value service: &'a str;
-        const_value region: &'a str;
-        const_value payer_account: &'a str;
-        const_value currency: Currency;
-        const_value account: AccountIdentity<'a>;
-        const_value amount: Money;
-        const_value line_count: usize;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AccountTotal<'a> {
+        period: BillingPeriod<'a> => const_value,
+        payer_account: &'a str => const_value,
+        service: &'a str => const_value,
+        region: &'a str => const_value,
+        currency: Currency => const_value,
+        account: AccountIdentity<'a> => const_value,
+        amount: Money => const_value,
+        line_count: usize => const_value,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AccountScopeTotal<'a> {
-    period: BillingPeriod<'a>,
-    payer_account: &'a str,
-    service: &'a str,
-    region: &'a str,
-    currency: Currency,
-    source_total: Money,
-    attributed_total: Money,
-    unallocated_total: Money,
-    source_line_count: usize,
-    attributed_line_count: usize,
-    unallocated_line_count: usize,
-}
-
-impl<'a> AccountScopeTotal<'a> {
-    read_fields! {
-        const_take period: BillingPeriod<'a>;
-        const_take service: &'a str;
-        const_take region: &'a str;
-        const_take payer_account: &'a str;
-        const_take currency: Currency;
-        const_take source_total: Money;
-        const_take attributed_total: Money;
-        const_take unallocated_total: Money;
-        const_take source_line_count: usize;
-        const_take attributed_line_count: usize;
-        const_take unallocated_line_count: usize;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct AccountScopeTotal<'a> {
+        period: BillingPeriod<'a> => const_take,
+        payer_account: &'a str => const_take,
+        service: &'a str => const_take,
+        region: &'a str => const_take,
+        currency: Currency => const_take,
+        source_total: Money => const_take,
+        attributed_total: Money => const_take,
+        unallocated_total: Money => const_take,
+        source_line_count: usize => const_take,
+        attributed_line_count: usize => const_take,
+        unallocated_line_count: usize => const_take,
     }
 }
 
@@ -248,20 +208,13 @@ pub enum AccountAggregationObservation {
     ObservedLines,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountCategoryTotals<'data, 'source> {
-    observation: AccountAggregationObservation,
-    categories: Vec<AccountCategoryTotal<'data, 'source>>,
-    accounts: Vec<AccountTotal<'data>>,
-    scopes: Vec<AccountScopeTotal<'data>>,
-}
-
-impl<'data, 'source> AccountCategoryTotals<'data, 'source> {
-    read_fields! {
-        const_value observation: AccountAggregationObservation;
-        borrow categories: &[AccountCategoryTotal<'data, 'source>];
-        borrow accounts: &[AccountTotal<'data>];
-        borrow scopes: &[AccountScopeTotal<'data>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AccountCategoryTotals<'data, 'source> {
+        observation: AccountAggregationObservation => const_value,
+        categories: Vec<AccountCategoryTotal<'data, 'source>> => borrow &[AccountCategoryTotal<'data, 'source>],
+        accounts: Vec<AccountTotal<'data>> => borrow &[AccountTotal<'data>],
+        scopes: Vec<AccountScopeTotal<'data>> => borrow &[AccountScopeTotal<'data>],
     }
 }
 
@@ -421,20 +374,7 @@ fn group_end<T>(
     start: usize,
     same_group: impl Fn(&T, &T) -> bool,
 ) -> Result<usize, AccountAllocationError> {
-    let first = items.get(start).ok_or(AccountAllocationError::Overflow)?;
-    let mut end = start
-        .checked_add(1)
-        .ok_or(AccountAllocationError::Overflow)?;
-    while end < items.len() {
-        let Some(next) = items.get(end) else {
-            break;
-        };
-        if !same_group(first, next) {
-            break;
-        }
-        end = end.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
-    }
-    Ok(end)
+    group::group_end(items, start, same_group).ok_or(AccountAllocationError::Overflow)
 }
 
 fn push_category<'data, 'source>(
@@ -595,14 +535,16 @@ fn compare_entries(left: &Entry<'_, '_>, right: &Entry<'_, '_>) -> Ordering {
 }
 
 fn compare_scopes(left: ScopeKey<'_>, right: ScopeKey<'_>) -> Ordering {
-    left.period
-        .year()
-        .cmp(&right.period.year())
-        .then_with(|| left.period.month().cmp(&right.period.month()))
-        .then_with(|| left.payer_account.cmp(right.payer_account))
-        .then_with(|| left.service.cmp(right.service))
-        .then_with(|| left.region.cmp(right.region))
-        .then_with(|| left.currency.code().cmp(&right.currency.code()))
+    period_order::compare_period_parts(
+        left.period.year(),
+        left.period.month(),
+        right.period.year(),
+        right.period.month(),
+    )
+    .then_with(|| left.payer_account.cmp(right.payer_account))
+    .then_with(|| left.service.cmp(right.service))
+    .then_with(|| left.region.cmp(right.region))
+    .then_with(|| left.currency.code().cmp(&right.currency.code()))
 }
 
 fn compare_accounts(left: AccountIdentity<'_>, right: AccountIdentity<'_>) -> Ordering {

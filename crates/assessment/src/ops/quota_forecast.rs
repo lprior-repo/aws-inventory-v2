@@ -88,19 +88,10 @@ impl<'quota> QuotaForecastInput<'quota> {
     new_from_fields!(pub (quota: &'quota QuotaValue, service: ServiceId, period: QuotaPeriod));
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct QuotaUsageObservation {
-    account: AccountId,
-    region: Region,
-    code: QuotaCode,
-    unit: QuotaUnit,
-    service: ServiceId,
-    period: QuotaPeriod,
-    point: QuotaUsagePoint,
-}
-
-impl QuotaUsageObservation {
-    new_from_fields!(pub (
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct QuotaUsageObservation {
+        @new(pub);
         account: AccountId,
         region: Region,
         code: QuotaCode,
@@ -108,7 +99,7 @@ impl QuotaUsageObservation {
         service: ServiceId,
         period: QuotaPeriod,
         point: QuotaUsagePoint,
-    ));
+    }
 }
 
 pub struct QuotaForecastPairing<'quota> {

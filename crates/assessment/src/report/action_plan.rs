@@ -15,59 +15,39 @@ pub const MAX_ACTION_PLAN_ITEMS: usize =
 
 const ACTION_WINDOWS: [(u16, u16); 3] = [(0, 30), (31, 60), (61, 90)];
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ActionScheduleInput<'a> {
-    finding_id: StableId,
-    resource: &'a ResourceKey,
-    urgency: Option<ActionUrgency>,
-    day: Option<u16>,
-}
-
-impl<'a> ActionScheduleInput<'a> {
-    new_from_fields!(pub const (
-        finding_id: StableId,
-        resource: &'a ResourceKey,
-        urgency: Option<ActionUrgency>,
-        day: Option<u16>,
-    ));
-
-    read_fields! {
-        const_take finding_id: StableId;
-        const_take resource: &'a ResourceKey;
-        const_take urgency: Option<ActionUrgency>;
-        const_take day: Option<u16>;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ActionScheduleInput<'a> {
+        @new(pub const);
+        finding_id: StableId => const_take,
+        resource: &'a ResourceKey => const_take,
+        urgency: Option<ActionUrgency> => const_take,
+        day: Option<u16> => const_take,
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlannedAction<'a> {
-    finding_id: StableId,
-    resource: &'a ResourceKey,
-    rank: u32,
-    next_action: NextAction,
-    urgency: Option<ActionUrgency>,
-    day: Option<u16>,
-}
-
-impl<'a> PlannedAction<'a> {
-    read_fields! {
-        const_take finding_id: StableId;
-        const_take resource: &'a ResourceKey;
-        const_take rank: u32;
-        const_take next_action: NextAction;
-        const_take urgency: Option<ActionUrgency>;
-        const_take day: Option<u16>;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PlannedAction<'a> {
+        finding_id: StableId => const_take,
+        resource: &'a ResourceKey => const_take,
+        rank: u32 => const_take,
+        next_action: NextAction => const_take,
+        urgency: Option<ActionUrgency> => const_take,
+        day: Option<u16> => const_take,
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Debug, PartialEq, Eq)]
-pub struct ActionWindow<'a> {
-    start_day: u16,
-    end_day: u16,
-    actions: Vec<PlannedAction<'a>>,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct ActionWindow<'a> {
+        start_day: u16 => const_value,
+        end_day: u16 => const_value,
+        actions: Vec<PlannedAction<'a>> => borrow &[PlannedAction<'a>],
+    }
 }
 
 impl<'a> ActionWindow<'a> {
@@ -78,71 +58,47 @@ impl<'a> ActionWindow<'a> {
             actions: Vec::new(),
         }
     }
+}
 
-    read_fields! {
-        const_value start_day: u16;
-        const_value end_day: u16;
-        borrow actions: &[PlannedAction<'a>];
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ActionWindowEntry {
+        finding_id: StableId => const_take,
+        urgency: ActionUrgency => const_take,
+        day: u16 => const_take,
+        next_action: NextAction => const_take,
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ActionWindowEntry {
-    finding_id: StableId,
-    urgency: ActionUrgency,
-    day: u16,
-    next_action: NextAction,
-}
-
-impl ActionWindowEntry {
-    read_fields! {
-        const_take finding_id: StableId;
-        const_take urgency: ActionUrgency;
-        const_take day: u16;
-        const_take next_action: NextAction;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ActionWindowReport {
+        start_day: u16 => const_value,
+        end_day: u16 => const_value,
+        actions: Vec<ActionWindowEntry> => borrow &[ActionWindowEntry],
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ActionWindowReport {
-    start_day: u16,
-    end_day: u16,
-    actions: Vec<ActionWindowEntry>,
-}
-
-impl ActionWindowReport {
-    read_fields! {
-        const_value start_day: u16;
-        const_value end_day: u16;
-        borrow actions: &[ActionWindowEntry];
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct UnprioritizedActionReport {
+        finding_id: StableId => const_take,
+        urgency: Option<ActionUrgency> => const_take,
+        day: Option<u16> => const_take,
+        next_action: NextAction => const_take,
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UnprioritizedActionReport {
-    finding_id: StableId,
-    urgency: Option<ActionUrgency>,
-    day: Option<u16>,
-    next_action: NextAction,
-}
-
-impl UnprioritizedActionReport {
-    read_fields! {
-        const_take finding_id: StableId;
-        const_take urgency: Option<ActionUrgency>;
-        const_take day: Option<u16>;
-        const_take next_action: NextAction;
+record! {
+    #[derive(Clone, Debug)]
+    pub struct ActionPlanReport {
+        source_view_identity: std::sync::Arc<()>,
+        windows: [ActionWindowReport; 3] => borrow &[ActionWindowReport; 3],
+        unprioritized: Vec<UnprioritizedActionReport> => borrow &[UnprioritizedActionReport],
     }
-}
-
-#[derive(Clone, Debug)]
-pub struct ActionPlanReport {
-    source_view_identity: std::sync::Arc<()>,
-    windows: [ActionWindowReport; 3],
-    unprioritized: Vec<UnprioritizedActionReport>,
 }
 
 impl PartialEq for ActionPlanReport {
@@ -175,10 +131,6 @@ impl ActionPlanReport {
         std::sync::Arc::ptr_eq(&self.source_view_identity, view.provenance_identity())
     }
 
-    read_fields! {
-        borrow windows: &[ActionWindowReport; 3];
-        borrow unprioritized: &[UnprioritizedActionReport];
-    }
     pub fn requires_review(&self) -> bool {
         !self.unprioritized.is_empty()
             || self
@@ -225,11 +177,13 @@ fn summarize_unprioritized(
     Ok(summaries)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Debug, PartialEq, Eq)]
-pub struct ActionPlan<'a> {
-    windows: [ActionWindow<'a>; 3],
-    unprioritized: Vec<PlannedAction<'a>>,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct ActionPlan<'a> {
+        windows: [ActionWindow<'a>; 3] => borrow &[ActionWindow<'a>; 3],
+        unprioritized: Vec<PlannedAction<'a>> => borrow &[PlannedAction<'a>],
+    }
 }
 
 impl<'a> ActionPlan<'a> {
@@ -258,11 +212,6 @@ impl<'a> ActionPlan<'a> {
             append_finding(&mut plan, finding, schedule)?;
         }
         Ok(plan)
-    }
-
-    read_fields! {
-        borrow windows: &[ActionWindow<'a>; 3];
-        borrow unprioritized: &[PlannedAction<'a>];
     }
 }
 

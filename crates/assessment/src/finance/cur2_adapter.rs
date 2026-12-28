@@ -23,17 +23,12 @@ use reservation::ReservationArn;
 
 pub const MAX_CUR2_ROWS: usize = 100_000;
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UsageInterval<'a> {
-    start: &'a str,
-    end: &'a str,
-}
-
-impl<'a> UsageInterval<'a> {
-    read_fields! {
-        const_take start: &'a str;
-        const_take end: &'a str;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct UsageInterval<'a> {
+        start: &'a str => const_take,
+        end: &'a str => const_take,
     }
 }
 

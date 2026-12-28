@@ -16,49 +16,32 @@ pub use decision::{MAX_LAYOUT_COLUMNS, MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
 #[cfg(inventory_verus)]
 use vstd::string::StringSliceAdditionalSpecFns;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub struct Position<'a> {
-    node: &'a inventory_core::inventory::ResourceKey,
-    x: usize,
-    y: usize,
-}
-
-impl<'a> Position<'a> {
-    read_fields! {
-        value node: &'a inventory_core::inventory::ResourceKey;
-        value x: usize;
-        value y: usize;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[cfg_attr(inventory_verus, verus_verify)]
+    pub struct Position<'a> {
+        node: &'a inventory_core::inventory::ResourceKey => value,
+        x: usize => value,
+        y: usize => value,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub struct Layout<'a> {
-    positions: Vec<Position<'a>>,
-    routes: Vec<Route<'a>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub struct Route<'a> {
-    edge: &'a ReferenceOutcome<'a>,
-    source_index: usize,
-    target_index: Option<usize>,
-}
-
-impl<'a> Route<'a> {
-    read_fields! {
-        value edge: &'a ReferenceOutcome<'a>;
-        value source_index: usize;
-        value target_index: Option<usize>;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[cfg_attr(inventory_verus, verus_verify)]
+    pub struct Layout<'a> {
+        positions: Vec<Position<'a>> => borrow &[Position<'a>],
+        routes: Vec<Route<'a>> => borrow &[Route<'a>],
     }
 }
 
-impl<'a> Layout<'a> {
-    read_fields! {
-        borrow positions: &[Position<'a>];
-        borrow routes: &[Route<'a>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[cfg_attr(inventory_verus, verus_verify)]
+    pub struct Route<'a> {
+        edge: &'a ReferenceOutcome<'a> => value,
+        source_index: usize => value,
+        target_index: Option<usize> => value,
     }
 }
 

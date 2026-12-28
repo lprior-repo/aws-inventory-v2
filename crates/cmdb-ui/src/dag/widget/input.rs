@@ -140,7 +140,7 @@ fn scroll(view: &mut DagView, cx: &mut Cx, event: &Event, scroll: DVec2, abs: DV
     zoom_at(view, cx, delta, abs);
 }
 
-fn hit_node(view: &DagView, abs: DVec2) -> Option<usize> {
+pub(super) fn hit_node(view: &DagView, abs: DVec2) -> Option<usize> {
     let (x, y) = view.view.to_world(view.rect, abs);
     view.dag.hit_test(x, y)
 }

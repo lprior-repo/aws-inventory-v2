@@ -37,10 +37,12 @@ const MAX_NATIVE_ID_BYTES: usize = 1024;
 const MAX_TARGET_BYTES: usize = 4096;
 const MAX_PULUMI_NAME_BYTES: usize = 1024;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NativeKindMapping {
-    resource_type: String,
-    kind: Kind,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct NativeKindMapping {
+        resource_type: String => borrow &str,
+        kind: Kind => borrow &Kind,
+    }
 }
 
 impl NativeKindMapping {
@@ -52,11 +54,6 @@ impl NativeKindMapping {
             resource_type: copy_string(resource_type)?,
             kind,
         })
-    }
-
-    read_fields! {
-        borrow resource_type: &str;
-        borrow kind: &Kind;
     }
 }
 

@@ -1,17 +1,4 @@
 ---- MODULE ClaimLatch ----
-(*
-Bounded scheduler decision model:
-  crates/sweep/src/execution/scheduler.rs:
-  try_claim snapshots generation at issue; record_claim remembers it on an
-  empty receipt when no page completed or another page remains; productive
-  completion changes work_version, preventing the empty latch. The next
-  turn refreshes a latch carrying a stale generation.
-  run requests a final probe after the last in-flight page settles; try_claim
-  bypasses only the empty latch, not failure, capacity or may_claim.
-One spare page may complete during the empty receipt, plus one last-page
-drain and one sibling publication. A completion during the claim that
-leaves no page in flight is not modeled. No clock, 250 ms recheck, queue ordering, or store effects are proved.
-*)
 EXTENDS Naturals
 
 CONSTANTS CaptureAtIssue, ProbeWhenDrained, KeepOverlapLatch

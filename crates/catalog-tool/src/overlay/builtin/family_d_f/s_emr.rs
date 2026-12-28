@@ -35,22 +35,20 @@ service_policy! {
         ListSessions => Secret,
         GetSessionEndpoint => Secret,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AddInstanceFleet, AddInstanceGroups, AddJobFlowSteps, AddTags, CancelSteps,
-    CreatePersistentAppUI, CreateSecurityConfiguration, CreateStudio, CreateStudioSessionMapping,
-    DeleteSecurityConfiguration, DeleteStudio, DeleteStudioSessionMapping, DescribeCluster,
-    DescribeNotebookExecution, DescribePersistentAppUI, DescribeSecurityConfiguration, DescribeStep,
-    DescribeStudio, GetAutoTerminationPolicy, GetClusterSessionCredentials, GetManagedScalingPolicy,
-    GetOnClusterAppUIPresignedURL, GetPersistentAppUIPresignedURL, GetSession,
-    GetStudioSessionMapping, GetSystemTablesConfiguration, ListBootstrapActions, ListInstances,
-    ListSupportedInstanceTypes, ModifyCluster, ModifyInstanceFleet, PutAutoScalingPolicy,
-    PutAutoTerminationPolicy, PutBlockPublicAccessConfiguration, PutManagedScalingPolicy,
-    RemoveAutoScalingPolicy, RemoveAutoTerminationPolicy, RemoveManagedScalingPolicy, RemoveTags,
-    RunJobFlow, SetKeepJobFlowAliveWhenNoSteps, SetTerminationProtection,
-    SetUnhealthyNodeReplacement, SetVisibleToAllUsers, StartNotebookExecution, StartSession,
-    StopNotebookExecution, TerminateJobFlows, TerminateSession, UpdateStudio,
-    UpdateStudioSessionMapping,
+    model [
+        AddInstanceFleet, AddInstanceGroups, AddJobFlowSteps, AddTags, CancelSteps,
+        CreatePersistentAppUI, CreateSecurityConfiguration, CreateStudio, CreateStudioSessionMapping,
+        DeleteSecurityConfiguration, DeleteStudio, DeleteStudioSessionMapping, DescribeCluster,
+        DescribeNotebookExecution, DescribePersistentAppUI, DescribeSecurityConfiguration, DescribeStep,
+        DescribeStudio, GetAutoTerminationPolicy, GetClusterSessionCredentials, GetManagedScalingPolicy,
+        GetOnClusterAppUIPresignedURL, GetPersistentAppUIPresignedURL, GetSession,
+        GetStudioSessionMapping, GetSystemTablesConfiguration, ListBootstrapActions, ListInstances,
+        ListSupportedInstanceTypes, ModifyCluster, ModifyInstanceFleet, PutAutoScalingPolicy,
+        PutAutoTerminationPolicy, PutBlockPublicAccessConfiguration, PutManagedScalingPolicy,
+        RemoveAutoScalingPolicy, RemoveAutoTerminationPolicy, RemoveManagedScalingPolicy, RemoveTags,
+        RunJobFlow, SetKeepJobFlowAliveWhenNoSteps, SetTerminationProtection,
+        SetUnhealthyNodeReplacement, SetVisibleToAllUsers, StartNotebookExecution, StartSession,
+        StopNotebookExecution, TerminateJobFlows, TerminateSession, UpdateStudio,
+        UpdateStudioSessionMapping,
+    ]
 }

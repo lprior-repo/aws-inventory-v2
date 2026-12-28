@@ -638,6 +638,8 @@ impl App {
             (ids!(search_input), !estate),
             (ids!(open_resource_graph), !estate),
             (ids!(estate_status), estate),
+            (ids!(estate_tags), estate && crate::data::deployed_only()),
+            (ids!(estate_tag_search), estate && self.tag_mode),
             (ids!(estate_open), estate),
             (ids!(estate_fit), estate),
             (ids!(estate_limit), false),
@@ -701,7 +703,22 @@ impl App {
         toggle.set_visible(cx, can_sample && self.view_mode == ViewMode::Estate);
         toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
         let no_bench = table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
-        map.set_display(cx, table.estate(), state, all || no_bench, sample);
+        let projection = self
+            .tag_mode
+            .then(|| super::tag_map::project(table.estate(), &self.tag_query));
+        let shown = projection.as_ref().unwrap_or(table.estate());
+        self.ui.button(cx, ids!(estate_tags)).set_text(
+            cx,
+            if self.tag_mode {
+                "Dependencies"
+            } else {
+                "Shared tags"
+            },
+        );
+        self.ui
+            .widget(cx, ids!(estate_tag_search))
+            .set_visible(cx, self.tag_mode && self.view_mode == ViewMode::Estate);
+        map.set_display(cx, shown, state, self.tag_mode || all || no_bench, sample);
         map.reveal_scope();
         let selected = table.selected_row().map(|row| row.key);
         map.select_key(cx, selected.as_deref());
@@ -748,6 +765,22 @@ impl App {
         } else {
             String::new()
         };
+        if ready && self.tag_mode {
+            let tags = shown
+                .nodes
+                .iter()
+                .filter(|r| r.key.starts_with("tag-hub:"))
+                .count();
+            status = format!(
+                "{} resources · {} tags · {} memberships",
+                shown.nodes.len() - tags,
+                tags,
+                shown.edges.len()
+            );
+            if shown.edges_truncated {
+                status.push_str(" · incomplete");
+            }
+        }
         if ready && inventory_error.is_some() {
             status.push_str(" · refresh failed; showing last loaded map");
         }
@@ -826,6 +859,10 @@ impl App {
 
     fn handle_estate_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
+        if self.handle_tag_controls(cx, actions, true) {
+            self.sync_estate_map(cx);
+            return;
+        }
         if self.ui.button(cx, ids!(estate_limit)).clicked(actions) {
             self.estate_sample = !self.estate_sample;
             self.sync_estate_map(cx);
@@ -872,6 +909,10 @@ impl App {
             }
             return;
         };
+        if let Some(tag) = super::drill::hub_filter(&key) {
+            self.open_tag(cx, tag);
+            return;
+        }
         let row = self.estate_row(cx, &key);
         let Some(row) = row else {
             return;
@@ -971,6 +1012,9 @@ impl App {
                 service.name, service.count
             ));
         }
+        if crate::data::deployed_only() {
+            return Some(format!("{} · {} deployed", service.name, service.count));
+        }
         let mut text = format!(
             "{} · {} deployed · {} excluded · {} unknown · {} unreadable",
             service.name, service.count, service.excluded, service.unknown, service.unreadable,
@@ -1025,6 +1069,26 @@ impl App {
                 .cloned()
         })
     }
+}
+
+fn scoped_isolated(table: &ResourceTable) -> Option<u64> {
+    let estate = table.estate();
+    if table.more_pending()
+        || !table.estate_loaded()
+        || table.estate_error().is_some()
+        || estate.edges_truncated
+    {
+        return None;
+    }
+    let linked: std::collections::HashSet<_> =
+        estate.edges.iter().flat_map(|e| [&e.from, &e.to]).collect();
+    Some(
+        table
+            .loaded_rows()
+            .iter()
+            .filter(|r| !linked.contains(&r.key))
+            .count() as u64,
+    )
 }
 
 fn estate_status(
@@ -1125,10 +1189,11 @@ impl App {
         ) {
             panel.show(cx, table.loaded_rows(), now);
         }
-        if let Some(mut ops) = self
-            .ui
-            .widget(cx, ids!(ops_panel))
-            .borrow_mut::<OperationsPanel>()
+        if !crate::data::deployed_only()
+            && let Some(mut ops) = self
+                .ui
+                .widget(cx, ids!(ops_panel))
+                .borrow_mut::<OperationsPanel>()
         {
             ops.ensure_report_for_overview(cx);
         }
@@ -1150,15 +1215,23 @@ impl App {
             .borrow_mut::<OverviewPanel>()
         {
             panel.set_rows(cx, table.loaded_rows(), now);
+            if crate::data::deployed_only() {
+                panel.set_isolated(cx, scoped_isolated(&table));
+            }
         }
     }
 
     fn sync_overview_isolated(&self, cx: &mut Cx) {
-        let isolated = self
-            .ui
-            .widget(cx, ids!(ops_panel))
-            .borrow::<OperationsPanel>()
-            .and_then(|panel| panel.isolated_resources());
+        let isolated = if crate::data::deployed_only() {
+            self.table(cx)
+                .borrow::<ResourceTable>()
+                .and_then(|table| scoped_isolated(&table))
+        } else {
+            self.ui
+                .widget(cx, ids!(ops_panel))
+                .borrow::<OperationsPanel>()
+                .and_then(|panel| panel.isolated_resources())
+        };
         if let Some(mut panel) = self
             .ui
             .widget(cx, ids!(overview_panel))

@@ -649,6 +649,47 @@ fn bucket_percentile(buckets: &[u64; 64], samples: u64, numerator: u64, denomina
         .unwrap_or(u64::MAX)
 }
 
+pub(crate) fn transport_delta(
+    mut current: inventory_sdk_runtime::Statistics,
+    baseline: &inventory_sdk_runtime::Statistics,
+) -> inventory_sdk_runtime::Statistics {
+    macro_rules! subtract_counters {
+        ($($field:ident),+ $(,)?) => {
+            $(current.$field = current.$field.saturating_sub(baseline.$field);)+
+        };
+    }
+    subtract_counters!(
+        requests_sent,
+        bytes_read,
+        bytes_written,
+        request_errors,
+        connections_opened,
+        connections_closed,
+        capacity_evictions,
+        idle_gaps,
+        idle_gaps_over_timeout,
+        idle_gap_reconnects,
+        requests_reused,
+        handshake_ns,
+        timeouts,
+        dns_deadlines,
+        tcp_deadlines,
+        dns_ns,
+        tcp_ns,
+        tls_ns,
+        tls_deadlines,
+        idle_pool_evictions,
+        connection_admission_wait_ns,
+        http2_requests,
+        hosts,
+    );
+    current.endpoint_phase_histograms = endpoint_phase_delta(
+        &current.endpoint_phase_histograms,
+        &baseline.endpoint_phase_histograms,
+    );
+    current
+}
+
 pub(crate) fn complete(
     metrics: &mut SweepMetrics,
     counters: &Accumulators,
@@ -660,35 +701,42 @@ pub(crate) fn complete(
     metrics.api_retries = executor.retries;
     metrics.api_throttles = executor.throttles;
     if let Some(transport) = transport {
-        metrics.requests_sent = Some(transport.requests_sent);
-        metrics.bytes_read = Some(transport.bytes_read);
-        metrics.request_errors = Some(transport.request_errors);
+        macro_rules! publish {
+            ($($field:ident),+ $(,)?) => {
+                $(metrics.$field = Some(transport.$field);)+
+            };
+        }
+        publish!(
+            requests_sent,
+            bytes_read,
+            request_errors,
+            dns_deadlines,
+            tcp_deadlines,
+            tls_deadlines,
+            connection_admission_wait_ns,
+            handshake_p99_ns,
+            dns_p99_ns,
+            dns_max_ns,
+            tcp_p99_ns,
+            tcp_max_ns,
+            tls_p99_ns,
+            tls_max_ns,
+            connections_opened,
+            connections_closed,
+            capacity_evictions,
+            idle_gaps,
+            idle_gaps_over_timeout,
+            idle_gap_reconnects,
+            idle_gap_reconnect_rate_ppm,
+            requests_reused,
+            http2_requests,
+            handshake_ns,
+            dns_ns,
+            tcp_ns,
+            tls_ns,
+            hosts,
+        );
         metrics.network_timeouts = Some(transport.timeouts);
-        metrics.dns_deadlines = Some(transport.dns_deadlines);
-        metrics.tcp_deadlines = Some(transport.tcp_deadlines);
-        metrics.tls_deadlines = Some(transport.tls_deadlines);
-        metrics.connection_admission_wait_ns = Some(transport.connection_admission_wait_ns);
-        metrics.handshake_p99_ns = Some(transport.handshake_p99_ns);
-        metrics.dns_p99_ns = Some(transport.dns_p99_ns);
-        metrics.dns_max_ns = Some(transport.dns_max_ns);
-        metrics.tcp_p99_ns = Some(transport.tcp_p99_ns);
-        metrics.tcp_max_ns = Some(transport.tcp_max_ns);
-        metrics.tls_p99_ns = Some(transport.tls_p99_ns);
-        metrics.tls_max_ns = Some(transport.tls_max_ns);
-        metrics.connections_opened = Some(transport.connections_opened);
-        metrics.connections_closed = Some(transport.connections_closed);
-        metrics.capacity_evictions = Some(transport.capacity_evictions);
-        metrics.idle_gaps = Some(transport.idle_gaps);
-        metrics.idle_gaps_over_timeout = Some(transport.idle_gaps_over_timeout);
-        metrics.idle_gap_reconnects = Some(transport.idle_gap_reconnects);
-        metrics.idle_gap_reconnect_rate_ppm = Some(transport.idle_gap_reconnect_rate_ppm);
-        metrics.requests_reused = Some(transport.requests_reused);
-        metrics.http2_requests = Some(transport.http2_requests);
-        metrics.handshake_ns = Some(transport.handshake_ns);
-        metrics.dns_ns = Some(transport.dns_ns);
-        metrics.tcp_ns = Some(transport.tcp_ns);
-        metrics.tls_ns = Some(transport.tls_ns);
-        metrics.hosts = Some(transport.hosts);
         metrics.endpoint_phase_histograms = transport.endpoint_phase_histograms;
     }
     if let Some((user, system, rss)) = process::snapshot() {

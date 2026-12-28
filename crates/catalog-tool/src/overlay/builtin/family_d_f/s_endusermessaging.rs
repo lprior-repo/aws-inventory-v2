@@ -19,15 +19,13 @@ service_policy! {
         ListNotifyCodeConfigurations => Content,
         GetNotifyCodeConfiguration => Content,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    CreateBrandProfile, CreateBrandProfileAttributes, CreateBrandProfileFromRegistration,
-    CreateNotifyCodeConfiguration, CreateRegistrationsFromBrandProfile, DeleteBrandProfile,
-    DeleteBrandProfileAttribute, DeleteNotifyCodeConfiguration, GetBrandProfile,
-    GetBrandProfileAttribute, GetJob, ListTagsForResource, SendNotifyCodeVerification, TagResource,
-    UntagResource, UpdateBrandProfile, UpdateBrandProfileAttribute,
-    UpdateBrandProfileFromRegistration, UpdateNotifyCodeConfiguration,
-    UpdateRegistrationsFromBrandProfile, ValidateNotifyCodeVerification,
+    model [
+        CreateBrandProfile, CreateBrandProfileAttributes, CreateBrandProfileFromRegistration,
+        CreateNotifyCodeConfiguration, CreateRegistrationsFromBrandProfile, DeleteBrandProfile,
+        DeleteBrandProfileAttribute, DeleteNotifyCodeConfiguration, GetBrandProfile,
+        GetBrandProfileAttribute, GetJob, ListTagsForResource, SendNotifyCodeVerification, TagResource,
+        UntagResource, UpdateBrandProfile, UpdateBrandProfileAttribute,
+        UpdateBrandProfileFromRegistration, UpdateNotifyCodeConfiguration,
+        UpdateRegistrationsFromBrandProfile, ValidateNotifyCodeVerification,
+    ]
 }

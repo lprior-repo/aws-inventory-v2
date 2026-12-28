@@ -31,20 +31,25 @@ pub struct Money {
 mod date;
 pub use date::PriceDate;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub struct Rate {
-    amount: Money,
-    unit: Unit,
-    rate_date: PriceDate,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub struct Rate {
+        @new(pub const);
+        amount: Money => const_take,
+        unit: Unit => const_take,
+        rate_date: PriceDate => const_take,
+    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct PricedAmount {
-    amount: Money,
-    unit: Unit,
-    rate_date: PriceDate,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub struct PricedAmount {
+        amount: Money => const_take,
+        unit: Unit => const_take,
+        rate_date: PriceDate => const_take,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -85,11 +90,13 @@ pub(crate) fn indexed_unit(unit: &str) -> Option<Unit> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct UsageQuantity {
-    unit: Unit,
-    amount: DecimalScaled,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub struct UsageQuantity {
+        unit: Unit => const_take,
+        amount: DecimalScaled => const_take,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -318,11 +325,6 @@ impl UsageQuantity {
         }
         Ok(Self { unit, amount })
     }
-
-    read_fields! {
-        const_take unit: Unit;
-        const_take amount: DecimalScaled;
-    }
 }
 impl PriceDate {
     pub fn new(year: u16, month: u8, day: u8) -> Result<Self, PriceError> {
@@ -351,24 +353,6 @@ impl PriceDate {
             u8::try_from(month).map_err(|_| PriceError::InvalidDate)?,
             u8::try_from(day).map_err(|_| PriceError::InvalidDate)?,
         )
-    }
-}
-
-impl Rate {
-    new_from_fields!(pub const (amount: Money, unit: Unit, rate_date: PriceDate));
-
-    read_fields! {
-        const_take amount: Money;
-        const_take unit: Unit;
-        const_take rate_date: PriceDate;
-    }
-}
-
-impl PricedAmount {
-    read_fields! {
-        const_take unit: Unit;
-        const_take amount: Money;
-        const_take rate_date: PriceDate;
     }
 }
 

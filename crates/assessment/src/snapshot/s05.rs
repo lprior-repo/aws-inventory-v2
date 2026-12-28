@@ -87,12 +87,14 @@ pub enum CodecError {
 
 cbor_errors!(CodecError, Malformed);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Endpoint<'a> {
-    account: &'a str,
-    region: &'a str,
-    kind: &'a str,
-    id: &'a str,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct Endpoint<'a> {
+        account: &'a str => value,
+        region: &'a str => value,
+        kind: &'a str => value,
+        id: &'a str => value,
+    }
 }
 
 impl<'a> Endpoint<'a> {
@@ -111,13 +113,6 @@ impl<'a> Endpoint<'a> {
             kind,
             id,
         })
-    }
-
-    read_fields! {
-        value account: &'a str;
-        value region: &'a str;
-        value kind: &'a str;
-        value id: &'a str;
     }
 
     pub(super) fn from_key(key: &'a ResourceKey) -> Self {
@@ -297,14 +292,16 @@ impl<'a> EndpointEvidenceSet<'a> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Reference<'a> {
-    account: &'a str,
-    region: &'a str,
-    kind: &'a str,
-    primary: ReferenceTerm<'a>,
-    candidate_kinds: Box<[&'a str]>,
-    components: Box<[ReferenceTerm<'a>]>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Reference<'a> {
+        account: &'a str => value,
+        region: &'a str => value,
+        kind: &'a str => value,
+        primary: ReferenceTerm<'a>,
+        candidate_kinds: Box<[&'a str]>,
+        components: Box<[ReferenceTerm<'a>]> => borrow &[ReferenceTerm<'a>],
+    }
 }
 
 impl<'a> Reference<'a> {
@@ -344,12 +341,6 @@ impl<'a> Reference<'a> {
         Ok(self)
     }
 
-    read_fields! {
-        borrow components: &[ReferenceTerm<'a>];
-        value account: &'a str;
-        value region: &'a str;
-        value kind: &'a str;
-    }
     pub fn mode(&self) -> RelationTargetMode {
         self.primary.mode()
     }
@@ -600,15 +591,17 @@ struct EvidenceKeys<'a> {
     order: OrderedUniqueEvidence,
 }
 
-#[derive(Debug)]
-pub struct ReferenceOutcome<'a> {
-    from: Endpoint<'a>,
-    relation: &'a str,
-    provenance: EdgeSource,
-    target: Reference<'a>,
-    resolution: Resolution<'a>,
-    evidence_keys: EvidenceKeys<'a>,
-    verified: Option<VerifiedClaim<'a>>,
+record! {
+    #[derive(Debug)]
+    pub struct ReferenceOutcome<'a> {
+        from: Endpoint<'a> => value,
+        relation: &'a str => value,
+        provenance: EdgeSource => value,
+        target: Reference<'a> => borrow &Reference<'a>,
+        resolution: Resolution<'a>,
+        evidence_keys: EvidenceKeys<'a>,
+        verified: Option<VerifiedClaim<'a>>,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -760,12 +753,6 @@ impl<'a> ReferenceOutcome<'a> {
         )
     }
 
-    read_fields! {
-        value from: Endpoint<'a>;
-        value relation: &'a str;
-        value provenance: EdgeSource;
-        borrow target: &Reference<'a>;
-    }
     pub fn resolution(&self) -> ResolutionStatus {
         match (&self.resolution, &self.verified) {
             (Resolution::Unresolved, _) => ResolutionStatus::Unresolved,

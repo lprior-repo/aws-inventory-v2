@@ -69,10 +69,12 @@ impl FixedOffset {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HistoryPolicy {
-    timezone: FixedOffset,
-    retention_start_utc_ms: i64,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct HistoryPolicy {
+        timezone: FixedOffset => const_take,
+        retention_start_utc_ms: i64 => const_take,
+    }
 }
 
 impl HistoryPolicy {
@@ -94,11 +96,6 @@ impl HistoryPolicy {
             timezone,
             retention_start_utc_ms,
         })
-    }
-
-    read_fields! {
-        const_take timezone: FixedOffset;
-        const_take retention_start_utc_ms: i64;
     }
 }
 
@@ -147,23 +144,20 @@ pub struct HistoryIndex {
     files: Vec<IndexedFile>,
 }
 
-#[derive(Clone, Copy)]
-pub struct SnapshotSelection<'index> {
-    id: SnapshotId,
-    created_at_ms: i64,
-    file: &'index IndexedFile,
+record! {
+    #[derive(Clone, Copy)]
+    pub struct SnapshotSelection<'index> {
+        id: SnapshotId => const_value,
+        created_at_ms: i64 => const_value,
+        file: &'index IndexedFile,
+    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SnapshotMetadata {
-    id: SnapshotId,
-    created_at_ms: i64,
-}
-
-impl SnapshotMetadata {
-    read_fields! {
-        const_take id: SnapshotId;
-        const_take created_at_ms: i64;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SnapshotMetadata {
+        id: SnapshotId => const_take,
+        created_at_ms: i64 => const_take,
     }
 }
 
@@ -174,13 +168,6 @@ impl std::fmt::Debug for SnapshotSelection<'_> {
             .field("id", &self.id)
             .field("created_at_ms", &self.created_at_ms)
             .finish()
-    }
-}
-
-impl SnapshotSelection<'_> {
-    read_fields! {
-        const_value id: SnapshotId;
-        const_value created_at_ms: i64;
     }
 }
 

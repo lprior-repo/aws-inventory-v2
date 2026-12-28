@@ -5,4 +5,11 @@ FleetCredentialsHarness.evict-loading.expect-violation.cfg	12	Invariant Safety i
 FleetDeadlineObserver.broken-drop.expect-violation.cfg	12	Invariant Safety is violated.
 FleetOrchestration.cancellation-start.expect-violation.cfg	12	Invariant Safety is violated.
 FleetOrchestration.duplicate-outcome.expect-violation.cfg	12	Invariant Safety is violated.
-FleetService.stale-finish.expect-violation.cfg	12	Invariant Safety is violated.
+FleetService.cancel.expect-violation.cfg	12	Invariant CancellationWins is violated.
+FleetService.duplicate.expect-violation.cfg	12	Invariant OneTerminalWrite is violated.
+FleetService.exhausted.expect-violation.cfg	12	Invariant AttemptBound is violated.
+FleetService.expired.expect-violation.cfg	12	Invariant NoStaleJobFinish is violated.
+FleetService.stale-finish.expect-violation.cfg	12	Invariant NoStaleJobFinish is violated.
+FleetServiceExecution.monitor-failure.expect-violation.cfg	12	Invariant Safety is violated.
+FleetServiceExecution.unflushed.expect-violation.cfg	12	Invariant Safety is violated.
+FleetServiceShutdown.early-release.expect-violation.cfg	12	Invariant Safety is violated.

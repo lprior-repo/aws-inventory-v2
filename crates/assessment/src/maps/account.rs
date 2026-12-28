@@ -61,14 +61,16 @@ struct ProjectedRows<'a> {
     scopes: Vec<&'a (ScopeKey, ScopeOutcome)>,
 }
 
-#[derive(Debug, PartialEq)]
-pub struct AccountSnapshot<'a> {
-    account: &'a AccountId,
-    outcome: ScopeOutcome,
-    coverage: AccountCoverage,
-    resources: Vec<&'a ResourceKey>,
-    edges: Vec<&'a ReferenceOutcome<'a>>,
-    scopes: Vec<&'a (ScopeKey, ScopeOutcome)>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct AccountSnapshot<'a> {
+        account: &'a AccountId => value &AccountId,
+        outcome: ScopeOutcome => value,
+        coverage: AccountCoverage => value,
+        resources: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+        edges: Vec<&'a ReferenceOutcome<'a>> => borrow &[&'a ReferenceOutcome<'a>],
+        scopes: Vec<&'a (ScopeKey, ScopeOutcome)>,
+    }
 }
 
 impl<'a> AccountSnapshot<'a> {
@@ -76,19 +78,8 @@ impl<'a> AccountSnapshot<'a> {
         project_account(input)
     }
 
-    read_fields! {
-        value account: &AccountId;
-        value coverage: AccountCoverage;
-        value outcome: ScopeOutcome;
-    }
-
     pub fn is_complete(&self) -> bool {
         self.coverage == AccountCoverage::Complete
-    }
-
-    read_fields! {
-        borrow resources: &[&'a ResourceKey];
-        borrow edges: &[&'a ReferenceOutcome<'a>];
     }
 
     pub fn child_scopes(&self) -> &[&'a (ScopeKey, ScopeOutcome)] {

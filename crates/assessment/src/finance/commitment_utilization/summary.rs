@@ -8,18 +8,12 @@ use crate::finance::cur2_adapter::{Cur2Line, MAX_CUR2_ROWS};
 use crate::prices::p01::{Money, PriceError};
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UnknownChargeTotal {
-    reason: UnknownUtilizationReason,
-    charges: Money,
-    count: usize,
-}
-
-impl UnknownChargeTotal {
-    read_fields! {
-        const_take reason: UnknownUtilizationReason;
-        const_take charges: Money;
-        const_take count: usize;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct UnknownChargeTotal {
+        reason: UnknownUtilizationReason => const_take,
+        charges: Money => const_take,
+        count: usize => const_take,
     }
 }
 
@@ -42,35 +36,27 @@ pub enum CommitmentUtilizationSummaryError {
     AllocationFailure,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommitmentUtilizationSummary {
-    source_coverage: CommitmentSourceCoverage,
-    commitment_count: usize,
-    total_commitment_charge: Option<Money>,
-    complete_count: usize,
-    complete_committed: Option<Money>,
-    complete_utilized: Option<Money>,
-    complete_unused: Option<Money>,
-    partial_count: usize,
-    partial_observed_committed: Option<Money>,
-    partial_observed_utilized: Option<Money>,
-    unknown_count: usize,
-    unknown_totals: Vec<UnknownChargeTotal>,
-    unavailable_count: usize,
-    unavailable_charges: Option<Money>,
+record! {
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct CommitmentUtilizationSummary {
+        source_coverage: CommitmentSourceCoverage => const_value,
+        commitment_count: usize => const_value,
+        total_commitment_charge: Option<Money> => const_value,
+        complete_count: usize => const_value,
+        complete_committed: Option<Money> => const_value,
+        complete_utilized: Option<Money> => const_value,
+        complete_unused: Option<Money> => const_value,
+        partial_count: usize => const_value,
+        partial_observed_committed: Option<Money> => const_value,
+        partial_observed_utilized: Option<Money> => const_value,
+        unknown_count: usize => const_value,
+        unknown_totals: Vec<UnknownChargeTotal> => borrow &[UnknownChargeTotal],
+        unavailable_count: usize => const_value,
+        unavailable_charges: Option<Money> => const_value,
+    }
 }
 
 impl CommitmentUtilizationSummary {
-    read_fields! {
-        const_value source_coverage: CommitmentSourceCoverage;
-        const_value commitment_count: usize;
-        const_value total_commitment_charge: Option<Money>;
-        const_value complete_count: usize;
-        const_value complete_committed: Option<Money>;
-        const_value complete_utilized: Option<Money>;
-        const_value complete_unused: Option<Money>;
-    }
-
     fn supplied_complete_ratio(&self) -> Option<super::ExactRatio> {
         if self.complete_count == 0 || self.complete_count != self.commitment_count {
             return None;
@@ -93,16 +79,6 @@ impl CommitmentUtilizationSummary {
             return None;
         }
         self.supplied_complete_ratio()
-    }
-
-    read_fields! {
-        const_value partial_count: usize;
-        const_value partial_observed_committed: Option<Money>;
-        const_value partial_observed_utilized: Option<Money>;
-        const_value unknown_count: usize;
-        borrow unknown_totals: &[UnknownChargeTotal];
-        const_value unavailable_count: usize;
-        const_value unavailable_charges: Option<Money>;
     }
 
     fn record_outcome(

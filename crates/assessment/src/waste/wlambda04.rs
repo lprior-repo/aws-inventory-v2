@@ -559,18 +559,12 @@ pub struct LambdaResult {
     pub classification: Classification,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LambdaAssessment {
-    items: Vec<LambdaResult>,
-    priced_total_window_savings: i128,
-    publication: Vec<LambdaResult>,
-}
-
-impl LambdaAssessment {
-    read_fields! {
-        borrow items: &[LambdaResult];
-        value priced_total_window_savings: i128;
-        borrow publication: &[LambdaResult];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LambdaAssessment {
+        items: Vec<LambdaResult> => borrow &[LambdaResult],
+        priced_total_window_savings: i128 => value,
+        publication: Vec<LambdaResult> => borrow &[LambdaResult],
     }
 }
 

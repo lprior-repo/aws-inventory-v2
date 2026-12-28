@@ -23,12 +23,10 @@ service_policy! {
         GetAccountSettings => Review::Summary("Returns the configured EVS settings for your Amazon Web Services account in the specified Amazon Web Services Region."),
         GetVersions => Review::Summary("Returns information about VCF versions, ESX versions and EC2 instance types provided by Amazon EVS."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AssociateEipToVlan, CreateEntitlement, CreateEnvironment, CreateEnvironmentConnector,
-    CreateEnvironmentHost, DeleteEntitlement, DeleteEnvironment, DeleteEnvironmentConnector,
-    DeleteEnvironmentHost, DisassociateEipFromVlan, GetDepotUrl, GetEnvironment,
-    ListTagsForResource, PutAccountSettings, TagResource, UntagResource, UpdateEnvironmentConnector,
+    model [
+        AssociateEipToVlan, CreateEntitlement, CreateEnvironment, CreateEnvironmentConnector,
+        CreateEnvironmentHost, DeleteEntitlement, DeleteEnvironment, DeleteEnvironmentConnector,
+        DeleteEnvironmentHost, DisassociateEipFromVlan, GetDepotUrl, GetEnvironment,
+        ListTagsForResource, PutAccountSettings, TagResource, UntagResource, UpdateEnvironmentConnector,
+    ]
 }

@@ -79,7 +79,21 @@ service_policy! {
         BatchGetImage => Content,
         GetDownloadUrlForLayer => Content,
     }
-    model: MODEL_DEFERRALS;
+    model [
+        BatchCheckLayerAvailability, BatchDeleteImage, BatchGetRepositoryScanningConfiguration,
+        CompleteLayerUpload, CreatePullThroughCacheRule, CreateRepository,
+        CreateRepositoryCreationTemplate, DeleteLifecyclePolicy, DeletePullThroughCacheRule,
+        DeleteRepository, DeleteRepositoryCreationTemplate, DeleteRepositoryPolicy,
+        DeregisterPullTimeUpdateExclusion, DescribeImageReplicationStatus, DescribeImageScanFindings,
+        DescribeImageSigningStatus, GetAccountSetting, GetLifecyclePolicy, GetLifecyclePolicyPreview,
+        GetRepositoryPolicy, InitiateLayerUpload, ListImageReferrers, ListImages, ListTagsForResource,
+        PutAccountSetting, PutImage, PutImageScanningConfiguration, PutImageTagMutability,
+        PutLifecyclePolicy, PutRegistryPolicy, PutReplicationConfiguration, PutSigningConfiguration,
+        RegisterPullTimeUpdateExclusion, SetRepositoryPolicy, StartImageScan, StartLifecyclePolicyPreview,
+        StartReplicationBackfill, StopReplicationBackfill, TagResource, UntagResource,
+        UpdateImageStorageClass, UpdatePullThroughCacheRule, UpdateRepositoryCreationTemplate,
+        UploadLayerPart, ValidatePullThroughCacheRule,
+    ]
 }
 
 fn images() -> Result<super::support::Entry, NameError> {
@@ -112,20 +126,4 @@ fn images() -> Result<super::support::Entry, NameError> {
         })
         .collect::<Result<_, NameError>>()?;
     Ok(entry)
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    BatchCheckLayerAvailability, BatchDeleteImage, BatchGetRepositoryScanningConfiguration,
-    CompleteLayerUpload, CreatePullThroughCacheRule, CreateRepository,
-    CreateRepositoryCreationTemplate, DeleteLifecyclePolicy, DeletePullThroughCacheRule,
-    DeleteRepository, DeleteRepositoryCreationTemplate, DeleteRepositoryPolicy,
-    DeregisterPullTimeUpdateExclusion, DescribeImageReplicationStatus, DescribeImageScanFindings,
-    DescribeImageSigningStatus, GetAccountSetting, GetLifecyclePolicy, GetLifecyclePolicyPreview,
-    GetRepositoryPolicy, InitiateLayerUpload, ListImageReferrers, ListImages, ListTagsForResource,
-    PutAccountSetting, PutImage, PutImageScanningConfiguration, PutImageTagMutability,
-    PutLifecyclePolicy, PutRegistryPolicy, PutReplicationConfiguration, PutSigningConfiguration,
-    RegisterPullTimeUpdateExclusion, SetRepositoryPolicy, StartImageScan, StartLifecyclePolicyPreview,
-    StartReplicationBackfill, StopReplicationBackfill, TagResource, UntagResource,
-    UpdateImageStorageClass, UpdatePullThroughCacheRule, UpdateRepositoryCreationTemplate,
-    UploadLayerPart, ValidatePullThroughCacheRule,
 }

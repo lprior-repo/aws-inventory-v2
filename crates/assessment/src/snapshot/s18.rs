@@ -97,16 +97,11 @@ fn publish_pending_resolution(
     Ok(())
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReferenceResult<'a> {
-    reference: Endpoint<'a>,
-    resolution: Resolution,
-}
-
-impl<'a> ReferenceResult<'a> {
-    read_fields! {
-        const_value reference: Endpoint<'a>;
-        const_borrow resolution: &Resolution;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ReferenceResult<'a> {
+        reference: Endpoint<'a> => const_value,
+        resolution: Resolution => const_borrow &Resolution,
     }
 }
 

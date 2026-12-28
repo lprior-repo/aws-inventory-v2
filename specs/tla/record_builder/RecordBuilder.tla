@@ -1,19 +1,14 @@
 ---- MODULE RecordBuilder ----
-\* Record builder node stack: map/list frames accumulated under a byte, node and
-\* operation budget. Every builder operation either succeeds or fails; a failure
-\* is recorded cumulatively and marks the builder terminal, unless
-\* BUG_NO_TERMINAL suppresses the terminal mark (the bug: a builder that already
-\* failed can still report a successful Finish).
 
 EXTENDS Naturals, FiniteSets, Sequences
 
 CONSTANTS
-    MaxOps,          \* bound on operations the builder may run
-    MaxNodes,        \* bound on accumulated nodes
-    MaxDepth,        \* bound on frame stack depth
-    MaxBytes,        \* bound on root byte size
-    BufferLimit,     \* bound on buffered bytes
-    BUG_NO_TERMINAL  \* TRUE: a failure does not mark the builder terminal
+    MaxOps,
+    MaxNodes,
+    MaxDepth,
+    MaxBytes,
+    BufferLimit,
+    BUG_NO_TERMINAL
 
 ASSUME MaxOps \in 1..8
 ASSUME MaxNodes \in 1..MaxOps
@@ -28,21 +23,19 @@ KeyVals == Keys \cup {"none"}
 Frame == [kind: {"map", "list"}, key: KeyVals, keys: SUBSET Keys]
 
 VARIABLES
-    failed,      \* builder is terminal-failed
-    any_failure, \* a failure operation has occurred (cumulative)
-    finished,    \* Finish has run
-    finish_ok,   \* Finish reported success
-    root,        \* "none" | "done"
-    frames,      \* stack of open map/list frames
-    buffered,    \* bytes buffered so far
-    nodes,       \* nodes accumulated so far
-    op_count     \* operations run so far
+    failed,
+    any_failure,
+    finished,
+    finish_ok,
+    root,
+    frames,
+    buffered,
+    nodes,
+    op_count
 
 vars == <<failed, any_failure, finished, finish_ok, root, frames, buffered,
           nodes, op_count>>
 
-\* Safe accessors: defined for an empty stack too, so guards never touch an
-\* out-of-domain sequence element.
 TopKind == IF Len(frames) >= 1 THEN frames[Len(frames)].kind ELSE "map"
 TopKey == IF Len(frames) >= 1 THEN frames[Len(frames)].key ELSE "none"
 TopKeys == IF Len(frames) >= 1 THEN frames[Len(frames)].keys ELSE {}
@@ -67,8 +60,6 @@ Init ==
     /\ frames = <<>>
     /\ buffered = 0 /\ nodes = 0 /\ op_count = 0
 
-\* A failed operation: recorded cumulatively; marks the builder terminal unless
-\* the bug knob suppresses it. Nothing else changes.
 Fail ==
     /\ Budget
     /\ any_failure' = TRUE
@@ -181,8 +172,6 @@ TypeOK ==
     /\ nodes \in 0..MaxNodes
     /\ op_count \in 0..MaxOps
 
-\* The root frame is the only keyless map; a nested frame's key matches its
-\* parent: keyed under a map, keyless under a list.
 StackConsistency ==
     /\ (IF Len(frames) = 0 THEN TRUE
         ELSE frames[1].kind = "map" /\ frames[1].key = "none")
@@ -192,7 +181,6 @@ StackConsistency ==
 
 RootImpliesEmptyFrames == root = "done" => frames = <<>>
 
-\* A builder that failed cannot report a successful Finish.
 NoFinishAfterFail == any_failure => ~finish_ok
 
 NoFinishWithoutRoot == finish_ok => (root = "done" /\ frames = <<>>)

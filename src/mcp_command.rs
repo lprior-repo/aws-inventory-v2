@@ -60,6 +60,34 @@ pub(super) async fn run(options: McpArgs) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn database_url(connection: &ReadConnectionArgs) -> Result<String, String> {
+    std::env::var(&connection.database_env).map_err(|_| {
+        format!(
+            "set {} to a local PostgreSQL reader URL",
+            connection.database_env
+        )
+    })
+}
+
+fn check_active(cancel: &CancellationToken) -> Result<(), String> {
+    if cancel.is_cancelled() {
+        Err("Request cancelled".to_owned())
+    } else {
+        Ok(())
+    }
+}
+
+async fn cancellable<T>(
+    cancel: &CancellationToken,
+    operation: impl Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err("Request cancelled".to_owned()),
+        result = operation => result,
+    }
+}
+
 async fn dispatch(
     method: q09::ToolMethod,
     arguments: Value,
@@ -68,9 +96,7 @@ async fn dispatch(
     connection: &ReadConnectionArgs,
     catalog: &q08::LocalQueryCatalog,
 ) -> Result<Value, String> {
-    if cancel.is_cancelled() {
-        return Err("Request cancelled".to_owned());
-    }
+    check_active(&cancel)?;
     if arguments.get("as_of_ms").is_some() {
         return unavailable_as_of();
     }
@@ -113,9 +139,7 @@ async fn named_query(
             arguments, budget, &cancel, connection, &library, &schema, subject, question, started,
         )
         .await;
-        if cancel.is_cancelled() {
-            return Err("Request cancelled".to_owned());
-        }
+        check_active(&cancel)?;
         return result;
     }
     let id = q08::parse_query_id(id_text).map_err(|error| error.to_string())?;
@@ -133,9 +157,7 @@ async fn named_query(
         )
         .await
         .map_err(|error| error.to_string())?;
-    if cancel.is_cancelled() {
-        return Err("Request cancelled".to_owned());
-    }
+    check_active(&cancel)?;
     outcome_json(&query, outcome).map_err(|error| error.to_string())
 }
 
@@ -314,9 +336,7 @@ async fn search_reader(
     budget: q09::ToolBudget,
     cancel: &CancellationToken,
 ) -> Result<Value, String> {
-    if cancel.is_cancelled() {
-        return Err("Request cancelled".to_owned());
-    }
+    check_active(cancel)?;
     let query = reader.prepare(spec).map_err(|error| error.to_string())?;
     let page = reader
         .live_page(
@@ -330,9 +350,7 @@ async fn search_reader(
         )
         .await
         .map_err(|error| error.to_string())?;
-    if cancel.is_cancelled() {
-        return Err("Request cancelled".to_owned());
-    }
+    check_active(cancel)?;
     let evidence_ids = page
         .rows
         .iter()
@@ -356,9 +374,6 @@ async fn history(
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
 ) -> Result<Value, String> {
-    if arguments.get("as_of_ms").is_some() {
-        return unavailable_as_of();
-    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?;
@@ -369,18 +384,15 @@ async fn history(
         search,
         ..inventory_read::model::ScopeFreshnessQuery::default()
     };
-    if cancel.is_cancelled() {
-        reader.close().await;
-        return Err("Request cancelled".to_owned());
+    let result = async {
+        check_active(&cancel)?;
+        let report = reader
+            .scope_freshness_matching(now_ms, budget.max_rows, &query, &cancel)
+            .await;
+        check_active(&cancel)?;
+        report.map_err(|error| error.to_string())
     }
-    let result = reader
-        .scope_freshness_matching(now_ms, budget.max_rows, &query, &cancel)
-        .await
-        .map_err(|error| error.to_string());
-    if cancel.is_cancelled() {
-        reader.close().await;
-        return Err("Request cancelled".to_owned());
-    }
+    .await;
     reader.close().await;
     let report = result?;
     let evidence_ids = report
@@ -425,50 +437,31 @@ async fn path(
             .get("to")
             .ok_or_else(|| "to is required".to_owned())?,
     )?;
-    let url = std::env::var(&connection.database_env).map_err(|_| {
-        format!(
-            "set {} to a local PostgreSQL reader URL",
-            connection.database_env
+    let url = database_url(connection)?;
+    let database = cancellable(&cancel, async {
+        inventory_read::pg::Database::open_topology(&url, Duration::from_millis(budget.deadline_ms))
+            .await
+            .map_err(|error| error.to_string())
+    })
+    .await?;
+    let result = async {
+        let mut snapshot = cancellable(&cancel, async {
+            database.snapshot().await.map_err(|error| error.to_string())
+        })
+        .await?;
+        let outcome = cancellable(
+            &cancel,
+            search_path(&mut snapshot, &from, &to, budget, &cancel),
         )
-    })?;
-    let database = tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Err("Request cancelled".to_owned()),
-        result = inventory_read::pg::Database::open_topology(&url, Duration::from_millis(budget.deadline_ms)) => {
-            result.map_err(|error| error.to_string())?
-        }
-    };
-    if cancel.is_cancelled() {
-        database.close().await;
-        return Err("Request cancelled".to_owned());
+        .await;
+        settle(
+            outcome,
+            snapshot.finish().await.map_err(|error| error.to_string()),
+        )
     }
-    let mut snapshot = tokio::select! {
-        biased;
-        () = cancel.cancelled() => {
-            database.close().await;
-            return Err("Request cancelled".to_owned());
-        }
-        result = database.snapshot() => match result {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
-                database.close().await;
-                return Err(error.to_string());
-            }
-        }
-    };
-    if cancel.is_cancelled() {
-        let finish = snapshot.finish().await.map_err(|error| error.to_string());
-        database.close().await;
-        return settle(Err("Request cancelled".to_owned()), finish);
-    }
-    let outcome = tokio::select! {
-        biased;
-        () = cancel.cancelled() => Err("Request cancelled".to_owned()),
-        result = search_path(&mut snapshot, &from, &to, budget, &cancel) => result,
-    };
-    let finish = snapshot.finish().await.map_err(|error| error.to_string());
+    .await;
     database.close().await;
-    settle(outcome, finish)
+    result
 }
 
 async fn search_path(
@@ -480,21 +473,6 @@ async fn search_path(
 ) -> Result<Value, String> {
     let from_key = from.resource_key().map_err(|error| error.to_string())?;
     let to_key = to.resource_key().map_err(|error| error.to_string())?;
-    if from_key == to_key {
-        if snapshot
-            .rows_for_keys(std::slice::from_ref(&from_key))
-            .await
-            .map_err(|error| error.to_string())?
-            .is_empty()
-        {
-            return Ok(
-                json!({"status":"not_found","as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[],"evidence_ids":[]}),
-            );
-        }
-        return Ok(
-            json!({"status":"complete","as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[from],"evidence_ids":[]}),
-        );
-    }
     if snapshot
         .rows_for_keys(std::slice::from_ref(&from_key))
         .await
@@ -503,6 +481,11 @@ async fn search_path(
     {
         return Ok(
             json!({"status":"not_found","as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[],"evidence_ids":[]}),
+        );
+    }
+    if from_key == to_key {
+        return Ok(
+            json!({"status":"complete","as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[from],"evidence_ids":[]}),
         );
     }
     walk_path(snapshot, &from_key, &to_key, budget, cancel).await
@@ -567,9 +550,7 @@ async fn walk_path(
     let mut edges: Vec<GraphEdge> = Vec::new();
     let mut incomplete = false;
     while !frontier.is_empty() {
-        if cancel.is_cancelled() {
-            return Err("Request cancelled".to_owned());
-        }
+        check_active(cancel)?;
         let depth = frontier
             .first()
             .and_then(|index| steps.get(*index))
@@ -644,9 +625,7 @@ async fn expand_path_frontier(
         let outgoing = read_frontier(snapshot, &nodes, EdgeDirection::Outgoing, cancel).await?;
         let incoming = read_frontier(snapshot, &nodes, EdgeDirection::Incoming, cancel).await?;
         for (slot, index) in batch.iter().enumerate() {
-            if cancel.is_cancelled() {
-                return Err("Request cancelled".to_owned());
-            }
+            check_active(cancel)?;
             steps
                 .get(*index)
                 .ok_or_else(|| "path step is missing".to_owned())?;
@@ -715,15 +694,11 @@ async fn read_frontier(
     direction: EdgeDirection,
     cancel: &CancellationToken,
 ) -> Result<Vec<(Vec<GraphEdge>, bool)>, String> {
-    if cancel.is_cancelled() {
-        return Err("Request cancelled".to_owned());
-    }
+    check_active(cancel)?;
     let result = snapshot
         .frontier_edges(nodes, MAX_FRONTIER_EDGES, direction)
         .await?;
-    if cancel.is_cancelled() {
-        return Err("Request cancelled".to_owned());
-    }
+    check_active(cancel)?;
     Ok(result)
 }
 
@@ -832,11 +807,7 @@ async fn open_reader_cancelled(
     budget: q09::ToolBudget,
     cancel: &CancellationToken,
 ) -> Result<Reader, String> {
-    let reader = tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Err("Request cancelled".to_owned()),
-        result = open_reader(connection, budget) => result?,
-    };
+    let reader = cancellable(cancel, open_reader(connection, budget)).await?;
     if cancel.is_cancelled() {
         reader.close().await;
         return Err("Request cancelled".to_owned());
@@ -848,12 +819,7 @@ async fn open_reader(
     connection: &ReadConnectionArgs,
     budget: q09::ToolBudget,
 ) -> Result<Reader, String> {
-    let url = std::env::var(&connection.database_env).map_err(|_| {
-        format!(
-            "set {} to a local PostgreSQL reader URL",
-            connection.database_env
-        )
-    })?;
+    let url = database_url(connection)?;
     Reader::open(
         &url,
         ReaderOptions {

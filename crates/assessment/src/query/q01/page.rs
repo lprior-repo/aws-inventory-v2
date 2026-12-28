@@ -16,19 +16,13 @@ pub struct InventoryPageRequest<'a> {
     pub limit: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InventoryPageCursor<'a> {
-    identity: ResourceIdentity<'a>,
-    scope: Scope<'a>,
-    as_of_ms: i64,
-    snapshot_fingerprint: [u8; 32],
-}
-
-impl InventoryPageCursor<'_> {
-    read_fields! {
-        value identity: ResourceIdentity<'_>;
-        value scope: Scope<'_>;
-        value as_of_ms: i64;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct InventoryPageCursor<'a> {
+        identity: ResourceIdentity<'a> => value ResourceIdentity<'_>,
+        scope: Scope<'a> => value Scope<'_>,
+        as_of_ms: i64 => value,
+        snapshot_fingerprint: [u8; 32],
     }
 }
 

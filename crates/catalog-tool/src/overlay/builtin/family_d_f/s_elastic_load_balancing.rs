@@ -11,17 +11,15 @@ service_policy! {
         DescribeLoadBalancerPolicies => Review::Summary("Describes the specified policies."),
         DescribeLoadBalancerPolicyTypes => Review::Summary("Describes the specified load balancer policy types or all load balancer policy types."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AddTags, ApplySecurityGroupsToLoadBalancer, AttachLoadBalancerToSubnets, ConfigureHealthCheck,
-    CreateAppCookieStickinessPolicy, CreateLBCookieStickinessPolicy, CreateLoadBalancer,
-    CreateLoadBalancerListeners, CreateLoadBalancerPolicy, DeleteLoadBalancer,
-    DeleteLoadBalancerListeners, DeleteLoadBalancerPolicy, DeregisterInstancesFromLoadBalancer,
-    DescribeInstanceHealth, DescribeLoadBalancerAttributes, DescribeTags,
-    DetachLoadBalancerFromSubnets, DisableAvailabilityZonesForLoadBalancer,
-    EnableAvailabilityZonesForLoadBalancer, ModifyLoadBalancerAttributes,
-    RegisterInstancesWithLoadBalancer, RemoveTags, SetLoadBalancerListenerSSLCertificate,
-    SetLoadBalancerPoliciesForBackendServer, SetLoadBalancerPoliciesOfListener,
+    model [
+        AddTags, ApplySecurityGroupsToLoadBalancer, AttachLoadBalancerToSubnets, ConfigureHealthCheck,
+        CreateAppCookieStickinessPolicy, CreateLBCookieStickinessPolicy, CreateLoadBalancer,
+        CreateLoadBalancerListeners, CreateLoadBalancerPolicy, DeleteLoadBalancer,
+        DeleteLoadBalancerListeners, DeleteLoadBalancerPolicy, DeregisterInstancesFromLoadBalancer,
+        DescribeInstanceHealth, DescribeLoadBalancerAttributes, DescribeTags,
+        DetachLoadBalancerFromSubnets, DisableAvailabilityZonesForLoadBalancer,
+        EnableAvailabilityZonesForLoadBalancer, ModifyLoadBalancerAttributes,
+        RegisterInstancesWithLoadBalancer, RemoveTags, SetLoadBalancerListenerSSLCertificate,
+        SetLoadBalancerPoliciesForBackendServer, SetLoadBalancerPoliciesOfListener,
+    ]
 }

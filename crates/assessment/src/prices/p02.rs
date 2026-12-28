@@ -126,22 +126,24 @@ impl EffectiveInterval {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug)]
-pub struct IndexedRate {
-    term_type: String,
-    identity: String,
-    offer_term_code: String,
-    term_attributes: Range<usize>,
-    dimension_code: String,
-    description: String,
-    unit: String,
-    begin_range: String,
-    end_range: String,
-    applies_to: Range<usize>,
-    shared: bool,
-    effective: EffectiveInterval,
-    amount: Money,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Debug)]
+    pub struct IndexedRate {
+        term_type: String => borrow &str,
+        identity: String => borrow &str,
+        offer_term_code: String => borrow &str,
+        term_attributes: Range<usize>,
+        dimension_code: String => borrow &str,
+        description: String => borrow &str,
+        unit: String => borrow &str,
+        begin_range: String => borrow &str,
+        end_range: String => borrow &str,
+        applies_to: Range<usize>,
+        shared: bool,
+        effective: EffectiveInterval,
+        amount: Money,
+    }
 }
 
 impl IndexedRate {
@@ -159,20 +161,8 @@ impl IndexedRate {
             && self.amount == other.amount
     }
 
-    read_fields! {
-        borrow term_type: &str;
-        borrow offer_term_code: &str;
-        borrow dimension_code: &str;
-    }
-
     pub fn rate_code(&self) -> &str {
         &self.dimension_code
-    }
-
-    read_fields! {
-        borrow identity: &str;
-        borrow description: &str;
-        borrow unit: &str;
     }
 
     pub fn fixed_fee(&self) -> Option<Money> {
@@ -197,11 +187,6 @@ impl IndexedRate {
         Some(Rate::new(self.amount, unit, self.effective.starts_on()))
     }
 
-    read_fields! {
-        borrow begin_range: &str;
-        borrow end_range: &str;
-    }
-
     pub(crate) fn is_untiered(&self) -> bool {
         self.end_range == "Inf"
             && !self.begin_range.is_empty()
@@ -221,16 +206,11 @@ impl IndexedRate {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RateMetadata<'a> {
-    term_attributes: &'a [Attribute],
-    applies_to: &'a [String],
-}
-
-impl<'a> RateMetadata<'a> {
-    read_fields! {
-        const_value term_attributes: &'a [(String, String)];
-        const_value applies_to: &'a [String];
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RateMetadata<'a> {
+        term_attributes: &'a [Attribute] => const_value &'a [(String, String)],
+        applies_to: &'a [String] => const_value,
     }
 }
 
@@ -249,14 +229,16 @@ impl RateGroups {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct SkuOffer {
-    sku: String,
-    scope: scope::ProductScope,
-    product_family: Option<String>,
-    dimensions: Vec<Attribute>,
-    rates: Vec<IndexedRate>,
-    rate_groups: RateGroups,
+record! {
+    #[derive(Clone, Debug)]
+    pub struct SkuOffer {
+        sku: String,
+        scope: scope::ProductScope,
+        product_family: Option<String>,
+        dimensions: Vec<Attribute> => borrow &[(String, String)],
+        rates: Vec<IndexedRate> => borrow &[IndexedRate],
+        rate_groups: RateGroups,
+    }
 }
 
 impl PartialEq for SkuOffer {
@@ -290,11 +272,6 @@ impl SkuOffer {
         self.product_family.as_deref()
     }
 
-    read_fields! {
-        borrow dimensions: &[(String, String)];
-        borrow rates: &[IndexedRate];
-    }
-
     pub fn rate_metadata(&self, position: usize) -> Option<RateMetadata<'_>> {
         self.rate_groups.metadata(self.rates.get(position)?)
     }
@@ -320,28 +297,20 @@ impl SkuOffer {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PriceIndex {
-    partition: Partition,
-    region: Region,
-    publication_timestamp: String,
-    source_date: PriceDate,
-    source_sha256: [u8; 32],
-    rate_count: usize,
-    products: Vec<SkuOffer>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PriceIndex {
+        partition: Partition => const_value,
+        region: Region => borrow &Region,
+        publication_timestamp: String => borrow &str,
+        source_date: PriceDate => const_value,
+        source_sha256: [u8; 32] => const_borrow &[u8; 32],
+        rate_count: usize => const_value,
+        products: Vec<SkuOffer> => borrow &[SkuOffer],
+    }
 }
 
 impl PriceIndex {
-    read_fields! {
-        const_value partition: Partition;
-        borrow region: &Region;
-        borrow publication_timestamp: &str;
-        const_value source_date: PriceDate;
-        const_borrow source_sha256: &[u8; 32];
-        const_value rate_count: usize;
-        borrow products: &[SkuOffer];
-    }
-
     pub fn sku(&self, sku: &str, dimensions: &[(&str, &str)]) -> Option<&SkuOffer> {
         if sku.len() > MAX_SKU_BYTES || dimensions.len() > MAX_DIMENSIONS_PER_PRODUCT {
             return None;

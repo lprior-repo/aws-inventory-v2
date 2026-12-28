@@ -15,7 +15,6 @@ Init ==
     /\ sawFirstIo = FALSE
     /\ sawNoOpAfterIo = FALSE
 
-\* Considers save-new/already-current filter values only, not other panel actions.
 Save(item, outcome) ==
     LET changed == item \notin memory
         attempted == changed /\ ~blocked
@@ -44,7 +43,6 @@ SavedFeedbackHasStoredFilter == reply = "none" \/ reply \in stored
 DriftHasError == memory = stored \/ error # "none"
 BlockedHasError == ~blocked \/ error \in {"partial", "conflict"}
 
-\* Inverse reachability controls; expect failures (not universal claims).
 NoOrdinaryErrorWithUnsavedEdit == error # "io" \/ memory = stored
 NoSecondEditFlushesFirst == ~(sawFirstIo /\ stored = Item /\ reply = "b")
 NoConflictEditRetained == error # "conflict" \/ memory = stored

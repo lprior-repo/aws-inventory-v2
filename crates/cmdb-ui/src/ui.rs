@@ -121,6 +121,8 @@ script_mod! {
                                 draw_text.color: mod.tokens.text_muted
                                 draw_text.text_style: theme.font_body_s
                             }
+                            ontology_tag_search := mod.widgets.FilterInput{width: 210 height: 28 visible: false empty_text: "Filter tag key or value"}
+                            ontology_tags := ViewTab{text: "Shared tags"}
                             ontology_find := mod.widgets.FilterInput{width: 200 height: 30 empty_text: "Find kind · Enter cycles"}
                             ontology_fit := ViewTab{text: "Fit"}
                         }
@@ -501,7 +503,7 @@ script_mod! {
                             }
                             View{width: Fill height: theme.space_2}
                             SectionLabel{text: "RECORD CLASS"}
-                            View{
+                            class_all_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 View{width: 3 height: 18 class_all_mark := RailMark{}}
                                 class_all := FilterChip{text: "All records"}
@@ -516,12 +518,12 @@ script_mod! {
                                 View{width: 3 height: 18 class_normal_mark := RailMark{}}
                                 class_normal := FilterChip{text: "Hide benchmarks"}
                             }
-                            View{
+                            class_excluded_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 View{width: 3 height: 18 class_excluded_mark := RailMark{}}
                                 class_excluded := FilterChip{text: "Excluded"}
                             }
-                            View{
+                            class_unknown_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 View{width: 3 height: 18 class_unknown_mark := RailMark{}}
                                 class_unknown := FilterChip{text: "Unclassified"}
@@ -670,6 +672,8 @@ script_mod! {
                                     draw_text.color: theme.color_text_meta
                                     draw_text.text_style: theme.font_body_s
                                 }
+                                estate_tag_search := mod.widgets.FilterInput{width: 210 height: 28 visible: false empty_text: "Filter tag key or value"}
+                                estate_tags := ViewTab{visible: false text: "Shared tags"}
                                 estate_open := mod.widgets.InspectorAction{visible: false text: "View relationships"}
                                 estate_limit := mod.widgets.InspectorAction{visible: false text: "12k view"}
                                 estate_fit := mod.widgets.InspectorAction{visible: false text: "Fit"}

@@ -44,7 +44,7 @@ pub enum OwnershipCsvError {
     Field(#[from] FieldError),
 }
 
-reserve_error!(OwnershipCsvError => Allocation);
+map_failure!(std::collections::TryReserveError => OwnershipCsvError::Allocation);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrivateExportAuthorization(PrivateExportSelection);
@@ -163,25 +163,14 @@ fn coverage_verified(coverage: Coverage) -> bool {
 fn private_owner<'a>(
     resource: &ResourceRow<'_>,
     assignment: &'a OwnershipAssignment<'_>,
-    expose_owners: bool,
 ) -> OwnerCell<'a> {
     decision::safe_owner_cell(
         true,
         coverage_verified(resource.coverage),
         decision::assignment_resolved(assignment.owner.is_some()),
         assignment.owner,
-        if expose_owners {
-            resource.output_id
-        } else {
-            None
-        },
+        resource.output_id,
     )
-}
-
-#[derive(Clone, Copy)]
-struct CsvOutputPolicy {
-    expose_owners: bool,
-    maximum_bytes: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -284,14 +273,7 @@ pub fn encode_private_ownership_csv(
     let section = view
         .section("inventory")
         .ok_or(OwnershipCsvError::MissingInventorySection)?;
-    encode_from_resources(
-        collect_resources(section)?,
-        assignments,
-        CsvOutputPolicy {
-            expose_owners: true,
-            maximum_bytes: MAX_OWNERSHIP_CSV_BYTES,
-        },
-    )
+    encode_from_resources(collect_resources(section)?, assignments)
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -315,13 +297,9 @@ pub fn prepare_private_ownership_export(
         .ok_or(OwnershipCsvError::MissingInventorySection)?;
     let resources = collect_resources(section)?;
     let ordered = order_assignments(&resources, assignments)?;
-    let policy = CsvOutputPolicy {
-        expose_owners: true,
-        maximum_bytes: MAX_OWNERSHIP_CSV_BYTES,
-    };
-    let capacity = output_capacity(&resources, &ordered, policy, limits.max_bytes())?;
+    let capacity = output_capacity(&resources, &ordered, limits.max_bytes())?;
     check_capacity_plan(capacity, limits)?;
-    let encoded = encode_ordered_resources(&resources, &ordered, policy, capacity.bytes)?;
+    let encoded = encode_ordered_resources(&resources, &ordered, capacity.bytes)?;
     Ok(prepare_ownership_artifact(&encoded, limits)?)
 }
 
@@ -466,14 +444,12 @@ fn safe_coverage(row: crate::report::redaction::SafeResourceRow<'_>) -> Coverage
 fn encode_from_resources(
     resources: Vec<ResourceRow<'_>>,
     assignments: &[OwnershipAssignment<'_>],
-    policy: CsvOutputPolicy,
 ) -> Result<String, OwnershipCsvError> {
     let ordered_assignments = order_assignments(&resources, assignments)?;
-    let capacity = output_capacity(&resources, &ordered_assignments, policy, u128::MAX)?;
+    let capacity = output_capacity(&resources, &ordered_assignments, u128::MAX)?;
     encode_ordered_resources(
         &resources,
         &ordered_assignments,
-        policy,
         check_csv_capacity(capacity)?,
     )
 }
@@ -495,13 +471,12 @@ fn order_assignments<'a>(
 fn encode_ordered_resources(
     resources: &[ResourceRow<'_>],
     assignments: &[OwnershipAssignment<'_>],
-    policy: CsvOutputPolicy,
     capacity: usize,
 ) -> Result<String, OwnershipCsvError> {
     let mut output = String::new();
     output.try_reserve_exact(capacity)?;
     output.push_str(OWNERSHIP_CSV_HEADER);
-    write_rows(&mut output, resources, assignments, policy.expose_owners)?;
+    write_rows(&mut output, resources, assignments)?;
     Ok(output)
 }
 
@@ -607,25 +582,18 @@ fn compare_assignments(
 fn output_capacity(
     resources: &[ResourceRow<'_>],
     assignments: &[OwnershipAssignment<'_>],
-    policy: CsvOutputPolicy,
     delivery_limit: u128,
 ) -> Result<OutputCapacity, OwnershipCsvError> {
-    let mut capacity = CapacityAccumulator::new(policy.maximum_bytes, delivery_limit);
-    for_each_owner_row(
-        resources,
-        assignments,
-        policy.expose_owners,
-        |resource, owner| {
-            capacity.add_row(resource.output_id.unwrap_or(""), owner, resource.coverage)
-        },
-    )?;
+    let mut capacity = CapacityAccumulator::new(MAX_OWNERSHIP_CSV_BYTES, delivery_limit);
+    for_each_owner_row(resources, assignments, |resource, owner| {
+        capacity.add_row(resource.output_id.unwrap_or(""), owner, resource.coverage)
+    })?;
     Ok(capacity.finish())
 }
 
 fn for_each_owner_row<'a>(
     resources: &[ResourceRow<'a>],
     assignments: &'a [OwnershipAssignment<'a>],
-    expose_owners: bool,
     mut visit: impl FnMut(&ResourceRow<'a>, OwnerCell<'a>) -> Result<(), OwnershipCsvError>,
 ) -> Result<(), OwnershipCsvError> {
     let mut assignment_index = 0usize;
@@ -646,7 +614,7 @@ fn for_each_owner_row<'a>(
             let assignment = assignments
                 .get(assignment_index)
                 .ok_or(OwnershipCsvError::TooManyAssignments)?;
-            visit(resource, private_owner(resource, assignment, expose_owners))?;
+            visit(resource, private_owner(resource, assignment))?;
             assignment_index = assignment_index
                 .checked_add(1)
                 .ok_or(OwnershipCsvError::OutputTooLarge)?;
@@ -666,9 +634,8 @@ fn write_rows(
     output: &mut String,
     resources: &[ResourceRow<'_>],
     assignments: &[OwnershipAssignment<'_>],
-    expose_owners: bool,
 ) -> Result<(), OwnershipCsvError> {
-    for_each_owner_row(resources, assignments, expose_owners, |resource, owner| {
+    for_each_owner_row(resources, assignments, |resource, owner| {
         write_row(output, resource, owner)
     })
 }

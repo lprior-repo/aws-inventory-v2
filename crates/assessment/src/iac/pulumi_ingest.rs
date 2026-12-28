@@ -87,11 +87,13 @@ pub enum PulumiImportMatch<'inventory> {
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct PulumiImport<'artifact, 'source, 'inventory> {
-    parsed: ParsedPulumiArtifact<'artifact, 'source>,
-    matches: Vec<PulumiImportMatch<'inventory>>,
-    coverage: ScopeOutcome,
+record! {
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct PulumiImport<'artifact, 'source, 'inventory> {
+        parsed: ParsedPulumiArtifact<'artifact, 'source>,
+        matches: Vec<PulumiImportMatch<'inventory>> => borrow &[PulumiImportMatch<'inventory>],
+        coverage: ScopeOutcome => value,
+    }
 }
 
 impl<'artifact, 'source, 'inventory> PulumiImport<'artifact, 'source, 'inventory> {
@@ -105,11 +107,6 @@ impl<'artifact, 'source, 'inventory> PulumiImport<'artifact, 'source, 'inventory
 
     pub fn source(&self) -> SourceKey<'artifact> {
         self.parsed.source()
-    }
-
-    read_fields! {
-        borrow matches: &[PulumiImportMatch<'inventory>];
-        value coverage: ScopeOutcome;
     }
 
     pub fn declaration(&self, index: usize) -> Option<&PulumiResource> {

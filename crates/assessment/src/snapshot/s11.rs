@@ -45,10 +45,12 @@ verus_constants! {
     pub const MAX_FRAME_BYTES: usize = 67_108_864;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReadStatus {
-    snapshot_id: u64,
-    outcome: ScopeOutcome,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ReadStatus {
+        snapshot_id: u64 => value,
+        outcome: ScopeOutcome => value,
+    }
 }
 
 impl ReadStatus {
@@ -57,11 +59,6 @@ impl ReadStatus {
             snapshot_id,
             outcome,
         }
-    }
-
-    read_fields! {
-        value snapshot_id: u64;
-        value outcome: ScopeOutcome;
     }
 }
 
@@ -234,13 +231,15 @@ pub async fn read_assessment_evidence<'a>(
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EdgeFrame {
-    snapshot_id: u64,
-    source_status: ReadStatus,
-    reference_status: ReadStatus,
-    rows: Vec<(Cursor, Edge)>,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct EdgeFrame {
+        snapshot_id: u64,
+        source_status: ReadStatus => value,
+        reference_status: ReadStatus => value,
+        rows: Vec<(Cursor, Edge)>,
+    }
 }
 
 impl EdgeFrame {
@@ -332,11 +331,6 @@ impl EdgeFrame {
     #[cfg_attr(inventory_verus, verus_spec(snapshot => ensures snapshot == self.snapshot_id))]
     pub fn snapshot_id(&self) -> u64 {
         self.snapshot_id
-    }
-
-    read_fields! {
-        value source_status: ReadStatus;
-        value reference_status: ReadStatus;
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]

@@ -158,11 +158,13 @@ pub struct UnknownScope {
     pub source_evidence: Box<[String]>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Assessment {
-    amounts: Box<[DeduplicatedAmount]>,
-    scopes: Box<[ScopeEvidence]>,
-    unknown_scopes: Box<[UnknownScope]>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Assessment {
+        amounts: Box<[DeduplicatedAmount]>,
+        scopes: Box<[ScopeEvidence]> => borrow &[ScopeEvidence],
+        unknown_scopes: Box<[UnknownScope]> => borrow &[UnknownScope],
+    }
 }
 
 fn estimate_kind(amount: &DeduplicatedAmount) -> EstimateBasis {
@@ -294,11 +296,6 @@ impl Assessment {
             }
         }
         basis.unwrap_or(EstimateBasis::Mixed)
-    }
-
-    read_fields! {
-        borrow scopes: &[ScopeEvidence];
-        borrow unknown_scopes: &[UnknownScope];
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

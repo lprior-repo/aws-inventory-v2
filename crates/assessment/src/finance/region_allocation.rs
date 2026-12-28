@@ -92,24 +92,21 @@ impl std::error::Error for BillRegionSummaryError<'_> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BillRegionSummary<'id, 'data> {
-    reconciliation: BillReconciliation<'id, 'data>,
-    regions: RegionTotals<'data>,
-}
-
-impl<'id, 'data> BillRegionSummary<'id, 'data> {
-    read_fields! {
-        borrow reconciliation: &BillReconciliation<'id, 'data>;
-        borrow regions: &RegionTotals<'data>;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct BillRegionSummary<'id, 'data> {
+        reconciliation: BillReconciliation<'id, 'data> => borrow &BillReconciliation<'id, 'data>,
+        regions: RegionTotals<'data> => borrow &RegionTotals<'data>,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RegionCharge<'a> {
-    identity: RegionIdentity<'a>,
-    period: BillingPeriod<'a>,
-    amount: Money,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RegionCharge<'a> {
+        identity: RegionIdentity<'a> => const_take,
+        period: BillingPeriod<'a> => const_take,
+        amount: Money => const_take,
+    }
 }
 
 impl<'a> RegionCharge<'a> {
@@ -125,65 +122,35 @@ impl<'a> RegionCharge<'a> {
             amount,
         })
     }
+}
 
-    read_fields! {
-        const_take identity: RegionIdentity<'a>;
-        const_take period: BillingPeriod<'a>;
-        const_take amount: Money;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RegionBucket<'a> {
+        identity: RegionIdentity<'a> => const_take,
+        period: BillingPeriod<'a> => const_take,
+        currency: Currency => const_take,
+        charges: Money => const_take,
+        credits: Money => const_take,
+        net: Money => const_take,
+        line_count: usize => const_take,
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RegionBucket<'a> {
-    identity: RegionIdentity<'a>,
-    period: BillingPeriod<'a>,
-    currency: Currency,
-    charges: Money,
-    credits: Money,
-    net: Money,
-    line_count: usize,
-}
-
-impl<'a> RegionBucket<'a> {
-    read_fields! {
-        const_take identity: RegionIdentity<'a>;
-        const_take period: BillingPeriod<'a>;
-        const_take currency: Currency;
-        const_take charges: Money;
-        const_take credits: Money;
-        const_take net: Money;
-        const_take line_count: usize;
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RegionScopeTotal<'a> {
-    period: BillingPeriod<'a>,
-    currency: Currency,
-    source_charges: Money,
-    source_credits: Money,
-    source_total: Money,
-    regional_total: Money,
-    global_total: Money,
-    unknown_region_total: Money,
-    unallocated_total: Money,
-    partition_total: Money,
-    source_line_count: usize,
-}
-
-impl<'a> RegionScopeTotal<'a> {
-    read_fields! {
-        const_take period: BillingPeriod<'a>;
-        const_take currency: Currency;
-        const_take source_charges: Money;
-        const_take source_credits: Money;
-        const_take source_total: Money;
-        const_take regional_total: Money;
-        const_take global_total: Money;
-        const_take unknown_region_total: Money;
-        const_take unallocated_total: Money;
-        const_take partition_total: Money;
-        const_take source_line_count: usize;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RegionScopeTotal<'a> {
+        period: BillingPeriod<'a> => const_take,
+        currency: Currency => const_take,
+        source_charges: Money => const_take,
+        source_credits: Money => const_take,
+        source_total: Money => const_take,
+        regional_total: Money => const_take,
+        global_total: Money => const_take,
+        unknown_region_total: Money => const_take,
+        unallocated_total: Money => const_take,
+        partition_total: Money => const_take,
+        source_line_count: usize => const_take,
     }
 }
 
@@ -202,20 +169,13 @@ pub enum RegionAllocationBasis {
     CallerSuppliedCharges,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RegionTotals<'a> {
-    observation: RegionAggregationObservation,
-    basis: RegionAllocationBasis,
-    buckets: Vec<RegionBucket<'a>>,
-    scopes: Vec<RegionScopeTotal<'a>>,
-}
-
-impl<'a> RegionTotals<'a> {
-    read_fields! {
-        const_value observation: RegionAggregationObservation;
-        const_value basis: RegionAllocationBasis;
-        borrow buckets: &[RegionBucket<'a>];
-        borrow scopes: &[RegionScopeTotal<'a>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RegionTotals<'a> {
+        observation: RegionAggregationObservation => const_value,
+        basis: RegionAllocationBasis => const_value,
+        buckets: Vec<RegionBucket<'a>> => borrow &[RegionBucket<'a>],
+        scopes: Vec<RegionScopeTotal<'a>> => borrow &[RegionScopeTotal<'a>],
     }
 }
 

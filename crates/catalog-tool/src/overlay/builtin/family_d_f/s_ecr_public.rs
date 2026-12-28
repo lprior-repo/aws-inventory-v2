@@ -21,12 +21,10 @@ service_policy! {
         GetAuthorizationToken => Secret,
         GetRepositoryCatalogData => Content,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    BatchCheckLayerAvailability, BatchDeleteImage, CompleteLayerUpload, CreateRepository,
-    DeleteRepository, DeleteRepositoryPolicy, GetRepositoryPolicy, InitiateLayerUpload,
-    ListTagsForResource, PutImage, PutRepositoryCatalogData, SetRepositoryPolicy, TagResource,
-    UntagResource, UploadLayerPart,
+    model [
+        BatchCheckLayerAvailability, BatchDeleteImage, CompleteLayerUpload, CreateRepository,
+        DeleteRepository, DeleteRepositoryPolicy, GetRepositoryPolicy, InitiateLayerUpload,
+        ListTagsForResource, PutImage, PutRepositoryCatalogData, SetRepositoryPolicy, TagResource,
+        UntagResource, UploadLayerPart,
+    ]
 }

@@ -10,6 +10,10 @@ pub mod finance {
 }
 #[path = "../../crates/assessment/src/finance/account_allocation/decision.rs"]
 mod decision;
+#[path = "../../crates/assessment/src/finance/account_allocation/group.rs"]
+mod group;
+#[path = "../../crates/assessment/src/finance/account_allocation/period_order.rs"]
+mod period_order;
 #[path = "../../crates/assessment/src/finance/account_allocation/verus_proofs.rs"]
 mod verus_proofs;
 
@@ -69,4 +73,9 @@ verus! {
             decision::is_unallocated(decision::identity_for_account_id(account_id))
                 == account_id.is_none(),
     {}
+
+    #[cfg(aib13_negative_control)]
+    proof fn deliberately_accept_unbalanced_total() {
+        assert(decision::checked_add_matches_spec(2, 3, 6));
+    }
 }

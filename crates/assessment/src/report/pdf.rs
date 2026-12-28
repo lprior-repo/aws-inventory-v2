@@ -12,12 +12,10 @@ use structure::is_rendered_pdf;
 use inventory_core::inventory::ScopeOutcome;
 
 use crate::evidence::fact::StableId;
-use crate::evidence::view::{AssessmentView, ResourceDenominator, ScopeDenominator, SectionStatus};
+use crate::evidence::view::{AssessmentView, ResourceDenominator, ScopeDenominator};
 
 use self::decision::DocumentStatusCode;
-use super::action_plan::{
-    ActionPlanReport, ActionUrgency, ActionWindowEntry, UnprioritizedActionReport,
-};
+use super::action_plan::{ActionPlanReport, ActionWindowEntry, UnprioritizedActionReport};
 use super::branding::{Branding, ContactDetails};
 use super::compose::{PresentationSection, ReportPresentation};
 use super::delivery::bounds::{BoundedReport, BoundsError, OutputLimits, PreparedReport};
@@ -105,7 +103,9 @@ pub enum PdfError {
     InvalidOffset,
 }
 
-reserve_error!(PdfError => Allocation);
+map_failure!(std::fmt::Error => PdfError::Allocation);
+
+map_failure!(std::collections::TryReserveError => PdfError::Allocation);
 
 #[derive(Clone, Copy)]
 struct FindingLine<'a> {
@@ -525,7 +525,7 @@ fn append_section_coverage(
         &format!(
             "{} - {}",
             section.id().name(),
-            section_status(coverage.status())
+            crate::report::section_status(coverage.status())
         ),
     )?;
     push_resource_denominator(lines, "  Eligible resources", coverage.eligible_resources())?;
@@ -758,7 +758,7 @@ fn safe_byte_text(values: &[serde_json::Value], field: &'static str) -> Result<S
         if byte.is_ascii_graphic() || byte == b' ' {
             output.push(char::from(byte));
         } else {
-            write!(&mut output, "\\x{byte:02X}").map_err(|_| PdfError::Allocation)?;
+            write!(&mut output, "\\x{byte:02X}")?;
         }
     }
     Ok(output)
@@ -955,7 +955,7 @@ fn append_finding(lines: &mut Vec<String>, finding: &FindingLine<'_>) -> Result<
         if value.is_ascii_graphic() || value == b' ' {
             rule.push(char::from(value));
         } else {
-            write!(&mut rule, "\\x{value:02X}").map_err(|_| PdfError::Allocation)?;
+            write!(&mut rule, "\\x{value:02X}")?;
         }
     }
     let coverage = pdf_text(finding.coverage, "finding.coverage")?;
@@ -1016,8 +1016,8 @@ fn append_window_action(
             "Day {} - Finding {} - {} urgency - {}",
             action.day(),
             local_id,
-            urgency_label(action.urgency()),
-            action_label(action.next_action())
+            crate::report::urgency_label(action.urgency()),
+            crate::report::action_label(action.next_action())
         ),
     )
 }
@@ -1031,7 +1031,9 @@ fn append_unprioritized_action(
     let Some(local_id) = selected_action_id(action.finding_id(), identities, selected)? else {
         return Ok(());
     };
-    let urgency = action.urgency().map_or("unknown", urgency_label);
+    let urgency = action
+        .urgency()
+        .map_or("unknown", crate::report::urgency_label);
     let day = action
         .day()
         .map_or_else(|| "unscheduled".to_owned(), |day| format!("day {day}"));
@@ -1039,31 +1041,9 @@ fn append_unprioritized_action(
         lines,
         &format!(
             "{day} - Finding {local_id} - {urgency} urgency - {}",
-            action_label(action.next_action())
+            crate::report::action_label(action.next_action())
         ),
     )
-}
-
-fn action_label(action: crate::evidence::fact::NextAction) -> &'static str {
-    match action {
-        crate::evidence::fact::NextAction::Assess => "assess",
-        crate::evidence::fact::NextAction::Refresh => "refresh",
-        crate::evidence::fact::NextAction::CollectMissing => "collect missing evidence",
-        crate::evidence::fact::NextAction::RestoreAccess => "restore access",
-        crate::evidence::fact::NextAction::ReviewRule => "review rule",
-        crate::evidence::fact::NextAction::ReviewSuppression => "review suppression",
-        crate::evidence::fact::NextAction::ReviewEligibility => "review eligibility",
-        crate::evidence::fact::NextAction::ResolveScope => "resolve scope",
-    }
-}
-
-fn urgency_label(urgency: ActionUrgency) -> &'static str {
-    match urgency {
-        ActionUrgency::Critical => "critical",
-        ActionUrgency::High => "high",
-        ActionUrgency::Medium => "medium",
-        ActionUrgency::Low => "low",
-    }
 }
 
 fn report_local_id(
@@ -1107,15 +1087,6 @@ fn json_u32(value: &serde_json::Value, field: &'static str) -> Result<u32, PdfEr
         .and_then(serde_json::Value::as_u64)
         .and_then(|value| u32::try_from(value).ok())
         .ok_or(PdfError::MalformedField { field })
-}
-
-fn section_status(status: SectionStatus) -> &'static str {
-    match status {
-        SectionStatus::Unknown => "unknown",
-        SectionStatus::Complete => "complete",
-        SectionStatus::Partial => "partial",
-        SectionStatus::Unavailable => "unavailable",
-    }
 }
 
 fn yes_no(value: bool) -> &'static str {

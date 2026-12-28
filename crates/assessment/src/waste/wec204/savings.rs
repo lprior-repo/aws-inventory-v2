@@ -141,16 +141,11 @@ pub enum ConsumerError {
     Report(#[from] SavingsProjectionError),
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct ConsumedBatch<'a> {
-    publications: Vec<Publication<'a>>,
-    savings_csv: String,
-}
-
-impl<'a> ConsumedBatch<'a> {
-    read_fields! {
-        borrow publications: &[Publication<'a>];
-        borrow savings_csv: &str;
+record! {
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct ConsumedBatch<'a> {
+        publications: Vec<Publication<'a>> => borrow &[Publication<'a>],
+        savings_csv: String => borrow &str,
     }
 }
 

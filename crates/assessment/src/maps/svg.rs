@@ -105,11 +105,7 @@ pub enum RenderError {
     Layout(#[from] LayoutError),
 }
 
-impl From<std::fmt::Error> for RenderError {
-    fn from(_: std::fmt::Error) -> Self {
-        Self::SizeOverflow
-    }
-}
+map_failure!(std::fmt::Error => RenderError::SizeOverflow);
 
 pub fn render_svg(graph: &CanonicalGraph<'_>, limits: RenderLimits) -> Result<String, RenderError> {
     let limits = limits.bounded();
@@ -228,15 +224,6 @@ fn prepare_svg<'g>(
     }
     let dimensions = scene_canvas_size(&scene, graph.evidence())?;
     Ok((scene, dimensions))
-}
-
-fn snapshot_coverage_label(coverage: SnapshotCoverage) -> &'static str {
-    match coverage {
-        SnapshotCoverage::Complete => "complete",
-        SnapshotCoverage::Partial => "partial",
-        SnapshotCoverage::Failed => "failed",
-        SnapshotCoverage::Unobserved => "unobserved",
-    }
 }
 
 fn check_count(actual: usize, limit: usize, error: RenderError) -> Result<(), RenderError> {
@@ -401,14 +388,14 @@ fn render_document(
     write!(
         output,
         "{width}\" height=\"{height}\" data-snapshot-coverage=\"{}\" viewBox=\"0 0 {width} {height}",
-        snapshot_coverage_label(coverage)
+        crate::maps::coverage_label(coverage)
     )?;
     output.write_str(SVG_STYLE)?;
     edges::render_edges(output, scene, node_height, row_step)?;
     write!(
         output,
         "<text class=\"meta\" x=\"24\" y=\"18\">Snapshot coverage: {}</text>",
-        snapshot_coverage_label(coverage)
+        crate::maps::coverage_label(coverage)
     )?;
     if scene.nodes().next().is_none() && scene.routes().next().is_none() {
         output.write_str("<text id=\"empty-map\" class=\"meta\" x=\"24\" y=\"48\">Snapshot map with 0 resources and 0 relationships</text>")?;

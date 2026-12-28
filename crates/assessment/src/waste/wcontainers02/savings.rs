@@ -265,25 +265,17 @@ fn price_identity(
     })
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ContainerObservation<'a> {
-    resource: &'a ResourceKey,
-    check: CheckId,
-    evidence: super::ContainerEvidence,
-    source: &'a [u8],
-    evidence_reference: EvidenceReference,
-    period: u64,
-}
-
-impl<'a> ContainerObservation<'a> {
-    new_from_fields!(pub (
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct ContainerObservation<'a> {
+        @new(pub);
         resource: &'a ResourceKey,
         check: CheckId,
         evidence: super::ContainerEvidence,
         source: &'a [u8],
         evidence_reference: EvidenceReference,
         period: u64,
-    ));
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

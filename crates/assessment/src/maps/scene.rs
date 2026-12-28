@@ -26,20 +26,16 @@ impl<'s, 'g> SceneNode<'s, 'g> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct SceneRoute<'s, 'g> {
-    edge: &'g ReferenceOutcome<'g>,
-    source: Option<&'s Position<'g>>,
-    destination: Option<&'s Position<'g>>,
+record! {
+    #[derive(Clone, Copy)]
+    pub struct SceneRoute<'s, 'g> {
+        edge: &'g ReferenceOutcome<'g> => value,
+        source: Option<&'s Position<'g>> => value,
+        destination: Option<&'s Position<'g>> => value,
+    }
 }
 
 impl<'s, 'g> SceneRoute<'s, 'g> {
-    read_fields! {
-        value edge: &'g ReferenceOutcome<'g>;
-        value source: Option<&'s Position<'g>>;
-        value destination: Option<&'s Position<'g>>;
-    }
-
     pub fn resolution(&self) -> crate::snapshot::s05::ResolutionStatus {
         self.edge.resolution()
     }

@@ -6,11 +6,13 @@ use crate::finance::cur_line::{month_from_ordinal, month_ordinal};
 use crate::prices::p01::PriceDate;
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RequestedMonthRange {
-    start: PriceDate,
-    end: PriceDate,
-    months: usize,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct RequestedMonthRange {
+        start: PriceDate => const_take,
+        end: PriceDate => const_take,
+        months: usize => const_take,
+    }
 }
 
 impl RequestedMonthRange {
@@ -30,11 +32,6 @@ impl RequestedMonthRange {
             .ok_or(RequestedRangeError::InvalidRange)?;
         let months = usize::try_from(months).map_err(|_| RequestedRangeError::InvalidRange)?;
         Ok(Self { start, end, months })
-    }
-    read_fields! {
-        const_take start: PriceDate;
-        const_take end: PriceDate;
-        const_take months: usize;
     }
     fn expected_period(self, index: usize) -> Option<(PriceDate, PriceDate)> {
         if index >= self.months {
@@ -64,20 +61,16 @@ pub enum RequestedRangeError {
     InvalidRange,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CostExplorerQuery<'a> {
-    observation: CeObservation<'a>,
-    requested_range: RequestedMonthRange,
-    page_coverage: PageCoverage,
-    range_coverage: RangeCoverage,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CostExplorerQuery<'a> {
+        observation: CeObservation<'a> => const_borrow &CeObservation<'a>,
+        requested_range: RequestedMonthRange => const_value,
+        page_coverage: PageCoverage => const_value,
+        range_coverage: RangeCoverage => const_value,
+    }
 }
 impl<'a> CostExplorerQuery<'a> {
-    read_fields! {
-        const_borrow observation: &CeObservation<'a>;
-        const_value requested_range: RequestedMonthRange;
-        const_value page_coverage: PageCoverage;
-        const_value range_coverage: RangeCoverage;
-    }
     pub const fn is_complete(&self) -> bool {
         matches!(self.page_coverage, PageCoverage::Complete)
             && matches!(self.range_coverage, RangeCoverage::Complete)

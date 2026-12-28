@@ -78,18 +78,15 @@ pub enum ItemRateError {
     Unpriced(UnpricedReason),
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ResolvedItemRate<'index, 'query> {
-    candidate: RateCandidate<'query>,
-    resolved: ResolvedRate<'index>,
+record! {
+    #[derive(Clone, Copy, Debug)]
+    pub struct ResolvedItemRate<'index, 'query> {
+        candidate: RateCandidate<'query> => const_take,
+        resolved: ResolvedRate<'index> => const_take,
+    }
 }
 
 impl<'index, 'query> ResolvedItemRate<'index, 'query> {
-    read_fields! {
-        const_take candidate: RateCandidate<'query>;
-        const_take resolved: ResolvedRate<'index>;
-    }
-
     pub const fn source(self) -> &'index PriceIndex {
         self.resolved.source()
     }

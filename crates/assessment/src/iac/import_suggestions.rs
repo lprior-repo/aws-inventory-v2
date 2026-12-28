@@ -8,10 +8,12 @@ use thiserror::Error;
 
 const MAX_COMMAND_PREVIEW_BYTES: usize = 64 * 1024;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ImportCommand {
-    program: &'static str,
-    arguments: Vec<String>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ImportCommand {
+        program: &'static str => value &str,
+        arguments: Vec<String> => borrow &[String],
+    }
 }
 
 impl ImportCommand {
@@ -25,11 +27,6 @@ impl ImportCommand {
             program,
             arguments: owned,
         })
-    }
-
-    read_fields! {
-        value program: &str;
-        borrow arguments: &[String];
     }
 
     pub fn preview(&self) -> Result<String, ImportSuggestionError> {
@@ -65,21 +62,17 @@ impl ImportCommand {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ImportSuggestion {
-    format: DeclaredConfigSource,
-    target: String,
-    native_id: String,
-    command: Option<ImportCommand>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ImportSuggestion {
+        format: DeclaredConfigSource => value,
+        target: String => borrow &str,
+        native_id: String => borrow &str,
+        command: Option<ImportCommand>,
+    }
 }
 
 impl ImportSuggestion {
-    read_fields! {
-        value format: DeclaredConfigSource;
-        borrow target: &str;
-        borrow native_id: &str;
-    }
-
     pub fn command(&self) -> Option<&ImportCommand> {
         self.command.as_ref()
     }

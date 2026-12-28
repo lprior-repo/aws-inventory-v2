@@ -129,11 +129,13 @@ pub enum DirectoryError {
 
 cbor_errors!(DirectoryError, Malformed);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SectionDirectory {
-    required_bitmap: u8,
-    frames: Vec<SectionFrame>,
-    file_length: u64,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct SectionDirectory {
+        required_bitmap: u8 => value,
+        frames: Vec<SectionFrame> => borrow &[SectionFrame],
+        file_length: u64,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -313,11 +315,6 @@ impl SectionDirectory {
 
     pub(super) fn file_length(&self) -> u64 {
         self.file_length
-    }
-
-    read_fields! {
-        value required_bitmap: u8;
-        borrow frames: &[SectionFrame];
     }
 
     pub fn verify<'file>(

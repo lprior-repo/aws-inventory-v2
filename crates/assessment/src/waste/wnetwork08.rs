@@ -199,18 +199,12 @@ fn canonicalize<'a>(
     subjects
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NetworkWasteReportItem<'a> {
-    subject: u64,
-    resource: Option<&'a ResourceKey>,
-    assessment: Assessment,
-}
-
-impl<'a> NetworkWasteReportItem<'a> {
-    read_fields! {
-        const_value subject: u64;
-        const_value resource: Option<&'a ResourceKey>;
-        const_value assessment: Assessment;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct NetworkWasteReportItem<'a> {
+        subject: u64 => const_value,
+        resource: Option<&'a ResourceKey> => const_value,
+        assessment: Assessment => const_value,
     }
 }
 

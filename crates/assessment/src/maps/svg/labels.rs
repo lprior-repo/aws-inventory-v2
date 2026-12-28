@@ -11,15 +11,6 @@ pub(super) fn status_label(status: ResolutionStatus) -> &'static str {
     }
 }
 
-pub(super) fn status_class(status: ResolutionStatus) -> &'static str {
-    match status {
-        ResolutionStatus::Unresolved => "unresolved",
-        ResolutionStatus::UnverifiedClaim => "unverified-claim",
-        ResolutionStatus::VerifiedResolved => "verified-resolved",
-        ResolutionStatus::VerifiedAmbiguous => "verified-ambiguous",
-    }
-}
-
 pub(super) fn coverage_label(value: CoverageClass) -> &'static str {
     match value {
         CoverageClass::Fresh => "fresh",

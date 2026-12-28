@@ -43,19 +43,13 @@ impl QuotaNetChange {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QuotaTrend {
-    minimum: QuotaQuantity,
-    maximum: QuotaQuantity,
-    net_change: Option<QuotaNetChange>,
-}
-
-impl QuotaTrend {
-    read_fields! {
-        const_value minimum: QuotaQuantity;
-        const_value maximum: QuotaQuantity;
-        const_value net_change: Option<QuotaNetChange>;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct QuotaTrend {
+        minimum: QuotaQuantity => const_value,
+        maximum: QuotaQuantity => const_value,
+        net_change: Option<QuotaNetChange> => const_value,
     }
 }
 

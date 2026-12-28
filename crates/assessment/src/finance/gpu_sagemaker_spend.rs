@@ -36,28 +36,17 @@ impl ComputeService {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ComputeSpendKey<'a> {
-    service: ComputeService,
-    payer_account: &'a str,
-    usage_account: Option<&'a str>,
-    region: &'a str,
-    resource_id: Option<&'a str>,
-    usage: &'a str,
-    period: BillingPeriod<'a>,
-    currency: Currency,
-}
-
-impl<'a> ComputeSpendKey<'a> {
-    read_fields! {
-        const_take service: ComputeService;
-        const_take payer_account: &'a str;
-        const_take usage_account: Option<&'a str>;
-        const_take region: &'a str;
-        const_take resource_id: Option<&'a str>;
-        const_take usage: &'a str;
-        const_take period: BillingPeriod<'a>;
-        const_take currency: Currency;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ComputeSpendKey<'a> {
+        service: ComputeService => const_take,
+        payer_account: &'a str => const_take,
+        usage_account: Option<&'a str> => const_take,
+        region: &'a str => const_take,
+        resource_id: Option<&'a str> => const_take,
+        usage: &'a str => const_take,
+        period: BillingPeriod<'a> => const_take,
+        currency: Currency => const_take,
     }
 }
 
@@ -68,43 +57,26 @@ pub enum ComputeSpendAttribution<'data> {
     Unresolved(UnresolvedReason),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ComputeSpendSource<'data> {
-    input_index: usize,
-    amount: Money,
-    attribution: ComputeSpendAttribution<'data>,
-    source_row_number: Option<usize>,
-    source_file_index: Option<usize>,
-    source_line_index: Option<usize>,
-    source_checksum: Option<[u8; 32]>,
-}
-
-impl<'data> ComputeSpendSource<'data> {
-    read_fields! {
-        const_take input_index: usize;
-        const_take amount: Money;
-        const_value attribution: ComputeSpendAttribution<'data>;
-        const_take source_row_number: Option<usize>;
-        const_take source_file_index: Option<usize>;
-        const_take source_line_index: Option<usize>;
-        const_take source_checksum: Option<[u8; 32]>;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ComputeSpendSource<'data> {
+        input_index: usize => const_take,
+        amount: Money => const_take,
+        attribution: ComputeSpendAttribution<'data> => const_value,
+        source_row_number: Option<usize> => const_take,
+        source_file_index: Option<usize> => const_take,
+        source_line_index: Option<usize> => const_take,
+        source_checksum: Option<[u8; 32]> => const_take,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ComputeSpendTotal<'line, 'data> {
-    key: ComputeSpendKey<'line>,
-    product: ProductClass,
-    spend: Money,
-    sources: Vec<ComputeSpendSource<'data>>,
-}
-
-impl<'line, 'data> ComputeSpendTotal<'line, 'data> {
-    read_fields! {
-        const_value key: ComputeSpendKey<'line>;
-        const_value product: ProductClass;
-        const_value spend: Money;
-        borrow sources: &[ComputeSpendSource<'data>];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ComputeSpendTotal<'line, 'data> {
+        key: ComputeSpendKey<'line> => const_value,
+        product: ProductClass => const_value,
+        spend: Money => const_value,
+        sources: Vec<ComputeSpendSource<'data>> => borrow &[ComputeSpendSource<'data>],
     }
 }
 
@@ -114,45 +86,35 @@ pub enum ComputeSpendObservation {
     ComputeServiceLines,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ComputeAttributionCoverage {
-    source_status: BillCalculationStatus,
-    source_qualification: BillEvidenceQualification,
-    graph_coverage: SnapshotCoverage,
-    observed_lines: usize,
-    matched_lines: usize,
-    unresolved_lines: usize,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ComputeAttributionCoverage {
+        source_status: BillCalculationStatus => const_take,
+        source_qualification: BillEvidenceQualification => const_take,
+        graph_coverage: SnapshotCoverage => const_take,
+        observed_lines: usize => const_take,
+        matched_lines: usize => const_take,
+        unresolved_lines: usize => const_take,
+    }
 }
 
 impl ComputeAttributionCoverage {
-    read_fields! {
-        const_take source_status: BillCalculationStatus;
-        const_take source_qualification: BillEvidenceQualification;
-        const_take graph_coverage: SnapshotCoverage;
-        const_take observed_lines: usize;
-        const_take matched_lines: usize;
-        const_take unresolved_lines: usize;
-    }
     pub const fn is_provisional(self) -> bool {
         true
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ComputeServiceTotals<'line, 'data> {
-    totals: Vec<ComputeSpendTotal<'line, 'data>>,
-    observation: ComputeSpendObservation,
-    line_count: usize,
-    attribution: Option<ComputeAttributionCoverage>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ComputeServiceTotals<'line, 'data> {
+        totals: Vec<ComputeSpendTotal<'line, 'data>> => borrow &[ComputeSpendTotal<'line, 'data>],
+        observation: ComputeSpendObservation => const_value,
+        line_count: usize => const_value,
+        attribution: Option<ComputeAttributionCoverage> => const_value,
+    }
 }
 
 impl<'line, 'data> ComputeServiceTotals<'line, 'data> {
-    read_fields! {
-        borrow totals: &[ComputeSpendTotal<'line, 'data>];
-        const_value observation: ComputeSpendObservation;
-        const_value line_count: usize;
-        const_value attribution: Option<ComputeAttributionCoverage>;
-    }
     pub fn unclassified_totals(&self) -> impl Iterator<Item = &ComputeSpendTotal<'line, 'data>> {
         self.totals
             .iter()

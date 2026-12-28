@@ -17,11 +17,9 @@ service_policy! {
     deny {
         GetSessionEndpoint => Secret,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    CancelJobRun, CreateApplication, DeleteApplication, GetApplication, GetDashboardForJobRun,
-    GetJobRun, GetResourceDashboard, GetSession, ListTagsForResource, StartApplication, StartJobRun,
-    StartSession, StopApplication, TagResource, TerminateSession, UntagResource, UpdateApplication,
+    model [
+        CancelJobRun, CreateApplication, DeleteApplication, GetApplication, GetDashboardForJobRun,
+        GetJobRun, GetResourceDashboard, GetSession, ListTagsForResource, StartApplication, StartJobRun,
+        StartSession, StopApplication, TagResource, TerminateSession, UntagResource, UpdateApplication,
+    ]
 }

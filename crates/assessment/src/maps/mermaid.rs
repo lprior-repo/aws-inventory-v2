@@ -11,7 +11,7 @@ use super::graph::ByteCounter;
 use super::layout::{MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
 use super::scene::{ExportScene, SceneRoute};
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
-use crate::snapshot::s05::{Reference, Resolution, ResolutionStatus};
+use crate::snapshot::s05::{Reference, Resolution};
 use inventory_core::inventory::ResourceKey;
 use std::fmt::{self, Write as FmtWrite};
 
@@ -233,7 +233,7 @@ fn route_label_bytes(
     let edge = route.edge();
     let mut bytes = edge.relation().len();
     bytes = add_bytes(bytes, edge.provenance().as_str().len())?;
-    bytes = add_bytes(bytes, status_label(route.resolution()).len())?;
+    bytes = add_bytes(bytes, crate::maps::status_class(route.resolution()).len())?;
     for key in edge.evidence_keys() {
         bytes = add_bytes(bytes, key.len())?;
     }
@@ -641,7 +641,7 @@ fn write_edge_label(output: &mut impl FmtWrite, route: SceneRoute<'_, '_>) -> fm
     output.write_str(" (")?;
     write_text(output, edge.provenance().as_str())?;
     output.write_str("; ")?;
-    write_text(output, status_label(route.resolution()))?;
+    write_text(output, crate::maps::status_class(route.resolution()))?;
     if !edge.evidence_keys().is_empty() {
         output.write_str("; evidence ")?;
         for (index, key) in edge.evidence_keys().iter().enumerate() {
@@ -734,14 +734,5 @@ fn reference_mode_label(
             "bound-context-root-text"
         }
         inventory_core::catalog::runtime::RelationTargetMode::CanonicalId => "canonical-id",
-    }
-}
-
-const fn status_label(status: ResolutionStatus) -> &'static str {
-    match status {
-        ResolutionStatus::Unresolved => "unresolved",
-        ResolutionStatus::UnverifiedClaim => "unverified-claim",
-        ResolutionStatus::VerifiedResolved => "verified-resolved",
-        ResolutionStatus::VerifiedAmbiguous => "verified-ambiguous",
     }
 }

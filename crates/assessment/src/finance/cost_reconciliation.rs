@@ -11,10 +11,12 @@ mod decision;
 use decision::{ComparisonGate, decide_comparison_gate};
 pub use decision::{DeltaDecision, DeltaError, decide_delta};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ComparisonPeriod {
-    year: u16,
-    month: u8,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ComparisonPeriod {
+        year: u16 => const_take,
+        month: u8 => const_take,
+    }
 }
 
 impl ComparisonPeriod {
@@ -24,11 +26,6 @@ impl ComparisonPeriod {
             return Err(ScopeError::InvalidPeriod);
         }
         Ok(Self { year, month })
-    }
-
-    read_fields! {
-        const_take year: u16;
-        const_take month: u8;
     }
 
     fn bounds(self) -> Option<(PriceDate, PriceDate)> {
@@ -58,13 +55,15 @@ impl ComparisonPeriod {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ComparisonScope<'a> {
-    payer_account: &'a str,
-    usage_account: &'a str,
-    period: ComparisonPeriod,
-    metric: CeMetric,
-    currency: Currency,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ComparisonScope<'a> {
+        payer_account: &'a str => const_take,
+        usage_account: &'a str => const_take,
+        period: ComparisonPeriod => const_take,
+        metric: CeMetric => const_take,
+        currency: Currency => const_take,
+    }
 }
 
 impl<'a> ComparisonScope<'a> {
@@ -85,14 +84,6 @@ impl<'a> ComparisonScope<'a> {
             metric,
             currency,
         })
-    }
-
-    read_fields! {
-        const_take payer_account: &'a str;
-        const_take usage_account: &'a str;
-        const_take period: ComparisonPeriod;
-        const_take metric: CeMetric;
-        const_take currency: Currency;
     }
 }
 
@@ -135,14 +126,16 @@ pub enum SourceCoverage {
     Unobserved,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CurTotal<'a> {
-    scope: ComparisonScope<'a>,
-    amount: Option<Money>,
-    coverage: SourceCoverage,
-    precision: SourcePrecision,
-    precision_mismatch: bool,
-    max_value_precision: u8,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CurTotal<'a> {
+        scope: ComparisonScope<'a>,
+        amount: Option<Money> => const_take,
+        coverage: SourceCoverage => const_take,
+        precision: SourcePrecision => const_take,
+        precision_mismatch: bool,
+        max_value_precision: u8,
+    }
 }
 
 impl<'a> CurTotal<'a> {
@@ -191,25 +184,21 @@ impl<'a> CurTotal<'a> {
             max_value_precision,
         })
     }
-
-    read_fields! {
-        const_take amount: Option<Money>;
-        const_take coverage: SourceCoverage;
-        const_take precision: SourcePrecision;
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CeTotal<'a> {
-    scope: ComparisonScope<'a>,
-    amount: Option<Money>,
-    coverage: SourceCoverage,
-    estimated: bool,
-    precision: SourcePrecision,
-    currency_mismatch: bool,
-    scope_mismatch: bool,
-    precision_mismatch: bool,
-    max_value_precision: u8,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct CeTotal<'a> {
+        scope: ComparisonScope<'a>,
+        amount: Option<Money> => const_take,
+        coverage: SourceCoverage => const_take,
+        estimated: bool => const_take,
+        precision: SourcePrecision => const_take,
+        currency_mismatch: bool,
+        scope_mismatch: bool,
+        precision_mismatch: bool,
+        max_value_precision: u8,
+    }
 }
 
 impl<'a> CeTotal<'a> {
@@ -300,19 +289,14 @@ impl<'a> CeTotal<'a> {
         }
         Ok(total)
     }
-
-    read_fields! {
-        const_take amount: Option<Money>;
-        const_take coverage: SourceCoverage;
-        const_take estimated: bool;
-        const_take precision: SourcePrecision;
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ComparisonPolicy {
-    fractional_digits: u8,
-    tolerance: Money,
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ComparisonPolicy {
+        fractional_digits: u8 => const_take,
+        tolerance: Money => const_take,
+    }
 }
 
 impl ComparisonPolicy {
@@ -328,11 +312,6 @@ impl ComparisonPolicy {
             fractional_digits,
             tolerance,
         })
-    }
-
-    read_fields! {
-        const_take fractional_digits: u8;
-        const_take tolerance: Money;
     }
 }
 
@@ -519,25 +498,17 @@ fn incomplete_with_delta(
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReconciliationRequest<'a> {
-    cur_scope: ComparisonScope<'a>,
-    ce_scope: ComparisonScope<'a>,
-    cur_coverage: SourceCoverage,
-    cur_precision: SourcePrecision,
-    ce_precision: SourcePrecision,
-    policy: ComparisonPolicy,
-}
-
-impl<'a> ReconciliationRequest<'a> {
-    new_from_fields!(pub const (
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ReconciliationRequest<'a> {
+        @new(pub const);
         cur_scope: ComparisonScope<'a>,
         ce_scope: ComparisonScope<'a>,
         cur_coverage: SourceCoverage,
         cur_precision: SourcePrecision,
         ce_precision: SourcePrecision,
         policy: ComparisonPolicy,
-    ));
+    }
 }
 
 pub fn reconcile_cur_and_cost_explorer(

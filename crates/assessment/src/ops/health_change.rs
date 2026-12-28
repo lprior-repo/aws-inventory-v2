@@ -66,17 +66,19 @@ pub struct HealthEventDelivery {
     pub page: Option<HealthEventPage>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HealthEventRecord {
-    event_arn: String,
-    source_id: String,
-    category: HealthEventCategory,
-    status: HealthEventStatus,
-    delivery: HealthEventDelivery,
-    affected_resources: Option<Vec<ResourceKey>>,
-    region: Region,
-    start: String,
-    end: Option<String>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct HealthEventRecord {
+        event_arn: String => borrow &str,
+        source_id: String => borrow &str,
+        category: HealthEventCategory => value,
+        status: HealthEventStatus => value,
+        delivery: HealthEventDelivery => value,
+        affected_resources: Option<Vec<ResourceKey>>,
+        region: Region => borrow &Region,
+        start: String,
+        end: Option<String>,
+    }
 }
 
 impl HealthEventRecord {
@@ -110,15 +112,6 @@ impl HealthEventRecord {
     pub fn with_delivery(mut self, delivery: HealthEventDelivery) -> Self {
         self.delivery = delivery;
         self
-    }
-
-    read_fields! {
-        borrow event_arn: &str;
-        borrow source_id: &str;
-        value category: HealthEventCategory;
-        value status: HealthEventStatus;
-        value delivery: HealthEventDelivery;
-        borrow region: &Region;
     }
 
     pub fn try_with_affected_resources(

@@ -34,19 +34,17 @@ service_policy! {
         GetExternalModels => Content,
         GetRules => Content,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    BatchCreateVariable, BatchGetVariable, CancelBatchImportJob, CancelBatchPredictionJob,
-    CreateBatchImportJob, CreateBatchPredictionJob, CreateDetectorVersion, CreateList, CreateModel,
-    CreateModelVersion, CreateRule, CreateVariable, DeleteBatchImportJob, DeleteBatchPredictionJob,
-    DeleteDetector, DeleteDetectorVersion, DeleteEntityType, DeleteEvent, DeleteEventType,
-    DeleteEventsByEventType, DeleteExternalModel, DeleteLabel, DeleteList, DeleteModel,
-    DeleteModelVersion, DeleteOutcome, DeleteRule, DeleteVariable, GetDeleteEventsByEventTypeStatus,
-    GetDetectorVersion, GetModelVersion, ListTagsForResource, PutDetector, PutEntityType,
-    PutEventType, PutExternalModel, PutKMSEncryptionKey, PutLabel, PutOutcome, SendEvent,
-    TagResource, UntagResource, UpdateDetectorVersion, UpdateDetectorVersionMetadata,
-    UpdateDetectorVersionStatus, UpdateEventLabel, UpdateList, UpdateModel, UpdateModelVersion,
-    UpdateModelVersionStatus, UpdateRuleMetadata, UpdateRuleVersion, UpdateVariable,
+    model [
+        BatchCreateVariable, BatchGetVariable, CancelBatchImportJob, CancelBatchPredictionJob,
+        CreateBatchImportJob, CreateBatchPredictionJob, CreateDetectorVersion, CreateList, CreateModel,
+        CreateModelVersion, CreateRule, CreateVariable, DeleteBatchImportJob, DeleteBatchPredictionJob,
+        DeleteDetector, DeleteDetectorVersion, DeleteEntityType, DeleteEvent, DeleteEventType,
+        DeleteEventsByEventType, DeleteExternalModel, DeleteLabel, DeleteList, DeleteModel,
+        DeleteModelVersion, DeleteOutcome, DeleteRule, DeleteVariable, GetDeleteEventsByEventTypeStatus,
+        GetDetectorVersion, GetModelVersion, ListTagsForResource, PutDetector, PutEntityType,
+        PutEventType, PutExternalModel, PutKMSEncryptionKey, PutLabel, PutOutcome, SendEvent,
+        TagResource, UntagResource, UpdateDetectorVersion, UpdateDetectorVersionMetadata,
+        UpdateDetectorVersionStatus, UpdateEventLabel, UpdateList, UpdateModel, UpdateModelVersion,
+        UpdateModelVersionStatus, UpdateRuleMetadata, UpdateRuleVersion, UpdateVariable,
+    ]
 }

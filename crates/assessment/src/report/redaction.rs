@@ -232,17 +232,19 @@ pub enum RedactionError {
     FindingBindingLimit,
 }
 
-reserve_error!(RedactionError => ReportTooLarge);
+map_failure!(std::collections::TryReserveError => RedactionError::ReportTooLarge);
 
-#[derive(Debug, PartialEq)]
-pub struct ShareSafeReport<'a> {
-    json: String,
-    applied: AppliedRedactions,
-    safe_view: Value,
-    cost_consent: bool,
-    owner_bindings: Vec<Vec<OwnerBinding>>,
-    finding_bindings: Vec<FindingView<'a>>,
-    unique_finding_bindings: Vec<bool>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct ShareSafeReport<'a> {
+        json: String,
+        applied: AppliedRedactions,
+        safe_view: Value => borrow &Value,
+        cost_consent: bool => const_value,
+        owner_bindings: Vec<Vec<OwnerBinding>>,
+        finding_bindings: Vec<FindingView<'a>>,
+        unique_finding_bindings: Vec<bool>,
+    }
 }
 
 impl<'a> ShareSafeReport<'a> {
@@ -262,11 +264,6 @@ impl<'a> ShareSafeReport<'a> {
 
     pub fn applied_redactions(&self) -> AppliedRedactions {
         self.applied
-    }
-
-    read_fields! {
-        const_value cost_consent: bool;
-        borrow safe_view: &Value;
     }
 
     pub fn resources(&self) -> SafeResourceIter<'_, '_> {
@@ -663,18 +660,14 @@ pub struct SafeResourceRow<'a> {
     owner_bindings: &'a [OwnerBinding],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SafeOwnerBinding<'a> {
-    resolved: bool,
-    owner: Option<&'a str>,
-}
-
-impl<'a> SafeOwnerBinding<'a> {
-    read_fields! {
-        const_take resolved: bool;
-        const_take owner: Option<&'a str>;
+record! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SafeOwnerBinding<'a> {
+        resolved: bool => const_take,
+        owner: Option<&'a str> => const_take,
     }
 }
+
 #[derive(Debug, PartialEq, Eq)]
 struct OwnerBinding {
     resolved: bool,

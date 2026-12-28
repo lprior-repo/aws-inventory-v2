@@ -13,17 +13,12 @@ mod decision;
 #[cfg(kani)]
 mod proofs;
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QuotaUtilizationRatio {
-    usage: QuotaQuantity,
-    limit: QuotaQuantity,
-}
-
-impl QuotaUtilizationRatio {
-    read_fields! {
-        const_value usage: QuotaQuantity;
-        const_value limit: QuotaQuantity;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct QuotaUtilizationRatio {
+        usage: QuotaQuantity => const_value,
+        limit: QuotaQuantity => const_value,
     }
 }
 
@@ -39,18 +34,13 @@ pub enum QuotaUtilizationValue {
     Undefined,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(flux, flux::refined_by(value: int))]
-pub struct QuotaUtilizationAssessment {
-    coverage: CoverageClass,
-    value: QuotaUtilizationValue,
-}
-
-impl QuotaUtilizationAssessment {
-    read_fields! {
-        const_value coverage: CoverageClass;
-        const_value value: QuotaUtilizationValue;
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[cfg_attr(flux, flux::refined_by(value: int))]
+    pub struct QuotaUtilizationAssessment {
+        coverage: CoverageClass => const_value,
+        value: QuotaUtilizationValue => const_value,
     }
 }
 

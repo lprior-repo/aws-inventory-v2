@@ -128,18 +128,16 @@ pub struct RdsUnknownLifecycle<'resource> {
     pub reason: RdsExposureUnknownReason,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RdsCostReport<'a> {
-    lifecycle: RdsExposureReport<'a, 'a>,
-    extended_support: ExtendedSupportAssessment<'a>,
-    calendar: Vec<&'a RdsMilestone>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RdsCostReport<'a> {
+        lifecycle: RdsExposureReport<'a, 'a> => const_borrow &RdsExposureReport<'a, 'a>,
+        extended_support: ExtendedSupportAssessment<'a> => const_borrow &ExtendedSupportAssessment<'a>,
+        calendar: Vec<&'a RdsMilestone>,
+    }
 }
 
 impl<'a> RdsCostReport<'a> {
-    read_fields! {
-        const_borrow lifecycle: &RdsExposureReport<'a, 'a>;
-        const_borrow extended_support: &ExtendedSupportAssessment<'a>;
-    }
     pub fn lifecycle_milestones(&self) -> impl ExactSizeIterator<Item = &'a RdsMilestone> + '_ {
         self.calendar.iter().copied()
     }

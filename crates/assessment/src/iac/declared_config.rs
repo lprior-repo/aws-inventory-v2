@@ -359,11 +359,13 @@ pub enum DeclaredConfigError {
     ConfigurationLimitExceeded,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct DeclaredProperty {
-    resource_type: String,
-    property_path: Box<[String]>,
-    value: ConfiguredValue,
+record! {
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct DeclaredProperty {
+        resource_type: String => borrow &str,
+        property_path: Box<[String]> => borrow &[String],
+        value: ConfiguredValue => borrow &ConfiguredValue,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -754,14 +756,6 @@ fn normalize_configuration_with_type(
         resource_type,
         evidence: ConfigurationEvidence::Declared(normalized.into_boxed_slice()),
     })
-}
-
-impl DeclaredProperty {
-    read_fields! {
-        borrow resource_type: &str;
-        borrow property_path: &[String];
-        borrow value: &ConfiguredValue;
-    }
 }
 
 impl DeclaredConfiguration {

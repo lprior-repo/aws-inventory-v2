@@ -1,10 +1,4 @@
 ---- MODULE ReviewedCatalogJoin ----
-\* Refinement slice after initialize_shared has committed the catalog digest.
-\* schema.rs populate joins independently committed catalog and kind work.
-\* Good means the bytes are within the bound and hash to the expected digest.
-\* Bad is a pre-existing conflicting row, not a normal installer write.
-\* The successful insert trusts the local registry; conflict checks contents.
-\* One installer at a time; ignores SQL pool scheduling and extension internals.
 EXTENDS Naturals
 
 CONSTANTS Seed, Mutant

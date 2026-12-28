@@ -24,15 +24,13 @@ service_policy! {
         ListAdminsManagingAccount => Review::Custom("Lists accounts managing an Organizations member account; these are cross-account administrative relationships, not Firewall Manager-owned inventory resources.", "Lists the accounts that are managing the specified Organizations member account."),
         ListMemberAccounts => Review::Custom("Returns AWS Organizations member-account identifiers, which are organization reference data rather than Firewall Manager-owned inventory resources.", "Returns a MemberAccounts object that lists the member accounts in the administrator's Amazon Web Services organization."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AssociateAdminAccount, AssociateThirdPartyFirewall, BatchAssociateResource,
-    BatchDisassociateResource, DeleteAppsList, DeletePolicy, DeleteProtocolsList, DeleteResourceSet,
-    DisassociateThirdPartyFirewall, GetAdminScope, GetAppsList, GetComplianceDetail, GetPolicy,
-    GetProtectionStatus, GetProtocolsList, GetResourceSet, GetThirdPartyFirewallAssociationStatus,
-    GetViolationDetails, ListComplianceStatus, ListDiscoveredResources, ListTagsForResource,
-    ListThirdPartyFirewallFirewallPolicies, PutAdminAccount, PutAppsList, PutNotificationChannel,
-    PutPolicy, PutProtocolsList, PutResourceSet, TagResource, UntagResource,
+    model [
+        AssociateAdminAccount, AssociateThirdPartyFirewall, BatchAssociateResource,
+        BatchDisassociateResource, DeleteAppsList, DeletePolicy, DeleteProtocolsList, DeleteResourceSet,
+        DisassociateThirdPartyFirewall, GetAdminScope, GetAppsList, GetComplianceDetail, GetPolicy,
+        GetProtectionStatus, GetProtocolsList, GetResourceSet, GetThirdPartyFirewallAssociationStatus,
+        GetViolationDetails, ListComplianceStatus, ListDiscoveredResources, ListTagsForResource,
+        ListThirdPartyFirewallFirewallPolicies, PutAdminAccount, PutAppsList, PutNotificationChannel,
+        PutPolicy, PutProtocolsList, PutResourceSet, TagResource, UntagResource,
+    ]
 }

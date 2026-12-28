@@ -9,10 +9,12 @@ pub const MAX_QUESTION_BYTES: usize = 4_096;
 pub const MAX_OUTPUT_BYTES: usize = 2_048;
 pub const MONTHLY_THRESHOLD_MINOR: i64 = 50_000;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FieldRef {
-    relation: String,
-    column: String,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FieldRef {
+        relation: String => borrow &str,
+        column: String => borrow &str,
+    }
 }
 
 impl FieldRef {
@@ -26,11 +28,6 @@ impl FieldRef {
             return Err(MappingError::InvalidIdentifier);
         }
         Ok(Self { relation, column })
-    }
-
-    read_fields! {
-        borrow relation: &str;
-        borrow column: &str;
     }
 }
 
@@ -69,36 +66,25 @@ impl RdsMapping {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnershipMapping {
-    resource_key: FieldRef,
-    owner_absent: FieldRef,
-    evidence_complete: FieldRef,
-}
-
-impl OwnershipMapping {
-    new_from_fields!(pub (
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct OwnershipMapping {
+        @new(pub);
         resource_key: FieldRef,
         owner_absent: FieldRef,
         evidence_complete: FieldRef,
-    ));
+    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BillingMapping {
-    resource_key: FieldRef,
-    amount_minor: FieldRef,
-    currency: FieldRef,
-    period: FieldRef,
-}
-
-impl BillingMapping {
-    new_from_fields!(pub (
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct BillingMapping {
+        @new(pub);
         resource_key: FieldRef,
         amount_minor: FieldRef,
         currency: FieldRef,
         period: FieldRef,
-    ));
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -207,12 +193,14 @@ pub enum CurrencyError {
     Unsupported,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::reflect)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BillingPeriod {
-    year: u16,
-    month: u8,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(flux, flux::reflect)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct BillingPeriod {
+        year: u16 => const_take,
+        month: u8 => const_take,
+    }
 }
 
 impl BillingPeriod {
@@ -234,11 +222,6 @@ impl BillingPeriod {
             return Err(PeriodError::Invalid);
         }
         Ok(Self { year, month })
-    }
-
-    read_fields! {
-        const_take year: u16;
-        const_take month: u8;
     }
 }
 
@@ -348,11 +331,13 @@ pub enum BillingUnknownReason {
     SourceUnavailable,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnershipPredicate {
-    resource_key: FieldRef,
-    owner_absent: FieldRef,
-    evidence_complete: FieldRef,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct OwnershipPredicate {
+        resource_key: FieldRef => borrow &FieldRef,
+        owner_absent: FieldRef => borrow &FieldRef,
+        evidence_complete: FieldRef => borrow &FieldRef,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -398,19 +383,21 @@ pub enum BillingConstraint {
     Unknown(BillingUnknownReason),
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::reflect)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VisiblePlan {
-    operation: Operation,
-    resource_kind: ResourceKind,
-    rds_kind: FieldRef,
-    rds_kind_value: String,
-    rds_resource_key: FieldRef,
-    ownership: OwnershipPredicate,
-    threshold: MoneyThreshold,
-    period: BillingPeriod,
-    billing: BillingConstraint,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(flux, flux::reflect)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct VisiblePlan {
+        operation: Operation,
+        resource_kind: ResourceKind => const_value,
+        rds_kind: FieldRef => borrow &FieldRef,
+        rds_kind_value: String => borrow &str,
+        rds_resource_key: FieldRef => borrow &FieldRef,
+        ownership: OwnershipPredicate => borrow &OwnershipPredicate,
+        threshold: MoneyThreshold,
+        period: BillingPeriod,
+        billing: BillingConstraint,
+    }
 }
 
 impl VisiblePlan {
@@ -418,13 +405,6 @@ impl VisiblePlan {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.operation,))]
     pub const fn operation(&self) -> Operation {
         self.operation
-    }
-    read_fields! {
-        const_value resource_kind: ResourceKind;
-        borrow rds_kind: &FieldRef;
-        borrow rds_kind_value: &str;
-        borrow rds_resource_key: &FieldRef;
-        borrow ownership: &OwnershipPredicate;
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.threshold,))]
@@ -453,14 +433,6 @@ impl VisiblePlan {
             BillingConstraint::Filter(billing) => Some(billing.amount()),
             BillingConstraint::Unknown(_) => None,
         }
-    }
-}
-
-impl OwnershipPredicate {
-    read_fields! {
-        borrow resource_key: &FieldRef;
-        borrow owner_absent: &FieldRef;
-        borrow evidence_complete: &FieldRef;
     }
 }
 

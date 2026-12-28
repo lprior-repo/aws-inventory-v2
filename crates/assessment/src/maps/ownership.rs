@@ -43,11 +43,13 @@ pub enum OwnershipError {
     OwnerGroupingInvariant,
 }
 
-#[derive(Debug, PartialEq)]
-pub struct OwnerGroup<'a> {
-    owner: &'a AccountId,
-    resources: Vec<&'a ResourceKey>,
-    evidence: Vec<&'a OwnershipEvidence<'a>>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct OwnerGroup<'a> {
+        owner: &'a AccountId,
+        resources: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+        evidence: Vec<&'a OwnershipEvidence<'a>> => borrow &[&'a OwnershipEvidence<'a>],
+    }
 }
 
 impl<'a> OwnerGroup<'a> {
@@ -58,39 +60,33 @@ impl<'a> OwnerGroup<'a> {
     pub fn status(&self) -> OwnershipStatus {
         decision::resource_owner_status(!self.resources.is_empty(), true)
     }
-
-    read_fields! {
-        borrow resources: &[&'a ResourceKey];
-        borrow evidence: &[&'a OwnershipEvidence<'a>];
-    }
 }
 
-#[derive(Debug, PartialEq)]
-pub struct UnresolvedOwnerGroup<'a> {
-    resources: Vec<&'a ResourceKey>,
-    evidence: Vec<&'a OwnershipEvidence<'a>>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct UnresolvedOwnerGroup<'a> {
+        resources: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+        evidence: Vec<&'a OwnershipEvidence<'a>> => borrow &[&'a OwnershipEvidence<'a>],
+    }
 }
 
 impl<'a> UnresolvedOwnerGroup<'a> {
     pub fn status(&self) -> OwnershipStatus {
         decision::resource_owner_status(false, false)
     }
-
-    read_fields! {
-        borrow resources: &[&'a ResourceKey];
-        borrow evidence: &[&'a OwnershipEvidence<'a>];
-    }
 }
 
-#[derive(Debug, PartialEq)]
-pub struct OwnershipView<'a> {
-    coverage: SnapshotCoverage,
-    nodes: Vec<&'a ResourceKey>,
-    owner_groups: Vec<OwnerGroup<'a>>,
-    unresolved: UnresolvedOwnerGroup<'a>,
-    ownership_evidence: Vec<&'a OwnershipEvidence<'a>>,
-    edges: Vec<&'a ReferenceOutcome<'a>>,
-    evidence: Vec<&'a Finding>,
+record! {
+    #[derive(Debug, PartialEq)]
+    pub struct OwnershipView<'a> {
+        coverage: SnapshotCoverage => value,
+        nodes: Vec<&'a ResourceKey> => borrow &[&'a ResourceKey],
+        owner_groups: Vec<OwnerGroup<'a>> => borrow &[OwnerGroup<'a>],
+        unresolved: UnresolvedOwnerGroup<'a> => borrow &UnresolvedOwnerGroup<'a>,
+        ownership_evidence: Vec<&'a OwnershipEvidence<'a>> => borrow &[&'a OwnershipEvidence<'a>],
+        edges: Vec<&'a ReferenceOutcome<'a>> => borrow &[&'a ReferenceOutcome<'a>],
+        evidence: Vec<&'a Finding> => borrow &[&'a Finding],
+    }
 }
 
 impl<'a> OwnershipView<'a> {
@@ -205,16 +201,6 @@ impl<'a> OwnershipView<'a> {
             edges,
             evidence,
         })
-    }
-
-    read_fields! {
-        value coverage: SnapshotCoverage;
-        borrow nodes: &[&'a ResourceKey];
-        borrow owner_groups: &[OwnerGroup<'a>];
-        borrow unresolved: &UnresolvedOwnerGroup<'a>;
-        borrow ownership_evidence: &[&'a OwnershipEvidence<'a>];
-        borrow edges: &[&'a ReferenceOutcome<'a>];
-        borrow evidence: &[&'a Finding];
     }
 }
 

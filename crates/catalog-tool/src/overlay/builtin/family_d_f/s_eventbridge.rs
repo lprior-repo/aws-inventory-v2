@@ -36,17 +36,15 @@ service_policy! {
         RemovePermission => Review::Summary("Revokes the permission of another Amazon Web Services account to be able to put events to the specified event bus."),
         UpdateEventBus => Review::Summary("Updates the specified event bus."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    ActivateEventSource, CancelReplay, CreateApiDestination, CreateArchive, CreateConnection,
-    CreateEndpoint, CreateEventBus, CreatePartnerEventSource, DeactivateEventSource,
-    DeauthorizeConnection, DeleteApiDestination, DeleteArchive, DeleteConnection, DeleteEndpoint,
-    DeleteEventBus, DeletePartnerEventSource, DeleteRule, DescribeApiDestination, DescribeArchive,
-    DescribeConnection, DescribePartnerEventSource, DescribeReplay, DisableRule, EnableRule,
-    ListPartnerEventSourceAccounts, ListPartnerEventSources, ListRuleNamesByTarget,
-    ListTagsForResource, PutEvents, PutPartnerEvents, PutRule, PutTargets, RemoveTargets,
-    StartReplay, TagResource, TestEventPattern, UntagResource, UpdateApiDestination, UpdateArchive,
-    UpdateConnection, UpdateEndpoint,
+    model [
+        ActivateEventSource, CancelReplay, CreateApiDestination, CreateArchive, CreateConnection,
+        CreateEndpoint, CreateEventBus, CreatePartnerEventSource, DeactivateEventSource,
+        DeauthorizeConnection, DeleteApiDestination, DeleteArchive, DeleteConnection, DeleteEndpoint,
+        DeleteEventBus, DeletePartnerEventSource, DeleteRule, DescribeApiDestination, DescribeArchive,
+        DescribeConnection, DescribePartnerEventSource, DescribeReplay, DisableRule, EnableRule,
+        ListPartnerEventSourceAccounts, ListPartnerEventSources, ListRuleNamesByTarget,
+        ListTagsForResource, PutEvents, PutPartnerEvents, PutRule, PutTargets, RemoveTargets,
+        StartReplay, TagResource, TestEventPattern, UntagResource, UpdateApiDestination, UpdateArchive,
+        UpdateConnection, UpdateEndpoint,
+    ]
 }

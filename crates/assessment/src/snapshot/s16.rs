@@ -23,16 +23,11 @@ const MAX_MERGE_NAME_BYTES: usize = 4096;
 
 type Path = Vec<Key>;
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct FacetProvenance {
-    source_key: Arc<[u8]>,
-    authority: [u8; 32],
-}
-
-impl FacetProvenance {
-    read_fields! {
-        borrow source_key: &[u8];
-        borrow authority: &[u8; 32];
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct FacetProvenance {
+        source_key: Arc<[u8]> => borrow &[u8],
+        authority: [u8; 32] => borrow &[u8; 32],
     }
 }
 
@@ -127,31 +122,20 @@ impl<'a> RecordFacet<'a> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FacetFieldOwner {
-    path: Box<[Key]>,
-    provenance: FacetProvenance,
-}
-
-impl FacetFieldOwner {
-    read_fields! {
-        borrow path: &[Key];
-        borrow provenance: &FacetProvenance;
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FacetFieldOwner {
+        path: Box<[Key]> => borrow &[Key],
+        provenance: FacetProvenance => borrow &FacetProvenance,
     }
 }
 
-#[derive(Debug)]
-pub struct MergedRecord {
-    observation: Observation,
-    provenance: Vec<FacetProvenance>,
-    field_owners: Vec<FacetFieldOwner>,
-}
-
-impl MergedRecord {
-    read_fields! {
-        borrow observation: &Observation;
-        borrow provenance: &[FacetProvenance];
-        borrow field_owners: &[FacetFieldOwner];
+record! {
+    #[derive(Debug)]
+    pub struct MergedRecord {
+        observation: Observation => borrow &Observation,
+        provenance: Vec<FacetProvenance> => borrow &[FacetProvenance],
+        field_owners: Vec<FacetFieldOwner> => borrow &[FacetFieldOwner],
     }
 }
 

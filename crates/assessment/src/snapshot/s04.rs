@@ -15,14 +15,16 @@ pub struct TagPair<'a> {
     pub value: &'a str,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TagHistory<'a> {
-    resource: ResourceKey,
-    coverage: TagCoverage,
-    source: TagSource,
-    observed_at_ms: i64,
-    last_complete_at_ms: Option<i64>,
-    tags: Vec<TagPair<'a>>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TagHistory<'a> {
+        resource: ResourceKey => borrow &ResourceKey,
+        coverage: TagCoverage => value,
+        source: TagSource => value,
+        observed_at_ms: i64 => value,
+        last_complete_at_ms: Option<i64> => value,
+        tags: Vec<TagPair<'a>> => borrow &[TagPair<'a>],
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -103,15 +105,6 @@ impl<'a> TagHistory<'a> {
             self.last_complete_at_ms,
             tags,
         )
-    }
-
-    read_fields! {
-        borrow resource: &ResourceKey;
-        value coverage: TagCoverage;
-        value source: TagSource;
-        value observed_at_ms: i64;
-        value last_complete_at_ms: Option<i64>;
-        borrow tags: &[TagPair<'a>];
     }
 
     pub fn observation(&self) -> Result<TagObservation, TagCodecError> {

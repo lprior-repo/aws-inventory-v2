@@ -42,19 +42,17 @@ service_policy! {
     deny {
         GetChat => Content,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AssociateService, CreateAgentSpace, CreateAsset, CreateAssetFile, CreateBacklogTask, CreateChat,
-    CreatePrivateConnection, CreateTrigger, DeleteAgentSpace, DeleteAsset, DeleteAssetFile,
-    DeletePrivateConnection, DeleteTrigger, DeregisterService, DescribePrivateConnection,
-    DisableOperatorApp, DisassociateService, EnableOperatorApp, GetAgentSpace, GetAsset,
-    GetAssetContent, GetAssetFile, GetAssociation, GetBacklogTask, GetOperatorApp,
-    GetRecommendation, GetService, GetTrigger, ListChats, ListExecutions, ListJournalRecords,
-    ListPendingMessages, ListRecommendations, ListTagsForResource, ListWebhooks, RegisterService,
-    SendMessage, TagResource, UntagResource, UpdateAgentSpace, UpdateApprovalAction, UpdateAsset,
-    UpdateAssetFile, UpdateAssociation, UpdateBacklogTask, UpdateGoal, UpdateOperatorAppIdpConfig,
-    UpdatePrivateConnectionCertificate, UpdateRecommendation, UpdateTrigger,
-    ValidateAwsAssociations,
+    model [
+        AssociateService, CreateAgentSpace, CreateAsset, CreateAssetFile, CreateBacklogTask, CreateChat,
+        CreatePrivateConnection, CreateTrigger, DeleteAgentSpace, DeleteAsset, DeleteAssetFile,
+        DeletePrivateConnection, DeleteTrigger, DeregisterService, DescribePrivateConnection,
+        DisableOperatorApp, DisassociateService, EnableOperatorApp, GetAgentSpace, GetAsset,
+        GetAssetContent, GetAssetFile, GetAssociation, GetBacklogTask, GetOperatorApp,
+        GetRecommendation, GetService, GetTrigger, ListChats, ListExecutions, ListJournalRecords,
+        ListPendingMessages, ListRecommendations, ListTagsForResource, ListWebhooks, RegisterService,
+        SendMessage, TagResource, UntagResource, UpdateAgentSpace, UpdateApprovalAction, UpdateAsset,
+        UpdateAssetFile, UpdateAssociation, UpdateBacklogTask, UpdateGoal, UpdateOperatorAppIdpConfig,
+        UpdatePrivateConnectionCertificate, UpdateRecommendation, UpdateTrigger,
+        ValidateAwsAssociations,
+    ]
 }

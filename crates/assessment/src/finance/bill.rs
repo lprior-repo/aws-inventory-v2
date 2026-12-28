@@ -51,14 +51,16 @@ impl BillSourceIdentity {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BillFile<'rows, 'data> {
-    file_id: &'rows str,
-    input_line_count: usize,
-    source_identity: BillSourceIdentity,
-    source_row_numbers: Vec<usize>,
-    lines: Vec<Cur2Line<'data>>,
+record! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct BillFile<'rows, 'data> {
+        file_id: &'rows str => const_value,
+        input_line_count: usize,
+        source_identity: BillSourceIdentity => const_value,
+        source_row_numbers: Vec<usize> => borrow &[usize],
+        lines: Vec<Cur2Line<'data>> => borrow &[Cur2Line<'data>],
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,18 +152,8 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
         })
     }
 
-    read_fields! {
-        const_value file_id: &'rows str;
-        const_value source_identity: BillSourceIdentity;
-    }
-
     pub const fn content_checksum(&self) -> [u8; 32] {
         self.source_identity.checksum()
-    }
-
-    read_fields! {
-        borrow lines: &[Cur2Line<'data>];
-        borrow source_row_numbers: &[usize];
     }
 }
 

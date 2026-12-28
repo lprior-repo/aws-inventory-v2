@@ -24,6 +24,7 @@ const BACKGROUND: u32 = 0x071522;
 const LABEL_SCALE: f32 = 1.15;
 const HOME_LABELS: f64 = 10.0;
 const MAX_LABELS: usize = 260;
+const MAX_MOVING_FOCUSED_LINES: usize = 512;
 const LABEL_WIDTH: f64 = 160.0;
 const LABEL_FONT: f32 = 9.5;
 const META_FONT: f32 = 8.5;
@@ -58,10 +59,32 @@ fn inside(bounds: [f32; 4], point: [f32; 2], margin: f32) -> bool {
 
 #[allow(clippy::arithmetic_side_effects)]
 fn segment_visible(bounds: [f32; 4], a: [f32; 2], b: [f32; 2]) -> bool {
-    a[0].max(b[0]) >= bounds[0]
-        && a[0].min(b[0]) <= bounds[2]
-        && a[1].max(b[1]) >= bounds[1]
-        && a[1].min(b[1]) <= bounds[3]
+    let delta = [b[0] - a[0], b[1] - a[1]];
+    let mut enter = 0.0_f32;
+    let mut leave = 1.0_f32;
+    for (p, q) in [
+        (-delta[0], a[0] - bounds[0]),
+        (delta[0], bounds[2] - a[0]),
+        (-delta[1], a[1] - bounds[1]),
+        (delta[1], bounds[3] - a[1]),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let ratio = q / p;
+            if p < 0.0 {
+                enter = enter.max(ratio);
+            } else {
+                leave = leave.min(ratio);
+            }
+            if enter > leave {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 #[allow(clippy::arithmetic_side_effects)]
@@ -106,6 +129,7 @@ struct Featured {
 impl EstateMap {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
         self.paint_background(cx);
+        let moving = self.camera.is_active() || self.drag.is_some();
         if !self.hover_fade.settled() {
             self.kick(cx);
         }
@@ -125,13 +149,15 @@ impl EstateMap {
         if self.message.is_empty() {
             let bounds = visible_world(self);
             self.reserve_featured(cx, bounds);
-            self.paint_lines(cx, bounds);
+            self.paint_lines(cx, bounds, moving);
             self.paint_halos(cx);
             let dots = self.paint_dots(cx, bounds);
-            self.paint_captions(cx, bounds);
+            if !moving {
+                self.paint_captions(cx, bounds);
+            }
             let dense_overview = self.model.layout().node_count() > 5_000
                 && self.view.scale < self.home_view().scale * 1.4;
-            if !dense_overview || self.focus_active() {
+            if (!dense_overview || self.focus_active()) && !moving {
                 self.place_labels(cx, bounds, dots);
                 self.paint_labels(cx);
             }
@@ -207,10 +233,11 @@ impl EstateMap {
         }
     }
 
-    fn paint_lines(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) {
+    fn paint_lines(&mut self, cx: &mut Cx2d, bounds: [f32; 4], moving: bool) {
         let width = (1.1 * self.view.scale).clamp(1.0, 1.6);
         let hovering = self.focus_active();
         let scope = self.scope_rank();
+        let mut moving_lines = 0_usize;
         self.draw_line.begin_many_instances(cx);
         for edge in self.model.layout().edges() {
             let (Some(a), Some(b)) = (
@@ -224,6 +251,15 @@ impl EstateMap {
             }
             let touches =
                 |node: Option<usize>| node.is_some_and(|node| node == edge.from || node == edge.to);
+            if moving {
+                if !touches(self.selected) && !touches(self.hover) {
+                    continue;
+                }
+                if moving_lines >= MAX_MOVING_FOCUSED_LINES {
+                    continue;
+                }
+                moving_lines = moving_lines.saturating_add(1);
+            }
             let out_of_scope = scope.is_some_and(|rank| {
                 self.model.rank(edge.from) != rank && self.model.rank(edge.to) != rank
             });
@@ -583,5 +619,28 @@ impl EstateMap {
             self.rect.pos.y + self.rect.size.y * 0.5 - 8.0,
         );
         text_fit::draw(&mut self.draw_text, cx, pos, &self.message, fitted);
+    }
+}
+
+#[cfg(test)]
+mod segment_visibility_tests {
+    use super::segment_visible;
+
+    #[test]
+    fn diagonal_segment_with_overlapping_bounds_but_no_viewport_crossing_is_culled() {
+        assert!(!segment_visible(
+            [0.0, 0.0, 5.0, 5.0],
+            [-10.0, 1.0],
+            [1.0, 10.0]
+        ));
+    }
+
+    #[test]
+    fn crossing_segment_remains_visible() {
+        assert!(segment_visible(
+            [0.0, 0.0, 5.0, 5.0],
+            [-10.0, -10.0],
+            [10.0, 10.0]
+        ));
     }
 }

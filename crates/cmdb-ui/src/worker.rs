@@ -1,8 +1,11 @@
+mod customer;
 mod estate;
+mod extra_edges;
 mod frame_harness;
 mod graph_tasks;
 mod lifecycle;
 mod ontology;
+mod supplement;
 pub(crate) use cmdb_ui::portable::{projection, reader as portable};
 mod protocol;
 mod queries;

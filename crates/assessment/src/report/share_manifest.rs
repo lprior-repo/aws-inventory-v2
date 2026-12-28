@@ -5,10 +5,12 @@ use crate::evidence::view::AssessmentView;
 
 mod decision;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShareReport {
-    safe_view: serde_json::Value,
-    manifest: ShareRedactionManifest,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ShareReport {
+        safe_view: serde_json::Value => borrow &serde_json::Value,
+        manifest: ShareRedactionManifest => borrow &ShareRedactionManifest,
+    }
 }
 
 pub fn share_report(
@@ -80,11 +82,6 @@ impl ShareRedactionManifest {
 }
 
 impl ShareReport {
-    read_fields! {
-        borrow safe_view: &serde_json::Value;
-        borrow manifest: &ShareRedactionManifest;
-    }
-
     pub fn into_parts(self) -> (serde_json::Value, ShareRedactionManifest) {
         (self.safe_view, self.manifest)
     }

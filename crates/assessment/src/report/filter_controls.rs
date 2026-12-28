@@ -36,30 +36,21 @@ impl<'a> SelectionState<'a> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FilterControls<'data, 'selection> {
-    accounts: Vec<&'data str>,
-    regions: Vec<&'data str>,
-    services: Vec<&'data str>,
-    lifecycles: Vec<&'data str>,
-    account: SelectionState<'selection>,
-    region: SelectionState<'selection>,
-    service: SelectionState<'selection>,
-    lifecycle: SelectionState<'selection>,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FilterControls<'data, 'selection> {
+        accounts: Vec<&'data str> => borrow &[&'data str],
+        regions: Vec<&'data str> => borrow &[&'data str],
+        services: Vec<&'data str> => borrow &[&'data str],
+        lifecycles: Vec<&'data str> => borrow &[&'data str],
+        account: SelectionState<'selection> => value,
+        region: SelectionState<'selection> => value,
+        service: SelectionState<'selection> => value,
+        lifecycle: SelectionState<'selection> => value,
+    }
 }
 
 impl<'data, 'selection> FilterControls<'data, 'selection> {
-    read_fields! {
-        borrow accounts: &[&'data str];
-        borrow regions: &[&'data str];
-        borrow services: &[&'data str];
-        borrow lifecycles: &[&'data str];
-        value account: SelectionState<'selection>;
-        value region: SelectionState<'selection>;
-        value service: SelectionState<'selection>;
-        value lifecycle: SelectionState<'selection>;
-    }
-
     pub fn all_selections_available(&self) -> bool {
         decision::all_selections_available(
             self.account.is_available(),

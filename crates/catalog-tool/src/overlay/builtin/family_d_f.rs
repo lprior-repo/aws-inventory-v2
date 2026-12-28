@@ -13,18 +13,19 @@ macro_rules! service_policy {
     ($name:literal, $approved:expr;
         $(defer { $($operation:ident => $review:expr,)+ })?
         $(deny { $($denied:ident => $reason:ident,)+ })?
-        $(model: $model:expr;)?
+        $(model [$($model:ident,)+])?
     ) => {
+        pub(super) const NAME: &str = $name;
+        pub(super) const MODEL_DEFERRALS: &[&str] = &[$($(stringify!($model)),+)?];
+
         pub(super) fn overlay() -> Result<$crate::overlay::ServiceOverlay, $crate::overlay::NameError> {
             super::support::reviewed(
-                $name, $approved, &[$($( (stringify!($operation), $review), )+)?],
+                NAME, $approved, &[$($( (stringify!($operation), $review), )+)?],
                 &[$($( (stringify!($denied), $crate::classes::DenyReason::$reason), )+)?],
-                service_policy!(@model $($model)?),
+                MODEL_DEFERRALS,
             )
         }
     };
-    (@model $value:expr) => { $value };
-    (@model) => { &[] };
 }
 
 mod support;
@@ -91,51 +92,12 @@ mod tests_descendants;
 #[cfg(test)]
 mod tests_eventbridge;
 
-pub(in crate::overlay) const MODEL_DEFERRALS: &[(&str, &[&str])] = &[
-    ("datazone", s_datazone::MODEL_DEFERRALS),
-    ("deadline", s_deadline::MODEL_DEFERRALS),
-    (
-        "database-migration-service",
-        s_database_migration_service::MODEL_DEFERRALS,
-    ),
-    ("directory-service", s_directory_service::MODEL_DEFERRALS),
-    ("device-farm", s_device_farm::MODEL_DEFERRALS),
-    ("devops-agent", s_devops_agent::MODEL_DEFERRALS),
-    ("drs", s_drs::MODEL_DEFERRALS),
-    ("elasticache", s_elasticache::MODEL_DEFERRALS),
-    ("direct-connect", s_direct_connect::MODEL_DEFERRALS),
-    ("emr", s_emr::MODEL_DEFERRALS),
-    ("frauddetector", s_frauddetector::MODEL_DEFERRALS),
-    ("databrew", s_databrew::MODEL_DEFERRALS),
-    ("dataexchange", s_dataexchange::MODEL_DEFERRALS),
-    (
-        "elasticsearch-service",
-        s_elasticsearch_service::MODEL_DEFERRALS,
-    ),
-    ("ecr", s_ecr::MODEL_DEFERRALS),
-    ("docdb", s_docdb::MODEL_DEFERRALS),
-    ("eventbridge", s_eventbridge::MODEL_DEFERRALS),
-    ("fsx", s_fsx::MODEL_DEFERRALS),
-    ("entityresolution", s_entityresolution::MODEL_DEFERRALS),
-    ("fms", s_fms::MODEL_DEFERRALS),
-    ("efs", s_efs::MODEL_DEFERRALS),
-    (
-        "elastic-load-balancing",
-        s_elastic_load_balancing::MODEL_DEFERRALS,
-    ),
-    ("detective", s_detective::MODEL_DEFERRALS),
-    ("elastic-beanstalk", s_elastic_beanstalk::MODEL_DEFERRALS),
-    ("endusermessaging", s_endusermessaging::MODEL_DEFERRALS),
-    ("devops-guru", s_devops_guru::MODEL_DEFERRALS),
-    ("elementalinference", s_elementalinference::MODEL_DEFERRALS),
-    ("emr-containers", s_emr_containers::MODEL_DEFERRALS),
-    ("fis", s_fis::MODEL_DEFERRALS),
-    ("eventbridgev2", s_eventbridgev2::MODEL_DEFERRALS),
-    ("evs", s_evs::MODEL_DEFERRALS),
-    ("emr-serverless", s_emr_serverless::MODEL_DEFERRALS),
-    ("data-pipeline", s_data_pipeline::MODEL_DEFERRALS),
-    ("docdb-elastic", s_docdb_elastic::MODEL_DEFERRALS),
-    ("ecr-public", s_ecr_public::MODEL_DEFERRALS),
-    ("dax", s_dax::MODEL_DEFERRALS),
-    ("dlm", s_dlm::MODEL_DEFERRALS),
-];
+super::lowering::model_sources! {
+    s_datazone, s_deadline, s_database_migration_service, s_directory_service, s_device_farm,
+    s_devops_agent, s_drs, s_elasticache, s_direct_connect, s_emr, s_frauddetector, s_databrew,
+    s_dataexchange, s_elasticsearch_service, s_ecr, s_docdb, s_eventbridge, s_fsx,
+    s_entityresolution, s_fms, s_efs, s_elastic_load_balancing, s_detective,
+    s_elastic_beanstalk, s_endusermessaging, s_devops_guru, s_elementalinference,
+    s_emr_containers, s_fis, s_eventbridgev2, s_evs, s_emr_serverless, s_data_pipeline,
+    s_docdb_elastic, s_ecr_public, s_dax, s_dlm,
+}
