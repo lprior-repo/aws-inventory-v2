@@ -21,7 +21,7 @@ pub enum NodeKind {
 
 impl NodeKind {
     pub fn from_facet(facet: &str) -> Self {
-        let service = facet.split("::").nth(1).map_or("", |value| value);
+        let service = crate::dag::estate::model::service_of(facet);
         match service.to_ascii_lowercase().as_str() {
             "ec2" => Self::Ec2,
             "s3" => Self::S3,
@@ -284,6 +284,27 @@ pub fn truncate_label(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{DagGraph, NodeKind};
+
+    #[test]
+    fn api_only_service_facets_use_the_same_resource_colors() {
+        for (service, expected) in [
+            ("EC2", NodeKind::Ec2),
+            ("s3", NodeKind::S3),
+            ("RDS", NodeKind::Rds),
+            ("Lambda", NodeKind::Lambda),
+        ] {
+            for prefix in ["AWS", "AWS::ApiOnly"] {
+                assert_eq!(
+                    NodeKind::from_facet(&format!("{prefix}::{service}::Resource")),
+                    expected
+                );
+            }
+        }
+        assert_eq!(
+            NodeKind::from_facet("AWS::ApiOnly::Ec2TagDescription"),
+            NodeKind::Other
+        );
+    }
 
     #[test]
     fn given_styled_node_when_read_then_explicit_accent_wins_and_plain_node_keeps_kind_accent() {
