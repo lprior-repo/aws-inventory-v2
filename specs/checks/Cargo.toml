@@ -175,3 +175,7 @@ path = "../verus/aiv10/check_verus.rs"
 [[bin]]
 name = "aiv10-financial-flux"
 path = "../verus/aiv10/check_flux.rs"
+
+[[bin]]
+name = "aib13-canonical-period"
+path = "src/aib13_canonical_period.rs"
