@@ -9,6 +9,9 @@ pub(crate) fn rows_to_csv<'a>(
     max_bytes: usize,
 ) -> (String, usize) {
     let mut out = format!("{HEADER}\r\n");
+    if out.len() > max_bytes {
+        return (String::new(), 0);
+    }
     let mut written: usize = 0;
     for row in rows.take(max_rows) {
         let fields = [
@@ -74,6 +77,16 @@ mod tests {
             key: format!("key/{id}"),
             ..Row::default()
         }
+    }
+
+    #[test]
+    fn csv_budget_includes_the_complete_header_and_line_ending() {
+        let rows = [row("a", "1")];
+        let header = format!("{HEADER}\r\n");
+        for cap in [0, HEADER.len(), header.len().saturating_sub(1)] {
+            assert_eq!(rows_to_csv(rows.iter(), 1, cap), (String::new(), 0));
+        }
+        assert_eq!(rows_to_csv(rows.iter(), 1, header.len()), (header, 0));
     }
 
     #[test]
