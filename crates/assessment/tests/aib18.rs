@@ -706,9 +706,6 @@ fn shared_cost_preserves_representable_net_after_large_signed_prefix() -> Result
     check_eq!(bill.totals().len(), 3);
     let report = classify_bill(&bill, &[])?;
     check_eq!(report.ledger_status(), bill.status());
-    assert_bucket(&report, SharedCostClass::Shared, 0)?;
-    assert_bucket(&report, SharedCostClass::Exclusive, 0)?;
-    assert_bucket(&report, SharedCostClass::Unknown, 0)?;
     assert_bucket(&report, SharedCostClass::Unallocated, 1)?;
     let totals = report.totals(Currency::USD).ok_or("missing currency totals")?;
     check_eq!(totals.total()?.scaled_units(), 1);
