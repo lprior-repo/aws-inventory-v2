@@ -427,7 +427,7 @@ cargo run -p cmdb-ui -- --database-env INVENTORY_POSTGRES_URL
 
 Set `CMDB_UI_START_VIEW=overview` to open the dashboard on launch. The default view is Inventory. In Overview, select a resource kind, region or account to drill down. Search, facets and saved views keep the selected record class. **Clear filters** restores the startup class.
 
-Choose **All records** to include defaults, versions and unclassified records in Inventory and Estate. Set `CMDB_UI_RECORDS=all` to start there. The other choices are **Deployed** (the default), **Excluded** and **Unclassified**. These three choices retain the deployment map. Collection status counts every stored record, including unreadable records.
+Choose **All records** to include defaults, versions and unclassified records in Inventory and Estate. Set `CMDB_UI_RECORDS=all` to start there. The other choices are **Deployed** (the default), **Excluded** and **Unclassified**. These three choices retain the deployment map. **Hide benchmarks** narrows the deployment list and map to IDs without a segment starting with `awsi-bench-`. This name-based filter does not establish resource ownership or change AWS data. Collection status counts every stored record, including unreadable records.
 
 The Estate map draws up to 20,000 nodes. In **All records**, choose **12k view** for a stable 12,000-node sample that prioritizes nodes with connections. **Show all** restores the full map up to the drawing limit. The sample only changes the map. Pair `CMDB_UI_START_VIEW=estate-12k` with `CMDB_UI_RECORDS=all` to launch directly into this view.
 

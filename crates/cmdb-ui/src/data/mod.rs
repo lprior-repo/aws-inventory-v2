@@ -62,6 +62,7 @@ pub struct Estate {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RecordClass {
     All,
+    WithoutBenchmarks,
     #[default]
     Deployed,
     Excluded,
@@ -72,6 +73,7 @@ impl RecordClass {
     pub fn label(&self) -> &'static str {
         match self {
             Self::All => "All records",
+            Self::WithoutBenchmarks => "Hide benchmarks",
             Self::Deployed => "Deployed",
             Self::Excluded => "Excluded",
             Self::Unknown => "Unclassified",
@@ -81,10 +83,17 @@ impl RecordClass {
     pub fn includes(
         self,
         disposition: inventory_assessment::evidence::estate::EstateDisposition,
+        id: &str,
     ) -> bool {
         use inventory_assessment::evidence::estate::EstateDisposition;
         match self {
             Self::All => disposition != EstateDisposition::Unreadable,
+            Self::WithoutBenchmarks => {
+                disposition == EstateDisposition::Deployed
+                    && !id
+                        .split([':', '/'])
+                        .any(|part| part.starts_with("awsi-bench-"))
+            }
             Self::Deployed => disposition == EstateDisposition::Deployed,
             Self::Excluded => disposition == EstateDisposition::Excluded,
             Self::Unknown => disposition == EstateDisposition::Unknown,
@@ -647,7 +656,13 @@ impl Data {
         };
         let unfiltered = self.filter == Filter::default();
         let alternate = self.filter.class != RecordClass::Deployed;
-        let mut line = if self.filter.class == RecordClass::All {
+        let mut line = if self.filter.class == RecordClass::WithoutBenchmarks {
+            format!(
+                "{} of {} deployed · awsi-bench-* hidden",
+                grouped(self.total_matching),
+                grouped(counts.resources)
+            )
+        } else if self.filter.class == RecordClass::All {
             format!(
                 "{} of {} inventory records",
                 grouped(self.total_matching),

@@ -35,6 +35,11 @@ click path=overview_tab
 expect_text path=overview_total "1,206"
 sleep_frames 60
 snapshot polish-overview
+click path=overview_normal
+expect_text path=overview_total "1,206"
+click path=table_tab
+expect_text path=table_status "1,206 of 1,206 deployed · awsi-bench-* hidden"
+click path=overview_tab
 click path=overview_all
 expect_text path=overview_class "ALL RECORDS"
 click path=table_tab

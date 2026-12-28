@@ -196,7 +196,7 @@ impl Deployed {
         self.keys = self
             .records
             .iter()
-            .filter(|r| class.includes(r.disposition))
+            .filter(|r| class.includes(r.disposition, &r.id))
             .map(|r| {
                 resource_key([&r.account, &r.region, &r.kind, &r.id]).map_err(|e| e.to_string())
             })

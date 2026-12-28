@@ -106,6 +106,8 @@ pub struct EstateMap {
     #[rust]
     model: EstateModel,
     #[rust]
+    alternate_layout: Option<EstateModel>,
+    #[rust]
     message: String,
     #[rust]
     rect: Rect,
@@ -249,22 +251,33 @@ impl EstateMap {
             .selected
             .and_then(|node| self.model.key(node))
             .map(str::to_owned);
-        let display;
-        let input = if all || sample {
-            let mut view = Estate {
-                nodes: estate.nodes.clone(),
-                edges: estate.edges.clone(),
-                ..Estate::default()
+        let other = self.alternate_layout.take();
+        let replacement =
+            if let Some(cached) = other.filter(|cached| cached.fingerprint() == fingerprint) {
+                cached
+            } else {
+                let display;
+                let input = if all || sample {
+                    let mut view = Estate {
+                        nodes: estate.nodes.clone(),
+                        edges: estate.edges.clone(),
+                        ..Estate::default()
+                    };
+                    if sample {
+                        view.nodes = std::sync::Arc::new(sample_rows(estate));
+                    }
+                    display = view;
+                    &display
+                } else {
+                    estate
+                };
+                EstateModel::build_with_fingerprint(input, fingerprint)
             };
-            if sample {
-                view.nodes = std::sync::Arc::new(sample_rows(estate));
-            }
-            display = view;
-            &display
-        } else {
-            estate
-        };
-        self.model = EstateModel::build_with_fingerprint(input, fingerprint);
+        let old = std::mem::replace(&mut self.model, replacement);
+        if all && old.fingerprint() == (fingerprint ^ (1_u64 << 63)) {
+            self.alternate_layout = Some(old);
+        }
+        self.labels.clear();
         self.lit = vec![false; self.model.layout().node_count()];
         self.hover = None;
         self.hover_fade = Fade::default();

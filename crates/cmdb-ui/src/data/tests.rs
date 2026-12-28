@@ -796,3 +796,22 @@ fn facet_counts_cover_every_loaded_page_and_reset_on_a_new_search() -> Result<()
     assert_eq!(data.facet_count(Facet::Kind, "AWS::S3::Bucket"), None);
     Ok(())
 }
+
+#[test]
+fn benchmark_filter_only_hides_prefixed_resource_segments_in_deployments() {
+    use inventory_assessment::evidence::estate::EstateDisposition;
+    let class = super::RecordClass::WithoutBenchmarks;
+    let deployed = EstateDisposition::Deployed;
+    assert!(!class.includes(deployed, "awsi-bench-123"));
+    assert!(!class.includes(
+        deployed,
+        "arn:aws:events:region:account:rule/awsi-bench-123"
+    ));
+    assert!(!class.includes(
+        deployed,
+        "arn:aws:lambda:region:account:function:awsi-bench-123"
+    ));
+    assert!(class.includes(deployed, "customer-awsi-bench-123"));
+    assert!(!class.includes(EstateDisposition::Excluded, "customer"));
+    assert!(super::RecordClass::Deployed.includes(deployed, "awsi-bench-123"));
+}

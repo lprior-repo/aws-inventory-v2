@@ -513,6 +513,11 @@ script_mod! {
                             }
                             View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                View{width: 3 height: 18 class_normal_mark := RailMark{}}
+                                class_normal := FilterChip{text: "Hide benchmarks"}
+                            }
+                            View{
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 View{width: 3 height: 18 class_excluded_mark := RailMark{}}
                                 class_excluded := FilterChip{text: "Excluded"}
                             }

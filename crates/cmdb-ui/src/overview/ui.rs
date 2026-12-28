@@ -154,13 +154,14 @@ script_mod! {
                 }
                 overview_all := ButtonFlatter{width: Fit height: 28 text: "All records"}
                 overview_deployed := ButtonFlatter{width: Fit height: 28 text: "Deployed"}
+                overview_normal := ButtonFlatter{width: Fit height: 28 text: "Hide benchmarks"}
                 overview_excluded := ButtonFlatter{width: Fit height: 28 text: "Excluded"}
                 overview_unknown := ButtonFlatter{width: Fit height: 28 text: "Unclassified"}
                 overview_reset := ButtonFlatter{width: Fit height: 28 text: "Clear filters"}
             }
             Label{
                 width: Fill height: Fit
-                text: "Choose a record class, then select a kind, account or region to open Inventory. Choose All records for the complete Estate map."
+                text: "Select a kind, account or region to open Inventory. Hide benchmarks omits deployed IDs with the awsi-bench- prefix."
                 draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_body_s
             }

@@ -106,7 +106,10 @@ pub(super) async fn prepare_class(
             rows.class = class;
         }
         let mut estate = snapshot.estate;
-        if class == crate::data::RecordClass::All {
+        if matches!(
+            class,
+            crate::data::RecordClass::All | crate::data::RecordClass::WithoutBenchmarks
+        ) {
             estate.nodes = rows.shared_rows();
             estate.excluded = 0;
             estate.unclassified = 0;
@@ -180,7 +183,10 @@ async fn reclassify(
     class: crate::data::RecordClass,
 ) -> Result<PreparedRefresh, String> {
     let mut deployed = Deployed::classify(snapshot, rule, revision).await?;
-    let (estate, error) = if class == crate::data::RecordClass::All {
+    let (estate, error) = if matches!(
+        class,
+        crate::data::RecordClass::All | crate::data::RecordClass::WithoutBenchmarks
+    ) {
         deployed.select_class(snapshot, class).await?;
         let (mut estate, error) = deployed.estate(snapshot).await;
         estate.excluded = 0;

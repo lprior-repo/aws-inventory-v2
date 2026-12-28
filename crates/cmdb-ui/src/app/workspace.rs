@@ -700,7 +700,8 @@ impl App {
         let toggle = self.ui.button(cx, ids!(estate_limit));
         toggle.set_visible(cx, can_sample && self.view_mode == ViewMode::Estate);
         toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
-        map.set_display(cx, table.estate(), state, all, sample);
+        let no_bench = table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
+        map.set_display(cx, table.estate(), state, all || no_bench, sample);
         map.reveal_scope();
         let selected = table.selected_row().map(|row| row.key);
         map.select_key(cx, selected.as_deref());
@@ -725,6 +726,9 @@ impl App {
                 if table.estate().edges_truncated || connections_error.is_some() {
                     status.push_str(" · connections incomplete");
                 }
+            }
+            if no_bench {
+                status.push_str(" · benchmarks hidden");
             }
             if table.estate().excluded > 0 {
                 status.push_str(&format!(" · {} excluded", table.estate().excluded));
@@ -1132,6 +1136,9 @@ impl App {
     }
 
     pub(super) fn sync_overview_rows(&self, cx: &mut Cx) {
+        if self.view_mode != ViewMode::Overview {
+            return;
+        }
         let now = crate::table::now_ms();
         let table = self.table(cx);
         let Some(table) = table.borrow::<ResourceTable>() else {

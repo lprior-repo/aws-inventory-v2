@@ -398,7 +398,9 @@ impl App {
                 if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
                     table.apply_estate(cx, estate, error);
                 }
-                self.sync_estate_map(cx);
+                if self.view_mode == ViewMode::Estate {
+                    self.sync_estate_map(cx);
+                }
                 crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
                 return;
             }

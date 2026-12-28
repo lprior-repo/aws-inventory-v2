@@ -129,8 +129,12 @@ impl EstateMap {
             self.paint_halos(cx);
             let dots = self.paint_dots(cx, bounds);
             self.paint_captions(cx, bounds);
-            self.place_labels(cx, bounds, dots);
-            self.paint_labels(cx);
+            let dense_overview = self.model.layout().node_count() > 5_000
+                && self.view.scale < self.home_view().scale * 1.4;
+            if !dense_overview || self.focus_active() {
+                self.place_labels(cx, bounds, dots);
+                self.paint_labels(cx);
+            }
             self.paint_featured(cx, bounds);
         } else {
             self.paint_message(cx);
@@ -370,7 +374,10 @@ impl EstateMap {
     fn order_labels(&mut self) {
         let layout = self.model.layout();
         let nodes = layout.node_count();
-        if self.labels.len() != nodes {
+        if self.labels.len() == nodes {
+            return;
+        }
+        {
             self.labels.clear();
             self.labels
                 .extend((0..nodes).map(|node| LabelSlot { node, fits: None }));

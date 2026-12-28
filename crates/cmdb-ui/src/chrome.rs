@@ -106,7 +106,13 @@ impl FacetControls {
     }
 }
 
-pub(crate) const RECORD_CLASSES: [(&[LiveId], &[LiveId], &[LiveId], crate::data::RecordClass); 4] = [
+pub(crate) const RECORD_CLASSES: [(&[LiveId], &[LiveId], &[LiveId], crate::data::RecordClass); 5] = [
+    (
+        ids!(class_normal),
+        ids!(class_normal_mark),
+        ids!(overview_normal),
+        crate::data::RecordClass::WithoutBenchmarks,
+    ),
     (
         ids!(class_all),
         ids!(class_all_mark),
@@ -261,8 +267,14 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
         };
         ui.widget(cx, overview).set_text(cx, &label);
     }
-    ui.label(cx, ids!(overview_class))
-        .set_text(cx, &state.filter.class.label().to_uppercase());
+    ui.label(cx, ids!(overview_class)).set_text(
+        cx,
+        &if state.filter.class == crate::data::RecordClass::WithoutBenchmarks {
+            "DEPLOYED".to_owned()
+        } else {
+            state.filter.class.label().to_uppercase()
+        },
+    );
     let reset = ui.widget(cx, ids!(all_button));
     reset.set_text(
         cx,
