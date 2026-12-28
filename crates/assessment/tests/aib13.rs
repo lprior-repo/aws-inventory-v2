@@ -1649,3 +1649,72 @@ fn representable_source_total_cannot_hide_attributed_partition_overflow() {
         }
     }
 }
+
+#[test]
+fn independent_scope_dimensions_do_not_combine_unrepresentable_totals() {
+    let jan = BillingPeriod::parse("2026-01").expect("valid January");
+    let feb = BillingPeriod::parse("2026-02").expect("valid February");
+    let base = (jan, "123456789012", "AmazonEC2", "us-east-1", Currency::USD);
+    let variants = [
+        (feb, base.1, base.2, base.3, base.4),
+        (base.0, "999999999999", base.2, base.3, base.4),
+        (base.0, base.1, "AWSLambda", base.3, base.4),
+        (base.0, base.1, base.2, "us-west-2", base.4),
+        (base.0, base.1, base.2, base.3, Currency::EUR),
+    ];
+    let charge = |source_id, amount, scope: (BillingPeriod<'static>, &'static str, &'static str, &'static str, Currency)| {
+        AccountCharge::new(AccountChargeInput {
+            source_id,
+            account_id: Some("111111111111"),
+            period: scope.0,
+            payer_account: scope.1,
+            service: scope.2,
+            region: scope.3,
+            amount: Money::new(amount, scope.4),
+            category: ChargeCategory::Usage,
+        })
+        .expect("valid independent-scope charge")
+    };
+    for variant in variants {
+        for (extreme, step) in [(i128::MAX, 1), (i128::MIN, -1)] {
+            let a = charge("scope-a", step, base);
+            let b = charge("scope-b", 2 * step, variant);
+            let c = charge("scope-c", extreme - step, base);
+            for rows in [[a, b, c], [c, b, a]] {
+                let totals = allocate_account_charges(&rows)
+                    .expect("separate representable scope totals must not combine");
+                assert_eq!(totals.categories().len(), 2);
+                assert_eq!(totals.accounts().len(), 2);
+                assert_eq!(totals.scopes().len(), 2);
+                for (key, amount, sources) in [
+                    (base, extreme, &[AccountSourceIdentity::External("scope-a"), AccountSourceIdentity::External("scope-c")][..]),
+                    (variant, 2 * step, &[AccountSourceIdentity::External("scope-b")][..]),
+                ] {
+                    let category = totals.categories().iter().find(|t| {
+                        (t.period(), t.payer_account(), t.service(), t.region(), t.currency()) == key
+                    }).expect("category in its own scope");
+                    assert_eq!(category.account().account_id(), Some("111111111111"));
+                    assert_eq!(category.category(), ChargeCategory::Usage);
+                    assert_eq!(category.amount().scaled_units(), amount);
+                    assert_eq!(category.line_count(), sources.len());
+                    assert_eq!(category.source_ids(), sources);
+                    let account = totals.accounts().iter().find(|t| {
+                        (t.period(), t.payer_account(), t.service(), t.region(), t.currency()) == key
+                    }).expect("account in its own scope");
+                    assert_eq!(account.account().account_id(), Some("111111111111"));
+                    assert_eq!(account.amount().scaled_units(), amount);
+                    assert_eq!(account.line_count(), sources.len());
+                    let scope = totals.scopes().iter().find(|t| {
+                        (t.period(), t.payer_account(), t.service(), t.region(), t.currency()) == key
+                    }).expect("independent scope");
+                    assert_eq!(scope.source_total().scaled_units(), amount);
+                    assert_eq!(scope.attributed_total().scaled_units(), amount);
+                    assert_eq!(scope.unallocated_total().scaled_units(), 0);
+                    assert_eq!(scope.source_line_count(), sources.len());
+                    assert_eq!(scope.attributed_line_count(), sources.len());
+                    assert_eq!(scope.unallocated_line_count(), 0);
+                }
+            }
+        }
+    }
+}
