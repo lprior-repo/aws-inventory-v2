@@ -69,4 +69,9 @@ verus! {
             decision::is_unallocated(decision::identity_for_account_id(account_id))
                 == account_id.is_none(),
     {}
+
+    #[cfg(aib13_negative_control)]
+    proof fn deliberately_accept_unbalanced_total() {
+        assert(decision::checked_add_matches_spec(2, 3, 6));
+    }
 }

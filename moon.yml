@@ -260,3 +260,17 @@ tasks:
     command: [bash, specs/verus/assessment_aib24/bridge.sh]
     options:
       cache: false
+
+  formal-assessment-aib13:
+    command: [bash, specs/verus/assessment_aib13/run.sh]
+    inputs:
+      - specs/verus/assessment_aib13/run.sh
+      - specs/verus/proofAssessmentAib13.rs
+      - crates/assessment/src/finance/account_allocation/decision.rs
+      - crates/assessment/src/finance/account_allocation/verus_proofs.rs
+      - crates/assessment/src/finance/charge_category/decision.rs
+      - '$VERUS_BIN'
+    options:
+      cache: false
+      runInCI: false
+      shell: false
