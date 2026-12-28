@@ -911,6 +911,32 @@ fn conflicting_pack_evidence_fails_closed_in_either_order() {
 }
 
 #[test]
+fn pack_indexed_lookup_preserves_order_and_conflict_state() {
+    let mut inputs: Vec<Wbackup03Evidence> = (0..40)
+        .map(|index| {
+            let mut evidence = ami(WINDOW_END - STALE_AMI_AGE_DAYS);
+            evidence.subject_id = format!("test:backup:us-east-1:ami/{index}");
+            evidence
+        })
+        .collect();
+    let mut conflicting = inputs[0].clone();
+    conflicting.window_end_epoch_day = Observed::Missing;
+    inputs.push(conflicting);
+
+    let results = evaluate_pack(&inputs);
+    assert_eq!(results.len(), 40);
+    assert_eq!(results[0].evidence.subject_id, inputs[0].subject_id);
+    assert_eq!(
+        results[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
+    );
+    for (result, input) in results.iter().skip(1).zip(inputs.iter().skip(1)) {
+        assert_eq!(result.evidence.subject_id, input.subject_id);
+        assert!(matches!(result.disposition, Disposition::Finding { .. }));
+    }
+}
+
+#[test]
 fn rejected_case_immediately_after_valid_case_is_clean() {
     let stale = ami(WINDOW_END - STALE_AMI_AGE_DAYS);
     let mut stale_rejected = stale.clone();

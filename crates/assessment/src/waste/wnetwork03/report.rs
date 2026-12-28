@@ -21,6 +21,7 @@ use crate::report::csv::savings::{
     encode_savings_csv,
 };
 use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
+use crate::waste::decimal::{Style, micros};
 
 const SCALED_TO_MICROS: i128 = 10_000;
 
@@ -169,7 +170,7 @@ impl ReportConsumer {
             source_links.push((resource, source));
             let price = priced_micros(publication)?;
             all_priced &= price.is_some();
-            amounts.push(price.map(|(micros, _)| format_micros(micros)));
+            amounts.push(price.map(|(amount, _)| micros(i128::from(amount), Style::Compact)));
             currencies.push(price.map_or(*b"USD", |(_, currency)| currency));
             observed_at_ms = observed_at_ms.max(finding_period(request));
         }
@@ -392,18 +393,6 @@ fn priced_micros(publication: &Publication) -> Result<Option<(u64, [u8; 3])>, Re
         return Ok(None);
     }
     Ok(Some((micros, amount.currency())))
-}
-
-fn format_micros(micros: u64) -> String {
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        return whole.to_string();
-    }
-    format!("{whole}.{fraction:06}")
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_string()
 }
 
 pub(super) fn evidence_reference(request: &Request) -> EvidenceReference {

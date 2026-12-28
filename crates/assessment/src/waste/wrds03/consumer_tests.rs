@@ -1466,6 +1466,15 @@ fn distinct_valid_prices_for_same_observation_are_rejected() {
         Some(NotAssessedReason::InvalidBinding)
     );
 
+    for (left, right) in [(&priced[0], &priced[1]), (&priced[1], &priced[0])] {
+        let mut repeated = vec![left.clone(), right.clone()];
+        repeated.resize(40, left.clone());
+        let conflicted = super::assess_rds(&view, &repeated);
+        assert_eq!(conflicted.items(), assessment.items());
+        assert!(conflicted.publication().is_empty());
+        assert_eq!(conflicted.priced_total_monthly_savings(), 0);
+    }
+
     for ordered in [
         [priced[0].clone(), priced[1].clone()],
         [priced[1].clone(), priced[0].clone()],

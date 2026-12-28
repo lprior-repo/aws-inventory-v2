@@ -37,16 +37,6 @@ struct BoundReportRow<'view> {
     amount: String,
 }
 
-fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>) -> Option<u32> {
-    let ordinal = view.findings().position(|candidate| {
-        candidate.stable_id() == requested.stable_id()
-            && candidate.finding() == requested.finding()
-            && candidate.resource() == requested.resource()
-            && candidate.rank() == requested.rank()
-    })?;
-    u32::try_from(ordinal).ok()
-}
-
 fn matching_finding<'view>(
     view: &AssessmentView<'view>,
     assessment: &Assessment<'_>,
@@ -55,7 +45,7 @@ fn matching_finding<'view>(
     let provenance = assessment.provenance()?;
     let expected_period = u64::try_from(assessment.interval()?.start_ms).ok()?;
     let mut found = None;
-    for finding in view.findings() {
+    for (ordinal, finding) in view.findings().enumerate() {
         if finding.finding().rule_id() != assessment.check_id().finding_rule_id()
             || finding
                 .finding()
@@ -71,7 +61,7 @@ fn matching_finding<'view>(
         {
             continue;
         }
-        let ordinal = current_finding_ordinal(view, finding)?;
+        let ordinal = u32::try_from(ordinal).ok()?;
         if found.replace((ordinal, finding)).is_some() {
             return None;
         }
@@ -158,9 +148,8 @@ fn project_savings_batch(
             amount: amount_text(amount)?,
         });
     }
-    for finding in view.findings() {
-        let ordinal =
-            current_finding_ordinal(view, finding).ok_or(ReportProjectionError::UnboundFinding)?;
+    for (ordinal, finding) in view.findings().enumerate() {
+        let ordinal = u32::try_from(ordinal).map_err(|_| ReportProjectionError::UnboundFinding)?;
         if !safe_report.finding_matches(
             ordinal,
             finding.finding(),

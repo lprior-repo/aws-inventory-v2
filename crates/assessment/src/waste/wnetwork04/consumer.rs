@@ -822,7 +822,8 @@ impl<'a> ObservationEvidence<'a> {
         let expected = scope_source_mask_for_subject(check_id, subject);
         let mut seen = 0u8;
         let mut scope_state = ScopeState::Complete;
-        for evidence in scopes {
+        let mut evidence_by_bit = [None; 8];
+        for (index, evidence) in scopes.iter().enumerate() {
             let scope = evidence.scope();
             let Some(spec) = source_spec(
                 check_id,
@@ -851,6 +852,13 @@ impl<'a> ObservationEvidence<'a> {
             {
                 return Self::Rejected(ObservationRejection::InvalidProvenance);
             }
+            let Some(slot) = usize::try_from(spec.bit.trailing_zeros())
+                .ok()
+                .and_then(|bit| evidence_by_bit.get_mut(bit))
+            else {
+                return Self::Rejected(ObservationRejection::InvalidSource);
+            };
+            *slot = Some(index);
             match evidence.outcome() {
                 ScopeOutcome::Complete => {}
                 ScopeOutcome::Partial => {
@@ -950,10 +958,15 @@ impl<'a> ObservationEvidence<'a> {
             if (service, operation) == ("cloudwatch", "GetMetricData") {
                 continue;
             }
-            let Some(evidence) = scopes.iter().find(|evidence| {
-                let scope = evidence.scope();
-                scope.service().as_str() == service && scope.operation().as_str() == operation
-            }) else {
+            let Some(evidence) = source_spec(check_id, service, operation)
+                .and_then(|spec| {
+                    evidence_by_bit
+                        .get(usize::try_from(spec.bit.trailing_zeros()).ok()?)
+                        .copied()
+                        .flatten()
+                })
+                .and_then(|index| scopes.get(index))
+            else {
                 return Self::Rejected(ObservationRejection::MissingSource);
             };
             let scope = evidence.scope();

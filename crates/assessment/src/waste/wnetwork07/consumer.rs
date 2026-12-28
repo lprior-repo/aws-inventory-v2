@@ -17,6 +17,7 @@ use crate::report::csv::savings::{
     BillingPeriod, MAX_SAVINGS_RECOMMENDATIONS, SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
+use crate::waste::decimal::{Style, scaled};
 use inventory_core::inventory::{Region, ResourceKey};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -459,18 +460,7 @@ fn usd_amount_text(amount: Money) -> Result<String, ReportPublicationError> {
     if amount.currency().code() != *b"USD" || amount.scaled_units() < 0 {
         return Err(ReportPublicationError::AmountNotRepresentable);
     }
-    let value = amount.scaled_units();
-    let whole = value / 10_000_000_000;
-    let fraction = u64::try_from(value % 10_000_000_000)
-        .map_err(|_| ReportPublicationError::AmountNotRepresentable)?;
-    let mut text = format!("{whole}.{fraction:010}");
-    while text.ends_with('0') {
-        text.pop();
-    }
-    if text.ends_with('.') {
-        text.pop();
-    }
-    Ok(text)
+    Ok(scaled(amount.scaled_units(), Style::Compact))
 }
 
 pub fn assess_batch(

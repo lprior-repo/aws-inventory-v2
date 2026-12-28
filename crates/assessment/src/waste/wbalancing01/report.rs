@@ -11,6 +11,7 @@ use crate::report::csv::savings::{
     encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
+use crate::waste::decimal::{Style, scaled};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum SavingsReportError {
@@ -127,21 +128,7 @@ pub(super) fn amount_and_currency(
     scoped: &ScopedPrice<'_, '_>,
 ) -> Result<(String, String), SavingsReportError> {
     let amount_minor = validated_amount_minor(finding, &scoped.price())?;
-    let whole = amount_minor / MONEY_SCALE;
-    let fraction = amount_minor % MONEY_SCALE;
-    let mut amount = if fraction == 0 {
-        whole.to_string()
-    } else {
-        format!("{whole}.{fraction:010}")
-    };
-    if fraction != 0 {
-        while amount.ends_with('0') {
-            amount.pop();
-        }
-        if amount.ends_with('.') {
-            amount.pop();
-        }
-    }
+    let amount = scaled(amount_minor, Style::Compact);
     let currency_bytes = scoped.currency().code();
     let currency =
         std::str::from_utf8(&currency_bytes).map_err(|_| SavingsReportError::InvalidCurrency)?;

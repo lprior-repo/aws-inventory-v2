@@ -9,7 +9,7 @@ use crate::evidence::view::{AssessmentView, FindingView};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 #[cfg(not(inventory_verus))]
-use std::fmt::Write as _;
+use crate::waste::decimal::{Style, write_micros};
 
 #[cfg(not(inventory_verus))]
 use crate::prices::{
@@ -113,19 +113,8 @@ impl<'a> BoundBoundaryOutcome<'a> {
             BoundaryOutcome::Priced {
                 monthly_savings, ..
             } => {
-                write!(
-                    amount_buffer,
-                    "{}.{:06}",
-                    monthly_savings / 1_000_000,
-                    monthly_savings % 1_000_000
-                )
-                .map_err(|_| RecommendationError::AmountFormatting)?;
-                while amount_buffer.ends_with('0') {
-                    amount_buffer.pop();
-                }
-                if amount_buffer.ends_with('.') {
-                    amount_buffer.pop();
-                }
+                write_micros(amount_buffer, monthly_savings, Style::Compact)
+                    .map_err(|_| RecommendationError::AmountFormatting)?;
                 Some(amount_buffer.as_str())
             }
             BoundaryOutcome::NotPriced { .. } => None,

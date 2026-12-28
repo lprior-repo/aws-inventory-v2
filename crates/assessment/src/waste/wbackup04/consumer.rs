@@ -1,3 +1,5 @@
+use std::collections::{HashMap, hash_map::Entry};
+
 use inventory_core::inventory::ResourceKey;
 
 use super::{
@@ -9,8 +11,8 @@ use crate::evidence::fact::{
     FactError, Finding, ReasonCode, StableId,
 };
 use crate::evidence::view::{
-    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder, ViewError,
+    FindingResourceBinding, FindingView, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -61,6 +63,13 @@ pub static LEGAL_HOLD_POLICY: BackupPolicy = BackupPolicy {
 };
 
 pub static POLICIES: [&BackupPolicy; 2] = [&WARM_TIER_POLICY, &LEGAL_HOLD_POLICY];
+
+fn check_key(check: CheckId) -> u8 {
+    match check {
+        CheckId::UnneededWarmTier => 0,
+        CheckId::LegalHoldExcludedCleanup => 1,
+    }
+}
 
 pub fn policy(check: CheckId) -> &'static BackupPolicy {
     match check {
@@ -249,18 +258,19 @@ pub fn publish<'a>(
     if observations.len() > MAX_OBSERVATIONS {
         return Err(PublishError::TooManyObservations);
     }
-    let mut seen: Vec<BackupObservation<'a>> = bounded_vec(observations.len())?;
+    let mut seen: HashMap<(u8, &ResourceKey), BackupObservation<'a>> = HashMap::new();
+    seen.try_reserve(observations.len())
+        .map_err(|_| PublishError::Allocation)?;
     let mut prepared = bounded_vec(observations.len())?;
     for &observation in observations {
-        if let Some(previous) = seen.iter().find(|previous| {
-            previous.check == observation.check && previous.resource == observation.resource
-        }) {
+        let key = (check_key(observation.check), observation.resource);
+        if let Some(previous) = seen.get(&key) {
             if *previous == observation {
                 continue;
             }
             return Err(PublishError::ConflictingDuplicate);
         }
-        seen.push(observation);
+        seen.insert(key, observation);
         if let Some(item) = prepare(observation)? {
             prepared.push(item);
         }
@@ -338,13 +348,34 @@ fn publish_prepared<'a>(
         )?;
     }
     let view = builder.finish();
+    let mut finding_index: HashMap<StableId, Vec<FindingView<'_>>> = HashMap::new();
+    finding_index
+        .try_reserve(prepared.len())
+        .map_err(|_| PublishError::Allocation)?;
+    for candidate in view.findings() {
+        match finding_index.entry(candidate.stable_id()) {
+            Entry::Occupied(mut entry) => {
+                entry
+                    .get_mut()
+                    .try_reserve(1)
+                    .map_err(|_| PublishError::Allocation)?;
+                entry.get_mut().push(candidate);
+            }
+            Entry::Vacant(entry) => {
+                let mut candidates = bounded_vec(1)?;
+                candidates.push(candidate);
+                entry.insert(candidates);
+            }
+        }
+    }
     let mut recommendations = bounded_vec(prepared.len())?;
     for item in &prepared {
-        let bound = view
-            .findings()
+        let bound = finding_index
+            .get(&item.finding.stable_id())
+            .into_iter()
+            .flat_map(|candidates| candidates.iter().copied())
             .find(|candidate| {
-                candidate.stable_id() == item.finding.stable_id()
-                    && candidate.finding() == &item.finding
+                candidate.finding() == &item.finding
                     && candidate.resource() == item.observation.resource
             })
             .ok_or(PublishError::UnboundFinding)?;

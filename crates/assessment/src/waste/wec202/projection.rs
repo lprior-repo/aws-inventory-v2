@@ -1,6 +1,7 @@
 use super::{CheckId, Classification, NotAssessedReason, PriceBoundAssessment};
 
 use crate::snapshot::s03::ResourceIdentity;
+use crate::waste::live_consumer;
 
 record! {
     #[derive(Clone, PartialEq, Eq)]
@@ -68,19 +69,28 @@ pub fn encode_savings_csv_for_findings(
 fn unique_findings<'a, 'finding>(
     findings: &'a [Finding<'finding>],
 ) -> Result<Vec<&'a Finding<'finding>>, Wec202ProjectionError> {
-    let mut unique: Vec<&'a Finding<'finding>> = Vec::new();
-    for finding in findings {
-        match unique.iter().find(|existing| {
-            existing.identity == finding.identity
-                && existing.subject_id == finding.subject_id
-                && existing.check == finding.check
-        }) {
-            Some(existing) if *existing == finding => {}
-            Some(_) => return Err(Wec202ProjectionError::ConflictingFinding),
-            None => unique.push(finding),
-        }
-    }
-    Ok(unique)
+    let results = live_consumer::collect_bindings(
+        findings,
+        |finding| {
+            (
+                finding.identity.as_ref().map(|identity| identity.account()),
+                finding.identity.as_ref().map(|identity| identity.region()),
+                finding.identity.as_ref().map(|identity| identity.kind()),
+                finding.identity.as_ref().map(|identity| identity.id()),
+                finding.subject_id.as_str(),
+                finding.check.as_str(),
+            )
+        },
+        |finding| (Ok(finding), false),
+        |conflict| *conflict,
+        |existing, conflict, result, _| {
+            if *existing != result {
+                *existing = Err(Wec202ProjectionError::ConflictingFinding);
+                *conflict = true;
+            }
+        },
+    );
+    results.into_iter().collect()
 }
 
 fn row_for(finding: &Finding<'_>) -> Result<String, Wec202ProjectionError> {

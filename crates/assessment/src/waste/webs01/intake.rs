@@ -815,21 +815,14 @@ mod amount_tests {
 }
 
 fn decimal_string(value: u64) -> Result<String, Webs01ProjectionError> {
-    use std::fmt::Write as _;
+    use crate::waste::decimal::{Style, write_micros};
 
-    const MICRODOLLARS_PER_DOLLAR: u64 = 1_000_000;
     const MAX_USD_TEXT_BYTES: usize = 21;
-    let whole = value / MICRODOLLARS_PER_DOLLAR;
-    let fraction = value % MICRODOLLARS_PER_DOLLAR;
     let mut text = String::new();
     text.try_reserve_exact(MAX_USD_TEXT_BYTES)
         .map_err(|_| Webs01ProjectionError::Allocation)?;
-    let formatted = if fraction == 0 {
-        write!(&mut text, "{whole}.00")
-    } else {
-        write!(&mut text, "{whole}.{fraction:06}")
-    };
-    formatted.map_err(|_| Webs01ProjectionError::Allocation)?;
+    write_micros(&mut text, i128::from(value), Style::WholeCents)
+        .map_err(|_| Webs01ProjectionError::Allocation)?;
     Ok(text)
 }
 

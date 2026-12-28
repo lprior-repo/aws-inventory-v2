@@ -353,6 +353,23 @@ fn current_finding_for<'view, 'data: 'view>(
     matched.ok_or(NetworkReportError::MissingCurrentFinding)
 }
 
+type NetworkIndex = Vec<(u64, u8, usize)>;
+
+fn build_key_index<E>(
+    inputs: &[DeployedNetwork<'_>],
+    allocation_error: E,
+) -> Result<Option<NetworkIndex>, E> {
+    if inputs.len() <= 8 {
+        return Ok(None);
+    }
+    let mut built = crate::try_vec_exact(inputs.len(), allocation_error)?;
+    for (ordinal, input) in inputs.iter().enumerate() {
+        built.push((input.subject_id, check_rank(input.check), ordinal));
+    }
+    built.sort_unstable();
+    Ok(Some(built))
+}
+
 fn encode_prepared<'a, 'data: 'a>(
     inputs: &'a [DeployedNetwork<'_>],
     view: &'a AssessmentView<'data>,
@@ -361,11 +378,26 @@ fn encode_prepared<'a, 'data: 'a>(
 ) -> Result<String, NetworkReportError> {
     let mut recommendations =
         crate::try_vec_exact(prepared.len(), NetworkReportError::AmountNotRepresentable)?;
+    let index = if prepared.is_empty() {
+        None
+    } else {
+        build_key_index(inputs, NetworkReportError::AmountNotRepresentable)?
+    };
     for (check, subject, interval, amount) in prepared {
-        let input = inputs
-            .iter()
-            .find(|input| input.check == *check && input.subject_id == *subject)
-            .ok_or(NetworkReportError::MissingCurrentFinding)?;
+        let input = match &index {
+            Some(index) => {
+                let at = index
+                    .partition_point(|entry| (entry.0, entry.1) < (*subject, check_rank(*check)));
+                index
+                    .get(at)
+                    .filter(|entry| entry.0 == *subject && entry.1 == check_rank(*check))
+                    .and_then(|entry| inputs.get(entry.2))
+            }
+            None => inputs
+                .iter()
+                .find(|input| input.check == *check && input.subject_id == *subject),
+        }
+        .ok_or(NetworkReportError::MissingCurrentFinding)?;
         let finding = current_finding_for(
             view,
             safe_report,
@@ -472,24 +504,25 @@ fn assess_batch_inner(
     }
     let mut keyed: Vec<(u64, CheckId, Decision)> =
         crate::try_vec_exact(inputs.len(), NetworkConsumerError::Allocation)?;
+    let mut index = crate::waste::live_consumer::FirstSeen::try_new(
+        inputs.len(),
+        NetworkConsumerError::Allocation,
+    )?;
     for input in inputs {
         let decision = assess(*input)?;
-        let key = (input.subject_id, input.check);
-        if let Some(existing) = keyed
-            .iter_mut()
-            .find(|(subject, check, _)| (*subject, *check) == key)
-        {
-            if existing.2 != decision {
+        let key = (input.subject_id, check_rank(input.check));
+        if let Some(position) = index.prior(key, keyed.len()) {
+            if keyed.get(position).is_some_and(|entry| entry.2 != decision) {
                 return Err(NetworkConsumerError::ConflictingEvidence {
-                    subject: key.0,
-                    check: key.1,
+                    subject: input.subject_id,
+                    check: input.check,
                 });
             }
-            continue;
+        } else {
+            keyed.push((input.subject_id, input.check, decision));
         }
-        keyed.push((key.0, key.1, decision));
     }
-    keyed.sort_by_key(|(subject, check, _)| (*subject, check_rank(*check)));
+    keyed.sort_unstable_by_key(|(subject, check, _)| (*subject, check_rank(*check)));
     Ok(keyed
         .into_iter()
         .filter(|(_, _, decision)| !matches!(decision, Decision::NoMatch))

@@ -10,6 +10,7 @@ use crate::prices::{
     quote::{ItemPricingError, ItemRateQuery, RateCandidate, price_item_quantity},
 };
 use inventory_fleet_core::Partition;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyId {
@@ -259,11 +260,11 @@ pub fn evaluate_batch(
     threshold: MoneyThreshold,
 ) -> Vec<ConsumerResult> {
     let mut seen: Vec<ScopedEvidence> = Vec::new();
+    let mut positions: HashMap<IdentityKey, usize> = HashMap::new();
     let mut results: Vec<ConsumerResult> = Vec::new();
     for &observation in observations {
-        if let Some(index) = seen.iter().position(|prior| {
-            prior.dependency == observation.dependency && prior.subject == observation.subject
-        }) {
+        let identity = batch_identity(observation);
+        if let Some(&index) = positions.get(&identity) {
             if let (Some(prior), Some(result)) = (seen.get_mut(index), results.get_mut(index))
                 && *prior != observation
             {
@@ -274,6 +275,7 @@ pub fn evaluate_batch(
             }
             continue;
         }
+        positions.insert(identity, seen.len());
         seen.push(observation);
         results.push(evaluate(policy, observation, threshold));
     }
@@ -289,6 +291,7 @@ pub fn evaluate_observations(
 ) -> PolicyReport {
     let mut entries = Vec::new();
     let mut seen = Vec::new();
+    let mut positions: HashMap<IdentityKey, usize> = HashMap::new();
     let service_code = policy.specification().price_service.code();
     let dimensions = [
         ("regionCode", index.region().as_str()),
@@ -308,9 +311,14 @@ pub fn evaluate_observations(
             at: selection.at,
             tier: selection.tier,
         };
-        append_report_entry(&mut entries, &mut seen, observation, query, || {
-            evaluate_with_quote(policy, observation, threshold, index, query)
-        });
+        append_report_entry(
+            &mut entries,
+            &mut seen,
+            &mut positions,
+            observation,
+            query,
+            || evaluate_with_quote(policy, observation, threshold, index, query),
+        );
     }
     PolicyReport {
         policy_id: policy.as_str(),
@@ -326,10 +334,12 @@ pub fn evaluate_report(
 ) -> PolicyReport {
     let mut entries: Vec<ReportEntry> = Vec::new();
     let mut seen: Vec<(ScopedEvidence, ItemRateQuery<'_>, bool)> = Vec::new();
+    let mut positions: HashMap<IdentityKey, usize> = HashMap::new();
     for &request in requests {
         append_report_entry(
             &mut entries,
             &mut seen,
+            &mut positions,
             request.observation,
             request.query,
             || evaluate_with_quote(policy, request.observation, threshold, index, request.query),
@@ -344,16 +354,13 @@ pub fn evaluate_report(
 fn append_report_entry<'a>(
     entries: &mut Vec<ReportEntry>,
     seen: &mut Vec<(ScopedEvidence, ItemRateQuery<'a>, bool)>,
+    positions: &mut HashMap<IdentityKey, usize>,
     observation: ScopedEvidence,
     query: ItemRateQuery<'a>,
     evaluate: impl FnOnce() -> QuoteEvaluation,
 ) {
-    let identity = observation.dependency.zip(observation.subject);
-    let duplicate_position = identity.and_then(|identity| {
-        seen.iter()
-            .position(|(prior, _, _)| prior.dependency.zip(prior.subject) == Some(identity))
-    });
-    if let Some(position) = duplicate_position {
+    let identity = report_identity(observation);
+    if let Some(&position) = identity.as_ref().and_then(|key| positions.get(key)) {
         if let (Some((prior, prior_query, conflicted)), Some(entry)) =
             (seen.get(position).copied(), entries.get_mut(position))
             && (conflicted || prior != observation || prior_query != query)
@@ -370,12 +377,48 @@ fn append_report_entry<'a>(
         return;
     }
     let evaluated = evaluate();
+    if let Some(identity) = identity {
+        positions.insert(identity, seen.len());
+    }
     seen.push((observation, query, false));
     entries.push(ReportEntry {
         result: evaluated.result,
         quote: evaluated.quote,
         quote_failure: evaluated.quote_failure,
     });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct IdentityKey {
+    account_id: Option<u64>,
+    region: Option<u8>,
+    subject: Option<u64>,
+}
+
+fn region_key(region: Region) -> u8 {
+    match region {
+        Region::UsEast1 => 0,
+        Region::UsWest2 => 1,
+        Region::Unspecified => 2,
+    }
+}
+
+fn batch_identity(observation: ScopedEvidence) -> IdentityKey {
+    IdentityKey {
+        account_id: observation.dependency.map(|scope| scope.account_id),
+        region: observation.dependency.map(|scope| region_key(scope.region)),
+        subject: observation.subject,
+    }
+}
+
+fn report_identity(observation: ScopedEvidence) -> Option<IdentityKey> {
+    let dependency = observation.dependency?;
+    let subject = observation.subject?;
+    Some(IdentityKey {
+        account_id: Some(dependency.account_id),
+        region: Some(region_key(dependency.region)),
+        subject: Some(subject),
+    })
 }
 
 pub const fn usd_threshold(amount_micros: i128) -> MoneyThreshold {
@@ -1681,5 +1724,180 @@ mod tests {
             let recovered = evaluate_batch(policy, &[observation], threshold);
             assert_eq!(recovered.as_slice(), &[expected]);
         }
+    }
+
+    #[test]
+    fn batch_index_preserves_first_seen_order_and_conflict_scope() {
+        let policy = PolicyId::IdleOpenSearchDomain;
+        let threshold = usd_threshold(100_000_000);
+        let with_subject = |mut observation: ScopedEvidence, subject: u64| {
+            observation.subject = Some(subject);
+            if let Some(rate) = &mut observation.rate {
+                rate.subject = Some(subject);
+            }
+            observation
+        };
+        let first = with_subject(opensearch(), 1);
+        let second = with_subject(opensearch(), 2);
+        let third = with_subject(opensearch(), 3);
+        let mut conflicting_first = first;
+        conflicting_first.evidence.measurement.unused_quantity = Some(3);
+        let results = evaluate_batch(
+            policy,
+            &[first, second, conflicting_first, third, second],
+            threshold,
+        );
+        assert_eq!(results.len(), 3);
+        assert_eq!(
+            results
+                .iter()
+                .map(|result| result.subject)
+                .collect::<Vec<_>>(),
+            vec![Some(1), Some(2), Some(3)]
+        );
+        assert_eq!(
+            results.first().map(|result| result.classification),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::ConflictingEvidence
+            ))
+        );
+        for result in results.iter().skip(1) {
+            assert_eq!(
+                result.classification,
+                Classification::Priced {
+                    monthly_savings: 233_600_000
+                }
+            );
+        }
+
+        let mut missing = opensearch();
+        missing.dependency = None;
+        missing.subject = None;
+        assert_eq!(
+            evaluate_batch(policy, &[missing, missing], threshold).len(),
+            1
+        );
+        let mut no_dependency_seven = missing;
+        no_dependency_seven.subject = Some(7);
+        let mut no_dependency_eight = missing;
+        no_dependency_eight.subject = Some(8);
+        assert_eq!(
+            evaluate_batch(
+                policy,
+                &[no_dependency_seven, no_dependency_eight],
+                threshold
+            )
+            .len(),
+            2
+        );
+        let mut no_subject = opensearch();
+        no_subject.subject = None;
+        assert_eq!(
+            evaluate_batch(policy, &[no_subject, no_subject], threshold).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn report_index_preserves_order_and_keeps_incomplete_identities() -> TestResult<()> {
+        let index = price_index()?;
+        let threshold = usd_threshold(100_000_000);
+        let policy = PolicyId::IdleOpenSearchDomain;
+        let candidates = [RateCandidate {
+            sku: "OS-SKU",
+            dimension_code: "OS-SKU.ondemand.OS-hourly",
+        }];
+        let term_attributes = [("operation", "")];
+        let region = test_result(PriceRegion::parse("us-east-1"), "region")?;
+        let dimensions = [("regionCode", region.as_str()), ("servicecode", "AmazonES")];
+        let at = test_result(PriceInstant::parse("2026-12-20"), "date")?;
+        let request_for = |observation: ScopedEvidence| QuoteRequest {
+            observation,
+            query: ItemRateQuery {
+                partition: Partition::Aws,
+                region: &region,
+                service_code: "AmazonES",
+                dimensions: &dimensions,
+                candidates: &candidates,
+                term_attributes: &term_attributes,
+                applicable_to: &[],
+                term_type: "OnDemand",
+                currency: PriceCurrency::USD,
+                at,
+                tier: 0,
+            },
+        };
+        let first = request_for(opensearch());
+        let second = request_for({
+            let mut observation = opensearch();
+            observation.subject = Some(43);
+            observation
+        });
+        let third = request_for({
+            let mut observation = opensearch();
+            observation.subject = Some(44);
+            observation
+        });
+        let conflicting_first = request_for({
+            let mut observation = opensearch();
+            observation.evidence.measurement.unused_quantity = Some(3);
+            observation
+        });
+        let report = evaluate_report(
+            policy,
+            &[first, second, conflicting_first, third, second],
+            threshold,
+            &index,
+        );
+        assert_eq!(report.entries.len(), 3);
+        assert_eq!(
+            report
+                .entries
+                .iter()
+                .map(|entry| entry.result.subject)
+                .collect::<Vec<_>>(),
+            vec![Some(SUBJECT), Some(43), Some(44)]
+        );
+        assert_eq!(report.entries.first().map(|entry| entry.quote), Some(None));
+        assert_eq!(
+            report
+                .entries
+                .first()
+                .map(|entry| entry.result.classification),
+            Some(Classification::NotAssessed(
+                NotAssessedReason::ConflictingEvidence
+            ))
+        );
+        assert!(
+            report
+                .entries
+                .iter()
+                .skip(1)
+                .all(|entry| entry.quote.is_some())
+        );
+
+        let no_subject = request_for({
+            let mut observation = opensearch();
+            observation.subject = None;
+            observation
+        });
+        assert_eq!(
+            evaluate_report(policy, &[no_subject, no_subject], threshold, &index)
+                .entries
+                .len(),
+            2
+        );
+        let no_dependency = request_for({
+            let mut observation = opensearch();
+            observation.dependency = None;
+            observation
+        });
+        assert_eq!(
+            evaluate_report(policy, &[no_dependency, no_dependency], threshold, &index)
+                .entries
+                .len(),
+            2
+        );
+        Ok(())
     }
 }

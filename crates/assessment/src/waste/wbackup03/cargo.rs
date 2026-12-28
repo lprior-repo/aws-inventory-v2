@@ -1254,40 +1254,47 @@ mod native {
     }
 
     pub fn evaluate_pack(evidences: &[Wbackup03Evidence]) -> Vec<CheckResult> {
-        let mut results: Vec<CheckResult> = Vec::with_capacity(evidences.len());
-        let mut observations: Vec<(CheckId, &Wbackup03Evidence, bool)> =
-            Vec::with_capacity(evidences.len());
-        for evidence in evidences {
-            let result = evaluate_wbackup03(evidence);
-            if let Some((_, observed, conflicting)) =
-                observations.iter_mut().find(|(id, observed, _)| {
-                    *id == result.id && observed.subject_id == result.evidence.subject_id
-                })
-            {
-                if *conflicting || *observed == evidence {
-                    continue;
-                }
-                *conflicting = true;
-                if let Some(existing) = results.iter_mut().find(|existing| {
-                    existing.id == result.id
-                        && existing.evidence.subject_id == result.evidence.subject_id
-                }) {
-                    existing.disposition =
-                        Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                    existing.evidence.newest_snapshot_present = false;
-                    existing.evidence.newest_age_days = None;
-                    existing.evidence.occurrence_count = None;
-                    existing.economic_effect = EconomicEffect::NoEconomicClaim(
-                        NoEconomicClaimReason::NoVerifiedOpportunity,
-                    );
-                    existing.remediation = None;
-                }
-            } else {
-                observations.push((result.id, evidence, false));
-                results.push(result);
-            }
+        enum Observation<'a> {
+            Original(&'a Wbackup03Evidence),
+            Conflicting,
         }
-        results
+
+        crate::waste::live_consumer::collect_bindings(
+            evidences,
+            |evidence| {
+                (
+                    evidence.subject_id.as_str(),
+                    match evidence.kind {
+                        ResourceKind::AmiBackingChain => 0u8,
+                        ResourceKind::BackupPlan => 1u8,
+                    },
+                )
+            },
+            |evidence| {
+                (
+                    evaluate_wbackup03(evidence),
+                    Observation::Original(evidence),
+                )
+            },
+            |state| matches!(state, Observation::Conflicting),
+            |existing, state, _next_result, next_state| {
+                let Observation::Original(observed) = &*state else {
+                    return;
+                };
+                if matches!(next_state, Observation::Original(next) if *observed == next) {
+                    return;
+                }
+                *state = Observation::Conflicting;
+                existing.disposition =
+                    Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence);
+                existing.evidence.newest_snapshot_present = false;
+                existing.evidence.newest_age_days = None;
+                existing.evidence.occurrence_count = None;
+                existing.economic_effect =
+                    EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity);
+                existing.remediation = None;
+            },
+        )
     }
 }
 

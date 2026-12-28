@@ -20,8 +20,6 @@ use inventory_core::inventory::ResourceKey;
 use inventory_fleet_core::Partition;
 #[cfg(not(inventory_verus))]
 use sha2::{Digest, Sha256};
-#[cfg(not(inventory_verus))]
-use std::fmt::Write as _;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -161,14 +159,29 @@ pub fn savings_recommendations<'a>(
         });
     }
     let mut recommendations = Vec::new();
-    for (candidate_index, candidate) in candidates.iter().enumerate() {
-        let is_duplicate = duplicate_candidate(candidates, candidate_index, candidate)?;
-        if is_duplicate
-            || matches!(
-                candidate.classification,
-                Classification::NotEligible | Classification::BelowThreshold { .. }
-            )
-        {
+    let mut first_seen = crate::waste::live_consumer::FirstSeen::try_new(
+        candidates.len(),
+        SavingsProjectionError::Allocation,
+    )?;
+    for candidate in candidates {
+        if let Some(previous) = first_seen.prior(
+            (candidate.check.as_str(), candidate.finding.resource()),
+            candidate,
+        ) {
+            if previous.finding.finding() != candidate.finding.finding()
+                || previous.classification != candidate.classification
+                || previous.amount != candidate.amount
+                || previous.currency != candidate.currency
+                || previous.period != candidate.period
+            {
+                return Err(SavingsProjectionError::ConflictingDuplicate);
+            }
+            continue;
+        }
+        if matches!(
+            candidate.classification,
+            Classification::NotEligible | Classification::BelowThreshold { .. }
+        ) {
             continue;
         }
         if recommendations.len() == recommendations.capacity() {
@@ -200,31 +213,6 @@ pub fn savings_recommendation<'a>(
     validate_recommendation(check, finding, classification, amount, currency, period)?;
     SavingsRecommendationInput::new(finding, amount, currency, period)
         .map_err(SavingsProjectionError::InvalidInput)
-}
-
-#[cfg(not(inventory_verus))]
-fn duplicate_candidate(
-    candidates: &[ClassifiedSavings<'_>],
-    candidate_index: usize,
-    candidate: &ClassifiedSavings<'_>,
-) -> Result<bool, SavingsProjectionError> {
-    for previous in candidates.iter().take(candidate_index) {
-        if previous.check != candidate.check
-            || previous.finding.resource() != candidate.finding.resource()
-        {
-            continue;
-        }
-        if previous.finding.finding() != candidate.finding.finding()
-            || previous.classification != candidate.classification
-            || previous.amount != candidate.amount
-            || previous.currency != candidate.currency
-            || previous.period != candidate.period
-        {
-            return Err(SavingsProjectionError::ConflictingDuplicate);
-        }
-        return Ok(true);
-    }
-    Ok(false)
 }
 
 #[cfg(not(inventory_verus))]
@@ -1063,16 +1051,8 @@ fn format_micros(micros: i128) -> Result<String, CloudWatchAssessmentError> {
     amount
         .try_reserve(64)
         .map_err(|_| CloudWatchAssessmentError::Allocation)?;
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        write!(amount, "{whole}").map_err(|_| CloudWatchAssessmentError::AmountEncoding)?;
-    } else {
-        write!(amount, "{whole}.{fraction:06}")
-            .map_err(|_| CloudWatchAssessmentError::AmountEncoding)?;
-        let trimmed = amount.trim_end_matches('0').len();
-        amount.truncate(trimmed);
-    }
+    crate::waste::decimal::write_micros(&mut amount, micros, crate::waste::decimal::Style::Compact)
+        .map_err(|_| CloudWatchAssessmentError::AmountEncoding)?;
     Ok(amount)
 }
 

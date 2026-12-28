@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::evidence::fact::EvidenceReference;
 use crate::evidence::view::{
     AssessmentView, FindingResourceBinding, FindingView, SectionInput, ViewBuilder, ViewError,
@@ -247,18 +249,54 @@ pub fn assess_capture_batch<'a>(
     assessed
         .try_reserve_exact(prepared.len())
         .map_err(|_| AssessmentBatchError::Allocation)?;
+    let finding_index = if prepared.len() > 1 {
+        let mut index: HashMap<[u8; 32], Vec<FindingView<'a>>> = HashMap::new();
+        for finding in view.findings() {
+            index
+                .try_reserve(1)
+                .map_err(|_| AssessmentBatchError::Allocation)?;
+            let bucket = index.entry(*finding.stable_id().as_bytes()).or_default();
+            bucket
+                .try_reserve(1)
+                .map_err(|_| AssessmentBatchError::Allocation)?;
+            bucket.push(finding);
+        }
+        Some(index)
+    } else {
+        None
+    };
+    let mut duplicate_index = crate::waste::live_consumer::FirstSeen::try_new(
+        prepared.len(),
+        AssessmentBatchError::Allocation,
+    )?;
     for capture in &prepared {
-        let finding = view
-            .findings()
-            .find(|finding| {
-                finding.finding() == capture.finding() && finding.resource() == capture.resource()
-            })
-            .ok_or(AssessmentBatchError::FindingNotPublished)?;
+        let finding = match &finding_index {
+            Some(index) => index
+                .get(capture.finding().stable_id().as_bytes())
+                .and_then(|bucket| {
+                    bucket.iter().copied().find(|finding| {
+                        finding.finding() == capture.finding()
+                            && finding.resource() == capture.resource()
+                    })
+                })
+                .ok_or(AssessmentBatchError::FindingNotPublished)?,
+            None => view
+                .findings()
+                .find(|finding| {
+                    finding.finding() == capture.finding()
+                        && finding.resource() == capture.resource()
+                })
+                .ok_or(AssessmentBatchError::FindingNotPublished)?,
+        };
         let bound = capture.bind(finding);
-        if let Some(prior) = assessed.iter().find(|prior: &&AssessedCapture<'a>| {
-            prior.assessment().check_id() == bound.assessment().check_id()
-                && prior.observation().finding.resource() == bound.observation().finding.resource()
-        }) {
+        let duplicate_key = (
+            bound.assessment().check_id(),
+            bound.observation().finding.resource(),
+        );
+        if let Some(prior) = duplicate_index
+            .prior(duplicate_key, assessed.len())
+            .and_then(|position| assessed.get(position))
+        {
             if !same_capture(prior, &bound) {
                 return Err(AssessmentBatchError::ConflictingCapture);
             }
@@ -571,10 +609,12 @@ pub fn encode_current_savings_csv<'view, 'data>(
     recommendations
         .try_reserve_exact(projections.len())
         .map_err(|_| CurrentSavingsError::Allocation)?;
+    let mut unique_positions: Option<
+        HashMap<(&inventory_core::inventory::ResourceKey, CheckId), usize>,
+    > = None;
     for projection in projections {
-        let current = current_view
-            .findings()
-            .any(|finding| finding_is_current(finding, projection.finding));
+        let current =
+            crate::waste::priced_consumer::is_current_finding(current_view, projection.finding);
         if !current {
             return Err(CurrentSavingsError::Projection(
                 ProjectionError::FindingEvidenceMismatch,
@@ -589,13 +629,20 @@ pub fn encode_current_savings_csv<'view, 'data>(
         let period = projection.period();
         let stable_id = projection.stable_id();
         let assessment = projection.assessment();
-        if let Some((_, _, prior_reference, prior_period, prior_stable_id, prior_assessment, _)) =
-            unique
+        let prior_position = match &unique_positions {
+            Some(positions) => positions.get(&(resource, id)).copied(),
+            None => unique
                 .iter()
-                .find(|(prior_resource, prior_id, _, _, _, _, _)| {
+                .position(|(prior_resource, prior_id, _, _, _, _, _)| {
                     *prior_resource == resource && *prior_id == id
-                })
-        {
+                }),
+        };
+        if let Some(position) = prior_position {
+            let Some((_, _, prior_reference, prior_period, prior_stable_id, prior_assessment, _)) =
+                unique.get(position)
+            else {
+                return Err(CurrentSavingsError::Allocation);
+            };
             if *prior_reference != reference
                 || *prior_period != period
                 || *prior_stable_id != stable_id
@@ -604,6 +651,15 @@ pub fn encode_current_savings_csv<'view, 'data>(
                 return Err(CurrentSavingsError::ConflictingAssessment);
             }
             continue;
+        }
+        if unique_positions.is_none() && projections.len() > 1 {
+            unique_positions = Some(HashMap::new());
+        }
+        if let Some(positions) = &mut unique_positions {
+            positions
+                .try_reserve(1)
+                .map_err(|_| CurrentSavingsError::Allocation)?;
+            positions.insert((resource, id), unique.len());
         }
         unique.push((
             resource,
@@ -625,10 +681,9 @@ pub fn savings_projection<'data>(
     observation: Observation<'data>,
 ) -> SavingsProjection<'data> {
     let assessment = assess(observation);
-    let finding_bound = current_view
-        .findings()
-        .any(|current| finding_is_current(current, observation.finding))
-        && finding_binding_matches(observation);
+    let finding_bound =
+        crate::waste::priced_consumer::is_current_finding(current_view, observation.finding)
+            && finding_binding_matches(observation);
     let unpriced_reason = match assessment.price_component() {
         PriceComponent::NotApplicable => None,
         PriceComponent::Unpriced(reason) => Some(reason),
@@ -717,13 +772,6 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
         }
     }
     result
-}
-
-fn finding_is_current(current: FindingView<'_>, expected: FindingView<'_>) -> bool {
-    current.stable_id() == expected.stable_id()
-        && current.rank() == expected.rank()
-        && current.finding() == expected.finding()
-        && current.resource() == expected.resource()
 }
 
 fn finding_binding_matches(observation: Observation<'_>) -> bool {

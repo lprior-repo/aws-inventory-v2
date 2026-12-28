@@ -567,20 +567,6 @@ impl<'a> BatchRecommendation<'a> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct BatchKey<'a> {
-    check: CheckId,
-    resource: &'a ResourceKey,
-}
-
-#[derive(Clone, Copy)]
-struct BatchEntry<'a> {
-    key: BatchKey<'a>,
-    binding: FindingView<'a>,
-    price: PriceIdentity,
-    recommendation: SavingsRecommendationInput<'a>,
-}
-
 fn same_terms(left: SavingsRecommendationInput<'_>, right: SavingsRecommendationInput<'_>) -> bool {
     left.currency() == right.currency()
         && left.billing_period() == right.billing_period()
@@ -594,22 +580,19 @@ pub fn deduplicate_batch<'a>(
     if batch.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(RecommendationError::TooManyRecommendations);
     }
-    let mut unique: Vec<BatchEntry<'a>> = Vec::new();
-    unique
-        .try_reserve_exact(batch.len())
-        .map_err(|_| RecommendationError::Allocation)?;
+    let mut seen = crate::waste::live_consumer::FirstSeen::try_new(
+        batch.len(),
+        RecommendationError::Allocation,
+    )?;
+    let mut unique = crate::try_vec_exact(batch.len(), RecommendationError::Allocation)?;
     for item in batch {
-        let key = BatchKey {
-            check: item.check,
-            resource: item.finding.resource(),
-        };
-        if let Some(existing) = unique.iter_mut().find(|entry| entry.key == key) {
+        if let Some(existing) = seen.prior((item.check.as_str(), item.finding.resource()), item) {
             if existing.recommendation.amount() != item.recommendation.amount() {
                 return Err(RecommendationError::ConflictingAmount {
                     finding_id: item.finding.stable_id(),
                 });
             }
-            if existing.binding != item.finding
+            if existing.finding != item.finding
                 || existing.recommendation.finding_id() != item.recommendation.finding_id()
                 || existing.price != item.price
                 || !same_terms(existing.recommendation, item.recommendation)
@@ -618,19 +601,11 @@ pub fn deduplicate_batch<'a>(
                     finding_id: item.finding.stable_id(),
                 });
             }
-            continue;
+        } else {
+            unique.push(item.recommendation);
         }
-        unique.push(BatchEntry {
-            key,
-            binding: item.finding,
-            price: item.price,
-            recommendation: item.recommendation,
-        });
     }
-    Ok(unique
-        .into_iter()
-        .map(|entry| entry.recommendation)
-        .collect())
+    Ok(unique)
 }
 
 #[cfg(test)]

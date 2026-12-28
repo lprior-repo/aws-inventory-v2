@@ -44,10 +44,7 @@ pub enum ProjectionError {
 }
 
 fn same_finding(candidate: FindingView<'_>, requested: FindingView<'_>) -> bool {
-    candidate.stable_id() == requested.stable_id()
-        && candidate.finding() == requested.finding()
-        && candidate.resource() == requested.resource()
-        && candidate.rank() == requested.rank()
+    crate::waste::priced_consumer::same_finding(candidate, requested)
         && candidate.finding().period() == requested.finding().period()
         && candidate
             .finding()

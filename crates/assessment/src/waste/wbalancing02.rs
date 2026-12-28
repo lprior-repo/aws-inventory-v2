@@ -635,6 +635,7 @@ mod public {
     use crate::report::csv::savings::{
         BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     };
+    use crate::waste::decimal::{Style, micros};
     use inventory_core::inventory::ResourceKey;
 
     pub const RULE_VERSION: &[u8] = b"1";
@@ -1018,21 +1019,7 @@ mod public {
     }
 
     pub(super) fn micros_text(value: i128) -> String {
-        let negative = value < 0;
-        let absolute = value.unsigned_abs();
-        let whole = absolute / 1_000_000;
-        let fraction = absolute % 1_000_000;
-        let mut text = format!("{whole}.{fraction:06}");
-        while text.ends_with('0') {
-            text.pop();
-        }
-        if text.ends_with('.') {
-            text.pop();
-        }
-        if negative {
-            text.insert(0, '-');
-        }
-        text
+        micros(value, Style::Compact)
     }
 
     pub fn recommendation<'a>(

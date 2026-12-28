@@ -1,4 +1,5 @@
 use super::micros;
+use crate::waste::decimal::{Style, write_micros};
 
 mod decision;
 
@@ -595,7 +596,10 @@ impl<'view> SavingsRecommendation<'view> {
 
     pub fn window_amount_text(&self) -> Option<String> {
         let micros = self.priced_window_savings_micros()?;
-        Some(format!("{}.{:06}", micros / 1_000_000, micros % 1_000_000))
+        let mut text = String::new();
+        text.try_reserve(40).ok()?;
+        write_micros(&mut text, micros, Style::Fixed).ok()?;
+        Some(text)
     }
 }
 
@@ -661,15 +665,11 @@ fn merge_duplicates(
 }
 
 fn assessment_from_items(items: Vec<LambdaResult>) -> LambdaAssessment {
-    let mut priced_total_window_savings: i128 = 0;
-    let mut publication: Vec<LambdaResult> = Vec::new();
-    for item in &items {
-        if let Classification::Priced { window_savings } = item.classification {
-            priced_total_window_savings =
-                priced_total_window_savings.saturating_add(window_savings);
-            publication.push(item.clone());
-        }
-    }
+    let (priced_total_window_savings, publication) =
+        crate::waste::live_consumer::publish_saturating(&items, |item| match item.classification {
+            Classification::Priced { window_savings } => Some(window_savings),
+            _ => None,
+        });
     LambdaAssessment {
         items,
         priced_total_window_savings,

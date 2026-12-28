@@ -12,6 +12,10 @@ fn rds_evidence(
 ) -> Wbackup01Evidence {
     Wbackup01Evidence {
         kind: super::ResourceKind::RdsDbSnapshot,
+        evidence_source: "rds:DescribeDBSnapshots",
+        evidence_reference: super::EvidenceReference::from_bytes([1; 32]),
+        evidence_period: 30,
+        observed_at_ms: 120 * 86_400_000,
         snapshot_id: "arn:aws:rds:us-east-1:111122223333:db-snapshot:kani".to_string(),
         created_at_epoch_day: created,
         window_end_epoch_day: window_end,
@@ -33,6 +37,10 @@ fn ebs_evidence(
 ) -> Wbackup01Evidence {
     Wbackup01Evidence {
         kind: super::ResourceKind::EbsSnapshot,
+        evidence_source: super::EBS_SCOPE_SOURCE,
+        evidence_reference: super::EvidenceReference::from_bytes([1; 32]),
+        evidence_period: 30,
+        observed_at_ms: 120 * 86_400_000,
         snapshot_id: "arn:aws:ec2:us-east-1:111122223333:snapshot/kani".to_string(),
         created_at_epoch_day: created,
         window_end_epoch_day: window_end,
@@ -93,6 +101,7 @@ fn ebs_threshold_is_exact_either_side() {
         Observed::Known(true),
         Observed::Known(false),
         Observed::Known(false),
+        Observed::Known(ProtectionState::Unprotected),
     );
     let age = window_end as i128 - created as i128;
     kani::cover!(age == 90, "EBS age just below threshold");
@@ -150,12 +159,12 @@ fn boundary_flags_at_and_just_below_threshold() {
         Observed::Known(true),
         Observed::Known(false),
         Observed::Known(false),
+        Observed::Known(ProtectionState::Unprotected),
     );
     assert!(matches!(ebs_at, CoreOutcome::Waste { age_days: 91 }));
 }
-
 #[kani::proof]
-#[kani::unwind(8)]
+#[kani::unwind(64)]
 fn duplicate_evidence_is_one_item_per_subject_and_id() {
     let ev = rds_evidence(
         Observed::Known(0),
@@ -174,7 +183,7 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() {
 }
 
 #[kani::proof]
-#[kani::unwind(8)]
+#[kani::unwind(64)]
 fn protection_blocks_cleanup_guidance() {
     let result = classify(
         CheckId::OldManualDbSnapshot,
@@ -214,7 +223,7 @@ fn protection_blocks_cleanup_guidance() {
 }
 
 #[kani::proof]
-#[kani::unwind(8)]
+#[kani::unwind(64)]
 fn all_retention_states_block_cleanup_guidance() {
     let protection: ProtectionState = kani::any();
     let result = classify(
@@ -263,7 +272,7 @@ fn all_retention_states_block_cleanup_guidance() {
 }
 
 #[kani::proof]
-#[kani::unwind(8)]
+#[kani::unwind(64)]
 fn conflicting_duplicates_are_unknown_in_either_order() {
     let first = rds_evidence(
         Observed::Known(0),
@@ -298,7 +307,7 @@ fn conflicting_duplicates_are_unknown_in_either_order() {
 }
 
 #[kani::proof]
-#[kani::unwind(8)]
+#[kani::unwind(64)]
 fn missing_observation_and_dependency_scope_are_not_assessed() {
     let missing_window = classify(
         CheckId::OldManualDbSnapshot,
@@ -345,7 +354,7 @@ fn missing_observation_and_dependency_scope_are_not_assessed() {
 }
 
 #[kani::proof]
-#[kani::unwind(8)]
+#[kani::unwind(64)]
 fn missing_creation_time_is_not_assessed() {
     let result = classify(
         CheckId::OldManualDbSnapshot,

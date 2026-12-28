@@ -424,15 +424,6 @@ type BackupBatchRow<'data, 'price> = (
     i128,
 );
 
-fn current_finding(view: &AssessmentView<'_>, requested: FindingView<'_>) -> bool {
-    view.findings().any(|candidate| {
-        candidate.stable_id() == requested.stable_id()
-            && candidate.finding() == requested.finding()
-            && candidate.resource() == requested.resource()
-            && candidate.rank() == requested.rank()
-    })
-}
-
 pub fn assess_current_batch<'data>(
     view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'data>,
@@ -457,7 +448,7 @@ pub fn assess_current_batch<'data>(
 
     for (check, finding, evidence, price, threshold, lookback_days) in rows {
         if *lookback_days != policy(*check).lookback_days
-            || !current_finding(view, *finding)
+            || !crate::waste::priced_consumer::is_current_finding(view, *finding)
             || !finding_matches(*check, *evidence, *finding)
         {
             return Err(BackupConsumerError::FindingBinding);

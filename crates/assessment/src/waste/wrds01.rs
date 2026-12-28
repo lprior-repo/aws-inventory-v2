@@ -685,10 +685,11 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy)]
-struct BatchBindingState {
-    authentic: bool,
-    conflicted: bool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BatchBindingState {
+    Unbound,
+    Authentic,
+    Conflicted,
 }
 
 #[cfg(not(inventory_verus))]
@@ -707,6 +708,69 @@ fn evidence_order_key(
         evidence.age_days,
     )
 }
+
+#[cfg(not(inventory_verus))]
+fn classify_binding(
+    view: &AssessmentView<'_>,
+    input: &RdsInput,
+    policy: RdsPolicy,
+    rates: &RdsRates,
+) -> (RdsResult, BatchBindingState) {
+    let mut result = RdsResult {
+        binding: input.binding.clone(),
+        check: input.check,
+        evidence: input.evidence,
+        classification: classify_for_resource(
+            input.check,
+            input.evidence,
+            policy,
+            rates.clone(),
+            &input.binding.resource,
+        ),
+    };
+    let is_instance = input.binding.resource.kind.as_str() == "AWS::RDS::DBInstance";
+    let binding_valid = is_instance && finding_for_result(view, &result).is_some();
+    if !is_instance
+        || (rates.authority.is_some() && !rates.applies_to(&input.binding.resource))
+        || !binding_valid
+    {
+        result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+    }
+    let state = if binding_valid {
+        BatchBindingState::Authentic
+    } else {
+        BatchBindingState::Unbound
+    };
+    (result, state)
+}
+
+#[cfg(not(inventory_verus))]
+fn merge_binding(
+    existing: &mut RdsResult,
+    state: &mut BatchBindingState,
+    next: RdsResult,
+    next_state: BatchBindingState,
+) {
+    match (*state, next_state) {
+        (BatchBindingState::Conflicted, _) => {}
+        (BatchBindingState::Unbound, BatchBindingState::Authentic) => {
+            *existing = next;
+            *state = BatchBindingState::Authentic;
+        }
+        (BatchBindingState::Authentic, BatchBindingState::Authentic)
+            if evidence_conflicts(existing.evidence, next.evidence) =>
+        {
+            if evidence_order_key(next.evidence) < evidence_order_key(existing.evidence) {
+                existing.evidence = next.evidence;
+            }
+            existing.classification =
+                Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+            *state = BatchBindingState::Conflicted;
+        }
+        _ => {}
+    }
+}
+
 #[cfg(not(inventory_verus))]
 pub fn classify_batch(
     view: &AssessmentView<'_>,
@@ -714,96 +778,56 @@ pub fn classify_batch(
     policy: RdsPolicy,
     rates: RdsRates,
 ) -> Vec<RdsResult> {
-    let mut results: Vec<RdsResult> = Vec::new();
-    let mut binding_states: Vec<BatchBindingState> = Vec::new();
-    for input in inputs {
-        let scoped_classification = classify_for_resource(
-            input.check,
-            input.evidence,
-            policy,
-            rates.clone(),
-            &input.binding.resource,
-        );
-        let mut result = RdsResult {
-            binding: input.binding.clone(),
-            check: input.check,
-            evidence: input.evidence,
-            classification: scoped_classification,
-        };
-        let is_instance = input.binding.resource.kind.as_str() == "AWS::RDS::DBInstance";
-        let rate_scope_valid = rates.applies_to(&input.binding.resource);
-        let binding_valid = is_instance && finding_for_result(view, &result).is_some();
-        if !is_instance || (rates.authority.is_some() && !rate_scope_valid) || !binding_valid {
-            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-        }
-        if let Some((existing, state)) =
-            results
-                .iter_mut()
-                .zip(binding_states.iter_mut())
-                .find(|(existing, _)| {
-                    existing.check == input.check
-                        && existing.binding.resource == input.binding.resource
-                        && existing.binding.source == input.binding.source
-                        && existing.binding.stable_id == input.binding.stable_id
-                })
-        {
-            if !state.conflicted {
-                if binding_valid && !state.authentic {
-                    *existing = result;
-                    state.authentic = true;
-                } else if binding_valid
-                    && state.authentic
-                    && evidence_conflicts(existing.evidence, result.evidence)
-                {
-                    if evidence_order_key(result.evidence) < evidence_order_key(existing.evidence) {
-                        existing.evidence = result.evidence;
-                    }
-                    existing.classification =
-                        Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-                    state.authentic = false;
-                    state.conflicted = true;
-                }
-            }
-            continue;
-        }
-        results.push(result);
-        binding_states.push(BatchBindingState {
-            authentic: binding_valid,
-            conflicted: false,
-        });
-    }
-    results
+    live_consumer::collect_bindings(
+        inputs,
+        |input| {
+            (
+                &input.binding.stable_id,
+                input.check.as_str(),
+                &input.binding.resource,
+                input.binding.source.as_str(),
+            )
+        },
+        |input| classify_binding(view, input, policy, &rates),
+        |state| *state == BatchBindingState::Conflicted,
+        merge_binding,
+    )
 }
 
 #[cfg(not(inventory_verus))]
 pub fn assess_rds(view: &AssessmentView<'_>, request: &RdsRequest) -> RdsAssessment {
     let items = classify_batch(view, &request.inputs, request.policy, request.rates.clone());
-    let mut publication: Vec<(i128, RdsResult)> = Vec::new();
-    for item in &items {
-        let Classification::Priced { monthly_savings } = item.classification else {
-            continue;
-        };
-        if let Some((savings, published)) = publication
-            .iter_mut()
-            .find(|(_, published)| published.binding.resource == item.binding.resource)
-        {
-            let candidate = (monthly_savings, std::cmp::Reverse(item.check.as_str()));
-            let current = (*savings, std::cmp::Reverse(published.check.as_str()));
+    let priced: Vec<(i128, &RdsResult)> = items
+        .iter()
+        .filter_map(|item| match item.classification {
+            Classification::Priced { monthly_savings } => Some((monthly_savings, item)),
+            _ => None,
+        })
+        .collect();
+    let publication: Vec<(i128, &RdsResult)> = live_consumer::collect_bindings(
+        &priced,
+        |item| &item.1.binding.resource,
+        |item| (*item, ()),
+        |_| false,
+        |existing, (), next, ()| {
+            let candidate = (next.0, std::cmp::Reverse(next.1.check.as_str()));
+            let current = (existing.0, std::cmp::Reverse(existing.1.check.as_str()));
             if candidate > current {
-                *savings = monthly_savings;
-                *published = item.clone();
+                *existing = next;
             }
-        } else {
-            publication.push((monthly_savings, item.clone()));
-        }
-    }
+        },
+    );
     let priced_total_monthly_savings = publication
         .iter()
         .fold(0i128, |total, (savings, _)| total.saturating_add(*savings));
+    let publication = publication
+        .into_iter()
+        .map(|(_, result)| result.clone())
+        .collect();
     RdsAssessment {
         items,
         priced_total_monthly_savings,
-        publication: publication.into_iter().map(|(_, result)| result).collect(),
+        publication,
     }
 }
 

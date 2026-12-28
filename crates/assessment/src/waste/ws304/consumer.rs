@@ -14,6 +14,7 @@ use crate::report::csv::savings::{
     encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
+use crate::waste::decimal::{Style, micros};
 
 pub const WS304_RULE_VERSION: &[u8] = b"2";
 const OBSERVED_AT_MS: u64 = 0;
@@ -311,9 +312,7 @@ pub enum ProjectionError {
 }
 
 fn format_amount(amount_micros: u64) -> String {
-    let whole = amount_micros / 1_000_000;
-    let fraction = amount_micros % 1_000_000;
-    format!("{whole}.{fraction:06}")
+    micros(i128::from(amount_micros), Style::Fixed)
 }
 
 pub fn project_ws304_savings(

@@ -629,64 +629,72 @@ pub fn classify_batch(
     rates: DynamoDbRates,
     threshold: i128,
 ) -> Vec<DynamoDbResult> {
-    let mut results: Vec<DynamoDbResult> = Vec::new();
-    for input in inputs {
-        let supported_kind = supported_dynamodb_table(&input.binding.resource);
-        let mut classification = if supported_kind {
-            classify(input.check, input.evidence, rates, threshold)
-        } else {
-            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
-        };
-        if (input.deletion_protected || input.point_in_time_recovery_enabled)
-            && matches!(
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum DuplicateState {
+        Clear,
+        Conflicted,
+    }
+
+    super::live_consumer::collect_bindings(
+        inputs,
+        |input| (&input.binding.resource, input.check.as_str()),
+        |input| {
+            let supported_kind = supported_dynamodb_table(&input.binding.resource);
+            let mut classification = if supported_kind {
+                classify(input.check, input.evidence, rates, threshold)
+            } else {
+                Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+            };
+            if (input.deletion_protected || input.point_in_time_recovery_enabled)
+                && matches!(
+                    classification,
+                    Classification::Priced { .. } | Classification::BelowThreshold { .. }
+                )
+            {
+                classification = Classification::NotEligible;
+            }
+            let mut result = DynamoDbResult {
+                binding: input.binding.clone(),
+                check: input.check,
+                evidence: input.evidence,
+                deletion_protected: input.deletion_protected,
+                point_in_time_recovery_enabled: input.point_in_time_recovery_enabled,
                 classification,
-                Classification::Priced { .. } | Classification::BelowThreshold { .. }
-            )
-        {
-            classification = Classification::NotEligible;
-        }
-        let mut result = DynamoDbResult {
-            binding: input.binding.clone(),
-            check: input.check,
-            evidence: input.evidence,
-            deletion_protected: input.deletion_protected,
-            point_in_time_recovery_enabled: input.point_in_time_recovery_enabled,
-            classification,
-        };
-        let binding_valid = supported_kind
-            && result.evidence.deployed_resource_digest
-                == Some(*result.binding.resource.digest().as_bytes())
-            && view.is_some()
-            && view
-                .map(|view| {
-                    finding_for_result(view, &result)
-                        .is_some_and(|finding| finding_scope_is_known(&finding))
-                })
-                .unwrap_or(true);
-        if !binding_valid
-            && matches!(
-                result.classification,
-                Classification::Priced { .. } | Classification::BelowThreshold { .. }
-            )
-        {
-            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-        }
-        if let Some(existing) = results.iter_mut().find(|existing| {
-            existing.check == input.check && existing.binding.resource == input.binding.resource
-        }) {
-            if existing.binding != input.binding
-                || existing.evidence != input.evidence
-                || existing.deletion_protected != input.deletion_protected
-                || existing.point_in_time_recovery_enabled != input.point_in_time_recovery_enabled
+            };
+            let binding_valid = supported_kind
+                && result.evidence.deployed_resource_digest
+                    == Some(*result.binding.resource.digest().as_bytes())
+                && view.is_some()
+                && view
+                    .map(|view| {
+                        finding_for_result(view, &result)
+                            .is_some_and(|finding| finding_scope_is_known(&finding))
+                    })
+                    .unwrap_or(true);
+            if !binding_valid
+                && matches!(
+                    result.classification,
+                    Classification::Priced { .. } | Classification::BelowThreshold { .. }
+                )
+            {
+                result.classification =
+                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+            }
+            (result, DuplicateState::Clear)
+        },
+        |state| matches!(state, DuplicateState::Conflicted),
+        |existing, state, result, _| {
+            if existing.binding != result.binding
+                || existing.evidence != result.evidence
+                || existing.deletion_protected != result.deletion_protected
+                || existing.point_in_time_recovery_enabled != result.point_in_time_recovery_enabled
             {
                 existing.classification =
                     Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate);
+                *state = DuplicateState::Conflicted;
             }
-            continue;
-        }
-        results.push(result);
-    }
-    results
+        },
+    )
 }
 
 #[cfg(not(inventory_verus))]

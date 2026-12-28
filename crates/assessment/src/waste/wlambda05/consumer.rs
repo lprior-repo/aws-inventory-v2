@@ -104,6 +104,31 @@ pub fn classify_batch_with_price_index_and_usage(
     )
 }
 
+fn observation_matches(input: &LambdaInput, price_region: Option<&Region>) -> bool {
+    match input.check {
+        CheckId::ArchPriceDelta => {
+            input.binding.observed_architecture == Some(input.evidence.architecture)
+                && input.evidence.architecture_compatible
+                    == input.binding.observed_architecture_compatible
+                && input.evidence.duration_gb_seconds == input.binding.observed_duration_gb_seconds
+                && input.evidence.requests == input.binding.observed_requests
+                && input.evidence.arch_share_scaled == input.binding.observed_arch_share_scaled
+                && price_region.is_none_or(|region| region == &input.binding.resource.region)
+        }
+        CheckId::ExpiredTestAlias => {
+            input.evidence.alias_name == input.binding.observed_alias_name
+                && input.evidence.alias_invocations_90d
+                    == input.binding.observed_alias_invocations_90d
+                && input.evidence.alias_references_complete
+                    == input.binding.observed_alias_references_complete
+                && input.evidence.alias_has_production_reference
+                    == input.binding.observed_alias_has_production_reference
+                && input.evidence.alias_has_event_source_mapping
+                    == input.binding.observed_alias_has_event_source_mapping
+        }
+    }
+}
+
 fn classify_batch_with_rates<F>(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
@@ -114,57 +139,41 @@ fn classify_batch_with_rates<F>(
 where
     F: Fn(&LambdaInput) -> Result<LambdaRates, LambdaPriceError>,
 {
-    let mut results: Vec<LambdaResult> = Vec::new();
-    for input in inputs {
-        let input_classification =
-            super::classify_with_price_result(input.check, input.evidence, policy, rates(input));
-        let mut result = LambdaResult {
-            binding: input.binding.clone(),
-            check: input.check,
-            evidence: input.evidence,
-            classification: input_classification,
-        };
-        let observation_valid = match input.check {
-            CheckId::ArchPriceDelta => {
-                input.binding.observed_architecture == Some(input.evidence.architecture)
-                    && input.evidence.architecture_compatible
-                        == input.binding.observed_architecture_compatible
-                    && input.evidence.duration_gb_seconds
-                        == input.binding.observed_duration_gb_seconds
-                    && input.evidence.requests == input.binding.observed_requests
-                    && input.evidence.arch_share_scaled == input.binding.observed_arch_share_scaled
-                    && price_region.is_none_or(|region| region == &input.binding.resource.region)
+    live_consumer::collect_bindings(
+        inputs,
+        |input| {
+            (
+                &input.binding.stable_id,
+                input.check.as_str(),
+                &input.binding.resource,
+                input.binding.source.as_str(),
+            )
+        },
+        |input| {
+            let input_classification = super::classify_with_price_result(
+                input.check,
+                input.evidence,
+                policy,
+                rates(input),
+            );
+            let mut result = LambdaResult {
+                binding: input.binding.clone(),
+                check: input.check,
+                evidence: input.evidence,
+                classification: input_classification,
+            };
+            let observation_valid = observation_matches(input, price_region);
+            if !observation_valid
+                || (input_classification != Classification::NotEligible
+                    && finding_for_result(view, &result).is_none())
+            {
+                result.classification = INVALID_BINDING;
             }
-            CheckId::ExpiredTestAlias => {
-                input.evidence.alias_name == input.binding.observed_alias_name
-                    && input.evidence.alias_invocations_90d
-                        == input.binding.observed_alias_invocations_90d
-                    && input.evidence.alias_references_complete
-                        == input.binding.observed_alias_references_complete
-                    && input.evidence.alias_has_production_reference
-                        == input.binding.observed_alias_has_production_reference
-                    && input.evidence.alias_has_event_source_mapping
-                        == input.binding.observed_alias_has_event_source_mapping
-            }
-        };
-        let binding_valid = finding_for_result(view, &result).is_some() && observation_valid;
-        if !binding_valid
-            && (input_classification != Classification::NotEligible || !observation_valid)
-        {
-            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-        }
-        if let Some(existing) = results.iter_mut().find(|existing| {
-            existing.check == input.check
-                && existing.binding.resource == input.binding.resource
-                && existing.binding.source == input.binding.source
-                && existing.binding.stable_id == input.binding.stable_id
-        }) {
-            merge_duplicate(existing, result);
-            continue;
-        }
-        results.push(result);
-    }
-    results
+            (result, ())
+        },
+        |_| false,
+        |existing, (), new, ()| merge_duplicate(existing, new),
+    )
 }
 
 const INVALID_BINDING: Classification =

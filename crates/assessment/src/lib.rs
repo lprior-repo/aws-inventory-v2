@@ -116,6 +116,8 @@ pub mod waste {
 
     const EC2_INSTANCE: &str = "AWS::EC2::Instance";
 
+    mod bindings;
+    mod decimal;
     mod hourly;
     mod live_consumer;
     mod micros;

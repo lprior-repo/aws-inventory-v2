@@ -1,5 +1,8 @@
 #[cfg(all(not(inventory_verus), not(flux)))]
-use crate::evidence::fact::AmountBasis;
+use std::collections::{HashMap, HashSet};
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+use crate::evidence::fact::{AmountBasis, Eligibility, Finding, StableId};
 #[cfg(all(not(inventory_verus), not(flux)))]
 use crate::evidence::view::{AssessmentView, FindingView, SectionStatus};
 #[cfg(all(not(inventory_verus), not(flux)))]
@@ -12,6 +15,8 @@ use crate::prices::quote::{ItemRateQuery, resolve_item_rate};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 #[cfg(all(not(inventory_verus), not(flux)))]
 use crate::report::evidence::EvidenceReference;
+#[cfg(all(not(inventory_verus), not(flux)))]
+use inventory_core::inventory::ResourceKey;
 #[cfg(all(not(inventory_verus), not(flux)))]
 use inventory_fleet_core::Partition;
 #[cfg(inventory_verus)]
@@ -1040,27 +1045,36 @@ pub fn assess_to_report<'view>(
         .collect();
     let mut assessment = assess_with_price_index(&raw, index, extended_support)
         .map_err(ReportProjectionError::Assessment)?;
+    let mut observation_index = HashMap::with_capacity(observations.len());
+    for bound in observations {
+        let key = (
+            &bound.observation.identity.account_id,
+            bound.observation.identity.region.as_str(),
+            bound.observation.identity.resource_id.as_str(),
+            observation_check_index(bound.observation.check),
+        );
+        let (first, conflict) = observation_index.entry(key).or_insert((bound, false));
+        *conflict |= bound.observation != first.observation
+            || bound.finding.finding() != first.finding.finding()
+            || bound.finding.resource() != first.finding.resource();
+    }
+    let section_index = build_section_index(view);
     let mut projected = Vec::new();
     for item in &mut assessment.items {
-        let mut matching_bounds = observations.iter().filter(|bound| {
-            bound.observation.check == item.check && bound.observation.identity == item.identity
-        });
-        let Some(bound) = matching_bounds.next() else {
+        let Some(&(bound, false)) = observation_index.get(&(
+            &item.identity.account_id,
+            item.identity.region.as_str(),
+            item.identity.resource_id.as_str(),
+            observation_check_index(item.check),
+        )) else {
             return Err(ReportProjectionError::FindingBinding);
         };
         let finding = bound.finding;
-        if matching_bounds.any(|duplicate| {
-            duplicate.observation != bound.observation
-                || duplicate.finding.finding() != finding.finding()
-                || duplicate.finding.resource() != finding.resource()
-        }) {
-            return Err(ReportProjectionError::FindingBinding);
-        }
         let expected_region = extended_support.region;
         if finding.resource().region != *expected_region
             || index.region() != expected_region
             || !finding_matches_observation(finding, item)
-            || !finding_is_current_admissible(view, finding, item.classification)
+            || !finding_is_current_admissible(&section_index, finding, item.classification)
             || !finding_matches_classification(finding, item.classification)
         {
             return Err(ReportProjectionError::FindingBinding);
@@ -1232,8 +1246,79 @@ fn finding_matches_observation(finding: FindingView<'_>, item: &AssessmentItem) 
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
+fn observation_check_index(check: CheckId) -> u8 {
+    match check {
+        CheckId::ExtendedSupportPremium => 0,
+        CheckId::IdleFargateProfile => 1,
+    }
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+struct SectionEvidence<'view> {
+    status: SectionStatus,
+    source_links: HashSet<(&'view ResourceKey, &'view [u8])>,
+    resource_coverage: HashSet<(&'view ResourceKey, &'view [u8])>,
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+struct SectionIndex<'view> {
+    sections: Vec<SectionEvidence<'view>>,
+    by_finding: HashMap<StableId, Vec<(usize, &'view Finding)>>,
+    historical: HashMap<StableId, Vec<&'view Finding>>,
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+fn build_section_index<'view>(view: &AssessmentView<'view>) -> SectionIndex<'view> {
+    let mut sections = Vec::with_capacity(view.sections().len());
+    let mut by_finding: HashMap<StableId, Vec<(usize, &'view Finding)>> = HashMap::new();
+    for (position, section) in view.sections().iter().enumerate() {
+        let mut evidence = SectionEvidence {
+            status: section.status(),
+            source_links: HashSet::new(),
+            resource_coverage: HashSet::new(),
+        };
+        if !section.findings().is_empty() {
+            evidence.source_links = section
+                .source_links()
+                .iter()
+                .map(|link| (link.resource(), link.evidence_source()))
+                .collect();
+            evidence.resource_coverage = section
+                .resource_coverage()
+                .iter()
+                .filter(|coverage| {
+                    coverage.eligibility() == Eligibility::Eligible && coverage.observed()
+                })
+                .map(|coverage| (coverage.resource(), coverage.evidence_source()))
+                .collect();
+            for candidate in section.findings() {
+                by_finding
+                    .entry(candidate.stable_id())
+                    .or_default()
+                    .push((position, candidate.finding()));
+            }
+        }
+        sections.push(evidence);
+    }
+    let mut historical: HashMap<StableId, Vec<&'view Finding>> = HashMap::new();
+    for section in view.historical_sections() {
+        for candidate in section.findings() {
+            historical
+                .entry(candidate.stable_id())
+                .or_default()
+                .push(candidate.finding());
+        }
+    }
+    SectionIndex {
+        sections,
+        by_finding,
+        historical,
+    }
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
 fn finding_is_current_admissible(
-    view: &AssessmentView<'_>,
+    index: &SectionIndex<'_>,
     finding: FindingView<'_>,
     classification: Classification,
 ) -> bool {
@@ -1249,31 +1334,33 @@ fn finding_is_current_admissible(
         ) => SectionStatus::Partial,
         _ => return false,
     };
-    let mut matches = view.sections().iter().filter(|section| {
-        section.status() == status_is_admissible
-            && section.findings().iter().any(|candidate| {
-                candidate.finding() == finding.finding()
-                    && section.source_links().iter().any(|link| {
-                        link.resource() == finding.resource()
-                            && link.evidence_source() == finding.finding().evidence_source()
-                    })
-                    && section.resource_coverage().iter().any(|coverage| {
-                        coverage.resource() == finding.resource()
-                            && coverage.eligibility()
-                                == crate::evidence::fact::Eligibility::Eligible
-                            && coverage.observed()
-                            && coverage.evidence_source() == finding.finding().evidence_source()
-                    })
-            })
-    });
-    matches.next().is_some()
-        && matches.next().is_none()
-        && !view.historical_sections().iter().any(|section| {
-            section
-                .findings()
-                .iter()
-                .any(|candidate| candidate.finding() == finding.finding())
-        })
+    let Some(section_positions) = index.by_finding.get(&finding.finding().stable_id()) else {
+        return false;
+    };
+    let evidence_key = (finding.resource(), finding.finding().evidence_source());
+    let mut matched = None;
+    for &(position, candidate) in section_positions {
+        if matched == Some(position) || candidate != finding.finding() {
+            continue;
+        }
+        let Some(section) = index.sections.get(position) else {
+            return false;
+        };
+        if section.status != status_is_admissible
+            || !section.source_links.contains(&evidence_key)
+            || !section.resource_coverage.contains(&evidence_key)
+        {
+            continue;
+        }
+        if matched.replace(position).is_some() {
+            return false;
+        }
+    }
+    matched.is_some()
+        && !index
+            .historical
+            .get(&finding.finding().stable_id())
+            .is_some_and(|candidates| candidates.contains(&finding.finding()))
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]

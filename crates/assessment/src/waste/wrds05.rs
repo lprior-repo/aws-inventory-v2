@@ -629,17 +629,35 @@ pub struct AssessmentInput {
 
 #[cfg(not(inventory_verus))]
 pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentRow> {
-    let mut rows: Vec<AssessmentRow> = Vec::with_capacity(inputs.len());
-    for input in inputs {
-        if let Some(existing) = rows
-            .iter_mut()
-            .find(|row| row.subject == input.subject && row.check == input.check)
-        {
-            if existing.classification
-                == Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
-            {
-                continue;
-            }
+    super::live_consumer::collect_bindings(
+        inputs,
+        |input| (&input.subject, input.check.as_str()),
+        |input| {
+            let classification = if input.cleanup_guards.blocks_cleanup() {
+                Classification::NotEligible
+            } else {
+                classify(
+                    input.check,
+                    input.evidence,
+                    input.rates,
+                    input.savings_threshold,
+                )
+            };
+            (
+                AssessmentRow {
+                    subject: input.subject,
+                    check: input.check,
+                    evidence: input.evidence,
+                    rates: input.rates,
+                    savings_threshold: input.savings_threshold,
+                    cleanup_guards: input.cleanup_guards,
+                    classification,
+                },
+                false,
+            )
+        },
+        |duplicate| *duplicate,
+        |existing, duplicate, input, _| {
             if existing.evidence != input.evidence
                 || existing.rates != input.rates
                 || existing.savings_threshold != input.savings_threshold
@@ -647,30 +665,10 @@ pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentRow> {
             {
                 existing.classification =
                     Classification::NotAssessed(NotAssessedReason::DuplicateEvidence);
+                *duplicate = true;
             }
-            continue;
-        }
-        let classification = if input.cleanup_guards.blocks_cleanup() {
-            Classification::NotEligible
-        } else {
-            classify(
-                input.check,
-                input.evidence,
-                input.rates,
-                input.savings_threshold,
-            )
-        };
-        rows.push(AssessmentRow {
-            subject: input.subject,
-            check: input.check,
-            evidence: input.evidence,
-            rates: input.rates,
-            savings_threshold: input.savings_threshold,
-            cleanup_guards: input.cleanup_guards,
-            classification,
-        });
-    }
-    rows
+        },
+    )
 }
 
 #[cfg(not(inventory_verus))]

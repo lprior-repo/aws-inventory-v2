@@ -3,57 +3,50 @@ use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 use inventory_core::inventory::ResourceKey;
 
-pub(super) fn collect_first_valid<'a, I, R, K: Ord>(
-    inputs: &'a [I],
-    mut classify: impl FnMut(&I) -> (R, bool),
-    identity: impl Fn(&'a I) -> K,
-) -> Vec<R> {
-    if inputs.len() <= 1 {
-        return inputs.iter().map(|input| classify(input).0).collect();
+pub(super) use super::bindings::{collect_bindings, collect_indexed_bindings};
+
+pub(super) struct FirstSeen<K, V>(std::collections::HashMap<K, V>);
+
+impl<K: Eq + std::hash::Hash, V: Copy> FirstSeen<K, V> {
+    pub(super) fn try_new<E>(limit: usize, error: E) -> Result<Self, E> {
+        let mut index = std::collections::HashMap::new();
+        index.try_reserve(limit).map_err(|_| error)?;
+        Ok(Self(index))
     }
-    const LINEAR_LIMIT: usize = 8;
-    enum Selection {
-        First,
-        Unresolved(usize),
-        Accepted,
-    }
-    let small = inputs.len() <= LINEAR_LIMIT;
-    let mut results = Vec::with_capacity(inputs.len().min(LINEAR_LIMIT));
-    let mut linear: [Option<(&'a I, Selection)>; LINEAR_LIMIT] = [const { None }; LINEAR_LIMIT];
-    let mut indexed = std::collections::BTreeMap::new();
-    for input in inputs {
-        let key = identity(input);
-        let state = if small
-            && let Some(entry) = linear.iter_mut().find(|entry| {
-                entry
-                    .as_ref()
-                    .is_none_or(|(other, _)| identity(other) == key)
-            }) {
-            &mut entry.get_or_insert((input, Selection::First)).1
-        } else {
-            indexed.entry(key).or_insert(Selection::First)
-        };
-        match *state {
-            Selection::Accepted => continue,
-            Selection::First => {
-                let (result, valid) = classify(input);
-                *state = if valid {
-                    Selection::Accepted
-                } else {
-                    Selection::Unresolved(results.len())
-                };
-                results.push(result);
-            }
-            Selection::Unresolved(index) => {
-                let (result, valid) = classify(input);
-                if valid && let Some(slot) = results.get_mut(index) {
-                    *slot = result;
-                    *state = Selection::Accepted;
-                }
+
+    pub(super) fn prior(&mut self, key: K, value: V) -> Option<V> {
+        use std::collections::hash_map::Entry;
+        match self.0.entry(key) {
+            Entry::Occupied(entry) => Some(*entry.get()),
+            Entry::Vacant(entry) => {
+                entry.insert(value);
+                None
             }
         }
     }
-    results
+
+    pub(super) fn get(&self, key: &K) -> Option<V> {
+        self.0.get(key).copied()
+    }
+}
+
+pub(super) fn collect_first_valid<'a, I, R, K: Ord>(
+    inputs: &'a [I],
+    classify: impl FnMut(&I) -> (R, bool),
+    identity: impl Fn(&'a I) -> K,
+) -> Vec<R> {
+    collect_bindings(
+        inputs,
+        identity,
+        classify,
+        |accepted| *accepted,
+        |existing, accepted, result, valid| {
+            if valid {
+                *existing = result;
+                *accepted = true;
+            }
+        },
+    )
 }
 
 pub(crate) fn hash_option_i128(hasher: &mut blake3::Hasher, value: Option<i128>) {
@@ -137,13 +130,7 @@ pub(super) fn verified_result<'a, 'data, T>(
 }
 
 pub(crate) fn format_priced_amount(micros: i128) -> String {
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    if fraction == 0 {
-        format!("{whole}.00")
-    } else {
-        format!("{whole}.{fraction:06}")
-    }
+    super::decimal::micros(micros, super::decimal::Style::WholeCents)
 }
 
 pub(crate) fn priced_amount_text(micros: i128) -> Result<String, SavingsInputError> {
@@ -576,7 +563,7 @@ mod tests {
     #[test]
     fn first_valid_replaces_in_place_and_never_reorders_unresolved_bindings() {
         let rows = [(3, -1), (1, -2), (2, 4), (3, 5), (3, 6), (1, -7), (2, -8)];
-        let repeated = rows.repeat(3);
+        let repeated = rows.repeat(6);
         for batch in [rows.as_slice(), repeated.as_slice()] {
             let selected = collect_first_valid(batch, |row| (*row, row.1 > 0), |row| &row.0);
             assert_eq!(selected, [(3, 5), (1, -2), (2, 4)]);

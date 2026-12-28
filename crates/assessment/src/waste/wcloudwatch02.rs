@@ -20,9 +20,6 @@ use crate::waste::live_consumer::hash_option_i128;
 
 #[cfg(not(inventory_verus))]
 use std::convert::TryFrom;
-#[cfg(not(inventory_verus))]
-use std::string::ToString;
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -1513,9 +1510,10 @@ impl<'a> SavingsCandidate<'a> {
             (classification, _) => classification,
         };
         let amount = match classification {
-            Classification::Priced { monthly_savings } => {
-                Some(format_scaled_money(monthly_savings))
-            }
+            Classification::Priced { monthly_savings } => Some(crate::waste::decimal::scaled(
+                monthly_savings,
+                crate::waste::decimal::Style::Compact,
+            )),
             _ => None,
         };
         Self {
@@ -1688,23 +1686,24 @@ where
     }) {
         return Err(CloudWatchSavingsError::CurrencyMismatch);
     }
-    let mut seen: Vec<&SavingsCandidate<'data>> = Vec::new();
+    let mut seen = crate::waste::live_consumer::FirstSeen::try_new(
+        candidates.len(),
+        CloudWatchSavingsError::Allocation,
+    )?;
     let mut inputs: Vec<SavingsRecommendationInput<'data>> = Vec::new();
-    seen.try_reserve_exact(candidates.len())
-        .map_err(|_| CloudWatchSavingsError::Allocation)?;
     inputs
         .try_reserve_exact(candidates.len())
         .map_err(|_| CloudWatchSavingsError::Allocation)?;
     for candidate in candidates {
-        if !is_current_finding(view, candidate.finding) {
+        if !crate::waste::priced_consumer::is_current_finding(view, candidate.finding) {
             continue;
         }
-        if let Some(previous) = seen.iter().find(|previous| {
-            previous.check == candidate.check
-                && previous.finding.finding().subject_key()
-                    == candidate.finding.finding().subject_key()
-                && previous.finding.resource() == candidate.finding.resource()
-        }) {
+        let key = (
+            candidate.check.as_str(),
+            candidate.finding.finding().subject_key(),
+            candidate.finding.resource(),
+        );
+        if let Some(previous) = seen.prior(key, candidate) {
             if previous.classification != candidate.classification
                 || previous.amount != candidate.amount
                 || previous.finding.stable_id() != candidate.finding.stable_id()
@@ -1718,7 +1717,6 @@ where
             }
             continue;
         }
-        seen.push(candidate);
         let amount = match candidate.classification {
             Classification::Priced { monthly_savings } => {
                 let text = candidate
@@ -1744,30 +1742,6 @@ where
         )?);
     }
     Ok(encode_savings_csv(view, safe_report, &inputs)?)
-}
-
-#[cfg(not(inventory_verus))]
-fn format_scaled_money(amount: i128) -> String {
-    const SCALE: i128 = 10_000_000_000;
-    let whole = amount / SCALE;
-    let fraction = amount % SCALE;
-    if fraction == 0 {
-        return whole.to_string();
-    }
-    let fraction = format!("{:010}", fraction.abs());
-    let fraction = fraction.trim_end_matches('0');
-    format!("{whole}.{fraction}")
-}
-#[cfg(not(inventory_verus))]
-fn is_current_finding(view: &AssessmentView<'_>, candidate: FindingView<'_>) -> bool {
-    view.findings().any(|current| {
-        current.stable_id() == candidate.stable_id()
-            && current.finding() == candidate.finding()
-            && current.resource() == candidate.resource()
-            && current.rank() == candidate.rank()
-            && current.finding().period() == candidate.finding().period()
-            && current.finding().selected_provenance() == candidate.finding().selected_provenance()
-    })
 }
 
 #[cfg(test)]

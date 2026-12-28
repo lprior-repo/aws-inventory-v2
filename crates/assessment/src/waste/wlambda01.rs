@@ -153,139 +153,112 @@ pub fn classify_batch(
     policy: LambdaPolicy,
     rate: ResolvedRate,
 ) -> Vec<LambdaResult> {
-    let mut results: Vec<LambdaResult> = Vec::new();
-    let mut binding_validity: Vec<bool> = Vec::new();
-    for input in inputs {
-        let (classification, deployed_identity_matches) = decision::classify_bound_resource(
-            input.check,
-            input.evidence,
-            policy,
-            rate,
-            *input.binding.resource.digest().as_bytes(),
-        );
-        let mut result = LambdaResult {
-            binding: input.binding.clone(),
-            check: input.check,
-            evidence: input.evidence,
-            classification,
-        };
-        let region_matches =
-            result.evidence.region_digest == Some(region_binding(&result.binding.resource.region));
-        let bound_finding = finding_for_result(view, &result);
-        let binding_valid = deployed_identity_matches && region_matches && bound_finding.is_some();
-        if !binding_valid && matches!(result.classification, Classification::Priced { .. }) {
-            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-        }
-        if let Some((existing, existing_valid)) = results
-            .iter_mut()
-            .zip(binding_validity.iter_mut())
-            .find(|(existing, _)| {
-                existing.check == input.check && existing.binding.resource == input.binding.resource
-            })
-        {
-            if matches!(
-                existing.classification,
-                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
-            ) {
-                continue;
+    let mut results = live_consumer::collect_bindings(
+        inputs,
+        |input| (&input.binding.resource, input.check.as_str()),
+        |input| {
+            let (classification, deployed_identity_matches) = decision::classify_bound_resource(
+                input.check,
+                input.evidence,
+                policy,
+                rate,
+                *input.binding.resource.digest().as_bytes(),
+            );
+            let mut result = LambdaResult {
+                binding: input.binding.clone(),
+                check: input.check,
+                evidence: input.evidence,
+                classification,
+            };
+            let region_matches = result.evidence.region_digest
+                == Some(region_binding(&result.binding.resource.region));
+            let binding_valid = deployed_identity_matches
+                && region_matches
+                && finding_for_result(view, &result).is_some();
+            if !binding_valid && matches!(result.classification, Classification::Priced { .. }) {
+                result.classification =
+                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
             }
-            if existing.binding.stable_id != input.binding.stable_id
-                || existing.binding.source != input.binding.source
-                || existing.binding.evidence_reference != input.binding.evidence_reference
-                || existing.binding.period != input.binding.period
-                || existing.evidence != input.evidence
+            (result, binding_valid)
+        },
+        |_| false,
+        |existing, valid, new, new_valid| {
+            if existing.classification
+                == Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
             {
+                return;
+            }
+            if existing.binding != new.binding || existing.evidence != new.evidence {
                 existing.classification =
                     Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                *existing_valid = false;
-            } else if binding_valid && !*existing_valid {
-                *existing = result;
-                *existing_valid = true;
+                *valid = false;
+            } else if new_valid && !*valid {
+                *existing = new;
+                *valid = true;
             }
-            continue;
-        }
-        results.push(result);
-        binding_validity.push(binding_valid);
-    }
-    let mut remaining_results = results.as_mut_slice();
-    let mut remaining_validity = binding_validity.as_mut_slice();
-    while let (Some((first, rest_results)), Some((first_valid, rest_validity))) = (
-        remaining_results.split_first_mut(),
-        remaining_validity.split_first_mut(),
-    ) {
-        for (other, other_valid) in rest_results.iter_mut().zip(rest_validity.iter_mut()) {
-            if first.binding.resource == other.binding.resource
-                && first.check != other.check
-                && (first.evidence.resource_kind != other.evidence.resource_kind
-                    || first.evidence.provisioned_concurrency
-                        != other.evidence.provisioned_concurrency
-                    || first.evidence.lookback_hours != other.evidence.lookback_hours
-                    || first.evidence.required_floor_excluded
-                        != other.evidence.required_floor_excluded
-                    || first.evidence.memory_mib != other.evidence.memory_mib
-                    || first.evidence.region_digest != other.evidence.region_digest
-                    || first.evidence.deployed_resource_digest
-                        != other.evidence.deployed_resource_digest)
-            {
-                first.classification =
-                    Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                other.classification =
-                    Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                *first_valid = false;
-                *other_valid = false;
-            }
-        }
-        remaining_results = rest_results;
-        remaining_validity = rest_validity;
-    }
-    let mut remaining_results = results.as_mut_slice();
-    let mut remaining_validity = binding_validity.as_mut_slice();
-    while let (Some((first, rest_results)), Some((first_valid, rest_validity))) = (
-        remaining_results.split_first_mut(),
-        remaining_validity.split_first_mut(),
-    ) {
-        for (other, other_valid) in rest_results.iter_mut().zip(rest_validity.iter_mut()) {
-            if *first_valid
-                && *other_valid
-                && first.binding.resource == other.binding.resource
-                && first.check != other.check
-                && let (
-                    Classification::Priced {
-                        monthly_savings: first_savings,
-                    },
-                    Classification::Priced {
-                        monthly_savings: other_savings,
-                    },
-                ) = (first.classification, other.classification)
-            {
-                let first_keeps_claim = first_savings >= other_savings;
-                if first_keeps_claim {
-                    other.classification = Classification::FindingWithoutSavings;
-                    *other_valid = false;
-                } else {
-                    first.classification = Classification::FindingWithoutSavings;
-                    *first_valid = false;
-                }
-            }
-        }
-        remaining_results = rest_results;
-        remaining_validity = rest_validity;
-    }
+        },
+    );
+    reconcile_checks(&mut results);
     results
+}
+
+#[cfg(not(inventory_verus))]
+fn reconcile_checks(results: &mut [LambdaResult]) {
+    let mut first = std::collections::BTreeMap::new();
+    for row in results {
+        let key = &row.binding.resource;
+        let Some((evidence, classification)) = first.remove(key) else {
+            first.insert(key, (&row.evidence, &mut row.classification));
+            continue;
+        };
+        reconcile_pair(
+            evidence,
+            classification,
+            &row.evidence,
+            &mut row.classification,
+        );
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn reconcile_pair(
+    a: &LambdaEvidence,
+    first: &mut Classification,
+    b: &LambdaEvidence,
+    second: &mut Classification,
+) {
+    if a.resource_kind != b.resource_kind
+        || a.provisioned_concurrency != b.provisioned_concurrency
+        || a.lookback_hours != b.lookback_hours
+        || a.required_floor_excluded != b.required_floor_excluded
+        || a.memory_mib != b.memory_mib
+        || a.region_digest != b.region_digest
+        || a.deployed_resource_digest != b.deployed_resource_digest
+    {
+        *first = Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+        *second = *first;
+    } else if let (
+        Classification::Priced {
+            monthly_savings: left,
+        },
+        Classification::Priced {
+            monthly_savings: right,
+        },
+    ) = (*first, *second)
+    {
+        let loser = if left >= right { second } else { first };
+        *loser = Classification::FindingWithoutSavings;
+    }
 }
 
 #[cfg(not(inventory_verus))]
 pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
     let items = classify_batch(view, &request.inputs, request.policy, request.rate);
-    let mut priced_total_monthly_savings: i128 = 0;
-    let mut publication: Vec<LambdaResult> = Vec::new();
-    for item in &items {
-        if let Classification::Priced { monthly_savings } = item.classification {
-            priced_total_monthly_savings =
-                priced_total_monthly_savings.saturating_add(monthly_savings);
-            publication.push(item.clone());
-        }
-    }
+    let (priced_total_monthly_savings, publication) =
+        live_consumer::publish_saturating(&items, |item| match item.classification {
+            Classification::Priced { monthly_savings } => Some(monthly_savings),
+            _ => None,
+        });
     LambdaAssessment {
         items,
         priced_total_monthly_savings,

@@ -169,6 +169,91 @@ pub struct PriceQuote {
     dimension_is_unambiguous: bool,
 }
 #[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DirectoryTypeSelection {
+    Absent,
+    Single(Option<DirectoryEdition>),
+    Duplicate,
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DimensionSelection {
+    length: usize,
+    region_matches: usize,
+    directory_type: DirectoryTypeSelection,
+}
+
+#[cfg(not(inventory_verus))]
+fn parse_directory_edition(value: &str) -> Option<DirectoryEdition> {
+    match value {
+        "Microsoft AD" => Some(DirectoryEdition::MicrosoftAd),
+        "Simple AD" => Some(DirectoryEdition::SimpleAd),
+        "AD Connector" => Some(DirectoryEdition::AdConnector),
+        _ => None,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn select_dimensions(dimensions: &[(String, String)], region: &str) -> DimensionSelection {
+    let mut region_matches = 0usize;
+    let mut directory_type = DirectoryTypeSelection::Absent;
+    for (name, value) in dimensions {
+        if name == "regionCode" && value == region {
+            region_matches = region_matches.saturating_add(1).min(2);
+        }
+        if name == "directoryType" {
+            directory_type = match directory_type {
+                DirectoryTypeSelection::Absent => {
+                    DirectoryTypeSelection::Single(parse_directory_edition(value))
+                }
+                _ => DirectoryTypeSelection::Duplicate,
+            };
+        }
+    }
+    DimensionSelection {
+        length: dimensions.len(),
+        region_matches,
+        directory_type,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+impl DimensionSelection {
+    fn expected_edition(
+        self,
+        expected: Option<DirectoryEdition>,
+    ) -> Option<Option<DirectoryEdition>> {
+        match expected {
+            None => Some(None),
+            Some(expected) => match self.directory_type {
+                DirectoryTypeSelection::Single(Some(parsed)) if parsed == expected => {
+                    Some(Some(parsed))
+                }
+                _ => None,
+            },
+        }
+    }
+
+    fn is_unambiguous(self, service: PriceService, edition: Option<DirectoryEdition>) -> bool {
+        match (service, edition) {
+            (PriceService::WorkSpaces, None) => self.length == 1 && self.region_matches == 1,
+            (PriceService::DirectoryService, Some(edition)) => {
+                self.length == 2
+                    && self.region_matches == 1
+                    && self.directory_type == DirectoryTypeSelection::Single(Some(edition))
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn identity_position<T>(values: &[T], target: &T) -> Option<usize> {
+    values.iter().position(|value| std::ptr::eq(value, target))
+}
+
+#[cfg(not(inventory_verus))]
 impl PriceQuote {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().0))]
@@ -304,29 +389,9 @@ impl PriceQuote {
         if resolved.offer().product_family() != Some(expected_family) {
             return None;
         }
-        let indexed_directory_edition = if directory_edition.is_some() {
-            let mut values = resolved
-                .offer()
-                .dimensions()
-                .iter()
-                .filter(|(name, _)| name == "directoryType")
-                .map(|(_, value)| value.as_str());
-            let value = values.next()?;
-            if values.next().is_some() {
-                return None;
-            }
-            Some(match value {
-                "Microsoft AD" => DirectoryEdition::MicrosoftAd,
-                "Simple AD" => DirectoryEdition::SimpleAd,
-                "AD Connector" => DirectoryEdition::AdConnector,
-                _ => return None,
-            })
-        } else {
-            None
-        };
-        if indexed_directory_edition != directory_edition {
-            return None;
-        }
+        let dimension_selection =
+            select_dimensions(resolved.offer().dimensions(), index.region().as_str());
+        let indexed_directory_edition = dimension_selection.expected_edition(directory_edition)?;
         let raw = resolved.rate();
         let effective_start = PriceDate::from_indexed(raw.effective_interval().starts_on())?;
         if assessment_date.day < effective_start.day {
@@ -345,35 +410,8 @@ impl PriceQuote {
             PriceUnit::BundleHour => matches!(raw.unit(), "Hrs" | "Hours" | "hours"),
             PriceUnit::DirectoryMonth => raw.unit() == "Month",
         };
-        let dimensions = resolved.offer().dimensions();
-        let region_is_unambiguous = dimensions
-            .iter()
-            .filter(|(name, value)| name == "regionCode" && value == index.region().as_str())
-            .count()
-            == 1;
-        let directory_type_count = dimensions
-            .iter()
-            .filter(|(name, _)| name == "directoryType")
-            .count();
-        let directory_type = dimensions
-            .iter()
-            .find(|(name, _)| name == "directoryType")
-            .and_then(|(_, value)| match value.as_str() {
-                "Microsoft AD" => Some(DirectoryEdition::MicrosoftAd),
-                "Simple AD" => Some(DirectoryEdition::SimpleAd),
-                "AD Connector" => Some(DirectoryEdition::AdConnector),
-                _ => None,
-            });
-        let dimension_set_is_unambiguous = match (service, indexed_directory_edition) {
-            (PriceService::WorkSpaces, None) => dimensions.len() == 1 && region_is_unambiguous,
-            (PriceService::DirectoryService, Some(edition)) => {
-                dimensions.len() == 2
-                    && region_is_unambiguous
-                    && directory_type_count == 1
-                    && directory_type == Some(edition)
-            }
-            _ => false,
-        };
+        let dimension_set_is_unambiguous =
+            dimension_selection.is_unambiguous(service, indexed_directory_edition);
         let metadata = resolved.metadata();
         let dimension_is_unambiguous = dimension_set_is_unambiguous
             && raw.term_type() == "OnDemand"
@@ -406,15 +444,16 @@ impl PriceQuote {
         if scaled < 0 || scaled % 10_000 != 0 {
             return None;
         }
-        let offer_position = index
-            .products()
-            .iter()
-            .position(|offer| std::ptr::eq(offer, resolved.offer()))?;
-        let rate_position = resolved
-            .offer()
-            .rates()
-            .iter()
-            .position(|rate| std::ptr::eq(rate, raw))?;
+        let products = index.products();
+        let offer_start =
+            products.partition_point(|candidate| candidate.sku() < resolved.offer().sku());
+        let offer_position = offer_start.checked_add(
+            products
+                .iter()
+                .skip(offer_start)
+                .position(|candidate| std::ptr::eq(candidate, resolved.offer()))?,
+        )?;
+        let rate_position = identity_position(resolved.offer().rates(), raw)?;
         Some(Self {
             amount_micros: scaled / 10_000,
             currency: raw.amount().currency().code(),

@@ -20,6 +20,8 @@ use crate::report::csv::savings::{
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
 #[cfg(not(inventory_verus))]
+use crate::waste::decimal::{Style, write_micros};
+#[cfg(not(inventory_verus))]
 use inventory_core::inventory::Region;
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -768,18 +770,10 @@ pub struct OtherSavingsAmount {
 #[cfg(not(inventory_verus))]
 impl OtherSavingsAmount {
     fn new(usd_micros: i128) -> Result<Self, OtherError> {
-        use std::fmt::Write as _;
-
         let mut text = String::new();
         text.try_reserve_exact(64)
             .map_err(|_| OtherError::Allocation)?;
-        write!(
-            text,
-            "{}.{:06}",
-            usd_micros / 1_000_000,
-            usd_micros % 1_000_000
-        )
-        .map_err(|_| OtherError::AmountFormat)?;
+        write_micros(&mut text, usd_micros, Style::Fixed).map_err(|_| OtherError::AmountFormat)?;
         Ok(Self { usd_micros, text })
     }
 

@@ -19,6 +19,7 @@ use crate::report::csv::savings::{
     encode_savings_csv,
 };
 use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
+use crate::waste::decimal::{Style, micros};
 use inventory_core::inventory::{
     AccountId, Kind, OperationId, Region as InventoryRegion, ResourceId, ResourceKey, ScopeKey,
     ScopeOutcome, ServiceId,
@@ -270,10 +271,7 @@ fn kind_name(kind: ResourceKind) -> Option<&'static str> {
 }
 
 fn usd_amount_text(usd_micros: u64) -> String {
-    let fraction = format!("{:06}", usd_micros % 1_000_000);
-    let significant = fraction.trim_end_matches('0').len().max(2);
-    let fraction = fraction.chars().take(significant).collect::<String>();
-    format!("{}.{}", usd_micros / 1_000_000, fraction)
+    micros(i128::from(usd_micros), Style::Cents)
 }
 
 fn unit_name(unit: Unit) -> Option<&'static str> {

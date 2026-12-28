@@ -101,25 +101,26 @@ fn validate_binding(view: &AssessmentView<'_>, row: BoundDeployedDb<'_>) -> bool
         && finding.finding().rule_id() == check.as_str().as_bytes()
 }
 
+type RowIndex<'view> =
+    crate::waste::live_consumer::FirstSeen<([u8; 32], &'static str), BoundDeployedDb<'view>>;
+
 fn deduplicate_rows<'view>(
     rows: &[BoundDeployedDb<'view>],
-) -> Result<Vec<BoundDeployedDb<'view>>, ReportAssessmentError> {
+) -> Result<(Vec<DeployedDb>, RowIndex<'view>), ReportAssessmentError> {
     let mut unique = crate::try_vec_exact(rows.len(), ReportAssessmentError::Allocation)?;
+    let mut index = RowIndex::try_new(rows.len(), ReportAssessmentError::Allocation)?;
     for row in rows {
         let check = super::decision::report_check_for_lifecycle(row.deployed.lifecycle)
             .ok_or(ReportAssessmentError::NotCurrentFinding)?;
-        if let Some(previous) = unique.iter().find(|previous: &&BoundDeployedDb<'view>| {
-            super::decision::report_check_for_lifecycle(previous.deployed.lifecycle) == Some(check)
-                && previous.deployed.subject == row.deployed.subject
-        }) {
+        if let Some(previous) = index.prior((row.deployed.subject, check.as_str()), *row) {
             if previous.deployed != row.deployed || !same_finding(previous.finding, row.finding) {
                 return Err(ReportAssessmentError::ConflictingDuplicate);
             }
-            continue;
+        } else {
+            unique.push(row.deployed);
         }
-        unique.push(*row);
     }
-    Ok(unique)
+    Ok((unique, index))
 }
 
 pub fn assess_report<'view>(
@@ -134,19 +135,15 @@ pub fn assess_report<'view>(
     if deployed.iter().any(|row| !validate_binding(view, *row)) {
         return Err(ReportAssessmentError::NotCurrentFinding);
     }
-    let unique = deduplicate_rows(deployed)?;
-    let mut deployed_facts = crate::try_vec_exact(unique.len(), ReportAssessmentError::Allocation)?;
-    deployed_facts.extend(unique.iter().map(|row| row.deployed));
+    let (deployed_facts, index) = deduplicate_rows(deployed)?;
     let assessment: Assessment = assess_deployed(&deployed_facts, reservations, window);
     let mut items =
         crate::try_vec_exact(assessment.items.len(), ReportAssessmentError::Allocation)?;
     for result in assessment.items {
-        let check = result.check;
-        let finding = unique
-            .iter()
-            .find(|row| {
-                super::decision::report_check_matches(row.deployed.lifecycle, check)
-                    && row.deployed.subject == result.subject
+        let finding = index
+            .get(&(result.subject, result.check.as_str()))
+            .filter(|row| {
+                super::decision::report_check_matches(row.deployed.lifecycle, result.check)
             })
             .map(|row| row.finding)
             .ok_or(ReportAssessmentError::NotCurrentFinding)?;

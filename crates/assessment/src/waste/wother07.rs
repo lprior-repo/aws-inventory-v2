@@ -504,22 +504,19 @@ pub fn consume_batch(
     if items.len() > MAX_BATCH {
         return Err(BatchError::TooManyItems);
     }
-    let mut published: Vec<WasteItem> = Vec::new();
-    for evidence in items {
-        let item = consume(check, evidence.clone());
-        match published
-            .iter_mut()
-            .find(|done| done.subject_id == item.subject_id && done.region_id == item.region_id)
-        {
-            None => published.push(item),
-            Some(first) if first.classification != item.classification => {
-                first.classification =
+    Ok(crate::waste::live_consumer::collect_bindings(
+        items,
+        |evidence| (evidence.subject_id, evidence.region_id),
+        |evidence| (consume(check, evidence.clone()), false),
+        |conflicted| *conflicted,
+        |existing, conflicted, next, _| {
+            if existing.classification != next.classification {
+                existing.classification =
                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+                *conflicted = true;
             }
-            Some(_) => {}
-        }
-    }
-    Ok(published)
+        },
+    ))
 }
 
 #[cfg(not(inventory_verus))]

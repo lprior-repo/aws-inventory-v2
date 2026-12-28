@@ -827,6 +827,7 @@ pub enum ResourceKind {
 }
 
 #[cfg(not(inventory_verus))]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProtectionState {
     Unprotected,
@@ -2027,59 +2028,35 @@ pub fn recommendations_for_pack<'data>(
 
 #[cfg(not(inventory_verus))]
 pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
-    let mut results: Vec<CheckResult> = Vec::with_capacity(evidences.len());
-    let mut seen: Vec<(CheckId, &Wbackup01Evidence)> = Vec::with_capacity(evidences.len());
-    for ev in evidences {
-        let result = evaluate_wbackup01(ev);
-        let duplicate_index = seen
-            .iter()
-            .position(|(id, previous)| *id == result.id && previous.snapshot_id == ev.snapshot_id);
-        let previous = duplicate_index.and_then(|index| {
-            let (_, previous) = seen.get(index)?;
-            let already_conflicting = matches!(
-                results.get(index).map(|kept| kept.disposition),
-                Some(Disposition::NotAssessed(
-                    NotAssessedReason::ConflictingEvidence
-                ))
-            );
-            Some(PreviousPublication {
+    crate::waste::live_consumer::collect_indexed_bindings(
+        evidences,
+        |ev| (check_for_kind(ev.kind).as_str(), ev.snapshot_id.as_str()),
+        |ev| (evaluate_wbackup01(ev), ev),
+        |_| false,
+        |index, existing, earlier, result, current| {
+            let previous = PreviousPublication {
                 index,
-                facts: previous.facts(),
-                already_conflicting,
-            })
-        });
-        let provenance_conflict = match previous {
-            Some(previous) if !previous.already_conflicting => match seen.get(previous.index) {
-                Some((_, earlier)) => {
-                    earlier.evidence_source != ev.evidence_source
-                        || earlier.evidence_reference != ev.evidence_reference
-                        || earlier.evidence_period != ev.evidence_period
-                        || earlier.observed_at_ms != ev.observed_at_ms
-                }
-                None => false,
-            },
-            Some(_) | None => false,
-        };
-        match if provenance_conflict {
-            previous.map_or(PackAdmission::Admit, |previous| {
-                PackAdmission::MarkConflicting(previous.index)
-            })
-        } else {
-            decide_pack_admission(previous, ev.facts())
-        } {
-            PackAdmission::Admit => {
-                seen.push((result.id, ev));
-                results.push(result);
+                facts: earlier.facts(),
+                already_conflicting: matches!(
+                    existing.disposition,
+                    Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
+                ),
+            };
+            let provenance_conflict = !previous.already_conflicting
+                && (earlier.evidence_source != current.evidence_source
+                    || earlier.evidence_reference != current.evidence_reference
+                    || earlier.evidence_period != current.evidence_period
+                    || earlier.observed_at_ms != current.observed_at_ms);
+            if provenance_conflict
+                || matches!(
+                    decide_pack_admission(Some(previous), current.facts()),
+                    PackAdmission::MarkConflicting(_)
+                )
+            {
+                *existing = into_check_result(current, conflicting_publication(result.id));
             }
-            PackAdmission::KeepExisting => continue,
-            PackAdmission::MarkConflicting(index) => {
-                if let Some(kept) = results.get_mut(index) {
-                    *kept = into_check_result(ev, conflicting_publication(result.id));
-                }
-            }
-        }
-    }
-    results
+        },
+    )
 }
 
 #[cfg(kani)]

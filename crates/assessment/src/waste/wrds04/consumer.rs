@@ -9,7 +9,6 @@ use crate::report::redaction::{RedactionError, RedactionPolicy, ShareSafeReport,
 use crate::report::template::{Template, TemplateError};
 use crate::waste::priced_consumer::{EncodeError, current_finding_ordinal, encode_monthly_usd};
 use inventory_core::inventory::ResourceKey;
-use std::fmt::Write;
 
 use super::{
     CheckId, Classification, NotAssessedReason, RateBinding, SavingsRate, WorkloadEvidence,
@@ -305,16 +304,8 @@ fn monthly_amount_text(amount: i128) -> Result<String, SavingsProjectionError> {
     let mut text = String::new();
     text.try_reserve(64)
         .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let whole = amount / 1_000_000;
-    let fraction = amount % 1_000_000;
-    if fraction == 0 {
-        write!(text, "{whole}").map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    } else {
-        write!(text, "{whole}.{fraction:06}")
-            .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-        let trimmed = text.trim_end_matches('0').len();
-        text.truncate(trimmed);
-    }
+    crate::waste::decimal::write_micros(&mut text, amount, crate::waste::decimal::Style::Compact)
+        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
     Ok(text)
 }
 
@@ -684,20 +675,16 @@ pub fn compose_report_with_rds_savings<'data>(
         crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
     let mut no_economic_claims =
         crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
-    let mut seen: Vec<(CheckId, [u8; 32], usize)> =
-        crate::try_vec_exact(candidates.len(), SavingsProjectionError::Allocation)?;
-    for (ordinal, candidate) in candidates.iter().enumerate() {
+    let mut seen = crate::waste::live_consumer::FirstSeen::try_new(
+        candidates.len(),
+        SavingsProjectionError::Allocation,
+    )?;
+    for candidate in candidates {
         let identity = (
-            candidate.check,
+            candidate.check.as_str(),
             *candidate.finding.resource().digest().as_bytes(),
         );
-        if let Some((_, _, previous)) = seen
-            .iter()
-            .find(|(check, digest, _)| (*check, *digest) == identity)
-        {
-            let Some(previous) = candidates.get(*previous) else {
-                return Err(SavingsProjectionError::DuplicateBinding);
-            };
+        if let Some(previous) = seen.prior(identity, candidate) {
             if same_row(
                 &DeployedSavingsRow {
                     check: candidate.check,
@@ -718,7 +705,6 @@ pub fn compose_report_with_rds_savings<'data>(
             }
             return Err(SavingsProjectionError::DuplicateBinding);
         }
-        seen.push((identity.0, identity.1, ordinal));
         match priced_amount(
             candidate.check,
             view,
@@ -825,19 +811,18 @@ pub fn project_deployed_savings_batch(
     if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(SavingsProjectionError::TooManyRows);
     }
-    let mut seen: Vec<(CheckId, [u8; 32], usize)> =
-        crate::try_vec_exact(rows.len(), SavingsProjectionError::AmountNotRepresentable)?;
+    let mut seen = crate::waste::live_consumer::FirstSeen::try_new(
+        rows.len(),
+        SavingsProjectionError::AmountNotRepresentable,
+    )?;
     let mut priced =
         crate::try_vec_exact(rows.len(), SavingsProjectionError::AmountNotRepresentable)?;
-    for (ordinal, row) in rows.iter().enumerate() {
-        let identity = (row.check, *row.finding.resource().digest().as_bytes());
-        if let Some((_, _, previous)) = seen
-            .iter()
-            .find(|(check, digest, _)| (*check, *digest) == identity)
-        {
-            let previous_row = rows
-                .get(*previous)
-                .ok_or(SavingsProjectionError::DuplicateBinding)?;
+    for row in rows {
+        let identity = (
+            row.check.as_str(),
+            *row.finding.resource().digest().as_bytes(),
+        );
+        if let Some(previous_row) = seen.prior(identity, row) {
             if same_row(row, previous_row) {
                 continue;
             }
@@ -853,11 +838,9 @@ pub fn project_deployed_savings_batch(
             row.query,
         )?;
         priced.push((row.finding, Some(amount)));
-        seen.push((identity.0, identity.1, ordinal));
     }
     Ok(encode_monthly_usd(view, safe_report, &priced)?)
 }
-
 #[cfg(test)]
 pub(crate) mod consumer_tests {
     use std::error::Error;

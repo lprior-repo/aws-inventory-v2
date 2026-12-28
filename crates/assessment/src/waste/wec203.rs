@@ -1,4 +1,5 @@
 use super::micros;
+use crate::waste::decimal::{Style, scaled};
 #[path = "wec203_core.rs"]
 pub mod core;
 
@@ -20,6 +21,7 @@ use crate::prices::p04::{
 use inventory_core::inventory::{Observation as InventoryObservation, Region, ResourceKey};
 use inventory_core::record::{FieldId, ValueRef};
 use inventory_fleet_core::Partition;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
@@ -293,26 +295,98 @@ fn invalid_hour_units(evidence: &Ec2Evidence<'_>) -> bool {
         .is_some_and(|hours| hours.unit() != Unit::Hours)
 }
 
+fn contribution_binds<'id, 'data>(
+    billing: &BillReconciliation<'id, 'data>,
+    contribution: &crate::finance::bill::BillContribution<'id, 'data>,
+    shard: &crate::finance::cur2_adapter::Cur2CostShardEvidence,
+    row_cost: &crate::finance::cur2_adapter::Cur2CostRowEvidence,
+) -> bool {
+    billing
+        .source_rows(contribution.source_file_index())
+        .is_some_and(|(source, rows)| {
+            source.content_checksum() == shard.source_checksum()
+                && rows.get(contribution.source_line_index()) == Some(&row_cost.source_row_number())
+        })
+}
+
+type ContributionIndex<'id> = (HashMap<(&'id str, usize), (usize, usize)>, Vec<usize>);
+
+fn contribution_index<'id, 'data>(
+    contributions: &[crate::finance::bill::BillContribution<'id, 'data>],
+) -> Option<ContributionIndex<'id>> {
+    let mut heads: HashMap<(&'id str, usize), (usize, usize)> = HashMap::new();
+    heads.try_reserve(contributions.len()).ok()?;
+    let mut next = Vec::new();
+    next.try_reserve(contributions.len()).ok()?;
+    for (index, contribution) in contributions.iter().enumerate() {
+        next.push(usize::MAX);
+        let key = (
+            contribution.source_file_id(),
+            contribution.source_line().row_number(),
+        );
+        match heads.entry(key) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert((index, index));
+            }
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                let (_, tail) = entry.get_mut();
+                *next.get_mut(*tail)? = index;
+                *tail = index;
+            }
+        }
+    }
+    Some((heads, next))
+}
+
+fn indexed_contribution<'id, 'data, 'contributions>(
+    index: &ContributionIndex<'id>,
+    contributions: &'contributions [crate::finance::bill::BillContribution<'id, 'data>],
+    billing: &BillReconciliation<'id, 'data>,
+    shard: &crate::finance::cur2_adapter::Cur2CostShardEvidence,
+    row_cost: &crate::finance::cur2_adapter::Cur2CostRowEvidence,
+) -> Option<&'contributions crate::finance::bill::BillContribution<'id, 'data>> {
+    let head = index
+        .0
+        .get(&(shard.partition(), row_cost.source_row_number()))?;
+    let mut cursor = head.0;
+    loop {
+        let contribution = contributions.get(cursor)?;
+        if contribution_binds(billing, contribution, shard, row_cost) {
+            return Some(contribution);
+        }
+        cursor = index.1.get(cursor).copied().unwrap_or(usize::MAX);
+        if cursor == usize::MAX {
+            return None;
+        }
+    }
+}
+
 fn burst_credit_status<'id, 'data>(
     evidence: &Ec2Evidence<'_>,
     billing: &'id BillReconciliation<'id, 'data>,
     costs: &Cur2CostEvidence,
 ) -> CreditEvidenceStatus {
     use crate::finance::cur2_adapter::Cur2Line;
+    let contributions = billing.contributions();
+    let index = if contributions.is_empty()
+        || costs.rows().is_empty()
+        || contributions.len().saturating_mul(costs.rows().len()) <= 64
+    {
+        None
+    } else {
+        contribution_index(contributions)
+    };
     for row_cost in costs.rows() {
         let Some(shard) = costs.shards().get(row_cost.shard_index()) else {
             continue;
         };
-        let Some(contribution) = billing.contributions().iter().find(|contribution| {
-            contribution.source_file_id() == shard.partition()
-                && contribution.source_line().row_number() == row_cost.source_row_number()
-                && billing
-                    .source_rows(contribution.source_file_index())
-                    .is_some_and(|(source, rows)| {
-                        source.content_checksum() == shard.source_checksum()
-                            && rows.get(contribution.source_line_index())
-                                == Some(&row_cost.source_row_number())
-                    })
+        let Some(contribution) = (match &index {
+            Some(index) => indexed_contribution(index, contributions, billing, shard, row_cost),
+            None => contributions.iter().find(|contribution| {
+                contribution.source_file_id() == shard.partition()
+                    && contribution.source_line().row_number() == row_cost.source_row_number()
+                    && contribution_binds(billing, contribution, shard, row_cost)
+            }),
         }) else {
             continue;
         };
@@ -695,13 +769,7 @@ fn amount_text(savings: i128) -> Option<String> {
     if savings < 0 {
         return None;
     }
-    let units = savings / MONEY_SCALE;
-    let fraction = savings % MONEY_SCALE;
-    let text = if fraction == 0 {
-        format!("{units}.0000000000")
-    } else {
-        format!("{units}.{fraction:010}")
-    };
+    let text = scaled(savings, Style::Fixed);
     if text.len() <= crate::report::csv::savings::MAX_SAVINGS_AMOUNT_BYTES {
         Some(text)
     } else {
@@ -873,19 +941,45 @@ pub fn project_assessment_batch_with_cur2<'a, 'id, 'data>(
         });
     }
     let mut outcomes = assess_many(evidence).map_err(AssessmentReportError::Evidence)?;
-    for outcome in &mut outcomes {
-        if outcome.check_id != CheckId::BurstableCreditPremium
-            || !matches!(
+    let needs_credit_evidence = |outcome: &AssessmentOutcome<'_>| {
+        outcome.check_id == CheckId::BurstableCreditPremium
+            && matches!(
                 outcome.classification,
                 Classification::NotAssessed(NotAssessedReason::MissingCreditHours)
                     | Classification::NotAssessed(NotAssessedReason::MissingCreditCharge)
             )
-        {
+    };
+    let subject_index = if evidence.len().saturating_mul(outcomes.len()) <= 64
+        || !outcomes.iter().any(needs_credit_evidence)
+    {
+        None
+    } else {
+        let mut index: HashMap<(&ResourceKey, &str), usize> = HashMap::new();
+        if index.try_reserve(evidence.len()).is_err() {
+            None
+        } else {
+            for (position, candidate) in evidence.iter().enumerate() {
+                index
+                    .entry((candidate.resource, candidate.subject_key))
+                    .or_insert(position);
+            }
+            Some(index)
+        }
+    };
+    for outcome in &mut outcomes {
+        if !needs_credit_evidence(outcome) {
             continue;
         }
-        let Some(subject) = evidence.iter().find(|candidate| {
-            candidate.resource == outcome.resource && candidate.subject_key == outcome.subject_key
-        }) else {
+        let subject = match &subject_index {
+            Some(index) => index
+                .get(&(outcome.resource, outcome.subject_key))
+                .and_then(|&position| evidence.get(position)),
+            None => evidence.iter().find(|candidate| {
+                candidate.resource == outcome.resource
+                    && candidate.subject_key == outcome.subject_key
+            }),
+        };
+        let Some(subject) = subject else {
             return Err(AssessmentReportError::UnboundEvidence);
         };
         outcome.credit_evidence = Some(burst_credit_status(subject, billing, costs));

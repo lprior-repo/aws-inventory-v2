@@ -1911,6 +1911,86 @@ fn view_for_findings<'a>(
     builder.finish()
 }
 
+#[test]
+fn dimension_selection_preserves_ambiguous_and_missing_rules() {
+    let dims = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    };
+    let workspace = select_dimensions(&dims(&[("regionCode", "us-east-1")]), "us-east-1");
+    assert_eq!(workspace.expected_edition(None), Some(None));
+    assert!(workspace.is_unambiguous(PriceService::WorkSpaces, None));
+    assert!(!workspace.is_unambiguous(PriceService::DirectoryService, None));
+
+    let duplicate_region = select_dimensions(
+        &dims(&[("regionCode", "us-east-1"), ("regionCode", "us-east-1")]),
+        "us-east-1",
+    );
+    assert!(!duplicate_region.is_unambiguous(PriceService::WorkSpaces, None));
+
+    let wrong_region = select_dimensions(&dims(&[("regionCode", "eu-west-1")]), "us-east-1");
+    assert!(!wrong_region.is_unambiguous(PriceService::WorkSpaces, None));
+
+    let directory = select_dimensions(
+        &dims(&[
+            ("regionCode", "us-east-1"),
+            ("directoryType", "Microsoft AD"),
+        ]),
+        "us-east-1",
+    );
+    assert_eq!(
+        directory.expected_edition(Some(DirectoryEdition::MicrosoftAd)),
+        Some(Some(DirectoryEdition::MicrosoftAd))
+    );
+    assert!(directory.is_unambiguous(
+        PriceService::DirectoryService,
+        Some(DirectoryEdition::MicrosoftAd)
+    ));
+    assert_eq!(
+        directory.expected_edition(Some(DirectoryEdition::SimpleAd)),
+        None
+    );
+
+    let duplicate_type = select_dimensions(
+        &dims(&[
+            ("regionCode", "us-east-1"),
+            ("directoryType", "Microsoft AD"),
+            ("directoryType", "Microsoft AD"),
+        ]),
+        "us-east-1",
+    );
+    assert_eq!(
+        duplicate_type.expected_edition(Some(DirectoryEdition::MicrosoftAd)),
+        None
+    );
+
+    let unknown_type = select_dimensions(
+        &dims(&[("regionCode", "us-east-1"), ("directoryType", "Other")]),
+        "us-east-1",
+    );
+    assert_eq!(
+        unknown_type.expected_edition(Some(DirectoryEdition::MicrosoftAd)),
+        None
+    );
+
+    let missing = select_dimensions(&dims(&[("regionCode", "us-east-1")]), "us-east-1");
+    assert_eq!(
+        missing.expected_edition(Some(DirectoryEdition::MicrosoftAd)),
+        None
+    );
+}
+
+#[test]
+fn identity_position_finds_first_identity_match() {
+    let values = [String::from("a"), String::from("b"), String::from("b")];
+    assert_eq!(identity_position(&values, &values[1]), Some(1));
+    assert_eq!(identity_position(&values, &values[2]), Some(2));
+    assert_eq!(identity_position(&values, &String::from("b")), None);
+    assert_eq!(identity_position(&[] as &[String], &values[0]), None);
+}
+
 fn safe_for<'a>(
     view: &crate::evidence::view::AssessmentView<'a>,
 ) -> crate::report::redaction::ShareSafeReport<'a> {

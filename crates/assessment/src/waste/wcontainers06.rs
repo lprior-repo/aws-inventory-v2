@@ -746,50 +746,37 @@ pub fn classify_batch(
     policy: ContainersPolicy,
     rates: ContainersRates,
 ) -> Vec<ContainersResult> {
-    let mut results: Vec<ContainersResult> = Vec::new();
-    for input in inputs {
-        let position = results.iter().position(|existing| {
-            existing.subject_id == input.subject_id
-                && existing.account_id == input.account_id
-                && existing.region == input.region
-                && existing.check == input.check
-        });
-        let position = match position {
-            Some(position) => position,
-            None => {
-                let classification = classify(input.check, input.evidence, policy, rates);
-                results.push(ContainersResult {
-                    subject_id: input.subject_id.clone(),
-                    account_id: input.account_id.clone(),
-                    region: input.region.clone(),
-                    period: input.evidence.period,
-                    check: input.check,
-                    evidence: input.evidence,
-                    classification,
-                });
-                continue;
-            }
-        };
-        let existing_evidence = match results.get(position) {
-            Some(slot)
-                if slot.classification
-                    != Classification::NotAssessed(NotAssessedReason::ConflictingEvidence) =>
-            {
-                slot.evidence
-            }
-            Some(_) => continue,
-            None => continue,
-        };
-        match merge_duplicate(&existing_evidence, input.evidence) {
-            Ok(()) => {}
-            Err(reason) => {
-                if let Some(slot) = results.get_mut(position) {
-                    slot.classification = Classification::NotAssessed(reason);
-                }
-            }
-        }
-    }
-    results
+    super::bindings::collect_bindings(
+        inputs,
+        |input| {
+            (
+                &input.subject_id,
+                &input.account_id,
+                &input.region,
+                input.check.as_str(),
+            )
+        },
+        |input| ((input, false), ()),
+        |_| false,
+        |(first, conflicted), _, (next, _), _| {
+            *conflicted |= merge_duplicate(&first.evidence, next.evidence).is_err();
+        },
+    )
+    .into_iter()
+    .map(|(input, conflicted)| ContainersResult {
+        subject_id: input.subject_id.clone(),
+        account_id: input.account_id.clone(),
+        region: input.region.clone(),
+        period: input.evidence.period,
+        check: input.check,
+        evidence: input.evidence,
+        classification: if conflicted {
+            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        } else {
+            classify(input.check, input.evidence, policy, rates)
+        },
+    })
+    .collect()
 }
 
 pub fn assess_containers(request: &ContainersRequest) -> ContainersAssessment {

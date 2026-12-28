@@ -128,23 +128,37 @@ pub fn assess_deployed(
         });
     }
     let mut assessment = assess_all(&inputs);
-    for (index, db) in deployed.iter().enumerate() {
-        if deployed.iter().enumerate().any(|(other_index, other)| {
-            other_index != index && other.subject == db.subject && other != db
-        }) {
-            for item in assessment
-                .items
-                .iter_mut()
-                .filter(|item| item.subject == db.subject)
+    #[derive(Clone, Copy)]
+    enum Seen<'a> {
+        First(&'a DeployedDb),
+        Conflicted,
+    }
+    let conflicting_subjects = crate::waste::live_consumer::collect_bindings(
+        deployed,
+        |db| db.subject,
+        |db| ((db.subject, false), Seen::First(db)),
+        |state| matches!(state, Seen::Conflicted),
+        |existing, state, _, next| {
+            if let (Seen::First(first), Seen::First(next)) = (*state, next)
+                && first != next
             {
-                item.classification =
-                    Classification::NotAssessed(NotAssessedReason::MissingObservation);
-                item.cleanup_guidance = if item.check == CheckId::StoppedRetainedCapacity {
-                    CleanupGuidance::Blocked
-                } else {
-                    CleanupGuidance::NotApplicable
-                };
+                existing.1 = true;
+                *state = Seen::Conflicted;
             }
+        },
+    )
+    .into_iter()
+    .filter_map(|(subject, conflicting)| conflicting.then_some(subject))
+    .collect::<std::collections::BTreeSet<_>>();
+    for item in &mut assessment.items {
+        if conflicting_subjects.contains(&item.subject) {
+            item.classification =
+                Classification::NotAssessed(NotAssessedReason::MissingObservation);
+            item.cleanup_guidance = if item.check == CheckId::StoppedRetainedCapacity {
+                CleanupGuidance::Blocked
+            } else {
+                CleanupGuidance::NotApplicable
+            };
         }
     }
     assessment
@@ -208,23 +222,27 @@ pub fn assess(inputs: &[Input]) -> Assessment {
 }
 
 fn assess_all(inputs: &[Input]) -> Assessment {
-    let mut items: Vec<ResultItem> = Vec::new();
-    for input in inputs {
-        let classification = classify(input.check, input.evidence);
-        let item = ResultItem {
-            check: input.check,
-            subject: input.evidence.subject,
-            evidence: input.evidence,
-            classification,
-            cleanup_guidance: cleanup_guidance(input.check, input.evidence, classification),
-        };
-        if let Some(existing) = items
-            .iter_mut()
-            .find(|existing| existing.check == item.check && existing.subject == item.subject)
-        {
-            if existing.evidence != item.evidence
-                || existing.classification != item.classification
-                || existing.cleanup_guidance != item.cleanup_guidance
+    let items = crate::waste::live_consumer::collect_bindings(
+        inputs,
+        |input| (&input.evidence.subject, input.check.as_str()),
+        |input| {
+            let classification = classify(input.check, input.evidence);
+            (
+                ResultItem {
+                    check: input.check,
+                    subject: input.evidence.subject,
+                    evidence: input.evidence,
+                    classification,
+                    cleanup_guidance: cleanup_guidance(input.check, input.evidence, classification),
+                },
+                false,
+            )
+        },
+        |_| false,
+        |existing, _, next, _| {
+            if existing.evidence != next.evidence
+                || existing.classification != next.classification
+                || existing.cleanup_guidance != next.cleanup_guidance
             {
                 existing.classification =
                     Classification::NotAssessed(NotAssessedReason::MissingObservation);
@@ -234,10 +252,8 @@ fn assess_all(inputs: &[Input]) -> Assessment {
                     CleanupGuidance::NotApplicable
                 };
             }
-            continue;
-        }
-        items.push(item);
-    }
+        },
+    );
     Assessment { items }
 }
 

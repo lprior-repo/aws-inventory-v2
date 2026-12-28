@@ -120,11 +120,30 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
-fn same_duplicate_key(left: &DynamoDbResult, right: &DynamoDbResult) -> bool {
-    left.check == right.check
-        && left.binding.resource == right.binding.resource
-        && left.binding.source == right.binding.source
-        && left.binding.stable_id == right.binding.stable_id
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BindingState {
+    Unbound,
+    Accepted,
+    Conflicted,
+}
+
+#[cfg(not(inventory_verus))]
+fn merge_observation(
+    existing: &mut DynamoDbResult,
+    state: &mut BindingState,
+    next: DynamoDbResult,
+    incoming: BindingState,
+) {
+    if incoming == BindingState::Unbound {
+        return;
+    }
+    if *state == BindingState::Unbound {
+        *existing = next;
+        *state = BindingState::Accepted;
+    } else if existing.evidence != next.evidence || existing.binding != next.binding {
+        existing.invalidate(NotAssessedReason::InvalidEvidence);
+        *state = BindingState::Conflicted;
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -133,38 +152,41 @@ pub fn classify_batch(
     inputs: &[DynamoDbInput],
     rates: DynamoDbRates,
 ) -> Vec<DynamoDbResult> {
-    let mut results: Vec<(DynamoDbResult, bool)> = Vec::new();
-    for input in inputs {
-        let evaluated = evaluate(input.check, input.evidence, rates);
-        let mut result = DynamoDbResult {
-            binding: input.binding.clone(),
-            check: input.check,
-            evidence: input.evidence,
-            disposition: evaluated.disposition,
-            economic_effect: evaluated.economic_effect,
-        };
-        let binding_valid = finding_for_result(view, &result).is_some();
-        if !binding_valid && matches!(result.disposition, Disposition::Finding(_)) {
-            result.invalidate(NotAssessedReason::InvalidBinding);
-        }
-        if let Some((existing, existing_valid)) = results
-            .iter_mut()
-            .find(|(existing, _)| same_duplicate_key(existing, &result))
-        {
-            if binding_valid && !*existing_valid {
-                *existing = result;
-                *existing_valid = true;
-            } else if binding_valid
-                && *existing_valid
-                && (existing.evidence != result.evidence || existing.binding != result.binding)
-            {
-                existing.invalidate(NotAssessedReason::InvalidEvidence);
+    live_consumer::collect_bindings(
+        inputs,
+        |input| {
+            (
+                &input.binding.stable_id,
+                input.check.as_str(),
+                &input.binding.resource,
+                input.binding.source.as_str(),
+            )
+        },
+        |input| {
+            let evaluated = evaluate(input.check, input.evidence, rates);
+            let mut result = DynamoDbResult {
+                binding: input.binding.clone(),
+                check: input.check,
+                evidence: input.evidence,
+                disposition: evaluated.disposition,
+                economic_effect: evaluated.economic_effect,
+            };
+            let binding_valid = finding_for_result(view, &result).is_some();
+            if !binding_valid && matches!(result.disposition, Disposition::Finding(_)) {
+                result.invalidate(NotAssessedReason::InvalidBinding);
             }
-            continue;
-        }
-        results.push((result, binding_valid));
-    }
-    results.into_iter().map(|(result, _)| result).collect()
+            (
+                result,
+                if binding_valid {
+                    BindingState::Accepted
+                } else {
+                    BindingState::Unbound
+                },
+            )
+        },
+        |state| *state == BindingState::Conflicted,
+        merge_observation,
+    )
 }
 
 #[cfg(not(inventory_verus))]

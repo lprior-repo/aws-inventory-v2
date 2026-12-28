@@ -6,7 +6,7 @@ use crate::report::csv::savings::{
     encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
-use std::fmt::Write as _;
+use crate::waste::decimal::{Style, write_micros};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LambdaInput {
@@ -274,8 +274,7 @@ fn monthly_amount_text(amount: i128) -> Result<String, LambdaReportError> {
     let mut text = String::new();
     text.try_reserve(40)
         .map_err(|_| LambdaReportError::Allocation)?;
-    write!(text, "{}.{:06}", amount / 1_000_000, amount % 1_000_000)
-        .map_err(|_| LambdaReportError::Allocation)?;
+    write_micros(&mut text, amount, Style::Fixed).map_err(|_| LambdaReportError::Allocation)?;
     Ok(text)
 }
 

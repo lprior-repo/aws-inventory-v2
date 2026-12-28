@@ -1079,43 +1079,87 @@ fn conflict_comparable(classification: Classification) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+fn merge_input(existing: &mut LambdaResult, input: LambdaInput, classification: Classification) {
+    let existing_comparable = conflict_comparable(existing.classification);
+    if classification != Classification::NotEligible
+        && !existing.blocked
+        && existing_comparable
+        && conflict_comparable(classification)
+        && !same_relevant_input(&existing.input, &input)
+    {
+        existing.conflict = true;
+    }
+    if classification == Classification::NotAssessed(NotAssessedReason::ConflictingEvidence) {
+        existing.conflict = true;
+    }
+    if classification == Classification::NotEligible {
+        existing.blocked = true;
+    }
+    let replace_input = if let Classification::NotAssessed(reason) = classification {
+        let prior_reason = existing.not_assessed;
+        merge_not_assessed(&mut existing.not_assessed, reason);
+        prior_reason != existing.not_assessed && existing.not_assessed == Some(reason)
+    } else {
+        classification == Classification::NotEligible
+    };
+    if replace_input {
+        existing.input = input;
+        existing.classification = classification;
+    }
+}
+
+#[cfg(not(inventory_verus))]
 pub fn assess_lambda<I>(inputs: I) -> LambdaAssessment
 where
     I: IntoIterator<Item = LambdaInput>,
 {
+    use std::hash::{BuildHasher, RandomState};
+    const LINEAR_LIMIT: usize = 16;
     let mut items: Vec<LambdaResult> = Vec::new();
+    let mut positions = std::collections::HashMap::new();
+    let hashes = RandomState::new();
+    let identity = |input: &LambdaInput| {
+        hashes.hash_one((
+            input.subject.as_str(),
+            input.check.as_str(),
+            input.binding.as_ref().map(|binding| &binding.resource),
+        ))
+    };
     for input in inputs {
         let classification = classify_input(&input);
-        if let Some(existing) = items
-            .iter_mut()
-            .find(|item| same_assessment_subject(&item.input, &input))
-        {
-            let existing_comparable = conflict_comparable(classify_input(&existing.input));
-            if classification != Classification::NotEligible
-                && !existing.blocked
-                && existing_comparable
-                && conflict_comparable(classification)
-                && !same_relevant_input(&existing.input, &input)
-            {
-                existing.conflict = true;
+        let existing = if items.len() < LINEAR_LIMIT {
+            items
+                .iter()
+                .position(|item| same_assessment_subject(&item.input, &input))
+        } else {
+            if positions.is_empty() {
+                positions.extend(
+                    items
+                        .iter()
+                        .enumerate()
+                        .map(|(index, item)| (identity(&item.input), index)),
+                );
             }
-            if classification == Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
-            {
-                existing.conflict = true;
+            let key = identity(&input);
+            match positions.get(&key).copied() {
+                Some(index)
+                    if items
+                        .get(index)
+                        .is_some_and(|item| same_assessment_subject(&item.input, &input)) =>
+                {
+                    Some(index)
+                }
+                Some(_) => items
+                    .iter()
+                    .position(|item| same_assessment_subject(&item.input, &input)),
+                None => {
+                    positions.insert(key, items.len());
+                    None
+                }
             }
-            if classification == Classification::NotEligible {
-                existing.blocked = true;
-            }
-            let replace_input = if let Classification::NotAssessed(reason) = classification {
-                let prior_reason = existing.not_assessed;
-                merge_not_assessed(&mut existing.not_assessed, reason);
-                prior_reason != existing.not_assessed && existing.not_assessed == Some(reason)
-            } else {
-                classification == Classification::NotEligible
-            };
-            if replace_input {
-                existing.input = input;
-            }
+        };
+        if let Some(existing) = existing.and_then(|index| items.get_mut(index)) {
+            merge_input(existing, input, classification);
             continue;
         }
         let blocked = classification == Classification::NotEligible;

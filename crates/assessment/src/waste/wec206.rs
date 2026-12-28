@@ -8,6 +8,8 @@ use crate::report::csv::savings::{
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
+#[cfg(not(inventory_verus))]
+use crate::waste::decimal::{Style, micros};
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -472,9 +474,7 @@ pub fn priced_amount_decimal(classification: Wec206Classification) -> Option<Str
             }
             #[cfg(not(inventory_verus))]
             {
-                let whole = monthly_micros / 1_000_000;
-                let frac = monthly_micros % 1_000_000;
-                Some(format!("{whole}.{:06}", frac))
+                Some(micros(monthly_micros, Style::Fixed))
             }
         }
         _ => None,

@@ -169,9 +169,12 @@ pub fn savings_amount_text(micros: i128) -> Option<String> {
     if micros <= 0 {
         return None;
     }
-    let whole = micros.checked_div(1_000_000)?;
-    let fraction = micros.checked_rem(1_000_000)?;
-    Some(format!("{whole}.{fraction:06}"))
+    micros.checked_div(1_000_000)?;
+    micros.checked_rem(1_000_000)?;
+    Some(crate::waste::decimal::micros(
+        micros,
+        crate::waste::decimal::Style::Fixed,
+    ))
 }
 
 fn recorded_gross_micros(finding: &FindingView<'_>) -> Option<u64> {

@@ -250,8 +250,8 @@ fn cost_from_managed_db_price(
     Err(RdsPricingError::IncompleteClusterPricingScope)
 }
 
-fn pricing_binding_matches(cost: ComponentCost, result: &RdsResult) -> bool {
-    let Some(binding) = cost.pricing_binding else {
+fn pricing_binding_matches(cost: &ComponentCost, result: &RdsResult) -> bool {
+    let Some(binding) = &cost.pricing_binding else {
         return false;
     };
     binding.resource_digest == *result.binding.resource.digest().as_bytes()
@@ -404,79 +404,78 @@ fn finding_for_result<'view>(
     )
 }
 
-pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsResult> {
-    let mut results: Vec<RdsResult> = Vec::new();
-    let mut binding_validity: Vec<bool> = Vec::new();
-    let mut conflicting_observations: Vec<bool> = Vec::new();
-    let mut accepted_costs: Vec<ComponentCost> = Vec::new();
-    for input in inputs {
-        let mut result = RdsResult {
-            binding: input.binding.clone(),
-            check: input.check,
-            evidence: input.evidence,
-            classification: Classification::NotAssessed(NotAssessedReason::InvalidBinding),
-        };
-        let finding = finding_for_result(view, &result);
-        let observation_valid = finding.is_some()
-            && result.binding.evidence_reference
-                == result
-                    .evidence
-                    .evidence_reference(result.check, &result.binding.resource);
-        result.classification =
-            super::classify_bound(input.check, input.evidence, input.cost, observation_valid);
-        let invalid_priced_binding = input.check == CheckId::OverprovisionedProxyCapacity
-            && input.cost.scaled_units_per_month.is_some()
-            && !pricing_binding_matches(input.cost, &result)
-            && matches!(
-                result.classification,
-                Classification::Priced { .. } | Classification::BelowThreshold { .. }
-            );
-        if !observation_valid || invalid_priced_binding {
+enum BindingState<'a> {
+    Unbound,
+    Accepted(&'a ComponentCost),
+    Conflicted,
+}
+
+fn merge_observation<'a>(
+    existing: &mut RdsResult,
+    state: &mut BindingState<'a>,
+    next: RdsResult,
+    incoming: BindingState<'a>,
+) {
+    let BindingState::Accepted(cost) = incoming else {
+        return;
+    };
+    match state {
+        BindingState::Unbound => {
+            *existing = next;
+            *state = BindingState::Accepted(cost);
+        }
+        BindingState::Accepted(previous)
+            if existing.binding.evidence_reference != next.binding.evidence_reference
+                || existing.binding.period != next.binding.period
+                || existing.evidence != next.evidence
+                || existing.classification != next.classification
+                || *previous != cost =>
+        {
+            existing.classification =
+                Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+            *state = BindingState::Conflicted;
+        }
+        BindingState::Accepted(_) | BindingState::Conflicted => {}
+    }
+}
+
+fn classify_observation<'a>(
+    view: &AssessmentView<'_>,
+    input: &'a RdsInput,
+) -> (RdsResult, BindingState<'a>) {
+    let mut result = RdsResult {
+        binding: input.binding.clone(),
+        check: input.check,
+        evidence: input.evidence,
+        classification: Classification::NotAssessed(NotAssessedReason::InvalidBinding),
+    };
+    if finding_for_result(view, &result).is_none() {
+        return (result, BindingState::Unbound);
+    }
+    result.classification = super::classify_bound(input.check, input.evidence, input.cost, true);
+    if input.check == CheckId::OverprovisionedProxyCapacity
+        && input.cost.scaled_units_per_month.is_some()
+        && !pricing_binding_matches(&input.cost, &result)
+    {
+        if matches!(
+            result.classification,
+            Classification::Priced { .. } | Classification::BelowThreshold { .. }
+        ) {
             result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
-        let binding_valid = observation_valid
-            && (input.check != CheckId::OverprovisionedProxyCapacity
-                || input.cost.scaled_units_per_month.is_none()
-                || pricing_binding_matches(input.cost, &result));
-        if let Some((existing, existing_valid, conflicted, existing_cost)) = results
-            .iter_mut()
-            .zip(binding_validity.iter_mut())
-            .zip(conflicting_observations.iter_mut())
-            .zip(accepted_costs.iter_mut())
-            .find_map(|(((existing, valid), conflicted), cost)| {
-                (existing.check == input.check
-                    && existing.binding.resource == input.binding.resource)
-                    .then_some((existing, valid, conflicted, cost))
-            })
-        {
-            if *conflicted {
-                continue;
-            }
-            if binding_valid && !*existing_valid {
-                *existing = result;
-                *existing_valid = true;
-                *existing_cost = input.cost;
-            } else if binding_valid
-                && *existing_valid
-                && (existing.binding.evidence_reference != result.binding.evidence_reference
-                    || existing.binding.period != result.binding.period
-                    || existing.evidence != result.evidence
-                    || existing.classification != result.classification
-                    || *existing_cost != input.cost)
-            {
-                existing.classification =
-                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-                *existing_valid = false;
-                *conflicted = true;
-            }
-            continue;
-        }
-        results.push(result);
-        binding_validity.push(binding_valid);
-        conflicting_observations.push(false);
-        accepted_costs.push(input.cost);
+        return (result, BindingState::Unbound);
     }
-    results
+    (result, BindingState::Accepted(&input.cost))
+}
+
+pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsResult> {
+    live_consumer::collect_bindings(
+        inputs,
+        |input| (&input.binding.resource, input.check.as_str()),
+        |input| classify_observation(view, input),
+        |state| matches!(state, BindingState::Conflicted),
+        merge_observation,
+    )
 }
 
 pub fn assess_rds(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> RdsAssessment {

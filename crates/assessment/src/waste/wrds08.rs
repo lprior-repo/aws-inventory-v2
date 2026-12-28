@@ -2487,32 +2487,37 @@ pub struct AssessmentInput {
 
 #[cfg(not(inventory_verus))]
 pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentItem> {
-    let mut items: Vec<AssessmentItem> = Vec::new();
-    for input in inputs {
-        let subject = input.evidence.resource_digest;
-        let classification = classify(input.evidence, input.price);
-        if let Some(subject) = subject
-            && let Some(existing) = items
-                .iter_mut()
-                .find(|item| item.check == POLICY.id && item.subject_digest == Some(subject))
-        {
-            if existing.evidence != Some(input.evidence) || existing.price != input.price {
+    super::live_consumer::collect_bindings(
+        inputs,
+        |input| {
+            input
+                .evidence
+                .resource_digest
+                .ok_or_else(|| std::ptr::from_ref(input))
+        },
+        |input| {
+            (
+                AssessmentItem {
+                    check: POLICY.id,
+                    subject_digest: input.evidence.resource_digest,
+                    evidence: Some(input.evidence),
+                    price: input.price,
+                    classification: classify(input.evidence, input.price),
+                },
+                false,
+            )
+        },
+        |conflicted| *conflicted,
+        |existing, conflicted, next, _| {
+            if existing.evidence != next.evidence || existing.price != next.price {
+                *conflicted = true;
                 existing.evidence = None;
                 existing.price = None;
                 existing.classification =
                     Classification::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence);
             }
-            continue;
-        }
-        items.push(AssessmentItem {
-            check: POLICY.id,
-            subject_digest: subject,
-            evidence: Some(input.evidence),
-            price: input.price,
-            classification,
-        });
-    }
-    items
+        },
+    )
 }
 
 #[cfg(not(inventory_verus))]

@@ -32,16 +32,25 @@ pub(crate) fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     }
 }
 
+pub(super) fn same_finding(candidate: FindingView<'_>, requested: FindingView<'_>) -> bool {
+    candidate.stable_id() == requested.stable_id()
+        && candidate.finding() == requested.finding()
+        && candidate.resource() == requested.resource()
+        && candidate.rank() == requested.rank()
+}
+
+pub(super) fn is_current_finding(view: &AssessmentView<'_>, requested: FindingView<'_>) -> bool {
+    view.findings()
+        .any(|candidate| same_finding(candidate, requested))
+}
+
 pub(crate) fn current_finding_ordinal(
     view: &AssessmentView<'_>,
     requested: FindingView<'_>,
 ) -> Option<u32> {
-    let ordinal = view.findings().position(|candidate| {
-        candidate.stable_id() == requested.stable_id()
-            && candidate.finding() == requested.finding()
-            && candidate.resource() == requested.resource()
-            && candidate.rank() == requested.rank()
-    })?;
+    let ordinal = view
+        .findings()
+        .position(|candidate| same_finding(candidate, requested))?;
     u32::try_from(ordinal).ok()
 }
 
@@ -63,50 +72,34 @@ pub(super) enum AmountError {
     Allocation,
 }
 
-struct PositiveDecimal<const PLACES: u32> {
-    whole: i128,
-    fraction: i128,
-}
-
-impl<const PLACES: u32> PositiveDecimal<PLACES> {
-    fn from_scaled(amount: i128) -> Result<Self, AmountError> {
-        if amount <= 0 {
-            return Err(AmountError::Invalid);
-        }
-        let scale = const { 10_i128.pow(PLACES) };
-        Ok(Self {
-            whole: amount.checked_div(scale).ok_or(AmountError::Invalid)?,
-            fraction: amount.checked_rem(scale).ok_or(AmountError::Invalid)?,
-        })
-    }
-
-    fn into_text(self) -> Result<String, AmountError> {
-        use std::fmt::Write;
-        let Self { whole, fraction } = self;
-        let width = usize::try_from(PLACES).map_err(|_| AmountError::Invalid)?;
-        let capacity = usize::try_from(whole.checked_ilog10().unwrap_or(0))
-            .ok()
-            .and_then(|digits_before_last| digits_before_last.checked_add(2))
-            .and_then(|prefix| prefix.checked_add(width))
-            .filter(|length| *length <= MAX_SAVINGS_AMOUNT_BYTES)
-            .ok_or(AmountError::Invalid)?;
-        let mut text = String::new();
-        text.try_reserve_exact(capacity)
-            .map_err(|_| AmountError::Allocation)?;
-        write!(text, "{whole}.{fraction:0width$}").map_err(|_| AmountError::Invalid)?;
-        Ok(text)
-    }
+fn positive_amount(
+    amount: i128,
+    precision: u32,
+    write: fn(&mut String, i128, super::decimal::Style) -> std::fmt::Result,
+) -> Result<String, AmountError> {
+    let digits = amount.checked_ilog10().ok_or(AmountError::Invalid)?;
+    let capacity = usize::try_from(digits.max(precision))
+        .ok()
+        .and_then(|digits| digits.checked_add(2))
+        .filter(|length| *length <= MAX_SAVINGS_AMOUNT_BYTES)
+        .ok_or(AmountError::Invalid)?;
+    let mut text = String::new();
+    text.try_reserve_exact(capacity)
+        .map_err(|_| AmountError::Allocation)?;
+    write(&mut text, amount, super::decimal::Style::Fixed).map_err(|_| AmountError::Invalid)?;
+    Ok(text)
 }
 
 pub(crate) fn amount_text(micros: i128) -> Option<String> {
-    PositiveDecimal::<6>::from_scaled(micros)
-        .ok()?
-        .into_text()
-        .ok()
+    positive_amount(micros, 6, super::decimal::write_micros).ok()
 }
 
 pub(super) fn scaled_amount_text(amount: i128) -> Result<String, AmountError> {
-    PositiveDecimal::<{ crate::prices::p01::MONEY_SCALE }>::from_scaled(amount)?.into_text()
+    positive_amount(
+        amount,
+        crate::prices::p01::MONEY_SCALE,
+        super::decimal::write_scaled,
+    )
 }
 
 pub(crate) fn encode_monthly_usd(

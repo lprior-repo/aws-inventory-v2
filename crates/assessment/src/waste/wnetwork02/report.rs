@@ -15,6 +15,7 @@ use crate::report::csv::savings::{
     SavingsProjectionError, SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
+use crate::waste::decimal::{Style, scaled};
 use inventory_core::inventory::{AccountId, ResourceId, ResourceKey};
 use thiserror::Error;
 
@@ -50,20 +51,6 @@ fn currency_code(currency: Currency) -> &'static str {
     }
 }
 
-#[allow(clippy::arithmetic_side_effects)]
-fn decimal_text(scaled: i128) -> String {
-    let whole = scaled / super::money_scale_i128();
-    let fraction = scaled % super::money_scale_i128();
-    if fraction == 0 {
-        return whole.to_string();
-    }
-    let mut text = format!("{whole}.{fraction:010}");
-    while text.as_bytes().last() == Some(&b'0') {
-        text.pop();
-    }
-    text
-}
-
 fn daily_amount(
     price: super::PriceComponent,
     lookback_hours: i64,
@@ -86,7 +73,7 @@ fn daily_amount(
         return Err(ReportError::AmountNotRepresentable);
     }
     let micros = u64::try_from(daily / 10_000).map_err(|_| ReportError::AmountNotRepresentable)?;
-    Ok((decimal_text(daily), micros))
+    Ok((scaled(daily, Style::Compact), micros))
 }
 
 fn subject_matches(subject: Subject<'_>, resource: &ResourceKey, id: super::CheckId) -> bool {
