@@ -1,18 +1,9 @@
 use super::super::{exclude_members, name, path};
-use super::{NameError, ServiceOverlay, construction};
+use super::{NameError, ServiceOverlay};
 use crate::overlay::{ExecutionBranch, FixedValue, Identity, IdentityField, Scope};
 use std::collections::BTreeMap;
-mod calls_0;
-mod calls_1;
-mod decisions_0;
-mod decisions_1;
 
-pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    let mut service = construction::reviewed(
-        "securityhub",
-        &[calls_0::CALLS, calls_1::CALLS],
-        &[decisions_0::DECISIONS, decisions_1::DECISIONS],
-    )?;
+pub(super) fn adjust(service: &mut ServiceOverlay) -> Result<(), NameError> {
     if let Some(plan) = service
         .operations
         .get_mut(&name("ListOrganizationAdminAccounts")?)
@@ -23,8 +14,7 @@ pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
             IdentityField::Selected(path("AccountId")?),
         ]));
     }
-    exclude_members(&mut service, "ListMembers", &["Members.Email"])?;
-    Ok(service)
+    exclude_members(service, "ListMembers", &["Members.Email"])
 }
 
 fn feature_branches() -> Result<Vec<ExecutionBranch>, NameError> {

@@ -133,9 +133,7 @@ impl<'key> FinanceAttributionReport<'key> {
         let totals = coverage
             .totals()
             .map_err(|_| report_error(FinanceAttributionReportErrorKind::Arithmetic))?;
-        let mut keys = Vec::new();
-        keys.try_reserve_exact(coverage.key_totals().len())
-            .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+        let mut keys = reserved(coverage.key_totals().len())?;
         keys.extend(
             coverage
                 .key_totals()
@@ -175,14 +173,9 @@ impl<'key> FinanceAttributionReport<'key> {
         if coverage.observed_lines() == 0 || spend.line_count() != coverage.observed_lines() {
             return Err(inconsistent_source());
         }
-        let mut keys: Vec<FinanceAttributionKey<'line>> = Vec::new();
-        keys.try_reserve_exact(spend.totals().len())
-            .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+        let mut keys: Vec<FinanceAttributionKey<'line>> = reserved(spend.totals().len())?;
         let mut files: Vec<(usize, FinanceSourceFile)> = Vec::new();
-        let mut compute_totals = Vec::new();
-        compute_totals
-            .try_reserve_exact(spend.totals().len())
-            .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+        let mut compute_totals = reserved(spend.totals().len())?;
         for total in spend.totals() {
             let mut source_amount = 0i128;
             let mut source_total = FinanceComputeTotal {
@@ -255,10 +248,7 @@ impl<'key> FinanceAttributionReport<'key> {
             compute_totals.push(source_total);
         }
         compute_totals.sort_unstable_by_key(|total| total.currency);
-        let mut merged_compute_totals: Vec<FinanceComputeTotal> = Vec::new();
-        merged_compute_totals
-            .try_reserve_exact(compute_totals.len())
-            .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+        let mut merged_compute_totals: Vec<FinanceComputeTotal> = reserved(compute_totals.len())?;
         for total in compute_totals {
             if let Some(last) = merged_compute_totals.last_mut()
                 && last.currency == total.currency
@@ -319,10 +309,7 @@ impl<'key> FinanceAttributionReport<'key> {
                 return Err(inconsistent_source());
             }
         }
-        let mut source_files = Vec::new();
-        source_files
-            .try_reserve_exact(files.len())
-            .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+        let mut source_files = reserved(files.len())?;
         source_files.extend(files.into_iter().map(|(_, file)| file));
         let state = attribution_state_for(
             coverage.graph_coverage() == SnapshotCoverage::Complete,
@@ -398,10 +385,7 @@ fn annualize_observed_coverage<'source, 'rows, 'line>(
         ));
     };
     let periods = observed_periods(window, months)?;
-    let mut evidence = Vec::new();
-    evidence
-        .try_reserve_exact(coverage.key_totals().len())
-        .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+    let mut evidence = reserved(coverage.key_totals().len())?;
     for total in coverage.key_totals() {
         let key = total.key();
         let period = key.period();
@@ -436,10 +420,7 @@ fn observed_periods<'a>(
     window: ObservationWindow<'a>,
     months: u8,
 ) -> Result<Vec<BillingPeriod<'a>>, FinanceAttributionReportError> {
-    let mut periods = Vec::new();
-    periods
-        .try_reserve_exact(usize::from(months))
-        .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+    let mut periods = reserved(usize::from(months))?;
     for offset in 0..months {
         let month_index = u32::from(window.start().year())
             .checked_mul(12)
@@ -570,10 +551,7 @@ fn report_source<'source, 'rows, 'line>(
     coverage: &AttributionCoverage<'source, 'rows, 'line>,
 ) -> Result<FinanceAttributionSource, FinanceAttributionReportError> {
     if let Some(bill) = coverage.source_bill() {
-        let mut files = Vec::new();
-        files
-            .try_reserve_exact(bill.source_evidence().len())
-            .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+        let mut files = reserved(bill.source_evidence().len())?;
         for index in 0..bill.source_evidence().len() {
             let (evidence, rows) = bill.source_rows(index).ok_or_else(|| {
                 report_error(FinanceAttributionReportErrorKind::InconsistentSourceEvidence)
@@ -615,10 +593,7 @@ fn source_file(
             FinanceAttributionReportErrorKind::InconsistentSourceEvidence,
         ));
     }
-    let mut source_rows = Vec::new();
-    source_rows
-        .try_reserve_exact(rows.len())
-        .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+    let mut source_rows = reserved(rows.len())?;
     source_rows.extend_from_slice(rows);
     Ok(FinanceSourceFile {
         checksum: evidence.content_checksum(),
@@ -662,6 +637,14 @@ fn append_compute_source_file(
         },
     ));
     Ok(())
+}
+
+fn reserved<T>(capacity: usize) -> Result<Vec<T>, FinanceAttributionReportError> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(capacity)
+        .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+    Ok(values)
 }
 
 fn checked_report_count(left: usize, right: usize) -> Result<usize, FinanceAttributionReportError> {

@@ -7,9 +7,15 @@ macro_rules! decision_groups {
 }
 
 macro_rules! inventory {
+    ($scope:ident $op:expr, $items:expr, $tokens:tt, $kind:ident[$id:literal $(, $field:literal)* $(,)?] $(, $option:ident: $value:expr)* $(,)?) => {
+        inventory!($scope $op, $items, inventory!(@identity $kind $id), $tokens,
+            &[$id $(, $field)*] $(, $option: $value)*)
+    };
+    (@identity Arn $field:literal) => { Id::Arn($field) };
+    (@identity Key $field:literal) => { Id::Key(&[$field]) };
     ($scope:ident $op:expr, $items:expr, $id:expr, $tokens:tt, $query:expr
-        $(, tags: $tags:literal)? $(, bindings: $bindings:expr)? $(, fixed: $fixed:expr)?
-        $(, exclude: $exclude:expr)? $(, page: $size:literal)? $(,)?) => {
+        $(, tags: $tags:expr)? $(, bindings: $bindings:expr)? $(, fixed: $fixed:expr)?
+        $(, exclude: $exclude:expr)? $(, page: $size:expr)? $(,)?) => {
         Resource {
             operation: $op, items: $items, id: $id, scope: $crate::overlay::Scope::$scope,
             tokens: inventory!(@tokens $tokens), query: $query,
@@ -30,22 +36,19 @@ macro_rules! inventory {
     (@tokens ($input:literal, $output:literal)) => { Some(($input, $output)) };
 }
 
-macro_rules! define_overlay {
-    ($service:literal $(, $resources:expr)?; $($decisions:tt)*) => {
-        pub(super) fn overlay() -> Result<$crate::overlay::ServiceOverlay, $crate::overlay::NameError> {
-            const GROUPS: &[super::policy::Group] = decision_groups! { $($decisions)* };
-            const RESOURCES: &[super::policy::Resource] = define_overlay!(@resources $($resources)?);
-            super::policy::compile($service, GROUPS, RESOURCES)
+macro_rules! services {
+    ($($name:tt { $($policy:tt)* })+) => {
+        pub(super) const SERVICES: &[super::Build] = &[$(services!(@build $name { $($policy)* })),+];
+    };
+    (@build $module:ident {}) => { super::$module::overlay };
+    (@build $service:literal { calls [$($scope:ident $operation:ident ($($plan:tt)*)),+ $(,)?] $($decisions:tt)* }) => {
+        || {
+            const RESOURCES: &[Resource] = &[$(inventory!($scope stringify!($operation), $($plan)*)),+];
+            super::policy::compile($service, decision_groups! { $($decisions)* }, RESOURCES)
         }
     };
-    (@resources $items:expr) => { $items };
-    (@resources) => { &[] };
-}
-
-macro_rules! services {
-    ($( $module:ident ),* $(,)?) => {
-        $(mod $module;)*
-        const SERVICES: &[Build] = &[$($module::overlay),*];
+    (@build $service:literal { $($decisions:tt)* }) => {
+        || super::policy::compile($service, decision_groups! { $($decisions)* }, &[])
     };
 }
 
@@ -53,107 +56,28 @@ use crate::overlay::{NameError, ServiceOverlay};
 
 type Build = fn() -> Result<ServiceOverlay, NameError>;
 
-services![
-    lakeformation,
-    lambda_core,
-    lambda_microvms,
-    lambda_web,
-    launch_wizard,
-    lex_model_building_service,
-    lex_models_v2,
-    lex_runtime_service,
-    lex_runtime_v2,
-    license_manager_linux_subscriptions,
-    license_manager_user_subscriptions,
-    license_manager,
-    lightsail,
-    location,
-    lookoutequipment,
-    m2,
-    machine_learning,
-    macie2,
-    mailmanager,
-    managedblockchain_query,
-    managedblockchain,
-    marketplace_agreement,
-    marketplace_catalog,
-    marketplace_commerce_analytics,
-    marketplace_deployment,
-    marketplace_discovery,
-    marketplace_entitlement_service,
-    marketplace_metering,
-    marketplace_reporting,
-    mediaconnect,
-    mediaconvert,
-    medialive,
-    mediapackage_vod,
-    mediapackage,
-    mediapackagev2,
-    mediastore_data,
-    mediastore,
-    mediatailor,
-    medical_imaging,
-    memorydb,
-    mgn,
-    migration_hub_refactor_spaces,
-    migration_hub,
-    migrationhub_config,
-    migrationhuborchestrator,
-    migrationhubstrategy,
-    mpa,
-    mq,
-    mturk,
-    mwaa_serverless,
-    mwaa,
-    neptune_graph,
-    neptune,
-    neptunedata,
-    network_firewall,
-    network_security_manager,
-    networkflowmonitor,
-    networkmanager,
-    networkmonitor,
-    notifications,
-    notificationscontacts,
-    nova_act,
-    oam,
-    observabilityadmin,
-    odb,
-    omics,
-    opensearch,
-    opensearchserverless,
-    opensearchmemory,
-    osis,
-    outposts,
-    partnercentral_account,
-    partnercentral_benefits,
-    partnercentral_channel,
-    partnercentral_revenue_measurement,
-    partnercentral_selling,
-    partnercentral_marketing,
-    payment_cryptography_data,
-    payment_cryptography,
-    pca_connector_ad,
-    payments,
-    pca_connector_scep,
-    pcs,
-    personalize_events,
-    personalize_runtime,
-    personalize,
-    pi,
-    pinpoint_email,
-    pinpoint_sms_voice_v2,
-    pinpoint_sms_voice,
-    pinpoint,
-    pipes,
-    polly,
-    pricing_plan_manager,
-    pricing,
-    proton,
-];
+mod lakeformation_to_location;
+mod license_manager;
+mod lookout_to_mwaa;
+mod marketplace_agreement;
+mod medical_imaging;
+mod neptune_to_outposts;
+mod notifications;
+mod opensearchserverless;
+mod partner_to_proton;
+mod proton;
 
 pub(super) fn overlays() -> Result<Vec<ServiceOverlay>, NameError> {
-    SERVICES.iter().map(|build| build()).collect()
+    [
+        lakeformation_to_location::SERVICES,
+        lookout_to_mwaa::SERVICES,
+        neptune_to_outposts::SERVICES,
+        partner_to_proton::SERVICES,
+    ]
+    .into_iter()
+    .flatten()
+    .map(|build| build())
+    .collect()
 }
 
 #[cfg(test)]
