@@ -1379,3 +1379,44 @@ fn empty_bill_region_is_allocated_as_its_own_scope_but_caller_charges_still_requ
         Err(AccountAllocationError::InvalidGroupingIdentity)
     );
 }
+
+#[test]
+fn external_account_charges_reject_inconsistent_billing_periods() {
+    let valid = BillingPeriod::parse("2026-01").expect("valid month");
+    let charge = |period| {
+        AccountCharge::new(AccountChargeInput {
+            source_id: "period-check",
+            account_id: Some("111111111111"),
+            period,
+            payer_account: "123456789012",
+            service: "AmazonEC2",
+            region: "us-east-1",
+            amount: Money::new(1, Currency::USD),
+            category: ChargeCategory::Usage,
+        })
+    };
+    let good = charge(valid).expect("canonical period is accepted");
+    let result = allocate_account_charges(&[good]).expect("valid charge allocates");
+    assert_eq!(result.scopes().len(), 1);
+    assert_eq!(result.scopes()[0].period(), valid);
+    assert_eq!(result.scopes()[0].source_total().scaled_units(), 1);
+
+    let mut wrong_month = valid;
+    wrong_month.month = 2;
+    let mut wrong_year = valid;
+    wrong_year.year = 2027;
+    let mut wrong_raw = valid;
+    wrong_raw.raw = "2026-02";
+    let mut invalid_raw = valid;
+    invalid_raw.raw = "2026-13";
+    let mut blank_raw = valid;
+    blank_raw.raw = "";
+    let mut impossible_month = valid;
+    impossible_month.month = 13;
+
+    for inconsistent in [
+        wrong_month, wrong_year, wrong_raw, invalid_raw, blank_raw, impossible_month,
+    ] {
+        assert_eq!(charge(inconsistent), Err(AccountAllocationError::InvalidBillingPeriod), "inconsistent period accepted: {inconsistent:?}");
+    }
+}

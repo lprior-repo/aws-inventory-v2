@@ -86,6 +86,9 @@ impl<'data> AccountCharge<'data, 'data> {
         if !valid_grouping_identity(service) || !valid_grouping_identity(region) {
             return Err(AccountAllocationError::InvalidGroupingIdentity);
         }
+        if BillingPeriod::parse(period.as_str()) != Ok(period) {
+            return Err(AccountAllocationError::InvalidBillingPeriod);
+        }
         Ok(AccountCharge {
             source_id: AccountSourceIdentity::External(source_id),
             account_id,
@@ -142,6 +145,8 @@ pub enum AccountAllocationError {
     InvalidPayerIdentity,
     #[error("financial grouping identity exceeds the supported bounds")]
     InvalidGroupingIdentity,
+    #[error("billing period must contain matching canonical YYYY-MM, year, and month")]
+    InvalidBillingPeriod,
     #[error("account source identity is missing, too long, or contains control characters")]
     InvalidSourceIdentity,
     #[error("could not reserve account allocation output space")]
