@@ -62,6 +62,8 @@ extern crate flux_core;
 use std::cmp::Ordering;
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
+#[cfg(inventory_verus)]
+use vstd::std_specs::iter::IteratorSpec;
 
 #[cfg(inventory_verus)]
 verus! {
@@ -300,15 +302,72 @@ pub(super) fn subtract_magnitudes(
     }
 }
 
-#[cfg(not(inventory_verus))]
-pub(super) fn checked_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn sequence_sum(values: Seq<i128>) -> int
+        decreases values.len()
+    {
+        if values.len() == 0 { 0 } else { values[0] as int + sequence_sum(values.drop_first()) }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    requires
+        values.obeys_prophetic_iter_laws(),
+        values.remaining().len() <= 100000,
+        values.produces().len() == values.remaining().len(),
+        values.produces().all(|p: bool| p),
+        values.decrease().is_some(),
+    ensures
+        result.is_some() == (i128::MIN as int <= sequence_sum(values.remaining()) <= i128::MAX as int),
+        result.is_some() ==> result->Some_0 as int == sequence_sum(values.remaining()),
+))]
+pub(super) fn checked_sum<I: Iterator<Item = i128>>(values: I) -> Option<i128> {
+    #[cfg(inventory_verus)]
+    proof_decl! { let ghost initial = values.remaining(); }
+    let mut iter = values;
     let mut total = wide_zero();
-    for value in values {
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            iter.obeys_prophetic_iter_laws(),
+            initial == values.remaining(),
+            iter.remaining().len() <= initial.len(),
+            iter.produces().len() == iter.remaining().len(),
+            iter.produces().all(|p: bool| p),
+            iter.decrease().is_some(),
+            initial.len() <= 100000,
+            wide_valid(total),
+            sequence_sum(initial) == wide_total(total) + sequence_sum(iter.remaining()),
+            wide_positive(total) <= (initial.len() - iter.remaining().len()) * 170141183460469231731687303715884105728int,
+            wide_negative(total) <= (initial.len() - iter.remaining().len()) * 170141183460469231731687303715884105728int,
+        decreases iter.decrease()->0,
+    ))]
+    loop {
+        #[cfg(inventory_verus)]
+        proof_decl! { let ghost before = iter.remaining(); }
+        let value = match iter.next() {
+            Some(value) => value,
+            None => {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(iter.remaining().len() == 0);
+                    reveal(sequence_sum);
+                    assert(wide_total(total) == sequence_sum(initial));
+                }
+                return wide_to_i128(total);
+            }
+        };
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal_with_fuel(sequence_sum, 2);
+            assert(before.len() > 0);
+            assert(sequence_sum(before) == value as int + sequence_sum(iter.remaining()));
+        }
         if wide_add(&mut total, value) {
             return None;
         }
     }
-    wide_to_i128(total)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -579,9 +638,14 @@ struct WideSum {
 
 #[cfg(inventory_verus)]
 verus! {
-    spec fn wide_total(value: WideSum) -> int {
+    spec fn wide_positive(value: WideSum) -> int {
         magnitude192(value.positive_low, value.positive_middle, value.positive_high)
-            - magnitude192(value.negative_low, value.negative_middle, value.negative_high)
+    }
+    spec fn wide_negative(value: WideSum) -> int {
+        magnitude192(value.negative_low, value.negative_middle, value.negative_high)
+    }
+    spec fn wide_total(value: WideSum) -> int {
+        wide_positive(value) - wide_negative(value)
     }
     spec fn wide_valid(value: WideSum) -> bool {
         (!value.fast_present ==> value.fast_total == 0)
@@ -594,6 +658,8 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     wide_valid(result),
     wide_total(result) == 0,
+    wide_positive(result) == 0,
+    wide_negative(result) == 0,
     result.fast_present,
     result.fast_total == 0,
 ))]
@@ -627,6 +693,15 @@ fn wide_zero() -> WideSum {
     ensures !overflow ==> wide_valid(*final(state)),
         !overflow ==> wide_total(*final(state)) == wide_total(*old(state)) + value as int,
         overflow ==> wide_total(*final(state)) == wide_total(*old(state)),
+        overflow == (if value < 0 {
+            wide_negative(*old(state)) - value as int
+        } else {
+            wide_positive(*old(state)) + value as int
+        } >= 6277101735386680763835789423207666416102355444464034512896int),
+        !overflow ==> wide_positive(*final(state)) == wide_positive(*old(state))
+            + (if value > 0 {value as int} else {0int}),
+        !overflow ==> wide_negative(*final(state)) == wide_negative(*old(state))
+            + (if value < 0 {-(value as int)} else {0int}),
         !old(state).fast_present ==> !final(state).fast_present,
 ))]
 fn wide_add(state: &mut WideSum, value: i128) -> bool {
