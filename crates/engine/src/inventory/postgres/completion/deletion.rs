@@ -13,6 +13,18 @@ pub(super) use projection::project;
 const ROOTS: &str = "SELECT r.account,r.region,r.kind,r.id FROM resources r WHERE r.account=$1 AND NOT EXISTS(SELECT 1 FROM resource_scopes s WHERE (s.account,s.region,s.kind,s.id)=(r.account,r.region,r.kind,r.id) AND s.missing_complete<2)";
 const ROOTS_SMALL: &str = "SELECT account,region,kind,id FROM resources WHERE account=$1 EXCEPT SELECT account,region,kind,id FROM resource_scopes WHERE account=$1 AND missing_complete<2";
 const SMALL_ACCOUNT: &str = "WITH resource_sample AS MATERIALIZED (SELECT 1 FROM resources WHERE account=$1 LIMIT 8193), scope_sample AS MATERIALIZED (SELECT 1 FROM resource_scopes WHERE account=$1 LIMIT 8193) SELECT EXISTS(SELECT 1 FROM resource_sample), (SELECT count(*)<=8192 FROM resource_sample) AND (SELECT count(*)<=8192 FROM scope_sample)";
+const ORPHANS: &str = concat!(
+    "UPDATE resource_scopes s SET missing_complete=2 WHERE s.account=$1 AND s.missing_complete<2 ",
+    "AND (s.account,s.region,s.kind,s.id) IN (SELECT p.child_account,p.child_region,p.child_kind,p.child_id FROM resource_parents p JOIN resource_scopes gone ON (gone.account,gone.region,gone.kind,gone.id)=(p.parent_account,p.parent_region,p.parent_kind,p.parent_id) AND gone.missing_complete>=2 WHERE p.child_account=$1) ",
+    "AND NOT EXISTS(SELECT 1 FROM resource_scopes o WHERE (o.account,o.region,o.kind,o.id)=(s.account,s.region,s.kind,s.id) AND o.missing_complete<2 AND (",
+    "o.observed_sweep=$2 OR EXISTS(SELECT 1 FROM work_queue w WHERE w.sweep_id=$2 AND w.scope_key=o.work_scope_key) ",
+    "OR NOT EXISTS(SELECT 1 FROM resource_parents l WHERE (l.child_account,l.child_region,l.child_kind,l.child_id,l.scope_key)=(o.account,o.region,o.kind,o.id,o.scope_key)) ",
+    "OR EXISTS(SELECT 1 FROM resource_parents l WHERE (l.child_account,l.child_region,l.child_kind,l.child_id,l.scope_key)=(o.account,o.region,o.kind,o.id,o.scope_key) ",
+    "AND (l.parent_account,l.parent_region,l.parent_kind,l.parent_id)<>(o.account,o.region,o.kind,o.id) ",
+    "AND (NOT EXISTS(SELECT 1 FROM resource_scopes gone WHERE (gone.account,gone.region,gone.kind,gone.id)=(l.parent_account,l.parent_region,l.parent_kind,l.parent_id) AND gone.missing_complete>=2) ",
+    "OR EXISTS(SELECT 1 FROM resource_scopes live WHERE (live.account,live.region,live.kind,live.id)=(l.parent_account,l.parent_region,l.parent_kind,l.parent_id) AND live.missing_complete<2 ",
+    "AND NOT EXISTS(SELECT 1 FROM resource_parents own WHERE (own.parent_account,own.parent_region,own.parent_kind,own.parent_id,own.child_account,own.child_region,own.child_kind,own.child_id,own.scope_key)=(l.parent_account,l.parent_region,l.parent_kind,l.parent_id,l.parent_account,l.parent_region,l.parent_kind,l.parent_id,live.scope_key)))))))"
+);
 const TREE: &str = concat!(
     "), candidates(account,region,kind,id) AS (SELECT * FROM roots UNION ",
     "SELECT p.child_account,p.child_region,p.child_kind,p.child_id FROM resource_parents p JOIN candidates c ON (p.parent_account,p.parent_region,p.parent_kind,p.parent_id)=(c.account,c.region,c.kind,c.id) WHERE p.child_account=$1), ",
@@ -50,6 +62,14 @@ pub(super) async fn stage(
         .await?;
         return Ok(false);
     }
+    while sqlx::query(ORPHANS)
+        .bind(account.as_str())
+        .bind(sweep.as_str())
+        .execute(&mut **tx)
+        .await?
+        .rows_affected()
+        != 0
+    {}
     let roots = if small { ROOTS_SMALL } else { ROOTS };
     let query = sqlx::AssertSqlSafe(format!(
         "CREATE TEMP TABLE inventory_retire_keys ON COMMIT DROP AS WITH RECURSIVE roots(account,region,kind,id) AS ({roots}{TREE}"
