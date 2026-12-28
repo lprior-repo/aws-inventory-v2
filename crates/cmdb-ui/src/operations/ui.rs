@@ -217,7 +217,7 @@ script_mod! {
                 }
                 Label{
                     width: Fill height: Fit
-                    text: "Latest result for each API check. Unobserved includes regions skipped during collection."
+                    text: "Each total counts API checks across services and regions. Unobserved includes skipped regions."
                     draw_text.color: mod.tokens.text_subtle
                     draw_text.text_style: theme.font_body_s
                 }
@@ -385,35 +385,35 @@ script_mod! {
                 draw_bg.color: mod.tokens.surface
                 draw_bg.border_color: mod.tokens.surface_hover
                 draw_bg.border_radius: theme.radius_s
-                Label{
+                ops_footprint_title := Label{
                     width: Fill height: Fit text: "STORED RECORDS"
                     draw_text.color: mod.tokens.text_subtle
                     draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "All records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_resources_label := Label{width: Fill height: Fit text: "All records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                     ops_resources := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
-                View{width: Fill height: Fit flow: Right
+                ops_accounts_regions_row := View{width: Fill height: Fit flow: Right
                     Label{width: Fill height: Fit text: "Accounts / regions" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                     ops_accounts_regions := Label{width: Fit height: Fit text: "— / —" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
                 SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.surface_hover}
-                Label{
+                ops_relation_title := Label{
                     width: Fill height: Fit text: "RELATIONSHIP MODEL"
                     draw_text.color: mod.tokens.text_subtle
                     draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Relationships" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_edges_label := Label{width: Fill height: Fit text: "Relationships" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                     ops_edges := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Connected records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_connected_label := Label{width: Fill height: Fit text: "Connected records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                     ops_connected := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Isolated records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_isolated_label := Label{width: Fill height: Fit text: "Isolated records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                     ops_isolated := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
             }

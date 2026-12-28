@@ -713,7 +713,8 @@ impl App {
         outcome: crate::worker::ExploreOutcome,
     ) {
         match outcome {
-            crate::worker::ExploreOutcome::Loaded { graph, error } => {
+            crate::worker::ExploreOutcome::Loaded { mut graph, error } => {
+                self.scope_graph(cx, &mut graph);
                 let successful = error.is_none();
                 let answer = self.explore_answer(ticket, &graph, successful);
                 let page = matches!(
@@ -723,7 +724,7 @@ impl App {
                 let accepted = if page {
                     true
                 } else {
-                    self.apply_graph_event(cx, graph, error)
+                    self.apply_scoped_graph(cx, graph, error)
                 };
                 if let Some(answer) = answer {
                     self.apply_explore_answer(answer);
@@ -879,7 +880,11 @@ impl App {
         };
         let widget = self.ui.widget(cx, ids!(dag));
         if let Some(mut dag) = widget.borrow_mut::<DagView>() {
-            dag.fit_around(cx, &root);
+            if self.explore_rows.len() <= 12 {
+                dag.fit_graph(cx);
+            } else {
+                dag.fit_around(cx, &root);
+            }
         }
     }
 

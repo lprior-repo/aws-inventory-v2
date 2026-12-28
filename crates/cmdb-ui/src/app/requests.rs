@@ -30,7 +30,9 @@ impl App {
     }
 
     pub(super) fn request_filter(&mut self, cx: &mut Cx, filter: Filter) -> bool {
-        if self.shutting_down {
+        if self.shutting_down
+            || (crate::data::deployed_only() && !filter.class.is_deployment_scope())
+        {
             return false;
         }
         if self.retry_worker || self.worker.as_ref().is_none_or(DataWorker::is_closed) {

@@ -98,6 +98,14 @@ impl App {
     }
 
     pub(super) fn open_relationships(&mut self, cx: &mut Cx) {
+        if self.view_mode == ViewMode::Table
+            && !self
+                .table(cx)
+                .borrow::<ResourceTable>()
+                .is_some_and(|table| table.can_drill())
+        {
+            return;
+        }
         self.topology_path.invalidate_result();
         self.topology_impact.invalidate_result();
         self.topology_overlay_hidden = true;
@@ -342,7 +350,12 @@ impl App {
             self.reset_filters(cx);
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
-            self.refresh_estate(cx);
+            if crate::data::deployed_only() && self.view_mode == ViewMode::Table {
+                self.reset_filters(cx);
+                self.refresh_ontology(cx);
+            } else {
+                self.refresh_estate(cx);
+            }
         }
     }
 
@@ -471,6 +484,11 @@ impl AppMain for App {
             return;
         }
         if self.shutting_down {
+            return;
+        }
+        if let Event::MouseDown(mouse) = event
+            && self.drill_mouse(cx, mouse)
+        {
             return;
         }
         self.prepare_event(cx, event);

@@ -302,6 +302,12 @@ impl EstateLayout {
         }
         links.sort_unstable();
         let radii: Vec<f64> = members.iter().map(|&node| self.radius64(node)).collect();
+        if members.len() >= 8
+            && self.degree(members[0]) == members.len() - 1
+            && links.len() == members.len() - 1
+        {
+            return radial_star(members, &radii);
+        }
         let mut local = seed(&members, &depth, keys);
         let relaxed = force_directed(&mut local, &links);
         let separated = separate(&mut local, &radii);
@@ -578,6 +584,36 @@ fn seed(members: &[usize], depth: &[usize], keys: &[&str]) -> Vec<[f64; 2]> {
             [distance * angle.cos(), distance * angle.sin()]
         })
         .collect()
+}
+
+fn radial_star(members: Vec<usize>, radii: &[f64]) -> Item {
+    let leaf = radii
+        .iter()
+        .skip(1)
+        .copied()
+        .fold(f64::from(DOT_RADIUS), f64::max);
+    let pitch = leaf * 2.0 + f64::from(DOT_GAP);
+    let mut radius = radii[0] + leaf + f64::from(DOT_GAP);
+    let mut local = Vec::with_capacity(members.len());
+    local.push([0.0, 0.0]);
+    let mut phase = 0.0;
+    while local.len() < members.len() {
+        let capacity = (std::f64::consts::PI / (pitch / (2.0 * radius)).asin()).floor() as usize;
+        let count = capacity.max(1).min(members.len() - local.len());
+        for n in 0..count {
+            let angle = phase + TAU * count_f64(n) / count_f64(count);
+            local.push([radius * angle.cos(), radius * angle.sin()]);
+        }
+        radius += pitch;
+        phase += GOLDEN_ANGLE;
+    }
+    Item {
+        members,
+        local,
+        radius: radius - pitch + leaf,
+        service: None,
+        checks: 0,
+    }
 }
 
 fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) -> usize {
@@ -1098,6 +1134,23 @@ mod hit_grid_tests {
                 pack_spatial(&radii),
                 Some(pack_linear(radii.iter().copied()))
             );
+        }
+    }
+}
+
+#[test]
+fn star_layout_preserves_all_spokes_and_clearance() {
+    let n = 592;
+    let names: Vec<_> = (0..n).map(|i| i.to_string()).collect();
+    let keys: Vec<_> = names.iter().map(String::as_str).collect();
+    let edges: Vec<_> = (1..n).map(|i| (0, i)).collect();
+    let m = EstateLayout::compute(&keys, &vec![0; n], &edges);
+    assert_eq!(m.degree(0), n - 1);
+    for i in 0..n {
+        let [x, y] = m.point(i).unwrap();
+        for j in 0..i {
+            let [a, b] = m.point(j).unwrap();
+            assert!((x - a).hypot(y - b) + 0.01 >= m.radius(i) + m.radius(j) + DOT_GAP);
         }
     }
 }

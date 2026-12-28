@@ -6,6 +6,7 @@ use inventory_read::model::{
 };
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use makepad_widgets::*;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, mpsc};
@@ -265,6 +266,8 @@ pub struct OperationsPanel {
     worker: Option<OperationsWorker>,
     #[rust]
     report: Option<OperationsReport>,
+    #[rust]
+    deployed_footprint: Option<DeployedFootprint>,
 
     #[rust]
     painted_outcome: Vec<Option<&'static str>>,
@@ -298,6 +301,14 @@ pub struct OperationsPanel {
     reduced_motion: bool,
     #[rust]
     next_frame: NextFrame,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct DeployedFootprint {
+    resources: u64,
+    relationships: u64,
+    connected: u64,
+    isolated: u64,
 }
 
 impl OperationsPanel {
@@ -342,6 +353,7 @@ impl OperationsPanel {
         self.database_target = target.map(str::to_owned);
         self.click_epoch = self.click_epoch.saturating_add(1);
         self.report = None;
+        self.deployed_footprint = None;
         self.displayed = None;
         self.reveal = None;
         self.next_frame = NextFrame::default();
@@ -366,6 +378,32 @@ impl OperationsPanel {
         if !self.loaded && !self.loading && !self.refresh_deferred {
             self.refresh(cx);
         }
+    }
+
+    pub fn set_deployed(&mut self, cx: &mut Cx, estate: &crate::data::Estate) {
+        let node_keys = estate
+            .nodes
+            .iter()
+            .map(|row| row.key.as_str())
+            .collect::<HashSet<_>>();
+        let mut connected = HashSet::new();
+        for edge in &estate.edges {
+            if node_keys.contains(edge.from.as_str()) {
+                connected.insert(edge.from.as_str());
+            }
+            if node_keys.contains(edge.to.as_str()) {
+                connected.insert(edge.to.as_str());
+            }
+        }
+        let resources = u64::try_from(estate.nodes.len()).unwrap_or(u64::MAX);
+        let connected = u64::try_from(connected.len()).unwrap_or(u64::MAX);
+        self.deployed_footprint = Some(DeployedFootprint {
+            resources,
+            relationships: u64::try_from(estate.edges.len()).unwrap_or(u64::MAX),
+            connected,
+            isolated: resources.saturating_sub(connected),
+        });
+        self.sync_footprint(cx, self.report.as_ref());
     }
 
     pub fn refresh(&mut self, cx: &mut Cx) {
@@ -691,23 +729,91 @@ impl OperationsPanel {
     }
 
     fn sync_footprint(&self, cx: &mut Cx, report: Option<&OperationsReport>) {
-        let resources = report.map_or_else(
-            || NO_FIGURE.to_owned(),
-            |report| grouped(report.counts.resources),
+        let deployed_mode = crate::data::deployed_only();
+        let (resources, accounts_regions, edges, connected, isolated) = if deployed_mode {
+            let footprint = self.deployed_footprint;
+            (
+                footprint.map_or_else(|| NO_FIGURE.to_owned(), |value| grouped(value.resources)),
+                format!("{NO_FIGURE} / {NO_FIGURE}"),
+                footprint.map_or_else(
+                    || NO_FIGURE.to_owned(),
+                    |value| grouped(value.relationships),
+                ),
+                footprint.map_or_else(|| NO_FIGURE.to_owned(), |value| grouped(value.connected)),
+                footprint.map_or_else(|| NO_FIGURE.to_owned(), |value| grouped(value.isolated)),
+            )
+        } else {
+            (
+                report.map_or_else(
+                    || NO_FIGURE.to_owned(),
+                    |report| grouped(report.counts.resources),
+                ),
+                report.map_or_else(
+                    || format!("{NO_FIGURE} / {NO_FIGURE}"),
+                    |report| format!("{} / {}", report.counts.accounts, report.counts.regions),
+                ),
+                report.map_or_else(|| NO_FIGURE.to_owned(), |report| grouped(report.lod.edges)),
+                report.map_or_else(
+                    || NO_FIGURE.to_owned(),
+                    |report| grouped(report.lod.connected_resources),
+                ),
+                report.map_or_else(
+                    || NO_FIGURE.to_owned(),
+                    |report| grouped(report.lod.isolated_resources),
+                ),
+            )
+        };
+        self.view.label(cx, ids!(ops_footprint_title)).set_text(
+            cx,
+            if deployed_mode {
+                "DEPLOYED ESTATE"
+            } else {
+                "STORED RECORDS"
+            },
         );
-        let accounts_regions = report.map_or_else(
-            || format!("{NO_FIGURE} / {NO_FIGURE}"),
-            |report| format!("{} / {}", report.counts.accounts, report.counts.regions),
+        self.view.label(cx, ids!(ops_resources_label)).set_text(
+            cx,
+            if deployed_mode {
+                "Deployed resources"
+            } else {
+                "All records"
+            },
         );
-        let edges = report.map_or_else(|| NO_FIGURE.to_owned(), |report| grouped(report.lod.edges));
-        let connected = report.map_or_else(
-            || NO_FIGURE.to_owned(),
-            |report| grouped(report.lod.connected_resources),
+        self.view.label(cx, ids!(ops_relation_title)).set_text(
+            cx,
+            if deployed_mode {
+                "DEPLOYED RELATIONSHIPS"
+            } else {
+                "RELATIONSHIP MODEL"
+            },
         );
-        let isolated = report.map_or_else(
-            || NO_FIGURE.to_owned(),
-            |report| grouped(report.lod.isolated_resources),
+        self.view.label(cx, ids!(ops_edges_label)).set_text(
+            cx,
+            if deployed_mode {
+                "Deployed relationships"
+            } else {
+                "Relationships"
+            },
         );
+        self.view.label(cx, ids!(ops_connected_label)).set_text(
+            cx,
+            if deployed_mode {
+                "Connected deployed"
+            } else {
+                "Connected records"
+            },
+        );
+        self.view.label(cx, ids!(ops_isolated_label)).set_text(
+            cx,
+            if deployed_mode {
+                "Isolated deployed"
+            } else {
+                "Isolated records"
+            },
+        );
+        self.view
+            .widget(cx, ids!(ops_accounts_regions_row))
+            .set_visible(cx, !deployed_mode);
         self.view
             .label(cx, ids!(ops_resources))
             .set_text(cx, &resources);

@@ -703,3 +703,27 @@ fn given_one_loaded_resource_copied_as_tsv_then_the_status_is_singular() {
         "Copied the first 5000 of 6000 loaded resources as TSV"
     );
 }
+
+#[test]
+fn relationships_cannot_open_the_previous_result_while_search_is_loading() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    with_database(&mut app, &mut cx);
+    load(&mut app, &mut cx, vec![row("previous")]);
+    app.set_view_mode(&mut cx, ViewMode::Table);
+    let table = app.table(&mut cx);
+    table
+        .borrow_mut::<ResourceTable>()
+        .ok_or("missing table")?
+        .set_loading(true);
+    app.refresh(&mut cx);
+    app.open_relationships(&mut cx);
+    assert!(app.view_mode == ViewMode::Table);
+    table
+        .borrow_mut::<ResourceTable>()
+        .ok_or("missing table")?
+        .set_loading(false);
+    app.refresh(&mut cx);
+    app.open_relationships(&mut cx);
+    assert!(app.view_mode == ViewMode::Graph);
+    Ok(())
+}

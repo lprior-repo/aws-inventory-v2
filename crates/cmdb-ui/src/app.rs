@@ -2,6 +2,7 @@
 mod actions;
 #[path = "app/command_palette.rs"]
 mod command_palette;
+mod drill;
 #[path = "app/exploration.rs"]
 mod exploration;
 #[path = "app/frame_harness.rs"]
@@ -11,6 +12,8 @@ mod ontology;
 mod requests;
 #[path = "app/sql_action.rs"]
 mod sql_action;
+mod tag_map;
+mod tag_schema;
 #[path = "app/workspace.rs"]
 mod workspace;
 use actions::*;
@@ -44,6 +47,12 @@ pub struct App {
     view_mode: ViewMode,
     #[rust]
     estate_sample: bool,
+    #[rust]
+    tag_mode: bool,
+    #[rust]
+    tag_query: String,
+    #[rust]
+    last_resource: Option<(String, f64)>,
     #[rust]
     window_width: f64,
     #[rust]
@@ -394,9 +403,28 @@ impl App {
                 resources,
                 edges,
             } => return self.apply_harness_graph(cx, graph, resources, edges),
-            WorkerEvent::Estate { estate, error } => {
+            WorkerEvent::Estate { mut estate, error } => {
+                if crate::data::deployed_only() {
+                    estate.records = Default::default();
+                    estate.excluded = 0;
+                    estate.unclassified = 0;
+                }
                 if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                    if crate::data::deployed_only()
+                        && let Some(mut ops) = self
+                            .ui
+                            .widget(cx, ids!(ops_panel))
+                            .borrow_mut::<crate::operations::OperationsPanel>()
+                    {
+                        ops.set_deployed(cx, &estate);
+                    }
                     table.apply_estate(cx, estate, error);
+                }
+                if crate::data::deployed_only() {
+                    self.sync_overview_rows(cx);
+                    if self.ontology.requested {
+                        self.start_ontology_pass(cx);
+                    }
                 }
                 if self.view_mode == ViewMode::Estate {
                     self.sync_estate_map(cx);
@@ -460,7 +488,100 @@ impl App {
         }
     }
 
+    fn scope_graph(&self, cx: &mut Cx, graph: &mut crate::data::Graph) {
+        if !crate::data::deployed_only() {
+            return;
+        }
+        let widget = self.table(cx);
+        let Some(table) = widget.borrow::<ResourceTable>() else {
+            *graph = Default::default();
+            return;
+        };
+        let keys: std::collections::HashMap<_, _> =
+            table.estate().nodes.iter().map(|n| (&n.key, n)).collect();
+        graph.nodes.retain_mut(|n| {
+            if let Some(row) = keys.get(&n.key) {
+                n.tags.clone_from(&row.tags);
+                true
+            } else {
+                false
+            }
+        });
+        graph
+            .edges
+            .retain(|e| keys.contains_key(&e.from) && keys.contains_key(&e.to));
+        graph.group_totals.clear();
+        let Some(root) = graph
+            .tag_root
+            .clone()
+            .or_else(|| graph.nodes.first().map(|n| n.key.clone()))
+        else {
+            return;
+        };
+        if !keys.contains_key(&root) {
+            return;
+        }
+        let mut seen: std::collections::HashSet<_> =
+            graph.nodes.iter().map(|n| n.key.clone()).collect();
+        let mut relations: std::collections::HashSet<_> = graph
+            .edges
+            .iter()
+            .map(|e| (e.from.clone(), e.to.clone(), e.label.clone()))
+            .collect();
+        for e in &table.estate().edges {
+            if e.from != root && e.to != root {
+                continue;
+            }
+            if !relations.insert((e.from.clone(), e.to.clone(), e.label.clone())) {
+                continue;
+            }
+            for key in [&e.from, &e.to] {
+                if let Some(n) = keys.get(key)
+                    && seen.insert(key.clone())
+                {
+                    graph.nodes.push((**n).clone());
+                }
+            }
+            graph.edges.push(e.clone());
+        }
+        let mut totals = std::collections::BTreeMap::new();
+        for e in &graph.edges {
+            let outgoing = e.from == root;
+            if !outgoing && e.to != root {
+                continue;
+            }
+            if let Some(other) = keys.get(if outgoing { &e.to } else { &e.from }) {
+                *totals
+                    .entry((e.label.clone(), outgoing, other.kind.clone()))
+                    .or_insert(0_usize) += 1;
+            }
+        }
+        graph.group_totals = totals
+            .into_iter()
+            .map(
+                |((relation, outgoing, kind), total)| crate::data::GroupTotal {
+                    relation,
+                    outgoing,
+                    kind,
+                    total,
+                },
+            )
+            .collect();
+        graph.group_totals_partial =
+            table.estate().edges_truncated || table.estate_error().is_some();
+    }
+
     fn apply_graph_event(
+        &mut self,
+        cx: &mut Cx,
+        mut graph: crate::data::Graph,
+        error: Option<String>,
+    ) -> bool {
+        self.scope_graph(cx, &mut graph);
+        self.apply_scoped_graph(cx, graph, error)
+    }
+
+    fn apply_scoped_graph(
         &mut self,
         cx: &mut Cx,
         graph: crate::data::Graph,

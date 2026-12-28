@@ -53,6 +53,16 @@ pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option
     if right <= left || bottom <= top {
         return None;
     }
+    if a.x.min(b.x) >= left
+        && a.x.max(b.x) <= right
+        && a.y.min(b.y) >= top
+        && a.y.max(b.y) <= bottom
+    {
+        return Some((a, b));
+    }
+    if a.x.max(b.x) < left || a.x.min(b.x) > right || a.y.max(b.y) < top || a.y.min(b.y) > bottom {
+        return None;
+    }
     let delta = b - a;
     let mut first = 0.0_f64;
     let mut last = 1.0_f64;
@@ -85,4 +95,28 @@ pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option
         return None;
     }
     Some((a + delta * first, a + delta * last))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clip_preserves_inside_rejects_outside_and_keeps_viewport_crossings() {
+        let rect = Rect {
+            pos: dvec2(10.0, 10.0),
+            size: dvec2(100.0, 100.0),
+        };
+        let a = dvec2(12.0, 50.0);
+        let b = dvec2(108.0, 50.0);
+        assert_eq!(clip_segment(rect, a, b, 2.0), Some((a, b)));
+        assert_eq!(
+            clip_segment(rect, dvec2(0.0, 11.0), dvec2(120.0, 11.0), 2.0),
+            None
+        );
+        assert_eq!(
+            clip_segment(rect, dvec2(0.0, 50.0), dvec2(128.0, 50.0), 2.0),
+            Some((a, b))
+        );
+    }
 }

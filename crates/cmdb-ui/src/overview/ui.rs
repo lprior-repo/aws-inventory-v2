@@ -177,7 +177,7 @@ script_mod! {
                 OverviewCard{OverviewCardHead{mod.widgets.IconPin{} OverviewCardCaption{text: "REGIONS"}} overview_regions := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconGrid{} OverviewCardCaption{text: "KINDS"}} overview_kinds := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconTag{} OverviewCardCaption{text: "UNTAGGED"}} overview_untagged := OverviewCardValue{}}
-                OverviewCard{OverviewCardHead{mod.widgets.IconUnlink{} OverviewCardCaption{text: "ISOLATED · ALL RECORDS"}} overview_isolated := OverviewCardValue{text: "—"}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconUnlink{} isolated_caption := OverviewCardCaption{text: "ISOLATED · ALL RECORDS"}} overview_isolated := OverviewCardValue{text: "—"}}
             }
             overview_empty := Label{
                 width: Fill height: Fit visible: false

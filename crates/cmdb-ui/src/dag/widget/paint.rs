@@ -102,7 +102,7 @@ impl DagView {
         self.paint_node_quads(cx, visible);
         self.paint_pulse_quad(cx);
         self.paint_relation_chips(cx);
-        self.paint_labels(cx, visible);
+        self.paint_labels(cx, self.world_bounds(0.0));
         self.paint_relation_text(cx);
     }
 
@@ -144,6 +144,8 @@ impl DagView {
         self.draw_line.begin_many_instances(cx);
         let overview = self.overview_mode();
         let edge_count = self.dag.edges().len();
+        let can_flow = !self.reduced_motion
+            && (self.hover.is_some() || self.on_evidence() || self.burst_age.is_some());
         for slot in 0..edge_count {
             let Some(&edge) = self.dag.edges().get(slot) else {
                 continue;
@@ -220,20 +222,31 @@ impl DagView {
                     + control2 * (3.0 * u * t * t)
                     + end * (t * t * t)
             };
+            self.draw_line.phase = self.flow_phase;
+            self.draw_line.flow = if can_flow {
+                self.edge_flow(edge.from, edge.to)
+            } else {
+                0.0
+            };
+            let flowing = self.draw_line.flow > 0.0;
             let mut length = 0.0_f64;
             let mut previous = start;
-            for step in 1..=steps {
-                let point = point_at(step);
-                length += (point - previous).length();
-                previous = point;
+            if flowing {
+                for step in 1..=steps {
+                    let point = point_at(step);
+                    length += (point - previous).length();
+                    previous = point;
+                }
             }
-            self.draw_line.phase = self.flow_phase;
-            self.draw_line.flow = self.edge_flow(edge.from, edge.to);
             let mut walked = 0.0_f64;
             previous = start;
             for step in 1..=steps {
                 let point = point_at(step);
-                let piece = (point - previous).length();
+                let piece = if flowing {
+                    (point - previous).length()
+                } else {
+                    0.0
+                };
                 let (along, span) = if length > 0.0 {
                     (walked / length, piece / length)
                 } else {
@@ -610,18 +623,34 @@ impl DagView {
     fn paint_labels(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
         self.drawn_node_labels = 0;
         let full = self.view.scale >= LABEL_MIN_SCALE;
-        if !full && self.selection.is_none() && self.marks.expanded.is_empty() {
+        let font = (10.0 * self.view.scale).clamp(7.5, 10.0);
+        self.draw_text.text_style.font_size = font;
+        let mut drawn = 0_usize;
+        let priority = [self.selection, self.focus_node(), self.hover];
+        for (position, &candidate) in priority.iter().enumerate() {
+            if let Some(index) = candidate
+                && !priority
+                    .iter()
+                    .take(position)
+                    .any(|&prior| prior == candidate)
+                && let Some(rect) = self.dag.rect(index)
+                && rect.intersects(visible)
+                && self.paint_label(cx, index, rect, font)
+            {
+                drawn = drawn.saturating_add(1);
+            }
+        }
+        if self.overview_mode() || (!full && self.marks.expanded.is_empty()) {
+            self.drawn_node_labels = drawn;
             return;
         }
-        let font = (10.0 * self.view.scale).clamp(6.5, 10.0);
-        self.draw_text.text_style.font_size = font;
-        let mut drawn = 0;
         'columns: for column in self.dag.visible_columns(visible) {
             for slot in self.dag.visible_rows(column, visible) {
                 if drawn >= MAX_LABELS {
                     break 'columns;
                 }
                 if let Some((index, rect)) = self.node_at_slot(slot)
+                    && !priority.contains(&Some(index))
                     && (full || self.label_kept_zoomed_out(index))
                     && self.paint_label(cx, index, rect, font)
                 {
@@ -633,18 +662,12 @@ impl DagView {
     }
 
     fn label_kept_zoomed_out(&self, index: usize) -> bool {
-        if self.selection == Some(index) {
-            return true;
-        }
         self.graph
             .node(index)
             .is_some_and(|node| self.marks.expanded.contains(node.id()))
     }
 
     fn paint_label(&mut self, cx: &mut Cx2d, index: usize, rect: LayoutRect, font: f32) -> bool {
-        if self.overview_mode() && !self.node_emphasized(index) {
-            return false;
-        }
         let Some(node) = self.graph.node(index) else {
             return false;
         };
@@ -656,7 +679,7 @@ impl DagView {
         let (title, kind) = node.label().split_once('\n').unwrap_or((node.label(), ""));
         let selected = self.selection == Some(index);
         let alpha = self.emphasis(index);
-        let title_font = font;
+        let title_font = font.min(as_f32(height / 1.6).max(6.5));
         let kind_font = (title_font * 0.68).clamp(5.0, 7.5);
         let title_line_height = f64::from(title_font) * 1.6;
         let line_height = title_line_height + f64::from(kind_font) * 1.45;
@@ -664,6 +687,9 @@ impl DagView {
         self.draw_text.text_style.font_size = title_font;
         self.draw_text.color = label_color(selected, alpha);
         let fitted = text_fit::measure(&self.draw_text, cx, title, text_width);
+        if fitted.fit == text_fit::LabelFit::Hidden {
+            return false;
+        }
         let title_y = top_left.y
             + (height
                 - if show_kind {
@@ -705,6 +731,10 @@ impl DagView {
     }
 
     pub(super) fn visible_world(&self) -> LayoutRect {
+        self.world_bounds(48.0)
+    }
+
+    fn world_bounds(&self, margin: f32) -> LayoutRect {
         let min = self.view.to_world(self.rect, self.rect.pos);
         let max = self.view.to_world(
             self.rect,
@@ -713,7 +743,6 @@ impl DagView {
                 self.rect.pos.y + self.rect.size.y,
             ),
         );
-        let margin = 48.0;
         LayoutRect {
             x: min.0.min(max.0) - margin,
             y: min.1.min(max.1) - margin,

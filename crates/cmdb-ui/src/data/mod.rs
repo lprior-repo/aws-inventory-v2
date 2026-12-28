@@ -69,7 +69,15 @@ pub enum RecordClass {
     Unknown,
 }
 
+pub fn deployed_only() -> bool {
+    std::env::var("CMDB_UI_RECORDS").as_deref() == Ok("deployed-only")
+}
+
 impl RecordClass {
+    pub fn is_deployment_scope(self) -> bool {
+        matches!(self, Self::Deployed | Self::WithoutBenchmarks)
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::All => "All records",

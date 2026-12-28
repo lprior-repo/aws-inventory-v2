@@ -109,6 +109,8 @@ impl Deployed {
         let Ok(catalog) = Catalog::borrow(&bytes) else {
             return Ok(unavailable(UNREADABLE_CATALOG));
         };
+        let confirmed = super::customer::confirmed()?;
+        let mut policies = HashSet::new();
         let mut classifier = EstateClassifier::with_rule(rule);
         snapshot
             .visit_records_bounded(
@@ -117,6 +119,12 @@ impl Deployed {
                 MAX_ESTATE_INPUT_BYTES,
                 MAX_RECORD_BYTES,
                 |record| {
+                    if record.kind == "AWS::IAM::ManagedPolicy" {
+                        policies.insert(
+                            [record.account, record.region, record.kind, record.id]
+                                .map(str::to_owned),
+                        );
+                    }
                     classifier
                         .observe(stored(&record), catalog)
                         .map_err(|error| error.to_string())
@@ -124,6 +132,7 @@ impl Deployed {
             )
             .await
             .map_err(record_visit_error)?;
+        let assigned = super::extra_edges::attached_sso_roles(&policies)?;
         let mut pass = Self {
             generation,
             ..Self::default()
@@ -153,9 +162,21 @@ impl Deployed {
                 MAX_RECORD_BYTES,
                 |record| {
                     let parts = [record.account, record.region, record.kind, record.id];
-                    let classified = classifier
+                    let mut classified = classifier
                         .classify(stored(&record), catalog)
                         .map_err(|error| error.to_string())?;
+                    if classified.disposition == EstateDisposition::Unknown
+                        && record.kind == "AWS::KMS::Key"
+                        && confirmed.contains(&parts.map(str::to_owned))
+                    {
+                        classified.disposition = EstateDisposition::Deployed;
+                    }
+                    if classified.disposition == EstateDisposition::Excluded
+                        && record.kind == "AWS::IAM::Role"
+                        && assigned.contains(&parts.map(str::to_owned))
+                    {
+                        classified.disposition = EstateDisposition::Deployed;
+                    }
                     pass.record_classification(classified, parts)
                 },
             )
@@ -234,6 +255,7 @@ impl Deployed {
         if !rows.is_sorted_by(|a, b| !compare(a, b).is_gt()) {
             rows.sort_unstable_by(compare);
         }
+        super::supplement::apply(&mut rows)?;
         Ok(rows)
     }
 
@@ -263,7 +285,11 @@ impl Deployed {
             records: std::sync::Arc::clone(&self.records),
             edges_truncated: false,
         };
-        let error = self.collect_edges(snapshot, &mut estate).await.err();
+        let error = self
+            .collect_edges(snapshot, &mut estate)
+            .await
+            .and_then(|()| super::extra_edges::apply(&mut estate))
+            .err();
         (estate, error)
     }
 
@@ -444,17 +470,27 @@ fn matches(row: &Row, filter: &Filter, query: &str, text: &mut String) -> bool {
             .as_ref()
             .is_none_or(|region| *region == row.region)
         && filter.kind.as_ref().is_none_or(|kind| *kind == row.kind)
-        && (query.is_empty() || {
-            text.clear();
-            for (index, field) in [&row.name, &row.id, &row.kind].into_iter().enumerate() {
-                if index > 0 {
-                    text.push(' ');
+        && (query.is_empty()
+            || if let Some(id) = filter.query.strip_prefix("id=") {
+                row.id == id
+            } else if let Some(search) = filter.query.strip_prefix("tag:") {
+                let needle = search.trim().to_lowercase();
+                row.tags.iter().any(|t| {
+                    format!("{}={}", t.key, t.value)
+                        .to_lowercase()
+                        .contains(&needle)
+                })
+            } else {
+                text.clear();
+                for (index, field) in [&row.name, &row.id, &row.kind].into_iter().enumerate() {
+                    if index > 0 {
+                        text.push(' ');
+                    }
+                    text.push_str(field);
                 }
-                text.push_str(field);
-            }
-            text.make_ascii_lowercase();
-            text.contains(query)
-        })
+                text.make_ascii_lowercase();
+                text.contains(query)
+            })
         && filter.tag.as_ref().is_none_or(|tag| {
             row.tags.iter().any(|stored| {
                 stored.key == tag.key
@@ -469,3 +505,21 @@ fn matches(row: &Row, filter: &Filter, query: &str, text: &mut String) -> bool {
 #[cfg(test)]
 #[path = "estate/tests.rs"]
 mod tests;
+
+#[test]
+fn drill_ids_require_case_sensitive_equality() {
+    let filter = Filter {
+        query: "id=foo".into(),
+        ..Default::default()
+    };
+    for (id, want) in [("foo", true), ("foo2", false), ("FOO", false)] {
+        let row = Row {
+            id: id.into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            matches(&row, &filter, &filter.query, &mut String::new()),
+            want
+        );
+    }
+}

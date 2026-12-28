@@ -224,6 +224,8 @@ pub struct ResourceTable {
 
     #[rust]
     pressed: Option<usize>,
+    #[rust]
+    row_hits: Vec<(Area, String)>,
 
     #[rust]
     hover: Option<usize>,
@@ -263,6 +265,16 @@ pub struct ResourceTable {
 }
 
 impl ResourceTable {
+    pub(crate) fn resource_at(&self, cx: &Cx, abs: DVec2) -> Option<String> {
+        self.row_hits.iter().find_map(|(area, key)| {
+            let rect = area.clipped_rect(cx);
+            (rect.size.x > 0.0 && rect.size.y > 0.0 && rect.contains(abs)).then(|| key.clone())
+        })
+    }
+
+    pub(crate) fn more_pending(&self) -> bool {
+        self.data.has_more()
+    }
     pub(crate) fn loaded_rows(&self) -> &[Row] {
         self.data.loaded_rows()
     }
@@ -601,6 +613,10 @@ impl ResourceTable {
         self.data.selected_row().map(|row| row.key.clone())
     }
 
+    pub(crate) fn can_drill(&self) -> bool {
+        !self.data.is_loading() && self.data.inventory_error().is_none()
+    }
+
     pub fn selected_row(&self) -> Option<Row> {
         self.data.selected_row().cloned()
     }
@@ -774,6 +790,7 @@ impl ResourceTable {
         let visible = self.order.len();
         list.set_item_range(cx, 0, item_count(visible));
         if visible == 0 {
+            self.row_hits.clear();
             self.bar_target = None;
             self.bar_y = None;
             let table_height = cx.turtle().size().y;
@@ -796,6 +813,8 @@ impl ResourceTable {
         let mut kind = String::new();
         let mut selected_rect = None;
         let mut hovered_rect = None;
+        let mut hits = std::mem::take(&mut self.row_hits);
+        hits.clear();
         while let Some(item_id) = list.next_visible_item(cx) {
             let Some(row) = self.display_row(item_id) else {
                 continue;
@@ -804,6 +823,7 @@ impl ResourceTable {
             cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
             Self::fill_row(cx, &item, row, &kind, accounts, row_bucket(row, now));
             item.draw_all_unscoped(cx);
+            hits.push((item.view(cx, ids!(row_head)).area(), row.key.clone()));
             let rect = item.area().rect(cx);
             if selected_key.as_deref() == Some(row.key.as_str()) {
                 selected_rect = Some(rect);
@@ -812,6 +832,7 @@ impl ResourceTable {
                 hovered_rect = Some(rect);
             }
         }
+        self.row_hits = hits;
         self.bar_target = selected_rect;
         self.bar_y = match selected_rect {
             None => None,
