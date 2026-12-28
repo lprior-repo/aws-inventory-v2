@@ -98,6 +98,46 @@ async fn check_retirement(store: &PgStore, pool: &PgPool, evidence: ChildEvidenc
     Ok(())
 }
 
+#[tokio::test]
+async fn a_vanished_parent_takes_its_own_detail_and_child_rows_with_it() -> TestResult {
+    pages::run(async |store, pool, _| {
+        let root = pages::planned_seed(store, "listed").await?;
+        let parent = pages::observation("parent", [], Exclusions::none())?;
+        let owned = pages::observation("owned", [], Exclusions::none())?;
+        let mut page = pages::terminal_page(root, vec![parent, owned], 11);
+        page.children
+            .push(pages::work("listed", Some(pages::key("parent")?))?);
+        store.commit_page(page).await?;
+        let detail = pages::claim(store, "listed", 12).await?;
+        let rows = vec![
+            pages::observation("parent", [], Exclusions::none())?,
+            pages::observation("child", [], Exclusions::none())?,
+            pages::observation("owned", [], Exclusions::none())?,
+        ];
+        store
+            .commit_page(pages::terminal_page(detail, rows, 13))
+            .await?;
+        for (sweep, expected) in [
+            ("first-miss", vec!["child", "owned", "parent"]),
+            ("second-miss", vec!["owned"]),
+            ("third", vec!["owned"]),
+        ] {
+            let root = pages::planned_seed(store, sweep).await?;
+            let still_listed = pages::observation("owned", [], Exclusions::none())?;
+            store
+                .commit_page(pages::terminal_page(root, vec![still_listed], 20))
+                .await?;
+            let ids: Vec<String> =
+                sqlx::query_scalar("SELECT id FROM inventory.resources ORDER BY id")
+                    .fetch_all(pool)
+                    .await?;
+            assert_eq!(ids, expected, "after {sweep}");
+        }
+        Ok(())
+    })
+    .await
+}
+
 async fn seed_pair(store: &PgStore, sweep: &str) -> TestResult {
     store
         .seed_works(&[
