@@ -205,7 +205,7 @@ fn age_from(day: i64, window_end: i64) -> Option<i64> {
     clippy::arithmetic_side_effects,
     reason = "The is_empty check proves index 0 is in bounds and the loop guard keeps index below len before incrementing"
 )]
-pub(crate) fn newest_epoch_day(days: Vec<i64>) -> Observed<i64> {
+pub(crate) fn newest_epoch_day(days: &[i64]) -> Observed<i64> {
     if days.is_empty() {
         return Observed::Missing;
     }
@@ -1135,6 +1135,7 @@ mod native {
         check: CheckId,
         ev: &Wbackup03Evidence,
         eligible: bool,
+        schedule_count: Observed<i64>,
     ) -> EvidenceSummary {
         let (newest_snapshot_present, newest_age_days, occurrence_count) = if !eligible {
             (false, None, None)
@@ -1161,10 +1162,8 @@ mod native {
                         false,
                         None,
                         if scopes_complete {
-                            let (duplicate, count) =
-                                schedule_pair_identity::derive(&ev.schedule_pairs);
-                            match (duplicate, count) {
-                                (Observed::Known(_), Observed::Known(n)) if n >= 0 => Some(n),
+                            match schedule_count {
+                                Observed::Known(n) if n >= 0 => Some(n),
                                 _ => None,
                             }
                         } else {
@@ -1202,18 +1201,19 @@ mod native {
             return CheckResult {
                 id: check,
                 disposition: Disposition::NoFinding(NoFindingReason::NotEligible),
-                evidence: evidence_summary_for(check, ev, false),
+                evidence: evidence_summary_for(check, ev, false, Observed::Missing),
                 economic_effect: EconomicEffect::NoEconomicClaim(
                     NoEconomicClaimReason::NoVerifiedOpportunity,
                 ),
                 remediation: None,
             };
         }
+        let mut schedule_count = Observed::Missing;
         let outcome = match check {
             CheckId::StaleAmiBackingChain => classify_stale_ami_chain(
                 ev.newest_snapshot_epoch_day,
                 match &ev.ami_creation_epoch_days {
-                    Observed::Known(days) => newest_epoch_day(days.clone()),
+                    Observed::Known(days) => newest_epoch_day(days),
                     Observed::Missing | Observed::Partial => Observed::Missing,
                 },
                 ev.live_launch_template_reference,
@@ -1225,6 +1225,7 @@ mod native {
             CheckId::DuplicatePolicySchedules => {
                 let (schedule_value, occurrence_count) =
                     schedule_pair_identity::derive(&ev.schedule_pairs);
+                schedule_count = occurrence_count;
                 classify_duplicate_schedules(
                     ev.window_start_epoch_day,
                     ev.window_end_epoch_day,
@@ -1239,7 +1240,7 @@ mod native {
         CheckResult {
             id: check,
             disposition: disposition_for(check, outcome),
-            evidence: evidence_summary_for(check, ev, eligible),
+            evidence: evidence_summary_for(check, ev, eligible, schedule_count),
             economic_effect: effect_for(check, &outcome),
             remediation: remediation_for(check, &outcome),
         }
@@ -1259,7 +1260,7 @@ mod native {
             Conflicting,
         }
 
-        crate::waste::live_consumer::collect_bindings(
+        crate::waste::bindings::fold_bindings(
             evidences,
             |evidence| {
                 (
@@ -1276,12 +1277,11 @@ mod native {
                     Observation::Original(evidence),
                 )
             },
-            |state| matches!(state, Observation::Conflicting),
-            |existing, state, _next_result, next_state| {
+            |existing, state, next| {
                 let Observation::Original(observed) = &*state else {
                     return;
                 };
-                if matches!(next_state, Observation::Original(next) if *observed == next) {
+                if *observed == next {
                     return;
                 }
                 *state = Observation::Conflicting;

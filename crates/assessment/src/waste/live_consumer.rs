@@ -3,7 +3,7 @@ use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 use inventory_core::inventory::ResourceKey;
 
-pub(super) use super::bindings::{collect_bindings, collect_indexed_bindings};
+pub(super) use super::bindings::collect_bindings;
 
 pub(super) struct FirstSeen<K, V>(std::collections::HashMap<K, V>);
 
@@ -30,7 +30,7 @@ impl<K: Eq + std::hash::Hash, V: Copy> FirstSeen<K, V> {
     }
 }
 
-pub(super) fn collect_first_valid<'a, I, R, K: Ord>(
+pub(super) fn collect_first_valid<'a, I, R, K: Ord + std::hash::Hash>(
     inputs: &'a [I],
     classify: impl FnMut(&I) -> (R, bool),
     identity: impl Fn(&'a I) -> K,
@@ -559,6 +559,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::collect_first_valid;
+
+    #[test]
+    fn promotion_keeps_accepted_bindings_and_recovers_earlier_missing_evidence() {
+        for count in [15, 16, 17, 64, 65, 127, 128, 129] {
+            let mut rows: Vec<_> = (0..count).map(|key| (key, -1)).collect();
+            rows.insert(1, (0, 7));
+            rows.extend([(0, 8), (1, 9), (count - 1, 10), (1, 11)]);
+            let selected = collect_first_valid(&rows, |row| (*row, row.1 > 0), |row| &row.0);
+            let mut expected: Vec<_> = (0..count).map(|key| (key, -1)).collect();
+            expected[0].1 = 7;
+            expected[1].1 = 9;
+            expected[count - 1].1 = 10;
+            assert_eq!(selected, expected);
+        }
+    }
 
     #[test]
     fn first_valid_replaces_in_place_and_never_reorders_unresolved_bindings() {

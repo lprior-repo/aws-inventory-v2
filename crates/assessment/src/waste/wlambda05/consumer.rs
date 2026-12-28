@@ -129,6 +129,28 @@ fn observation_matches(input: &LambdaInput, price_region: Option<&Region>) -> bo
     }
 }
 
+fn distinct_stable_prefixes(inputs: &[LambdaInput]) -> bool {
+    const LIMIT: usize = 64;
+    if !(17..=LIMIT).contains(&inputs.len()) {
+        return false;
+    }
+    let mut words = [0u64; LIMIT];
+    for (index, input) in inputs.iter().enumerate() {
+        let Some(bytes) = input.binding.stable_id.as_bytes().first_chunk() else {
+            return false;
+        };
+        let word = u64::from_ne_bytes(*bytes);
+        let (prior, remaining) = words.split_at_mut(index);
+        if prior.contains(&word) {
+            return false;
+        }
+        if let Some(slot) = remaining.first_mut() {
+            *slot = word;
+        }
+    }
+    true
+}
+
 fn classify_batch_with_rates<F>(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
@@ -139,7 +161,16 @@ fn classify_batch_with_rates<F>(
 where
     F: Fn(&LambdaInput) -> Result<LambdaRates, LambdaPriceError>,
 {
-    live_consumer::collect_bindings(
+    let classify = |input: &LambdaInput| LambdaResult {
+        binding: input.binding.clone(),
+        check: input.check,
+        evidence: input.evidence,
+        classification: input_classification(view, input, policy, &rates, price_region),
+    };
+    if distinct_stable_prefixes(inputs) {
+        return inputs.iter().map(classify).collect();
+    }
+    crate::waste::bindings::fold_bindings(
         inputs,
         |input| {
             (
@@ -149,55 +180,94 @@ where
                 input.binding.source.as_str(),
             )
         },
-        |input| {
-            let input_classification = super::classify_with_price_result(
-                input.check,
-                input.evidence,
-                policy,
-                rates(input),
-            );
-            let mut result = LambdaResult {
-                binding: input.binding.clone(),
-                check: input.check,
-                evidence: input.evidence,
-                classification: input_classification,
-            };
-            let observation_valid = observation_matches(input, price_region);
-            if !observation_valid
-                || (input_classification != Classification::NotEligible
-                    && finding_for_result(view, &result).is_none())
-            {
-                result.classification = INVALID_BINDING;
-            }
-            (result, ())
+        |input| (classify(input), ()),
+        |existing, (), input| {
+            merge_duplicate(
+                existing,
+                input,
+                input_classification(view, input, policy, &rates, price_region),
+            )
         },
-        |_| false,
-        |existing, (), new, ()| merge_duplicate(existing, new),
     )
 }
 
 const INVALID_BINDING: Classification =
     Classification::NotAssessed(NotAssessedReason::InvalidBinding);
 
-fn merge_duplicate(existing: &mut LambdaResult, new: LambdaResult) {
-    if *existing == new {
+fn binding_matches(check: CheckId, binding: &LambdaBinding, finding: &FindingView<'_>) -> bool {
+    finding.finding().rule_id() == check.as_str().as_bytes() && binding.matches_identity(finding)
+}
+
+fn result_evidence_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
+    binding_matches(result.check, &result.binding, finding)
+        && result.binding.matches_observation(finding)
+}
+
+fn bound_finding<'view>(
+    view: &AssessmentView<'view>,
+    check: CheckId,
+    binding: &LambdaBinding,
+) -> Option<FindingView<'view>> {
+    live_consumer::unique_current_finding(view, binding.source.as_bytes(), |_, finding| {
+        binding_matches(check, binding, finding)
+    })
+    .filter(|finding| dependency_scope_known(finding) && binding.matches_observation(finding))
+}
+
+fn input_classification<F>(
+    view: &AssessmentView<'_>,
+    input: &LambdaInput,
+    policy: LambdaPolicy,
+    rates: &F,
+    price_region: Option<&Region>,
+) -> Classification
+where
+    F: Fn(&LambdaInput) -> Result<LambdaRates, LambdaPriceError>,
+{
+    let classification =
+        super::classify_with_price_result(input.check, input.evidence, policy, rates(input));
+    if observation_matches(input, price_region)
+        && (classification == Classification::NotEligible
+            || bound_finding(view, input.check, &input.binding).is_some())
+    {
+        classification
+    } else {
+        INVALID_BINDING
+    }
+}
+
+fn merge_duplicate(
+    existing: &mut LambdaResult,
+    input: &LambdaInput,
+    classification: Classification,
+) {
+    if existing.check == input.check
+        && existing.binding == input.binding
+        && existing.evidence == input.evidence
+        && existing.classification == classification
+    {
         return;
     }
-    let classification = match (
+    let result = match (
         existing.classification == INVALID_BINDING,
-        new.classification == INVALID_BINDING,
+        classification == INVALID_BINDING,
     ) {
         (true, false) => {
-            *existing = new;
+            *existing = LambdaResult {
+                binding: input.binding.clone(),
+                check: input.check,
+                evidence: input.evidence,
+                classification,
+            };
             return;
         }
         (false, true) => return,
         (true, true) => INVALID_BINDING,
-        (false, false) => merge_conflicting(existing.classification, new.classification),
+        (false, false) => merge_conflicting(existing.classification, classification),
     };
-    existing.classification = classification;
-    existing.evidence = merge_evidence(existing.evidence, new.evidence);
-    merge_binding(&mut existing.binding, new.binding);
+    existing.classification = result;
+    existing.evidence = merge_evidence(existing.evidence, input.evidence);
+    merge_binding(&mut existing.binding, &input.binding);
 }
 
 fn merge_conflicting(current: Classification, new: Classification) -> Classification {
@@ -243,7 +313,7 @@ fn merge_evidence(left: FunctionEvidence, right: FunctionEvidence) -> FunctionEv
     }
 }
 
-fn merge_binding(existing: &mut LambdaBinding, new: LambdaBinding) {
+fn merge_binding(existing: &mut LambdaBinding, new: &LambdaBinding) {
     if (new.period, new.evidence_reference.as_bytes())
         < (existing.period, existing.evidence_reference.as_bytes())
     {
@@ -325,15 +395,6 @@ live_consumer::impl_outcome_from_classification!(Classification, SavingsOutcome)
 
 live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation, priced);
 
-fn result_identity_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
-    finding.finding().rule_id() == result.check.as_str().as_bytes()
-        && result.binding.matches_identity(finding)
-}
-
-fn result_evidence_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
-    result_identity_matches(result, finding) && result.binding.matches_observation(finding)
-}
-
 fn dependency_scope_known(finding: &FindingView<'_>) -> bool {
     matches!(
         finding.finding().selected_context().scope(),
@@ -345,10 +406,7 @@ fn finding_for_result<'view>(
     view: &AssessmentView<'view>,
     result: &LambdaResult,
 ) -> Option<FindingView<'view>> {
-    live_consumer::unique_current_finding(view, result.binding.source.as_bytes(), |_, finding| {
-        result_identity_matches(result, finding)
-    })
-    .filter(|finding| dependency_scope_known(finding) && result_evidence_matches(result, finding))
+    bound_finding(view, result.check, &result.binding)
 }
 
 pub fn recommendations<'view>(

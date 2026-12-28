@@ -635,7 +635,7 @@ pub fn classify_batch(
         Conflicted,
     }
 
-    super::live_consumer::collect_bindings(
+    super::bindings::fold_bindings(
         inputs,
         |input| (&input.binding.resource, input.check.as_str()),
         |input| {
@@ -682,12 +682,14 @@ pub fn classify_batch(
             }
             (result, DuplicateState::Clear)
         },
-        |state| matches!(state, DuplicateState::Conflicted),
-        |existing, state, result, _| {
-            if existing.binding != result.binding
-                || existing.evidence != result.evidence
-                || existing.deletion_protected != result.deletion_protected
-                || existing.point_in_time_recovery_enabled != result.point_in_time_recovery_enabled
+        |existing, state, input| {
+            if matches!(state, DuplicateState::Conflicted) {
+                return;
+            }
+            if existing.binding != input.binding
+                || existing.evidence != input.evidence
+                || existing.deletion_protected != input.deletion_protected
+                || existing.point_in_time_recovery_enabled != input.point_in_time_recovery_enabled
             {
                 existing.classification =
                     Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate);

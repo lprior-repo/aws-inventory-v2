@@ -405,8 +405,8 @@ fn finding_for_result<'view>(
 }
 
 enum BindingState<'a> {
-    Unbound,
-    Accepted(&'a ComponentCost),
+    Unbound(&'a RdsInput),
+    Accepted(&'a RdsInput),
     Conflicted,
 }
 
@@ -416,20 +416,22 @@ fn merge_observation<'a>(
     next: RdsResult,
     incoming: BindingState<'a>,
 ) {
-    let BindingState::Accepted(cost) = incoming else {
-        return;
+    let input = match incoming {
+        BindingState::Unbound(_) => return,
+        BindingState::Accepted(input) => input,
+        BindingState::Conflicted => return,
     };
     match state {
-        BindingState::Unbound => {
+        BindingState::Unbound(_) => {
             *existing = next;
-            *state = BindingState::Accepted(cost);
+            *state = BindingState::Accepted(input);
         }
         BindingState::Accepted(previous)
             if existing.binding.evidence_reference != next.binding.evidence_reference
                 || existing.binding.period != next.binding.period
                 || existing.evidence != next.evidence
                 || existing.classification != next.classification
-                || *previous != cost =>
+                || previous.cost != input.cost =>
         {
             existing.classification =
                 Classification::NotAssessed(NotAssessedReason::InvalidBinding);
@@ -450,7 +452,7 @@ fn classify_observation<'a>(
         classification: Classification::NotAssessed(NotAssessedReason::InvalidBinding),
     };
     if finding_for_result(view, &result).is_none() {
-        return (result, BindingState::Unbound);
+        return (result, BindingState::Unbound(input));
     }
     result.classification = super::classify_bound(input.check, input.evidence, input.cost, true);
     if input.check == CheckId::OverprovisionedProxyCapacity
@@ -463,18 +465,25 @@ fn classify_observation<'a>(
         ) {
             result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
-        return (result, BindingState::Unbound);
+        return (result, BindingState::Unbound(input));
     }
-    (result, BindingState::Accepted(&input.cost))
+    (result, BindingState::Accepted(input))
 }
 
 pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsResult> {
-    live_consumer::collect_bindings(
+    crate::waste::bindings::fold_bindings(
         inputs,
         |input| (&input.binding.resource, input.check.as_str()),
         |input| classify_observation(view, input),
-        |state| matches!(state, BindingState::Conflicted),
-        merge_observation,
+        |existing, state, input| {
+            if matches!(state, BindingState::Conflicted)
+                || matches!(state, BindingState::Unbound(previous) | BindingState::Accepted(previous) if *previous == input)
+            {
+                return;
+            }
+            let (next, incoming) = classify_observation(view, input);
+            merge_observation(existing, state, next, incoming);
+        },
     )
 }
 

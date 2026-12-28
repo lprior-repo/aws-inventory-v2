@@ -153,7 +153,7 @@ pub fn classify_batch(
     policy: LambdaPolicy,
     rate: ResolvedRate,
 ) -> Vec<LambdaResult> {
-    let mut results = live_consumer::collect_bindings(
+    let mut results = crate::waste::bindings::fold_bindings(
         inputs,
         |input| (&input.binding.resource, input.check.as_str()),
         |input| {
@@ -179,22 +179,17 @@ pub fn classify_batch(
                 result.classification =
                     Classification::NotAssessed(NotAssessedReason::InvalidBinding);
             }
-            (result, binding_valid)
+            (result, ())
         },
-        |_| false,
-        |existing, valid, new, new_valid| {
+        |existing, (), input| {
             if existing.classification
                 == Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
             {
                 return;
             }
-            if existing.binding != new.binding || existing.evidence != new.evidence {
+            if existing.binding != input.binding || existing.evidence != input.evidence {
                 existing.classification =
                     Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                *valid = false;
-            } else if new_valid && !*valid {
-                *existing = new;
-                *valid = true;
             }
         },
     );

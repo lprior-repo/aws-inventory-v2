@@ -2028,12 +2028,46 @@ pub fn recommendations_for_pack<'data>(
 
 #[cfg(not(inventory_verus))]
 pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
-    crate::waste::live_consumer::collect_indexed_bindings(
-        evidences,
-        |ev| (check_for_kind(ev.kind).as_str(), ev.snapshot_id.as_str()),
-        |ev| (evaluate_wbackup01(ev), ev),
-        |_| false,
-        |index, existing, earlier, result, current| {
+    use std::collections::{BTreeMap, btree_map::Entry};
+    fn identity(ev: &Wbackup01Evidence) -> (&'static str, &str) {
+        (check_for_kind(ev.kind).as_str(), ev.snapshot_id.as_str())
+    }
+    if crate::waste::bindings::short_distinct(evidences, &identity) {
+        return evidences.iter().map(evaluate_wbackup01).collect();
+    }
+    const INLINE: usize = 16;
+    let mut positions = BTreeMap::new();
+    let mut inline: [Option<&Wbackup01Evidence>; INLINE] = [None; INLINE];
+    let mut results = Vec::with_capacity(evidences.len().min(INLINE));
+    for current in evidences {
+        let key = identity(current);
+        let prior = if evidences.len() <= INLINE {
+            let found = inline
+                .iter()
+                .copied()
+                .map_while(std::convert::identity)
+                .enumerate()
+                .find(|(_, row)| identity(row) == key);
+            if found.is_none()
+                && let Some(slot) = inline.get_mut(results.len())
+            {
+                *slot = Some(current);
+            }
+            found
+        } else {
+            match positions.entry(key) {
+                Entry::Vacant(slot) => {
+                    slot.insert((results.len(), current));
+                    None
+                }
+                Entry::Occupied(slot) => Some(*slot.get()),
+            }
+        };
+        let Some((index, earlier)) = prior else {
+            results.push(evaluate_wbackup01(current));
+            continue;
+        };
+        if let Some(existing) = results.get_mut(index) {
             let previous = PreviousPublication {
                 index,
                 facts: earlier.facts(),
@@ -2053,10 +2087,11 @@ pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
                     PackAdmission::MarkConflicting(_)
                 )
             {
-                *existing = into_check_result(current, conflicting_publication(result.id));
+                *existing = into_check_result(current, conflicting_publication(existing.id));
             }
-        },
-    )
+        }
+    }
+    results
 }
 
 #[cfg(kani)]
