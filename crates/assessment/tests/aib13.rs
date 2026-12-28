@@ -1593,3 +1593,59 @@ fn canonical_category_orders_match_bigint_at_limb_boundaries() {
     assert_eq!(fast + wide + rejected, 1331);
     assert!(fast > 0 && wide > 0 && rejected > 0);
 }
+
+#[test]
+fn representable_source_total_cannot_hide_attributed_partition_overflow() {
+    let period = BillingPeriod::parse("2026-01").expect("valid month");
+    let charge = |source_id, account_id, amount| {
+        AccountCharge::new(AccountChargeInput {
+            source_id,
+            account_id,
+            period,
+            payer_account: "123456789012",
+            service: "AmazonEC2",
+            region: "us-east-1",
+            amount: Money::new(amount, Currency::USD),
+            category: ChargeCategory::Usage,
+        })
+        .expect("valid synthetic charge")
+    };
+    for (extreme, delta) in [(i128::MAX, 1), (i128::MIN, -1)] {
+        let a = charge("partition-a", Some("111111111111"), extreme);
+        let b = charge("partition-b", Some("222222222222"), delta);
+        let c = charge("partition-c", Some("333333333333"), -delta);
+        let missing = charge("partition-unallocated", None, -delta);
+        for rows in [[a, b, missing], [missing, b, a]] {
+            assert_eq!(
+                allocate_account_charges(&rows),
+                Err(AccountAllocationError::Overflow),
+            );
+        }
+        for rows in [[a, b, c, missing], [missing, c, b, a]] {
+            let totals = allocate_account_charges(&rows)
+                .expect("attributed subtotal cancels to a representable amount");
+            assert_eq!(totals.categories().len(), 4);
+            assert_eq!(totals.accounts().len(), 4);
+            assert_eq!(totals.scopes().len(), 1);
+            let scope = &totals.scopes()[0];
+            assert_eq!(scope.source_total().scaled_units(), extreme - delta);
+            assert_eq!(scope.attributed_total().scaled_units(), extreme);
+            assert_eq!(scope.unallocated_total().scaled_units(), -delta);
+            assert_eq!(scope.source_line_count(), 4);
+            assert_eq!(scope.attributed_line_count(), 3);
+            assert_eq!(scope.unallocated_line_count(), 1);
+            for (identity, expected) in [
+                (Some("111111111111"), extreme),
+                (Some("222222222222"), delta),
+                (Some("333333333333"), -delta),
+                (None, -delta),
+            ] {
+                let account = totals.accounts().iter().find(|entry| {
+                    entry.account().account_id() == identity
+                }).expect("each independent account bucket retained");
+                assert_eq!(account.amount().scaled_units(), expected);
+                assert_eq!(account.line_count(), 1);
+            }
+        }
+    }
+}
