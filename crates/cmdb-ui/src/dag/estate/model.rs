@@ -41,6 +41,7 @@ pub struct EstateModel {
     colors: Vec<u32>,
     ranks: Vec<usize>,
     recent: Vec<bool>,
+    changed_at: Vec<Option<i64>>,
     index: HashMap<String, usize>,
     services: Vec<ServiceEntry>,
     captions: Vec<Caption>,
@@ -93,6 +94,10 @@ impl EstateModel {
     }
 
     pub(super) fn build_with_fingerprint(estate: &Estate, fingerprint: u64) -> Self {
+        Self::build_with_fingerprint_at(estate, fingerprint, now_ms())
+    }
+
+    pub(super) fn build_with_fingerprint_at(estate: &Estate, fingerprint: u64, now: i64) -> Self {
         let rows = estate
             .nodes
             .get(..MAX_ESTATE_NODES)
@@ -104,7 +109,6 @@ impl EstateModel {
             .map(|(node, row)| (row.key.clone(), node))
             .collect();
         let (ranked, service_rank) = rank_services(rows, &estate.records);
-        let now = now_ms();
         let keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
         let edges: Vec<(usize, usize)> = estate
             .edges
@@ -144,6 +148,7 @@ impl EstateModel {
         Self {
             colors: service_rank.iter().map(|&rank| color_of(rank)).collect(),
             ranks: service_rank.clone(),
+            changed_at: rows.iter().map(|row| row.last_changed_ms).collect(),
             recent: rows
                 .iter()
                 .map(|row| recently_changed(now, row.last_changed_ms))
@@ -169,6 +174,12 @@ impl EstateModel {
             index,
             fingerprint,
             layout,
+        }
+    }
+
+    pub(super) fn refresh_recent(&mut self, now: i64) {
+        for (recent, changed_at) in self.recent.iter_mut().zip(&self.changed_at) {
+            *recent = recently_changed(now, *changed_at);
         }
     }
 
