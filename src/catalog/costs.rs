@@ -106,7 +106,7 @@ fn operation(
         ("lambda", "ListProvisionedConcurrencyConfigs") | ("sfn", "ListStateMachineAliases") => {
             "conditional_versions"
         }
-        ("eventbridge", "DescribeRule" | "DescribeEventBus") => "listed_batch",
+        ("eventbridge", "DescribeRule") => "listed_batch",
         _ if skipped => "listed_identity",
         _ => "direct",
     };

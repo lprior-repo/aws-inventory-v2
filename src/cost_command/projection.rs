@@ -277,6 +277,10 @@ impl OwnedRow {
     }
 
     pub fn view(&self) -> Cur2ExportRow<'_> {
+        let may_be_blank = matches!(
+            self.line_item_type.as_deref(),
+            Some("Tax" | "Credit" | "Refund")
+        );
         Cur2ExportRow {
             row_number: self.row_number,
             line_item_type: self.line_item_type.as_deref(),
@@ -285,8 +289,8 @@ impl OwnedRow {
             payer_account: self.payer_account.as_deref(),
             usage_account: self.usage_account.as_deref(),
             region: self.region.as_deref(),
-            service: self.service.as_deref(),
-            usage: self.usage.as_deref(),
+            service: identity(self.service.as_deref(), may_be_blank),
+            usage: identity(self.usage.as_deref(), may_be_blank),
             usage_start: self.usage_start.as_deref(),
             usage_end: self.usage_end.as_deref(),
             usage_amount: self.usage_amount.as_deref(),
@@ -295,6 +299,13 @@ impl OwnedRow {
             resource_id: self.resource_id.as_deref(),
             bedrock_model: None,
         }
+    }
+}
+
+fn identity(field: Option<&str>, may_be_blank: bool) -> Option<&str> {
+    match field {
+        None | Some("") if may_be_blank => Some("unknown"),
+        other => other,
     }
 }
 

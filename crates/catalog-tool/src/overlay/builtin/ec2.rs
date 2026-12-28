@@ -27,6 +27,7 @@ super::lowering::reviewed_service! {
             tags: Some(path("Tags")?),
             identity: Some(keys(&["InstanceId"])?),
             paginator: Some(cursor("NextToken", "NextToken")?),
+            fixed: [(path("IncludeManagedResources")?, FixedValue::Boolean(true))].into_iter().collect(),
             ..empty()
         },
             "DescribeInternetGateways" => tagged_list("InternetGateways", "InternetGatewayId")?,

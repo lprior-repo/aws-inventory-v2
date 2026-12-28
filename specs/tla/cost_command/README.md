@@ -79,10 +79,9 @@ Assumed, still to be confirmed against a real export:
   candidate is `unnormalized`).
 - `bedrock_model` is left `None`, because the `product` map is not
   projected.
-- Credit, refund and tax lines carry a non-empty `product_servicecode` and
-  `line_item_usage_type`. `parse_cur_line` rejects an empty service or usage
-  type, so if real exports leave them empty such lines are `invalid_line`
-  and the whole run refuses. Check this first on a real export.
+- A credit, refund or tax line with no `product_servicecode` or
+  `line_item_usage_type` is counted under `unknown`. Every other line type
+  still needs both, or the run refuses with `invalid_line`.
 
 ## Conversion rule (`Conv`)
 
