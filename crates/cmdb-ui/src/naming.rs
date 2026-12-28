@@ -29,7 +29,12 @@ fn arn_tail(value: &str) -> Option<&str> {
     let mut segments = resource.rsplit('/').filter(|segment| !segment.is_empty());
     let last = segments.next().unwrap_or(resource);
     let last = match segments.next() {
-        Some(previous) if service == "elasticloadbalancing" && generated_hex(last) => previous,
+        Some(previous)
+            if service == "elasticloadbalancing"
+                && (generated_hex(last) || target_group_id(resource)) =>
+        {
+            previous
+        }
         _ => last,
     };
     let tail = last
@@ -37,6 +42,15 @@ fn arn_tail(value: &str) -> Option<&str> {
         .find(|part| !part.is_empty())
         .unwrap_or(last);
     Some(if tail.is_empty() { resource } else { tail })
+}
+
+fn target_group_id(resource: &str) -> bool {
+    resource
+        .strip_prefix("targetgroup/")
+        .and_then(|tail| tail.split_once('/'))
+        .is_some_and(|(name, id)| {
+            !name.is_empty() && id.len() == 16 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
 }
 
 fn generated_hex(value: &str) -> bool {
@@ -145,6 +159,34 @@ mod tests {
             (
                 "arn:aws:iam::123456789012:role/team/abc123def456",
                 "abc123def456",
+            ),
+        ] {
+            assert_eq!(short_name("", arn), expected);
+        }
+    }
+
+    #[test]
+    fn target_group_names_do_not_depend_on_hex_identifier_composition() {
+        for (arn, expected) in [
+            (
+                "arn:aws:elasticloadbalancing:us-west-2:123456789012:targetgroup/my-targets/1234567890123456",
+                "my-targets",
+            ),
+            (
+                "arn:aws:elasticloadbalancing:us-west-2:123456789012:targetgroup/my-targets/abcdefabcdefabcd",
+                "my-targets",
+            ),
+            (
+                "arn:aws:elasticloadbalancing:us-west-2:123456789012:targetgroup/my-targets/73e2d6bc24d8a067",
+                "my-targets",
+            ),
+            (
+                "arn:aws:iam::123456789012:role/team/1234567890123456",
+                "1234567890123456",
+            ),
+            (
+                "arn:aws:elasticloadbalancing:us-west-2:123456789012:other/name/1234567890123456",
+                "1234567890123456",
             ),
         ] {
             assert_eq!(short_name("", arn), expected);
