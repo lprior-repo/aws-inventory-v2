@@ -1,3 +1,28 @@
+#![cfg_attr(flux, flux::defs {
+    use flux_core::num::wrap_once;
+    fn wd_negative(pl: int, pm: int, ph: int, nl: int, nm: int, nh: int) -> bool {
+        ph < nh || (ph == nh && (pm < nm || (pm == nm && pl < nl)))
+    }
+    fn wd_low(ll: int, rl: int) -> int {
+        wrap_once(ll - rl, 0, u64::MAX)
+    }
+    fn wd_middle(ll: int, lm: int, rl: int, rm: int) -> int {
+        wrap_once(wd_low(lm, rm) - (if ll < rl { 1 } else { 0 }), 0, u64::MAX)
+    }
+    fn wd_high(ll: int, lm: int, lh: int, rl: int, rm: int, rh: int) -> int {
+        lh - rh - (if lm < rm || wd_low(lm, rm) < (if ll < rl { 1 } else { 0 }) { 1 } else { 0 })
+    }
+    fn wd_fits(ll: int, lm: int, lh: int, rl: int, rm: int, rh: int, negative: bool) -> bool {
+        wd_high(ll, lm, lh, rl, rm, rh) == 0
+            && (wd_middle(ll, lm, rl, rm) < 9223372036854775808
+                || (negative && wd_middle(ll, lm, rl, rm) == 9223372036854775808 && wd_low(ll, rl) == 0))
+    }
+    fn wd_payload(ll: int, lm: int, rl: int, rm: int, negative: bool) -> int {
+        if negative { -(wd_low(ll, rl) + 18446744073709551616 * wd_middle(ll, lm, rl, rm)) }
+        else { wd_low(ll, rl) + 18446744073709551616 * wd_middle(ll, lm, rl, rm) }
+    }
+})]
+
 #[cfg(not(any(inventory_verus, flux)))]
 use crate::finance::charge_category::ChargeCategory;
 #[cfg(any(inventory_verus, flux))]
@@ -445,6 +470,46 @@ pub(super) fn signed_abs(value: i128) -> u128 {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (i128::MIN as int <= magnitude192(pl, pm, ph) - magnitude192(nl, nm, nh)
+        <= i128::MAX as int),
+    result.is_some() ==> result->Some_0 as int == magnitude192(pl, pm, ph) - magnitude192(nl, nm, nh),
+))]
+#[cfg_attr(flux, flux::sig(fn(pl: u64, pm: u64, ph: u64, nl: u64, nm: u64, nh: u64)
+    -> Option<i128[if wd_negative(pl,pm,ph,nl,nm,nh) {
+        wd_payload(nl,nm,pl,pm,true)
+    } else {
+        wd_payload(pl,pm,nl,nm,false)
+    }]>[if wd_negative(pl,pm,ph,nl,nm,nh) {
+        wd_fits(nl,nm,nh,pl,pm,ph,true)
+    } else {
+        wd_fits(pl,pm,ph,nl,nm,nh,false)
+    }]))]
+pub(super) fn wide_difference_to_i128(
+    pl: u64,
+    pm: u64,
+    ph: u64,
+    nl: u64,
+    nm: u64,
+    nh: u64,
+) -> Option<i128> {
+    let comparison = magnitude_order(pl, pm, ph, nl, nm, nh);
+    if comparison == 0 {
+        Some(0)
+    } else if comparison > 0 {
+        match subtract_magnitudes(pl, pm, ph, nl, nm, nh) {
+            Some((low, middle, high)) => signed_magnitude(low, middle, high, false),
+            None => None,
+        }
+    } else {
+        match subtract_magnitudes(nl, nm, nh, pl, pm, ph) {
+            Some((low, middle, high)) => signed_magnitude(low, middle, high, true),
+            None => None,
+        }
+    }
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy)]
 struct WideSum {
@@ -494,38 +559,14 @@ impl WideSum {
         if let Some(total) = self.fast {
             return Some(total);
         }
-        let comparison = magnitude_order(
+        wide_difference_to_i128(
             self.positive_low,
             self.positive_middle,
             self.positive_high,
             self.negative_low,
             self.negative_middle,
             self.negative_high,
-        );
-        let (low, middle, high, negative) = if comparison == 0 {
-            return Some(0);
-        } else if comparison > 0 {
-            let (low, middle, high) = subtract_magnitudes(
-                self.positive_low,
-                self.positive_middle,
-                self.positive_high,
-                self.negative_low,
-                self.negative_middle,
-                self.negative_high,
-            )?;
-            (low, middle, high, false)
-        } else {
-            let (low, middle, high) = subtract_magnitudes(
-                self.negative_low,
-                self.negative_middle,
-                self.negative_high,
-                self.positive_low,
-                self.positive_middle,
-                self.positive_high,
-            )?;
-            (low, middle, high, true)
-        };
-        signed_magnitude(low, middle, high, negative)
+        )
     }
 }
 
