@@ -20,13 +20,15 @@ WITH input AS (
     INSERT INTO inventory.tag_observations AS old
         (account,region,kind,id,coverage,observed_at,last_complete_at,dedicated_sweep,
          dedicated_coverage,dedicated_scope,inline_sweep,selected_source,selected_observed_at,
-         selected_sweep,observation_scope,observation_sweep)
+         selected_sweep,observation_scope,observation_sweep,dedicated_observed_at,dedicated_last_complete_at)
     SELECT i.a,i.r,i.k,i.id,i.c,$11::bigint,NULL,
            CASE WHEN i.s='dedicated' THEN i.selected_sweep ELSE '' END,
            CASE WHEN i.s='dedicated' THEN i.c ELSE '' END,
            CASE WHEN i.s='dedicated' THEN COALESCE(i.producer,trusted.dedicated_scope) END,
            CASE WHEN i.s='inline' THEN i.selected_sweep ELSE '' END,
-           i.s,i.selected_at,i.selected_sweep,i.observation_scope,$12::text
+           i.s,i.selected_at,i.selected_sweep,i.observation_scope,$12::text,
+           CASE WHEN i.s='dedicated' THEN i.selected_at END,
+           CASE WHEN i.s='dedicated' AND i.c='complete' THEN i.selected_at END
     FROM input i JOIN inventory.resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
     LEFT JOIN inventory.tag_observations trusted
       ON (trusted.account,trusted.region,trusted.kind,trusted.id)=(i.a,i.r,i.k,i.id)
@@ -57,6 +59,21 @@ WITH input AS (
         observed_at=GREATEST(old.observed_at,EXCLUDED.observed_at),
         dedicated_sweep=CASE WHEN EXCLUDED.dedicated_scope IS NOT NULL THEN EXCLUDED.selected_sweep ELSE old.dedicated_sweep END,
         dedicated_coverage=CASE WHEN EXCLUDED.dedicated_scope IS NOT NULL THEN EXCLUDED.coverage ELSE old.dedicated_coverage END,
+        dedicated_observed_at=COALESCE(EXCLUDED.dedicated_observed_at,old.dedicated_observed_at,
+            CASE WHEN old.dedicated_scope=old.observation_scope
+                      AND old.dedicated_sweep=old.observation_sweep
+                      AND old.selected_source='dedicated'
+                      AND old.selected_sweep=old.dedicated_sweep
+                 THEN old.selected_observed_at END),
+        dedicated_last_complete_at=COALESCE(EXCLUDED.dedicated_last_complete_at,
+            CASE WHEN EXCLUDED.dedicated_scope IS NULL OR old.dedicated_scope=EXCLUDED.dedicated_scope
+                 THEN COALESCE(old.dedicated_last_complete_at,
+                     CASE WHEN old.dedicated_observed_at IS NULL AND old.dedicated_coverage='complete'
+                      AND old.dedicated_scope=old.observation_scope
+                      AND old.dedicated_sweep=old.observation_sweep
+                      AND old.selected_source='dedicated'
+                      AND old.selected_sweep=old.dedicated_sweep
+                     THEN old.last_complete_at END) END),
         dedicated_scope=CASE WHEN EXCLUDED.dedicated_scope IS NOT NULL THEN EXCLUDED.dedicated_scope ELSE old.dedicated_scope END,
         selected_source=EXCLUDED.selected_source,
         selected_observed_at=EXCLUDED.selected_observed_at,
@@ -237,15 +254,26 @@ pub(super) async fn persist<'a>(
 
 const FINISH: &str = "
     INSERT INTO inventory.tag_observations AS old
-    (account,region,kind,id,coverage,observed_at,dedicated_sweep,dedicated_coverage,selected_source,selected_observed_at,last_complete_at,selected_sweep,observation_scope,dedicated_scope,observation_sweep)
+    (account,region,kind,id,coverage,observed_at,dedicated_sweep,dedicated_coverage,selected_source,selected_observed_at,last_complete_at,selected_sweep,observation_scope,dedicated_scope,observation_sweep,
+     dedicated_observed_at,dedicated_last_complete_at)
 SELECT account,region,kind,id,$5,$6,$7,$5,'dedicated',$6,
-       CASE WHEN $5='complete' THEN $6 END,$7,$8,$8,$7 FROM inventory.resources
+       CASE WHEN $5='complete' THEN $6 END,$7,$8,$8,$7,$6,CASE WHEN $5='complete' THEN $6 END FROM inventory.resources
     WHERE (account,region,kind,id)=($1,$2,$3,$4) AND $8::bytea IS NOT NULL
 ON CONFLICT(account,region,kind,id) DO UPDATE SET
     coverage=EXCLUDED.coverage,
     observed_at=GREATEST(old.observed_at,EXCLUDED.observed_at),
     dedicated_sweep=EXCLUDED.dedicated_sweep,
     dedicated_coverage=EXCLUDED.dedicated_coverage,
+    dedicated_observed_at=EXCLUDED.dedicated_observed_at,
+    dedicated_last_complete_at=COALESCE(EXCLUDED.dedicated_last_complete_at,
+        CASE WHEN old.dedicated_scope=EXCLUDED.dedicated_scope
+             THEN COALESCE(old.dedicated_last_complete_at,
+                 CASE WHEN old.dedicated_observed_at IS NULL AND old.dedicated_coverage='complete'
+                  AND old.dedicated_scope=old.observation_scope
+                  AND old.dedicated_sweep=old.observation_sweep
+                  AND old.selected_source='dedicated'
+                  AND old.selected_sweep=old.dedicated_sweep
+                 THEN old.last_complete_at END) END),
     selected_source=EXCLUDED.selected_source,
     selected_observed_at=EXCLUDED.selected_observed_at,
     selected_sweep=EXCLUDED.selected_sweep,

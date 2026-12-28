@@ -81,6 +81,14 @@ async fn seen(pool: &PgPool) -> TestResult<Seen> {
     })
 }
 
+async fn dedicated_times(pool: &PgPool) -> TestResult<(i64, Option<i64>)> {
+    Ok(sqlx::query_as(
+        "SELECT dedicated_observed_at,dedicated_last_complete_at FROM inventory.tag_observations WHERE id='one'",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
 async fn baseline(store: &PgStore) -> TestResult {
     state::commit_resources(
         store,
@@ -450,6 +458,7 @@ async fn given_sequence_of_sweeps_when_dedicated_outcome_changes_then_each_sweep
         seen(&pool).await?,
         expected("complete", "complete", "s1", &[("owner", "d1")])
     );
+    assert_eq!(dedicated_times(&pool).await?, (101, Some(101)));
 
     sweep(
         &store,
@@ -464,6 +473,7 @@ async fn given_sequence_of_sweeps_when_dedicated_outcome_changes_then_each_sweep
         seen(&pool).await?,
         expected("complete", "complete", "s1", &[("owner", "i2")])
     );
+    assert_eq!(dedicated_times(&pool).await?, (101, Some(101)));
 
     sweep(
         &store,
@@ -478,6 +488,7 @@ async fn given_sequence_of_sweeps_when_dedicated_outcome_changes_then_each_sweep
         seen(&pool).await?,
         expected("failed", "failed", "s3", &[("owner", "i3")])
     );
+    assert_eq!(dedicated_times(&pool).await?, (301, Some(101)));
 
     sweep(
         &store,
@@ -492,6 +503,7 @@ async fn given_sequence_of_sweeps_when_dedicated_outcome_changes_then_each_sweep
         seen(&pool).await?,
         expected("complete", "failed", "s3", &[("owner", "i4")])
     );
+    assert_eq!(dedicated_times(&pool).await?, (301, Some(101)));
 
     sweep(
         &store,
@@ -506,6 +518,7 @@ async fn given_sequence_of_sweeps_when_dedicated_outcome_changes_then_each_sweep
         seen(&pool).await?,
         expected("complete", "complete", "s5", &[])
     );
+    assert_eq!(dedicated_times(&pool).await?, (501, Some(501)));
     Ok(())
 }
 
@@ -531,6 +544,8 @@ async fn later_dedicated_read_can_correct_or_fail_after_a_complete_read() -> Tes
             100,
         )
         .await?;
+        let complete_at = (coverage == TagCoverage::Complete).then_some(101);
+        assert_eq!(dedicated_times(&pool).await?, (101, complete_at));
         let retained = if coverage == TagCoverage::Complete {
             &new
         } else {
@@ -1921,5 +1936,60 @@ async fn stale_page_cannot_replace_newer_tags_and_recovery_is_key_local_after_re
     reopened.close().await;
     pool.close().await;
     database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn dedicated_completion_requires_matching_scope_and_verified_legacy_source() -> TestResult {
+    for (scope, source, expected_time) in [
+        (true, "dedicated", Some(100)),
+        (true, "inline", None),
+        (false, "dedicated", None),
+    ] {
+        let (database, store) = support::fixture().await?;
+        let pool = state::pool(&database).await?;
+        baseline(&store).await?;
+        commit_planned_tags(
+            &store,
+            "first",
+            vec![dedicated("one", TagCoverage::Complete, &[])?],
+            100,
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE inventory.tag_observations SET
+             dedicated_scope=CASE WHEN $1 THEN dedicated_scope ELSE 'other'::bytea END,
+             dedicated_observed_at=CASE WHEN $1 THEN NULL ELSE dedicated_observed_at END,
+             dedicated_last_complete_at=CASE WHEN $1 THEN NULL ELSE dedicated_last_complete_at END,
+             selected_source=$2 WHERE id='one'",
+        )
+        .bind(scope)
+        .bind(source)
+        .execute(&pool)
+        .await?;
+        state::commit_resources(
+            &store,
+            "inline",
+            vec![support::observation("one", "v2")?],
+            vec![snapshot("one", TagCoverage::Complete, &[])?],
+            150,
+        )
+        .await?;
+        if scope && source == "dedicated" {
+            assert_eq!(dedicated_times(&pool).await?, (100, Some(100)));
+        }
+        commit_planned_tags(
+            &store,
+            "second",
+            vec![dedicated("one", TagCoverage::Failed, &[])?],
+            200,
+        )
+        .await?;
+        assert_eq!(dedicated_times(&pool).await?, (200, expected_time));
+        pool.close().await;
+        store.close().await;
+        database.finish().await?;
+    }
     Ok(())
 }
