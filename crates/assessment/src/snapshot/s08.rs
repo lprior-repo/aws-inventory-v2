@@ -943,13 +943,14 @@ fn replace_file(
 }
 
 #[cfg(not(windows))]
-type DirectoryLock = ();
+struct DirectoryLock;
 #[cfg(windows)]
 type DirectoryLock = File;
 
 #[cfg(not(windows))]
 fn lock_directory(directory: &File, _: &Path) -> io::Result<DirectoryLock> {
-    directory.try_lock().map_err(io::Error::from)
+    directory.try_lock()?;
+    Ok(DirectoryLock)
 }
 
 #[cfg(windows)]
@@ -958,7 +959,7 @@ fn lock_directory(_: &File, parent: &Path) -> io::Result<DirectoryLock> {
 }
 
 #[cfg(not(windows))]
-fn unlock_directory(directory: &File, (): DirectoryLock) -> io::Result<()> {
+fn unlock_directory(directory: &File, _: DirectoryLock) -> io::Result<()> {
     directory.unlock()
 }
 
