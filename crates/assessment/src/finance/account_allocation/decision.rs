@@ -341,26 +341,11 @@ verus! {
     }
 }
 
-#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == category_rank_spec(category),
     result <= 7,
 ))]
-pub(super) fn category_rank(category: Category) -> u8 {
-    match category {
-        Category::Unclassified => 0,
-        Category::Usage => 1,
-        Category::Credit => 2,
-        Category::Refund => 3,
-        Category::Tax => 4,
-        Category::Fee => 5,
-        Category::Discount => 6,
-        Category::Commitment => 7,
-    }
-}
-
-#[cfg(not(inventory_verus))]
 #[cfg_attr(flux, flux::sig(fn(category: ChargeCategory[@c]) -> u8{v: 0 <= v && v <= 7}))]
 pub(super) fn category_rank(category: ChargeCategory) -> u8 {
     match category {
