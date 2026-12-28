@@ -1,9 +1,7 @@
 use inventory_assessment::finance::cur2_adapter::{
     Cur2AdapterError, Cur2ExportRow, RequiredField, adapt_cur2_row,
 };
-use inventory_assessment::finance::usage_estimate::{
-    Cur2UsageEstimateError, StorageRateMapping, estimate_cur2_storage,
-};
+use inventory_assessment::finance::usage_estimate::{StorageRateMapping, estimate_cur2_storage};
 use inventory_assessment::prices::p01::{
     Currency, DecimalScaled, Money, PriceError, Unit, UsageQuantity,
 };
@@ -573,10 +571,16 @@ fn cur2_storage_estimate_accepts_positive_subsecond_interval() {
     let subsecond_end = cur2_row("2026-01-15T00:00:00Z", "2026-01-15T00:00:00.500Z", "500");
     let observed = adapt_cur2_row(&subsecond_end).expect("subsecond usage interval is valid");
     let request = query(None, Some(&inclusion_evidence), &region);
-    assert!(!matches!(
-        estimate_cur2_storage(&observed, &index, request, mapping),
-        Err(Cur2UsageEstimateError::InvalidUsageEnd)
-    ));
+    let priced = estimate_cur2_storage(&observed, &index, request, mapping)
+        .expect("positive subsecond usage interval prices");
+    assert_eq!(
+        priced.observed_actual().usage_amount().scaled_units(),
+        5_000_000_000_000
+    );
+    assert_eq!(
+        priced.estimate().total(),
+        Money::new(615_000_000_000, Currency::USD)
+    );
 }
 
 #[test]
@@ -613,13 +617,6 @@ fn cur2_storage_price_uses_validated_actual_usage_and_rejects_bad_intervals() {
         recovered.estimate().total(),
         Money::new(615_000_000_000, Currency::USD)
     );
-    let subsecond_end = cur2_row("2026-01-15T00:00:00Z", "2026-01-15T00:00:00.500Z", "500");
-    let subsecond_observed =
-        adapt_cur2_row(&subsecond_end).expect("subsecond usage interval is valid");
-    assert!(!matches!(
-        estimate_cur2_storage(&subsecond_observed, &index, request, mapping),
-        Err(Cur2UsageEstimateError::InvalidUsageEnd)
-    ));
 }
 
 #[test]
