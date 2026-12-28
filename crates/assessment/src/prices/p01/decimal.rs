@@ -370,3 +370,38 @@ pub(crate) fn parse_units(bytes: &[u8]) -> Result<i128, DecimalError> {
     }
     Ok(units)
 }
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(crate) proof fn equal_digits_have_equal_bytes(
+        left: Seq<u8>, right: Seq<u8>, start: int, end: int,
+    )
+        requires
+            decimal_digits(left, start, end),
+            decimal_digits(right, start, end),
+            digits(left, start, end) == digits(right, start, end),
+        ensures
+            forall|i: int| start <= i < end ==> left[i] == right[i],
+        decreases end - start,
+    {
+        if start < end {
+            assert(48 <= left[end - 1] <= 57);
+            assert(48 <= right[end - 1] <= 57);
+            reveal_with_fuel(digits, 2);
+            assert(digits(left, start, end)
+                == 10 * digits(left, start, end - 1) + left[end - 1] as int - 48);
+            assert(digits(right, start, end)
+                == 10 * digits(right, start, end - 1) + right[end - 1] as int - 48);
+            assert(left[end - 1] == right[end - 1]);
+            assert(digits(left, start, end - 1) == digits(right, start, end - 1));
+            assert(decimal_digits(left, start, end - 1));
+            assert(decimal_digits(right, start, end - 1));
+            equal_digits_have_equal_bytes(left, right, start, end - 1);
+            assert forall|i: int| start <= i < end implies left[i] == right[i] by {
+                if i < end - 1 {
+                    assert(left[i] == right[i]);
+                }
+            }
+        }
+    }
+}

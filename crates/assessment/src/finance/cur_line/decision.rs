@@ -283,3 +283,101 @@ mod kani_proofs {
         kani::cover!(!valid && month == 13, "invalid month rejected");
     }
 }
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(crate) proof fn canonical_period_bytes_agree(left: Seq<u8>, right: Seq<u8>)
+        requires
+            left.len() == 7, right.len() == 7,
+            left[4] == 45, right[4] == 45,
+            decimal::decimal_digits(left, 0, 4),
+            decimal::decimal_digits(right, 0, 4),
+            decimal::decimal_digits(left, 5, 7),
+            decimal::decimal_digits(right, 5, 7),
+            decimal::digits(left, 0, 4) == decimal::digits(right, 0, 4),
+            decimal::digits(left, 5, 7) == decimal::digits(right, 5, 7),
+        ensures left == right,
+    {
+        decimal::equal_digits_have_equal_bytes(left, right, 0, 4);
+        decimal::equal_digits_have_equal_bytes(left, right, 5, 7);
+        assert forall|i: int| 0 <= i < 7 implies left[i] == right[i] by {
+            if i < 4 {
+                assert(left[i] == right[i]);
+            } else if i == 4 {
+                assert(left[i] == right[i]);
+            } else {
+                assert(left[i] == right[i]);
+            }
+        }
+        assert(left =~= right);
+    }
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(crate) proof fn canonical_period_str_agree(left: &str, right: &str)
+        requires
+            left.spec_bytes().len() == 7, right.spec_bytes().len() == 7,
+            left.spec_bytes()[4] == 45, right.spec_bytes()[4] == 45,
+            decimal::decimal_digits(left.spec_bytes(), 0, 4),
+            decimal::decimal_digits(right.spec_bytes(), 0, 4),
+            decimal::decimal_digits(left.spec_bytes(), 5, 7),
+            decimal::decimal_digits(right.spec_bytes(), 5, 7),
+            decimal::digits(left.spec_bytes(), 0, 4) == decimal::digits(right.spec_bytes(), 0, 4),
+            decimal::digits(left.spec_bytes(), 5, 7) == decimal::digits(right.spec_bytes(), 5, 7),
+        ensures
+            left.spec_bytes() == right.spec_bytes(),
+            left@ == right@,
+    {
+        canonical_period_bytes_agree(left.spec_bytes(), right.spec_bytes());
+        vstd::utf8::encode_utf8_decode_utf8(left@);
+        vstd::utf8::encode_utf8_decode_utf8(right@);
+        assert(left@ == right@);
+    }
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(crate) open spec fn period_parts_spec(bytes: Seq<u8>) -> Option<(u16, u8)> {
+        let year = decimal::digits(bytes, 0, 4);
+        let month = decimal::digits(bytes, 5, 7);
+        if bytes.len() == 7 && bytes[4] == 45
+            && decimal::decimal_digits(bytes, 0, 4)
+            && decimal::decimal_digits(bytes, 5, 7)
+            && 1 <= year <= 9999 && 1 <= month <= 12 {
+            Some((year as u16, month as u8))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) proof fn canonical_period_parts_agree(left: &str, right: &str)
+        requires
+            period_parts_spec(left.spec_bytes()).is_some(),
+            period_parts_spec(left.spec_bytes()) == period_parts_spec(right.spec_bytes()),
+        ensures
+            left.spec_bytes() == right.spec_bytes(),
+            left@ == right@,
+    {
+        canonical_period_str_agree(left, right);
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == period_parts_spec(bytes@)))]
+#[cfg_attr(flux, flux::sig(fn(bytes: &[u8][@n]) -> Option<(u16{y: 1 <= y && y <= 9999}, u8{m: 1 <= m && m <= 12})>{p: p => n == 7}))]
+pub(super) fn period_parts(bytes: &[u8]) -> Option<(u16, u8)> {
+    let separator = *bytes.get(4)?;
+    if !period_syntax_valid(bytes.len(), separator) {
+        return None;
+    }
+    let year = period_number(bytes, 0, 4)?;
+    let month = period_number(bytes, 5, 7)?;
+    let Ok(month) = u8::try_from(month) else {
+        return None;
+    };
+    if !month_valid(year, month) {
+        return None;
+    }
+    Some((year, month))
+}

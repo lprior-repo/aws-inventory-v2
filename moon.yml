@@ -236,6 +236,27 @@ tasks:
     options:
       cache: false
 
+  formal-aib13-canonical-period:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aib13-canonical-period]
+    inputs:
+      - specs/checks/Cargo.toml
+      - specs/checks/Cargo.lock
+      - specs/checks/src/aib13_canonical_period.rs
+      - specs/verus/proofAssessmentAib13CanonicalPeriod.rs
+      - specs/flux/proofAssessmentAib13CanonicalPeriod.rs
+      - crates/assessment/src/finance/cur_line/decision.rs
+      - crates/assessment/src/prices/p01/decision.rs
+      - crates/assessment/src/prices/p01/decimal.rs
+      - crates/assessment/src/prices/p01/hourly.rs
+      - '$VERUS_BIN'
+      - '$VERUS_RUSTUP_HOME'
+      - '$FLUX_SYSROOT'
+      - '$FLUX_RUSTUP_HOME'
+    options:
+      cache: false
+      runInCI: false
+      shell: false
+
   formal-aiwec206-flux:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, aiwec206-flux]
     options:
