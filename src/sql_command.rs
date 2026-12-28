@@ -4,7 +4,8 @@ use crate::cli::SqlArgs;
 use anyhow::Context;
 use inventory_engine::sql::{Bounds, ReaderUrl, SqlError, validate};
 
-const DEFAULT_SQL: &str = "SELECT name, kind, region, id FROM inventory.resources ORDER BY account, region, kind, id";
+const DEFAULT_SQL: &str =
+    "SELECT name, kind, region, id FROM inventory.resources ORDER BY account, region, kind, id";
 const DEFAULT_ROWS: usize = 50;
 
 #[tracing::instrument(skip_all)]
