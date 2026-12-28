@@ -5,17 +5,25 @@ pub fn short_name<'a>(name: &'a str, id: &'a str) -> &'a str {
 }
 
 fn arn_tail(value: &str) -> Option<&str> {
-    let resource = value.strip_prefix("arn:")?.splitn(5, ':').nth(4)?;
+    let mut fields = value.strip_prefix("arn:")?.splitn(5, ':');
+    let service = fields.nth(1)?;
+    let resource = fields.nth(2)?;
     let resource = resource.strip_suffix(":*").unwrap_or(resource);
     let resource = resource.trim_end_matches('/');
     let resource = match resource.rsplit_once(':') {
-        Some((head, tail)) if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) => head,
+        Some((head, tail))
+            if (head.contains(':') || head.contains('/'))
+                && !tail.is_empty()
+                && tail.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            head
+        }
         _ => resource,
     };
     let mut segments = resource.rsplit('/').filter(|segment| !segment.is_empty());
     let last = segments.next().unwrap_or(resource);
     let last = match segments.next() {
-        Some(previous) if generated_hex(last) => previous,
+        Some(previous) if service == "elasticloadbalancing" && generated_hex(last) => previous,
         _ => last,
     };
     let tail = last
@@ -111,6 +119,30 @@ mod tests {
         let mut out = String::new();
         write_friendly_kind(value, &mut out);
         out
+    }
+
+    #[test]
+    fn numeric_and_hex_resource_names_remain_distinct_from_arn_qualifiers() {
+        for (arn, expected) in [
+            (
+                "arn:aws:lambda:us-east-1:123456789012:function:1234",
+                "1234",
+            ),
+            (
+                "arn:aws:lambda:us-east-1:123456789012:function:1234:5",
+                "1234",
+            ),
+            (
+                "arn:aws:cloudwatch:us-east-1:123456789012:alarm:1234",
+                "1234",
+            ),
+            (
+                "arn:aws:iam::123456789012:role/team/abc123def456",
+                "abc123def456",
+            ),
+        ] {
+            assert_eq!(short_name("", arn), expected);
+        }
     }
 
     #[test]
