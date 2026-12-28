@@ -6,8 +6,8 @@ mod success;
 mod unobserved;
 
 pub(in crate::inventory::postgres) use retained_history::{
-    record_legacy_plan_start, record_plan_start, record_terminal, validate_legacy_plan_start,
-    validate_plan_start,
+    close_superseded, record_legacy_plan_start, record_plan_start, record_terminal,
+    validate_legacy_plan_start, validate_plan_start,
 };
 
 use super::{PgStore, outbox};

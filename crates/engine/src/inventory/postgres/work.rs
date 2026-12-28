@@ -53,6 +53,7 @@ impl PgStore {
             seed::validate_terminal_history(&mut tx, first.sweep(), batch).await?;
         }
         let observed_at = now()?;
+        completion::close_superseded(&mut tx, first.sweep(), observed_at).await?;
         for batch in works.chunks(SEED_CHUNK) {
             seed::insert_mode(&mut tx, first.sweep(), batch, observed_at, mode).await?;
         }
