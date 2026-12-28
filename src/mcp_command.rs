@@ -338,34 +338,41 @@ async fn search_reader(
 ) -> Result<Value, String> {
     check_active(cancel)?;
     let query = reader.prepare(spec).map_err(|error| error.to_string())?;
-    let page = reader
-        .live_page(
-            &query,
-            after,
-            PageBudget {
-                max_rows: u16::try_from(budget.max_rows).map_err(|error| error.to_string())?,
-                max_bytes: budget.max_bytes,
-            },
-            cancel,
-        )
-        .await
-        .map_err(|error| error.to_string())?;
-    check_active(cancel)?;
-    let evidence_ids = page
-        .rows
-        .iter()
-        .map(|row| row.key.id.as_str())
-        .collect::<Vec<_>>();
-    let response = json!({
-        "status": if page.next.is_some() { "truncated" } else { "complete" },
-        "as_of": {"kind":"current_read_snapshot"},
-        "query_digest": query.fingerprint(),
-        "contract": page.contract,
-        "evidence_ids": evidence_ids,
-        "rows": page.rows,
-        "next": page.next,
-    });
-    Ok(response)
+    let mut max_rows = u16::try_from(budget.max_rows).map_err(|error| error.to_string())?;
+    loop {
+        let page = reader
+            .live_page(
+                &query,
+                after,
+                PageBudget {
+                    max_rows,
+                    max_bytes: budget.max_bytes,
+                },
+                cancel,
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        check_active(cancel)?;
+        let returned = page.rows.len();
+        let evidence_ids = page
+            .rows
+            .iter()
+            .map(|row| row.key.id.as_str())
+            .collect::<Vec<_>>();
+        let response = json!({
+            "status": if page.next.is_some() { "truncated" } else { "complete" },
+            "as_of": {"kind":"current_read_snapshot"},
+            "query_digest": query.fingerprint(),
+            "contract": page.contract,
+            "evidence_ids": evidence_ids,
+            "rows": page.rows,
+            "next": page.next,
+        });
+        if returned <= 1 || fits_result_bytes(&response, budget.max_bytes) {
+            return Ok(response);
+        }
+        max_rows = u16::try_from(returned / 2).map_err(|error| error.to_string())?;
+    }
 }
 
 async fn history(
@@ -647,11 +654,12 @@ async fn expand_path_frontier(
                 if visited.contains(&neighbor_key) {
                     continue;
                 }
-                if steps.len() >= budget.max_rows.saturating_add(1)
-                    || edges.len() >= budget.max_rows
+                if &neighbor_key != target
+                    && (steps.len() >= budget.max_rows.saturating_add(1)
+                        || edges.len() >= budget.max_rows)
                 {
                     incomplete = true;
-                    break;
+                    continue;
                 }
                 let edge_index = edges.len();
                 edges.push(edge.clone());
@@ -865,6 +873,15 @@ fn enforce_result_bytes(value: Value, maximum: usize) -> Result<Value, String> {
     }
 }
 
+fn fits_result_bytes(value: &Value, maximum: usize) -> bool {
+    let mut counter = BoundedSize {
+        bytes: 0,
+        maximum,
+        exceeded: false,
+    };
+    serde_json::to_writer(&mut counter, value).is_ok()
+}
+
 struct BoundedSize {
     bytes: usize,
     maximum: usize,
@@ -1059,6 +1076,86 @@ mod tests {
             "{value}"
         );
         assert_eq!(value["path"].as_array().map(Vec::len), Some(2), "{value}");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_target_beyond_the_row_limit_on_the_first_node_is_still_found() -> Result<(), String>
+    {
+        let a = graph_node("a");
+        let target = graph_node("target");
+        let mut store = FrontierFake {
+            edges: vec![
+                graph_edge(&a, &graph_node("n1")),
+                graph_edge(&a, &graph_node("n2")),
+                graph_edge(&a, &target),
+            ],
+        };
+        let budget = q09::ToolBudget {
+            max_rows: 1,
+            ..q09::ToolBudget::named_query_default()
+        };
+        let value = walk_path(
+            &mut store,
+            &a.resource_key().map_err(|error| error.to_string())?,
+            &target.resource_key().map_err(|error| error.to_string())?,
+            budget,
+            &CancellationToken::new(),
+        )
+        .await?;
+        assert_eq!(value["path"].as_array().map(Vec::len), Some(1), "{value}");
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn a_search_page_larger_than_the_byte_budget_is_shortened_and_continued()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let fixture = read_support::Fixture::empty().await?;
+        let ids = ["one", "two", "three", "four"];
+        for (commit, (id, at)) in ["a", "b", "c", "d"]
+            .into_iter()
+            .zip(ids.into_iter().zip([10_i64, 20, 30, 40]))
+        {
+            fixture
+                .commit(commit, "111111111111", "global", 0, &[id], at)
+                .await?;
+        }
+        let reader = Reader::open(fixture.url(), ReaderOptions::default()).await?;
+        let cancel = CancellationToken::new();
+        let full = search_reader(
+            &reader,
+            QuerySpec::default(),
+            None,
+            q09::ToolBudget::search_default(),
+            &cancel,
+        )
+        .await?;
+        let budget = q09::ToolBudget {
+            max_bytes: serde_json::to_vec(&full)?.len().saturating_sub(1),
+            ..q09::ToolBudget::search_default()
+        };
+        let mut seen = 0_usize;
+        let mut after = None;
+        for _ in 0..ids.len() {
+            let page = search_reader(
+                &reader,
+                QuerySpec::default(),
+                after.as_ref(),
+                budget,
+                &cancel,
+            )
+            .await?;
+            let page = enforce_result_bytes(page, budget.max_bytes)?;
+            seen = seen.saturating_add(page["rows"].as_array().map_or(0, Vec::len));
+            match page["next"].as_str() {
+                Some(token) => after = Some(Cursor::parse(token)?),
+                None => break,
+            }
+        }
+        assert_eq!(seen, ids.len());
+        reader.close().await;
+        fixture.finish().await?;
         Ok(())
     }
 

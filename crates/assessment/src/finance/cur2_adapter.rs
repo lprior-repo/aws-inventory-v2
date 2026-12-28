@@ -330,6 +330,9 @@ pub mod reservation {
                 | "Amazon OpenSearch Service"
                 | "Amazon Elasticsearch Service",
             ) => resource.strip_prefix("reservedInstance/").is_some_and(uuid),
+            ("memorydb", "memorydb" | "AmazonMemoryDB" | "Amazon MemoryDB") => resource
+                .strip_prefix("reservednode/")
+                .is_some_and(named_id),
             _ => false,
         }
     }
@@ -431,6 +434,11 @@ pub mod reservation {
                     "arn:aws:es:eu-central-1:123456789012:reservedInstance/\
                      438012d3-4052-4cc7-b2e3-8d3372e0e706",
                 ),
+                (
+                    "us-east-1",
+                    &["memorydb", "AmazonMemoryDB", "Amazon MemoryDB"],
+                    "arn:aws:memorydb:us-east-1:123456789012:reservednode/ri-2026-12-01",
+                ),
             ];
             for &(region, services, arn) in cases {
                 for &service in services {
@@ -470,6 +478,10 @@ pub mod reservation {
                 (
                     "redshift",
                     "arn:aws:redshift:us-east-1:123456789012:reservednode:ri-123",
+                ),
+                (
+                    "memorydb",
+                    "arn:aws:memorydb:us-east-1:123456789012:reservednode/*",
                 ),
                 (
                     "es",
