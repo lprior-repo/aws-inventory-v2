@@ -379,6 +379,29 @@ async fn roots_match(
     .await?)
 }
 
+pub(in crate::inventory::postgres) async fn close_superseded(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    at: i64,
+) -> Result<(), StoreError> {
+    let superseded: Vec<String> = sqlx::query_scalar(
+        "SELECT older.sweep_id FROM inventory.retained_sweeps current \
+         JOIN inventory.retained_sweeps older \
+           ON older.account=current.account AND older.partition=current.partition \
+              AND older.sequence<current.sequence \
+         WHERE current.sweep_id=$1 AND NOT older.terminalized \
+           AND NOT EXISTS(SELECT 1 FROM inventory.work_queue w WHERE w.sweep_id=older.sweep_id) \
+         ORDER BY older.sequence",
+    )
+    .bind(sweep.as_str())
+    .fetch_all(&mut **tx)
+    .await?;
+    for older in superseded {
+        record_terminal(tx, &SweepId::new(older)?, at).await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn authority_prefix(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,

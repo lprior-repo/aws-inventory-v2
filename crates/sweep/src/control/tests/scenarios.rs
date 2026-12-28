@@ -5,7 +5,11 @@ use aws_credential_types::{
     provider::{ProvideCredentials, SharedCredentialsProvider, future},
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry};
+use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
+use inventory_engine::inventory::{
+    DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId, SweepPartition, SweepPlan,
+    SweepSelection, SweepSelectionMode, WorkSpec,
+};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -61,6 +65,55 @@ async fn complete_unfiltered_sweeps_retire_vanished_resources_but_filtered_sweep
             .iter()
             .any(|resource| resource.key.id.as_str().ends_with("queue-one"))
     );
+    store.close().await;
+    database.finish().await?;
+    environment.peer.stop().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn a_sweep_abandoned_before_seeding_does_not_block_later_retirement() -> TestResult {
+    let vanished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let environment = Environment::new(peer::Mode::Vanishing(vanished.clone())).await?;
+    let (store, database) = environment.store().await?;
+    environment.run_unfiltered(&store).await?;
+
+    let account = AccountId::parse("123456789012")?;
+    let selection = SweepSelection::from_dimensions(
+        SweepSelectionMode::Full,
+        account.clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &[],
+    )?;
+    let root = ScopeKey::new(
+        account.clone(),
+        Region::parse("us-east-1")?,
+        ServiceId::parse("sqs")?,
+        OperationId::parse("ListQueues")?,
+        None,
+    )?;
+    let digest = *inventory_engine::inventory::InventoryStore::registry(&store).digest();
+    let plan = SweepPlan::new(selection, digest, [&root])?;
+    let abandoned = SweepId::new("abandoned-before-seeding".to_owned())?;
+    store
+        .create_sweep_manifest_with_plan(&abandoned, &account, &plan)
+        .await?;
+
+    vanished.store(true, std::sync::atomic::Ordering::Release);
+    for still_listed in [true, false] {
+        let summary = environment.run_unfiltered(&store).await?;
+        assert_eq!(summary.work_remaining, 0);
+        let after = crate::test_store::projection_resources(&store, None, 32).await?;
+        assert_eq!(
+            after
+                .iter()
+                .any(|resource| resource.key.id.as_str().ends_with("queue-one")),
+            still_listed
+        );
+    }
+    let late = WorkSpec::new(abandoned, root, None, Vec::new())?;
+    assert!(store.seed_works(&[late]).await.is_err());
     store.close().await;
     database.finish().await?;
     environment.peer.stop().await
