@@ -365,6 +365,7 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == period_parts_spec(bytes@)))]
+#[cfg_attr(flux, flux::sig(fn(bytes: &[u8][@n]) -> Option<(u16{y: 1 <= y && y <= 9999}, u8{m: 1 <= m && m <= 12})>{p: p => n == 7}))]
 pub(super) fn period_parts(bytes: &[u8]) -> Option<(u16, u8)> {
     let separator = *bytes.get(4)?;
     if !period_syntax_valid(bytes.len(), separator) {
