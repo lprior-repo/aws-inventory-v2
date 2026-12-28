@@ -425,7 +425,9 @@ cargo run -p cmdb-ui -- --database-env INVENTORY_POSTGRES_URL
 
 `--database URL` takes the connection string directly, and `--database-env NAME` reads it from an environment variable. `--help` lists the remaining options.
 
-The viewer has these views: Inventory, Estate, Overview, Collection status, Relationships, Configuration and Saved views.
+Set `CMDB_UI_START_VIEW=overview` to open the dashboard on launch. The default view is Inventory. Select a resource kind, region or account in Overview to drill down into Inventory. Return to Overview to narrow the selection further or use **Clear filters** to restore the full deployment view. Collection status includes every stored record, including those excluded from deployment counts.
+
+The viewer also includes Estate, Ontology, Relationships, Configuration and Saved views.
 
 Keys: Ctrl+K (or the logo key with K) focuses resource search, and Ctrl+P opens the command palette. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row.
 

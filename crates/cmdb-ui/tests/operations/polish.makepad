@@ -39,6 +39,11 @@ click path=overview_kind_0
 expect_text path=inventory_workspace_title "Inventory"
 expect_text path=table_status "1,201 of 1,206 deployed"
 snapshot polish-drill
+click path=overview_tab
+expect_text path=overview_total "1,201"
+click path=overview_reset
+expect_text path=overview_total "1,206"
+click path=table_tab
 click path=all_button
 key p ctrl
 text "overview"

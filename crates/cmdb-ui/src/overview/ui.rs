@@ -144,15 +144,19 @@ script_mod! {
         View{
             width: Fill height: Fit
             flow: Down spacing: 4
-            Label{
-                width: Fill height: Fit
-                text: "Overview"
-                draw_text.color: mod.tokens.text
-                draw_text.text_style: theme.font_title_m
+            View{
+                width: Fill height: Fit flow: Right align: Align{y: 0.5}
+                Label{
+                    width: Fill height: Fit
+                    text: "Overview"
+                    draw_text.color: mod.tokens.text
+                    draw_text.text_style: theme.font_title_m
+                }
+                overview_reset := ButtonFlatter{width: Fit height: 28 text: "Clear filters"}
             }
             Label{
                 width: Fill height: Fit
-                text: "Loaded resources by account, region and kind. Select a row to open it in Inventory."
+                text: "Select a kind, account or region to filter Inventory. Collection status shows all stored records."
                 draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_body_s
             }
@@ -163,12 +167,12 @@ script_mod! {
             View{
                 width: Fill height: Fit
                 flow: Right spacing: 10
-                OverviewCard{OverviewCardHead{mod.widgets.IconCube{} OverviewCardCaption{text: "RESOURCES"}} overview_total := OverviewCardValue{}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconCube{} OverviewCardCaption{text: "DEPLOYED"}} overview_total := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconStack{} OverviewCardCaption{text: "ACCOUNTS"}} overview_accounts := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconPin{} OverviewCardCaption{text: "REGIONS"}} overview_regions := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconGrid{} OverviewCardCaption{text: "KINDS"}} overview_kinds := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconTag{} OverviewCardCaption{text: "UNTAGGED"}} overview_untagged := OverviewCardValue{}}
-                OverviewCard{OverviewCardHead{mod.widgets.IconUnlink{} OverviewCardCaption{text: "ISOLATED · ESTATE"}} overview_isolated := OverviewCardValue{text: "—"}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconUnlink{} OverviewCardCaption{text: "ISOLATED · ALL RECORDS"}} overview_isolated := OverviewCardValue{text: "—"}}
             }
             overview_empty := Label{
                 width: Fill height: Fit visible: false

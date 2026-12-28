@@ -324,7 +324,10 @@ impl App {
             } else {
                 false
             };
-        if self.ui.button(cx, ids!(all_button)).clicked(actions) || cleared_from_empty {
+        if self.ui.button(cx, ids!(all_button)).clicked(actions)
+            || self.ui.button(cx, ids!(overview_reset)).clicked(actions)
+            || cleared_from_empty
+        {
             self.reset_filters(cx);
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
@@ -607,6 +610,9 @@ impl App {
             self.start_frame_recorder();
             self.start_frame_harness(cx);
             self.start_worker(cx);
+            if std::env::var("CMDB_UI_START_VIEW").as_deref() == Ok("overview") {
+                self.set_view_mode(cx, ViewMode::Overview);
+            }
         }
         if matches!(event, Event::Signal) {
             self.drain_worker(cx);
