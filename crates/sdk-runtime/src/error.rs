@@ -306,6 +306,7 @@ fn aws_service_error_message(kind: SdkErrorKind, code: &str, message: Option<&st
     let class = match normalized_code(code) {
         "ExpiredToken" | "ExpiredTokenException" | "TokenExpired" => "ExpiredToken",
         "ExpiredSignature" => "ExpiredSignature",
+        "RequestExpired" => "RequestExpired",
         _ => match kind {
             SdkErrorKind::Throttled => "Throttle",
             SdkErrorKind::Transient => "Retryable",
@@ -631,7 +632,13 @@ fn classify(status: Option<StatusCode>, code: Option<&str>) -> SdkErrorKind {
             | "UnknownService"
             | "UnknownEndpoint",
         ) => return SdkErrorKind::UnsupportedType,
-        Some("ExpiredToken" | "ExpiredTokenException" | "TokenExpired" | "ExpiredSignature") => {
+        Some(
+            "ExpiredToken"
+            | "ExpiredTokenException"
+            | "TokenExpired"
+            | "ExpiredSignature"
+            | "RequestExpired",
+        ) => {
             return SdkErrorKind::Transient;
         }
         Some(code) if TRANSIENT_ERRORS.contains(&code) => return SdkErrorKind::Transient,

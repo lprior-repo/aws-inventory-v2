@@ -17,7 +17,9 @@ const TABLES_READY: &str = "SELECT \
     AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
         AND attname='authority_generation' AND NOT attisdropped) \
     AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.retained_sweep_lineages') \
-        AND attname='history_trusted' AND NOT attisdropped)";
+        AND attname='history_trusted' AND NOT attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.sweeps') \
+        AND attname='resources_observed_distinct' AND NOT attisdropped)";
 
 pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
     if sqlx::query_scalar::<_, bool>(TABLES_READY)
@@ -39,7 +41,9 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         return Ok(());
     }
     sqlx::raw_sql(
-        "CREATE TABLE IF NOT EXISTS inventory.retained_sweep_lineages( \
+        "ALTER TABLE inventory.sweeps \
+            ADD COLUMN IF NOT EXISTS resources_observed_distinct bigint NOT NULL DEFAULT -1; \
+         CREATE TABLE IF NOT EXISTS inventory.retained_sweep_lineages( \
             account text NOT NULL, \
             partition text NOT NULL, \
             last_sequence bigint NOT NULL CHECK(last_sequence>=0), \
