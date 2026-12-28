@@ -2,6 +2,8 @@
 
 use vstd::prelude::*;
 
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/wrds06.rs"]
 mod wrds06;
 #[cfg(inventory_verus)]

@@ -1,3 +1,4 @@
+use super::micros;
 pub mod checks;
 mod flux_core;
 #[cfg(not(inventory_verus))]

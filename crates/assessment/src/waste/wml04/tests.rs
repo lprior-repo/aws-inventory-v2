@@ -646,3 +646,44 @@ fn threshold_decision_is_exclusive() {
         Classification::BelowThreshold { delta: -1 }
     );
 }
+
+#[test]
+fn gpu_overflow_before_division_is_not_assessed() {
+    let e = gpu_evidence(0, i128::MAX / 100 + 1, 100, 0);
+    assert_eq!(
+        classify(CheckId::GpuInferenceHeadroom, e, resolved(), THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    );
+}
+
+#[test]
+fn validation_precedence_orders_identity_before_quantity_and_rate() {
+    let mut e = gpu_evidence(-1, 744, 90, 0);
+    e.deployed_resource_digest = None;
+    assert_eq!(
+        classify(CheckId::GpuInferenceHeadroom, e, missing(), THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+    );
+
+    e.deployed_resource_digest = Some([7; 32]);
+    assert_eq!(
+        classify(CheckId::GpuInferenceHeadroom, e, missing(), THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
+fn threshold_classification_nonpositive_equality_is_not_priced() {
+    assert_eq!(
+        threshold_classification(0, 0),
+        Classification::BelowThreshold { delta: 0 }
+    );
+    assert_eq!(
+        threshold_classification(-1, -1),
+        Classification::BelowThreshold { delta: -1 }
+    );
+    assert_eq!(
+        threshold_classification(1, 0),
+        Classification::Priced { monthly_savings: 1 }
+    );
+}

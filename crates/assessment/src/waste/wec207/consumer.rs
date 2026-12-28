@@ -1,53 +1,24 @@
-use crate::evidence::view::{AssessmentView, FindingView};
-use crate::report::redaction::ShareSafeReport;
-use crate::waste::wec_wml_shared::{
-    ProjectionPolicy, SavingsProjectionError as SharedSavingsProjectionError,
-};
+use crate::evidence::view::FindingView;
+use crate::waste::wec_wml_shared::{self, ProjectionPolicy};
 
 use super::{CheckId, Classification, NotAssessedReason};
 
-pub type SavingsProjectionError = SharedSavingsProjectionError<Classification>;
-
-struct Policy;
+wec_wml_shared::ec2_projection_api!();
 
 impl ProjectionPolicy for Policy {
-    type Check = CheckId;
-    type Classification = Classification;
-    type Evidence = super::WorkloadEvidence;
-    type Rate = super::OnDemandRate;
-
-    fn finding_rule_id(check: Self::Check) -> &'static [u8] {
-        check.finding_rule_id()
-    }
-
-    fn pre_classify(
-        _check: Self::Check,
-        _finding: FindingView<'_>,
-        _evidence: Self::Evidence,
-    ) -> Result<(), SharedSavingsProjectionError<Self::Classification>> {
-        Ok(())
-    }
-
-    fn classify(
-        check: Self::Check,
-        evidence: Self::Evidence,
-        rate: Self::Rate,
-        threshold: i128,
-    ) -> Self::Classification {
-        super::classify(check, evidence, rate, threshold)
-    }
+    wec_wml_shared::ec2_projection_methods!();
 
     fn priced_monthly_savings(
         _check: Self::Check,
         classification: Self::Classification,
         finding: FindingView<'_>,
         evidence: Self::Evidence,
-    ) -> Result<i128, SharedSavingsProjectionError<Self::Classification>> {
+    ) -> Result<i128, SavingsProjectionError> {
         let Classification::Priced { monthly_savings } = classification else {
-            return Err(SharedSavingsProjectionError::NotPriced(classification));
+            return Err(SavingsProjectionError::NotPriced(classification));
         };
         if evidence.deployed_resource_digest != Some(*finding.resource().digest().as_bytes()) {
-            return Err(SharedSavingsProjectionError::NotPriced(
+            return Err(SavingsProjectionError::NotPriced(
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
             ));
         }
@@ -57,7 +28,7 @@ impl ProjectionPolicy for Policy {
     fn required_quantity_hours(
         check: Self::Check,
         evidence: Self::Evidence,
-    ) -> Result<Option<i128>, SharedSavingsProjectionError<Self::Classification>> {
+    ) -> Result<Option<i128>, SavingsProjectionError> {
         Ok(match check {
             CheckId::OffHoursNonprodRuntime => evidence
                 .observed_running_hours
@@ -66,63 +37,6 @@ impl ProjectionPolicy for Policy {
             CheckId::UnmatchedReservedInstance => evidence.observed_running_hours,
         })
     }
-
-    fn is_bound_to(
-        rate: Self::Rate,
-        check: Self::Check,
-        finding: FindingView<'_>,
-        required_quantity_hours: Option<i128>,
-        instance_type_digest: Option<[u8; 32]>,
-    ) -> bool {
-        rate.is_bound_to(
-            check,
-            finding,
-            required_quantity_hours,
-            instance_type_digest,
-        )
-    }
-
-    fn instance_type_digest(evidence: Self::Evidence) -> Option<[u8; 32]> {
-        evidence.instance_type_digest
-    }
-
-    fn missing_rate_binding() -> Self::Classification {
-        Classification::NotAssessed(NotAssessedReason::MissingRateBinding)
-    }
-}
-
-pub fn project_savings_batch(
-    view: &AssessmentView<'_>,
-    safe_report: &ShareSafeReport<'_>,
-    rows: &[(
-        CheckId,
-        FindingView<'_>,
-        super::WorkloadEvidence,
-        super::OnDemandRate,
-        i128,
-    )],
-) -> Result<String, SavingsProjectionError> {
-    crate::waste::wec_wml_shared::project_savings_batch::<Policy>(view, safe_report, rows)
-}
-
-pub fn project_savings_row(
-    check: CheckId,
-    view: &AssessmentView<'_>,
-    safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
-    evidence: super::WorkloadEvidence,
-    rate: super::OnDemandRate,
-    threshold: i128,
-) -> Result<String, SavingsProjectionError> {
-    crate::waste::wec_wml_shared::project_savings_row::<Policy>(
-        check,
-        view,
-        safe_report,
-        finding,
-        evidence,
-        rate,
-        threshold,
-    )
 }
 
 #[cfg(test)]

@@ -1,3 +1,6 @@
+use super::hourly::{HourlyRate, SavingsDelta, SavingsThreshold};
+#[cfg(inventory_verus)]
+pub(crate) use super::micros::truncated_micros_spec;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -24,10 +27,7 @@ impl CheckId {
     }
 
     pub const fn finding_rule_id(&self) -> &'static [u8] {
-        match self {
-            CheckId::OffHoursNonprodRuntime => b"wec207.off_hours_nonprod_runtime",
-            CheckId::UnmatchedReservedInstance => b"wec207.unmatched_reserved_instance",
-        }
+        self.as_str().as_bytes()
     }
 }
 
@@ -53,24 +53,7 @@ pub struct WorkloadEvidence {
 }
 
 #[cfg(not(inventory_verus))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct RateBinding {
-    pub resource_digest: [u8; 32],
-    pub stable_id: [u8; 32],
-    pub evidence_reference: [u8; 32],
-    pub period: u64,
-    pub region_digest: [u8; 32],
-    pub sku_digest: [u8; 32],
-    pub effective_date: crate::prices::p01::PriceDate,
-    pub currency: crate::prices::p01::Currency,
-    pub source_region_digest: [u8; 32],
-    pub source_partition: inventory_fleet_core::Partition,
-    pub source_date: crate::prices::p01::PriceDate,
-    pub source_sha256: [u8; 32],
-    pub quantity_scaled: i128,
-    pub instance_type_digest: [u8; 32],
-    pub usd_scaled_per_hour: i128,
-}
+use super::RateBinding;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,15 +147,6 @@ pub open spec fn off_hours_delta_spec(hours: int, window: int, rate: int) -> int
 
 pub open spec fn unmatched_delta_spec(hours: int, rate: int) -> int {
     hours * rate
-}
-
-pub open spec fn truncated_micros_spec(raw: int) -> int {
-    if raw >= 0int {
-        raw / 10_000int
-    } else {
-        0int - ((0int - (raw + 1int)) / 10_000int)
-            - (if (0int - (raw + 1int)) % 10_000int == 9_999int { 1int } else { 0int })
-    }
 }
 
 pub open spec fn threshold_classification_spec(delta: i128, threshold: i128) -> Classification {
@@ -342,26 +316,14 @@ fn quantities_are_invalid(e: WorkloadEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == resolved_rate_spec(rate),
-))]
-fn resolved_rate(rate: OnDemandRate) -> Option<i128> {
-    match rate.usd_scaled_per_hour {
-        Some(r) if r >= 0 => Some(r),
-        _ => None,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
-        Classification::Priced {
-            monthly_savings: delta,
-        }
-    } else {
-        Classification::BelowThreshold { delta }
+    match SavingsDelta(delta).priced(SavingsThreshold(threshold)) {
+        Some(amount) => Classification::Priced {
+            monthly_savings: amount.get(),
+        },
+        None => Classification::BelowThreshold { delta },
     }
 }
 
@@ -380,11 +342,11 @@ pub fn classify(
     } else if quantities_are_invalid(e) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {
-        match resolved_rate(rate) {
+        match HourlyRate::resolve(rate.usd_scaled_per_hour) {
             None => Classification::NotAssessed(NotAssessedReason::MissingOnDemandRate),
-            Some(monthly) => match check {
-                CheckId::OffHoursNonprodRuntime => classify_off_hours(e, monthly, threshold),
-                CheckId::UnmatchedReservedInstance => classify_unmatched(e, monthly, threshold),
+            Some(hourly) => match check {
+                CheckId::OffHoursNonprodRuntime => classify_off_hours(e, hourly, threshold),
+                CheckId::UnmatchedReservedInstance => classify_unmatched(e, hourly, threshold),
             },
         }
     }
@@ -402,70 +364,57 @@ fn checked_excess_hours(hours: i128, window: i128) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == checked_rate_delta_spec(excess_hours, rate),
+    result == match hours.checked_mul(rate.scaled()) {
+        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        Some(raw) => threshold_classification_spec(truncated_micros_spec(raw as int) as i128, threshold),
+    },
 ))]
-fn checked_rate_delta(excess_hours: i128, rate: i128) -> Option<i128> {
-    #[cfg(inventory_verus)]
-    proof! { reveal(checked_rate_delta_spec); }
-    excess_hours.checked_mul(rate)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_off_hours_spec(e, rate, threshold),
-))]
-fn classify_off_hours(e: WorkloadEvidence, rate: i128, threshold: i128) -> Classification {
-    match e.workload_class {
-        WorkloadClass::NonProduction => match e.observed_running_hours {
-            None => Classification::NotAssessed(NotAssessedReason::MissingRunningHours),
-            Some(hours) => match e.lookback_hours {
-                None => Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
-                Some(lookback) => {
-                    if e.instance_type_digest.is_none() {
-                        Classification::NotAssessed(NotAssessedReason::MissingInstanceType)
-                    } else if hours > lookback {
-                        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                    } else {
-                        match e.scheduled_window_hours {
-                            None => Classification::NotAssessed(
-                                NotAssessedReason::MissingScheduledWindowHours,
-                            ),
-                            Some(window) => {
-                                if window > lookback {
-                                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                                } else {
-                                    match checked_excess_hours(hours, window) {
-                                        None => Classification::NotAssessed(
-                                            NotAssessedReason::ArithmeticOverflow,
-                                        ),
-                                        Some(excess_hours) => {
-                                            match checked_rate_delta(excess_hours, rate) {
-                                                None => Classification::NotAssessed(
-                                                    NotAssessedReason::ArithmeticOverflow,
-                                                ),
-                                                Some(delta) => threshold_classification(
-                                                    truncated_micros(delta),
-                                                    threshold,
-                                                ),
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-        },
-        _ => Classification::NotEligible,
+fn price_hours(hours: i128, rate: HourlyRate, threshold: i128) -> Classification {
+    match rate.savings(hours) {
+        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        Some(delta) => threshold_classification(delta.0, threshold),
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_unmatched_spec(e, rate, threshold),
+    result == classify_off_hours_spec(e, rate.scaled(), threshold),
 ))]
-fn classify_unmatched(e: WorkloadEvidence, rate: i128, threshold: i128) -> Classification {
+fn classify_off_hours(e: WorkloadEvidence, rate: HourlyRate, threshold: i128) -> Classification {
+    #[cfg(inventory_verus)]
+    proof! { reveal(checked_rate_delta_spec); }
+    if !matches!(e.workload_class, WorkloadClass::NonProduction) {
+        return Classification::NotEligible;
+    }
+    let Some(hours) = e.observed_running_hours else {
+        return Classification::NotAssessed(NotAssessedReason::MissingRunningHours);
+    };
+    let Some(lookback) = e.lookback_hours else {
+        return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours);
+    };
+    if e.instance_type_digest.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingInstanceType);
+    }
+    if hours > lookback {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    let Some(window) = e.scheduled_window_hours else {
+        return Classification::NotAssessed(NotAssessedReason::MissingScheduledWindowHours);
+    };
+    if window > lookback {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    let Some(excess) = checked_excess_hours(hours, window) else {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    };
+    price_hours(excess, rate, threshold)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_unmatched_spec(e, rate.scaled(), threshold),
+))]
+fn classify_unmatched(e: WorkloadEvidence, rate: HourlyRate, threshold: i128) -> Classification {
     if e.reservation_scope.is_none()
         || e.uncovered_scope.is_none()
         || e.reservation_scope != e.uncovered_scope
@@ -483,29 +432,7 @@ fn classify_unmatched(e: WorkloadEvidence, rate: i128, threshold: i128) -> Class
             (Some(hours), Some(lookback)) if hours > lookback => {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             }
-            (Some(hours), Some(_)) => match hours.checked_mul(rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(delta) => threshold_classification(truncated_micros(delta), threshold),
-            },
+            (Some(hours), Some(_)) => price_hours(hours, rate, threshold),
         }
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result as int == truncated_micros_spec(raw as int)))]
-#[allow(clippy::arithmetic_side_effects)]
-fn truncated_micros(raw: i128) -> i128 {
-    if raw < 0 {
-        let magnitude_minus_one = 0 - (raw + 1);
-        let quotient = magnitude_minus_one / 10_000;
-        let round_up = if magnitude_minus_one % 10_000 == 9_999 {
-            1
-        } else {
-            0
-        };
-        0 - quotient - round_up
-    } else {
-        raw / 10_000
     }
 }

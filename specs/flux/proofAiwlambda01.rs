@@ -2,6 +2,8 @@
 
 #[path = "../../crates/assessment/src/waste/wlambda01/decision.rs"]
 mod decision;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[cfg_attr(flux, flux::sig(fn() -> bool{result: result == true}))]
 fn idle_requires_present_zero_observation() -> bool {

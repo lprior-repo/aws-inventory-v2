@@ -1,5 +1,5 @@
 use super::{
-    Context, Disposition,
+    Context, Disposition, kinds,
     snapshots::{PROTECTION_REQUIRED, field, item_shape, member, protection},
 };
 use crate::waste::wbackup01::{CoreOutcome, Observed, classify_unreferenced_ebs};
@@ -121,7 +121,7 @@ impl<'a> Inventory<'a> {
         let mut candidates = BTreeMap::new();
         for (resource, _) in records
             .iter()
-            .filter(|(key, _)| key.kind.as_str() == "AWS::EC2::Snapshot")
+            .filter(|(key, _)| key.kind.as_str() == kinds::EC2_SNAPSHOT)
         {
             candidates.entry(scope(resource)).or_insert_with(|| {
                 REQUIRED_SCOPES
@@ -139,16 +139,16 @@ impl<'a> Inventory<'a> {
                 continue;
             };
             match resource.kind.as_str() {
-                "AWS::EC2::Volume" => match reference(record.root(), fields.volume_snapshot) {
+                kinds::EC2_VOLUME => match reference(record.root(), fields.volume_snapshot) {
                     Ok(id) => references.volume.extend(id),
                     Err(()) => references.unreadable = true,
                 },
-                "AWS::ApiOnly::Ec2Image" => {
+                kinds::API_ONLY_EC2_IMAGE => {
                     if image_references(record.root(), fields.image, &mut references.ami).is_err() {
                         references.unreadable = true;
                     }
                 }
-                "AWS::ApiOnly::Ec2SnapshotLock" => {
+                kinds::API_ONLY_EC2_SNAPSHOT_LOCK => {
                     references.locked.insert(resource.id.as_str());
                 }
                 _ => (),

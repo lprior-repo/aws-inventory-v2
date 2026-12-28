@@ -123,7 +123,11 @@ pub mod waste {
         };
     }
 
+    const EC2_INSTANCE: &str = "AWS::EC2::Instance";
+
+    mod hourly;
     mod live_consumer;
+    mod micros;
     mod priced_consumer;
     #[cfg(not(inventory_verus))]
     pub mod registry;

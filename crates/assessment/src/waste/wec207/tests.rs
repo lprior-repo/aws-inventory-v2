@@ -593,3 +593,84 @@ fn threshold_decision_is_exclusive() {
         Classification::BelowThreshold { delta: -1 }
     );
 }
+
+#[test]
+fn off_hours_negative_fractional_delta_truncates_toward_zero() {
+    let below_one_micro = evidence(
+        WorkloadClass::NonProduction,
+        Some(100),
+        Some(744),
+        Some(101),
+        None,
+        None,
+        false,
+    );
+    assert_eq!(
+        classify(
+            CheckId::OffHoursNonprodRuntime,
+            below_one_micro,
+            OnDemandRate::unbound(Some(9_999)),
+            0
+        ),
+        Classification::BelowThreshold { delta: 0 }
+    );
+
+    let one_micro_loss = evidence(
+        WorkloadClass::NonProduction,
+        Some(100),
+        Some(744),
+        Some(101),
+        None,
+        None,
+        false,
+    );
+    assert_eq!(
+        classify(
+            CheckId::OffHoursNonprodRuntime,
+            one_micro_loss,
+            OnDemandRate::unbound(Some(15_999)),
+            0
+        ),
+        Classification::BelowThreshold { delta: -1 }
+    );
+}
+
+#[test]
+fn validation_precedence_orders_identity_before_quantity_and_rate() {
+    let mut e = evidence(
+        WorkloadClass::NonProduction,
+        Some(-1),
+        Some(744),
+        Some(160),
+        None,
+        None,
+        false,
+    );
+    e.deployed_resource_digest = None;
+    assert_eq!(
+        classify(CheckId::OffHoursNonprodRuntime, e, missing(), THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+    );
+
+    e.deployed_resource_digest = Some([7; 32]);
+    assert_eq!(
+        classify(CheckId::OffHoursNonprodRuntime, e, missing(), THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
+fn threshold_classification_nonpositive_equality_is_not_priced() {
+    assert_eq!(
+        threshold_classification(0, 0),
+        Classification::BelowThreshold { delta: 0 }
+    );
+    assert_eq!(
+        threshold_classification(-1, -1),
+        Classification::BelowThreshold { delta: -1 }
+    );
+    assert_eq!(
+        threshold_classification(1, 0),
+        Classification::Priced { monthly_savings: 1 }
+    );
+}

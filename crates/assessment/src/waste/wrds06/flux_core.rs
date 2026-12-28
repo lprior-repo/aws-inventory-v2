@@ -1,45 +1,13 @@
+pub(crate) use super::micros::truncated_micros;
+#[cfg(inventory_verus)]
+pub(crate) use super::micros::truncated_micros_spec;
 #[cfg(flux)]
 extern crate flux_core;
-
-#[cfg(inventory_verus)]
-use vstd::prelude::*;
-
-#[cfg(inventory_verus)]
-verus! {
-    pub open spec fn truncated_micros_spec(raw: int) -> int {
-        if raw >= 0int {
-            raw / 10_000int
-        } else {
-            0int - ((0int - (raw + 1int)) / 10_000int)
-                - (if (0int - (raw + 1int)) % 10_000int == 9_999int { 1int } else { 0int })
-        }
-    }
-}
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(scaled_rate: i128{scaled_rate >= 0}, basis_multiplier: i128{basis_multiplier >= 0 && (basis_multiplier == 0 || scaled_rate <= i128::MAX / basis_multiplier)}) -> Option<i128[scaled_rate * basis_multiplier]>[scaled_rate * basis_multiplier <= i128::MAX]))]
 pub fn per_instance_rate_scaled(scaled_rate: i128, basis_multiplier: i128) -> Option<i128> {
     super::core::checked_product(scaled_rate, basis_multiplier)
-}
-
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(raw: i128) -> i128[if raw >= 0 { raw / 10_000 } else { 0 - ((0 - (raw + 1)) / 10_000) - if ((0 - (raw + 1)) % 10_000 == 9_999) { 1 } else { 0 } }]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == truncated_micros_spec(raw as int)))]
-#[allow(clippy::arithmetic_side_effects)]
-pub(crate) fn truncated_micros(raw: i128) -> i128 {
-    if raw < 0 {
-        let magnitude_minus_one = 0 - (raw + 1);
-        let quotient = magnitude_minus_one / 10_000;
-        let round_up = if magnitude_minus_one % 10_000 == 9_999 {
-            1
-        } else {
-            0
-        };
-        0 - quotient - round_up
-    } else {
-        raw / 10_000
-    }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]

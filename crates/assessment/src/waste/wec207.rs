@@ -1,7 +1,10 @@
+use super::hourly;
+#[cfg(inventory_verus)]
+use super::micros;
 mod decision;
 
 #[cfg(not(inventory_verus))]
-use decision::RateBinding;
+use super::wec_wml_shared::RateBinding;
 pub use decision::{
     CheckId, Classification, NotAssessedReason, OnDemandRate, WorkloadClass, WorkloadEvidence,
     classify, threshold_classification,
