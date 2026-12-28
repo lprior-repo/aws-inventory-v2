@@ -171,6 +171,16 @@ cargo build --locked -p cmdb-ui -p inventory-harness --bins
 bash crates/cmdb-ui/tests/operations/run.sh
 ```
 
+On macOS, use the PostgreSQL-only harness. It avoids the Linux graph installer.
+The runner uses Command for desktop shortcuts on macOS and Control on Linux.
+
+```bash
+cargo build --locked -p cmdb-ui
+cargo build --locked -p inventory-harness --no-default-features --features postgres --bin inventory-postgres-harness
+INVENTORY_HARNESS_BIN="${CARGO_TARGET_DIR:-target}/debug/inventory-postgres-harness" \
+  bash crates/cmdb-ui/tests/operations/run.sh
+```
+
 The Estate failure and recovery scenarios run as Rust integration tests
 against a disposable database and the offscreen desktop:
 
