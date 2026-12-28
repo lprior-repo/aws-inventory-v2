@@ -1380,6 +1380,47 @@ fn empty_bill_region_is_allocated_as_its_own_scope_but_caller_charges_still_requ
     );
 }
 
+#[test]
+fn external_account_charges_reject_inconsistent_billing_periods() {
+    let valid = BillingPeriod::parse("2026-01").expect("valid month");
+    let charge = |period| {
+        AccountCharge::new(AccountChargeInput {
+            source_id: "period-check",
+            account_id: Some("111111111111"),
+            period,
+            payer_account: "123456789012",
+            service: "AmazonEC2",
+            region: "us-east-1",
+            amount: Money::new(1, Currency::USD),
+            category: ChargeCategory::Usage,
+        })
+    };
+    let good = charge(valid).expect("canonical period is accepted");
+    let result = allocate_account_charges(&[good]).expect("valid charge allocates");
+    assert_eq!(result.scopes().len(), 1);
+    assert_eq!(result.scopes()[0].period(), valid);
+    assert_eq!(result.scopes()[0].source_total().scaled_units(), 1);
+
+    let mut wrong_month = valid;
+    wrong_month.month = 2;
+    let mut wrong_year = valid;
+    wrong_year.year = 2027;
+    let mut wrong_raw = valid;
+    wrong_raw.raw = "2026-02";
+    let mut invalid_raw = valid;
+    invalid_raw.raw = "2026-13";
+    let mut blank_raw = valid;
+    blank_raw.raw = "";
+    let mut impossible_month = valid;
+    impossible_month.month = 13;
+
+    for inconsistent in [
+        wrong_month, wrong_year, wrong_raw, invalid_raw, blank_raw, impossible_month,
+    ] {
+        assert_eq!(charge(inconsistent), Err(AccountAllocationError::InvalidBillingPeriod), "inconsistent period accepted: {inconsistent:?}");
+    }
+}
+
 fn extreme_allocation_charge(
     source_id: &'static str,
     amount: i128,
@@ -1717,4 +1758,69 @@ fn independent_scope_dimensions_do_not_combine_unrepresentable_totals() {
             }
         }
     }
+}
+
+#[test]
+fn zero_net_scope_preserves_observed_rows_and_repeated_receipts() {
+    let period = BillingPeriod::parse("2026-01").expect("valid month");
+    let charge = |account_id, amount, category| {
+        AccountCharge::new(AccountChargeInput {
+            source_id: "shared-receipt",
+            account_id,
+            period,
+            payer_account: "123456789012",
+            service: "AmazonEC2",
+            region: "us-east-1",
+            amount: Money::new(amount, Currency::USD),
+            category,
+        })
+        .expect("valid synthetic charge")
+    };
+    let a = Some("111111111111");
+    let b = Some("222222222222");
+    let usage = ChargeCategory::Usage;
+    let refund = ChargeCategory::Refund;
+    let rows = [
+        charge(a, 7, usage),
+        charge(a, -7, usage),
+        charge(a, 5, refund),
+        charge(b, -5, usage),
+        charge(None, 3, usage),
+        charge(None, -3, usage),
+    ];
+    let totals = allocate_account_charges(&rows).expect("zero-net scope allocates");
+    let mut reversed = rows;
+    reversed.reverse();
+    assert_eq!(allocate_account_charges(&reversed).expect("reversed scope"), totals);
+    assert_eq!(totals.observation(), AccountAggregationObservation::ObservedLines);
+    assert_eq!(totals.categories().len(), 4);
+    assert_eq!(totals.accounts().len(), 3);
+    assert_eq!(totals.scopes().len(), 1);
+    for (identity, category, amount, count) in [
+        (a, usage, 0, 2),
+        (a, refund, 5, 1),
+        (b, usage, -5, 1),
+        (None, usage, 0, 2),
+    ] {
+        let total = totals.categories().iter().find(|t| {
+            t.account().account_id() == identity && t.category() == category
+        }).expect("all zero and nonzero categories retained");
+        assert_eq!(total.amount().scaled_units(), amount);
+        assert_eq!(total.line_count(), count);
+        assert_eq!(total.source_ids(), vec![AccountSourceIdentity::External("shared-receipt"); count]);
+    }
+    for (identity, amount, count) in [(a, 5, 3), (b, -5, 1), (None, 0, 2)] {
+        let total = totals.accounts().iter().find(|t| {
+            t.account().account_id() == identity
+        }).expect("all accounts retained");
+        assert_eq!(total.amount().scaled_units(), amount);
+        assert_eq!(total.line_count(), count);
+    }
+    let scope = &totals.scopes()[0];
+    assert_eq!(scope.source_total().scaled_units(), 0);
+    assert_eq!(scope.attributed_total().scaled_units(), 0);
+    assert_eq!(scope.unallocated_total().scaled_units(), 0);
+    assert_eq!(scope.source_line_count(), 6);
+    assert_eq!(scope.attributed_line_count(), 4);
+    assert_eq!(scope.unallocated_line_count(), 2);
 }

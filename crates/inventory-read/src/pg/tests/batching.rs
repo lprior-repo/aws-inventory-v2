@@ -659,3 +659,39 @@ async fn postgres_cache_generation_tracks_snapshot_visibility_and_reconnects() -
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_dedicated_tags_read_legacy_and_explicit_timestamps() -> TestResult {
+    let (database, _) = populated_database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.tag_observations
+         (account,region,kind,id,coverage,observed_at,last_complete_at,
+          dedicated_sweep,dedicated_coverage,dedicated_scope,observation_sweep,
+          observation_scope,selected_source,selected_sweep,selected_observed_at,
+          dedicated_observed_at,dedicated_last_complete_at)
+         SELECT account,region,kind,id,'complete',100,70,'s','complete',
+                'scope','s','scope','dedicated','s',70,
+                CASE WHEN id='id-2' THEN 63 END, CASE WHEN id='id-2' THEN 61 END
+         FROM inventory.resources WHERE kind='AWS::Example::Kind0' AND id IN ('id-1','id-2')",
+    )
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    for (id, observed, complete) in [(1, 70, 70), (2, 63, 61)] {
+        let rows = snapshot.rows_for_keys(&[graph_key(0, id)?]).await?;
+        let tag = rows
+            .first()
+            .and_then(|row| row.tag_observation.as_ref())
+            .ok_or("missing tag observation")?;
+        assert_eq!(tag.observed_at_ms, observed);
+        assert_eq!(tag.last_complete_at_ms, Some(complete));
+    }
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}

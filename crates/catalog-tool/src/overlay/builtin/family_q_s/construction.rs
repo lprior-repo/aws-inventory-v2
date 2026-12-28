@@ -19,6 +19,7 @@ pub(super) enum Input {
     Account(&'static str),
     AccountList(&'static str),
     Parent(&'static str, &'static str, &'static str),
+    AnyParent(&'static str, &'static [(&'static str, &'static str)]),
     Context(&'static str, &'static str, &'static str),
     String(&'static str, &'static str),
     Timestamp(&'static str, i64, u32),
@@ -45,86 +46,16 @@ pub(super) struct Inventory {
 }
 
 impl Inventory {
-    pub(super) const NEXT_REGION: Self = Self {
-        operation: "",
-        items: "",
-        identity: ResourceIdentity::Arn(""),
-        token: Some(("NextToken", "NextToken")),
-        scope: Scope::Region,
-        input: &[],
-        tags: None,
-        queryable: &[],
-    };
-    pub(super) const fn arn(
-        operation: &'static str,
-        items: &'static str,
-        member: &'static str,
-        base: Self,
-    ) -> Self {
+    const fn new(operation: &'static str, items: &'static str, identity: ResourceIdentity) -> Self {
         Self {
             operation,
             items,
-            identity: ResourceIdentity::Arn(member),
-            ..base
-        }
-    }
-
-    pub(super) const fn key(
-        operation: &'static str,
-        items: &'static str,
-        members: &'static [&'static str],
-        base: Self,
-    ) -> Self {
-        Self {
-            operation,
-            items,
-            identity: ResourceIdentity::Key(members),
-            ..base
-        }
-    }
-
-    pub(super) const fn correlated(
-        operation: &'static str,
-        items: &'static str,
-        request: &'static str,
-        selected: &'static [&'static str],
-        base: Self,
-    ) -> Self {
-        Self {
-            operation,
-            items,
-            identity: ResourceIdentity::Correlated(request, selected),
-            ..base
-        }
-    }
-
-    pub(super) const fn correlated_request(
-        operation: &'static str,
-        items: &'static str,
-        requests: &'static [&'static str],
-        selected: &'static [&'static str],
-        base: Self,
-    ) -> Self {
-        Self {
-            operation,
-            items,
-            identity: ResourceIdentity::CorrelatedRequest(requests, selected),
-            ..base
-        }
-    }
-
-    pub(super) const fn template(
-        operation: &'static str,
-        items: &'static str,
-        template: &'static str,
-        members: &'static [&'static str],
-        base: Self,
-    ) -> Self {
-        Self {
-            operation,
-            items,
-            identity: ResourceIdentity::Template(template, members),
-            ..base
+            identity,
+            token: Some(("NextToken", "NextToken")),
+            scope: Scope::Region,
+            input: &[],
+            tags: None,
+            queryable: &[],
         }
     }
 
@@ -189,7 +120,7 @@ pub(super) const fn arn(
     items: &'static str,
     member: &'static str,
 ) -> Inventory {
-    Inventory::arn(operation, items, member, Inventory::NEXT_REGION)
+    Inventory::new(operation, items, ResourceIdentity::Arn(member))
 }
 
 pub(super) const fn key(
@@ -197,7 +128,7 @@ pub(super) const fn key(
     items: &'static str,
     members: &'static [&'static str],
 ) -> Inventory {
-    Inventory::key(operation, items, members, Inventory::NEXT_REGION)
+    Inventory::new(operation, items, ResourceIdentity::Key(members))
 }
 
 pub(super) const fn correlated(
@@ -206,7 +137,11 @@ pub(super) const fn correlated(
     request: &'static str,
     selected: &'static [&'static str],
 ) -> Inventory {
-    Inventory::correlated(operation, items, request, selected, Inventory::NEXT_REGION)
+    Inventory::new(
+        operation,
+        items,
+        ResourceIdentity::Correlated(request, selected),
+    )
 }
 
 pub(super) const fn correlated_request(
@@ -215,7 +150,11 @@ pub(super) const fn correlated_request(
     requests: &'static [&'static str],
     selected: &'static [&'static str],
 ) -> Inventory {
-    Inventory::correlated_request(operation, items, requests, selected, Inventory::NEXT_REGION)
+    Inventory::new(
+        operation,
+        items,
+        ResourceIdentity::CorrelatedRequest(requests, selected),
+    )
 }
 
 pub(super) const fn template(
@@ -224,55 +163,60 @@ pub(super) const fn template(
     template: &'static str,
     members: &'static [&'static str],
 ) -> Inventory {
-    Inventory::template(operation, items, template, members, Inventory::NEXT_REGION)
-}
-
-pub(super) struct Decisions {
-    pub(super) deferred: &'static [(&'static str, &'static str)],
-    pub(super) denied: &'static [(DenyReason, &'static [&'static str])],
-}
-
-pub(super) fn denied_only(
-    key: &str,
-    denied: &'static [(DenyReason, &'static [&'static str])],
-) -> Result<ServiceOverlay, NameError> {
-    reviewed(
-        key,
-        &[],
-        &[Decisions {
-            deferred: &[],
-            denied,
-        }],
+    Inventory::new(
+        operation,
+        items,
+        ResourceIdentity::Template(template, members),
     )
 }
 
-pub(super) fn reviewed(
-    key: &str,
-    inventory: &[&[Inventory]],
-    decisions: &[Decisions],
-) -> Result<ServiceOverlay, NameError> {
-    let calls = inventory.iter().flat_map(|rows| rows.iter()).map(operation);
-    let blocked = decisions.iter().flat_map(|group| {
-        let deferred = group
-            .deferred
+pub(super) enum Rule {
+    Defer(&'static str, &'static str),
+    Deny(DenyReason, &'static [&'static str]),
+}
+
+pub(super) struct Policy {
+    pub(super) name: &'static str,
+    pub(super) inventory: &'static [Inventory],
+    pub(super) selectors: &'static [&'static str],
+    pub(super) tags: &'static [&'static str],
+    pub(super) adjustments: &'static [Adjustment],
+    pub(super) rules: &'static [Rule],
+}
+
+impl Policy {
+    pub(super) fn build(&self) -> Result<ServiceOverlay, NameError> {
+        let capacity = self
+            .rules
             .iter()
-            .map(|(name, reason)| Ok((*name, lowering::deferred(reason))));
-        let denied = group.denied.iter().flat_map(|(reason, names)| {
-            names
+            .map(|rule| match rule {
+                Rule::Defer(..) => 1,
+                Rule::Deny(_, names) => names.len(),
+            })
+            .chain([self.inventory.len(), self.selectors.len(), self.tags.len()])
+            .sum();
+        let mut operations = Vec::with_capacity(capacity);
+        for call in self.inventory {
+            operations.push(operation(call)?);
+        }
+        for rule in self.rules {
+            match *rule {
+                Rule::Defer(name, reason) => operations.push((name, lowering::deferred(reason))),
+                Rule::Deny(reason, names) => {
+                    operations.extend(names.iter().map(|&name| (name, lowering::denied(reason))))
+                }
+            }
+        }
+        operations.extend(
+            self.selectors
                 .iter()
-                .map(|name| Ok((*name, lowering::denied(*reason))))
-        });
-        deferred.chain(denied)
-    });
-    let modeled = super::model_diagnostics::for_service(key)
-        .map(|name| Ok((name, crate::overlay::model_defer::deferred())));
-    service(
-        key,
-        calls
-            .chain(blocked)
-            .chain(modeled)
-            .collect::<Result<Vec<_>, NameError>>()?,
-    )
+                .chain(self.tags)
+                .map(|&name| (name, crate::overlay::model_defer::deferred())),
+        );
+        let mut overlay = service(self.name, operations)?;
+        adjust(&mut overlay, self.adjustments)?;
+        Ok(overlay)
+    }
 }
 
 fn operation(spec: &Inventory) -> Result<(&'static str, OperationOverlay), NameError> {
@@ -280,7 +224,7 @@ fn operation(spec: &Inventory) -> Result<(&'static str, OperationOverlay), NameE
         lowering::class(
             spec.input
                 .iter()
-                .any(|input| matches!(input, Input::Parent(..))),
+                .any(|input| matches!(input, Input::Parent(..) | Input::AnyParent(..))),
         ),
         spec.scope,
         spec.items,
@@ -336,6 +280,21 @@ fn bind_input(mut overlay: OperationOverlay, input: &Input) -> Result<OperationO
             let (member, binding) = lowering::from_entry(path, path, member, operation, source)?;
             overlay.bind.insert(member, binding);
         }
+        Input::AnyParent(member, parents) => {
+            let alternatives = parents
+                .iter()
+                .map(|(operation, source)| {
+                    Ok(crate::overlay::BindingAlternative {
+                        operation: OperationName::new(operation)?,
+                        source: ContextSource::SelectedItem,
+                        path: path(source)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, NameError>>()?;
+            overlay
+                .bind
+                .insert(path(member)?, Binding::FromAny(alternatives));
+        }
         Input::Context(member, operation, source) => {
             overlay.bind.insert(
                 path(member)?,
@@ -377,7 +336,11 @@ fn fixed_input(input: &Input) -> Result<Option<(&str, FixedValue)>, NameError> {
         Input::Filter(member, key, value, values) => {
             (*member, lowering::filter(key, value, values)?)
         }
-        Input::Account(_) | Input::AccountList(_) | Input::Parent(..) | Input::Context(..) => {
+        Input::Account(_)
+        | Input::AccountList(_)
+        | Input::Parent(..)
+        | Input::AnyParent(..)
+        | Input::Context(..) => {
             return Ok(None);
         }
     };
@@ -385,6 +348,7 @@ fn fixed_input(input: &Input) -> Result<Option<(&str, FixedValue)>, NameError> {
 }
 
 pub(super) enum Adjustment {
+    SecurityHub,
     Routing,
     PageSize(&'static str, i64),
     ExcludeMembers(&'static str, &'static [&'static str]),
@@ -394,12 +358,10 @@ pub(super) enum Adjustment {
     },
 }
 
-pub(super) fn adjust(
-    service: &mut ServiceOverlay,
-    adjustments: &[Adjustment],
-) -> Result<(), NameError> {
+fn adjust(service: &mut ServiceOverlay, adjustments: &[Adjustment]) -> Result<(), NameError> {
     for adjustment in adjustments {
         match adjustment {
+            Adjustment::SecurityHub => super::securityhub::adjust(service)?,
             Adjustment::Routing => {
                 service
                     .operations
@@ -435,11 +397,7 @@ fn operation_mut<'a>(
         })
 }
 
-pub(super) fn page_size(
-    service: &mut ServiceOverlay,
-    operation: &str,
-    size: i64,
-) -> Result<(), NameError> {
+fn page_size(service: &mut ServiceOverlay, operation: &str, size: i64) -> Result<(), NameError> {
     operation_mut(service, operation)?.page_size = Some(size);
     Ok(())
 }

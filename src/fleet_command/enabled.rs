@@ -83,7 +83,7 @@ async fn execute(
     let opened = tokio::select! {
         biased;
         () = cancel.cancelled() => anyhow::bail!("fleet cancelled during database initialization"),
-        result = open_store(&url, &full_catalog, &options) => result,
+        result = open_store(&url, &full_catalog, &options, &plan) => result,
     };
     timings.store_open_ms = elapsed_ms(started);
     let store = Arc::new(opened?);
@@ -189,10 +189,11 @@ async fn open_store(
     url: &DatabaseUrl,
     catalog: &CompleteCatalog<'_>,
     options: &FleetRunArgs,
+    plan: &FleetPlan,
 ) -> Result<PgStore> {
     tokio::time::timeout(
         std::time::Duration::from_millis(options.database_startup_timeout_ms),
-        open_store_inner(url, catalog, options),
+        open_store_inner(url, catalog, options, plan),
     )
     .await
     .context("database initialization exceeded startup deadline")?
@@ -202,8 +203,10 @@ async fn open_store_inner(
     url: &DatabaseUrl,
     catalog: &CompleteCatalog<'_>,
     options: &FleetRunArgs,
+    plan: &FleetPlan,
 ) -> Result<PgStore> {
-    let mut config = PgWriteConfig::new(options.database_connections)?;
+    let mut config = PgWriteConfig::new(options.database_connections)?
+        .with_fleet_lease(plan.budget().spec().lease_seconds);
     if let Some(rows) = options.copy_min_rows {
         config = config.with_copy_min_rows(rows);
     }
