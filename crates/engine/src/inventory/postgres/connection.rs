@@ -1,7 +1,6 @@
 use super::{DatabaseUrl, PgWriteConfig};
 use crate::inventory::StoreError;
 use sqlx::{PgPool, postgres::PgPoolOptions};
-use std::time::Duration;
 
 pub(super) async fn connect(
     url: &DatabaseUrl,
@@ -9,7 +8,7 @@ pub(super) async fn connect(
 ) -> Result<PgPool, StoreError> {
     let pool = PgPoolOptions::new()
         .max_connections(config.max_connections())
-        .acquire_timeout(Duration::from_secs(5))
+        .acquire_timeout(config.acquire_timeout())
         .after_connect(|connection, _| {
             Box::pin(async move {
                 sqlx::raw_sql(
