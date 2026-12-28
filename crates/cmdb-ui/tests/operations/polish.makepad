@@ -35,6 +35,17 @@ click path=overview_tab
 expect_text path=overview_total "1,206"
 sleep_frames 60
 snapshot polish-overview
+click path=overview_excluded
+expect_text path=overview_class "EXCLUDED"
+expect_text path=overview_total "0"
+click path=table_tab
+expect_text path=table_status "0 of 0 excluded records"
+click path=class_unknown
+expect_text path=table_status "0 of 0 unclassified records"
+click path=class_deployed
+expect_text path=table_status "1,206 deployed"
+click path=overview_tab
+expect_text path=overview_total "1,206"
 click path=overview_kind_0
 expect_text path=inventory_workspace_title "Inventory"
 expect_text path=table_status "1,201 of 1,206 deployed"

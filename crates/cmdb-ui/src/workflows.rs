@@ -146,7 +146,14 @@ impl Workspace {
                 Some(
                     "# local CMDB investigation state v1" | "# local CMDB investigation state v2",
                 ) => {}
-                Some("view") if f.len() == 8 => {
+                Some("view") if f.len() == 8 || f.len() == 9 => {
+                    use crate::data::RecordClass;
+                    let class = match f.get(8).copied() {
+                        None => Some(RecordClass::Deployed),
+                        Some("Excluded") => Some(RecordClass::Excluded),
+                        Some("Unclassified") => Some(RecordClass::Unknown),
+                        _ => None,
+                    };
                     let (tag, tag_valid) = match (
                         field(&f, 6).strip_prefix('S').and_then(dec),
                         field(&f, 7).strip_prefix('S').and_then(dec),
@@ -175,11 +182,13 @@ impl Workspace {
                         dec(field(&f, 4)),
                         dec(field(&f, 5)),
                     ) && tag_valid
+                        && let Some(class) = class
                     {
                         out.generation = out.generation.saturating_add(1);
                         out.views.push(SavedView {
                             name,
                             filter: Filter {
+                                class,
                                 account: opt(account),
                                 region: opt(region),
                                 kind: opt(kind),
@@ -450,14 +459,19 @@ impl Workspace {
                 )
             });
             data.push_str(&format!(
-                "view\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                "view\t{}\t{}\t{}\t{}\t{}\t{}\t{}{}\n",
                 enc(&v.name),
                 enc(f.account.as_deref().unwrap_or("")),
                 enc(f.region.as_deref().unwrap_or("")),
                 enc(f.kind.as_deref().unwrap_or("")),
                 enc(&f.query),
                 k,
-                val
+                val,
+                if f.class == crate::data::RecordClass::Deployed {
+                    String::new()
+                } else {
+                    format!("\t{}", f.class.label())
+                }
             ));
         }
         for b in &self.bookmarks {
@@ -830,6 +844,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("local/workspace.tsv");
         let filter = Filter {
+            class: crate::data::RecordClass::Excluded,
             account: Some("123".into()),
             region: Some("us-east-1".into()),
             kind: Some("AWS::EC2::Instance".into()),

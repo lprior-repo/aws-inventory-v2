@@ -106,6 +106,27 @@ impl FacetControls {
     }
 }
 
+pub(crate) const RECORD_CLASSES: [(&[LiveId], &[LiveId], &[LiveId], crate::data::RecordClass); 3] = [
+    (
+        ids!(class_deployed),
+        ids!(class_deployed_mark),
+        ids!(overview_deployed),
+        crate::data::RecordClass::Deployed,
+    ),
+    (
+        ids!(class_excluded),
+        ids!(class_excluded_mark),
+        ids!(overview_excluded),
+        crate::data::RecordClass::Excluded,
+    ),
+    (
+        ids!(class_unknown),
+        ids!(class_unknown_mark),
+        ids!(overview_unknown),
+        crate::data::RecordClass::Unknown,
+    ),
+];
+
 struct ChromeState {
     counts: Option<Counts>,
     summary: String,
@@ -224,6 +245,18 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
             .is_some_and(|counts| counts.accounts > 1),
     );
     let unfiltered = state.filter == Filter::default() && state.changed == ChangedWithin::Any;
+    for (button, mark, overview, class) in RECORD_CLASSES {
+        let active = class == state.filter.class;
+        set_chip_selection(ui.widget(cx, button), ui.widget(cx, mark), cx, active);
+        let label = if active {
+            format!("✓ {}", class.label())
+        } else {
+            class.label().to_owned()
+        };
+        ui.widget(cx, overview).set_text(cx, &label);
+    }
+    ui.label(cx, ids!(overview_class))
+        .set_text(cx, &state.filter.class.label().to_uppercase());
     let reset = ui.widget(cx, ids!(all_button));
     reset.set_text(
         cx,

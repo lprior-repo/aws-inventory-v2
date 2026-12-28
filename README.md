@@ -425,7 +425,7 @@ cargo run -p cmdb-ui -- --database-env INVENTORY_POSTGRES_URL
 
 `--database URL` takes the connection string directly, and `--database-env NAME` reads it from an environment variable. `--help` lists the remaining options.
 
-Set `CMDB_UI_START_VIEW=overview` to open the dashboard on launch. The default view is Inventory. Select a resource kind, region or account in Overview to drill down into Inventory. Return to Overview to narrow the selection further or use **Clear filters** to restore the full deployment view. Collection status includes every stored record, including those excluded from deployment counts.
+Set `CMDB_UI_START_VIEW=overview` to open the dashboard on launch. The default view is Inventory. Select a resource kind, region or account in Overview to drill down into Inventory. Return to Overview to narrow the selection further or use **Clear filters** to restore the full deployment view. Choose **Deployed**, **Excluded** or **Unclassified** in Overview or the Inventory sidebar. Search, facet filters and saved views keep the chosen class. Clear filters to return to Deployed. Excluded records include service defaults and supporting metadata. Unclassified records lack a deployment decision. The Estate map stays scoped to deployed resources. Collection status counts all stored records.
 
 The viewer also includes Estate, Ontology, Relationships, Configuration and Saved views.
 

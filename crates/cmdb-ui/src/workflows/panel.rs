@@ -815,6 +815,9 @@ fn should_reload(initialized: bool, workspace: &Workspace) -> bool {
 
 fn filter_summary(f: &Filter) -> String {
     let mut p = Vec::new();
+    if f.class != crate::data::RecordClass::Deployed {
+        p.push(f.class.label().to_owned());
+    }
     if let Some(x) = &f.account {
         p.push(format!("account {x}"));
     }

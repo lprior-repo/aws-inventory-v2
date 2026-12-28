@@ -58,6 +58,7 @@ fn given_accepted_page_work_when_candidate_filter_is_rejected_then_accepted_filt
 fn given_a_candidate_filter_when_enqueue_succeeds_then_all_filter_fields_commit_together() {
     let mut data = Data::default();
     let candidate = Filter {
+        class: Default::default(),
         account: Some("111111111111".to_owned()),
         region: Some("us-east-1".to_owned()),
         kind: Some("AWS::EC2::VPC".to_owned()),

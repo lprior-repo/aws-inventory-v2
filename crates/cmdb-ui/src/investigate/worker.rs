@@ -220,7 +220,7 @@ fn run(
                         });
                         break 'request;
                     }
-                    let open = match portable::read(&config) {
+                    let open = match portable::read_for_inspection(&config) {
                         Ok(snapshot) => {
                             let fields = FieldNames::from_catalog(&snapshot.catalog).map_or_else(
                                 |error| FieldLabels::Unavailable(Arc::from(format!("reviewed catalog is unreadable: {error}"))),

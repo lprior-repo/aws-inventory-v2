@@ -152,11 +152,14 @@ script_mod! {
                     draw_text.color: mod.tokens.text
                     draw_text.text_style: theme.font_title_m
                 }
+                overview_deployed := ButtonFlatter{width: Fit height: 28 text: "Deployed"}
+                overview_excluded := ButtonFlatter{width: Fit height: 28 text: "Excluded"}
+                overview_unknown := ButtonFlatter{width: Fit height: 28 text: "Unclassified"}
                 overview_reset := ButtonFlatter{width: Fit height: 28 text: "Clear filters"}
             }
             Label{
                 width: Fill height: Fit
-                text: "Select a kind, account or region to filter Inventory. Collection status shows all stored records."
+                text: "Choose a record class, then select a kind, account or region to open Inventory. Estate shows deployed resources."
                 draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_body_s
             }
@@ -167,7 +170,7 @@ script_mod! {
             View{
                 width: Fill height: Fit
                 flow: Right spacing: 10
-                OverviewCard{OverviewCardHead{mod.widgets.IconCube{} OverviewCardCaption{text: "DEPLOYED"}} overview_total := OverviewCardValue{}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconCube{} overview_class := OverviewCardCaption{text: "DEPLOYED"}} overview_total := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconStack{} OverviewCardCaption{text: "ACCOUNTS"}} overview_accounts := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconPin{} OverviewCardCaption{text: "REGIONS"}} overview_regions := OverviewCardValue{}}
                 OverviewCard{OverviewCardHead{mod.widgets.IconGrid{} OverviewCardCaption{text: "KINDS"}} overview_kinds := OverviewCardValue{}}

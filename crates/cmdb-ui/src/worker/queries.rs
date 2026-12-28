@@ -88,13 +88,25 @@ pub(super) fn apply_refresh(
 }
 
 pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefresh, String> {
+    prepare_class(state, crate::data::RecordClass::Deployed).await
+}
+
+pub(super) async fn prepare_class(
+    state: &WorkerState,
+    class: crate::data::RecordClass,
+) -> Result<PreparedRefresh, String> {
     if let WorkerSource::Portable { config } = &state.source {
-        let snapshot = match super::portable::read(config) {
+        let snapshot = match super::portable::read_class(config, class) {
             Ok(snapshot) => snapshot,
             Err(error) => return Ok(PreparedRefresh::PortableRejected(error)),
         };
+        let mut rows = Deployed::from_portable(snapshot.deployed);
+        if class != crate::data::RecordClass::Deployed {
+            rows.replace_rows(snapshot.selected_rows);
+            rows.class = class;
+        }
         return Ok(PreparedRefresh::Reclassified(Box::new((
-            Deployed::from_portable(snapshot.deployed),
+            rows,
             WorkerEvent::Estate {
                 estate: snapshot.estate,
                 error: None,
@@ -133,7 +145,7 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
     })
     .await;
     let (mut snapshot, revision) = opened.map_err(|_| timed_out(timeouts.refresh))??;
-    let stale = state.deployed.is_stale(&revision);
+    let stale = state.deployed.class != class || state.deployed.is_stale(&revision);
     let limit = if stale {
         timeouts.classify
     } else {
@@ -141,7 +153,7 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
     };
     let pass = tokio::time::timeout(limit, async {
         if stale {
-            reclassify(&mut snapshot, state.deployment, revision).await
+            reclassify(&mut snapshot, state.deployment, revision, class).await
         } else {
             Ok(PreparedRefresh::Unchanged)
         }
@@ -159,10 +171,12 @@ async fn reclassify(
     snapshot: &mut DatabaseSnapshot,
     rule: DeploymentRule,
     revision: Option<inventory_read::pg::SnapshotGeneration>,
+    class: crate::data::RecordClass,
 ) -> Result<PreparedRefresh, String> {
     let mut deployed = Deployed::classify(snapshot, rule, revision).await?;
     deployed.replace_rows(deployed.read_rows(snapshot).await?);
     let (estate, error) = deployed.estate(snapshot).await;
+    deployed.select_class(snapshot, class).await?;
     if error.is_some() {
         deployed.invalidate_generation();
     }

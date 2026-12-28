@@ -500,6 +500,22 @@ script_mod! {
                                 all_button := FilterChip{text: "All resources"}
                             }
                             View{width: Fill height: theme.space_2}
+                            SectionLabel{text: "RECORD CLASS"}
+                            View{
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                View{width: 3 height: 18 class_deployed_mark := RailMark{}}
+                                class_deployed := FilterChip{text: "Deployed"}
+                            }
+                            View{
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                View{width: 3 height: 18 class_excluded_mark := RailMark{}}
+                                class_excluded := FilterChip{text: "Excluded"}
+                            }
+                            View{
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                View{width: 3 height: 18 class_unknown_mark := RailMark{}}
+                                class_unknown := FilterChip{text: "Unclassified"}
+                            }
                             account_heading := SectionLabel{text: "ACCOUNTS"}
                             account_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand

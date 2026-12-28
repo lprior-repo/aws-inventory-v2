@@ -572,6 +572,7 @@ fn given_scoped_tags_when_selected_and_filtered_then_values_remain_exact_and_sep
 #[test]
 fn given_accepted_candidate_filter_when_committed_then_all_owned_fields_replace_atomically() {
     let candidate = Filter {
+        class: Default::default(),
         account: Some("111111111111".into()),
         region: Some("us-west-2".into()),
         kind: Some("AWS::EC2::VPC".into()),

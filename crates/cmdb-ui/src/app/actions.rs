@@ -318,6 +318,17 @@ impl App {
 
     pub(super) fn handle_tabs(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_workspace_navigation(cx, actions);
+        for (button, _, overview, class) in crate::chrome::RECORD_CLASSES {
+            if self.ui.button(cx, button).clicked(actions)
+                || self.ui.button(cx, overview).clicked(actions)
+            {
+                let mut filter = self.filter(cx);
+                if filter.class != class {
+                    filter.class = class;
+                    self.request_filter(cx, filter);
+                }
+            }
+        }
         let cleared_from_empty =
             if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
                 table.empty_clear_clicked(cx, actions)

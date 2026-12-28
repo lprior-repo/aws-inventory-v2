@@ -26,6 +26,7 @@ pub const ONTOLOGY_UNAVAILABLE: &str =
     "Relationship ontology requires the database backend; portable records exports are offline";
 
 pub struct PortableSnapshot {
+    pub selected_rows: Vec<Row>,
     pub deployed: PortableDeployment,
     pub estate: Estate,
     pub resources: Arc<Vec<StoredResource>>,
@@ -33,6 +34,26 @@ pub struct PortableSnapshot {
 }
 
 pub fn read(config: &PortableConfig) -> Result<PortableSnapshot, PortableReadError> {
+    read_class(config, crate::data::RecordClass::Deployed)
+}
+
+pub fn read_class(
+    config: &PortableConfig,
+    class: crate::data::RecordClass,
+) -> Result<PortableSnapshot, PortableReadError> {
+    project(config, class, false)
+}
+
+pub fn read_for_inspection(config: &PortableConfig) -> Result<PortableSnapshot, PortableReadError> {
+    project(config, crate::data::RecordClass::Deployed, true)
+}
+
+fn project(
+    config: &PortableConfig,
+    class: crate::data::RecordClass,
+    inspect: bool,
+) -> Result<PortableSnapshot, PortableReadError> {
+    let mut selected_rows = Vec::new();
     let bytes = read_bounded_file(&config.input, MAX_ESTATE_INPUT_BYTES)?;
     if bytes.is_empty() {
         return Err(PortableReadError::new(
@@ -71,7 +92,29 @@ pub fn read(config: &PortableConfig) -> Result<PortableSnapshot, PortableReadErr
         records
             .try_reserve(1)
             .map_err(|_| PortableError::AllocationFailed)?;
-        records.push(estate_record(&selected));
+        let record = estate_record(&selected);
+        if class != crate::data::RecordClass::Deployed && record.disposition == class.disposition()
+        {
+            selected_rows
+                .try_reserve(1)
+                .map_err(|_| PortableError::AllocationFailed)?;
+            selected_rows.push(
+                row_from_resource(&selected.row.stored_resource()?)
+                    .map_err(|_| PortableError::InvalidRow("desktop resource projection"))?,
+            );
+        }
+        if inspect
+            && matches!(
+                record.disposition,
+                EstateDisposition::Excluded | EstateDisposition::Unknown
+            )
+        {
+            resources
+                .try_reserve(1)
+                .map_err(|_| PortableError::AllocationFailed)?;
+            resources.push(selected.row.stored_resource()?);
+        }
+        records.push(record);
         if selected.deployment == Some(Deployment::Deployed) {
             let stored = selected.row.stored_resource()?;
             let row = row_from_resource(&stored)
@@ -113,7 +156,9 @@ pub fn read(config: &PortableConfig) -> Result<PortableSnapshot, PortableReadErr
     let tag_visibility = tag_visibility.unwrap_or(TagEvidenceVisibility::Unobserved);
     let deployed = PortableDeployment::new(rows, counts.cli_counts(), tag_visibility, records)?;
     let estate = deployed.estate();
+    selected_rows.sort_unstable_by(compare_rows);
     Ok(PortableSnapshot {
+        selected_rows,
         deployed,
         estate,
         resources: Arc::new(resources),

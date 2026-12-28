@@ -29,6 +29,7 @@ pub(super) const UNREADABLE_CATALOG: &str =
 
 #[derive(Default)]
 pub(super) struct Deployed {
+    pub(super) class: crate::data::RecordClass,
     generation: Option<SnapshotGeneration>,
     counts: Counts,
     keys: Vec<ResourceKey>,
@@ -184,6 +185,27 @@ impl Deployed {
         Ok(())
     }
 
+    pub(super) async fn select_class(
+        &mut self,
+        snapshot: &mut DatabaseSnapshot,
+        class: crate::data::RecordClass,
+    ) -> Result<(), String> {
+        if class == crate::data::RecordClass::Deployed {
+            return Ok(());
+        }
+        self.keys = self
+            .records
+            .iter()
+            .filter(|r| r.disposition == class.disposition())
+            .map(|r| {
+                resource_key([&r.account, &r.region, &r.kind, &r.id]).map_err(|e| e.to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.replace_rows(self.read_rows(snapshot).await?);
+        self.class = class;
+        Ok(())
+    }
+
     pub(super) async fn read_rows(
         &self,
         snapshot: &mut DatabaseSnapshot,
@@ -195,7 +217,7 @@ impl Deployed {
                 .await
                 .map_err(|error| error.to_string())?;
             if stored.len() != keys.len() {
-                return Err("A deployed resource is missing from the inventory snapshot".to_owned());
+                return Err("A resource is missing from the inventory snapshot".to_owned());
             }
             for row in stored {
                 rows.push(row_from_row(row)?);

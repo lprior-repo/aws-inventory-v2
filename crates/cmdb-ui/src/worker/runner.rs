@@ -103,8 +103,10 @@ impl WorkerContext {
         let _entered = runtime.enter();
         match command {
             Command::Refresh { revision, filter } => {
-                let Some(refresh) = runtime.block_on(self.cancellation.run(prepare_refresh(state)))
-                else {
+                let Some(refresh) = runtime.block_on(
+                    self.cancellation
+                        .run(super::queries::prepare_class(state, filter.class)),
+                ) else {
                     return false;
                 };
                 if !self.accept_refresh(state, revision, filter, refresh) {

@@ -59,8 +59,36 @@ pub struct Estate {
     pub edges_truncated: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RecordClass {
+    #[default]
+    Deployed,
+    Excluded,
+    Unknown,
+}
+
+impl RecordClass {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Deployed => "Deployed",
+            Self::Excluded => "Excluded",
+            Self::Unknown => "Unclassified",
+        }
+    }
+
+    pub fn disposition(&self) -> inventory_assessment::evidence::estate::EstateDisposition {
+        use inventory_assessment::evidence::estate::EstateDisposition;
+        match self {
+            Self::Deployed => EstateDisposition::Deployed,
+            Self::Excluded => EstateDisposition::Excluded,
+            Self::Unknown => EstateDisposition::Unknown,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filter {
+    pub class: RecordClass,
     pub account: Option<String>,
     pub region: Option<String>,
     pub kind: Option<String>,
@@ -427,6 +455,11 @@ impl Data {
     }
 
     pub fn set_filter(&mut self, filter: Filter) {
+        if self.filter.class != filter.class {
+            self.accounts.clear();
+            self.regions.clear();
+            self.kinds.clear();
+        }
         self.filter = filter;
     }
 
@@ -597,7 +630,15 @@ impl Data {
             return "Inventory counts unavailable".to_owned();
         };
         let unfiltered = self.filter == Filter::default();
-        let mut line = if unfiltered && self.total_matching == 0 {
+        let alternate = self.filter.class != RecordClass::Deployed;
+        let mut line = if alternate {
+            format!(
+                "{} of {} {} records",
+                grouped(self.total_matching),
+                grouped(counts.resources),
+                self.filter.class.label().to_lowercase()
+            )
+        } else if unfiltered && self.total_matching == 0 {
             "No deployed resources verified in this snapshot".to_owned()
         } else if unfiltered {
             format!("{} deployed", grouped(self.total_matching))
@@ -608,10 +649,13 @@ impl Data {
                 grouped(counts.resources)
             )
         };
-        if self.estate_loaded && self.estate.excluded > 0 {
+        if !alternate && self.estate_loaded && self.estate.excluded > 0 {
             line.push_str(&format!(" · {} excluded", grouped(self.estate.excluded)));
         }
-        if self.estate_loaded && (self.estate.unclassified > 0 || self.estate.unreadable > 0) {
+        if !alternate
+            && self.estate_loaded
+            && (self.estate.unclassified > 0 || self.estate.unreadable > 0)
+        {
             line.push_str(&format!(
                 " · {} unknown · {} unreadable",
                 grouped(self.estate.unclassified),
