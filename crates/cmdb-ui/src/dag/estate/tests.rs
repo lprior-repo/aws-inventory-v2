@@ -755,3 +755,44 @@ fn large_estate_sample_keeps_connected_nodes_and_leaves_full_map_intact() {
     assert_eq!(full.layout().node_count(), limit + 100);
     assert_eq!(full.layout().dropped_nodes(), 0);
 }
+
+#[test]
+fn cached_sample_and_full_models_expire_markers_in_display_order() {
+    const CHANGED: i64 = 1_000_000_000;
+    const WEEK: i64 = 604_800_000;
+    let isolated = Row { last_changed_ms: Some(CHANGED - WEEK - 1), ..row("AWS::S3::Bucket", "isolated") };
+    let fresh = Row { last_changed_ms: Some(CHANGED), ..row("AWS::S3::Bucket", "fresh") };
+    let unknown = row("AWS::S3::Bucket", "unknown");
+    let links = vec![edge(&fresh, &unknown)];
+    let full = Estate {
+        nodes: vec![isolated, fresh, unknown].into(),
+        edges: links,
+        ..Estate::default()
+    };
+    let sample = Estate {
+        nodes: super::sample_rows(&full).into(),
+        edges: full.edges.clone(),
+        ..Estate::default()
+    };
+    assert_ne!(sample.nodes.first().map(|row| &row.key), full.nodes.first().map(|row| &row.key));
+    let hash = fingerprint(&full);
+    let mut active = EstateModel::build_with_fingerprint_at(&full, hash, CHANGED);
+    let mut alternate = EstateModel::build_with_fingerprint_at(&sample, hash ^ (1 << 63), CHANGED);
+    for now in [CHANGED + WEEK, CHANGED + WEEK + 1] {
+        for _ in 0..2 {
+            let layout = active.layout().clone();
+            let services = active.services().to_vec();
+            let fresh = active.index_of("AWS::S3::Bucket/fresh");
+            let isolated = active.index_of("AWS::S3::Bucket/isolated");
+            let unknown = active.index_of("AWS::S3::Bucket/unknown");
+            active.refresh_recent(now);
+            assert!(fresh.is_some_and(|node| active.recently_changed(node) == (now == CHANGED + WEEK)));
+            assert!(isolated.is_some_and(|node| !active.recently_changed(node)));
+            assert!(unknown.is_some_and(|node| !active.recently_changed(node)));
+            assert_eq!(active.layout(), &layout);
+            assert_eq!(active.services(), services);
+            assert_eq!(active.index_of("AWS::S3::Bucket/fresh"), fresh);
+            std::mem::swap(&mut active, &mut alternate);
+        }
+    }
+}

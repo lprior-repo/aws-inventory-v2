@@ -244,6 +244,7 @@ impl EstateMap {
         let fingerprint =
             model::fingerprint(estate) ^ (u64::from(sample) << 63) ^ (u64::from(all) << 62);
         if fingerprint == self.model.fingerprint() {
+            self.model.refresh_recent(crate::age::now_ms());
             self.redraw(cx);
             return false;
         }
@@ -253,7 +254,8 @@ impl EstateMap {
             .map(str::to_owned);
         let other = self.alternate_layout.take();
         let replacement =
-            if let Some(cached) = other.filter(|cached| cached.fingerprint() == fingerprint) {
+            if let Some(mut cached) = other.filter(|cached| cached.fingerprint() == fingerprint) {
+                cached.refresh_recent(crate::age::now_ms());
                 cached
             } else {
                 let display;
