@@ -1,8 +1,8 @@
 #[cfg(flux)]
 extern crate flux_core;
+use std::cmp::Ordering;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
-use std::cmp::Ordering;
 
 #[cfg_attr(flux, flux::sig(fn(ly: u16, lm: u8, ry: u16, rm: u8) ->
     i8[if ly < ry || (ly == ry && lm < rm) { -1 }

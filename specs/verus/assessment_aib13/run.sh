@@ -7,7 +7,7 @@ verify() {
     timeout --kill-after=5s 240s "$VERUS_BIN" --edition=2024 --cfg inventory_verus "$@" "$source"
 }
 summary() {
-    grep -E '^verification results:: [0-9]+ verified, [0-9]+ errors$' <<<"$1" || true
+    grep -E '^[[:space:]]*verification results::' <<<"$1" || true
 }
 if ! out="$(verify 2>&1)"; then
     printf '%s\n' "$out"

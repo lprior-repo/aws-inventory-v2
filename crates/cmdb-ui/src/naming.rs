@@ -8,12 +8,11 @@ fn arn_tail(value: &str) -> Option<&str> {
     let mut fields = value.strip_prefix("arn:")?.splitn(5, ':');
     let service = fields.nth(1)?;
     let resource = fields.nth(2)?;
-    if service == "cloudwatch" {
-        if let Some(alarm_name) = resource.strip_prefix("alarm:") {
-            if !alarm_name.is_empty() {
-                return Some(alarm_name);
-            }
-        }
+    if service == "cloudwatch"
+        && let Some(alarm_name) = resource.strip_prefix("alarm:")
+        && !alarm_name.is_empty()
+    {
+        return Some(alarm_name);
     }
     let resource = resource.strip_suffix(":*").unwrap_or(resource);
     let resource = resource.trim_end_matches('/');
@@ -30,11 +29,7 @@ fn arn_tail(value: &str) -> Option<&str> {
     let mut segments = resource.rsplit('/').filter(|segment| !segment.is_empty());
     let last = segments.next().unwrap_or(resource);
     let last = match segments.next() {
-        Some(previous)
-            if generated_hex(last) && value.split(':').nth(2) == Some("elasticloadbalancing") =>
-        {
-            previous
-        }
+        Some(previous) if service == "elasticloadbalancing" && generated_hex(last) => previous,
         _ => last,
     };
     let tail = last

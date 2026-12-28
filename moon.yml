@@ -288,6 +288,8 @@ tasks:
       - specs/verus/assessment_aib13/run.sh
       - specs/verus/proofAssessmentAib13.rs
       - crates/assessment/src/finance/account_allocation/decision.rs
+      - crates/assessment/src/finance/account_allocation/group.rs
+      - crates/assessment/src/finance/account_allocation/period_order.rs
       - crates/assessment/src/finance/account_allocation/verus_proofs.rs
       - crates/assessment/src/finance/charge_category/decision.rs
       - '$VERUS_BIN'

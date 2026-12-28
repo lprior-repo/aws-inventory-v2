@@ -65,7 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn contiguous_runs_partition_every_binary_sequence() {
+    fn contiguous_runs_partition_every_binary_sequence() -> Result<(), &'static str> {
         for len in 0..=8 {
             for bits in 0..(1usize << len) {
                 let items: Vec<bool> = (0..len).map(|i| bits & (1 << i) != 0).collect();
@@ -73,7 +73,7 @@ mod tests {
                 let mut covered = 0;
                 while start < items.len() {
                     let end = group_end(&items, start, |a, b| a == b)
-                        .expect("valid starting index");
+                        .ok_or("group missing for valid starting index")?;
                     assert!(start < end && end <= items.len());
                     assert!(items[start..end].iter().all(|item| *item == items[start]));
                     assert!(end == items.len() || items[end] != items[start]);
@@ -83,5 +83,6 @@ mod tests {
                 assert_eq!(covered, items.len());
             }
         }
+        Ok(())
     }
 }
