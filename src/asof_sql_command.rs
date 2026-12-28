@@ -15,7 +15,8 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 const DEFAULT_SQL: &str =
-    "SELECT account, region, kind, id FROM resources ORDER BY account, region, kind, id LIMIT 50";
+    "SELECT account, region, kind, id FROM resources ORDER BY account, region, kind, id";
+const DEFAULT_ROWS: usize = 50;
 const DEFAULT_HISTORY_CATALOG: &str = "catalog/aws-api.catalog";
 
 pub(super) fn requested(options: &SqlArgs) -> bool {
@@ -87,7 +88,10 @@ async fn run_local(
         max_bytes: inventory_engine::sql::Bounds::default().bytes,
         ..Default::default()
     };
-    let sql = options.sql.as_deref().unwrap_or(DEFAULT_SQL);
+    let sql = match options.sql.as_deref() {
+        Some(sql) => sql,
+        None => &format!("{DEFAULT_SQL} LIMIT {}", options.limit.min(DEFAULT_ROWS)),
+    };
     let result = q06::execute_sql_as_of(
         &history,
         &identity,
