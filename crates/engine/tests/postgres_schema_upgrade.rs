@@ -39,6 +39,10 @@ async fn run(check: impl AsyncFn(&PgPool, &DatabaseUrl, &Expected) -> TestResult
 }
 
 async fn seed(store: &PgStore) -> TestResult<Expected> {
+    seed_sweep(store, "schema-upgrade").await
+}
+
+async fn seed_sweep(store: &PgStore, sweep: &str) -> TestResult<Expected> {
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let key = ResourceKey {
@@ -54,7 +58,7 @@ async fn seed(store: &PgStore) -> TestResult<Expected> {
         OperationId::parse("ListThings0")?,
         None,
     )?;
-    let sweep = SweepId::new("schema-upgrade".into())?;
+    let sweep = SweepId::new(sweep.into())?;
     store
         .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
         .await?;
@@ -302,6 +306,33 @@ async fn legacy_null_column_is_removed_without_changing_kind_rows() -> TestResul
         assert_eq!(lookup_index(pool).await?, original_index);
         assert_preserved(pool, expected).await?;
         assert_idempotent_reopen(pool, url, expected).await
+    })
+    .await
+}
+
+#[tokio::test]
+async fn database_without_observed_count_column_is_upgraded_and_can_finish_a_sweep() -> TestResult {
+    run(async |pool, url, expected| {
+        sqlx::query("ALTER TABLE inventory.sweeps DROP COLUMN resources_observed_distinct")
+            .execute(pool)
+            .await?;
+        let (_, catalog) = registry(1, None)?;
+        let runtime = RuntimeCatalog::from_bytes(&catalog)?;
+        let store = PgStore::open(url, PgWriteConfig::default(), &runtime).await?;
+        let manifest = store
+            .create_sweep_manifest(&SweepId::new("after-upgrade".into())?, "123456789012")
+            .await;
+        let finished = seed_sweep(&store, "after-upgrade").await;
+        store.close().await;
+        manifest?;
+        finished?;
+        let counted: i64 = sqlx::query_scalar(
+            "SELECT resources_observed_distinct FROM inventory.sweeps WHERE sweep_id='after-upgrade'",
+        )
+        .fetch_one(pool)
+        .await?;
+        assert_eq!(counted, 1);
+        assert_preserved(pool, expected).await
     })
     .await
 }

@@ -111,8 +111,10 @@ pub(super) fn unavailable_pair(scope: &ScopeKey) -> bool {
     matches!(scope.region(), Region::Regional(region) if {
         let service = scope.service().as_str();
         let region = region.as_str();
-        unavailable(service, region)
-            || feature_unavailable(service, scope.operation().as_str(), region)
+        retired_service(service).is_some()
+            || listed_region(region)
+                && (unavailable(service, region)
+                    || feature_unavailable(service, scope.operation().as_str(), region))
     })
 }
 
@@ -288,6 +290,12 @@ pub(super) fn retired_service(service: &str) -> Option<&'static str> {
     }
 }
 
+fn listed_region(region: &str) -> bool {
+    SERVICE_REGIONS
+        .values()
+        .any(|regions| regions.contains(region))
+}
+
 fn unavailable(service: &str, region: &str) -> bool {
     retired_service(service).is_some()
         || SERVICE_REGIONS
@@ -375,6 +383,27 @@ mod tests {
         absent.insert(&scope, &endpoint(MAX_KNOWN_ABSENT_ENDPOINTS));
         assert!(!absent.contains(&scope, &endpoint(MAX_KNOWN_ABSENT_ENDPOINTS)));
         assert!(absent.contains(&scope, &endpoint(0)));
+        Ok(())
+    }
+
+    #[test]
+    fn a_region_newer_than_the_snapshot_is_still_collected()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use inventory_core::inventory::{AccountId, OperationId, RegionId, ServiceId};
+
+        for (service, operation) in [
+            ("ec2", "DescribeInstances"),
+            ("sagemaker", "ListGlobalInferenceGateways"),
+        ] {
+            let scope = ScopeKey::new(
+                AccountId::parse("123456789012")?,
+                Region::Regional(RegionId::parse("ap-south-9")?),
+                ServiceId::parse(service)?,
+                OperationId::parse(operation)?,
+                None,
+            )?;
+            assert!(!unavailable_pair(&scope), "{service}.{operation}");
+        }
         Ok(())
     }
 

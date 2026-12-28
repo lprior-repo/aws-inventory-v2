@@ -31,7 +31,8 @@ use http_body_util::BodyExt;
 use inventory_engine::limiter::ApiError;
 
 use super::Context;
-use crate::error::{SdkServiceError, map_sdk_error};
+use crate::BodyLimitError;
+use crate::error::{SdkErrorKind, SdkServiceError, map_sdk_error};
 use crate::response_metadata::ResponseBodyEof;
 use crate::wire_presence::{PRESENCE_INTERCEPTOR, WireProtocol, scan};
 
@@ -239,7 +240,15 @@ impl Context {
                     *response.body_mut() = SdkBody::from(body.clone());
                     Ok(WireResponse { response, body })
                 }
-                Err(error) => Err(map_sdk_error(&WireError::response_error(error, response))),
+                Err(error) => {
+                    let interrupted = response.status().is_success()
+                        && error.downcast_ref::<BodyLimitError>().is_none();
+                    let mut mapped = map_sdk_error(&WireError::response_error(error, response));
+                    if interrupted && mapped.kind == SdkErrorKind::Permanent {
+                        mapped.kind = SdkErrorKind::Transient;
+                    }
+                    Err(mapped)
+                }
             }
         })
         .await

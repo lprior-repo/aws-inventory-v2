@@ -218,7 +218,11 @@ fn deterministic_codes_and_code_free_statuses_keep_terminal_classes() {
         super::classify(Some(StatusCode::FORBIDDEN), None),
         SdkErrorKind::Denied
     );
-    for code in ["ExpiredToken", "ExpiredSignature"] {
+    assert_eq!(
+        super::classify(Some(StatusCode::FORBIDDEN), Some("RequestExpired")),
+        SdkErrorKind::Transient
+    );
+    for code in ["ExpiredToken", "ExpiredSignature", "RequestExpired"] {
         assert_eq!(
             super::classify(Some(StatusCode::BAD_REQUEST), Some(code)),
             SdkErrorKind::Transient,

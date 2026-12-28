@@ -34,6 +34,8 @@ fn reply(head: &[u8]) -> Option<Vec<u8>> {
         Some(framed("200 OK", "0123456789ab"))
     } else if head.starts_with(b"GET /tags ") {
         Some(framed("200 OK", TAGS))
+    } else if head.starts_with(b"GET /cut ") {
+        Some(b"HTTP/1.1 200 OK\r\ncontent-length: 40\r\n\r\nhalf".to_vec())
     } else if head.starts_with(b"GET /stall ") {
         None
     } else {
@@ -70,7 +72,7 @@ async fn server() -> TestResult<SocketAddr> {
                         tokio::time::sleep(Duration::from_secs(30)).await;
                         return;
                     };
-                    if socket.write_all(&body).await.is_err() {
+                    if socket.write_all(&body).await.is_err() || head.starts_with(b"GET /cut ") {
                         return;
                     }
                 }
@@ -215,6 +217,15 @@ async fn oversized_body_and_refused_connection_map_like_sdk_dispatch() -> TestRe
     crate::check_eq(error.kind, SdkErrorKind::Transient)?;
     crate::check_eq(error.status, None)?;
     crate::check_eq(error.message.starts_with("dispatch failure"), true)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_success_body_cut_off_in_transit_is_retryable() -> TestResult {
+    let address = server().await?;
+    let context = plain(64).await?;
+    let error = failure(context.send_signed(async { get(address, "/cut") }).await)?;
+    crate::check_eq(error.kind, SdkErrorKind::Transient)?;
     Ok(())
 }
 
