@@ -218,8 +218,18 @@ fn display_timestamp(seconds: i64, micros: u32) -> String {
 }
 
 fn bounded_text(value: &str, characters: usize) -> String {
-    let mut text = value.chars().take(characters).collect::<String>();
-    if value.chars().nth(characters).is_some() {
+    let mut chars = value.chars();
+    let mut text = chars
+        .by_ref()
+        .take(characters)
+        .map(|ch| match ch {
+            '\n' => '␊',
+            '\r' => '␍',
+            '\t' => '␉',
+            _ => ch,
+        })
+        .collect::<String>();
+    if chars.next().is_some() {
         text.push('…');
     }
     text
@@ -228,6 +238,22 @@ fn bounded_text(value: &str, characters: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiline_cells_and_headers_stay_on_one_line_per_result() {
+        let result = SqlResult {
+            columns: vec!["first\nsecond".to_owned()],
+            rows: vec![
+                vec![SqlValue::Text("a\r\nb\tc".to_owned())],
+                vec![SqlValue::Json("[\n]".to_owned())],
+            ],
+        };
+        assert_eq!(
+            format_result(&result).lines().skip(1).collect::<Vec<_>>(),
+            ["first␊second", "a␍␊b␉c", "[␊]"]
+        );
+        assert_eq!(bounded_text("製\n品", 2), "製␊…");
+    }
 
     #[test]
     fn given_timestamps_before_the_epoch_when_displayed_then_the_fraction_counts_towards_zero() {
