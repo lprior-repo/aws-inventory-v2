@@ -1541,3 +1541,55 @@ fn extreme_signed_allocations_match_bigint_oracle() {
         }
     }
 }
+
+#[test]
+fn canonical_category_orders_match_bigint_at_limb_boundaries() {
+    use num_bigint::BigInt;
+    let limb = 1i128 << 64;
+    let pool = [
+        i128::MIN, i128::MIN + 1, -limb - 1, -limb, -1, 0, 1,
+        limb, limb + 1, i128::MAX - 1, i128::MAX,
+    ];
+    let mut fast = 0;
+    let mut wide = 0;
+    let mut rejected = 0;
+    for a in pool {
+        for b in pool {
+            for c in pool {
+                let amounts = [a, b, c];
+                let exact = BigInt::from(a) + BigInt::from(b) + BigInt::from(c);
+                let charges = [
+                    extreme_allocation_charge("triple-usage", a, ChargeCategory::Usage),
+                    extreme_allocation_charge("triple-credit", b, ChargeCategory::Credit),
+                    extreme_allocation_charge("triple-refund", c, ChargeCategory::Refund),
+                ];
+                match i128::try_from(exact).ok() {
+                    Some(expected) => {
+                        let totals = allocate_account_charges(&charges)
+                            .expect("representable BigInt total");
+                        assert_extreme_allocation_totals(&totals, expected, 3);
+                        assert_eq!(totals.categories().len(), 3);
+                        for (category, amount) in totals.categories().iter().zip(amounts) {
+                            assert_eq!(category.amount().scaled_units(), amount);
+                            assert_eq!(category.line_count(), 1);
+                        }
+                        if a.checked_add(b).and_then(|p| p.checked_add(c)).is_some() {
+                            fast += 1;
+                        } else {
+                            wide += 1;
+                        }
+                    }
+                    None => {
+                        assert_eq!(
+                            allocate_account_charges(&charges),
+                            Err(AccountAllocationError::Overflow),
+                        );
+                        rejected += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(fast + wide + rejected, 1331);
+    assert!(fast > 0 && wide > 0 && rejected > 0);
+}
