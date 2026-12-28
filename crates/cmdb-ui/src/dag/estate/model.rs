@@ -66,6 +66,13 @@ pub fn fingerprint(estate: &Estate) -> u64 {
         fnv(row.key.as_bytes())
             ^ fnv(row.name.as_bytes()).rotate_left(23)
             ^ fnv(row.kind.as_bytes()).rotate_left(41)
+            ^ fnv(row.id.as_bytes()).rotate_left(7)
+            ^ fnv(row.account.as_bytes()).rotate_left(13)
+            ^ fnv(row.region.as_bytes()).rotate_left(31)
+            ^ row
+                .last_changed_ms
+                .map_or(0, |ms| fnv(&ms.to_le_bytes()))
+                .rotate_left(53)
     });
     let edges = estate
         .edges

@@ -258,6 +258,23 @@ fn pointer_hits_the_dot_drawn_under_it_after_pan_and_zoom() {
 }
 
 #[test]
+fn estate_cache_tracks_change_markers_and_tooltip_inputs() {
+    let base = fingerprint(&estate());
+    for update in [
+        (|row: &mut Row| row.last_changed_ms = Some(0)) as fn(&mut Row),
+        |row| row.account = "123456789012".to_owned(),
+        |row| row.region = "us-east-1".to_owned(),
+        |row| row.id = "replacement".to_owned(),
+    ] {
+        let mut next = estate();
+        if let Some(row) = std::sync::Arc::make_mut(&mut next.nodes).first_mut() {
+            update(row);
+        }
+        assert_ne!(fingerprint(&next), base);
+    }
+}
+
+#[test]
 fn renamed_or_retyped_resources_change_the_fingerprint() {
     let base = estate();
     assert_eq!(fingerprint(&base), fingerprint(&estate()));
