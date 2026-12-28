@@ -17,6 +17,8 @@ pub use snapshot::{
 };
 #[path = "account_allocation/decision.rs"]
 mod decision;
+#[path = "account_allocation/period_order.rs"]
+mod period_order;
 pub use decision::AccountIdentity;
 #[cfg(inventory_verus)]
 #[path = "account_allocation/verus_proofs.rs"]
@@ -595,10 +597,12 @@ fn compare_entries(left: &Entry<'_, '_>, right: &Entry<'_, '_>) -> Ordering {
 }
 
 fn compare_scopes(left: ScopeKey<'_>, right: ScopeKey<'_>) -> Ordering {
-    left.period
-        .year()
-        .cmp(&right.period.year())
-        .then_with(|| left.period.month().cmp(&right.period.month()))
+    period_order::compare_period_parts(
+        left.period.year(),
+        left.period.month(),
+        right.period.year(),
+        right.period.month(),
+    )
         .then_with(|| left.payer_account.cmp(right.payer_account))
         .then_with(|| left.service.cmp(right.service))
         .then_with(|| left.region.cmp(right.region))
