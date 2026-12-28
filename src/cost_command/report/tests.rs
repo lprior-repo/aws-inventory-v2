@@ -257,6 +257,33 @@ fn the_conservation_pool_rolls_up_per_currency_with_every_bucket_kind() -> Resul
 }
 
 #[test]
+fn tax_credit_and_refund_lines_without_a_service_still_count() -> Result<(), Refusal> {
+    let blank = |number: usize, kind: &'static str| {
+        let mut row = owned(
+            number,
+            &line("USD", Some(ACCOUNT_A), "us-east-1", kind, "1"),
+        );
+        row.service = None;
+        row.usage = Some(String::new());
+        row
+    };
+    for kind in ["Tax", "Credit", "Refund"] {
+        let row = blank(1, kind);
+        let views = [row.view()];
+        reconcile(&[BillExport::new("p", &views)])?;
+    }
+    let row = blank(1, "Usage");
+    let views = [row.view()];
+    assert_eq!(
+        reconcile(&[BillExport::new("p", &views)])
+            .map(|_| ())
+            .map_err(|r| r.reason),
+        Err(Reason::InvalidLine)
+    );
+    Ok(())
+}
+
+#[test]
 fn library_rejections_are_invalid_line() {
     let mut bad_account = line("USD", Some("12345"), "us-east-1", "Usage", "1");
     bad_account.kind = "Usage";

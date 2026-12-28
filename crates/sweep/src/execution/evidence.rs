@@ -21,7 +21,6 @@ type Signal = watch::Sender<Option<bool>>;
 #[derive(Default)]
 pub(super) struct Evidence {
     machines: Option<Mutex<HashMap<ResourceKeyHash, Signal>>>,
-    buses: bool,
     rules: bool,
     batch: Mutex<Batch>,
 }
@@ -47,7 +46,6 @@ impl Evidence {
         };
         Self {
             machines: (uncapped && eligible("sfn", VERSION_LIST, ALIAS_LIST)).then(Mutex::default),
-            buses: eligible("eventbridge", "ListEventBuses", "DescribeEventBus"),
             rules: eligible("eventbridge", "ListRules", "DescribeRule"),
             ..Self::default()
         }
@@ -130,7 +128,6 @@ impl Evidence {
         }
         let kind = match scope.operation().as_str() {
             "ListRules" if self.rules => "AWS::Events::Rule",
-            "ListEventBuses" if self.buses => "AWS::Events::EventBus",
             _ => return None,
         };
         let mut bytes = 0_usize;
@@ -176,7 +173,6 @@ impl Evidence {
         let parent = lease.scope().parent()?;
         let expected = match plan.operation_name() {
             "DescribeRule" if self.rules => "AWS::Events::Rule",
-            "DescribeEventBus" if self.buses => "AWS::Events::EventBus",
             _ => return None,
         };
         if parent.kind.as_str() != expected || &parent.region != lease.scope().region() {

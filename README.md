@@ -175,8 +175,9 @@ acknowledged row writes, including updates, not distinct resources. An empty
 page can advance `last_page_commit_us` without changing `last_row_commit_us`.
 Without a trace, `services` is null.
 
-A fresh sweep can reuse EventBridge rule and bus listings instead of fetching
-each detail record. It skips Step Functions alias discovery only after a
+A fresh sweep can reuse EventBridge rule listings instead of fetching each
+detail record. Event bus details are always read, because the listing leaves out
+their key, dead-letter queue and log settings. It skips Step Functions alias discovery only after a
 complete, empty version list is committed. Use `--details` to request the
 individual reads.
 
