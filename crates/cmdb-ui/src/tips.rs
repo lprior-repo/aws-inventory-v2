@@ -30,6 +30,12 @@ pub(crate) fn group_tip(any_cut: bool, lines: &[&str]) -> Option<String> {
     Some(shown.join("\n"))
 }
 
+pub(crate) fn row_group_tip(cells: &[(&str, bool)]) -> Option<String> {
+    let any_cut = cells.iter().any(|(text, cut)| !text.is_empty() && *cut);
+    let lines: Vec<&str> = cells.iter().map(|(text, _)| *text).collect();
+    group_tip(any_cut, &lines)
+}
+
 fn laid_out_width(cx: &mut Cx, draw_text: &mut DrawText, text: &str) -> f64 {
     let laidout = draw_text.layout(cx, 0.0, 0.0, None, false, Default::default(), text);
     f64::from(laidout.size_in_lpxs.width) * f64::from(draw_text.font_scale)
@@ -82,6 +88,57 @@ mod tests {
         assert_eq!(
             tip.as_deref(),
             Some("Checkout worker 6\ni-000006\nEC2 · Network interface")
+        );
+    }
+
+    #[test]
+    fn row_group_tip_preserves_region_and_only_rendered_account() {
+        let name = "worker";
+        let id = "id";
+        let kind = "kind";
+        let region = "ap-southeast-7";
+        let account = "123456789012";
+        assert_eq!(
+            row_group_tip(&[
+                (name, false),
+                (id, false),
+                (kind, false),
+                (region, true),
+                ("", false),
+            ])
+            .as_deref(),
+            Some("worker\nid\nkind\nap-southeast-7")
+        );
+        assert_eq!(
+            row_group_tip(&[
+                (name, false),
+                (id, false),
+                (kind, false),
+                (region, false),
+                (account, true),
+            ])
+            .as_deref(),
+            Some("worker\nid\nkind\nap-southeast-7\n123456789012")
+        );
+        assert_eq!(
+            row_group_tip(&[
+                (name, false),
+                (id, false),
+                (kind, false),
+                (region, false),
+                ("", true),
+            ]),
+            None
+        );
+        assert_eq!(
+            row_group_tip(&[
+                (name, false),
+                (id, false),
+                (kind, false),
+                (region, false),
+                (account, false),
+            ]),
+            None
         );
     }
 
