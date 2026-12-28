@@ -323,7 +323,7 @@ with nothing on stdout; if it came during or after the rename, the file may
 be in the directory; a later run over the same inventory reports
 `unchanged` after syncing the directory. Reasons are `catalog`
 (`--catalog` is not the inventory's reviewed catalog), `clock`, `bounds`
-(over 16,384 resources, a 64 MiB section, 1,000 stored scopes or 100 tags on
+(over 16,384 resources, a 64 MiB section, 4,096 stored scopes or 100 tags on
 one resource, or no observed scope), `future` (a stored time after this
 run), `seal`, `invalid`, `history_invalid` (the directory holds a file the
 reader rejects; after a catalog upgrade use a new directory), `stale` (a file
