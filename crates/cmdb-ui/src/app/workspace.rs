@@ -594,13 +594,17 @@ impl App {
             return;
         };
         let total = table.visible_len();
-        let (csv, count) =
-            crate::table::rows_to_csv(table.display_rows(), MAX_CSV_ROWS, MAX_CSV_BYTES);
-        let message = if count == 0 {
-            "There are no loaded resources to copy".to_owned()
+        let message = if let Some(reason) = table.export_blocked() {
+            reason
         } else {
-            cx.copy_to_clipboard(&csv);
-            crate::table::copy_status(count, total)
+            let (csv, count) =
+                crate::table::rows_to_csv(table.display_rows(), MAX_CSV_ROWS, MAX_CSV_BYTES);
+            if count == 0 {
+                "There are no loaded resources to copy".to_owned()
+            } else {
+                cx.copy_to_clipboard(&csv);
+                crate::table::copy_status(count, total)
+            }
         };
         table.set_status_note(Some(message));
         drop(table);
@@ -918,13 +922,8 @@ impl App {
             return;
         };
         if open {
-            self.request_graph_selection(cx, row);
-            self.topology_path.invalidate_result();
-            self.topology_impact.invalidate_result();
-            self.topology_overlay_hidden = true;
-            self.comparison_path_queued = false;
-            self.set_view_mode(cx, ViewMode::Graph);
-            self.sync_view(cx);
+            self.request_selection(cx, row);
+            self.open_relationships(cx);
         } else {
             self.request_selection(cx, row);
         }

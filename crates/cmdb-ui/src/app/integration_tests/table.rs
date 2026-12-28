@@ -527,3 +527,41 @@ fn given_a_changed_window_when_a_page_lands_with_a_hidden_first_row_then_a_shown
         other => Err(format!("the selection sits on {other:?}, not the shown row").into()),
     }
 }
+
+#[test]
+fn given_a_table_still_loading_when_it_is_exported_then_nothing_is_copied() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    snapshot(&app, &mut cx, &["stale"], false)?;
+    with_table(&app, &mut cx, |table, _| table.set_loading(true))?;
+    app.export_table_csv(&mut cx);
+    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert_eq!(status, "Nothing copied · inventory is still loading");
+
+    snapshot(&app, &mut cx, &["first"], true)?;
+    app.export_table_csv(&mut cx);
+    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert_eq!(status, "Nothing copied · inventory is still loading");
+
+    snapshot(&app, &mut cx, &["first", "second"], false)?;
+    app.export_table_csv(&mut cx);
+    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert_eq!(status, "Copied 2 rows as CSV");
+    Ok(())
+}
+
+#[test]
+fn given_a_failed_next_page_when_the_table_is_exported_then_the_failure_is_reported() -> TestResult
+{
+    let (mut cx, mut app) = app()?;
+    snapshot(&app, &mut cx, &["first"], true)?;
+    with_table(&app, &mut cx, |table, cx| {
+        let filter = table.begin_more().ok_or("no next page")?;
+        table.apply_more(cx, &filter, Vec::new(), false, Some("page lost".to_owned()));
+        Ok::<_, &str>(())
+    })??;
+    app.export_table_csv(&mut cx);
+    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert!(status.starts_with("Nothing copied · "), "{status}");
+    assert!(status.contains("page lost"), "{status}");
+    Ok(())
+}

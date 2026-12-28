@@ -491,6 +491,12 @@ impl OperationsPanel {
         }
     }
 
+    pub fn refresh_loaded_report(&mut self, cx: &mut Cx) {
+        if self.loaded || self.loading {
+            self.refresh(cx);
+        }
+    }
+
     pub fn poll(&mut self, cx: &mut Cx) {
         self.drain_worker(cx);
     }

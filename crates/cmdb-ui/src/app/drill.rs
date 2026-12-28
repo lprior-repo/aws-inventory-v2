@@ -57,6 +57,10 @@ impl App {
     }
 
     pub(super) fn drill_mouse(&mut self, cx: &mut Cx, m: &MouseDownEvent) -> bool {
+        if self.palette_open(cx) {
+            self.last_resource = None;
+            return false;
+        }
         let right = m.button == MouseButton::SECONDARY
             || (m.button == MouseButton::PRIMARY && m.modifiers.control);
         if !right && (self.view_mode != ViewMode::Table || m.button != MouseButton::PRIMARY) {
