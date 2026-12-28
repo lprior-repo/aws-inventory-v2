@@ -1,3 +1,6 @@
+pub(crate) use super::micros::truncated_micros;
+#[cfg(inventory_verus)]
+pub(crate) use super::micros::truncated_micros_spec;
 #[cfg(inventory_verus)]
 use crate::verus_verify;
 #[cfg(inventory_verus)]
@@ -325,15 +328,10 @@ pub open spec fn savings_classification_spec(cost: i128) -> Classification {
     }
 }
 
-pub open spec fn truncated_div_10000(product: i128) -> i128 {
-    let q = product as int;
-    (if q >= 0 { q / 10_000 } else { -((-q) / 10_000) }) as i128
-}
-
 #[verifier::opaque]
 pub open spec fn priced_cost_spec(quantity: i128, rate: i128) -> Option<i128> {
     match quantity.checked_mul(rate) {
-        Some(product) => Some(truncated_div_10000(product)),
+        Some(product) => Some(truncated_micros_spec(product as int) as i128),
         None => None,
     }
 }
@@ -516,7 +514,7 @@ fn priced_cost(quantity: i128, rate: i128) -> Option<i128> {
     #[cfg(inventory_verus)]
     proof! { reveal(priced_cost_spec); }
     let product = quantity.checked_mul(rate)?;
-    Some(product / 10_000)
+    Some(truncated_micros(product))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

@@ -1,3 +1,4 @@
+use super::micros::meets_threshold;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 #[cfg(not(inventory_verus))]
@@ -297,7 +298,7 @@ verus! {
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub(crate) fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if flux_core::threshold_is_met(cost, threshold) {
+    if meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }

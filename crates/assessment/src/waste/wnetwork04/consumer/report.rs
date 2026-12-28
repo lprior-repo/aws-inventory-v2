@@ -80,35 +80,14 @@ fn matching_finding<'view>(
 }
 
 fn amount_text(amount: i128) -> Result<String, ReportProjectionError> {
-    if amount <= 0 {
-        return Err(ReportProjectionError::AmountNotRepresentable);
-    }
-    const SCALE: i128 = 10_i128.pow(crate::prices::p01::MONEY_SCALE);
-    let whole = amount / SCALE;
-    let fraction =
-        u64::try_from(amount % SCALE).map_err(|_| ReportProjectionError::AmountNotRepresentable)?;
-    let mut digits = 1usize;
-    let mut rest = whole / 10;
-    while rest > 0 {
-        digits = digits
-            .checked_add(1)
-            .ok_or(ReportProjectionError::AmountNotRepresentable)?;
-        rest /= 10;
-    }
-    let scale_digits = usize::try_from(crate::prices::p01::MONEY_SCALE)
-        .map_err(|_| ReportProjectionError::AmountNotRepresentable)?;
-    let capacity = digits
-        .checked_add(scale_digits)
-        .and_then(|length| length.checked_add(1))
-        .filter(|length| *length <= crate::report::csv::savings::MAX_SAVINGS_AMOUNT_BYTES)
-        .ok_or(ReportProjectionError::AmountNotRepresentable)?;
-    let mut text = String::new();
-    text.try_reserve_exact(capacity)
-        .map_err(|_| ReportProjectionError::AllocationFailed)?;
-    use std::fmt::Write;
-    write!(text, "{whole}.{fraction:0scale_digits$}")
-        .map_err(|_| ReportProjectionError::AmountNotRepresentable)?;
-    Ok(text)
+    crate::waste::priced_consumer::scaled_amount_text(amount).map_err(|error| match error {
+        crate::waste::priced_consumer::AmountError::Invalid => {
+            ReportProjectionError::AmountNotRepresentable
+        }
+        crate::waste::priced_consumer::AmountError::Allocation => {
+            ReportProjectionError::AllocationFailed
+        }
+    })
 }
 
 pub fn evaluate_savings_batch<'data>(

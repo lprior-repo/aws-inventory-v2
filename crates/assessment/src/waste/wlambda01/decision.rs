@@ -1,3 +1,6 @@
+pub(crate) use super::micros::truncated_micros;
+#[cfg(inventory_verus)]
+pub(crate) use super::micros::truncated_micros_spec;
 #[cfg(flux)]
 extern crate flux_core;
 #[cfg(inventory_verus)]
@@ -272,15 +275,6 @@ pub closed spec fn resolved_rate_spec(rate: ResolvedRate) -> Option<i128> {
 
 pub open spec fn excess_delta_spec(metered_gb_seconds: i128, rate: i128) -> int {
     metered_gb_seconds * rate
-}
-
-pub open spec fn truncated_micros_spec(raw: int) -> int {
-    if raw >= 0int {
-        raw / 10_000int
-    } else {
-        0int - ((0int - (raw + 1int)) / 10_000int)
-            - (if (0int - (raw + 1int)) % 10_000int == 9_999int { 1int } else { 0int })
-    }
 }
 
 pub open spec fn positive_pricing_classification_spec(delta: i128) -> Classification {
@@ -606,25 +600,6 @@ pub(super) fn rate_scaled_per_gb_second(rate_scaled_usd: i128) -> Option<i128> {
         return None;
     }
     Some(rate_scaled_usd)
-}
-
-#[cfg_attr(flux, flux::sig(fn(raw: i128) -> i128[if raw >= 0 { raw / 10_000 } else { 0 - ((0 - (raw + 1)) / 10_000) - if ((0 - (raw + 1)) % 10_000 == 9_999) { 1 } else { 0 } }]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == truncated_micros_spec(raw as int)))]
-#[allow(clippy::arithmetic_side_effects)]
-pub(super) fn truncated_micros(raw: i128) -> i128 {
-    if raw < 0 {
-        let magnitude_minus_one = 0 - (raw + 1);
-        let quotient = magnitude_minus_one / 10_000;
-        let round_up = if magnitude_minus_one % 10_000 == 9_999 {
-            1
-        } else {
-            0
-        };
-        0 - quotient - round_up
-    } else {
-        raw / 10_000
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

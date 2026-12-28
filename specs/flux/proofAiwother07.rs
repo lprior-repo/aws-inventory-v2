@@ -1,5 +1,7 @@
 #[path = "../../crates/assessment/src/waste/wother07/flux_core.rs"]
 mod flux_core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[flux::sig(fn() -> i128[14])]
 pub fn memorydb_policy_lookback_window() -> i128 {
@@ -98,7 +100,7 @@ pub fn route53_negative_window_is_rejected() -> bool {
 
 #[flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold])]
 pub fn nonnegative_cost_threshold_obligation(cost: i128, threshold: i128) -> bool {
-    flux_core::cost_meets_price_threshold(cost, threshold)
+    micros::meets_threshold(cost, threshold)
 }
 
 #[flux::sig(fn(signal: i128, max_signal: i128{max_signal >= 0}) -> bool[signal > max_signal])]

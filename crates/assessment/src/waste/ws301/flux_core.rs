@@ -74,11 +74,6 @@ pub open spec fn abandoned_gate_spec(
 }
 }
 
-#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> bool[delta > 0 && delta >= threshold]))]
-pub fn threshold_met(delta: i128, threshold: i128) -> bool {
-    delta > 0 && delta >= threshold
-}
-
 #[cfg_attr(flux, flux::sig(fn(bytes: i128, storage: i128{0 <= storage && storage <= 2}, age_present: bool, age: i128, lookback: i128, rate_present: bool, rate: i128) -> u8{v: ((bytes < 0 || (age_present && age < 0)) && v == 1) || (bytes >= 0 && !(age_present && age < 0) && bytes == 0 && v == 2) || (bytes > 0 && !(age_present && age < 0) && storage == 0 && v == 3) || (bytes > 0 && !(age_present && age < 0) && storage == 1 && v == 4) || (bytes > 0 && !(age_present && age < 0) && storage == 2 && rate < 0 && v == 5) || (bytes > 0 && !(age_present && age < 0) && storage == 2 && rate >= 0 && !age_present && v == 6) || (bytes > 0 && !(age_present && age < 0) && storage == 2 && rate >= 0 && age_present && age < lookback && v == 7) || (bytes > 0 && !(age_present && age < 0) && storage == 2 && rate >= 0 && age_present && age >= lookback && !rate_present && v == 8) || (bytes > 0 && !(age_present && age < 0) && storage == 2 && rate >= 0 && age_present && age >= lookback && rate_present && v == 0)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

@@ -84,10 +84,3 @@ pub(crate) const fn signal_is_negative(signal: i128) -> bool {
 pub(crate) const fn signal_exceeds_max(signal: i128, max_signal: i128) -> bool {
     signal > max_signal
 }
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (cost > 0 && cost >= threshold),))]
-#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold]))]
-pub(crate) const fn cost_meets_price_threshold(cost: i128, threshold: i128) -> bool {
-    cost > 0 && cost >= threshold
-}

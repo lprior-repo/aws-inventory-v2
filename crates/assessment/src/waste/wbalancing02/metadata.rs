@@ -11,10 +11,7 @@ impl CheckId {
     }
 
     pub const fn rule_id(self) -> &'static [u8] {
-        match self {
-            Self::ZeroRequests => b"aiwbalancing02.zero_requests_over_window",
-            Self::ZeroConnections => b"aiwbalancing02.zero_connections_over_window",
-        }
+        self.as_str().as_bytes()
     }
 
     pub fn from_rule_id(rule_id: &[u8]) -> Option<Self> {

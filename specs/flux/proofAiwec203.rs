@@ -1,3 +1,5 @@
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/wec203_core.rs"]
 mod production;
 

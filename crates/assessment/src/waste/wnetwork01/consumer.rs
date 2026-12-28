@@ -309,35 +309,9 @@ fn assess_deployed_inner(
 }
 
 fn amount_text(amount: i128) -> Result<String, NetworkReportError> {
-    if amount <= 0 {
-        return Err(NetworkReportError::AmountNotRepresentable);
-    }
-    let whole = amount / 10_000_000_000;
-    let fraction = u64::try_from(amount % 10_000_000_000)
+    let mut text = crate::waste::priced_consumer::scaled_amount_text(amount)
         .map_err(|_| NetworkReportError::AmountNotRepresentable)?;
-    let mut digits = 1usize;
-    let mut rest = whole / 10;
-    while rest > 0 {
-        digits = digits
-            .checked_add(1)
-            .ok_or(NetworkReportError::AmountNotRepresentable)?;
-        rest /= 10;
-    }
-    let capacity = digits
-        .checked_add(11)
-        .ok_or(NetworkReportError::AmountNotRepresentable)?;
-    let mut text = String::new();
-    text.try_reserve_exact(capacity)
-        .map_err(|_| NetworkReportError::AmountNotRepresentable)?;
-    use std::fmt::Write;
-    write!(text, "{whole}.{fraction:010}")
-        .map_err(|_| NetworkReportError::AmountNotRepresentable)?;
-    while text.ends_with('0') {
-        text.pop();
-    }
-    if text.ends_with('.') {
-        text.pop();
-    }
+    text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
     crate::report::csv::savings::SavingsAmount::new(&text)
         .map_err(|_| NetworkReportError::AmountNotRepresentable)?;
     Ok(text)

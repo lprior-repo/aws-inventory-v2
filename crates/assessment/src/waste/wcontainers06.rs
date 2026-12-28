@@ -2,6 +2,7 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+use super::micros;
 use crate::evidence::fact::EvidenceReference;
 
 #[cfg_attr(inventory_verus, verus_verify)]

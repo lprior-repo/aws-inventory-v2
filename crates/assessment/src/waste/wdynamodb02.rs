@@ -4,6 +4,8 @@ use vstd::prelude::*;
 #[path = "wdynamodb02/flux_core.rs"]
 mod flux_core;
 
+use super::micros;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -412,14 +414,9 @@ pub fn current_recommendations<'view>(
 
 #[cfg(not(inventory_verus))]
 pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
-    let micros = recommendation.priced_monthly_savings_micros()?;
-    let whole = micros / 1_000_000;
-    let fraction = micros % 1_000_000;
-    Some(if fraction == 0 {
-        format!("{whole}.00")
-    } else {
-        format!("{whole}.{:06}", fraction)
-    })
+    recommendation
+        .priced_monthly_savings_micros()
+        .map(crate::waste::live_consumer::format_priced_amount)
 }
 
 #[cfg(not(inventory_verus))]
@@ -478,7 +475,7 @@ where
     (cost == 0 && threshold == 0) ==> result == (Classification::BelowThreshold { monthly_cost: 0 }),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if flux_core::cost_meets_threshold(cost, threshold) {
+    let result = if micros::meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }

@@ -56,15 +56,6 @@ pub(crate) fn observation_interval_covers_i128(
     observed_at_ms - started_at_ms >= lookback_days * 86_400_000
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(monthly_cost: i128, threshold: i128) -> bool{v: v == (monthly_cost > 0 && monthly_cost >= threshold)}))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (monthly_cost > 0 && monthly_cost >= threshold),
-))]
-pub(crate) fn threshold_met(monthly_cost: i128, threshold: i128) -> bool {
-    monthly_cost > 0 && monthly_cost >= threshold
-}
-
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128{v: v == left * right}>[i128::MIN <= left * right && left * right <= i128::MAX]))]
 #[cfg_attr(inventory_verus, verus_verify)]

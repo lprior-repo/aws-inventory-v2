@@ -557,7 +557,7 @@ fn validate_baseline(baseline: Gp3Baseline) -> Result<(), NotAssessedReason> {
 
 #[cfg(not(inventory_verus))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+    if super::micros::meets_threshold(delta, threshold) {
         Classification::Priced {
             monthly_savings: delta,
         }

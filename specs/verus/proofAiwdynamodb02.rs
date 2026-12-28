@@ -1,5 +1,7 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/wdynamodb02.rs"]
 mod wdynamodb02;
 

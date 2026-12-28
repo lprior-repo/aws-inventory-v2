@@ -84,51 +84,54 @@ fn classify_input(input: &PackInput, policy: CloudWatchPolicy) -> Classification
     classify(input.check, input.evidence, policy)
 }
 
-fn classified_amount(input: &PackInput, policy: CloudWatchPolicy) -> Option<i128> {
-    match classify_input(input, policy) {
+fn classified_amount(classification: Classification) -> Option<i128> {
+    match classification {
         Classification::Priced { monthly_savings } => Some(monthly_savings),
         _ => None,
     }
-}
-
-fn has_conflicting_duplicate(inputs: &[PackInput], policy: CloudWatchPolicy) -> bool {
-    inputs.iter().enumerate().any(|(index, input)| {
-        inputs.get(index.saturating_add(1)..).is_some_and(|later| {
-            later.iter().any(|candidate| {
-                candidate.check == input.check
-                    && candidate.subject == input.subject
-                    && classified_amount(candidate, policy) != classified_amount(input, policy)
-            })
-        })
-    })
 }
 
 pub fn evaluate_pack(inputs: &[PackInput], policy: CloudWatchPolicy) -> PackOutcome {
     if inputs.len() > MAX_PACK_ITEMS {
         return PackOutcome::Rejected(PackRejection::TooManyItems);
     }
-    if has_conflicting_duplicate(inputs, policy) {
-        return PackOutcome::Rejected(PackRejection::ConflictingDuplicate);
-    }
-    let mut findings: Vec<Finding> = Vec::new();
+    let mut rejection = None;
+    let mut rows = Vec::with_capacity(inputs.len());
     for input in inputs {
-        match classify_input(input, policy) {
-            Classification::Priced { monthly_savings } => findings.push(Finding {
+        let classification = classify_input(input, policy);
+        if let Classification::NotAssessed(reason) = classification {
+            rejection.get_or_insert(reason);
+        }
+        rows.push((input, classified_amount(classification)));
+    }
+    fn identity(input: &PackInput) -> (&'static str, &SubjectKey) {
+        (input.check.as_str(), &input.subject)
+    }
+    rows.sort_unstable_by_key(|(input, _)| identity(input));
+    for pair in rows.windows(2) {
+        if let [(left, a), (right, b)] = pair
+            && identity(left) == identity(right)
+            && a != b
+        {
+            return PackOutcome::Rejected(PackRejection::ConflictingDuplicate);
+        }
+    }
+    if let Some(reason) = rejection {
+        return PackOutcome::Rejected(PackRejection::NotAssessed(reason));
+    }
+    rows.dedup_by_key(|(input, _)| identity(input));
+    let findings = rows
+        .into_iter()
+        .filter_map(|(input, amount)| {
+            let monthly_savings = amount?;
+            Some(Finding {
                 check_id: input.check.as_str(),
                 subject: input.subject.clone(),
                 monthly_savings,
                 remediation: input.check.remediation(),
-            }),
-            Classification::BelowThreshold { .. } => {}
-            Classification::NotEligible => {}
-            Classification::Excluded(_) => {}
-            Classification::NotAssessed(reason) => {
-                return PackOutcome::Rejected(PackRejection::NotAssessed(reason));
-            }
-        }
-    }
-    findings.sort_by(|a, b| (a.check_id, &a.subject).cmp(&(b.check_id, &b.subject)));
-    findings.dedup_by(|a, b| a.check_id == b.check_id && a.subject == b.subject);
+            })
+        })
+        .collect();
     PackOutcome::Published(findings)
 }
 
@@ -256,6 +259,13 @@ mod tests {
         let policy = CloudWatchPolicy::default_policy();
         assert_eq!(
             evaluate_pack(&[first.clone(), second.clone()], policy),
+            PackOutcome::Rejected(PackRejection::ConflictingDuplicate)
+        );
+        let mut missing = first.clone();
+        missing.subject = subject("metric/missing");
+        missing.evidence.rate_quote = None;
+        assert_eq!(
+            evaluate_pack(&[missing, second.clone(), first.clone()], policy),
             PackOutcome::Rejected(PackRejection::ConflictingDuplicate)
         );
         assert_eq!(

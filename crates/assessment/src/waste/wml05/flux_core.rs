@@ -3,12 +3,6 @@ use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
 verus! {
-    pub(crate) fn priced_at_threshold(cost: i128, threshold: i128) -> (result: bool)
-        ensures result == (cost > 0 && cost >= threshold),
-    {
-        cost > 0 && cost >= threshold
-    }
-
     pub(crate) fn component_is_active(observed: bool, count: i128) -> (result: bool)
         ensures result == (observed && count > 0),
     {
@@ -26,12 +20,6 @@ verus! {
     {
         observed && utilization_pct >= 0 && utilization_pct <= 100 && utilization_pct >= ceiling_pct
     }
-}
-
-#[cfg(not(inventory_verus))]
-#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold]))]
-pub(crate) fn priced_at_threshold(cost: i128, threshold: i128) -> bool {
-    cost > 0 && cost >= threshold
 }
 
 #[cfg(not(inventory_verus))]

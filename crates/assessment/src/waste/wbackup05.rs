@@ -1,3 +1,4 @@
+use super::micros::meets_threshold;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -840,7 +841,7 @@ pub fn observation_interval_covers(interval: ObservationInterval, lookback_days:
 )]
 #[cfg_attr(flux, flux::sig(fn(monthly_cost: i128, threshold: i128) -> Classification[if monthly_cost > 0 && monthly_cost >= threshold { 0 } else { 1 }, if monthly_cost > 0 && monthly_cost >= threshold { monthly_cost } else { 0 }]))]
 pub fn classify_threshold(monthly_cost: i128, threshold: i128) -> Classification {
-    if flux_core::threshold_met(monthly_cost, threshold) {
+    if meets_threshold(monthly_cost, threshold) {
         Classification::Priced {
             monthly_savings: monthly_cost,
         }

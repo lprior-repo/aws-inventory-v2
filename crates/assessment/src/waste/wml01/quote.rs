@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use super::decision::{HOURS_PER_DAY, OBSERVATION_DAYS, QuoteBinding, RateQuote};
+use super::decision::{QuoteBinding, RateQuote, replica_hours};
 use crate::prices::p01::{Currency, DecimalScaled, PriceError, Unit, UsageQuantity};
 use crate::prices::p02::PriceIndex;
 use crate::prices::quote::{ItemPricingError, ItemRateQuery, price_item_quantity};
@@ -91,9 +91,5 @@ fn priced_micros(
 }
 
 fn replica_hours_scaled(replicas: u64) -> Option<i128> {
-    let days = i128::try_from(OBSERVATION_DAYS).ok()?;
-    i128::from(replicas)
-        .checked_mul(days)?
-        .checked_mul(HOURS_PER_DAY)?
-        .checked_mul(FIXED_POINT_SCALE)
+    replica_hours(replicas)?.checked_mul(FIXED_POINT_SCALE)
 }

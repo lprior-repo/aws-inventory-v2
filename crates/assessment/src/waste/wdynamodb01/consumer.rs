@@ -440,12 +440,14 @@ fn classify_batch_with_resolver<'view>(
             }
             (result, binding_valid)
         },
-        |existing, input| {
-            existing.check == input.check
-                && existing.binding.resource == input.binding.resource
-                && existing.binding.source == input.binding.source
-                && existing.binding.index_identity == input.binding.index_identity
-                && existing.binding.stable_id == input.binding.stable_id
+        |input| {
+            (
+                &input.binding.stable_id,
+                input.check.as_str(),
+                &input.binding.resource,
+                input.binding.source.as_str(),
+                &input.binding.index_identity,
+            )
         },
     )
 }

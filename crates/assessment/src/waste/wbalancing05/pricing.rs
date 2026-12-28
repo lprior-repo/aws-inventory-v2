@@ -71,19 +71,21 @@ fn has_dimension(offer: &SkuOffer, key: &str, value: &str) -> bool {
         })
 }
 
-fn query_product_matches<S>(
-    observation: &Observation<S>,
-    query: &RateQuery<'_>,
-    region: &Region,
-) -> bool {
-    let Some((_, usage)) = expected_product(observation.id) else {
-        return false;
-    };
+fn query_product_matches(query: &RateQuery<'_>, usage: &str, region: &Region) -> bool {
     !query.dimension_code.is_empty()
         && query.term_type == "OnDemand"
         && query.dimensions.contains(&("servicecode", AWS_ELB_SERVICE))
         && query.dimensions.contains(&("usagetype", usage))
         && query.dimensions.contains(&("regionCode", region.as_str()))
+}
+
+fn offer_matches(offer: &SkuOffer, usage: &str, matches_region: impl Fn(&str) -> bool) -> bool {
+    has_dimension(offer, "servicecode", AWS_ELB_SERVICE)
+        && has_dimension(offer, "usagetype", usage)
+        && offer
+            .dimensions()
+            .iter()
+            .any(|(key, value)| key == "regionCode" && matches_region(value))
 }
 
 fn has_ineffective_candidate(index: &PriceIndex, query: RateQuery<'_>) -> bool {
@@ -127,7 +129,7 @@ pub fn proven_price<S: Copy>(
     if query.currency != Currency::USD {
         return Err(ProvenPriceError::CurrencyMismatch);
     }
-    if !query_product_matches(observation, &query, index.region()) {
+    if !query_product_matches(&query, usage, index.region()) {
         return Err(ProvenPriceError::ProductMismatch);
     }
     if date_parts(query.at.date()) != observation_date || query.at.second_of_day() != 0 {
@@ -148,12 +150,7 @@ pub fn proven_price<S: Copy>(
     };
     let offer = resolved.offer();
     let indexed_rate = resolved.rate();
-    if !has_dimension(offer, "servicecode", AWS_ELB_SERVICE)
-        || !has_dimension(offer, "usagetype", usage)
-        || !offer
-            .dimensions()
-            .iter()
-            .any(|(key, value)| key == "regionCode" && observation.region.matches(value))
+    if !offer_matches(offer, usage, |value| observation.region.matches(value))
         || indexed_rate.dimension_code() != query.dimension_code
         || indexed_rate.term_type() != "OnDemand"
     {
@@ -254,22 +251,10 @@ pub fn assess_priced_report<S: Copy + Ord>(
         let mut dimensions = Vec::new();
         let mut candidate = None;
         for offer in index.products() {
-            let matches_product = |key: &str, value: &str| {
-                offer
-                    .dimensions()
-                    .iter()
-                    .any(|(candidate_key, candidate_value)| {
-                        candidate_key == key && candidate_value == value
-                    })
-            };
-            if matches_product("servicecode", AWS_ELB_SERVICE)
-                && matches_product("usagetype", usage)
-                && offer.dimensions().iter().any(|(key, value)| {
-                    key == "regionCode"
-                        && RegionBinding::from_region(index.region())
-                            .is_some_and(|region| region.matches(value))
-                })
-            {
+            if offer_matches(offer, usage, |value| {
+                RegionBinding::from_region(index.region())
+                    .is_some_and(|region| region.matches(value))
+            }) {
                 if candidate.is_some() {
                     candidate = None;
                     break;

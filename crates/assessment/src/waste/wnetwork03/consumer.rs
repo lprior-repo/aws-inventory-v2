@@ -1,7 +1,8 @@
 use super::{
     BlockReason, Decision, DependencyScope, Evaluation, Evidence, EvidenceSource, Interval,
     PolicyId, PriceAmount, Protection, ProvenQuantity, Provenance, Publication, Remediation, Rule,
-    Savings, Unit, UnpricedReason, evaluate, rule_for,
+    Savings, Unit, UnpricedReason, evaluate, opt_scope_eq, provenance_eq, rule_for, scope_eq,
+    source_eq, unit_eq,
 };
 #[cfg(any(inventory_verus, flux))]
 #[path = "../../prices/p01/decision.rs"]
@@ -493,40 +494,6 @@ fn quantity_proven(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
-fn unit_eq(a: Unit, b: Unit) -> bool {
-    match a {
-        Unit::Attachments => matches!(b, Unit::Attachments),
-        Unit::Bytes => matches!(b, Unit::Bytes),
-        Unit::Hours => matches!(b, Unit::Hours),
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
-fn source_eq(a: EvidenceSource, b: EvidenceSource) -> bool {
-    match a {
-        EvidenceSource::Ec2TransitGatewayAttachments => {
-            matches!(b, EvidenceSource::Ec2TransitGatewayAttachments)
-        }
-        EvidenceSource::CloudWatchVpnTunnelMetrics => {
-            matches!(b, EvidenceSource::CloudWatchVpnTunnelMetrics)
-        }
-        EvidenceSource::BillingHoursLedger => matches!(b, EvidenceSource::BillingHoursLedger),
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
-fn provenance_eq(a: Provenance, b: Provenance) -> bool {
-    match a {
-        Provenance::AwsEc2Api => matches!(b, Provenance::AwsEc2Api),
-        Provenance::AwsCloudWatch => matches!(b, Provenance::AwsCloudWatch),
-        Provenance::AwsBilling => matches!(b, Provenance::AwsBilling),
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
 fn policy_eq(a: PolicyId, b: PolicyId) -> bool {
     match a {
         PolicyId::EmptyTransitGateway => matches!(b, PolicyId::EmptyTransitGateway),
@@ -544,24 +511,6 @@ fn decision_is_match(a: Decision) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (p == Some(Protection::Unprotected))))]
 fn is_unprotected(p: Option<Protection>) -> bool {
     matches!(p, Some(Protection::Unprotected))
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
-fn scope_eq(a: DependencyScope, b: DependencyScope) -> bool {
-    a.account == b.account && a.region == b.region
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
-fn opt_scope_eq(a: Option<DependencyScope>, b: Option<DependencyScope>) -> bool {
-    match a {
-        Some(x) => match b {
-            Some(y) => scope_eq(x, y),
-            None => false,
-        },
-        None => b.is_none(),
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

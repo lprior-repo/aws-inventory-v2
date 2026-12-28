@@ -1,11 +1,11 @@
-use super::core::{Classification, Decision, MONEY_SCALE, Price, Pricing};
+use super::core::{Assessment, Classification, Decision, MONEY_SCALE, Price, Pricing};
 use super::identity::{IdentityError, current_finding, require_original};
 use super::pricing::ScopedPrice;
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Finding, FindingLog, ObservationKey, ReasonCode,
     ResourceScope,
 };
-use crate::evidence::view::AssessmentView;
+use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv,
@@ -54,6 +54,30 @@ pub fn encode_scoped_savings<'data>(
     {
         return Ok(None);
     }
+    let prepared = prepare_scoped_recommendation(view, log, assessment, priced)?;
+    let recommendation = SavingsRecommendationInput::new(
+        prepared.finding,
+        Some(&prepared.amount),
+        &prepared.currency,
+        billing_period,
+    )?;
+    encode_savings_csv(view, safe_report, &[recommendation])
+        .map(Some)
+        .map_err(SavingsReportError::from)
+}
+
+pub(super) struct PreparedRecommendation<'a> {
+    pub finding: FindingView<'a>,
+    pub amount: String,
+    pub currency: String,
+}
+
+pub(super) fn prepare_scoped_recommendation<'data>(
+    view: &AssessmentView<'data>,
+    log: &FindingLog,
+    assessment: &Assessment<ObservationKey>,
+    priced: &ScopedPrice<'_, '_>,
+) -> Result<PreparedRecommendation<'data>, SavingsReportError> {
     let finding = current_finding(view, log, assessment.subject)?;
     require_original(
         &finding,
@@ -62,11 +86,11 @@ pub fn encode_scoped_savings<'data>(
         assessment.id,
     )?;
     let (amount, currency) = amount_and_currency(finding.finding(), priced)?;
-    let recommendation =
-        SavingsRecommendationInput::new(finding, Some(&amount), &currency, billing_period)?;
-    encode_savings_csv(view, safe_report, &[recommendation])
-        .map(Some)
-        .map_err(SavingsReportError::from)
+    Ok(PreparedRecommendation {
+        finding,
+        amount,
+        currency,
+    })
 }
 
 pub(super) fn validated_amount_minor(

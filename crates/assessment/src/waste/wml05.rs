@@ -641,7 +641,7 @@ fn priced_gate(
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if flux_core::priced_at_threshold(cost, threshold) {
+    let result = if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
@@ -693,15 +693,16 @@ pub fn classify_batch(
             }
             (result, binding_valid)
         },
-        |existing, input| {
-            existing.check == input.check
-                && existing.binding.resource == input.binding.resource
-                && existing.binding.source == input.binding.source
-                && existing.binding.stable_id == input.binding.stable_id
+        |input| {
+            (
+                &input.binding.stable_id,
+                input.check.as_str(),
+                &input.binding.resource,
+                input.binding.source.as_str(),
+            )
         },
     )
 }
-
 #[cfg(not(inventory_verus))]
 pub fn assess_wml(view: &AssessmentView<'_>, request: &WmlRequest) -> WmlAssessment {
     let mut items = classify_batch(view, &request.inputs, request.policy, request.rates);

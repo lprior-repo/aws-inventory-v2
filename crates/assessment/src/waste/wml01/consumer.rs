@@ -87,32 +87,6 @@ impl<'view> CurrentFindings<'view> {
     }
 }
 
-fn amount_text(amount: i128) -> Result<String, ProjectionError> {
-    if amount <= 0 {
-        return Err(ProjectionError::AmountNotRepresentable);
-    }
-    let whole = amount / 1_000_000;
-    let fraction =
-        u64::try_from(amount % 1_000_000).map_err(|_| ProjectionError::AmountNotRepresentable)?;
-    let mut digits = 1usize;
-    let mut rest = whole / 10;
-    while rest > 0 {
-        digits = digits
-            .checked_add(1)
-            .ok_or(ProjectionError::AmountNotRepresentable)?;
-        rest /= 10;
-    }
-    let capacity = digits
-        .checked_add(7)
-        .ok_or(ProjectionError::AmountNotRepresentable)?;
-    let mut text = String::new();
-    text.try_reserve_exact(capacity)
-        .map_err(|_| ProjectionError::AmountNotRepresentable)?;
-    use std::fmt::Write;
-    write!(text, "{whole}.{fraction:06}").map_err(|_| ProjectionError::AmountNotRepresentable)?;
-    Ok(text)
-}
-
 fn validated_amount(
     check: CheckId,
     current: &CurrentFindings<'_>,
@@ -194,7 +168,8 @@ fn validated_amount(
     ) {
         return Err(ProjectionError::NotCurrentFinding);
     }
-    amount_text(monthly_savings_micros)
+    crate::waste::priced_consumer::amount_text(monthly_savings_micros)
+        .ok_or(ProjectionError::AmountNotRepresentable)
 }
 
 type SavingsBatchRow<'data> = (CheckId, FindingView<'data>, EndpointEvidence, RateQuote);

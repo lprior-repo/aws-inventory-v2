@@ -2,6 +2,10 @@
 
 #[path = "../../crates/assessment/src/waste/wec207/decision.rs"]
 mod decision;
+#[path = "../../crates/assessment/src/waste/hourly.rs"]
+mod hourly;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 use decision::{
     CheckId, Classification, NotAssessedReason, OnDemandRate, WorkloadClass, WorkloadEvidence,

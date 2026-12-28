@@ -3,27 +3,54 @@ use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 use inventory_core::inventory::ResourceKey;
 
-pub(super) fn collect_first_valid<I, R>(
-    inputs: &[I],
+pub(super) fn collect_first_valid<'a, I, R, K: Ord>(
+    inputs: &'a [I],
     mut classify: impl FnMut(&I) -> (R, bool),
-    same_binding: impl Fn(&R, &I) -> bool,
+    identity: impl Fn(&'a I) -> K,
 ) -> Vec<R> {
-    let mut results = Vec::new();
-    let mut validity: Vec<bool> = Vec::new();
+    if inputs.len() <= 1 {
+        return inputs.iter().map(|input| classify(input).0).collect();
+    }
+    const LINEAR_LIMIT: usize = 8;
+    enum Selection {
+        First,
+        Unresolved(usize),
+        Accepted,
+    }
+    let small = inputs.len() <= LINEAR_LIMIT;
+    let mut results = Vec::with_capacity(inputs.len().min(LINEAR_LIMIT));
+    let mut linear: [Option<(&'a I, Selection)>; LINEAR_LIMIT] = [const { None }; LINEAR_LIMIT];
+    let mut indexed = std::collections::BTreeMap::new();
     for input in inputs {
-        let (result, valid) = classify(input);
-        if let Some((existing, was_valid)) = results
-            .iter_mut()
-            .zip(&mut validity)
-            .find(|(existing, _)| same_binding(existing, input))
-        {
-            if valid && !*was_valid {
-                *existing = result;
-                *was_valid = true;
-            }
+        let key = identity(input);
+        let state = if small
+            && let Some(entry) = linear.iter_mut().find(|entry| {
+                entry
+                    .as_ref()
+                    .is_none_or(|(other, _)| identity(other) == key)
+            }) {
+            &mut entry.get_or_insert((input, Selection::First)).1
         } else {
-            results.push(result);
-            validity.push(valid);
+            indexed.entry(key).or_insert(Selection::First)
+        };
+        match *state {
+            Selection::Accepted => continue,
+            Selection::First => {
+                let (result, valid) = classify(input);
+                *state = if valid {
+                    Selection::Accepted
+                } else {
+                    Selection::Unresolved(results.len())
+                };
+                results.push(result);
+            }
+            Selection::Unresolved(index) => {
+                let (result, valid) = classify(input);
+                if valid && let Some(slot) = results.get_mut(index) {
+                    *slot = result;
+                    *state = Selection::Accepted;
+                }
+            }
         }
     }
     results
@@ -334,6 +361,89 @@ macro_rules! impl_savings_recommendation_accessors {
 
 pub(crate) use impl_savings_recommendation_accessors;
 
+macro_rules! impl_bound_batch {
+    ($input:ident, $result:ident, $policy:ident, $rates:ident, $assess:ident, $request:ident, $assessment:ident) => {
+        pub fn classify_batch(
+            view: &AssessmentView<'_>,
+            inputs: &[$input],
+            policy: $policy,
+            rates: $rates,
+        ) -> Vec<$result> {
+            $crate::waste::live_consumer::collect_first_valid(
+                inputs,
+                |input| {
+                    let mut result = $result {
+                        binding: input.binding.clone(),
+                        check: input.check,
+                        evidence: input.evidence,
+                        classification: classify(input.check, input.evidence, policy, rates),
+                    };
+                    let binding_valid = finding_for_result(view, &result).is_some();
+                    if !binding_valid
+                        && matches!(
+                            result.classification,
+                            Classification::Priced { .. }
+                                | Classification::BelowThreshold { .. }
+                                | Classification::NotAssessed(NotAssessedReason::MissingRate)
+                        )
+                    {
+                        result.classification =
+                            Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+                    }
+                    (result, binding_valid)
+                },
+                |input| {
+                    (
+                        &input.binding.stable_id,
+                        input.check.as_str(),
+                        &input.binding.resource,
+                        input.binding.source.as_str(),
+                    )
+                },
+            )
+        }
+
+        pub fn $assess(view: &AssessmentView<'_>, request: &$request) -> $assessment {
+            let items = classify_batch(view, &request.inputs, request.policy, request.rates);
+            let (priced_total_monthly_savings, publication) =
+                $crate::waste::live_consumer::publish_saturating(&items, |item| {
+                    match item.classification {
+                        Classification::Priced { monthly_savings } => Some(monthly_savings),
+                        _ => None,
+                    }
+                });
+            $assessment {
+                items,
+                priced_total_monthly_savings,
+                publication,
+            }
+        }
+
+        fn result_identity_matches(result: &$result, finding: &FindingView<'_>) -> bool {
+            finding.finding().rule_id() == result.check.as_str().as_bytes()
+                && result.binding.matches_identity(finding)
+        }
+
+        fn result_evidence_matches(result: &$result, finding: &FindingView<'_>) -> bool {
+            result_identity_matches(result, finding) && result.binding.matches_observation(finding)
+        }
+
+        fn finding_for_result<'view>(
+            view: &AssessmentView<'view>,
+            result: &$result,
+        ) -> Option<FindingView<'view>> {
+            $crate::waste::live_consumer::unique_current_finding(
+                view,
+                result.binding.source.as_bytes(),
+                |_, finding| result_identity_matches(result, finding),
+            )
+            .filter(|finding| result.binding.matches_observation(finding))
+        }
+    };
+}
+
+pub(crate) use impl_bound_batch;
+
 macro_rules! impl_binding_matches {
     ($name:ident) => {
         impl $name {
@@ -457,4 +567,19 @@ where
         currency,
         billing_period,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collect_first_valid;
+
+    #[test]
+    fn first_valid_replaces_in_place_and_never_reorders_unresolved_bindings() {
+        let rows = [(3, -1), (1, -2), (2, 4), (3, 5), (3, 6), (1, -7), (2, -8)];
+        let repeated = rows.repeat(3);
+        for batch in [rows.as_slice(), repeated.as_slice()] {
+            let selected = collect_first_valid(batch, |row| (*row, row.1 > 0), |row| &row.0);
+            assert_eq!(selected, [(3, 5), (1, -2), (2, 4)]);
+        }
+    }
 }

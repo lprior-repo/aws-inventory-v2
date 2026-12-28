@@ -1,3 +1,4 @@
+use super::micros;
 #[cfg(inventory_verus)]
 use vstd::prelude::{verus_spec, verus_verify};
 

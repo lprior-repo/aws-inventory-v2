@@ -1,5 +1,7 @@
 #[path = "../../crates/assessment/src/waste/ws301/flux_core.rs"]
 mod flux_core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[cfg_attr(flux, flux::sig(fn() -> i128{v: v == 0}))]
 fn bytes_just_below_one_gib_round_down() -> i128 {
@@ -33,22 +35,22 @@ fn overflowing_monthly_savings_are_not_a_fabricated_amount() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn(delta: i128{delta == 100}, threshold: i128{threshold == 100}) -> bool{v: v == (delta > 0 && delta >= threshold)}))]
 fn savings_at_exact_positive_threshold_are_admitted(delta: i128, threshold: i128) -> bool {
-    flux_core::threshold_met(delta, threshold)
+    micros::meets_threshold(delta, threshold)
 }
 
 #[cfg_attr(flux, flux::sig(fn(delta: i128{delta == 99}, threshold: i128{threshold == 100}) -> bool{v: v == !(delta > 0 && delta >= threshold)}))]
 fn savings_one_scaled_unit_below_threshold_are_rejected(delta: i128, threshold: i128) -> bool {
-    !flux_core::threshold_met(delta, threshold)
+    !micros::meets_threshold(delta, threshold)
 }
 
 #[cfg_attr(flux, flux::sig(fn(delta: i128{delta == 0}, threshold: i128{threshold == 0}) -> bool{v: v == !(delta > 0 && delta >= threshold)}))]
 fn zero_savings_never_becomes_a_billing_finding(delta: i128, threshold: i128) -> bool {
-    !flux_core::threshold_met(delta, threshold)
+    !micros::meets_threshold(delta, threshold)
 }
 
 #[cfg_attr(flux, flux::sig(fn(delta: i128{delta == -1}, threshold: i128{threshold == -1}) -> bool{v: v == !(delta > 0 && delta >= threshold)}))]
 fn negative_delta_never_becomes_a_billing_finding(delta: i128, threshold: i128) -> bool {
-    !flux_core::threshold_met(delta, threshold)
+    !micros::meets_threshold(delta, threshold)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> u8{v: v == 0}))]

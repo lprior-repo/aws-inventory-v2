@@ -238,7 +238,7 @@ pub struct ClassificationInput {
     result == threshold_classification_spec(delta, threshold),
 ))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> (u8, i128) {
-    if delta > 0 && delta >= threshold {
+    if super::micros::meets_threshold(delta, threshold) {
         (0, delta)
     } else {
         (1, delta)

@@ -1,3 +1,5 @@
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/wec202/flux_core.rs"]
 mod wec202_flux_core;
 

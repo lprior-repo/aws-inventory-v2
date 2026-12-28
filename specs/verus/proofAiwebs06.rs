@@ -2,6 +2,8 @@
 
 #[path = "../../crates/assessment/src/waste/webs06/flux_core.rs"]
 mod flux_core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[path = "../../crates/assessment/src/waste/webs06/checks.rs"]
 mod webs06;

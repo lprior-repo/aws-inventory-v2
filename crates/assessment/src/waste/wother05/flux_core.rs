@@ -222,12 +222,6 @@ pub fn monthly_cost(left: i128, right: i128) -> Option<i128> {
     left.checked_mul(right)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (monthly_cost > 0 && monthly_cost >= threshold)))]
-#[cfg_attr(flux, flux::sig(fn(monthly_cost: i128, threshold: i128) -> bool[monthly_cost > 0 && monthly_cost >= threshold]))]
-pub const fn is_priced(monthly_cost: i128, threshold: i128) -> bool {
-    monthly_cost > 0 && monthly_cost >= threshold
-}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

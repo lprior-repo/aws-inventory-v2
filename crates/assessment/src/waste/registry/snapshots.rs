@@ -1,3 +1,4 @@
+use super::kinds;
 use super::{Context, Disposition};
 use crate::waste::wbackup01::{CoreOutcome, Observed, ProtectionState, classify_old_manual};
 use inventory_core::{
@@ -68,7 +69,7 @@ impl<'a> Fields<'a> {
         let emission = plan
             .resource_emissions()
             .iter()
-            .find(|item| item.kind().as_str() == "AWS::RDS::DBSnapshot")?;
+            .find(|item| item.kind().as_str() == kinds::RDS_DB_SNAPSHOT)?;
         let IdentityPlan::Arn(arn_path) = emission.identity() else {
             return None;
         };

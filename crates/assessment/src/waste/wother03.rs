@@ -325,6 +325,22 @@ pub fn consumer_days_from_snapshots(
     days
 }
 
+impl Evidence {
+    const fn check_id(self) -> CheckId {
+        match self {
+            Self::Fsx { .. } => CheckId::FsxStaleCapacity,
+            Self::Kinesis { .. } => CheckId::KinesisEmptyStream,
+        }
+    }
+
+    const fn kind(self) -> &'static str {
+        match self {
+            Self::Fsx { .. } => FSX_KIND,
+            Self::Kinesis { .. } => KINESIS_KIND,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evidence {
     Fsx {
@@ -556,12 +572,9 @@ pub fn encode_current_savings_csv<'view, 'data>(
         .try_reserve_exact(projections.len())
         .map_err(|_| CurrentSavingsError::Allocation)?;
     for projection in projections {
-        let current = current_view.findings().any(|finding| {
-            finding.stable_id() == projection.finding.stable_id()
-                && finding.rank() == projection.finding.rank()
-                && finding.finding() == projection.finding.finding()
-                && finding.resource() == projection.finding.resource()
-        });
+        let current = current_view
+            .findings()
+            .any(|finding| finding_is_current(finding, projection.finding));
         if !current {
             return Err(CurrentSavingsError::Projection(
                 ProjectionError::FindingEvidenceMismatch,
@@ -612,12 +625,10 @@ pub fn savings_projection<'data>(
     observation: Observation<'data>,
 ) -> SavingsProjection<'data> {
     let assessment = assess(observation);
-    let finding_bound = current_view.findings().any(|current| {
-        current.stable_id() == observation.finding.stable_id()
-            && current.rank() == observation.finding.rank()
-            && current.finding() == observation.finding.finding()
-            && current.resource() == observation.finding.resource()
-    }) && finding_binding_matches(observation);
+    let finding_bound = current_view
+        .findings()
+        .any(|current| finding_is_current(current, observation.finding))
+        && finding_binding_matches(observation);
     let unpriced_reason = match assessment.price_component() {
         PriceComponent::NotApplicable => None,
         PriceComponent::Unpriced(reason) => Some(reason),
@@ -634,19 +645,13 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
     let resource = observation.finding.resource();
     let mut result = Assessment {
         outcome: Outcome::Unknown(UnknownReason::FindingEvidenceMismatch),
-        check_id: match observation.evidence {
-            Evidence::Fsx { .. } => CheckId::FsxStaleCapacity,
-            Evidence::Kinesis { .. } => CheckId::KinesisEmptyStream,
-        },
+        check_id: observation.evidence.check_id(),
     };
     if !finding_binding_matches(observation) {
         result.outcome = Outcome::Unknown(UnknownReason::FindingEvidenceMismatch);
         return result;
     }
-    let expected_kind = match observation.evidence {
-        Evidence::Fsx { .. } => FSX_KIND,
-        Evidence::Kinesis { .. } => KINESIS_KIND,
-    };
+    let expected_kind = observation.evidence.kind();
     if observation.finding.resource().kind.as_str() != expected_kind {
         result.outcome = Outcome::Unknown(UnknownReason::WrongResourceKind);
         return result;
@@ -714,12 +719,16 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
     result
 }
 
+fn finding_is_current(current: FindingView<'_>, expected: FindingView<'_>) -> bool {
+    current.stable_id() == expected.stable_id()
+        && current.rank() == expected.rank()
+        && current.finding() == expected.finding()
+        && current.resource() == expected.resource()
+}
+
 fn finding_binding_matches(observation: Observation<'_>) -> bool {
     let finding = observation.finding.finding();
-    let expected_rule = match observation.evidence {
-        Evidence::Fsx { .. } => FSX_STALE_CAPACITY_ID,
-        Evidence::Kinesis { .. } => KINESIS_EMPTY_STREAM_ID,
-    };
+    let expected_rule = observation.evidence.check_id().as_str();
     finding.rule_id() == expected_rule.as_bytes()
         && finding.period() == observation.period
         && finding.evidence_source() == observation.evidence_source

@@ -35,15 +35,6 @@ pub(crate) fn rate_is_nonnegative(rate: i128) -> bool {
     rate >= 0
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (cost > 0 && cost >= threshold),
-))]
-#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool{v: v == (cost > 0 && cost >= threshold)}))]
-pub(crate) fn threshold_is_met(cost: i128, threshold: i128) -> bool {
-    cost > 0 && cost >= threshold
-}
-
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128[left * right]>[i128::MIN <= left * right && left * right <= i128::MAX]))]
 #[cfg_attr(inventory_verus, verus_verify)]

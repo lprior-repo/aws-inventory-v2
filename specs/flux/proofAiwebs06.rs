@@ -2,6 +2,8 @@ extern crate flux_core;
 #[cfg(flux)]
 extern crate flux_core as flux_std_specs;
 
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/webs06/flux_core.rs"]
 mod webs06_core;
 

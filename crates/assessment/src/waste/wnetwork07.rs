@@ -269,7 +269,7 @@ pub const fn threshold_for(id: PolicyId) -> i128 {
 ))]
 #[cfg_attr(flux, flux::sig(fn(amount: i128[@a], threshold: i128[@t]) -> bool[a > 0 && a >= t]))]
 pub fn priced(amount: i128, threshold: i128) -> bool {
-    amount > 0 && amount >= threshold
+    super::micros::meets_threshold(amount, threshold)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

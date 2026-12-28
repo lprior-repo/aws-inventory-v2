@@ -6,6 +6,9 @@ extern crate flux_core as flux_std_specs;
 #[path = "../../crates/assessment/src/waste/wbackup05/flux_core.rs"]
 mod flux_core;
 
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
+
 #[path = "../../crates/assessment/src/waste/wbackup05.rs"]
 mod production_wbackup05;
 
@@ -223,17 +226,17 @@ fn scaled_usd_cost_rounds_only_after_gib_to_gb_conversion() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn exact_positive_threshold_is_met() -> bool {
-    flux_core::threshold_met(100i128, 100i128)
+    micros::meets_threshold(100i128, 100i128)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn adjacent_below_threshold_is_not_met() -> bool {
-    flux_core::threshold_met(99i128, 100i128)
+    micros::meets_threshold(99i128, 100i128)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn zero_cost_never_becomes_priced() -> bool {
-    flux_core::threshold_met(0i128, 0i128)
+    micros::meets_threshold(0i128, 0i128)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]

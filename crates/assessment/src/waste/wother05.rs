@@ -688,7 +688,7 @@ pub const fn scope_reason(check: CheckId) -> NotAssessedReason {
 
 #[cfg(not(inventory_verus))]
 pub const fn priced(monthly_cost: i128, threshold: i128) -> Classification {
-    if flux_core::is_priced(monthly_cost, threshold) {
+    if super::micros::meets_threshold(monthly_cost, threshold) {
         Classification::Priced {
             monthly_savings: monthly_cost,
         }

@@ -483,19 +483,7 @@ pub fn classify(check: CheckId, e: LambdaEvidence, rates: LambdaRates) -> Classi
     ) {
         return Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage);
     }
-    let quantities_admissible = match check {
-        CheckId::LowMeasuredMemory => {
-            flux_core::low_memory_quantities_admissible(allocated, measured, e.billed_gb_seconds)
-        }
-        CheckId::OverallocatedEphemeralStorage => {
-            flux_core::ephemeral_storage_quantities_admissible(
-                allocated,
-                measured,
-                e.billed_gb_seconds,
-            )
-        }
-    };
-    if !quantities_admissible {
+    if !flux_core::quantities_admissible(allocated, measured, e.billed_gb_seconds) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     let Some(excess) = allocated.checked_sub(measured) else {
@@ -877,16 +865,13 @@ fn complete_evidence(
     let measured_present = measured.is_some();
     let billed_present = observation.billed_gb_seconds.is_some();
     let required_evidence_present = match check {
-        CheckId::LowMeasuredMemory => flux_core::memory_required_evidence_present(
-            allocated_present,
-            measured_present,
-            billed_present,
-        ),
-        CheckId::OverallocatedEphemeralStorage => flux_core::storage_required_evidence_present(
-            allocated_present,
-            measured_present,
-            billed_present,
-        ),
+        CheckId::LowMeasuredMemory | CheckId::OverallocatedEphemeralStorage => {
+            flux_core::required_evidence_present(
+                allocated_present,
+                measured_present,
+                billed_present,
+            )
+        }
     };
     if !required_evidence_present {
         return Err(NotAssessedReason::MissingEvidence);

@@ -120,16 +120,27 @@ pub struct Policy {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+pub const LOOKBACK_MS: i64 = 2_592_000_000;
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const LOOKBACK_DAYS: u8 = 30;
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const DAILY_BUCKETS: u32 = 30;
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const OFF_HOURS_MIN: u8 = 12;
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const OFF_HOURS_MAX: u8 = 24;
+
+#[cfg_attr(inventory_verus, verus_verify)]
 pub const POLICIES: [Policy; 2] = [
     Policy {
         check: CheckId::OrphanedClassicLb,
-        lookback_days: 30,
-        expected_daily_buckets: 30,
+        lookback_days: LOOKBACK_DAYS,
+        expected_daily_buckets: DAILY_BUCKETS,
     },
     Policy {
         check: CheckId::NonprodOffHoursLb,
-        lookback_days: 30,
-        expected_daily_buckets: 30,
+        lookback_days: LOOKBACK_DAYS,
+        expected_daily_buckets: DAILY_BUCKETS,
     },
 ];
 
@@ -137,16 +148,8 @@ pub const POLICIES: [Policy; 2] = [
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(check)))]
 pub const fn policy(check: CheckId) -> Policy {
     match check {
-        CheckId::OrphanedClassicLb => Policy {
-            check,
-            lookback_days: 30,
-            expected_daily_buckets: 30,
-        },
-        CheckId::NonprodOffHoursLb => Policy {
-            check,
-            lookback_days: 30,
-            expected_daily_buckets: 30,
-        },
+        CheckId::OrphanedClassicLb => POLICIES[0],
+        CheckId::NonprodOffHoursLb => POLICIES[1],
     }
 }
 
@@ -219,9 +222,9 @@ pub use self::decide_from_signal as decide;
 pub fn interval_matches(interval: Interval) -> bool {
     interval.start_ms >= 0
         && interval.end_ms > interval.start_ms
-        && interval.end_ms - interval.start_ms == 2_592_000_000
+        && interval.end_ms - interval.start_ms == LOOKBACK_MS
         && interval.complete
-        && interval.daily_buckets == 30
+        && interval.daily_buckets == DAILY_BUCKETS
 }
 
 #[cfg(not(inventory_verus))]
@@ -280,7 +283,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == off_hours_qualifies_spec(hours)))]
 #[allow(clippy::manual_range_contains)]
 pub fn off_hours_qualifies(hours: u8) -> bool {
-    hours >= 12 && hours <= 24
+    hours >= OFF_HOURS_MIN && hours <= OFF_HOURS_MAX
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -433,13 +436,13 @@ verus! {
         match check {
             CheckId::OrphanedClassicLb => Policy {
                 check,
-                lookback_days: 30,
-                expected_daily_buckets: 30,
+                lookback_days: LOOKBACK_DAYS,
+                expected_daily_buckets: DAILY_BUCKETS,
             },
             CheckId::NonprodOffHoursLb => Policy {
                 check,
-                lookback_days: 30,
-                expected_daily_buckets: 30,
+                lookback_days: LOOKBACK_DAYS,
+                expected_daily_buckets: DAILY_BUCKETS,
             },
         }
     }
@@ -447,17 +450,17 @@ verus! {
     pub open spec fn interval_matches_spec(interval: Interval) -> bool {
         interval.start_ms >= 0
             && interval.end_ms > interval.start_ms
-            && interval.end_ms as int - interval.start_ms as int == 2_592_000_000int
+            && interval.end_ms as int - interval.start_ms as int == LOOKBACK_MS as int
             && interval.complete
-            && interval.daily_buckets == 30
+            && interval.daily_buckets == DAILY_BUCKETS
     }
 
     pub open spec fn schedule_qualifies_spec(schedule: [u8; 30]) -> bool {
-        forall|day: int| 0 <= day < 30 ==> 12 <= schedule[day] && schedule[day] <= 24
+        forall|day: int| 0 <= day < 30 ==> OFF_HOURS_MIN <= schedule[day] && schedule[day] <= OFF_HOURS_MAX
     }
 
     pub open spec fn off_hours_qualifies_spec(hours: u8) -> bool {
-        12 <= hours && hours <= 24
+        OFF_HOURS_MIN <= hours && hours <= OFF_HOURS_MAX
     }
 
     pub open spec fn signal_spec(check: CheckId, evidence: Evidence) -> Signal {

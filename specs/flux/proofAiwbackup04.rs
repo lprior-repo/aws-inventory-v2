@@ -3,6 +3,8 @@ extern crate flux_core;
 
 #[path = "../../crates/assessment/src/waste/wbackup04/flux_core.rs"]
 mod backup_flux_core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[flux::sig(fn() -> Option<i128[i128::MAX]>[true])]
 fn checked_product_at_signed_max_boundary() -> Option<i128> {
@@ -110,32 +112,32 @@ fn warm_tier_rejects_negative_rate_value() -> bool {
 
 #[flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold])]
 fn warm_tier_accepts_positive_cost_at_threshold(cost: i128, threshold: i128) -> bool {
-    backup_flux_core::threshold_is_met(cost, threshold)
+    micros::meets_threshold(cost, threshold)
 }
 
 #[flux::sig(fn() -> bool[true])]
 fn warm_tier_rejects_one_below_threshold() -> bool {
-    !backup_flux_core::threshold_is_met(99, 100)
+    !micros::meets_threshold(99, 100)
 }
 
 #[flux::sig(fn() -> bool[true])]
 fn warm_tier_rejects_zero_cost_even_at_zero_threshold() -> bool {
-    !backup_flux_core::threshold_is_met(0, 0)
+    !micros::meets_threshold(0, 0)
 }
 
 #[flux::sig(fn() -> bool[true])]
 fn warm_tier_accepts_exact_threshold() -> bool {
-    backup_flux_core::threshold_is_met(100, 100)
+    micros::meets_threshold(100, 100)
 }
 
 #[flux::sig(fn() -> bool[true])]
 fn warm_tier_accepts_one_above_threshold() -> bool {
-    backup_flux_core::threshold_is_met(101, 100)
+    micros::meets_threshold(101, 100)
 }
 
 #[flux::sig(fn(cost: i128, threshold: i128) -> bool[cost <= 0 || cost < threshold])]
 fn warm_tier_rejects_nonpositive_or_below_threshold_cost(cost: i128, threshold: i128) -> bool {
-    !backup_flux_core::threshold_is_met(cost, threshold)
+    !micros::meets_threshold(cost, threshold)
 }
 
 #[flux::sig(fn(cold_configured: bool, cleanup_eligible: bool) -> bool[cold_configured && cleanup_eligible])]

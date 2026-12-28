@@ -1,4 +1,6 @@
 #![feature(proc_macro_hygiene)]
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/webs02.rs"]
 mod webs02;
 
@@ -91,7 +93,7 @@ verus! {
     fn witness_negative_iops_invalid() {
         assert(classify(
             CheckId::Io1ToIo2Delta,
-            io1_vol(100, Some(-1000)),
+            io1_vol(100, Some(-1000i128)),
             rates_all(),
             baseline_default(),
             100,

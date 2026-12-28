@@ -284,12 +284,7 @@ impl CheckId {
     }
 
     pub const fn finding_rule_id(&self) -> &'static [u8] {
-        match self {
-            CheckId::UnusedProvisionedBedrockThroughput => {
-                b"wml02.unused_provisioned_bedrock_throughput"
-            }
-            CheckId::InactiveNotebook => b"wml02.inactive_sagemaker_notebook",
-        }
+        self.as_str().as_bytes()
     }
 }
 

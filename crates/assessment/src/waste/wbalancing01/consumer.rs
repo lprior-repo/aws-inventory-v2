@@ -2,12 +2,12 @@ use super::core::{
     Assessment, Batch, BatchError, CheckId, Decision, Item, MAX_OBSERVATIONS, MAX_PRICES,
     Observation, Price, Pricing, assess_batch_by,
 };
-use super::identity::{IdentityError, current_finding, require_original};
+use super::identity::IdentityError;
 use super::pricing::{PricingAdapterError, ScopedPrice, proven_price};
 use super::producer::{
     DeployedBalancerEvidence, ProducerError, observation_from_deployed_evidence,
 };
-use super::report::{SavingsReportError, amount_and_currency, encode_scoped_savings};
+use super::report::{SavingsReportError, encode_scoped_savings, prepare_scoped_recommendation};
 use crate::evidence::fact::{FindingLog, ObservationKey};
 use crate::evidence::view::AssessmentView;
 use crate::ops::networking_cost::NetworkingEvidence;
@@ -166,12 +166,6 @@ pub fn assess_deployed_batch(
     })?)
 }
 
-struct PreparedRecommendation<'a> {
-    finding: crate::evidence::view::FindingView<'a>,
-    amount: String,
-    currency: String,
-}
-
 pub fn encode_batch_scoped_savings<'data>(
     batch: &Batch<ObservationKey>,
     scoped_prices: &[ScopedPrice<'_, '_>],
@@ -225,14 +219,9 @@ pub fn encode_batch_scoped_savings<'data>(
         if matches.next().is_some() {
             return Err(BatchSavingsError::AmbiguousScopedPrice);
         }
-        let finding = current_finding(view, log, *subject)?;
-        require_original(&finding, scoped.original(), scoped.resource(), *id)?;
-        let (amount, currency) = amount_and_currency(finding.finding(), scoped)?;
-        prepared.push(PreparedRecommendation {
-            finding,
-            amount,
-            currency,
-        });
+        prepared.push(prepare_scoped_recommendation(
+            view, log, assessment, scoped,
+        )?);
     }
     if prepared.is_empty() {
         return Ok(None);

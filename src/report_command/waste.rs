@@ -405,6 +405,10 @@ mod tests {
             "ebs.unclaimed_kubernetes_disk",
             "ec2.legacy_generation_price_gap",
             "ec2.burstable_credit_premium",
+            "ec2.off_hours_nonproduction_runtime",
+            "ec2.unmatched_reserved_instance",
+            "ml.gpu_inference_headroom",
+            "ml.idle_async_endpoint",
         ] {
             let matching: Vec<_> = rows.iter().filter(|row| row["check_id"] == id).collect();
             assert_eq!(matching.len(), 1, "one report dispatch for {id}");

@@ -2,6 +2,8 @@
 mod core;
 #[path = "../../crates/assessment/src/waste/wrds06/flux_core.rs"]
 mod flux_core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 macro_rules! classification_input {
     ($check:expr, $has_lookback:expr, $lookback_hours:expr, $has_running:expr, $running_hours:expr, $extended:expr, $generation:expr, $has_base:expr, $base_rate:expr, $has_premium:expr, $premium_rate:expr, $has_previous:expr, $previous_rate:expr, $has_current:expr, $current_rate:expr, $threshold:expr) => {

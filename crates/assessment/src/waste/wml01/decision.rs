@@ -23,10 +23,7 @@ impl CheckId {
     }
 
     pub const fn finding_rule_id(&self) -> &'static [u8] {
-        match self {
-            Self::IdleEndpoint => b"ml.idle_sagemaker_endpoint",
-            Self::OversizedInferenceMinimum => b"ml.oversized_inference_minimum",
-        }
+        self.as_str().as_bytes()
     }
 }
 
@@ -70,6 +67,13 @@ pub struct QuoteBinding {
     pub replica_hours: i128,
 }
 
+pub(super) fn replica_hours(replicas: u64) -> Option<i128> {
+    let observation_days = i128::try_from(OBSERVATION_DAYS).ok()?;
+    i128::from(replicas)
+        .checked_mul(observation_days)?
+        .checked_mul(HOURS_PER_DAY)
+}
+
 impl QuoteBinding {
     pub fn new(
         resource_digest: [u8; 32],
@@ -80,10 +84,7 @@ impl QuoteBinding {
         baseline_replicas: u64,
         alternative_replicas: u64,
     ) -> Option<Self> {
-        let observation_days = i128::try_from(OBSERVATION_DAYS).ok()?;
-        let replica_hours = i128::from(baseline_replicas.checked_sub(alternative_replicas)?)
-            .checked_mul(observation_days)?
-            .checked_mul(HOURS_PER_DAY)?;
+        let replica_hours = replica_hours(baseline_replicas.checked_sub(alternative_replicas)?)?;
         Some(Self {
             resource_digest,
             finding_id,
@@ -249,15 +250,11 @@ fn paired_delta(
     if binding.baseline_replicas != baseline || binding.alternative_replicas != alternative {
         return Err(NotAssessedReason::MissingQuoteBinding);
     }
-    let observation_days =
-        i128::try_from(OBSERVATION_DAYS).map_err(|_| NotAssessedReason::ArithmeticOverflow)?;
-    let expected_replica_hours = i128::from(
+    let expected_replica_hours = replica_hours(
         baseline
             .checked_sub(alternative)
             .ok_or(NotAssessedReason::InvalidQuantity)?,
     )
-    .checked_mul(observation_days)
-    .and_then(|days| days.checked_mul(HOURS_PER_DAY))
     .ok_or(NotAssessedReason::ArithmeticOverflow)?;
     if binding.replica_hours != expected_replica_hours {
         return Err(NotAssessedReason::MissingQuoteBinding);
