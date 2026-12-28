@@ -149,8 +149,16 @@ pub enum AllocationError<'a> {
     Overflow,
 }
 
+struct AllocationAccumulator<'a> {
+    application: Option<&'a str>,
+    team: Option<&'a str>,
+    disposition: Disposition,
+    total_cents: i128,
+    line_count: usize,
+}
+
 pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, AllocationError<'a>> {
-    let mut totals: Vec<ApplicationTotal<'a>> = Vec::new();
+    let mut totals: Vec<AllocationAccumulator<'a>> = Vec::new();
     let mut positions: HashMap<(Option<&'a str>, Option<&'a str>, u8), usize> = HashMap::new();
     let mut seen: HashSet<&str> = HashSet::new();
     for line in lines {
@@ -172,7 +180,7 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
             .and_then(|position| totals.get_mut(*position))
         {
             Some(total) => {
-                total.total_cents = decision::checked_add_cents(total.total_cents, amount_cents)
+                total.total_cents = decision::checked_add_wide_cents(total.total_cents, amount_cents)
                     .ok_or(AllocationError::Overflow)?;
                 total.line_count = total
                     .line_count
@@ -181,10 +189,29 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
             }
             None => {
                 positions.insert(group, totals.len());
-                totals.push(projected);
+                totals.push(AllocationAccumulator {
+                    application: projected.application,
+                    team: projected.team,
+                    disposition: projected.disposition,
+                    total_cents: i128::from(projected.total_cents),
+                    line_count: projected.line_count,
+                });
             }
         }
     }
+    let mut totals = totals
+        .into_iter()
+        .map(|total| {
+            Ok(ApplicationTotal {
+                application: total.application,
+                team: total.team,
+                disposition: total.disposition,
+                total_cents: decision::narrow_cents(total.total_cents)
+                    .ok_or(AllocationError::Overflow)?,
+                line_count: total.line_count,
+            })
+        })
+        .collect::<Result<Vec<_>, AllocationError<'a>>>()?;
     totals.sort_by(|left, right| {
         left.application
             .cmp(&right.application)
@@ -412,6 +439,32 @@ mod tests {
             Err(AllocationError::DuplicateResource("r1"))
         );
         assert_eq!(allocate(&good).expect("recovery"), before);
+    }
+
+    #[test]
+    fn representable_signed_totals_are_permutation_independent() {
+        for (amounts, expected) in [
+            ([i64::MAX, 1, -1], i64::MAX),
+            ([i64::MIN, -1, 1], i64::MIN),
+            ([i64::MAX, 1, i64::MIN], 0),
+        ] {
+            let ownership = OwnerResolution::Resolved { owner: "owner", team: "team" };
+            let rows = [Line::new("r1", ownership, Some("app"), amounts[0]), Line::new("r2", ownership, Some("app"), amounts[1]), Line::new("r3", ownership, Some("app"), amounts[2])];
+            let want = Ok(vec![ApplicationTotal { application: Some("app"), team: Some("team"), disposition: Disposition::Assigned, total_cents: expected, line_count: 3 }]);
+            for [a,b,c] in [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]] {
+                assert_eq!(allocate(&[rows[a].clone(), rows[b].clone(), rows[c].clone()]), want);
+            }
+        }
+    }
+
+    #[test]
+    fn row_validation_precedes_final_total_range_check() {
+        let rows = [Line::new("r1", OwnerResolution::Unknown, None, i64::MAX), Line::new("r2", OwnerResolution::Unknown, None, 1), Line::new("r1", OwnerResolution::Unknown, None, 0)];
+        assert_eq!(allocate(&rows), Err(AllocationError::DuplicateResource("r1")));
+        let invalid = [rows[0].clone(), rows[1].clone(), Line::new("", OwnerResolution::Unknown, None, 0)];
+        assert_eq!(allocate(&invalid), Err(AllocationError::InvalidResource("")));
+        let negative = [Line::new("r1", OwnerResolution::Unknown, None, i64::MIN), Line::new("r2", OwnerResolution::Unknown, None, -1)];
+        assert_eq!(allocate(&negative), Err(AllocationError::Overflow));
     }
 
     #[test]

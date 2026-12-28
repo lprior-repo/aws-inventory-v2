@@ -31,6 +31,24 @@ pub fn checked_add_cents(total: i64, amount: i64) -> Option<i64> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (i128::MIN as int <= total as int + amount as int <= i128::MAX as int),
+    result.is_some() ==> result.unwrap() as int == total as int + amount as int,
+))]
+pub fn checked_add_wide_cents(total: i128, amount: i64) -> Option<i128> {
+    total.checked_add(i128::from(amount))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (i64::MIN as int <= total as int <= i64::MAX as int),
+    result.is_some() ==> result.unwrap() as int == total as int,
+))]
+pub fn narrow_cents(total: i128) -> Option<i64> {
+    i64::try_from(total).ok()
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result as int == disposition_spec(owner, team, unowned, unknown, conflicting),
     unknown ==> result == 2,
     !unknown && conflicting ==> result == 3,
