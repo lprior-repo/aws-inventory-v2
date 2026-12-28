@@ -351,6 +351,7 @@ impl App {
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
             if crate::data::deployed_only() && self.view_mode == ViewMode::Table {
+                self.explore_refresh_due = true;
                 self.reset_filters(cx);
                 self.refresh_ontology(cx);
             } else {
@@ -360,8 +361,16 @@ impl App {
     }
 
     pub(super) fn refresh_estate(&mut self, cx: &mut Cx) {
+        self.explore_refresh_due = true;
         self.request_page(cx);
         self.refresh_ontology(cx);
+        if let Some(mut operations) = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow_mut::<crate::operations::OperationsPanel>()
+        {
+            operations.refresh_loaded_report(cx);
+        }
     }
 
     pub(super) fn handle_filters(&mut self, cx: &mut Cx, actions: &Actions) {

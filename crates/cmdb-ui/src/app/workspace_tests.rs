@@ -7,6 +7,7 @@ use crate::data::{Counts, Estate, Row};
 use crate::topology_path::Endpoint;
 use crate::worker::tests::support::QueuedWorker;
 use crate::worker::tests::{real::fixtures::TestResult, support};
+use makepad_widgets::makepad_draw::cx_draw::CxDraw;
 
 const ABSENT_DB: &str = "postgres://nobody@127.0.0.1:1/absent";
 
@@ -726,4 +727,199 @@ fn relationships_cannot_open_the_previous_result_while_search_is_loading() -> Te
     app.open_relationships(&mut cx);
     assert!(app.view_mode == ViewMode::Graph);
     Ok(())
+}
+
+fn queued(app: &mut App, action: impl FnOnce(&mut App) -> TestResult) -> TestResult {
+    let QueuedWorker { worker, start } = support::queued(WorkerConfig::default(), 16, 64);
+    app.worker = Some(worker);
+    let result = action(app);
+    drop(start);
+    drop(app.worker.take());
+    result
+}
+
+fn explored(root: &str, neighbour: &str) -> crate::worker::ExploreOutcome {
+    crate::worker::ExploreOutcome::Loaded {
+        graph: crate::data::Graph {
+            tag_root: Some(format!("key-{root}")),
+            nodes: vec![row(root), row(neighbour)],
+            edges: vec![crate::data::Edge {
+                from: format!("key-{root}"),
+                to: format!("key-{neighbour}"),
+                label: "uses".to_owned(),
+                provenance: "model".to_owned(),
+            }],
+            ..crate::data::Graph::default()
+        },
+        error: None,
+    }
+}
+
+fn explore(app: &mut App, cx: &mut Cx, root: &str, neighbour: &str) {
+    app.explore_pending
+        .request(crate::explore::pending::Purpose::Seed, row(root), 1);
+    app.explore_ticket = 1;
+    app.apply_explore_outcome(cx, 1, explored(root, neighbour));
+}
+
+#[test]
+fn given_an_explored_resource_when_another_dot_is_double_clicked_then_the_explorer_moves_to_it()
+-> TestResult {
+    let (mut cx, mut app) = app()?;
+    let estate = Estate {
+        nodes: vec![row("a"), row("old")].into(),
+        ..Estate::default()
+    };
+    load_estate(&mut app, &mut cx, estate, None);
+    explore(&mut app, &mut cx, "old", "old-neighbour");
+    click(&mut app, &mut cx, ids!(estate_tab));
+    let canvas = app.ui.widget(&cx, ids!(estate_canvas));
+    let open = crate::dag::estate::EstateMapAction {
+        key: Some("key-a".to_owned()),
+        open: true,
+    };
+    let actions = cx.capture_actions(|cx| cx.widget_action(canvas.widget_uid(), open));
+    queued(&mut app, |app| {
+        app.handle_workspace_actions(&mut cx, &actions);
+        assert_eq!(app.view_mode, ViewMode::Graph);
+        assert_eq!(
+            app.selected_row(&mut cx).map(|row| row.id),
+            Some("a".to_owned())
+        );
+        assert_eq!(app.explore.root(), None);
+        assert_eq!(app.explore_ticket, 2);
+        Ok(())
+    })
+}
+
+#[test]
+fn given_an_explored_resource_when_the_inventory_refreshes_then_its_relationships_load_again()
+-> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("a"), row("before")]);
+    explore(&mut app, &mut cx, "a", "before");
+    app.set_view_mode(&mut cx, ViewMode::Graph);
+    let snapshot = || crate::worker::WorkerEvent::Snapshot {
+        counts: Counts::default(),
+        rows: vec![row("a"), row("after")],
+        total: 2,
+        has_more: false,
+        error: None,
+    };
+    queued(&mut app, |app| {
+        app.apply_worker_event(&mut cx, snapshot());
+        assert!(app.explore.contains("key-before"));
+        assert_eq!(app.explore_pending.waiting_seed(), None);
+
+        app.refresh_estate(&mut cx);
+        Ok(())
+    })?;
+    queued(&mut app, |app| {
+        app.apply_worker_event(&mut cx, snapshot());
+        assert_eq!(
+            app.explore_pending.waiting_seed().map(|row| row.key),
+            Some("key-a".to_owned())
+        );
+        let ticket = app.explore_ticket;
+        app.apply_explore_outcome(&mut cx, ticket, explored("a", "after"));
+        assert!(app.explore.contains("key-after"));
+        assert!(!app.explore.contains("key-before"));
+        Ok(())
+    })
+}
+
+fn operations_status(app: &App, cx: &mut Cx) -> String {
+    app.ui
+        .widget(cx, ids!(ops_panel))
+        .label(cx, ids!(ops_status))
+        .text()
+}
+
+#[test]
+fn given_a_finished_isolated_count_when_the_overview_refreshes_then_it_is_read_again() -> TestResult
+{
+    const LOADING: &str = "Loading API checks…";
+    const REJECTED_DB: &str = "postgres://nobody@127.0.0.1:1/absent?sslmode=invalid";
+    let (mut cx, mut app) = app()?;
+    app.ui
+        .widget(&cx, ids!(ops_panel))
+        .borrow_mut::<crate::operations::OperationsPanel>()
+        .ok_or("missing operations panel")?
+        .set_database(&mut cx, Some(REJECTED_DB));
+    app.set_view_mode(&mut cx, ViewMode::Overview);
+    assert_eq!(operations_status(&app, &mut cx), LOADING);
+    let mut waited = 0_u32;
+    while operations_status(&app, &mut cx) == LOADING {
+        assert!(waited < 4_000, "operations report never completed");
+        waited = waited.saturating_add(1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        app.poll_workspace(&mut cx);
+    }
+    queued(&mut app, |app| {
+        app.refresh_estate(&mut cx);
+        assert_eq!(operations_status(app, &mut cx), LOADING);
+        Ok(())
+    })
+}
+
+fn draw_table(app: &App, cx: &mut Cx) -> (DrawPass, DrawList2d) {
+    let size = dvec2(1_000.0, 600.0);
+    let table = app.table(cx);
+    let pass = DrawPass::new(cx);
+    let mut list = DrawList2d::new(cx);
+    pass.set_size(cx, size);
+    let event = DrawEvent::default();
+    let mut draw = CxDraw::new(cx, &event);
+    let mut cx = Cx2d::new(&mut draw);
+    cx.begin_pass(&pass, None);
+    list.begin_always(&mut cx);
+    cx.begin_root_turtle(size, Layout::flow_down());
+    table.draw_all(&mut cx, &mut Scope::empty());
+    cx.end_pass_sized_turtle();
+    list.end(&mut cx);
+    cx.end_pass(&pass);
+    (pass, list)
+}
+
+fn double_click(app: &mut App, cx: &mut Cx, abs: Vec2d) {
+    for time in [1.0, 1.2] {
+        let press = MouseDownEvent {
+            abs,
+            button: MouseButton::PRIMARY,
+            window_id: WindowId(1, 1),
+            modifiers: KeyModifiers::default(),
+            handled: std::cell::Cell::new(Area::Empty),
+            time,
+        };
+        app.drill_mouse(cx, &press);
+    }
+}
+
+#[test]
+fn given_an_open_command_palette_when_it_is_clicked_then_the_table_row_behind_it_stays_closed()
+-> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("a")]);
+    let estate = Estate {
+        nodes: vec![row("a")].into(),
+        ..Estate::default()
+    };
+    load_estate(&mut app, &mut cx, estate, None);
+    let _drawn = draw_table(&app, &mut cx);
+    let abs = dvec2(300.0, 18.0);
+    let behind = app
+        .table(&mut cx)
+        .borrow::<ResourceTable>()
+        .and_then(|table| table.resource_at(&cx, abs));
+    assert_eq!(behind.as_deref(), Some("key-a"));
+    queued(&mut app, |app| {
+        app.toggle_command_palette(&mut cx);
+        double_click(app, &mut cx, abs);
+        assert_eq!(app.view_mode, ViewMode::Table);
+
+        app.close_command_palette(&mut cx);
+        double_click(app, &mut cx, abs);
+        assert_eq!(app.view_mode, ViewMode::Graph);
+        Ok(())
+    })
 }

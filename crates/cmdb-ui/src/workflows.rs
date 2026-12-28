@@ -2,6 +2,7 @@ mod panel;
 
 use crate::data::{Filter, Row};
 use inventory_read::model::TagFilter;
+use std::ffi::OsString;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
@@ -638,9 +639,13 @@ pub fn compare(bookmark: &Bookmark, current: &Row) -> ResourceComparison {
     }
 }
 fn state_path() -> PathBuf {
-    let root = std::env::var_os("XDG_STATE_HOME")
+    state_path_from(|name| std::env::var_os(name))
+}
+fn state_path_from(variable: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    let root = variable("XDG_STATE_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+        .or_else(|| variable("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+        .or_else(|| variable("LOCALAPPDATA").map(PathBuf::from))
         .unwrap_or_else(std::env::temp_dir);
     root.join("aws-inventory-v2/workspace.tsv")
 }
@@ -744,6 +749,34 @@ pub fn export_loaded_tsv_bounded(rows: &[Row], max_bytes: usize) -> (String, usi
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn state_path_with(variables: &[(&str, &str)]) -> PathBuf {
+        state_path_from(|name| {
+            variables
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| OsString::from(value))
+        })
+    }
+    #[test]
+    fn given_only_the_windows_app_data_folder_when_the_state_path_is_chosen_then_it_is_used() {
+        assert_eq!(
+            state_path_with(&[("LOCALAPPDATA", "/app-data")]),
+            PathBuf::from("/app-data/aws-inventory-v2/workspace.tsv")
+        );
+    }
+    #[test]
+    fn given_unix_state_folders_when_the_state_path_is_chosen_then_they_win_over_app_data() {
+        let home = ("HOME", "/home/user");
+        let app_data = ("LOCALAPPDATA", "/app-data");
+        assert_eq!(
+            state_path_with(&[("XDG_STATE_HOME", "/state"), home, app_data]),
+            PathBuf::from("/state/aws-inventory-v2/workspace.tsv")
+        );
+        assert_eq!(
+            state_path_with(&[home, app_data]),
+            PathBuf::from("/home/user/.local/state/aws-inventory-v2/workspace.tsv")
+        );
+    }
     #[test]
     fn workspace_rejects_an_unread_tail_without_overwriting_disk() -> io::Result<()> {
         let dir = tempfile::tempdir()?;

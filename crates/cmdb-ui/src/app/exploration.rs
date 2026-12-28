@@ -495,6 +495,24 @@ impl App {
         self.explore_seed_row(cx, row);
     }
 
+    pub(super) fn refresh_explorer(&mut self, cx: &mut Cx) {
+        if !std::mem::take(&mut self.explore_refresh_due) {
+            return;
+        }
+        let Some(row) = self
+            .explore
+            .root()
+            .and_then(|root| self.explore_rows.get(root))
+            .cloned()
+        else {
+            return;
+        };
+        if self.explore_active() {
+            self.explore_select_row(cx, row.clone());
+        }
+        self.explore_seed_row(cx, row);
+    }
+
     fn explore_seed_row(&mut self, cx: &mut Cx, row: Row) {
         self.explore = ExploreGraph::default();
         self.explore_rows.clear();
@@ -839,6 +857,7 @@ impl App {
         self.explore_outbox.clear();
         self.map_history.clear();
         self.explore_failed = interrupted;
+        self.explore_refresh_due = false;
         self.clear_explore_selection(cx);
     }
 

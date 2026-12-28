@@ -615,6 +615,14 @@ impl ResourceTable {
         self.data.selected_row().map(|row| row.key.clone())
     }
 
+    pub(crate) fn export_blocked(&self) -> Option<String> {
+        if let Some(error) = self.data.inventory_error() {
+            return Some(format!("Nothing copied · {error}"));
+        }
+        (!self.can_drill() || self.more_pending())
+            .then(|| "Nothing copied · inventory is still loading".to_owned())
+    }
+
     pub(crate) fn can_drill(&self) -> bool {
         !self.data.is_loading() && self.data.inventory_error().is_none()
     }

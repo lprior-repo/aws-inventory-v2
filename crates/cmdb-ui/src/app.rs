@@ -154,6 +154,8 @@ pub struct App {
     #[rust]
     explore_reframe: bool,
     #[rust]
+    explore_refresh_due: bool,
+    #[rust]
     explore_failed: Option<crate::data::Row>,
     #[rust]
     ontology: crate::ontology::ui::OntologyScreen,
@@ -483,6 +485,7 @@ impl App {
                     crate::data::Graph::default(),
                     self.graph_access_error.clone(),
                 );
+                self.refresh_explorer(cx);
                 self.request_expansion(cx);
             }
         }
