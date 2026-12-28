@@ -47,18 +47,16 @@ service_policy! {
         DescribeSharedVpcConfiguration => Review::Summary("Indicates whether participant accounts in your organization can create Amazon FSx for NetApp ONTAP Multi-AZ file systems in subnets that are shared by a virtual private cloud (VPC) owner."),
         UpdateSharedVpcConfiguration => Review::Summary("Configures whether participant accounts in your organization can create Amazon FSx for NetApp ONTAP Multi-AZ file systems in subnets that are shared by a virtual private cloud (VPC) owner."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AssociateFileSystemAliases, CancelDataRepositoryTask, CopyBackup, CopySnapshotAndUpdateVolume,
-    CreateAndAttachS3AccessPoint, CreateDataRepositoryAssociation, CreateDataRepositoryTask,
-    CreateFileCache, CreateFileSystem, CreateFileSystemFromBackup, CreateSnapshot,
-    CreateStorageVirtualMachine, CreateVolume, CreateVolumeFromBackup, DeleteBackup,
-    DeleteDataRepositoryAssociation, DeleteFileCache, DeleteFileSystem, DeleteSnapshot,
-    DeleteStorageVirtualMachine, DeleteVolume, DescribeFileSystemAliases,
-    DetachAndDeleteS3AccessPoint, DisassociateFileSystemAliases, ListTagsForResource,
-    ReleaseFileSystemNfsV3Locks, RestoreVolumeFromSnapshot, StartMisconfiguredStateRecovery,
-    TagResource, UntagResource, UpdateDataRepositoryAssociation, UpdateFileCache, UpdateFileSystem,
-    UpdateSnapshot, UpdateStorageVirtualMachine, UpdateVolume,
+    model [
+        AssociateFileSystemAliases, CancelDataRepositoryTask, CopyBackup, CopySnapshotAndUpdateVolume,
+        CreateAndAttachS3AccessPoint, CreateDataRepositoryAssociation, CreateDataRepositoryTask,
+        CreateFileCache, CreateFileSystem, CreateFileSystemFromBackup, CreateSnapshot,
+        CreateStorageVirtualMachine, CreateVolume, CreateVolumeFromBackup, DeleteBackup,
+        DeleteDataRepositoryAssociation, DeleteFileCache, DeleteFileSystem, DeleteSnapshot,
+        DeleteStorageVirtualMachine, DeleteVolume, DescribeFileSystemAliases,
+        DetachAndDeleteS3AccessPoint, DisassociateFileSystemAliases, ListTagsForResource,
+        ReleaseFileSystemNfsV3Locks, RestoreVolumeFromSnapshot, StartMisconfiguredStateRecovery,
+        TagResource, UntagResource, UpdateDataRepositoryAssociation, UpdateFileCache, UpdateFileSystem,
+        UpdateSnapshot, UpdateStorageVirtualMachine, UpdateVolume,
+    ]
 }

@@ -21,12 +21,10 @@ service_policy! {
     deny {
         DescribeSubscriber => Secret,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    CreateEventBus, CreateEventSource, CreateSubscriber, DeleteEventBus, DeleteEventSource,
-    DeleteResourcePolicy, DeleteSubscriber, GetResourcePolicy, ListTagsForResource, PutEvents,
-    PutRawEvents, PutResourcePolicy, RevokeResource, TagResource, UntagResource, UpdateEventBus,
-    UpdateEventSource, UpdateSubscriber,
+    model [
+        CreateEventBus, CreateEventSource, CreateSubscriber, DeleteEventBus, DeleteEventSource,
+        DeleteResourcePolicy, DeleteSubscriber, GetResourcePolicy, ListTagsForResource, PutEvents,
+        PutRawEvents, PutResourcePolicy, RevokeResource, TagResource, UntagResource, UpdateEventBus,
+        UpdateEventSource, UpdateSubscriber,
+    ]
 }

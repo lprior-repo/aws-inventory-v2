@@ -24,22 +24,20 @@ service_policy! {
         GetCompatibleElasticsearchVersions => Review::Summary("Returns a list of upgrade compatible Elastisearch versions."),
         ListElasticsearchVersions => Review::Summary("List all supported Elasticsearch versions"),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AcceptInboundCrossClusterSearchConnection, AddTags, AssociatePackage,
-    AuthorizeVpcEndpointAccess, CancelDomainConfigChange, CancelElasticsearchServiceSoftwareUpdate,
-    CreateElasticsearchDomain, CreateOutboundCrossClusterSearchConnection, CreatePackage,
-    CreateVpcEndpoint, DeleteElasticsearchDomain, DeleteInboundCrossClusterSearchConnection,
-    DeleteOutboundCrossClusterSearchConnection, DeletePackage, DeleteVpcEndpoint,
-    DescribeDomainAutoTunes, DescribeDomainChangeProgress, DescribeElasticsearchDomain,
-    DescribeElasticsearchDomainConfig, DescribeElasticsearchDomains,
-    DescribeElasticsearchInstanceTypeLimits, DescribeVpcEndpoints, DissociatePackage,
-    GetPackageVersionHistory, GetUpgradeHistory, GetUpgradeStatus, ListDomainsForPackage,
-    ListElasticsearchInstanceTypes, ListPackagesForDomain, ListTags, ListVpcEndpointAccess,
-    ListVpcEndpointsForDomain, PurchaseReservedElasticsearchInstanceOffering,
-    RejectInboundCrossClusterSearchConnection, RemoveTags, RevokeVpcEndpointAccess,
-    StartElasticsearchServiceSoftwareUpdate, UpdateClone, UpdateElasticsearchDomainConfig,
-    UpdatePackage, UpdateVpcEndpoint, UpgradeElasticsearchDomain,
+    model [
+        AcceptInboundCrossClusterSearchConnection, AddTags, AssociatePackage,
+        AuthorizeVpcEndpointAccess, CancelDomainConfigChange, CancelElasticsearchServiceSoftwareUpdate,
+        CreateElasticsearchDomain, CreateOutboundCrossClusterSearchConnection, CreatePackage,
+        CreateVpcEndpoint, DeleteElasticsearchDomain, DeleteInboundCrossClusterSearchConnection,
+        DeleteOutboundCrossClusterSearchConnection, DeletePackage, DeleteVpcEndpoint,
+        DescribeDomainAutoTunes, DescribeDomainChangeProgress, DescribeElasticsearchDomain,
+        DescribeElasticsearchDomainConfig, DescribeElasticsearchDomains,
+        DescribeElasticsearchInstanceTypeLimits, DescribeVpcEndpoints, DissociatePackage,
+        GetPackageVersionHistory, GetUpgradeHistory, GetUpgradeStatus, ListDomainsForPackage,
+        ListElasticsearchInstanceTypes, ListPackagesForDomain, ListTags, ListVpcEndpointAccess,
+        ListVpcEndpointsForDomain, PurchaseReservedElasticsearchInstanceOffering,
+        RejectInboundCrossClusterSearchConnection, RemoveTags, RevokeVpcEndpointAccess,
+        StartElasticsearchServiceSoftwareUpdate, UpdateClone, UpdateElasticsearchDomainConfig,
+        UpdatePackage, UpdateVpcEndpoint, UpgradeElasticsearchDomain,
+    ]
 }

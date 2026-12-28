@@ -19,13 +19,11 @@ service_policy! {
     deny {
         ListJobs => Secret,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AcceptDataGrant, CancelJob, CreateDataGrant, CreateDataSet, CreateEventAction, CreateJob,
-    CreateRevision, DeleteAsset, DeleteDataGrant, DeleteDataSet, DeleteEventAction, DeleteRevision,
-    GetAsset, GetDataGrant, GetDataSet, GetEventAction, GetJob, GetReceivedDataGrant, GetRevision,
-    ListTagsForResource, RevokeRevision, SendApiAsset, SendDataSetNotification, StartJob,
-    TagResource, UntagResource, UpdateAsset, UpdateDataSet, UpdateEventAction, UpdateRevision,
+    model [
+        AcceptDataGrant, CancelJob, CreateDataGrant, CreateDataSet, CreateEventAction, CreateJob,
+        CreateRevision, DeleteAsset, DeleteDataGrant, DeleteDataSet, DeleteEventAction, DeleteRevision,
+        GetAsset, GetDataGrant, GetDataSet, GetEventAction, GetJob, GetReceivedDataGrant, GetRevision,
+        ListTagsForResource, RevokeRevision, SendApiAsset, SendDataSetNotification, StartJob,
+        TagResource, UntagResource, UpdateAsset, UpdateDataSet, UpdateEventAction, UpdateRevision,
+    ]
 }

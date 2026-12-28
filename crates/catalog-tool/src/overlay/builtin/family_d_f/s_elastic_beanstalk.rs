@@ -33,16 +33,14 @@ service_policy! {
         TerminateEnvironment => Review::Summary("Terminates the specified environment."),
         UpdateEnvironment => Review::Summary("Updates the environment description, deploys a new application version, updates the configuration settings to an entirely new configuration template, or updates select configuration option values in t"),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    ApplyEnvironmentManagedAction, AssociateEnvironmentOperationsRole, CheckDNSAvailability,
-    CreateApplication, CreateApplicationVersion, CreateConfigurationTemplate, CreateEnvironment,
-    CreatePlatformVersion, DeleteApplication, DeleteApplicationVersion, DeleteConfigurationTemplate,
-    DeleteEnvironmentConfiguration, DescribeConfigurationSettings,
-    DisassociateEnvironmentOperationsRole, ListTagsForResource, RequestEnvironmentInfo,
-    RetrieveEnvironmentInfo, UpdateApplication, UpdateApplicationResourceLifecycle,
-    UpdateApplicationVersion, UpdateConfigurationTemplate, UpdateTagsForResource,
-    ValidateConfigurationSettings,
+    model [
+        ApplyEnvironmentManagedAction, AssociateEnvironmentOperationsRole, CheckDNSAvailability,
+        CreateApplication, CreateApplicationVersion, CreateConfigurationTemplate, CreateEnvironment,
+        CreatePlatformVersion, DeleteApplication, DeleteApplicationVersion, DeleteConfigurationTemplate,
+        DeleteEnvironmentConfiguration, DescribeConfigurationSettings,
+        DisassociateEnvironmentOperationsRole, ListTagsForResource, RequestEnvironmentInfo,
+        RetrieveEnvironmentInfo, UpdateApplication, UpdateApplicationResourceLifecycle,
+        UpdateApplicationVersion, UpdateConfigurationTemplate, UpdateTagsForResource,
+        ValidateConfigurationSettings,
+    ]
 }

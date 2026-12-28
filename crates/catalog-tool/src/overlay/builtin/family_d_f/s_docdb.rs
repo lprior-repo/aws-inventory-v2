@@ -171,20 +171,18 @@ service_policy! {
         DescribeServerlessV2PlatformVersions => Review::Custom("Returns AWS-managed DocumentDB Serverless platform-version metadata, a reference catalog rather than account-owned inventory.", "Describes the properties of specific platform versions for Amazon DocumentDB Serverless v2."),
         FailoverDBCluster => Review::Summary("Forces a failover for a cluster."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AddSourceIdentifierToSubscription, AddTagsToResource, ApplyPendingMaintenanceAction,
-    CopyDBClusterParameterGroup, CopyDBClusterSnapshot, CreateDBCluster,
-    CreateDBClusterParameterGroup, CreateDBClusterSnapshot, CreateDBInstance, CreateDBSubnetGroup,
-    CreateEventSubscription, CreateGlobalCluster, DeleteDBCluster, DeleteDBClusterParameterGroup,
-    DeleteDBClusterSnapshot, DeleteDBInstance, DeleteDBSubnetGroup, DeleteEventSubscription,
-    DeleteGlobalCluster, DescribeDBClusterSnapshotAttributes, DescribeEngineDefaultClusterParameters,
-    DescribeOrderableDBInstanceOptions, FailoverGlobalCluster, ListTagsForResource, ModifyDBCluster,
-    ModifyDBClusterParameterGroup, ModifyDBClusterSnapshotAttribute, ModifyDBInstance,
-    ModifyDBSubnetGroup, ModifyEventSubscription, ModifyGlobalCluster, RebootDBInstance,
-    RemoveFromGlobalCluster, RemoveSourceIdentifierFromSubscription, RemoveTagsFromResource,
-    ResetDBClusterParameterGroup, RestoreDBClusterFromSnapshot, RestoreDBClusterToPointInTime,
-    StartDBCluster, StopDBCluster, SwitchoverGlobalCluster,
+    model [
+        AddSourceIdentifierToSubscription, AddTagsToResource, ApplyPendingMaintenanceAction,
+        CopyDBClusterParameterGroup, CopyDBClusterSnapshot, CreateDBCluster,
+        CreateDBClusterParameterGroup, CreateDBClusterSnapshot, CreateDBInstance, CreateDBSubnetGroup,
+        CreateEventSubscription, CreateGlobalCluster, DeleteDBCluster, DeleteDBClusterParameterGroup,
+        DeleteDBClusterSnapshot, DeleteDBInstance, DeleteDBSubnetGroup, DeleteEventSubscription,
+        DeleteGlobalCluster, DescribeDBClusterSnapshotAttributes, DescribeEngineDefaultClusterParameters,
+        DescribeOrderableDBInstanceOptions, FailoverGlobalCluster, ListTagsForResource, ModifyDBCluster,
+        ModifyDBClusterParameterGroup, ModifyDBClusterSnapshotAttribute, ModifyDBInstance,
+        ModifyDBSubnetGroup, ModifyEventSubscription, ModifyGlobalCluster, RebootDBInstance,
+        RemoveFromGlobalCluster, RemoveSourceIdentifierFromSubscription, RemoveTagsFromResource,
+        ResetDBClusterParameterGroup, RestoreDBClusterFromSnapshot, RestoreDBClusterToPointInTime,
+        StartDBCluster, StopDBCluster, SwitchoverGlobalCluster,
+    ]
 }

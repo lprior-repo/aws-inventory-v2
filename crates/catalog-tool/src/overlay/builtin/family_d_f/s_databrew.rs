@@ -18,15 +18,13 @@ service_policy! {
     deny {
         ListDatasets => Content,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    BatchDeleteRecipeVersion, CreateDataset, CreateProfileJob, CreateProject, CreateRecipe,
-    CreateRecipeJob, CreateRuleset, CreateSchedule, DeleteDataset, DeleteJob, DeleteProject,
-    DeleteRecipeVersion, DeleteRuleset, DeleteSchedule, DescribeDataset, DescribeJob,
-    DescribeJobRun, DescribeProject, DescribeRecipe, DescribeRuleset, DescribeSchedule, ListJobRuns,
-    ListRecipeVersions, ListTagsForResource, PublishRecipe, SendProjectSessionAction, StartJobRun,
-    StartProjectSession, StopJobRun, TagResource, UntagResource, UpdateDataset, UpdateProfileJob,
-    UpdateProject, UpdateRecipe, UpdateRecipeJob, UpdateRuleset, UpdateSchedule,
+    model [
+        BatchDeleteRecipeVersion, CreateDataset, CreateProfileJob, CreateProject, CreateRecipe,
+        CreateRecipeJob, CreateRuleset, CreateSchedule, DeleteDataset, DeleteJob, DeleteProject,
+        DeleteRecipeVersion, DeleteRuleset, DeleteSchedule, DescribeDataset, DescribeJob,
+        DescribeJobRun, DescribeProject, DescribeRecipe, DescribeRuleset, DescribeSchedule, ListJobRuns,
+        ListRecipeVersions, ListTagsForResource, PublishRecipe, SendProjectSessionAction, StartJobRun,
+        StartProjectSession, StopJobRun, TagResource, UntagResource, UpdateDataset, UpdateProfileJob,
+        UpdateProject, UpdateRecipe, UpdateRecipeJob, UpdateRuleset, UpdateSchedule,
+    ]
 }

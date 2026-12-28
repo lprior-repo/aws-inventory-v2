@@ -27,22 +27,20 @@ service_policy! {
         ListTestGridSessions => Content,
         CreateTestGridUrl => Secret,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    CreateDevicePool, CreateInstanceProfile, CreateNetworkProfile, CreateProject,
-    CreateRemoteAccessSession, CreateTestGridProject, CreateUpload, CreateVPCEConfiguration,
-    DeleteDevicePool, DeleteInstanceProfile, DeleteNetworkProfile, DeleteProject,
-    DeleteRemoteAccessSession, DeleteRun, DeleteTestGridProject, DeleteUpload,
-    DeleteVPCEConfiguration, GetDevice, GetDeviceInstance, GetDevicePool,
-    GetDevicePoolCompatibility, GetInstanceProfile, GetJob, GetNetworkProfile,
-    GetRemoteAccessSession, GetRun, GetSuite, GetTest, GetTestGridProject, GetVPCEConfiguration,
-    InstallToRemoteAccessSession, ListDevicePools, ListJobs, ListNetworkProfiles,
-    ListRemoteAccessSessions, ListRuns, ListSamples, ListSuites, ListTagsForResource,
-    ListTestGridSessionActions, ListTestGridSessionArtifacts, ListTests, ListUniqueProblems,
-    PurchaseOffering, RenewOffering, ScheduleRun, StopJob, StopRemoteAccessSession, StopRun,
-    TagResource, UntagResource, UpdateDeviceInstance, UpdateDevicePool, UpdateInstanceProfile,
-    UpdateNetworkProfile, UpdateProject, UpdateTestGridProject, UpdateUpload,
-    UpdateVPCEConfiguration,
+    model [
+        CreateDevicePool, CreateInstanceProfile, CreateNetworkProfile, CreateProject,
+        CreateRemoteAccessSession, CreateTestGridProject, CreateUpload, CreateVPCEConfiguration,
+        DeleteDevicePool, DeleteInstanceProfile, DeleteNetworkProfile, DeleteProject,
+        DeleteRemoteAccessSession, DeleteRun, DeleteTestGridProject, DeleteUpload,
+        DeleteVPCEConfiguration, GetDevice, GetDeviceInstance, GetDevicePool,
+        GetDevicePoolCompatibility, GetInstanceProfile, GetJob, GetNetworkProfile,
+        GetRemoteAccessSession, GetRun, GetSuite, GetTest, GetTestGridProject, GetVPCEConfiguration,
+        InstallToRemoteAccessSession, ListDevicePools, ListJobs, ListNetworkProfiles,
+        ListRemoteAccessSessions, ListRuns, ListSamples, ListSuites, ListTagsForResource,
+        ListTestGridSessionActions, ListTestGridSessionArtifacts, ListTests, ListUniqueProblems,
+        PurchaseOffering, RenewOffering, ScheduleRun, StopJob, StopRemoteAccessSession, StopRun,
+        TagResource, UntagResource, UpdateDeviceInstance, UpdateDevicePool, UpdateInstanceProfile,
+        UpdateNetworkProfile, UpdateProject, UpdateTestGridProject, UpdateUpload,
+        UpdateVPCEConfiguration,
+    ]
 }

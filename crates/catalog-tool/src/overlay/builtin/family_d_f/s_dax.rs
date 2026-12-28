@@ -14,11 +14,9 @@ service_policy! {
         DescribeEvents => Review::Summary("Returns events related to DAX clusters and parameter groups."),
         DescribeParameters => Review::Custom("Parameters lacks ParameterGroupName; parameter names repeat across groups. Requires parent-input identity, not name-only identity.", "Returns the detailed parameter list for a particular parameter group."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    CreateCluster, CreateParameterGroup, CreateSubnetGroup, DecreaseReplicationFactor,
-    DeleteCluster, DeleteParameterGroup, DeleteSubnetGroup, IncreaseReplicationFactor, ListTags,
-    RebootNode, TagResource, UntagResource, UpdateCluster, UpdateParameterGroup, UpdateSubnetGroup,
+    model [
+        CreateCluster, CreateParameterGroup, CreateSubnetGroup, DecreaseReplicationFactor,
+        DeleteCluster, DeleteParameterGroup, DeleteSubnetGroup, IncreaseReplicationFactor, ListTags,
+        RebootNode, TagResource, UntagResource, UpdateCluster, UpdateParameterGroup, UpdateSubnetGroup,
+    ]
 }

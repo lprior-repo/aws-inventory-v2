@@ -20,12 +20,10 @@ service_policy! {
     deny {
         GetDictionary => Content,
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AssociateFeed, CreateDictionary, CreateFeed, CreateScheduleAction, DeleteDictionary, DeleteFeed,
-    DeleteFeedPolicy, DeleteScheduleAction, DisassociateFeed, ExportDictionaryEntries, GetFeed,
-    GetFeedPolicy, GetFixture, ListTagsForResource, PutFeedPolicy, SearchFixtures, TagResource,
-    UntagResource, UpdateDictionary, UpdateFeed,
+    model [
+        AssociateFeed, CreateDictionary, CreateFeed, CreateScheduleAction, DeleteDictionary, DeleteFeed,
+        DeleteFeedPolicy, DeleteScheduleAction, DisassociateFeed, ExportDictionaryEntries, GetFeed,
+        GetFeedPolicy, GetFixture, ListTagsForResource, PutFeedPolicy, SearchFixtures, TagResource,
+        UntagResource, UpdateDictionary, UpdateFeed,
+    ]
 }

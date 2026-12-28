@@ -16,14 +16,12 @@ service_policy! {
         PutFeedback => Review::Summary("Collects customer feedback about the specified insight."),
         UpdateEventSourcesConfig => Review::Summary("Enables or disables integration with a service that can be integrated with DevOps Guru."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    AddNotificationChannel, DeleteInsight, DescribeAccountOverview, DescribeAnomaly,
-    DescribeInsight, DescribeOrganizationOverview, DescribeOrganizationResourceCollectionHealth,
-    DescribeResourceCollectionHealth, GetResourceCollection, ListAnomaliesForInsight,
-    ListAnomalousLogGroups, ListEvents, ListInsights, ListOrganizationInsights, ListRecommendations,
-    RemoveNotificationChannel, SearchInsights, SearchOrganizationInsights, StartCostEstimation,
-    UpdateResourceCollection, UpdateServiceIntegration,
+    model [
+        AddNotificationChannel, DeleteInsight, DescribeAccountOverview, DescribeAnomaly,
+        DescribeInsight, DescribeOrganizationOverview, DescribeOrganizationResourceCollectionHealth,
+        DescribeResourceCollectionHealth, GetResourceCollection, ListAnomaliesForInsight,
+        ListAnomalousLogGroups, ListEvents, ListInsights, ListOrganizationInsights, ListRecommendations,
+        RemoveNotificationChannel, SearchInsights, SearchOrganizationInsights, StartCostEstimation,
+        UpdateResourceCollection, UpdateServiceIntegration,
+    ]
 }

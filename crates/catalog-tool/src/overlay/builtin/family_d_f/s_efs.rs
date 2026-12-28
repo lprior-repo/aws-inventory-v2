@@ -20,15 +20,13 @@ service_policy! {
         DescribeAccountPreferences => Review::Summary("Returns the account preferences settings for the Amazon Web Services account associated with the user making the request, in the current Amazon Web Services Region."),
         DescribeMountTargetSecurityGroups => Review::Custom("SecurityGroups contains only strings; response lacks MountTargetId. Runtime identity cannot include bound request parent, so associations would alias across mount targets.", "Returns the security groups currently in effect for a mount target."),
     }
-    model: MODEL_DEFERRALS;
-}
-
-super::super::lowering::model_deferrals! { pub(super),
-    CreateAccessPoint, CreateFileSystem, CreateMountTarget, CreateReplicationConfiguration,
-    CreateTags, DeleteAccessPoint, DeleteFileSystem, DeleteFileSystemPolicy, DeleteMountTarget,
-    DeleteReplicationConfiguration, DeleteTags, DescribeBackupPolicy, DescribeFileSystemPolicy,
-    DescribeLifecycleConfiguration, DescribeTags, ListTagsForResource,
-    ModifyMountTargetSecurityGroups, PutAccountPreferences, PutBackupPolicy, PutFileSystemPolicy,
-    PutLifecycleConfiguration, TagResource, UntagResource, UpdateFileSystem,
-    UpdateFileSystemProtection,
+    model [
+        CreateAccessPoint, CreateFileSystem, CreateMountTarget, CreateReplicationConfiguration,
+        CreateTags, DeleteAccessPoint, DeleteFileSystem, DeleteFileSystemPolicy, DeleteMountTarget,
+        DeleteReplicationConfiguration, DeleteTags, DescribeBackupPolicy, DescribeFileSystemPolicy,
+        DescribeLifecycleConfiguration, DescribeTags, ListTagsForResource,
+        ModifyMountTargetSecurityGroups, PutAccountPreferences, PutBackupPolicy, PutFileSystemPolicy,
+        PutLifecycleConfiguration, TagResource, UntagResource, UpdateFileSystem,
+        UpdateFileSystemProtection,
+    ]
 }
