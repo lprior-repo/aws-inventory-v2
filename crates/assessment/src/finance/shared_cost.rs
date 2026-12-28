@@ -401,6 +401,20 @@ mod tests {
     use crate::prices::p01::{Currency, Money};
 
     #[test]
+    fn representable_whole_total_does_not_depend_on_bucket_order() {
+        for (shared, exclusive, unallocated, expected) in [(i128::MAX, 1, -i128::MAX, 1), (i128::MIN, -1, i128::MAX, -2)] {
+            let totals = SharedCostTotals {
+                currency: Currency::USD,
+                shared: Money::new(shared, Currency::USD),
+                exclusive: Money::new(exclusive, Currency::USD),
+                unallocated: Money::new(unallocated, Currency::USD),
+                unknown: Money::new(0, Currency::USD),
+            };
+            assert_eq!(totals.total(), Ok(Money::new(expected, Currency::USD)));
+        }
+    }
+
+    #[test]
     fn signed_amounts_stay_in_their_explicit_class() {
         let shared = classify_cost(
             OwnershipState::ExplicitShared,
