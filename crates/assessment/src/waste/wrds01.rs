@@ -487,7 +487,7 @@ fn classify_zero_connection(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates)
                 == classify_zero_connection_spec(ev, policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if !flux_core::zero_connection_window_observed(
+    } else if !flux_core::window_observed(
         ev.connections_observed,
         ev.lookback_days,
         policy.lookback_days,
@@ -533,7 +533,7 @@ fn classify_low_cpu(ev: RdsEvidence, policy: RdsPolicy, rates: RdsRates) -> Clas
                 == classify_low_cpu_spec(ev, policy, rates));
         }
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if !flux_core::low_cpu_memory_window_observed(
+    } else if !flux_core::window_observed(
         ev.cpu_observed && ev.memory_observed,
         ev.lookback_days,
         policy.lookback_days,
@@ -670,7 +670,7 @@ pub(crate) fn evidence_conflicts(left: RdsEvidence, right: RdsEvidence) -> bool 
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if flux_core::positive_cost_meets_threshold(cost, threshold) {
+    let result = if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }

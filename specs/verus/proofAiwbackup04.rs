@@ -1,4 +1,6 @@
 #![feature(proc_macro_hygiene)]
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/wbackup04.rs"]
 mod wbackup04;
 

@@ -51,7 +51,7 @@ pub open spec fn measured_delta_spec(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (allocated_mb > 0 && measured_peak_mb >= 0 && measured_peak_mb <= allocated_mb && billed_gb_seconds >= 0)))]
 #[cfg_attr(flux, flux::sig(fn(allocated_mb: i128, measured_peak_mb: i128, billed_gb_seconds: i128) -> bool[allocated_mb > 0 && measured_peak_mb >= 0 && measured_peak_mb <= allocated_mb && billed_gb_seconds >= 0]))]
-pub(super) fn low_memory_quantities_admissible(
+pub(super) fn quantities_admissible(
     allocated_mb: i128,
     measured_peak_mb: i128,
     billed_gb_seconds: i128,
@@ -61,21 +61,6 @@ pub(super) fn low_memory_quantities_admissible(
         && measured_peak_mb <= allocated_mb
         && billed_gb_seconds >= 0
 }
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (allocated_mb > 0 && measured_peak_mb >= 0 && measured_peak_mb <= allocated_mb && billed_gb_seconds >= 0)))]
-#[cfg_attr(flux, flux::sig(fn(allocated_mb: i128, measured_peak_mb: i128, billed_gb_seconds: i128) -> bool[allocated_mb > 0 && measured_peak_mb >= 0 && measured_peak_mb <= allocated_mb && billed_gb_seconds >= 0]))]
-pub(super) fn ephemeral_storage_quantities_admissible(
-    allocated_mb: i128,
-    measured_peak_mb: i128,
-    billed_gb_seconds: i128,
-) -> bool {
-    allocated_mb > 0
-        && measured_peak_mb >= 0
-        && measured_peak_mb <= allocated_mb
-        && billed_gb_seconds >= 0
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (observation_seconds > 0)))]
 #[cfg_attr(flux, flux::sig(fn(observation_seconds: i128) -> bool[observation_seconds > 0]))]
@@ -126,16 +111,7 @@ pub(super) fn metric_samples_complete(
 }
 
 #[cfg_attr(flux, flux::sig(fn(allocated_present: bool, measured_present: bool, billed_present: bool) -> bool[allocated_present && measured_present && billed_present]))]
-pub(super) fn memory_required_evidence_present(
-    allocated_present: bool,
-    measured_present: bool,
-    billed_present: bool,
-) -> bool {
-    allocated_present && measured_present && billed_present
-}
-
-#[cfg_attr(flux, flux::sig(fn(allocated_present: bool, measured_present: bool, billed_present: bool) -> bool[allocated_present && measured_present && billed_present]))]
-pub(super) fn storage_required_evidence_present(
+pub(super) fn required_evidence_present(
     allocated_present: bool,
     measured_present: bool,
     billed_present: bool,
@@ -254,48 +230,13 @@ pub(super) fn measured_delta(
         && allocated_mb * 10_000 <= i128::MAX
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-pub(super) fn low_memory_delta(
+pub(super) fn priced_delta(
     allocated_mb: i128,
     measured_peak_mb: i128,
     billed_gb_seconds: i128,
     usd_scaled_units_per_gb_second: i128,
 ) -> Option<i128> {
-    if !low_memory_quantities_admissible(allocated_mb, measured_peak_mb, billed_gb_seconds)
-        || usd_scaled_units_per_gb_second <= 0
-    {
-        return None;
-    }
-    measured_delta(
-        allocated_mb,
-        measured_peak_mb,
-        billed_gb_seconds,
-        usd_scaled_units_per_gb_second,
-    )
-}
-
-#[cfg(any(flux, inventory_verus))]
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(allocated_mb: i128, measured_peak_mb: i128, billed_gb_seconds: i128, usd_scaled_units_per_gb_second: i128) -> Option<i128{v: v == billed_gb_seconds * (allocated_mb - measured_peak_mb) * usd_scaled_units_per_gb_second / (allocated_mb * 10_000) && v >= 0}>[
-    allocated_mb > 0 && measured_peak_mb >= 0 && measured_peak_mb <= allocated_mb && billed_gb_seconds >= 0 && usd_scaled_units_per_gb_second > 0
-        && allocated_mb - measured_peak_mb >= 0
-        && allocated_mb - measured_peak_mb <= i128::MAX
-        && billed_gb_seconds * (allocated_mb - measured_peak_mb) >= 0
-        && billed_gb_seconds * (allocated_mb - measured_peak_mb) <= i128::MAX
-        && billed_gb_seconds * (allocated_mb - measured_peak_mb) * usd_scaled_units_per_gb_second >= 0
-        && billed_gb_seconds * (allocated_mb - measured_peak_mb) * usd_scaled_units_per_gb_second <= i128::MAX
-        && allocated_mb * 10_000 >= 0
-        && allocated_mb * 10_000 <= i128::MAX
-]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(super) fn ephemeral_storage_delta(
-    allocated_mb: i128,
-    measured_peak_mb: i128,
-    billed_gb_seconds: i128,
-    usd_scaled_units_per_gb_second: i128,
-) -> Option<i128> {
-    if !ephemeral_storage_quantities_admissible(allocated_mb, measured_peak_mb, billed_gb_seconds)
-        || usd_scaled_units_per_gb_second <= 0
-    {
+    if usd_scaled_units_per_gb_second <= 0 {
         return None;
     }
     measured_delta(

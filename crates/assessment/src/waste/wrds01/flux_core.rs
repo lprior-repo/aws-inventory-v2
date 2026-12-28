@@ -3,21 +3,7 @@ use vstd::prelude::*;
 
 #[cfg_attr(flux, flux::sig(fn(observed: bool, actual_days: i128, required_days: i128) -> bool[observed && actual_days >= required_days]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (observed && actual_days >= required_days),))]
-pub(crate) fn zero_connection_window_observed(
-    observed: bool,
-    actual_days: i128,
-    required_days: i128,
-) -> bool {
-    observed && actual_days >= required_days
-}
-
-#[cfg_attr(flux, flux::sig(fn(observed: bool, actual_days: i128, required_days: i128) -> bool[observed && actual_days >= required_days]))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (observed && actual_days >= required_days),))]
-pub(crate) fn low_cpu_memory_window_observed(
-    observed: bool,
-    actual_days: i128,
-    required_days: i128,
-) -> bool {
+pub(crate) fn window_observed(observed: bool, actual_days: i128, required_days: i128) -> bool {
     observed && actual_days >= required_days
 }
 
@@ -57,10 +43,4 @@ pub(crate) fn cpu_memory_is_active(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (quantity == 1),))]
 pub(crate) fn single_instance_month_quantity(quantity: i128) -> bool {
     quantity == 1
-}
-
-#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold]))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (cost > 0 && cost >= threshold),))]
-pub(crate) fn positive_cost_meets_threshold(cost: i128, threshold: i128) -> bool {
-    cost > 0 && cost >= threshold
 }

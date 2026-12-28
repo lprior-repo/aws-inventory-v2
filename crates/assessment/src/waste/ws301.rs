@@ -1,5 +1,6 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
+use super::micros::meets_threshold;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -650,10 +651,7 @@ fn abandoned_delta(bytes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
     result == threshold_classification_spec(delta, threshold),
 ))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    #[cfg(inventory_verus)]
-    let threshold_met = delta > 0 && delta >= threshold;
-    #[cfg(not(inventory_verus))]
-    let threshold_met = flux_core::threshold_met(delta, threshold);
+    let threshold_met = meets_threshold(delta, threshold);
     if threshold_met {
         Classification::Priced {
             monthly_savings: delta,

@@ -1,5 +1,8 @@
 #![feature(proc_macro_hygiene)]
 use vstd::prelude::*;
+#[macro_use]
+#[path = "../../crates/assessment/src/read_fields.rs"]
+mod read_fields;
 #[path = "../../crates/assessment/src/evidence/fact/decision.rs"]
 mod fact_decision;
 pub mod evidence {

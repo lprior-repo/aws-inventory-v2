@@ -1,3 +1,4 @@
+use super::micros;
 #[path = "wec203_core.rs"]
 pub mod core;
 

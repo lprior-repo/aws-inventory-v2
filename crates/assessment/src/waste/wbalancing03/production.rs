@@ -1,3 +1,4 @@
+use super::subject_key;
 use super::*;
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
@@ -517,16 +518,7 @@ pub fn consume_batch_and_publish(
     let mut input_order = (0..requests.len()).collect::<Vec<_>>();
     input_order.sort_by_key(|&index| {
         let request = requests[index];
-        let subject = request.evidence.subject;
-        (
-            request.check,
-            subject.map(|value| value.kind),
-            subject.map(|value| value.scope),
-            subject.map(|value| value.id),
-            subject.map(|value| value.account),
-            subject.map(|value| value.resource),
-            subject.map(|value| value.region),
-        )
+        (request.check, subject_key(request.evidence.subject))
     });
     let mut input_index = 0;
     for assessment in &assessments {
@@ -539,25 +531,8 @@ pub fn consume_batch_and_publish(
         input_index += 1;
         while let Some(&duplicate_index) = input_order.get(input_index) {
             let duplicate = requests[duplicate_index];
-            let subject = duplicate.evidence.subject;
-            let key = (
-                duplicate.check,
-                subject.map(|value| value.kind),
-                subject.map(|value| value.scope),
-                subject.map(|value| value.id),
-                subject.map(|value| value.account),
-                subject.map(|value| value.resource),
-                subject.map(|value| value.region),
-            );
-            let row = (
-                assessment.id,
-                assessment.subject.map(|value| value.kind),
-                assessment.subject.map(|value| value.scope),
-                assessment.subject.map(|value| value.id),
-                assessment.subject.map(|value| value.account),
-                assessment.subject.map(|value| value.resource),
-                assessment.subject.map(|value| value.region),
-            );
+            let key = (duplicate.check, subject_key(duplicate.evidence.subject));
+            let row = (assessment.id, subject_key(assessment.subject));
             if key != row {
                 break;
             }

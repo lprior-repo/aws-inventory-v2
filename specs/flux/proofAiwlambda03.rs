@@ -5,32 +5,32 @@ mod production;
 
 #[flux::sig(fn(allocated: i128, measured: i128, billed: i128) -> bool[allocated > 0 && measured >= 0 && measured <= allocated && billed >= 0])]
 pub fn memory_admissible_boundary(allocated: i128, measured: i128, billed: i128) -> bool {
-    production::low_memory_quantities_admissible(allocated, measured, billed)
+    production::quantities_admissible(allocated, measured, billed)
 }
 
 #[flux::sig(fn(allocated: i128, measured: i128, billed: i128) -> bool[allocated > 0 && measured >= 0 && measured <= allocated && billed >= 0])]
 pub fn storage_admissible_boundary(allocated: i128, measured: i128, billed: i128) -> bool {
-    production::ephemeral_storage_quantities_admissible(allocated, measured, billed)
+    production::quantities_admissible(allocated, measured, billed)
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn memory_zero_billing_is_admissible() -> bool {
-    production::low_memory_quantities_admissible(1024, 512, 0)
+    production::quantities_admissible(1024, 512, 0)
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn storage_zero_billing_is_admissible() -> bool {
-    production::ephemeral_storage_quantities_admissible(1024, 512, 0)
+    production::quantities_admissible(1024, 512, 0)
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn memory_negative_billing_quantity_is_inadmissible() -> bool {
-    production::low_memory_quantities_admissible(1024, 512, -1)
+    production::quantities_admissible(1024, 512, -1)
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn storage_negative_billing_quantity_is_inadmissible() -> bool {
-    production::ephemeral_storage_quantities_admissible(1024, 512, -1)
+    production::quantities_admissible(1024, 512, -1)
 }
 
 #[flux::sig(fn(allocated: i128{allocated > 0}, measured: i128{measured >= 0 && measured <= allocated}, billed: i128{billed >= 0}, rate: i128{rate > 0}) -> Option<i128>)]
@@ -40,7 +40,7 @@ pub fn memory_savings_never_negative(
     billed: i128,
     rate: i128,
 ) -> Option<i128> {
-    production::low_memory_delta(allocated, measured, billed, rate)
+    production::priced_delta(allocated, measured, billed, rate)
 }
 
 #[flux::sig(fn(allocated: i128{allocated > 0}, measured: i128{measured >= 0 && measured <= allocated}, billed: i128{billed >= 0}, rate: i128{rate > 0}) -> Option<i128>)]
@@ -50,7 +50,7 @@ pub fn storage_savings_never_negative(
     billed: i128,
     rate: i128,
 ) -> Option<i128> {
-    production::ephemeral_storage_delta(allocated, measured, billed, rate)
+    production::priced_delta(allocated, measured, billed, rate)
 }
 
 #[flux::sig(fn(savings: i128) -> bool[savings > 0])]
@@ -268,32 +268,32 @@ pub fn zero_savings_threshold_is_admissible() -> bool {
 
 #[flux::sig(fn() -> bool[false])]
 pub fn missing_memory_allocation_is_inadmissible() -> bool {
-    production::memory_required_evidence_present(false, true, true)
+    production::required_evidence_present(false, true, true)
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn missing_memory_measurement_is_inadmissible() -> bool {
-    production::memory_required_evidence_present(true, false, true)
+    production::required_evidence_present(true, false, true)
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn missing_storage_allocation_is_inadmissible() -> bool {
-    production::storage_required_evidence_present(false, true, true)
+    production::required_evidence_present(false, true, true)
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn missing_storage_measurement_is_inadmissible() -> bool {
-    production::storage_required_evidence_present(true, false, true)
+    production::required_evidence_present(true, false, true)
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn missing_billing_evidence_is_inadmissible_for_memory() -> bool {
-    production::memory_required_evidence_present(true, true, false)
+    production::required_evidence_present(true, true, false)
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn missing_billing_evidence_is_inadmissible_for_storage() -> bool {
-    production::storage_required_evidence_present(true, true, false)
+    production::required_evidence_present(true, true, false)
 }
 
 #[flux::sig(fn() -> bool[true])]

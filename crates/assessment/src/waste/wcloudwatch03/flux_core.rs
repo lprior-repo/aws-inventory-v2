@@ -102,7 +102,7 @@ pub fn count_valid(count: i128, max: i128) -> bool {
     result == super::threshold_classification_spec(cost, threshold),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+    if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }

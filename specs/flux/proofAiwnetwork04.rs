@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/wnetwork04/decision.rs"]
 #[allow(dead_code)]
 mod production_decision;

@@ -1,5 +1,7 @@
 #[path = "../../crates/assessment/src/waste/wnetwork01/decision.rs"]
 mod decision;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[cfg_attr(flux, flux::sig(fn(amount: i128{0 < amount && amount < decision::EIP_THRESHOLD}) -> bool[false]))]
 fn eip_positive_amount_below_threshold_is_rejected(amount: i128) -> bool {

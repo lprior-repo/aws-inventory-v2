@@ -349,7 +349,7 @@ impl Decision {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_met_spec(amount, threshold)))]
 #[cfg_attr(flux, flux::sig(fn(amount: i128, threshold: i128) -> bool[amount > 0 && amount >= threshold]))]
 pub fn threshold_met(amount: i128, threshold: i128) -> bool {
-    amount > 0 && amount >= threshold
+    super::micros::meets_threshold(amount, threshold)
 }
 
 #[cfg(inventory_verus)]

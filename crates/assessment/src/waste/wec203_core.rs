@@ -340,7 +340,7 @@ wec203_core! {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == delta_classification_spec(delta, threshold),))]
     #[cfg_attr(flux, flux::sig(fn(delta: i128[@d], threshold: i128[@t]) -> Classification[if d > 0 && d >= t { 0 } else { 1 }, d]))]
     pub fn delta_classification(delta: i128, threshold: i128) -> Classification {
-        if delta > 0 && delta >= threshold {
+        if super::micros::meets_threshold(delta, threshold) {
             Classification::Priced {
                 savings_scaled: delta,
             }

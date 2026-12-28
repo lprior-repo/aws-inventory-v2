@@ -4,9 +4,8 @@ use crate::prices::p01::{Currency, PriceDate, Unit};
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::rate::{RateQuery, resolve_rate};
 use crate::report::csv::savings::{
-    BillingPeriod, MAX_SAVINGS_AMOUNT_BYTES, MAX_SAVINGS_CSV_OUTPUT_BYTES,
-    MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER, SavingsRecommendationInput,
-    encode_savings_csv,
+    BillingPeriod, MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
+    SavingsRecommendationInput, encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
 use inventory_core::inventory::ResourceKey;
@@ -359,31 +358,8 @@ pub enum SavingsProjectionError {
 }
 
 fn amount_text(monthly_savings: i128) -> Result<String, SavingsProjectionError> {
-    if monthly_savings <= 0 {
-        return Err(SavingsProjectionError::AmountNotRepresentable);
-    }
-    let whole = monthly_savings / 1_000_000;
-    let fraction = u64::try_from(monthly_savings % 1_000_000)
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut digits = 1usize;
-    let mut rest = whole / 10;
-    while rest > 0 {
-        digits = digits
-            .checked_add(1)
-            .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
-        rest /= 10;
-    }
-    let capacity = digits
-        .checked_add(7)
-        .filter(|size| *size <= MAX_SAVINGS_AMOUNT_BYTES)
-        .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
-    let mut text = String::new();
-    text.try_reserve_exact(capacity)
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    use std::fmt::Write;
-    write!(text, "{whole}.{fraction:06}")
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    Ok(text)
+    crate::waste::priced_consumer::amount_text(monthly_savings)
+        .ok_or(SavingsProjectionError::AmountNotRepresentable)
 }
 
 fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>) -> Option<u32> {

@@ -368,283 +368,195 @@ verus! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result.id == check, result.evidence == evidence,))]
+fn not_assessed(
+    check: CheckId,
+    evidence: DynamoDbEvidence,
+    reason: NotAssessedReason,
+) -> CheckResult {
+    CheckResult {
+        id: check,
+        disposition: Disposition::NotAssessed(reason),
+        evidence,
+        economic_effect: EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoVerifiedOpportunity,
+        ),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result.id == check, result.evidence == evidence,))]
+fn no_finding(check: CheckId, evidence: DynamoDbEvidence, reason: NoFindingReason) -> CheckResult {
+    CheckResult {
+        id: check,
+        disposition: Disposition::NoFinding(reason),
+        evidence,
+        economic_effect: EconomicEffect::NoEconomicClaim(
+            NoEconomicClaimReason::NoVerifiedOpportunity,
+        ),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result.id == check, result.evidence == evidence,))]
+fn avoidable(
+    check: CheckId,
+    evidence: DynamoDbEvidence,
+    quantity: i128,
+    unit: EconomicUnit,
+    usd_micros: i128,
+    source: QuoteSource,
+) -> CheckResult {
+    CheckResult {
+        id: check,
+        disposition: Disposition::Finding(FindingClass::Waste),
+        evidence,
+        economic_effect: EconomicEffect::AvoidableSavings {
+            quantity,
+            unit,
+            usd_micros,
+            period_days: 30,
+            source,
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result.id == check, result.evidence == evidence,))]
+fn waste_without_price(
+    check: CheckId,
+    evidence: DynamoDbEvidence,
+    reason: NoEconomicClaimReason,
+) -> CheckResult {
+    CheckResult {
+        id: check,
+        disposition: Disposition::Finding(FindingClass::Waste),
+        evidence,
+        economic_effect: EconomicEffect::NoEconomicClaim(reason),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result.id == check, result.evidence == evidence,))]
+fn evaluate_premium(
+    check: CheckId,
+    evidence: DynamoDbEvidence,
+    rates: DynamoDbRates,
+) -> CheckResult {
+    if !evidence.scaling_policy_observed {
+        not_assessed(check, evidence, NotAssessedReason::MissingScalingPolicy)
+    } else if !evidence.demand_observed {
+        not_assessed(check, evidence, NotAssessedReason::MissingDemand)
+    } else if !evidence.min_capacity_observed {
+        not_assessed(check, evidence, NotAssessedReason::MissingCapacity)
+    } else if evidence.interval_hours != 720
+        || evidence.min_rcu < 0
+        || evidence.p95_rcu < 0
+        || evidence.service_floor_rcu < 0
+    {
+        not_assessed(
+            check,
+            evidence,
+            if evidence.interval_hours != 720 {
+                NotAssessedReason::MissingObservationInterval
+            } else {
+                NotAssessedReason::InvalidEvidence
+            },
+        )
+    } else {
+        match flux_core::removable_capacity(
+            evidence.min_rcu,
+            evidence.p95_rcu,
+            evidence.service_floor_rcu,
+        ) {
+            None => not_assessed(check, evidence, NotAssessedReason::ArithmeticOverflow),
+            Some(0) => no_finding(check, evidence, NoFindingReason::NoRemovableCapacity),
+            Some(removable) => match rates.capacity_rate_usd_micros_per_rcu_hour {
+                None => {
+                    waste_without_price(check, evidence, NoEconomicClaimReason::MissingPriceQuote)
+                }
+                Some(rate) if rate <= 0 => {
+                    waste_without_price(check, evidence, NoEconomicClaimReason::MissingPriceQuote)
+                }
+                Some(rate) => match flux_core::monthly_capacity_premium(removable, rate) {
+                    None => not_assessed(check, evidence, NotAssessedReason::ArithmeticOverflow),
+                    Some(amount) => avoidable(
+                        check,
+                        evidence,
+                        removable,
+                        EconomicUnit::Rcu,
+                        amount,
+                        QuoteSource::Catalog,
+                    ),
+                },
+            },
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result.id == check, result.evidence == evidence,))]
+fn evaluate_billing(check: CheckId, evidence: DynamoDbEvidence) -> CheckResult {
+    if !evidence.trace_observed || evidence.interval_hours != 720 {
+        not_assessed(check, evidence, NotAssessedReason::MissingRequestTrace)
+    } else if evidence.provisioned_request_units < 0 || evidence.on_demand_request_units < 0 {
+        not_assessed(check, evidence, NotAssessedReason::InvalidEvidence)
+    } else if evidence.provisioned_request_units != evidence.on_demand_request_units {
+        not_assessed(check, evidence, NotAssessedReason::MissingComparableTrace)
+    } else {
+        match (
+            evidence.provisioned_quote_usd_micros,
+            evidence.on_demand_quote_usd_micros,
+        ) {
+            (Some(provisioned), Some(on_demand)) if provisioned >= 0 && on_demand >= 0 => {
+                let Some(delta) = provisioned.checked_sub(on_demand) else {
+                    return not_assessed(check, evidence, NotAssessedReason::ArithmeticOverflow);
+                };
+                if delta <= 0 {
+                    no_finding(check, evidence, NoFindingReason::NoPositiveSavings)
+                } else {
+                    avoidable(
+                        check,
+                        evidence,
+                        evidence.provisioned_request_units,
+                        EconomicUnit::RequestUnits,
+                        delta,
+                        evidence.quote_source,
+                    )
+                }
+            }
+            (Some(provisioned), Some(on_demand)) if provisioned < 0 || on_demand < 0 => {
+                not_assessed(check, evidence, NotAssessedReason::InvalidEvidence)
+            }
+            _ => not_assessed(check, evidence, NotAssessedReason::MissingQuote),
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.id == check,
     result.evidence == evidence,
 ))]
 pub fn evaluate(check: CheckId, evidence: DynamoDbEvidence, rates: DynamoDbRates) -> CheckResult {
     let result = if !evidence.deployed_table {
-        CheckResult {
-            id: check,
-            disposition: Disposition::NotAssessed(NotAssessedReason::MissingDeployment),
-            evidence,
-            economic_effect: EconomicEffect::NoEconomicClaim(
-                NoEconomicClaimReason::NoVerifiedOpportunity,
-            ),
-        }
+        not_assessed(check, evidence, NotAssessedReason::MissingDeployment)
     } else {
         match evidence.billing_mode {
-            BillingMode::Unknown => CheckResult {
-                id: check,
-                disposition: Disposition::NotAssessed(NotAssessedReason::MissingBillingMode),
-                evidence,
-                economic_effect: EconomicEffect::NoEconomicClaim(
-                    NoEconomicClaimReason::NoVerifiedOpportunity,
-                ),
-            },
+            BillingMode::Unknown => {
+                not_assessed(check, evidence, NotAssessedReason::MissingBillingMode)
+            }
             BillingMode::OnDemand => match check {
-                CheckId::AutoscalingMinimumPremium => CheckResult {
-                    id: check,
-                    disposition: Disposition::NoFinding(NoFindingReason::NotProvisioned),
-                    evidence,
-                    economic_effect: EconomicEffect::NoEconomicClaim(
-                        NoEconomicClaimReason::NoVerifiedOpportunity,
-                    ),
-                },
-                CheckId::ProvisionedVsOnDemand => CheckResult {
-                    id: check,
-                    disposition: Disposition::NoFinding(NoFindingReason::NoPositiveSavings),
-                    evidence,
-                    economic_effect: EconomicEffect::NoEconomicClaim(
-                        NoEconomicClaimReason::NoVerifiedOpportunity,
-                    ),
-                },
-            },
-            BillingMode::Provisioned => match check {
                 CheckId::AutoscalingMinimumPremium => {
-                    if !evidence.scaling_policy_observed {
-                        CheckResult {
-                            id: check,
-                            disposition: Disposition::NotAssessed(
-                                NotAssessedReason::MissingScalingPolicy,
-                            ),
-                            evidence,
-                            economic_effect: EconomicEffect::NoEconomicClaim(
-                                NoEconomicClaimReason::NoVerifiedOpportunity,
-                            ),
-                        }
-                    } else if !evidence.demand_observed {
-                        CheckResult {
-                            id: check,
-                            disposition: Disposition::NotAssessed(NotAssessedReason::MissingDemand),
-                            evidence,
-                            economic_effect: EconomicEffect::NoEconomicClaim(
-                                NoEconomicClaimReason::NoVerifiedOpportunity,
-                            ),
-                        }
-                    } else if !evidence.min_capacity_observed {
-                        CheckResult {
-                            id: check,
-                            disposition: Disposition::NotAssessed(
-                                NotAssessedReason::MissingCapacity,
-                            ),
-                            evidence,
-                            economic_effect: EconomicEffect::NoEconomicClaim(
-                                NoEconomicClaimReason::NoVerifiedOpportunity,
-                            ),
-                        }
-                    } else if evidence.interval_hours != 720
-                        || evidence.min_rcu < 0
-                        || evidence.p95_rcu < 0
-                        || evidence.service_floor_rcu < 0
-                    {
-                        CheckResult {
-                            id: check,
-                            disposition: Disposition::NotAssessed(
-                                if evidence.interval_hours != 720 {
-                                    NotAssessedReason::MissingObservationInterval
-                                } else {
-                                    NotAssessedReason::InvalidEvidence
-                                },
-                            ),
-                            evidence,
-                            economic_effect: EconomicEffect::NoEconomicClaim(
-                                NoEconomicClaimReason::NoVerifiedOpportunity,
-                            ),
-                        }
-                    } else {
-                        match flux_core::removable_capacity(
-                            evidence.min_rcu,
-                            evidence.p95_rcu,
-                            evidence.service_floor_rcu,
-                        ) {
-                            None => CheckResult {
-                                id: check,
-                                disposition: Disposition::NotAssessed(
-                                    NotAssessedReason::ArithmeticOverflow,
-                                ),
-                                evidence,
-                                economic_effect: EconomicEffect::NoEconomicClaim(
-                                    NoEconomicClaimReason::NoVerifiedOpportunity,
-                                ),
-                            },
-                            Some(0) => CheckResult {
-                                id: check,
-                                disposition: Disposition::NoFinding(
-                                    NoFindingReason::NoRemovableCapacity,
-                                ),
-                                evidence,
-                                economic_effect: EconomicEffect::NoEconomicClaim(
-                                    NoEconomicClaimReason::NoVerifiedOpportunity,
-                                ),
-                            },
-                            Some(removable) => match rates.capacity_rate_usd_micros_per_rcu_hour {
-                                None => CheckResult {
-                                    id: check,
-                                    disposition: Disposition::Finding(FindingClass::Waste),
-                                    evidence,
-                                    economic_effect: EconomicEffect::NoEconomicClaim(
-                                        NoEconomicClaimReason::MissingPriceQuote,
-                                    ),
-                                },
-                                Some(rate) if rate <= 0 => CheckResult {
-                                    id: check,
-                                    disposition: Disposition::Finding(FindingClass::Waste),
-                                    evidence,
-                                    economic_effect: EconomicEffect::NoEconomicClaim(
-                                        NoEconomicClaimReason::MissingPriceQuote,
-                                    ),
-                                },
-                                Some(rate) => {
-                                    match flux_core::monthly_capacity_premium(removable, rate) {
-                                        None => CheckResult {
-                                            id: check,
-                                            disposition: Disposition::NotAssessed(
-                                                NotAssessedReason::ArithmeticOverflow,
-                                            ),
-                                            evidence,
-                                            economic_effect: EconomicEffect::NoEconomicClaim(
-                                                NoEconomicClaimReason::NoVerifiedOpportunity,
-                                            ),
-                                        },
-                                        Some(amount) => CheckResult {
-                                            id: check,
-                                            disposition: Disposition::Finding(FindingClass::Waste),
-                                            evidence,
-                                            economic_effect: EconomicEffect::AvoidableSavings {
-                                                quantity: removable,
-                                                unit: EconomicUnit::Rcu,
-                                                usd_micros: amount,
-                                                period_days: 30,
-                                                source: QuoteSource::Catalog,
-                                            },
-                                        },
-                                    }
-                                }
-                            },
-                        }
-                    }
+                    no_finding(check, evidence, NoFindingReason::NotProvisioned)
                 }
                 CheckId::ProvisionedVsOnDemand => {
-                    if !evidence.trace_observed || evidence.interval_hours != 720 {
-                        CheckResult {
-                            id: check,
-                            disposition: Disposition::NotAssessed(
-                                NotAssessedReason::MissingRequestTrace,
-                            ),
-                            evidence,
-                            economic_effect: EconomicEffect::NoEconomicClaim(
-                                NoEconomicClaimReason::NoVerifiedOpportunity,
-                            ),
-                        }
-                    } else if evidence.provisioned_request_units < 0
-                        || evidence.on_demand_request_units < 0
-                    {
-                        CheckResult {
-                            id: check,
-                            disposition: Disposition::NotAssessed(
-                                NotAssessedReason::InvalidEvidence,
-                            ),
-                            evidence,
-                            economic_effect: EconomicEffect::NoEconomicClaim(
-                                NoEconomicClaimReason::NoVerifiedOpportunity,
-                            ),
-                        }
-                    } else if evidence.provisioned_request_units != evidence.on_demand_request_units
-                    {
-                        CheckResult {
-                            id: check,
-                            disposition: Disposition::NotAssessed(
-                                NotAssessedReason::MissingComparableTrace,
-                            ),
-                            evidence,
-                            economic_effect: EconomicEffect::NoEconomicClaim(
-                                NoEconomicClaimReason::NoVerifiedOpportunity,
-                            ),
-                        }
-                    } else {
-                        match (
-                            evidence.provisioned_quote_usd_micros,
-                            evidence.on_demand_quote_usd_micros,
-                        ) {
-                            (Some(provisioned), Some(on_demand))
-                                if provisioned >= 0 && on_demand >= 0 =>
-                            {
-                                let Some(delta) = provisioned.checked_sub(on_demand) else {
-                                    return CheckResult {
-                                        id: check,
-                                        disposition: Disposition::NotAssessed(
-                                            NotAssessedReason::ArithmeticOverflow,
-                                        ),
-                                        evidence,
-                                        economic_effect: EconomicEffect::NoEconomicClaim(
-                                            NoEconomicClaimReason::NoVerifiedOpportunity,
-                                        ),
-                                    };
-                                };
-                                if delta <= 0 {
-                                    CheckResult {
-                                        id: check,
-                                        disposition: Disposition::NoFinding(
-                                            NoFindingReason::NoPositiveSavings,
-                                        ),
-                                        evidence,
-                                        economic_effect: EconomicEffect::NoEconomicClaim(
-                                            NoEconomicClaimReason::NoVerifiedOpportunity,
-                                        ),
-                                    }
-                                } else {
-                                    CheckResult {
-                                        id: check,
-                                        disposition: Disposition::Finding(FindingClass::Waste),
-                                        evidence,
-                                        economic_effect: EconomicEffect::AvoidableSavings {
-                                            quantity: evidence.provisioned_request_units,
-                                            unit: EconomicUnit::RequestUnits,
-                                            usd_micros: delta,
-                                            period_days: 30,
-                                            source: evidence.quote_source,
-                                        },
-                                    }
-                                }
-                            }
-                            (Some(provisioned), Some(on_demand))
-                                if provisioned < 0 || on_demand < 0 =>
-                            {
-                                CheckResult {
-                                    id: check,
-                                    disposition: Disposition::NotAssessed(
-                                        NotAssessedReason::InvalidEvidence,
-                                    ),
-                                    evidence,
-                                    economic_effect: EconomicEffect::NoEconomicClaim(
-                                        NoEconomicClaimReason::NoVerifiedOpportunity,
-                                    ),
-                                }
-                            }
-                            _ => CheckResult {
-                                id: check,
-                                disposition: Disposition::NotAssessed(
-                                    NotAssessedReason::MissingQuote,
-                                ),
-                                evidence,
-                                economic_effect: EconomicEffect::NoEconomicClaim(
-                                    NoEconomicClaimReason::NoVerifiedOpportunity,
-                                ),
-                            },
-                        }
-                    }
+                    no_finding(check, evidence, NoFindingReason::NoPositiveSavings)
                 }
+            },
+            BillingMode::Provisioned => match check {
+                CheckId::AutoscalingMinimumPremium => evaluate_premium(check, evidence, rates),
+                CheckId::ProvisionedVsOnDemand => evaluate_billing(check, evidence),
             },
         }
     };

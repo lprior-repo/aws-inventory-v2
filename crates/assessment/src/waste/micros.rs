@@ -4,7 +4,7 @@ use vstd::prelude::*;
 #[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> bool[delta > 0 && delta >= threshold]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (delta > 0 && delta >= threshold)))]
-pub(crate) fn meets_threshold(delta: i128, threshold: i128) -> bool {
+pub(crate) const fn meets_threshold(delta: i128, threshold: i128) -> bool {
     delta > 0 && delta >= threshold
 }
 

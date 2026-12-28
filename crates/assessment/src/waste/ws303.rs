@@ -1,5 +1,6 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
+use super::micros::meets_threshold;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -471,7 +472,7 @@ fn validate_rates(rates: Rates) -> Result<(), NotAssessedReason> {
     if delta > 0 && delta >= threshold { 0 } else { 1 }
 ]))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if ws303_arithmetic::positive_savings_at_threshold(delta, threshold) {
+    if meets_threshold(delta, threshold) {
         Classification::Priced {
             monthly_savings: delta,
         }

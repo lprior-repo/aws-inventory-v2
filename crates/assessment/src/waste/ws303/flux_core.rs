@@ -81,13 +81,6 @@ pub(super) fn checked_cold_delta(
 pub(super) const fn at_or_above(signal: i128, threshold: i128) -> bool {
     signal >= threshold
 }
-#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> bool[delta > 0 && delta >= threshold]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (delta > 0 && delta >= threshold)))]
-pub(super) const fn positive_savings_at_threshold(delta: i128, threshold: i128) -> bool {
-    delta > 0 && delta >= threshold
-}
-
 #[cfg_attr(flux, flux::sig(fn(signal: i128, threshold: i128) -> bool[signal > threshold]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (signal > threshold)))]

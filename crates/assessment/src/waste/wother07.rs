@@ -119,9 +119,7 @@ shared_decisions! {
     pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
         #[cfg(inventory_verus)]
         proof! { reveal(threshold_classification_spec); }
-        let priced = flux_core::cost_meets_price_threshold(cost, threshold);
-        #[cfg(inventory_verus)]
-        assert!(priced == (cost > 0 && cost >= threshold));
+        let priced = super::micros::meets_threshold(cost, threshold);
         if priced {
             Classification::Priced { monthly_savings: cost }
         } else {
@@ -281,30 +279,10 @@ pub struct PolicyRow {
 }
 
 #[cfg(not(inventory_verus))]
-pub const IDLE_MEMORYDB_POLICY: PolicyRow = PolicyRow {
-    check: CheckId::IdleMemoryDbCluster,
-    kind: ResourceKind::MemoryDbCluster,
-    source: "AWS/MemoryDB",
-    metric: "CurrConnections",
-    unit: "Count",
-    max_signal: flux_core::memorydb_max_idle_signal(),
-    required_lookback_days: flux_core::memorydb_required_lookback_days(),
-    savings_threshold_cents: flux_core::memorydb_savings_threshold_cents(),
-    remediation: "Delete the idle MemoryDB cluster after confirming no client or migration still targets it.",
-};
+pub const IDLE_MEMORYDB_POLICY: PolicyRow = policy_row_for(CheckId::IdleMemoryDbCluster);
 
 #[cfg(not(inventory_verus))]
-pub const UNUSED_ROUTE53_POLICY: PolicyRow = PolicyRow {
-    check: CheckId::UnusedRoute53HealthCheck,
-    kind: ResourceKind::Route53HealthCheck,
-    source: "AWS/Route53",
-    metric: "HealthCheckAssociations",
-    unit: "Count",
-    max_signal: flux_core::route53_max_idle_signal(),
-    required_lookback_days: flux_core::route53_required_lookback_days(),
-    savings_threshold_cents: flux_core::route53_savings_threshold_cents(),
-    remediation: "Delete the unassociated health check, or attach it to the intended record or alarm.",
-};
+pub const UNUSED_ROUTE53_POLICY: PolicyRow = policy_row_for(CheckId::UnusedRoute53HealthCheck);
 #[cfg(not(inventory_verus))]
 pub const POLICY_ROWS: [PolicyRow; 2] = [IDLE_MEMORYDB_POLICY, UNUSED_ROUTE53_POLICY];
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -317,17 +295,11 @@ pub struct ResourcePolicy {
 #[cfg(not(inventory_verus))]
 impl ResourcePolicy {
     pub const fn for_check(check: CheckId) -> Self {
-        match check {
-            CheckId::IdleMemoryDbCluster => Self {
-                max_signal: flux_core::memorydb_max_idle_signal(),
-                required_lookback_days: flux_core::memorydb_required_lookback_days(),
-                savings_threshold_cents: flux_core::memorydb_savings_threshold_cents(),
-            },
-            CheckId::UnusedRoute53HealthCheck => Self {
-                max_signal: flux_core::route53_max_idle_signal(),
-                required_lookback_days: flux_core::route53_required_lookback_days(),
-                savings_threshold_cents: flux_core::route53_savings_threshold_cents(),
-            },
+        let row = policy_row_for(check);
+        Self {
+            max_signal: row.max_signal,
+            required_lookback_days: row.required_lookback_days,
+            savings_threshold_cents: row.savings_threshold_cents,
         }
     }
 }
@@ -467,7 +439,7 @@ fn policy_for_check(check: CheckId) -> ResourcePolicy {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-fn policy_row_for(check: CheckId) -> PolicyRow {
+const fn policy_row_for(check: CheckId) -> PolicyRow {
     match check {
         CheckId::IdleMemoryDbCluster => PolicyRow {
             check,

@@ -1,5 +1,7 @@
 #[path = "../../crates/assessment/src/waste/wother02/flux_core.rs"]
 mod flux_core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn opensearch_exact_deployment_bound_is_admissible() -> bool {
@@ -33,42 +35,42 @@ fn negative_efs_quantity_is_rejected() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn exact_opensearch_savings_threshold_is_inclusive() -> bool {
-    flux_core::positive_cost_meets_threshold(4 * 58_400_000, 4 * 58_400_000)
+    micros::meets_threshold(4 * 58_400_000, 4 * 58_400_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn opensearch_cost_one_below_threshold_is_rejected() -> bool {
-    flux_core::positive_cost_meets_threshold(4 * 58_400_000 - 1, 4 * 58_400_000)
+    micros::meets_threshold(4 * 58_400_000 - 1, 4 * 58_400_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn opensearch_cost_at_threshold_minus_one_is_accepted() -> bool {
-    flux_core::positive_cost_meets_threshold(4 * 58_400_000, 4 * 58_400_000 - 1)
+    micros::meets_threshold(4 * 58_400_000, 4 * 58_400_000 - 1)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn exact_efs_savings_threshold_is_inclusive() -> bool {
-    flux_core::positive_cost_meets_threshold(40 * 3_000_000, 40 * 3_000_000)
+    micros::meets_threshold(40 * 3_000_000, 40 * 3_000_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn efs_cost_one_below_threshold_is_rejected() -> bool {
-    flux_core::positive_cost_meets_threshold(40 * 3_000_000 - 1, 40 * 3_000_000)
+    micros::meets_threshold(40 * 3_000_000 - 1, 40 * 3_000_000)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn efs_cost_at_threshold_minus_one_is_accepted() -> bool {
-    flux_core::positive_cost_meets_threshold(40 * 3_000_000, 40 * 3_000_000 - 1)
+    micros::meets_threshold(40 * 3_000_000, 40 * 3_000_000 - 1)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn zero_opensearch_savings_is_not_a_claim() -> bool {
-    flux_core::positive_cost_meets_threshold(0, 0)
+    micros::meets_threshold(0, 0)
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn zero_efs_savings_is_not_a_claim() -> bool {
-    flux_core::positive_cost_meets_threshold(0, 0)
+    micros::meets_threshold(0, 0)
 }
 
 #[cfg_attr(

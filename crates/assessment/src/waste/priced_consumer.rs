@@ -57,12 +57,56 @@ pub(crate) fn date_is_current_for_finding(finding: FindingView<'_>, date: PriceD
         .is_some_and(|(observed, effective)| effective <= observed.date())
 }
 
-pub(crate) fn amount_text(micros: i128) -> Option<String> {
-    if micros <= 0 {
-        return None;
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum AmountError {
+    Invalid,
+    Allocation,
+}
+
+struct PositiveDecimal<const PLACES: u32> {
+    whole: i128,
+    fraction: i128,
+}
+
+impl<const PLACES: u32> PositiveDecimal<PLACES> {
+    fn from_scaled(amount: i128) -> Result<Self, AmountError> {
+        if amount <= 0 {
+            return Err(AmountError::Invalid);
+        }
+        let scale = const { 10_i128.pow(PLACES) };
+        Ok(Self {
+            whole: amount.checked_div(scale).ok_or(AmountError::Invalid)?,
+            fraction: amount.checked_rem(scale).ok_or(AmountError::Invalid)?,
+        })
     }
-    let text = format!("{}.{:06}", micros / 1_000_000, micros % 1_000_000);
-    (text.len() <= MAX_SAVINGS_AMOUNT_BYTES).then_some(text)
+
+    fn into_text(self) -> Result<String, AmountError> {
+        use std::fmt::Write;
+        let Self { whole, fraction } = self;
+        let width = usize::try_from(PLACES).map_err(|_| AmountError::Invalid)?;
+        let capacity = usize::try_from(whole.checked_ilog10().unwrap_or(0))
+            .ok()
+            .and_then(|digits_before_last| digits_before_last.checked_add(2))
+            .and_then(|prefix| prefix.checked_add(width))
+            .filter(|length| *length <= MAX_SAVINGS_AMOUNT_BYTES)
+            .ok_or(AmountError::Invalid)?;
+        let mut text = String::new();
+        text.try_reserve_exact(capacity)
+            .map_err(|_| AmountError::Allocation)?;
+        write!(text, "{whole}.{fraction:0width$}").map_err(|_| AmountError::Invalid)?;
+        Ok(text)
+    }
+}
+
+pub(crate) fn amount_text(micros: i128) -> Option<String> {
+    PositiveDecimal::<6>::from_scaled(micros)
+        .ok()?
+        .into_text()
+        .ok()
+}
+
+pub(super) fn scaled_amount_text(amount: i128) -> Result<String, AmountError> {
+    PositiveDecimal::<{ crate::prices::p01::MONEY_SCALE }>::from_scaled(amount)?.into_text()
 }
 
 pub(crate) fn encode_monthly_usd(
@@ -86,4 +130,28 @@ pub(crate) fn encode_monthly_usd(
         SavingsProjectionError::OutputTooLarge => EncodeError::TooLarge,
         error => EncodeError::Projection(error),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AmountError, amount_text, scaled_amount_text};
+
+    #[test]
+    fn fixed_amounts_keep_the_precision_of_their_input_unit() {
+        assert_eq!(amount_text(1).as_deref(), Some("0.000001"));
+        assert_eq!(scaled_amount_text(1).as_deref(), Ok("0.0000000001"));
+        assert_eq!(amount_text(1_000_000).as_deref(), Some("1.000000"));
+        assert_eq!(
+            scaled_amount_text(10_000_000_000).as_deref(),
+            Ok("1.0000000000")
+        );
+        assert_eq!(
+            amount_text(i128::MAX).as_deref(),
+            Some("170141183460469231731687303715884.105727")
+        );
+        for invalid in [0, -1, i128::MIN] {
+            assert_eq!(amount_text(invalid), None);
+            assert_eq!(scaled_amount_text(invalid), Err(AmountError::Invalid));
+        }
+    }
 }

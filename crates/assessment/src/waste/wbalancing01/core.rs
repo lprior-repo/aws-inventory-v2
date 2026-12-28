@@ -317,34 +317,8 @@ impl CheckId {
     #[cfg(not(inventory_verus))]
     pub const fn policy(self) -> Policy {
         match self {
-            Self::LoadBalancerNoTargets => Policy {
-                core: self.core(),
-                eligible_kind: "AWS::ElasticLoadBalancingV2::LoadBalancer",
-                aws_service: "Elastic Load Balancing v2",
-                sources: [
-                    AwsSource::DescribeTargetGroups,
-                    AwsSource::DescribeTargetHealth,
-                ],
-                units: "registered targets",
-                evidenced_signal: "zero registered targets in the complete target-group scope",
-                exclusions: [Exclusion::Failover, Exclusion::WarmTarget],
-                remediation: Remediation::ReviewAndRemoveIdleLoadBalancer,
-                remediation_guidance: "Review dependencies, then remove or repurpose the idle load balancer.",
-            },
-            Self::LoadBalancerEmptyListeners => Policy {
-                core: self.core(),
-                eligible_kind: "AWS::ElasticLoadBalancingV2::LoadBalancer",
-                aws_service: "Elastic Load Balancing v2",
-                sources: [
-                    AwsSource::DescribeLoadBalancers,
-                    AwsSource::DescribeListeners,
-                ],
-                units: "listeners",
-                evidenced_signal: "zero listeners in the complete listener-set scope",
-                exclusions: [Exclusion::HealthCheckListener, Exclusion::SharedListener],
-                remediation: Remediation::ReviewAndRemoveOrConfigureLoadBalancer,
-                remediation_guidance: "Review dependencies, then remove the idle load balancer or add intended listeners.",
-            },
+            Self::LoadBalancerNoTargets => POLICIES[0],
+            Self::LoadBalancerEmptyListeners => POLICIES[1],
         }
     }
 

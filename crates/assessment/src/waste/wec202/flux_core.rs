@@ -140,7 +140,7 @@ pub fn accelerator_signal_ok(peak: Option<i128>, accelerator_max_peak_pct: i128)
     result == threshold_exceeded_spec(delta, threshold),
 ))]
 pub fn threshold_exceeded(delta: i128, threshold: i128) -> bool {
-    delta > 0 && delta >= threshold
+    super::micros::meets_threshold(delta, threshold)
 }
 
 pub fn exact_scaled_units_to_cents(scaled_units: i128) -> Option<i128> {

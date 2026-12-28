@@ -441,7 +441,7 @@ pub fn interval_matches(start_ms: i64, end_ms: i64, lookback_ms: i64) -> bool {
     result == (amount > 0 && amount >= threshold)
 }))]
 pub fn amount_has_savings(amount: i128, threshold: i128) -> bool {
-    amount > 0 && amount >= threshold
+    super::micros::meets_threshold(amount, threshold)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

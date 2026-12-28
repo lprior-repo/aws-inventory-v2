@@ -3,6 +3,8 @@
 #[cfg(flux)]
 extern crate flux_core;
 
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/wcontainers06/flux_core.rs"]
 mod wcontainers06_flux_core;
 
@@ -78,12 +80,12 @@ pub fn desired_negative_rate_is_rejected(rate: i128) -> u8 {
 
 #[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool{v: v == (cost > 0 && cost >= threshold)}))]
 pub fn memory_threshold_admits(cost: i128, threshold: i128) -> bool {
-    wcontainers06_flux_core::meets_savings_threshold(cost, threshold)
+    micros::meets_threshold(cost, threshold)
 }
 
 #[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool{v: v == (cost > 0 && cost >= threshold)}))]
 pub fn desired_threshold_admits(cost: i128, threshold: i128) -> bool {
-    wcontainers06_flux_core::meets_savings_threshold(cost, threshold)
+    micros::meets_threshold(cost, threshold)
 }
 #[cfg_attr(flux, flux::sig(fn(cost: i128{cost > 0}, threshold: i128{threshold == cost}) -> i128[cost]))]
 pub fn memory_savings_at_exact_threshold(cost: i128, threshold: i128) -> i128 {

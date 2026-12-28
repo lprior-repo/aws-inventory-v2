@@ -1,5 +1,7 @@
 #[path = "../../crates/assessment/src/waste/wcloudwatch03/flux_core.rs"]
 mod flux_core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[21]>[true]))]
 fn metric_product_is_exact() -> Option<i128> {

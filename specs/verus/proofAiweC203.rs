@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 #[path = "../../crates/assessment/src/waste/wec203_core.rs"]
 mod core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 use core::*;
 use vstd::prelude::*;

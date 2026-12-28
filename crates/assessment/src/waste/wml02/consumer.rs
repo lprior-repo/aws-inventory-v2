@@ -520,14 +520,8 @@ macro_rules! consumer_loop {
     };
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == digest_is_nonzero_spec(digest),
-))]
 #[cfg(not(inventory_verus))]
-fn digest_is_nonzero(digest: [u8; 32]) -> bool {
-    digest.iter().any(|byte| *byte != 0)
-}
+use super::digest_is_nonzero;
 
 #[cfg(inventory_verus)]
 #[verus_verify]

@@ -5,6 +5,8 @@ extern crate flux_core;
 
 #[path = "../../crates/assessment/src/waste/wdynamodb02/flux_core.rs"]
 mod deployed;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[flux::sig(fn() -> bool[true])]
 pub fn excess_read_accepts_read_units() -> bool {
@@ -33,22 +35,22 @@ pub fn production_monthly_price(provisioned: i128, consumed: i128, rate: i128) -
 
 #[flux::sig(fn() -> bool[true])]
 pub fn read_price_meets_threshold() -> bool {
-    deployed::cost_meets_threshold(2, 2)
+    micros::meets_threshold(2, 2)
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn read_price_below_adjacent_threshold() -> bool {
-    deployed::cost_meets_threshold(2, 3)
+    micros::meets_threshold(2, 3)
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn write_price_meets_threshold() -> bool {
-    deployed::cost_meets_threshold(2, 2)
+    micros::meets_threshold(2, 2)
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn write_price_below_adjacent_threshold() -> bool {
-    deployed::cost_meets_threshold(2, 3)
+    micros::meets_threshold(2, 3)
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -58,5 +60,5 @@ pub fn negative_rate_rejected_by_production_gate() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn zero_cost_never_crosses_zero_threshold() -> bool {
-    !deployed::cost_meets_threshold(0, 0)
+    !micros::meets_threshold(0, 0)
 }

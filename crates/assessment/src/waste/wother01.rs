@@ -312,6 +312,19 @@ pub open spec fn idle_model(check: CheckId, evidence: Evidence, remediation: Rem
     }
 }
 
+pub open spec fn validation_model(
+    check: CheckId,
+    validation: Result<bool, NotAssessedReason>,
+    evidence: Evidence,
+    remediation: Remediation,
+) -> Classification {
+    match validation {
+        Err(reason) => Classification::NotAssessed { check, reason },
+        Ok(true) => idle_model(check, evidence, remediation),
+        Ok(false) => Classification::NoFinding { check },
+    }
+}
+
 pub open spec fn cache_model(d: CacheDecision) -> Classification {
     if !d.engine_supported {
         Classification::NotEligible {
@@ -338,18 +351,12 @@ pub open spec fn cache_model(d: CacheDecision) -> Classification {
                 check: CheckId::IdleElastiCacheCluster,
                 reason: IneligibleReason::Standby,
             },
-            Some(false) => match d.validation {
-                Err(reason) => Classification::NotAssessed {
-                    check: CheckId::IdleElastiCacheCluster,
-                    reason,
-                },
-                Ok(true) => idle_model(
-                    CheckId::IdleElastiCacheCluster,
-                    Evidence::CacheCluster { covered_nodes: d.covered_nodes, days: d.lookback_days },
-                    d.remediation,
-                ),
-                Ok(false) => Classification::NoFinding { check: CheckId::IdleElastiCacheCluster },
-            },
+            Some(false) => validation_model(
+                CheckId::IdleElastiCacheCluster,
+                d.validation,
+                Evidence::CacheCluster { covered_nodes: d.covered_nodes, days: d.lookback_days },
+                d.remediation,
+            ),
         }
     }
 }
@@ -375,22 +382,31 @@ pub open spec fn redshift_model(d: RedshiftDecision) -> Classification {
                 check: CheckId::IdleRedshiftCluster,
                 reason: IneligibleReason::ReservedOrDisasterRecovery,
             },
-            Some(false) => match d.validation {
-                Err(reason) => Classification::NotAssessed {
-                    check: CheckId::IdleRedshiftCluster,
-                    reason,
-                },
-                Ok(true) => idle_model(
-                    CheckId::IdleRedshiftCluster,
-                    Evidence::RedshiftCluster { query_days: d.lookback_days, connection_days: d.lookback_days },
-                    d.remediation,
-                ),
-                Ok(false) => Classification::NoFinding { check: CheckId::IdleRedshiftCluster },
-            },
+            Some(false) => validation_model(
+                CheckId::IdleRedshiftCluster,
+                d.validation,
+                Evidence::RedshiftCluster { query_days: d.lookback_days, connection_days: d.lookback_days },
+                d.remediation,
+            ),
         }
     }
 }
 
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == validation_model(check, validation, evidence, remediation)))]
+fn classify_validation(
+    check: CheckId,
+    validation: Result<bool, NotAssessedReason>,
+    evidence: Evidence,
+    remediation: Remediation,
+) -> Classification {
+    match validation {
+        Err(reason) => Classification::NotAssessed { check, reason },
+        Ok(true) => idle_finding(check, evidence, remediation),
+        Ok(false) => Classification::NoFinding { check },
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -443,18 +459,15 @@ pub fn classify_cache_decision(decision: CacheDecision) -> Classification {
         }
         Some(false) => {}
     }
-    match decision.validation {
-        Err(reason) => Classification::NotAssessed { check, reason },
-        Ok(true) => idle_finding(
-            check,
-            Evidence::CacheCluster {
-                covered_nodes: decision.covered_nodes,
-                days: decision.lookback_days,
-            },
-            decision.remediation,
-        ),
-        Ok(false) => Classification::NoFinding { check },
-    }
+    classify_validation(
+        check,
+        decision.validation,
+        Evidence::CacheCluster {
+            covered_nodes: decision.covered_nodes,
+            days: decision.lookback_days,
+        },
+        decision.remediation,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -488,18 +501,15 @@ pub fn classify_redshift_decision(decision: RedshiftDecision) -> Classification 
         }
         Some(false) => {}
     }
-    match decision.validation {
-        Err(reason) => Classification::NotAssessed { check, reason },
-        Ok(true) => idle_finding(
-            check,
-            Evidence::RedshiftCluster {
-                query_days: decision.lookback_days,
-                connection_days: decision.lookback_days,
-            },
-            decision.remediation,
-        ),
-        Ok(false) => Classification::NoFinding { check },
-    }
+    classify_validation(
+        check,
+        decision.validation,
+        Evidence::RedshiftCluster {
+            query_days: decision.lookback_days,
+            connection_days: decision.lookback_days,
+        },
+        decision.remediation,
+    )
 }
 
 pub fn policy(check: CheckId) -> &'static PolicyDefinition {

@@ -62,12 +62,7 @@ pub const fn policy_threshold(check: CheckId) -> i128 {
     result == super::eligible_spec(kind, check),
 ))]
 pub(super) fn eligible(kind: WorkloadKind, check: CheckId) -> bool {
-    match (kind, check) {
-        (WorkloadKind::ServerlessCluster, CheckId::OversizedServerlessMinimum) => true,
-        (WorkloadKind::ServerlessCluster, CheckId::ProvisionedIopsHeadroom) => false,
-        (WorkloadKind::ProvisionedInstance, CheckId::OversizedServerlessMinimum) => false,
-        (WorkloadKind::ProvisionedInstance, CheckId::ProvisionedIopsHeadroom) => true,
-    }
+    workload_matches_check(check, kind)
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]

@@ -1121,7 +1121,7 @@ pub fn policy_guidance_for(
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_view(cost, threshold)))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if flux_core::positive_cost_meets_threshold(cost, threshold) {
+    if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }

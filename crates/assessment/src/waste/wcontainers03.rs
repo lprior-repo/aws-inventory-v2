@@ -429,7 +429,7 @@ fn priced_gate(
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if cost > 0 && cost >= threshold {
+    let result = if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
@@ -446,61 +446,15 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 }
 
 #[cfg(not(inventory_verus))]
-pub fn classify_batch(
-    view: &AssessmentView<'_>,
-    inputs: &[ContainersInput],
-    policy: ContainersPolicy,
-    rates: ContainersRates,
-) -> Vec<ContainersResult> {
-    live_consumer::collect_first_valid(
-        inputs,
-        |input| {
-            let mut result = ContainersResult {
-                binding: input.binding.clone(),
-                check: input.check,
-                evidence: input.evidence,
-                classification: classify(input.check, input.evidence, policy, rates),
-            };
-            let binding_valid = finding_for_result(view, &result).is_some();
-            if !binding_valid
-                && matches!(
-                    result.classification,
-                    Classification::Priced { .. }
-                        | Classification::BelowThreshold { .. }
-                        | Classification::NotAssessed(NotAssessedReason::MissingRate)
-                )
-            {
-                result.classification =
-                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
-            }
-            (result, binding_valid)
-        },
-        |existing, input| {
-            existing.check == input.check
-                && existing.binding.resource == input.binding.resource
-                && existing.binding.source == input.binding.source
-                && existing.binding.stable_id == input.binding.stable_id
-        },
-    )
-}
-
-#[cfg(not(inventory_verus))]
-pub fn assess_containers(
-    view: &AssessmentView<'_>,
-    request: &ContainersRequest,
-) -> ContainersAssessment {
-    let items = classify_batch(view, &request.inputs, request.policy, request.rates);
-    let (priced_total_monthly_savings, publication) =
-        live_consumer::publish_saturating(&items, |item| match item.classification {
-            Classification::Priced { monthly_savings } => Some(monthly_savings),
-            _ => None,
-        });
-    ContainersAssessment {
-        items,
-        priced_total_monthly_savings,
-        publication,
-    }
-}
+live_consumer::impl_bound_batch!(
+    ContainersInput,
+    ContainersResult,
+    ContainersPolicy,
+    ContainersRates,
+    assess_containers,
+    ContainersRequest,
+    ContainersAssessment
+);
 
 #[cfg(not(inventory_verus))]
 crate::waste::live_consumer::savings_recommendation!();
@@ -513,28 +467,6 @@ live_consumer::impl_outcome_from_classification!(Classification, SavingsOutcome)
 
 #[cfg(not(inventory_verus))]
 live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation, priced);
-
-#[cfg(not(inventory_verus))]
-fn result_identity_matches(result: &ContainersResult, finding: &FindingView<'_>) -> bool {
-    finding.finding().rule_id() == result.check.as_str().as_bytes()
-        && result.binding.matches_identity(finding)
-}
-
-#[cfg(not(inventory_verus))]
-fn result_evidence_matches(result: &ContainersResult, finding: &FindingView<'_>) -> bool {
-    result_identity_matches(result, finding) && result.binding.matches_observation(finding)
-}
-
-#[cfg(not(inventory_verus))]
-fn finding_for_result<'view>(
-    view: &AssessmentView<'view>,
-    result: &ContainersResult,
-) -> Option<FindingView<'view>> {
-    live_consumer::unique_current_finding(view, result.binding.source.as_bytes(), |_, finding| {
-        result_identity_matches(result, finding)
-    })
-    .filter(|finding| result_evidence_matches(result, finding))
-}
 
 #[cfg(not(inventory_verus))]
 live_consumer::impl_recommendations!(ContainersAssessment);

@@ -841,7 +841,7 @@ pub(crate) fn classify_idle_fargate(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == savings_threshold_spec(cost_usd_scaled, threshold_usd_scaled)))]
 pub(crate) fn savings_threshold(cost_usd_scaled: i128, threshold_usd_scaled: i128) -> bool {
-    cost_usd_scaled > 0 && cost_usd_scaled >= threshold_usd_scaled
+    super::micros::meets_threshold(cost_usd_scaled, threshold_usd_scaled)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

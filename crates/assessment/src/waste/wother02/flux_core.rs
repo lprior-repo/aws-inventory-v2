@@ -13,16 +13,6 @@ pub(super) fn measurement_quantity_admissible(unused: i128, deployed: i128) -> b
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (cost > 0 && cost >= threshold)))]
-pub(super) fn positive_cost_meets_threshold(cost: i128, threshold: i128) -> bool {
-    cost > 0 && cost >= threshold
-}
-
-#[cfg_attr(
-    flux,
     flux::sig(fn(is_opensearch_hours: bool, is_efs_throughput_month: bool, scaled_quantity: i128) -> bool[(is_opensearch_hours && scaled_quantity == 7_300_000_000_000) || (is_efs_throughput_month && scaled_quantity == 10_000_000_000)])
 )]
 #[cfg_attr(inventory_verus, verus_verify)]

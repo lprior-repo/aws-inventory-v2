@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 #[path = "../../crates/assessment/src/waste/wec202/flux_core.rs"]
 mod flux_core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 #[path = "../../crates/assessment/src/waste/wec202.rs"]
 mod wec202;
 

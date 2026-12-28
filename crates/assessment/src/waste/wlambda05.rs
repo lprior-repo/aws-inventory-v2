@@ -641,18 +641,23 @@ pub open spec fn classify_spec(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == opt_nonneg(value)))]
+fn opt_nonneg_exec(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => v >= 0,
+        None => true,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantities_valid(ev)))]
 fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
-    let result = (match ev.duration_gb_seconds {
-        Some(value) => value >= 0,
-        None => true,
-    }) && (match ev.requests {
-        Some(value) => value >= 0,
-        None => true,
-    }) && (match ev.arch_share_scaled {
-        Some(share) => flux_core::architecture_share_valid(share),
-        None => true,
-    });
+    let result = opt_nonneg_exec(ev.duration_gb_seconds)
+        && opt_nonneg_exec(ev.requests)
+        && (match ev.arch_share_scaled {
+            Some(share) => flux_core::architecture_share_valid(share),
+            None => true,
+        });
     #[cfg(inventory_verus)]
     proof! {
         reveal(quantities_valid);
@@ -666,13 +671,15 @@ fn quantities_valid_exec(ev: FunctionEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == rates_valid(rates)))]
 fn rates_valid_exec(rates: LambdaRates) -> bool {
-    (match rates.x86_rate_per_gb_second {
-        Some(value) => value >= 0,
-        None => true,
-    }) && (match rates.arm_rate_per_gb_second {
-        Some(value) => value >= 0,
-        None => true,
-    })
+    let result = opt_nonneg_exec(rates.x86_rate_per_gb_second)
+        && opt_nonneg_exec(rates.arm_rate_per_gb_second);
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(rates_valid);
+        reveal(opt_nonneg);
+        assert(result == rates_valid(rates));
+    }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

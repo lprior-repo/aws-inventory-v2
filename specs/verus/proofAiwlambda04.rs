@@ -5,6 +5,8 @@ use vstd::prelude::*;
 mod decision;
 #[path = "../../crates/assessment/src/waste/wlambda04/flux_core.rs"]
 mod flux_core;
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 use decision::{
     CheckId, Classification, FunctionClass, LambdaEvidence, LambdaPolicy, LambdaRates,
     NotAssessedReason,

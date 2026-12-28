@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#[path = "../../crates/assessment/src/waste/micros.rs"]
+mod micros;
 
 #[cfg(flux)]
 extern crate flux_core;
@@ -272,7 +274,7 @@ fn negative_monthly_product_overflow_is_unknown(left: i128, right: i128) -> bool
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn dms_threshold_exact_is_priced() -> bool {
-    other_flux_core::is_priced(
+    micros::meets_threshold(
         other_flux_core::threshold_value(CheckId::UnusedDmsInstance),
         other_flux_core::threshold_value(CheckId::UnusedDmsInstance),
     )
@@ -280,7 +282,7 @@ fn dms_threshold_exact_is_priced() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn dms_one_below_threshold_is_not_priced() -> bool {
-    other_flux_core::is_priced(
+    micros::meets_threshold(
         other_flux_core::threshold_value(CheckId::UnusedDmsInstance) - 1,
         other_flux_core::threshold_value(CheckId::UnusedDmsInstance),
     )
@@ -288,7 +290,7 @@ fn dms_one_below_threshold_is_not_priced() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn dms_zero_cost_is_not_priced() -> bool {
-    other_flux_core::is_priced(
+    micros::meets_threshold(
         0,
         other_flux_core::threshold_value(CheckId::UnusedDmsInstance),
     )
@@ -296,7 +298,7 @@ fn dms_zero_cost_is_not_priced() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn pipeline_threshold_exact_is_priced() -> bool {
-    other_flux_core::is_priced(
+    micros::meets_threshold(
         other_flux_core::threshold_value(CheckId::StaleCodepipeline),
         other_flux_core::threshold_value(CheckId::StaleCodepipeline),
     )
@@ -304,7 +306,7 @@ fn pipeline_threshold_exact_is_priced() -> bool {
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
 fn pipeline_one_below_threshold_is_not_priced() -> bool {
-    other_flux_core::is_priced(
+    micros::meets_threshold(
         other_flux_core::threshold_value(CheckId::StaleCodepipeline) - 1,
         other_flux_core::threshold_value(CheckId::StaleCodepipeline),
     )

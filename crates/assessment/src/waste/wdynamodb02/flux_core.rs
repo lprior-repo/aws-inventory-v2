@@ -84,16 +84,6 @@ fn monthly_cost_example() -> Option<i128> {
     checked_monthly_cost(10, 0, 1)
 }
 
-#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool[cost > 0 && cost >= threshold]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (cost > 0 && cost >= threshold),
-    (cost == 0 && threshold == 0) ==> !result,
-))]
-pub fn cost_meets_threshold(cost: i128, threshold: i128) -> bool {
-    cost > 0 && cost >= threshold
-}
-
 #[cfg_attr(flux, flux::sig(fn(check_is_read: bool, evidence_is_read: bool) -> bool[check_is_read == evidence_is_read]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (check_is_read == evidence_is_read),))]

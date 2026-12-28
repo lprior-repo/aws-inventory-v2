@@ -116,16 +116,11 @@ pub fn threshold_is_valid(threshold: i128) -> bool {
     threshold >= 0
 }
 
-#[cfg(not(inventory_verus))]
-#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool{v: v == (cost > 0 && cost >= threshold)}))]
-pub fn meets_savings_threshold(cost: i128, threshold: i128) -> bool {
-    cost > 0 && cost >= threshold
-}
-
-#[cfg(not(inventory_verus))]
 #[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> i128[if cost > 0 && cost >= threshold { cost } else { 0 }]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == if cost > 0 && cost >= threshold { cost } else { 0 }))]
 pub fn savings_at_gate(cost: i128, threshold: i128) -> i128 {
-    if meets_savings_threshold(cost, threshold) {
+    if super::micros::meets_threshold(cost, threshold) {
         cost
     } else {
         0
@@ -171,17 +166,5 @@ verus! {
         ensures result == (threshold >= 0)
     {
         threshold >= 0
-    }
-
-    pub fn meets_savings_threshold(cost: i128, threshold: i128) -> (result: bool)
-        ensures result == (cost > 0 && cost >= threshold)
-    {
-        cost > 0 && cost >= threshold
-    }
-
-    pub fn savings_at_gate(cost: i128, threshold: i128) -> (result: i128)
-        ensures result == if cost > 0 && cost >= threshold { cost } else { 0 }
-    {
-        if cost > 0 && cost >= threshold { cost } else { 0 }
     }
 }

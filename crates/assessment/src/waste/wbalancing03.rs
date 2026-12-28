@@ -73,6 +73,10 @@ pub struct Subject {
     pub region: u64,
 }
 
+fn subject_key(subject: Option<Subject>) -> Option<(ResourceKind, [u64; 5])> {
+    subject.map(|s| (s.kind, [s.scope, s.id, s.account, s.resource, s.region]))
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Interval {
@@ -624,17 +628,7 @@ pub fn consume_batch(
     for (request, price) in requests.iter().zip(prices) {
         rows.push(consume(*request, *price));
     }
-    rows.sort_by_key(|row| {
-        (
-            row.id,
-            row.subject.map(|subject| subject.kind),
-            row.subject.map(|subject| subject.scope),
-            row.subject.map(|subject| subject.id),
-            row.subject.map(|subject| subject.account),
-            row.subject.map(|subject| subject.resource),
-            row.subject.map(|subject| subject.region),
-        )
-    });
+    rows.sort_by_key(|row| (row.id, subject_key(row.subject)));
     let mut write = 0;
     for read in 0..rows.len() {
         let current = rows[read];
