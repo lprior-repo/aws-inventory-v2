@@ -58,6 +58,14 @@ impl Column {
         const_value data_type: ColumnType;
     }
 
+    const fn optional_unknown(name: &'static str, data_type: ColumnType) -> Self {
+        Self::new(name, data_type, true, true)
+    }
+
+    const fn required_known(name: &'static str, data_type: ColumnType) -> Self {
+        Self::new(name, data_type, false, false)
+    }
+
     pub const fn is_nullable(&self) -> bool {
         self.nullable
     }
@@ -127,101 +135,66 @@ pub enum SchemaError {
 }
 
 const RESOURCE_COLUMNS: [Column; 11] = [
-    Column::new("resource.account_id", ColumnType::Utf8, true, true),
-    Column::new("resource.region", ColumnType::Utf8, true, true),
-    Column::new("resource.kind", ColumnType::Utf8, true, true),
-    Column::new("resource.id", ColumnType::Utf8, true, true),
-    Column::new("ownership.owner", ColumnType::Utf8, true, true),
-    Column::new("ownership.status", ColumnType::Utf8, true, true),
-    Column::new("lifecycle.status", ColumnType::Utf8, true, true),
-    Column::new("lifecycle.observed_at_ms", ColumnType::UInt64, true, true),
-    Column::new("resource.eligibility", ColumnType::Utf8, true, true),
-    Column::new("resource.observed", ColumnType::Boolean, false, false),
-    Column::new("resource.section_id", ColumnType::Utf8, false, false),
+    Column::optional_unknown("resource.account_id", ColumnType::Utf8),
+    Column::optional_unknown("resource.region", ColumnType::Utf8),
+    Column::optional_unknown("resource.kind", ColumnType::Utf8),
+    Column::optional_unknown("resource.id", ColumnType::Utf8),
+    Column::optional_unknown("ownership.owner", ColumnType::Utf8),
+    Column::optional_unknown("ownership.status", ColumnType::Utf8),
+    Column::optional_unknown("lifecycle.status", ColumnType::Utf8),
+    Column::optional_unknown("lifecycle.observed_at_ms", ColumnType::UInt64),
+    Column::optional_unknown("resource.eligibility", ColumnType::Utf8),
+    Column::required_known("resource.observed", ColumnType::Boolean),
+    Column::required_known("resource.section_id", ColumnType::Utf8),
 ];
 
 const FINDING_COLUMNS: [Column; 19] = [
-    Column::new("finding.resource_account_id", ColumnType::Utf8, true, true),
-    Column::new("finding.resource_region", ColumnType::Utf8, true, true),
-    Column::new("finding.resource_kind", ColumnType::Utf8, true, true),
-    Column::new("finding.resource_id", ColumnType::Utf8, true, true),
-    Column::new("finding.rule_id", ColumnType::Binary, false, false),
-    Column::new("finding.rule_version", ColumnType::Binary, false, false),
-    Column::new("finding.subject_key", ColumnType::Binary, false, false),
-    Column::new(
-        "finding.stable_id",
-        ColumnType::FixedSizeBinary32,
-        false,
-        false,
-    ),
-    Column::new("finding.period", ColumnType::UInt64, false, false),
-    Column::new("finding.coverage_class", ColumnType::Utf8, false, false),
-    Column::new("finding.reason_code", ColumnType::Utf8, false, false),
-    Column::new(
-        "finding.confidence_permille",
-        ColumnType::UInt16,
-        false,
-        false,
-    ),
-    Column::new("finding.amount_basis", ColumnType::Utf8, false, false),
-    Column::new("finding.amount_micros", ColumnType::UInt64, true, true),
-    Column::new("finding.eligibility", ColumnType::Utf8, true, true),
-    Column::new("finding.scope_id", ColumnType::Binary, true, true),
-    Column::new("finding.evidence_source", ColumnType::Binary, false, false),
-    Column::new("finding.observed_at_ms", ColumnType::UInt64, false, false),
-    Column::new("finding.next_action", ColumnType::Utf8, false, false),
+    Column::optional_unknown("finding.resource_account_id", ColumnType::Utf8),
+    Column::optional_unknown("finding.resource_region", ColumnType::Utf8),
+    Column::optional_unknown("finding.resource_kind", ColumnType::Utf8),
+    Column::optional_unknown("finding.resource_id", ColumnType::Utf8),
+    Column::required_known("finding.rule_id", ColumnType::Binary),
+    Column::required_known("finding.rule_version", ColumnType::Binary),
+    Column::required_known("finding.subject_key", ColumnType::Binary),
+    Column::required_known("finding.stable_id", ColumnType::FixedSizeBinary32),
+    Column::required_known("finding.period", ColumnType::UInt64),
+    Column::required_known("finding.coverage_class", ColumnType::Utf8),
+    Column::required_known("finding.reason_code", ColumnType::Utf8),
+    Column::required_known("finding.confidence_permille", ColumnType::UInt16),
+    Column::required_known("finding.amount_basis", ColumnType::Utf8),
+    Column::optional_unknown("finding.amount_micros", ColumnType::UInt64),
+    Column::optional_unknown("finding.eligibility", ColumnType::Utf8),
+    Column::optional_unknown("finding.scope_id", ColumnType::Binary),
+    Column::required_known("finding.evidence_source", ColumnType::Binary),
+    Column::required_known("finding.observed_at_ms", ColumnType::UInt64),
+    Column::required_known("finding.next_action", ColumnType::Utf8),
 ];
 
 const FINDING_SUMMARY_COLUMNS: [Column; 7] = [
-    Column::new("findings.section_id", ColumnType::Utf8, false, false),
-    Column::new("findings.count", ColumnType::UInt32, true, true),
-    Column::new("findings.fresh_count", ColumnType::UInt32, true, true),
-    Column::new("findings.partial_count", ColumnType::UInt32, true, true),
-    Column::new("findings.stale_count", ColumnType::UInt32, true, true),
-    Column::new("findings.no_coverage_count", ColumnType::UInt32, true, true),
-    Column::new("findings.unreadable_count", ColumnType::UInt32, true, true),
+    Column::required_known("findings.section_id", ColumnType::Utf8),
+    Column::optional_unknown("findings.count", ColumnType::UInt32),
+    Column::optional_unknown("findings.fresh_count", ColumnType::UInt32),
+    Column::optional_unknown("findings.partial_count", ColumnType::UInt32),
+    Column::optional_unknown("findings.stale_count", ColumnType::UInt32),
+    Column::optional_unknown("findings.no_coverage_count", ColumnType::UInt32),
+    Column::optional_unknown("findings.unreadable_count", ColumnType::UInt32),
 ];
 
 const COVERAGE_COLUMNS: [Column; 14] = [
-    Column::new("coverage.section_id", ColumnType::Utf8, false, false),
-    Column::new(
-        "coverage.eligible_resources",
-        ColumnType::UInt32,
-        true,
-        true,
-    ),
-    Column::new(
-        "coverage.observed_resources",
-        ColumnType::UInt32,
-        true,
-        true,
-    ),
-    Column::new("coverage.default_resources", ColumnType::UInt32, true, true),
-    Column::new(
-        "coverage.observed_default_resources",
-        ColumnType::UInt32,
-        true,
-        true,
-    ),
-    Column::new(
-        "coverage.unknown_resources",
-        ColumnType::UInt32,
-        false,
-        false,
-    ),
-    Column::new("coverage.expected_scopes", ColumnType::UInt32, true, true),
-    Column::new("coverage.complete_scopes", ColumnType::UInt32, false, false),
-    Column::new("coverage.partial_scopes", ColumnType::UInt32, false, false),
-    Column::new(
-        "coverage.unavailable_scopes",
-        ColumnType::UInt32,
-        false,
-        false,
-    ),
-    Column::new("coverage.unknown_scopes", ColumnType::UInt32, false, false),
-    Column::new("coverage.observed_at_ms", ColumnType::UInt64, false, false),
-    Column::new("coverage.complete", ColumnType::Boolean, true, true),
-    Column::new("coverage.status", ColumnType::Utf8, true, true),
+    Column::required_known("coverage.section_id", ColumnType::Utf8),
+    Column::optional_unknown("coverage.eligible_resources", ColumnType::UInt32),
+    Column::optional_unknown("coverage.observed_resources", ColumnType::UInt32),
+    Column::optional_unknown("coverage.default_resources", ColumnType::UInt32),
+    Column::optional_unknown("coverage.observed_default_resources", ColumnType::UInt32),
+    Column::required_known("coverage.unknown_resources", ColumnType::UInt32),
+    Column::optional_unknown("coverage.expected_scopes", ColumnType::UInt32),
+    Column::required_known("coverage.complete_scopes", ColumnType::UInt32),
+    Column::required_known("coverage.partial_scopes", ColumnType::UInt32),
+    Column::required_known("coverage.unavailable_scopes", ColumnType::UInt32),
+    Column::required_known("coverage.unknown_scopes", ColumnType::UInt32),
+    Column::required_known("coverage.observed_at_ms", ColumnType::UInt64),
+    Column::optional_unknown("coverage.complete", ColumnType::Boolean),
+    Column::optional_unknown("coverage.status", ColumnType::Utf8),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -350,35 +323,32 @@ pub fn project_view_with_resource_metadata<'view, 'data>(
 ) -> Result<ParquetBatch<'view, 'data>, SchemaError> {
     CURRENT_PARQUET_SCHEMA.validate()?;
     validate_batch_rows(view)?;
-    let covered_resources = view
+    let mut metadata = resource_metadata.iter();
+    for coverage in view
         .sections()
         .iter()
         .flat_map(|section| section.resource_coverage())
-        .map(|coverage| coverage.resource());
-    if !covered_resources
-        .zip(resource_metadata.iter())
-        .all(|(resource, metadata)| {
-            resource == metadata.resource
-                && metadata
-                    .account_id
-                    .is_none_or(|value| value == resource.account.as_str())
-                && metadata
-                    .region
-                    .is_none_or(|value| value == resource.region.as_str())
-                && metadata
-                    .kind
-                    .is_none_or(|value| value == resource.kind.as_str())
-                && metadata
-                    .id
-                    .is_none_or(|value| value == resource.id.as_str())
-        })
-        || view
-            .sections()
-            .iter()
-            .flat_map(|section| section.resource_coverage())
-            .count()
-            != resource_metadata.len()
     {
+        let resource = coverage.resource();
+        let entry = metadata
+            .next()
+            .ok_or(SchemaError::ResourceMetadataMismatch)?;
+        if resource != entry.resource
+            || entry
+                .account_id
+                .is_some_and(|value| value != resource.account.as_str())
+            || entry
+                .region
+                .is_some_and(|value| value != resource.region.as_str())
+            || entry
+                .kind
+                .is_some_and(|value| value != resource.kind.as_str())
+            || entry.id.is_some_and(|value| value != resource.id.as_str())
+        {
+            return Err(SchemaError::ResourceMetadataMismatch);
+        }
+    }
+    if metadata.next().is_some() {
         return Err(SchemaError::ResourceMetadataMismatch);
     }
     Ok(ParquetBatch {
