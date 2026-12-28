@@ -9,13 +9,23 @@ fn arn_tail(value: &str) -> Option<&str> {
     let resource = resource.strip_suffix(":*").unwrap_or(resource);
     let resource = resource.trim_end_matches('/');
     let resource = match resource.rsplit_once(':') {
-        Some((head, tail)) if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) => head,
+        Some((head, tail))
+            if (head.contains(':') || head.contains('/'))
+                && !tail.is_empty()
+                && tail.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            head
+        }
         _ => resource,
     };
     let mut segments = resource.rsplit('/').filter(|segment| !segment.is_empty());
     let last = segments.next().unwrap_or(resource);
     let last = match segments.next() {
-        Some(previous) if generated_hex(last) => previous,
+        Some(previous)
+            if generated_hex(last) && value.split(':').nth(2) == Some("elasticloadbalancing") =>
+        {
+            previous
+        }
         _ => last,
     };
     let tail = last
@@ -111,6 +121,30 @@ mod tests {
         let mut out = String::new();
         write_friendly_kind(value, &mut out);
         out
+    }
+
+    #[test]
+    fn numeric_and_hex_resource_names_remain_distinct_from_arn_qualifiers() {
+        for (arn, expected) in [
+            (
+                "arn:aws:lambda:us-east-1:123456789012:function:1234",
+                "1234",
+            ),
+            (
+                "arn:aws:lambda:us-east-1:123456789012:function:1234:5",
+                "1234",
+            ),
+            (
+                "arn:aws:cloudwatch:us-east-1:123456789012:alarm:1234",
+                "1234",
+            ),
+            (
+                "arn:aws:iam::123456789012:role/team/abc123def456",
+                "abc123def456",
+            ),
+        ] {
+            assert_eq!(short_name("", arn), expected);
+        }
     }
 
     #[test]
