@@ -5,9 +5,7 @@ pub fn short_name<'a>(name: &'a str, id: &'a str) -> &'a str {
 }
 
 fn arn_tail(value: &str) -> Option<&str> {
-    let mut fields = value.strip_prefix("arn:")?.splitn(5, ':');
-    let service = fields.nth(1)?;
-    let resource = fields.nth(2)?;
+    let resource = value.strip_prefix("arn:")?.splitn(5, ':').nth(4)?;
     let resource = resource.strip_suffix(":*").unwrap_or(resource);
     let resource = resource.trim_end_matches('/');
     let resource = match resource.rsplit_once(':') {
@@ -23,7 +21,11 @@ fn arn_tail(value: &str) -> Option<&str> {
     let mut segments = resource.rsplit('/').filter(|segment| !segment.is_empty());
     let last = segments.next().unwrap_or(resource);
     let last = match segments.next() {
-        Some(previous) if service == "elasticloadbalancing" && generated_hex(last) => previous,
+        Some(previous)
+            if generated_hex(last) && value.split(':').nth(2) == Some("elasticloadbalancing") =>
+        {
+            previous
+        }
         _ => last,
     };
     let tail = last
