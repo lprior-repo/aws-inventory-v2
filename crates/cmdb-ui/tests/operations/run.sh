@@ -15,13 +15,21 @@ export MAKEPAD_HAL_FIRST_FRAME_S="${MAKEPAD_HAL_FIRST_FRAME_S:-35}"
 export MAKEPAD_HAL_STEP_TIMEOUT_MS="${MAKEPAD_HAL_STEP_TIMEOUT_MS:-12000}"
 mkdir -p -- "$XDG_STATE_HOME" "$MAKEPAD_HAL_SNAPSHOTS"
 printf 'CMDB operations fixture artifacts: %s\n' "$artifacts"
+select_all_modifier=ctrl
+if [[ "$(uname -s)" == Darwin ]]; then
+    select_all_modifier=cmd
+fi
+for script in "$fixture"/*.makepad; do
+    script_name=${script##*/}
+    sed -E "s/^(key [^ ]+) ctrl$/\\1 $select_all_modifier/" "$script" > "$artifacts/$script_name"
+done
 
 "$harness_bin" postgres fixture -- bash -c '
     set -euo pipefail
     psql -v ON_ERROR_STOP=1 -v items=1201 -v dense_map=off -f "$1/fixture.sql" > "$2/fixture.log"
     for scenario in operator restart library; do
         log="$2/$scenario.log"
-        if ! MAKEPAD_HAL_SCRIPT="$1/$scenario.makepad" "$3" \
+        if ! MAKEPAD_HAL_SCRIPT="$2/$scenario.makepad" "$3" \
             --database-env INVENTORY_POSTGRES_URL > "$log" 2>&1; then
             tail -n 30 "$log" >&2
             exit 1
@@ -40,7 +48,7 @@ printf 'CMDB operations fixture artifacts: %s\n' "$artifacts"
     psql -v ON_ERROR_STOP=1 -v items=1201 -v dense_map=off -f "$1/fixture.sql" > "$2/fixture.log"
     psql -v ON_ERROR_STOP=1 -f "$1/topology.sql" > "$2/topology-fixture.log"
     log="$2/topology.log"
-    if ! MAKEPAD_HAL_SCRIPT="$1/topology.makepad" "$3" \
+    if ! MAKEPAD_HAL_SCRIPT="$2/topology.makepad" "$3" \
         --database-env INVENTORY_POSTGRES_URL > "$log" 2>&1; then
         tail -n 40 "$log" >&2
         exit 1
@@ -59,7 +67,7 @@ printf 'CMDB operations fixture artifacts: %s\n' "$artifacts"
     psql -v ON_ERROR_STOP=1 -f "$1/topology.sql" > "$2/polish-fixture.log"
     for scenario in polish polish-b; do
         log="$2/$scenario.log"
-        if ! MAKEPAD_HAL_SCRIPT="$1/$scenario.makepad" "$3" \
+        if ! MAKEPAD_HAL_SCRIPT="$2/$scenario.makepad" "$3" \
             --database-env INVENTORY_POSTGRES_URL > "$log" 2>&1; then
             tail -n 40 "$log" >&2
             exit 1
@@ -79,7 +87,7 @@ printf 'CMDB operations fixture artifacts: %s\n' "$artifacts"
     psql -v ON_ERROR_STOP=1 -f "$1/ontology.sql" > "$2/ontology-data.log"
     for scenario in ontology ontology-schema ontology-tour; do
         log="$2/$scenario.log"
-        if ! MAKEPAD_HAL_SCRIPT="$1/$scenario.makepad" "$3" \
+        if ! MAKEPAD_HAL_SCRIPT="$2/$scenario.makepad" "$3" \
             --database-env INVENTORY_POSTGRES_URL > "$log" 2>&1; then
             tail -n 40 "$log" >&2
             exit 1
@@ -98,7 +106,7 @@ printf 'CMDB operations fixture artifacts: %s\n' "$artifacts"
     psql -v ON_ERROR_STOP=1 -v items=1201 -v dense_map=off -f "$1/fixture.sql" > "$2/fixture.log"
     psql -v ON_ERROR_STOP=1 -f "$1/topology.sql" > "$2/estate-scope-fixture.log"
     log="$2/estate-scope.log"
-    if ! MAKEPAD_HAL_SCRIPT="$1/estate-scope.makepad" "$3" \
+    if ! MAKEPAD_HAL_SCRIPT="$2/estate-scope.makepad" "$3" \
         --database-env INVENTORY_POSTGRES_URL > "$log" 2>&1; then
         tail -n 40 "$log" >&2
         exit 1
