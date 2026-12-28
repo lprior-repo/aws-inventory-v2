@@ -1,4 +1,3 @@
-//! Exact native/TLC drain receipt runner for the pinned worker protocol.
 use std::{
     collections::BTreeMap,
     env,

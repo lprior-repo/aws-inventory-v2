@@ -107,7 +107,6 @@ fn digest(bytes: &[u8]) -> Result<String> {
 fn check_source(root: &Path) -> Result {
     let directory = root.join("crates/inventory-read/src/export");
     for (file, start, end, label, expected) in FRAGMENTS {
-        // Match the previous text-mode reader's CRLF normalization.
         let source = fs::read_to_string(directory.join(file))?.replace("\r\n", "\n");
         if source.matches(start).count() != 1 {
             return Err(format!("source anchor changed for {file}: {label}").into());
@@ -203,7 +202,6 @@ fn tlc_rows(dot: &str) -> Result<BTreeSet<Receipt>> {
         let Some((label, _)) = label.split_once("\",tooltip=") else {
             continue;
         };
-        // Edges have labels too; state labels always carry a phase.
         if !label.contains("phase = ") {
             continue;
         }

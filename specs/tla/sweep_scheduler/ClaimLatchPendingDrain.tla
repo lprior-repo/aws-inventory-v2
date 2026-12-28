@@ -1,7 +1,4 @@
 ---- MODULE ClaimLatchPendingDrain ----
-(* One pending final-drain race at an unchanged generation. Capacity, may_claim,
-   and the ordinary follow-up store response are fixture assumptions.
-   Spent is the #406 trace; never armed is a companion modeled scenario. *)
 EXTENDS Naturals
 CONSTANTS KeepLatchOnFinalDrain, RearmAfterDrain
 VARIABLES pc, pages, forceAtEntry, spent, available

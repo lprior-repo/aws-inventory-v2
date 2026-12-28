@@ -1,36 +1,22 @@
 ---- MODULE SnapshotWriter ----
-\* Bounded design model of `aws-inventory snapshot`: read the stored inventory
-\* from PostgreSQL in one REPEATABLE READ READ ONLY transaction, build and seal
-\* one `.snap` file, and publish it atomically into a caller-selected history
-\* directory that `aws-inventory sql --local-history` (h05 + q06/q01) reads.
-\*
-\* Planned source map (see README.md for line-level detail):
-\*   pure decisions  src/snapshot_command/plan.rs   (Refusal, Build, Seal, Admission)
-\*   thin I/O shell  src/snapshot_command.rs        (read txn, clock, directory listing)
-\*   locked publish  crates/assessment/src/snapshot/s08.rs (publish_new: admission
-\*                   under the directory lock, temp, fsync, rename, fsync dir)
-\*   reader          src/asof_sql_command.rs, history/h05.rs, snapshot/snap.rs
 EXTENDS Integers, FiniteSets, TLC
 
 CONSTANTS
-    Writers,        \* concurrent `aws-inventory snapshot` processes on one DIR
-    Variant,        \* "source" or one negative-control mutation (README)
-    MaxVersion,     \* committed PostgreSQL versions (1 = no concurrent writer)
-    Faults,         \* stored-data defects that must cause a refusal
-    Sizes,          \* abstract file sizes (one unit ~ 21.3 MiB of 64 MiB)
-    StoredTimes,    \* largest stored observation time in a version
-    Scopes,         \* account x region scopes of the sweep product
-    RawOrders,      \* whether PostgreSQL's kind-by-kind scan is globally sorted
-    InitDirChoices, \* "empty"; "copy" (valid prior file of the stored data);
-                    \* "other" (valid prior file of Default data); "bad" (any
-                    \* prior state HistoryIndex::build rejects: torn file,
-                    \* symlink or directory named *.snap, other catalog)
-    EncoderModes,   \* "monotone" (real CBOR widths) or "oscillating" (adversary)
-    MaxClock,       \* wall clock values; the clock may move backwards
-    DirCap,         \* h05 MAX_HISTORY_INPUT_BYTES in size units
-    MaxFiles,       \* h05 MAX_HISTORY_SNAPSHOTS
-    MaxSealIter,    \* seal fixed-point iteration cap (16 in Rust)
-    MaxCrashes      \* process kills plus power losses
+    Writers,
+    Variant,
+    MaxVersion,
+    Faults,
+    Sizes,
+    StoredTimes,
+    Scopes,
+    RawOrders,
+    InitDirChoices,
+    EncoderModes,
+    MaxClock,
+    DirCap,
+    MaxFiles,
+    MaxSealIter,
+    MaxCrashes
 
 VARIABLES
     db, ver, clock, enc, vis, lock, crashes, initOK,
@@ -43,7 +29,6 @@ wVars == <<pc, reason, pin, verA, verB, dA, dB, started, finished, cand, seal,
 vars == <<envVars, wVars>>
 
 -----------------------------------------------------------------------------
-\* Stored data and the pure build.
 
 Coverage == [Scopes -> {"complete", "partial"}]
 Data == [fault : Faults, size : Sizes, maxTime : StoredTimes, cov : Coverage,
@@ -52,18 +37,9 @@ Default == [fault |-> "none", size |-> 1, maxTime |-> 1,
             cov |-> [s \in Scopes |-> "complete"], tagged |-> {},
             rawSorted |-> TRUE]
 CatalogFaults == {"catalog_other", "catalog_absent"}
-\* Read in the first half of the transaction (catalog, records) ...
 BoundFaultsA == {"resources", "section"}
-\* ... and in the second half (history, tags, scope coverage): "scopes" stands
-\* for every second-half refusal (more than s02::MAX_SWEEP_COVERAGE = 4,096
-\* folded (account, region, service, operation) entries from the paged
-\* latest_scope_outcomes read, no observed scope at all, page_row_slice
-\* truncated, > 100 tags on one resource); the code reports them with finer
-\* reasons.  (Amended: scope_freshness's 1,000-key cap no longer applies.)
 CompleteIn(cov) == {s \in Scopes : cov[s] = "complete"}
 
-\* Encoded directory length for a guessed directory length d and payload p.
-\* Monotone: CBOR integer width grows with the offsets it encodes.
 Enc(d, p) ==
     IF enc = "monotone"
     THEN 1 + (IF d + p < 3 THEN 1 ELSE 2)
@@ -72,7 +48,6 @@ Enc(d, p) ==
 RECURSIVE Fix(_, _, _)
 Fix(d, p, k) == IF k = 0 \/ Enc(d, p) = d THEN d ELSE Fix(Enc(d, p), p, k - 1)
 
-\* plan::refusal: first failing check wins; nothing is ever truncated.
 Refusal(a, b, st, fin) ==
     IF Variant # "skip_catalog" /\ a.fault \in CatalogFaults THEN "catalog"
     ELSE IF st > fin THEN "clock"
@@ -81,8 +56,6 @@ Refusal(a, b, st, fin) ==
     ELSE IF Variant # "skip_time_check" /\ b.maxTime > fin THEN "future"
     ELSE "none"
 
-\* plan::build: the file content is a pure function of what was read and of
-\* (started, finished); equal inputs give byte-identical files.
 Build(a, b, st, fin) ==
     [cat      |-> IF a.fault \in CatalogFaults THEN "mismatch" ELSE "match",
      bound    |-> IF a.fault \in BoundFaultsA \/ b.fault = "scopes" THEN "over" ELSE "ok",
@@ -99,8 +72,6 @@ Build(a, b, st, fin) ==
      finished |-> fin,
      dir      |-> 0]
 
-\* snap::open under the reader's expected identity (built from the same
-\* --catalog file the writer used, so the identity section always matches).
 FileOpens(f) ==
     /\ f.sorted
     /\ f.bound = "ok"
@@ -110,8 +81,6 @@ FileOpens(f) ==
     /\ Enc(f.dir, f.size) = f.dir
 
 -----------------------------------------------------------------------------
-\* Directory entries. A `.snap` entry's name embeds its digest, so the name is
-\* (origin, content). Temp files are never `.snap` entries.
 
 Name(e) == <<e.origin, e.f>>
 Put(V, e) == {x \in V : Name(x) # Name(e)} \cup {e}
@@ -122,33 +91,21 @@ RECURSIVE Sum(_)
 Sum(S) == IF S = {} THEN 0
           ELSE LET e == CHOOSE x \in S : TRUE IN e.f.size + Sum(S \ {e})
 
-\* The coordinator's "unchanged" rule compares everything but the sweep's
-\* started_at/finished_at: identity, records, history, tags, coverage,
-\* completion (and sweep_id, edges, authority, which the build derives from
-\* stored data only, never from the clock).
 SameContent(f, g) ==
     [f EXCEPT !.started = 0, !.finished = 0] = [g EXCEPT !.started = 0, !.finished = 0]
 
-\* The entries h05's selector picks for an as-of time at or after every
-\* sweep: greatest finished_at (ties are broken by file name order).
 Latest(V) == {e \in V : \A x \in V : x.f.finished <= e.f.finished}
 
 DistinctDigests(V) ==
     \A e1, e2 \in V :
         (e1 # e2 /\ e1.content = "full" /\ e2.content = "full") => e1.f # e2.f
 
-\* HistoryIndex::build over every visible `.snap`.
 DirAccepts(V) ==
     /\ \A e \in V : EntryOpens(e)
     /\ Sum(V) <= DirCap
     /\ Cardinality(V) <= MaxFiles
     /\ DistinctDigests(V)
 
-\* plan::admission, evaluated on the listing taken under the directory lock.
-\* "unchanged": the latest file differs only in its sweep times. "stale": a
-\* file at or after our finished_at exists (clock stepped back, or another
-\* writer published a newer read); history is append-only, which also rules
-\* out a byte-identical duplicate of any older file.
 Unchanged(V, f) ==
     CASE Variant = "byte_dedup"    -> \E e \in V : e.f = f
       [] Variant = "unchanged_any" -> \E e \in V : SameContent(e.f, f)
@@ -213,7 +170,6 @@ Init ==
     /\ touched = [w \in Writers |-> FALSE]
     /\ base = [w \in Writers |-> {}]
 
-\* BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; started_at = clock.
 Start(w) ==
     /\ pc[w] = "idle"
     /\ pc' = [pc EXCEPT ![w] = "readA"]
@@ -224,7 +180,6 @@ Start(w) ==
 
 ReadVersion(w) == IF Variant = "torn_read" THEN ver ELSE pin[w]
 
-\* reviewed_catalog, visit_records_bounded.
 ReadA(w) ==
     /\ pc[w] = "readA"
     /\ verA' = [verA EXCEPT ![w] = ReadVersion(w)]
@@ -233,8 +188,6 @@ ReadA(w) ==
     /\ UNCHANGED <<envVars, reason, pin, verB, dB, started, finished, cand,
                    seal, tmp, tmpDur, touched, base>>
 
-\* page_row_slice (history, tags), every page of latest_scope_outcomes, all
-\* in the one transaction; finished_at = clock.
 ReadB(w) ==
     /\ pc[w] = "readB"
     /\ verB' = [verB EXCEPT ![w] = ReadVersion(w)]
@@ -258,7 +211,6 @@ BuildStep(w) ==
     /\ UNCHANGED <<envVars, pin, verA, verB, dA, dB, started, finished, tmp,
                    tmpDur, touched, base>>
 
-\* One iteration of the directory/offset fixed point.
 SealStep(w) ==
     /\ pc[w] = "seal"
     /\ LET nd == Enc(seal[w].d, cand[w].size) IN
@@ -277,7 +229,6 @@ SealStep(w) ==
     /\ UNCHANGED <<envVars, pin, verA, verB, dA, dB, started, finished, tmp,
                    tmpDur, touched, base>>
 
-\* snap::open(expected identity, sealed bytes) before any file is created.
 Validate(w) ==
     /\ pc[w] = "validate"
     /\ IF Variant = "skip_validate_and_bounds" \/ FileOpens(cand[w])
@@ -289,7 +240,6 @@ Validate(w) ==
     /\ UNCHANGED <<envVars, pin, verA, verB, dA, dB, started, finished, cand,
                    seal, tmp, tmpDur, touched, base>>
 
-\* Negative control only: admission on an unlocked listing.
 AdmitUnlocked(w) ==
     /\ pc[w] = "admit"
     /\ LET a == Admission(vis, cand[w]) IN
@@ -301,7 +251,6 @@ AdmitUnlocked(w) ==
     /\ UNCHANGED <<envVars, pin, verA, verB, dA, dB, started, finished, cand,
                    seal, tmp, tmpDur, touched>>
 
-\* flock(LOCK_EX | LOCK_NB) on DIR, then admission on the locked listing.
 LockStep(w) ==
     /\ pc[w] = "lock"
     /\ IF lock # "none"
@@ -333,7 +282,6 @@ LockStep(w) ==
     /\ UNCHANGED <<db, ver, clock, enc, vis, crashes, initOK, pin, verA, verB,
                    dA, dB, started, finished, cand, seal, tmp, tmpDur, touched>>
 
-\* "unchanged" is reported only after fsync(DIR) makes the matching entry durable.
 SyncUnchanged(w) ==
     /\ pc[w] = "sync_unchanged"
     /\ vis' = {[e EXCEPT !.durName = TRUE] : e \in vis}
@@ -343,7 +291,6 @@ SyncUnchanged(w) ==
                    verB, dA, dB, started, finished, cand, seal, tmp, tmpDur,
                    touched, base>>
 
-\* Mode 0600 temp `.tmp0*` / `.stage1*` (no `.snap` extension) in DIR.
 Create(w) ==
     /\ pc[w] = "create"
     /\ tmp' = [tmp EXCEPT ![w] = "empty"]
@@ -378,7 +325,6 @@ FsyncFile(w) ==
                    verA, verB, dA, dB, started, finished, cand, seal, tmp,
                    touched, base>>
 
-\* rename(temp, DIR/<finished_at>-<sha256>.snap): atomic, not yet durable.
 Rename(w) ==
     /\ pc[w] = "rename"
     /\ IF Variant = "direct_write"
@@ -391,7 +337,6 @@ Rename(w) ==
                    verA, verB, dA, dB, started, finished, cand, seal, tmp,
                    tmpDur, base>>
 
-\* Negative control only: check the directory after the file is visible.
 PostCheck(w) ==
     /\ pc[w] = "postcheck"
     /\ LET a == Admission(vis \ Mine(w), cand[w]) IN
@@ -405,7 +350,6 @@ PostCheck(w) ==
     /\ UNCHANGED <<db, ver, clock, enc, crashes, initOK, pin, verA, verB, dA,
                    dB, started, finished, cand, seal, tmp, tmpDur, touched, base>>
 
-\* fsync(DIR): every rename so far becomes durable; report "published".
 FsyncDir(w) ==
     /\ pc[w] = "fsyncdir"
     /\ IF Variant = "skip_dir_sync"
@@ -417,7 +361,6 @@ FsyncDir(w) ==
                    verB, dA, dB, started, finished, cand, seal, tmp, tmpDur,
                    touched, base>>
 
-\* PublishError::BeforeRename: temp unlinked, DIR unchanged.
 IoFail(w) ==
     /\ pc[w] \in {"create", "write1", "write2", "fsync", "rename", "sync_unchanged"}
     /\ pc' = [pc EXCEPT ![w] = "io_failed"]
@@ -427,7 +370,6 @@ IoFail(w) ==
                    verA, verB, dA, dB, started, finished, cand, seal, tmpDur,
                    touched, base>>
 
-\* PublishError::DurabilityUnknown: renamed, fsync(DIR) or read-back failed.
 DirSyncFail(w) ==
     /\ pc[w] = "fsyncdir"
     /\ pc' = [pc EXCEPT ![w] = "durability_unknown"]
@@ -443,7 +385,6 @@ WStep(w) ==
     \/ WriteChunk(w, "write2", "fsync", "full") \/ FsyncFile(w) \/ Rename(w)
     \/ PostCheck(w) \/ FsyncDir(w) \/ IoFail(w) \/ DirSyncFail(w)
 
-\* kill -9: page cache survives, flock is released.
 Kill(w) ==
     /\ pc[w] \notin Terminal
     /\ crashes < MaxCrashes
@@ -453,8 +394,6 @@ Kill(w) ==
     /\ UNCHANGED <<db, ver, clock, enc, vis, initOK, reason, pin, verA, verB,
                    dA, dB, started, finished, cand, seal, tmp, tmpDur, touched, base>>
 
-\* Power loss: only durable names survive, plus any subset of pending renames;
-\* each surviving file holds only its fsynced content.
 PowerLoss ==
     /\ crashes < MaxCrashes
     /\ crashes' = crashes + 1
@@ -466,14 +405,12 @@ PowerLoss ==
     /\ UNCHANGED <<db, ver, clock, enc, initOK, reason, pin, verA, verB, dA,
                    dB, started, finished, cand, seal, tmp, tmpDur, touched, base>>
 
-\* Another inventory writer commits a new PostgreSQL version.
 Commit ==
     /\ ver < MaxVersion
     /\ \E d \in Data : db' = [db EXCEPT ![ver + 1] = d]
     /\ ver' = ver + 1
     /\ UNCHANGED <<clock, enc, vis, lock, crashes, initOK, wVars>>
 
-\* Wall clock steps, possibly backwards.
 Tick ==
     /\ \E t \in (1..MaxClock) \ {clock} : clock' = t
     /\ UNCHANGED <<db, ver, enc, vis, lock, crashes, initOK, wVars>>
@@ -490,7 +427,6 @@ Spec == Init /\ [][Next]_vars
 FairSpec == Spec /\ \A w \in Writers : WF_vars(WStep(w))
 
 -----------------------------------------------------------------------------
-\* Safety.
 
 WriterEntries == {e \in vis : e.origin = "writer"}
 
@@ -502,27 +438,17 @@ TypeOK ==
     /\ \A w \in Writers : pc[w] \in PCs
     /\ \A e \in vis : e.content \in {"none", "empty", "partial", "full"}
 
-\* Every visible .snap the writer made opens under snap::open.
 VisibleOpens == \A e \in WriterEntries : EntryOpens(e)
-\* No torn, empty or half-written .snap is ever visible, crash or not.
 NoPartialFile == \A e \in WriterEntries : e.content = "full"
-\* HistoryIndex::build accepts the whole directory whenever it did initially.
 DirectoryReadable == initOK => DirAccepts(vis)
-\* h05 MAX_HISTORY_INPUT_BYTES and MAX_HISTORY_SNAPSHOTS.
 DirBudget == Sum(vis) <= DirCap
 FileCount == Cardinality(vis) <= MaxFiles
-\* h05 rejects duplicate file digests.
 NoDuplicateDigest == DistinctDigests(vis)
-\* The reviewed PostgreSQL catalog matched the --catalog file.
 CatalogMatches == \A e \in WriterEntries : e.f.cat = "match"
-\* Every stored time included is <= finished_at, and started_at <= finished_at.
 TimesBounded ==
     \A e \in WriterEntries : e.f.maxTime <= e.f.finished /\ e.f.started <= e.f.finished
-\* History hashes use Exclusions::none(), so q01 can mark rows verified.
 VerifiedHashes == \A e \in WriterEntries : e.f.hist = "none"
-\* All sections come from one PostgreSQL version.
 ConsistentRead == \A e \in WriterEntries : e.src[1] = e.src[2]
-\* Pure build obligations (Kani/proptest targets).
 CandidateSorted == \A w \in Writers : pc[w] \in PostBuild => cand[w].sorted
 CandidateTagsAdmitted ==
     \A w \in Writers : pc[w] \in PostBuild =>
@@ -530,11 +456,9 @@ CandidateTagsAdmitted ==
         /\ cand[w].complete = (CompleteIn(cand[w].cov) = Scopes)
 SealStable ==
     \A w \in Writers : pc[w] \in PostSeal => Enc(cand[w].dir, cand[w].size) = cand[w].dir
-\* A refusal, busy, unchanged or pre-rename I/O failure never changed DIR.
 RefusalUnchanged ==
     \A w \in Writers :
         pc[w] \in {"refused", "unchanged", "busy", "io_failed"} => ~touched[w]
-\* "published" and "unchanged" are only reported for durable, complete files.
 PublishedDurable ==
     \A w \in Writers : pc[w] = "published" =>
         \E e \in WriterEntries : e.f = cand[w] /\ e.durName /\ e.dcontent = "full"
@@ -542,27 +466,20 @@ UnchangedDurable ==
     \A w \in Writers : pc[w] = "unchanged" =>
         \E e \in vis : e.f \in base[w] /\ SameContent(e.f, cand[w])
                        /\ e.durName /\ e.dcontent = "full"
-\* Amendment: "unchanged" only when the file an as-of reader selects (the
-\* latest one at admission) has the same content apart from sweep times ...
 UnchangedMatchesLatest ==
     \A w \in Writers : pc[w] = "unchanged" =>
         base[w] # {} /\ \A f \in base[w] : SameContent(f, cand[w])
-\* ... and never a new file that only restates the latest one's content.
 NoRedundantPublish ==
     \A w \in Writers : pc[w] = "published" =>
         \A f \in base[w] : ~SameContent(f, cand[w])
-\* Append-only history: a new .snap is strictly later than every visible one,
-\* so no as-of answer already given changes and no finished_at is tied.
 AppendOnly ==
     [][\A e \in vis' : (\A x \in vis : Name(x) # Name(e)) =>
                        \A x \in vis : x.f.finished < e.f.finished]_vars
 
-\* Reachability probes (each is violated by design in a witness config).
 NeverPublished == \A w \in Writers : pc[w] # "published"
 NeverUnchanged == \A w \in Writers : pc[w] # "unchanged"
 NeverStale == \A w \in Writers : reason[w] # "stale"
 
-\* Liveness under weak fairness of each writer's own steps.
 Termination == \A w \in Writers : <>(pc[w] \in Terminal)
 SealTerminates == \A w \in Writers : [](pc[w] = "seal" => <>(pc[w] # "seal"))
 ====

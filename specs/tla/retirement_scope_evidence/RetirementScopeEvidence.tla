@@ -5,7 +5,6 @@ CONSTANTS RequireCompleted, IgnorePrefix
 VARIABLES scenario, phase, staged, durable
 vars == <<scenario, phase, staged, durable>>
 
-(* A is the sole scope for the tracked root. B belongs to an independent scope. *)
 Rows == {
   [label |-> "UnrelatedPartial", a |-> "complete", b |-> "partial", current |-> TRUE,
    prefix |-> TRUE, pending |-> FALSE, observed |-> FALSE, prior |-> 1],
@@ -29,7 +28,6 @@ row == CHOOSE r \in Rows : r.label = scenario
 Result(m, n, p) == [marker |-> m, misses |-> n, present |-> p]
 Before == Result(FALSE, row.prior, TRUE)
 
-(* Independent fixture oracle, not used by the transitions. *)
 Expected ==
   CASE scenario = "UnrelatedPartial" -> Result(FALSE, 2, FALSE)
     [] scenario = "BelowThreshold" -> Result(FALSE, 1, TRUE)

@@ -53,8 +53,6 @@ Init ==
 
 ActiveSlots == Cardinality({a \in Accounts : hasSlot[a]})
 
-\* The final clock bucket represents all later timer firings. No pending
-\* deadline can lie beyond the horizon of this finite abstraction.
 TimerAfter(ticks) == IF now + ticks > MaxClock THEN MaxClock ELSE now + ticks
 
 Admit(a) ==

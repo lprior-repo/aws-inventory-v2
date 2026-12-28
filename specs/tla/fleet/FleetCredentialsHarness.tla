@@ -1,9 +1,4 @@
 ---- MODULE FleetCredentialsHarness ----
-(* Concrete instantiation of FleetCredentials for TLC. The model's constants
-   take function/state-tag values, which TLC's .cfg grammar cannot express,
-   so the mapping is fixed here (the standard INSTANCE WITH pattern). The
-   mutation and role switches stay configurable so the witness and role cfgs
-   remain one-line. *)
 EXTENDS TLC
 
 CONSTANT BrokenCacheEviction, RolesEnabled

@@ -46,7 +46,9 @@ before using the result as release evidence.
 ## Quick regression checks
 
 Run these while changing claim, recovery, progress or cancellation code.
-The original configurations remain part of the full run.
+The full run also checks repeated claims, the API-to-writer handoff and service
+shutdown. To run just the fleet service checks and their negative controls, use
+`scripts/verify-tla.sh specs/tla/fleet/FleetService*.cfg`.
 
 ```sh
 scripts/verify-tla.sh specs/tla/{fleet/FleetService,work-queue/WorkQueue,sweep-execution/{MetricsControl,SweepExecution}}.smoke.cfg
@@ -54,7 +56,7 @@ scripts/verify-tla.sh specs/tla/{fleet/FleetService,work-queue/WorkQueue,sweep-e
 
 | Model | What the quick run covers | What needs the larger run |
 |---|---|---|
-| FleetService | Two owners, expiry and shutdown in one epoch | Reacquisition across epochs |
+| [FleetService](fleet/) | Two owners, one attempt, expiry, cancellation and takeover | Renewal, a second attempt, stale returns, writer flush and shutdown |
 | WorkQueue | Two workers, parent and child, one clock tick and two generations | Repeated expiry and later generations |
 | MetricsControl | Saturation, one ordinary counter, commit counter and finish delivery | Independent counter interleavings and different timestamps |
 | SweepExecution | Two workers, a single root and child, two permits, generation overflow and shutdown | Multiple roots, wider batches and longer shutdown grace |
@@ -66,6 +68,7 @@ scripts/verify-tla.sh specs/tla/{fleet/FleetService,work-queue/WorkQueue,sweep-e
 | [fleet_page_admission](fleet_page_admission/) | Shared capacity and account-local cancellation | `crates/sweep/src/execution/shared.rs` |
 | [sweep_page_slots](sweep_page_slots/) | Reservation, claim coalescing and permit return | `crates/sweep/src/execution/draining.rs` |
 | [limiter](limiter/) | AIMD concurrency controller, admission queue, server-paced cooldown and epoch fence | `crates/engine/src/limiter/` |
+| [fleet](fleet/) | Service claims, API execution, writer flush, shutdown and account coordination | `crates/fleet/src/service.rs`, `crates/control/src/store/` |
 | `control_job_lifecycle/` | Fleet control job lifecycle + service lease fencing | `crates/control/src/store/` |
 | `work_queue_lease/` | Postgres work_queue claim / lease / resume | `crates/engine/src/inventory/postgres/lease.rs`, `work/` |
 | `commit_lifecycle/` | Group-commit writer lifecycle (Decided/Deferred/Contended) | `crates/engine/src/inventory/postgres/commit/` |

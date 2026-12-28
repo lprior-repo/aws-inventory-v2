@@ -1,12 +1,79 @@
 # Fleet coordination and account orchestration
 
-These models cover two related but separate runtime boundaries: durable
-per-account coordination and work admission (`FleetCoordination`), then bounded
-account execution, cancellation/deadline drain, and report settlement
-(`FleetOrchestration`). They are finite TLA+ abstractions of current Rust
-control flow, not proofs of Rust or PostgreSQL implementation behavior.
+These checks separate service jobs from per-account coordination and execution.
+They model the protocol, not the Rust implementation or PostgreSQL internals.
 
-## Rust correspondence
+## Service jobs
+
+Run `TLC_WORKERS=1 scripts/verify-tla.sh specs/tla/fleet/FleetService*.cfg`.
+The three service models meet at **claim**, **return a result or abandon the
+attempt**, and **stop**. Each checks a different ordering question without
+multiplying the states of the others.
+
+| Model | Question | Runtime boundary |
+|---|---|---|
+| `FleetService` | Can an old or expired worker change the durable result? | `crates/control/src/store/lease.rs` acquisition and recovery; `jobs.rs` submit, claim, cancel and finish |
+| `FleetServiceExecution` | Can an attempt publish before the writer flushes and its monitor joins? | `crates/fleet/src/service/execution.rs` and `service/monitor.rs` |
+| `FleetServiceShutdown` | Can the service release ownership before its tasks finish? | `crates/fleet/src/service.rs` and `service/monitor.rs` |
+
+A lease is the database's time-limited permission to act as the service owner.
+`FleetService.cfg` has one job, two possible owners, two attempts and up to two
+ticks left on a lease. `Tick` counts down to expiry; `Renew` resets a live
+lease. Draining stops submissions and claims, not a running job's return.
+Release or expiry does not finish the job. The next acquisition recovers it:
+cancel if requested, fail if out of attempts, otherwise queue it again.
+The smoke configuration uses one tick and one attempt.
+
+Each claim saves the owner, generation and attempt as a ticket. A late result
+can present **any** previously issued ticket, including one from the same
+owner before a restart. Only equality matters for generations: acquisition
+reuses a label from four that is neither current nor held on any issued ticket.
+This preserves distinguishability without a clock horizon or an epoch limit
+that would eventually disable takeover. Absolute timestamps, counter overflow,
+and the ordering of multiple jobs are outside this check.
+
+The normal run checks types, no admission without an owner, no stale result,
+one terminal write, cancellation precedence and the attempt limit. With weak
+fairness for continuously enabled acquisition, claim and return, running work
+must finish or be recovered, and queued work must settle if admission remains
+live and open. No assumption forces an external client to submit or cancel.
+The five database controls separately allow an old ticket, an expired ticket,
+a duplicate write, loss of cancellation, or a retry after exhaustion. Each
+must fail the named invariant in `witnesses.tsv`, not merely exit nonzero.
+
+`FleetServiceExecution.cfg` follows one claimed attempt. API work can return
+a complete or partial report, or fail. A report encoding error is grouped with
+execution failure. A cancellation poll may already be in flight when the writer
+flushes and the job signals done. The monitor checks done before abort on the
+next poll, but an outstanding query can still fail. Only a successful flush and
+monitor join permit a finish request; either failure hands the job back for
+recovery. The database can still apply a late cancellation at commit. A failed
+finish denotes no accepted write, not a committed write with a lost reply.
+With weak fairness for execution, pending poll replies and monitor stop, the
+attempt must publish the appropriate outcome or return for recovery. Separate
+controls allow finishing despite a failed flush or failed monitor.
+
+`FleetServiceShutdown.cfg` follows one owner, its server and heartbeat, and at
+most one active job. Failed binding releases directly with no tasks. Drain
+prevents new jobs and lets active work return. Abort or a task failure can
+interrupt a drain. The job's return includes joining its own monitor. Both
+service tasks must be reaped, even after an error, **before attempting** to
+release ownership. Release success is not assumed. Weak fairness applies to
+binding, job return, stop, task exit, join and release, not to requesting
+shutdown or crashing. A stop must end in release or process death. The
+early-release control allows release after just one join.
+
+The service checks enable deadlock detection and use no state constraints or
+symmetry reductions. They do not check every cross-product interleaving. For
+example, shutdown treats a job as a single in-flight operation, and durable
+recovery does not depend on which local task failed. The database check accepts
+a possible return at any time during a claim; the execution check separately
+restricts when a real attempt may send it. These are not a proof of equivalence
+to a combined model.
+
+## Account coordination and execution
+
+### Rust correspondence
 
 | Model | Runtime path |
 |---|---|
@@ -17,7 +84,7 @@ control flow, not proofs of Rust or PostgreSQL implementation behavior.
 | `AcquireAttempt`, `ApiResponse`, `AdmitRefresh`, `FinishRefresh` | The bounded attempt and credential refresh lifetimes around a running account map to `crates/engine/src/limiter/` and `crates/fleet/src/admission.rs` / `runner/credentials.rs`. |
 | `FleetOrchestration.Admit`, cancellation/deadline drain, `StartEffect`, `Finish*`, `RecordOutcome` | `crates/fleet/src/orchestration.rs::{run,execute,drain}`; account deadlines are independently observed by `orchestration/deadline.rs`. The fleet collector is `crates/fleet/src/runner.rs::PgRunner` and `crates/sweep/src/execution/shared.rs::SharedSweep`. |
 
-## State, bounds, and checked behavior
+### State, bounds, and checked behavior
 
 `FleetCoordination.cfg` checks two account workers plus one external owner,
 one retained quota key with capacity one, one concurrent API attempt, one page,
@@ -48,7 +115,7 @@ PostgreSQL, Tokio scheduler, or operating-system progress. Clock/epoch/page and
 account counts are finite bounds, and page contents, request payloads, retry
 timing, credentials, and database transaction internals are abstracted.
 
-## TLC evidence
+### TLC evidence
 
 Run the target lane with `scripts/verify-tla.sh specs/tla/fleet` (the directory
 also contains the credentials and deadline models). TLC 1.8.0 logs are in
@@ -94,14 +161,11 @@ account, and a new epoch after release. Orchestration regressions include
 `parent_cancellation_and_expired_deadline_ready_before_repoll_reports_cancelled`
 in `crates/fleet/tests/orchestration.rs`.
 
-The cancellation-start mutation is now restricted to `Draining`; its witness
+The cancellation-start mutation is restricted to `Draining`; its witness
 explicitly records parent cancellation and begins that account's drain before
-the invalid effect start. The coordinator-fence witness uses a targeted
-`scripts/verify-tla.sh` run of the changed config; the earlier full fleet lane
-was interrupted after the FleetCoordination and FleetOrchestration configs
-passed, when it began FleetService. The model still abstracts one effect per
-account and does not distinguish cancellation arriving during a synchronous
-pre-call section from cancellation observed at the next asynchronous boundary.
+the invalid effect start. The model abstracts one effect per account and does
+not distinguish cancellation arriving during a synchronous pre-call section
+from cancellation observed at the next asynchronous boundary.
 
 `BrokenCoordinatorFence` and `BrokenWorkFence` are isolated fault switches;
 the matching `.expect-violation.cfg` files are mutation witnesses, not claims

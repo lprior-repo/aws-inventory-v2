@@ -234,9 +234,6 @@ FairSpec ==
         WF_vars(BeginTarget(w))
         /\ WF_vars(LookupExisting(w))
         /\ WF_vars(LookupInsert(w))
-        \* The implementation decides evict-or-fail synchronously inside one
-        \* lookup; without this, a started target can stutter forever while
-        \* an evictable cell waits for an action fairness never demands.
         /\ WF_vars(\E old \in CredentialKeys : LookupEvictAndInsert(w, old))
         /\ WF_vars(LookupCapacityFailure(w))
         /\ WF_vars(BeginSourceLoad(w))
