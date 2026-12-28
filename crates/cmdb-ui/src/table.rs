@@ -26,21 +26,23 @@ use makepad_widgets::*;
 use crate::dag::motion::{Fade, MAX_STEP};
 use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
-use crate::tips::{TipRequest, group_tip, label_is_cut_short};
+use crate::tips::{TipRequest, label_is_cut_short, row_group_tip};
 
 fn row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     let labels = [
         item.label(cx, ids!(name)),
         item.label(cx, ids!(res_id)),
         item.label(cx, ids!(kind)),
+        item.label(cx, ids!(region)),
+        item.label(cx, ids!(account)),
     ];
-    let mut any_cut = false;
-    for label in &labels {
-        any_cut |= label_is_cut_short(cx, label);
-    }
-    let texts: Vec<String> = labels.iter().map(|label| label.text()).collect();
-    let lines: Vec<&str> = texts.iter().map(String::as_str).collect();
-    group_tip(any_cut, &lines)
+    let measured = labels.map(|label| {
+        let text = label.text();
+        let cut = !text.is_empty() && label_is_cut_short(cx, &label);
+        (text, cut)
+    });
+    let cells = measured.each_ref().map(|(text, cut)| (text.as_str(), *cut));
+    row_group_tip(&cells)
 }
 use glide::{glide, place_bar};
 use sort::sorted_order;
@@ -883,7 +885,8 @@ impl ResourceTable {
         item.label(cx, ids!(kind)).set_text(cx, kind);
         item.label(cx, ids!(region)).set_text(cx, &row.region);
         item.view(cx, ids!(account_cell)).set_visible(cx, accounts);
-        item.label(cx, ids!(account)).set_text(cx, &row.account);
+        item.label(cx, ids!(account))
+            .set_text(cx, if accounts { &row.account } else { "" });
 
         let mut pill = item.view(cx, ids!(kind_pill));
         let mut label = item.label(cx, ids!(kind));
