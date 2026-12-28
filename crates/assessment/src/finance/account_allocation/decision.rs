@@ -21,6 +21,30 @@
         if negative { -(wd_low(ll, rl) + 18446744073709551616 * wd_middle(ll, lm, rl, rm)) }
         else { wd_low(ll, rl) + 18446744073709551616 * wd_middle(ll, lm, rl, rm) }
     }
+    fn wa_abs(v: int) -> int { if v < 0 { -v } else { v } }
+    fn wa_low(l: int, v: int) -> int {
+        wrap_once(l + v % 18446744073709551616, 0, u64::MAX)
+    }
+    fn wa_middle_base(m: int, v: int) -> int {
+        wrap_once(m + v / 18446744073709551616, 0, u64::MAX)
+    }
+    fn wa_middle(l: int, m: int, v: int) -> int {
+        wrap_once(wa_middle_base(m, v) + (if l + v % 18446744073709551616 > u64::MAX { 1 } else { 0 }), 0, u64::MAX)
+    }
+    fn wa_high(l: int, m: int, h: int, v: int) -> int {
+        h + (if m + v / 18446744073709551616 > u64::MAX
+            || wa_middle_base(m, v) + (if l + v % 18446744073709551616 > u64::MAX { 1 } else { 0 }) > u64::MAX
+            { 1 } else { 0 })
+    }
+    fn wa_overflow(l: int, m: int, h: int, v: int) -> bool {
+        v / 18446744073709551616 > u64::MAX || wa_high(l,m,h,v) > u64::MAX
+    }
+    fn wa_present(present: bool, total: int, v: int) -> bool {
+        if v == 0 {present} else {present && i128::MIN <= total+v && total+v <= i128::MAX}
+    }
+    fn wa_fast_total(present: bool, total: int, v: int) -> int {
+        if v == 0 {total} else if wa_present(present,total,v) {total+v} else {0}
+    }
 })]
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -105,13 +129,34 @@ verus! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128>))]
+#[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) ->
+    Option<i128[left + right]>[i128::MIN <= left + right && left + right <= i128::MAX]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == checked_add_fits(left, right),
     result.is_some() ==> result->Some_0 as int == left as int + right as int,
 ))]
 pub(super) fn checked_add(left: i128, right: i128) -> Option<i128> {
     left.checked_add(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.0 == (present && checked_add_fits(total, value)),
+    result.0 ==> result.1 as int == total as int + value as int,
+    !result.0 ==> result.1 == 0,
+))]
+#[cfg_attr(flux, flux::sig(fn(present: bool, total: i128, value: i128) ->
+    (bool[present && i128::MIN <= total + value && total + value <= i128::MAX],
+     i128[if present && i128::MIN <= total + value && total + value <= i128::MAX { total + value } else { 0 }])))]
+pub(super) fn advance_fast(present: bool, total: i128, value: i128) -> (bool, i128) {
+    if present {
+        match checked_add(total, value) {
+            Some(next) => (true, next),
+            None => (false, 0),
+        }
+    } else {
+        (false, 0)
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -257,13 +302,13 @@ pub(super) fn subtract_magnitudes(
 
 #[cfg(not(inventory_verus))]
 pub(super) fn checked_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
-    let mut total = WideSum::ZERO;
+    let mut total = wide_zero();
     for value in values {
-        if total.add(value) {
+        if wide_add(&mut total, value) {
             return None;
         }
     }
-    total.to_i128()
+    wide_to_i128(total)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -510,64 +555,125 @@ pub(super) fn wide_difference_to_i128(
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(pl: int, pm: int, ph: int, nl: int, nm: int, nh: int, p: bool, f: int))]
 #[derive(Clone, Copy)]
 struct WideSum {
+    #[cfg_attr(flux, flux::field(u64[pl]))]
     positive_low: u64,
+    #[cfg_attr(flux, flux::field(u64[pm]))]
     positive_middle: u64,
+    #[cfg_attr(flux, flux::field(u64[ph]))]
     positive_high: u64,
+    #[cfg_attr(flux, flux::field(u64[nl]))]
     negative_low: u64,
+    #[cfg_attr(flux, flux::field(u64[nm]))]
     negative_middle: u64,
+    #[cfg_attr(flux, flux::field(u64[nh]))]
     negative_high: u64,
-    fast: Option<i128>,
+    #[cfg_attr(flux, flux::field(bool[p]))]
+    fast_present: bool,
+    #[cfg_attr(flux, flux::field(i128[f]))]
+    fast_total: i128,
 }
 
-#[cfg(not(inventory_verus))]
-impl WideSum {
-    const ZERO: Self = Self {
+#[cfg(inventory_verus)]
+verus! {
+    spec fn wide_total(value: WideSum) -> int {
+        magnitude192(value.positive_low, value.positive_middle, value.positive_high)
+            - magnitude192(value.negative_low, value.negative_middle, value.negative_high)
+    }
+    spec fn wide_valid(value: WideSum) -> bool {
+        (!value.fast_present ==> value.fast_total == 0)
+            && (value.fast_present ==> value.fast_total as int == wide_total(value))
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn() -> WideSum[0,0,0,0,0,0,true,0]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    wide_valid(result),
+    wide_total(result) == 0,
+    result.fast_present,
+    result.fast_total == 0,
+))]
+fn wide_zero() -> WideSum {
+    WideSum {
         positive_low: 0,
         positive_middle: 0,
         positive_high: 0,
         negative_low: 0,
         negative_middle: 0,
         negative_high: 0,
-        fast: Some(0),
-    };
-
-    fn add(&mut self, value: i128) -> bool {
-        if value == 0 {
-            return false;
-        }
-        self.fast = self.fast.and_then(|total| checked_add(total, value));
-        let (low, middle, high) = if value < 0 {
-            (
-                &mut self.negative_low,
-                &mut self.negative_middle,
-                &mut self.negative_high,
-            )
-        } else {
-            (
-                &mut self.positive_low,
-                &mut self.positive_middle,
-                &mut self.positive_high,
-            )
-        };
-        add_magnitude(low, middle, high, signed_abs(value))
+        fast_present: true,
+        fast_total: 0,
     }
+}
 
-    fn to_i128(self) -> Option<i128> {
-        if let Some(total) = self.fast {
-            return Some(total);
-        }
-        wide_difference_to_i128(
-            self.positive_low,
-            self.positive_middle,
-            self.positive_high,
-            self.negative_low,
-            self.negative_middle,
-            self.negative_high,
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(state: &strg WideSum[@pl,@pm,@ph,@nl,@nm,@nh,@p,@f], value: i128[@v])
+    -> bool[if v == 0 {false} else if v < 0 {wa_overflow(nl,nm,nh,wa_abs(v))} else {wa_overflow(pl,pm,ph,wa_abs(v))}]
+    ensures state: WideSum[
+        if v > 0 && !wa_overflow(pl,pm,ph,v) {wa_low(pl,v)} else {pl},
+        if v > 0 && !wa_overflow(pl,pm,ph,v) {wa_middle(pl,pm,v)} else {pm},
+        if v > 0 && !wa_overflow(pl,pm,ph,v) {wa_high(pl,pm,ph,v)} else {ph},
+        if v < 0 && !wa_overflow(nl,nm,nh,wa_abs(v)) {wa_low(nl,wa_abs(v))} else {nl},
+        if v < 0 && !wa_overflow(nl,nm,nh,wa_abs(v)) {wa_middle(nl,nm,wa_abs(v))} else {nm},
+        if v < 0 && !wa_overflow(nl,nm,nh,wa_abs(v)) {wa_high(nl,nm,nh,wa_abs(v))} else {nh},
+        wa_present(p,f,v),wa_fast_total(p,f,v)
+    ]))]
+#[cfg_attr(inventory_verus, verus_spec(overflow =>
+    requires wide_valid(*old(state)),
+    ensures !overflow ==> wide_valid(*final(state)),
+        !overflow ==> wide_total(*final(state)) == wide_total(*old(state)) + value as int,
+        overflow ==> wide_total(*final(state)) == wide_total(*old(state)),
+        !old(state).fast_present ==> !final(state).fast_present,
+))]
+fn wide_add(state: &mut WideSum, value: i128) -> bool {
+    if value == 0 {
+        return false;
+    }
+    let (present, total) = advance_fast(state.fast_present, state.fast_total, value);
+    state.fast_present = present;
+    state.fast_total = total;
+    if value < 0 {
+        add_magnitude(
+            &mut state.negative_low,
+            &mut state.negative_middle,
+            &mut state.negative_high,
+            signed_abs(value),
+        )
+    } else {
+        add_magnitude(
+            &mut state.positive_low,
+            &mut state.positive_middle,
+            &mut state.positive_high,
+            signed_abs(value),
         )
     }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(state: WideSum[@pl,@pm,@ph,@nl,@nm,@nh,@p,@f]) ->
+    Option<i128[if p {f} else if wd_negative(pl,pm,ph,nl,nm,nh) {wd_payload(nl,nm,pl,pm,true)} else {wd_payload(pl,pm,nl,nm,false)}]>
+        [p || (if wd_negative(pl,pm,ph,nl,nm,nh) {wd_fits(nl,nm,nh,pl,pm,ph,true)} else {wd_fits(pl,pm,ph,nl,nm,nh,false)})]))]
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    requires wide_valid(state),
+    ensures result.is_some() == (i128::MIN as int <= wide_total(state) <= i128::MAX as int),
+        result.is_some() ==> result->Some_0 as int == wide_total(state),
+))]
+fn wide_to_i128(state: WideSum) -> Option<i128> {
+    if state.fast_present {
+        return Some(state.fast_total);
+    }
+    wide_difference_to_i128(
+        state.positive_low,
+        state.positive_middle,
+        state.positive_high,
+        state.negative_low,
+        state.negative_middle,
+        state.negative_high,
+    )
 }
 
 #[cfg(not(inventory_verus))]
