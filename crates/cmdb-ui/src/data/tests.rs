@@ -815,3 +815,31 @@ fn benchmark_filter_only_hides_prefixed_resource_segments_in_deployments() {
     assert!(!class.includes(EstateDisposition::Excluded, "customer"));
     assert!(super::RecordClass::Deployed.includes(deployed, "awsi-bench-123"));
 }
+
+#[test]
+fn summary_names_records_for_each_inventory_class() {
+    for (class, noun) in [
+        (RecordClass::All, "inventory record"),
+        (RecordClass::Deployed, "resource"),
+        (RecordClass::WithoutBenchmarks, "resource"),
+        (RecordClass::Excluded, "excluded record"),
+        (RecordClass::Unknown, "unclassified record"),
+    ] {
+        let mut data = Data::default();
+        data.set_filter(Filter {
+            class,
+            ..Filter::default()
+        });
+        for count in [0, 1, 5] {
+            data.set_counts(Counts {
+                resources: count,
+                ..Counts::default()
+            });
+            let suffix = if count == 1 { "" } else { "s" };
+            assert_eq!(
+                data.summary(),
+                format!("{count} {noun}{suffix} · 0 accounts · 0 Regions · 0 services")
+            );
+        }
+    }
+}
