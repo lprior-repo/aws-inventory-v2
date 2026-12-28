@@ -533,11 +533,35 @@ fn s3_files_mount_targets_expand_from_file_systems_never_from_access_points() ->
 }
 
 #[test]
-fn sagemaker_list_associations_enumerate_without_context_source_binding() -> TestResult {
+fn sagemaker_associations_expand_from_every_modeled_source_arn() -> TestResult {
     let policies = super::overlays()?;
     let associations = operation(&policies, "sagemaker", "ListAssociations")?;
-    assert_eq!(associations.class, Some(OverlayClass::Enumerate));
-    assert!(associations.bind.is_empty());
+    assert_eq!(associations.class, Some(OverlayClass::Expand));
+    assert_eq!(associations.bind.len(), 1);
+    assert!(associations.fixed.is_empty());
+    let parents = [
+        ("ListActions", "ActionArn"),
+        ("ListArtifacts", "ArtifactArn"),
+        ("ListContexts", "ContextArn"),
+        ("ListExperiments", "ExperimentArn"),
+        ("ListTrialComponents", "TrialComponentArn"),
+    ];
+    let mut alternatives = Vec::new();
+    for (name, field) in parents {
+        let parent = operation(&policies, "sagemaker", name)?;
+        let path = MemberPath::selected(field)?;
+        assert_eq!(parent.class, Some(OverlayClass::Enumerate));
+        assert_eq!(parent.identity, Some(Identity::Arn(path.clone())));
+        alternatives.push(overlay::BindingAlternative {
+            operation: OperationName::new(name)?,
+            source: ContextSource::SelectedItem,
+            path,
+        });
+    }
+    assert_eq!(
+        associations.bind.get(&MemberPath::selected("SourceArn")?),
+        Some(&Binding::FromAny(alternatives))
+    );
     assert_eq!(
         associations.identity,
         Some(Identity::Key(vec![

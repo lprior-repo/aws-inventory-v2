@@ -75,7 +75,14 @@ policies! {
             arn("ListArtifacts", "ArtifactSummaries", "ArtifactArn"),
             arn("ListContexts", "ContextSummaries", "ContextArn"),
             key("ListAssociations", "AssociationSummaries", &["SourceArn", "DestinationArn",
-                "AssociationType"]),
+                "AssociationType"])
+                .input(&[Input::AnyParent("SourceArn", &[
+                    ("ListActions", "ActionArn"),
+                    ("ListArtifacts", "ArtifactArn"),
+                    ("ListContexts", "ContextArn"),
+                    ("ListExperiments", "ExperimentArn"),
+                    ("ListTrialComponents", "TrialComponentArn"),
+                ])]),
             arn("ListAIBenchmarkJobs", "AIBenchmarkJobs", "AIBenchmarkJobArn"),
             arn("ListAIRecommendationJobs", "AIRecommendationJobs", "AIRecommendationJobArn"),
             arn("ListAIWorkloadConfigs", "AIWorkloadConfigs", "AIWorkloadConfigArn"),

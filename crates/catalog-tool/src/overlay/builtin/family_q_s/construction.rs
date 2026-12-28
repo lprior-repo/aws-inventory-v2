@@ -19,6 +19,7 @@ pub(super) enum Input {
     Account(&'static str),
     AccountList(&'static str),
     Parent(&'static str, &'static str, &'static str),
+    AnyParent(&'static str, &'static [(&'static str, &'static str)]),
     Context(&'static str, &'static str, &'static str),
     String(&'static str, &'static str),
     Timestamp(&'static str, i64, u32),
@@ -223,7 +224,7 @@ fn operation(spec: &Inventory) -> Result<(&'static str, OperationOverlay), NameE
         lowering::class(
             spec.input
                 .iter()
-                .any(|input| matches!(input, Input::Parent(..))),
+                .any(|input| matches!(input, Input::Parent(..) | Input::AnyParent(..))),
         ),
         spec.scope,
         spec.items,
@@ -279,6 +280,21 @@ fn bind_input(mut overlay: OperationOverlay, input: &Input) -> Result<OperationO
             let (member, binding) = lowering::from_entry(path, path, member, operation, source)?;
             overlay.bind.insert(member, binding);
         }
+        Input::AnyParent(member, parents) => {
+            let alternatives = parents
+                .iter()
+                .map(|(operation, source)| {
+                    Ok(crate::overlay::BindingAlternative {
+                        operation: OperationName::new(operation)?,
+                        source: ContextSource::SelectedItem,
+                        path: path(source)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, NameError>>()?;
+            overlay
+                .bind
+                .insert(path(member)?, Binding::FromAny(alternatives));
+        }
         Input::Context(member, operation, source) => {
             overlay.bind.insert(
                 path(member)?,
@@ -320,7 +336,11 @@ fn fixed_input(input: &Input) -> Result<Option<(&str, FixedValue)>, NameError> {
         Input::Filter(member, key, value, values) => {
             (*member, lowering::filter(key, value, values)?)
         }
-        Input::Account(_) | Input::AccountList(_) | Input::Parent(..) | Input::Context(..) => {
+        Input::Account(_)
+        | Input::AccountList(_)
+        | Input::Parent(..)
+        | Input::AnyParent(..)
+        | Input::Context(..) => {
             return Ok(None);
         }
     };
