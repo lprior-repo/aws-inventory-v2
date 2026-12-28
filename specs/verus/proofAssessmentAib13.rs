@@ -10,6 +10,8 @@ pub mod finance {
 }
 #[path = "../../crates/assessment/src/finance/account_allocation/decision.rs"]
 mod decision;
+#[path = "../../crates/assessment/src/finance/account_allocation/group.rs"]
+mod group;
 #[path = "../../crates/assessment/src/finance/account_allocation/verus_proofs.rs"]
 mod verus_proofs;
 

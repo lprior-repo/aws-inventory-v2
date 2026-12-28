@@ -17,6 +17,8 @@ pub use snapshot::{
 };
 #[path = "account_allocation/decision.rs"]
 mod decision;
+#[path = "account_allocation/group.rs"]
+mod group;
 pub use decision::AccountIdentity;
 #[cfg(inventory_verus)]
 #[path = "account_allocation/verus_proofs.rs"]
@@ -416,20 +418,7 @@ fn group_end<T>(
     start: usize,
     same_group: impl Fn(&T, &T) -> bool,
 ) -> Result<usize, AccountAllocationError> {
-    let first = items.get(start).ok_or(AccountAllocationError::Overflow)?;
-    let mut end = start
-        .checked_add(1)
-        .ok_or(AccountAllocationError::Overflow)?;
-    while end < items.len() {
-        let Some(next) = items.get(end) else {
-            break;
-        };
-        if !same_group(first, next) {
-            break;
-        }
-        end = end.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
-    }
-    Ok(end)
+    group::group_end(items, start, same_group).ok_or(AccountAllocationError::Overflow)
 }
 
 fn push_category<'data, 'source>(
