@@ -722,3 +722,36 @@ fn given_an_app_driven_selection_when_motion_is_on_then_a_frame_is_requested() {
     assert!(change_requests_frame(false, true));
     assert!(!change_requests_frame(true, true));
 }
+
+#[test]
+fn large_estate_sample_keeps_connected_nodes_and_leaves_full_map_intact() {
+    let limit = super::layout::SAMPLE_NODES;
+    let nodes: Vec<_> = (0..limit + 100)
+        .map(|n| row("AWS::S3::Bucket", &format!("bucket-{n}")))
+        .collect();
+    let edges: Vec<_> = nodes
+        .iter()
+        .skip(limit)
+        .zip(nodes.iter())
+        .map(|(from, to)| edge(from, to))
+        .collect();
+    let estate = Estate {
+        nodes: nodes.into(),
+        edges,
+        ..Estate::default()
+    };
+    let subset = super::sample_rows(&estate);
+    assert_eq!(subset.len(), limit);
+    assert_eq!(subset, super::sample_rows(&estate));
+    let keys: std::collections::HashSet<_> = subset.iter().map(|row| &row.key).collect();
+    assert_eq!(keys.len(), limit);
+    assert!(
+        estate
+            .edges
+            .iter()
+            .all(|link| { keys.contains(&link.from) && keys.contains(&link.to) })
+    );
+    let full = EstateModel::build(&estate);
+    assert_eq!(full.layout().node_count(), limit + 100);
+    assert_eq!(full.layout().dropped_nodes(), 0);
+}

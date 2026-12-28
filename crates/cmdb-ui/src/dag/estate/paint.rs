@@ -272,14 +272,15 @@ impl EstateMap {
                 continue;
             }
             let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
-            let screen = (f64::from(radius) * scale).max(2.0);
+            let dense = self.model.layout().node_count() > 5_000 && scale < 0.35;
+            let screen = (f64::from(radius) * scale).max(if dense { 1.15 } else { 2.0 });
             let out_of_scope = scope.is_some_and(|rank| self.model.rank(node) != rank);
             let alpha = if (hovering && !self.is_lit(node)) || out_of_scope {
                 DIM
             } else {
                 0.95
             };
-            if self.model.recently_changed(node) {
+            if !dense && self.model.recently_changed(node) {
                 self.circle(
                     cx,
                     centre,
@@ -393,7 +394,11 @@ impl EstateMap {
         self.order_labels();
         let home = self.home_view().scale.max(f32::EPSILON);
         let zoom = f64::from((self.view.scale / home).max(1.0));
-        let allowance = HOME_LABELS * zoom * zoom;
+        let allowance = if self.model.layout().node_count() > 5_000 && zoom < 1.4 {
+            0.0
+        } else {
+            HOME_LABELS * zoom * zoom
+        };
         let everyone = self.view.scale >= LABEL_SCALE;
         let focus = self.focus_active();
         let featured = [self.selected, self.hover];

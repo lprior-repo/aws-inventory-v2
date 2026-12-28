@@ -503,6 +503,11 @@ script_mod! {
                             SectionLabel{text: "RECORD CLASS"}
                             View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                View{width: 3 height: 18 class_all_mark := RailMark{}}
+                                class_all := FilterChip{text: "All records"}
+                            }
+                            View{
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 View{width: 3 height: 18 class_deployed_mark := RailMark{}}
                                 class_deployed := FilterChip{text: "Deployed"}
                             }
@@ -661,6 +666,7 @@ script_mod! {
                                     draw_text.text_style: theme.font_body_s
                                 }
                                 estate_open := mod.widgets.InspectorAction{visible: false text: "View relationships"}
+                                estate_limit := mod.widgets.InspectorAction{visible: false text: "12k view"}
                                 estate_fit := mod.widgets.InspectorAction{visible: false text: "Fit"}
                                 details_toggle := ViewTab{visible: false text: "Details"}
                                 export_csv := ViewTab{visible: false text: "Export CSV"}

@@ -150,6 +150,7 @@ impl Workspace {
                     use crate::data::RecordClass;
                     let class = match f.get(8).copied() {
                         None => Some(RecordClass::Deployed),
+                        Some("All records") => Some(RecordClass::All),
                         Some("Excluded") => Some(RecordClass::Excluded),
                         Some("Unclassified") => Some(RecordClass::Unknown),
                         _ => None,

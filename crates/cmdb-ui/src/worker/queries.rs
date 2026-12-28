@@ -88,7 +88,7 @@ pub(super) fn apply_refresh(
 }
 
 pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefresh, String> {
-    prepare_class(state, crate::data::RecordClass::Deployed).await
+    prepare_class(state, Filter::initial().class).await
 }
 
 pub(super) async fn prepare_class(
@@ -105,10 +105,16 @@ pub(super) async fn prepare_class(
             rows.replace_rows(snapshot.selected_rows);
             rows.class = class;
         }
+        let mut estate = snapshot.estate;
+        if class == crate::data::RecordClass::All {
+            estate.nodes = rows.shared_rows();
+            estate.excluded = 0;
+            estate.unclassified = 0;
+        }
         return Ok(PreparedRefresh::Reclassified(Box::new((
             rows,
             WorkerEvent::Estate {
-                estate: snapshot.estate,
+                estate,
                 error: None,
             },
         ))));
@@ -174,9 +180,18 @@ async fn reclassify(
     class: crate::data::RecordClass,
 ) -> Result<PreparedRefresh, String> {
     let mut deployed = Deployed::classify(snapshot, rule, revision).await?;
-    deployed.replace_rows(deployed.read_rows(snapshot).await?);
-    let (estate, error) = deployed.estate(snapshot).await;
-    deployed.select_class(snapshot, class).await?;
+    let (estate, error) = if class == crate::data::RecordClass::All {
+        deployed.select_class(snapshot, class).await?;
+        let (mut estate, error) = deployed.estate(snapshot).await;
+        estate.excluded = 0;
+        estate.unclassified = 0;
+        (estate, error)
+    } else {
+        deployed.replace_rows(deployed.read_rows(snapshot).await?);
+        let result = deployed.estate(snapshot).await;
+        deployed.select_class(snapshot, class).await?;
+        result
+    };
     if error.is_some() {
         deployed.invalidate_generation();
     }

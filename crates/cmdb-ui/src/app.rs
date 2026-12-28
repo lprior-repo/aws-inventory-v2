@@ -43,6 +43,8 @@ pub struct App {
     #[rust]
     view_mode: ViewMode,
     #[rust]
+    estate_sample: bool,
+    #[rust]
     window_width: f64,
     #[rust]
     window_height: f64,
@@ -281,7 +283,7 @@ impl App {
     }
 
     fn reset_filters(&mut self, cx: &mut Cx) {
-        let filter = Filter::default();
+        let filter = Filter::initial();
         self.sync_filter_inputs(cx, &filter);
         self.request_filter(cx, filter);
         self.set_changed_within(cx, ChangedWithin::Any);

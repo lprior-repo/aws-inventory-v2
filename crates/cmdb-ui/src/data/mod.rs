@@ -61,6 +61,7 @@ pub struct Estate {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RecordClass {
+    All,
     #[default]
     Deployed,
     Excluded,
@@ -70,18 +71,23 @@ pub enum RecordClass {
 impl RecordClass {
     pub fn label(&self) -> &'static str {
         match self {
+            Self::All => "All records",
             Self::Deployed => "Deployed",
             Self::Excluded => "Excluded",
             Self::Unknown => "Unclassified",
         }
     }
 
-    pub fn disposition(&self) -> inventory_assessment::evidence::estate::EstateDisposition {
+    pub fn includes(
+        self,
+        disposition: inventory_assessment::evidence::estate::EstateDisposition,
+    ) -> bool {
         use inventory_assessment::evidence::estate::EstateDisposition;
         match self {
-            Self::Deployed => EstateDisposition::Deployed,
-            Self::Excluded => EstateDisposition::Excluded,
-            Self::Unknown => EstateDisposition::Unknown,
+            Self::All => disposition != EstateDisposition::Unreadable,
+            Self::Deployed => disposition == EstateDisposition::Deployed,
+            Self::Excluded => disposition == EstateDisposition::Excluded,
+            Self::Unknown => disposition == EstateDisposition::Unknown,
         }
     }
 }
@@ -94,6 +100,16 @@ pub struct Filter {
     pub kind: Option<String>,
     pub query: String,
     pub tag: Option<inventory_read::model::TagFilter>,
+}
+
+impl Filter {
+    pub fn initial() -> Self {
+        let mut filter = Self::default();
+        if std::env::var("CMDB_UI_RECORDS").as_deref() == Ok("all") {
+            filter.class = RecordClass::All;
+        }
+        filter
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -631,7 +647,13 @@ impl Data {
         };
         let unfiltered = self.filter == Filter::default();
         let alternate = self.filter.class != RecordClass::Deployed;
-        let mut line = if alternate {
+        let mut line = if self.filter.class == RecordClass::All {
+            format!(
+                "{} of {} inventory records",
+                grouped(self.total_matching),
+                grouped(counts.resources)
+            )
+        } else if alternate {
             format!(
                 "{} of {} {} records",
                 grouped(self.total_matching),

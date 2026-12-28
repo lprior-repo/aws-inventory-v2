@@ -621,8 +621,16 @@ impl App {
             self.start_frame_recorder();
             self.start_frame_harness(cx);
             self.start_worker(cx);
-            if std::env::var("CMDB_UI_START_VIEW").as_deref() == Ok("overview") {
-                self.set_view_mode(cx, ViewMode::Overview);
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.apply_filter_result(cx, Filter::initial(), Ok(()));
+            }
+            match std::env::var("CMDB_UI_START_VIEW").as_deref() {
+                Ok("overview") => self.set_view_mode(cx, ViewMode::Overview),
+                Ok("estate-12k") => {
+                    self.estate_sample = true;
+                    self.set_view_mode(cx, ViewMode::Estate);
+                }
+                _ => {}
             }
         }
         if matches!(event, Event::Signal) {

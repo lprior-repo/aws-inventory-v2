@@ -152,6 +152,7 @@ script_mod! {
                     draw_text.color: mod.tokens.text
                     draw_text.text_style: theme.font_title_m
                 }
+                overview_all := ButtonFlatter{width: Fit height: 28 text: "All records"}
                 overview_deployed := ButtonFlatter{width: Fit height: 28 text: "Deployed"}
                 overview_excluded := ButtonFlatter{width: Fit height: 28 text: "Excluded"}
                 overview_unknown := ButtonFlatter{width: Fit height: 28 text: "Unclassified"}
@@ -159,7 +160,7 @@ script_mod! {
             }
             Label{
                 width: Fill height: Fit
-                text: "Choose a record class, then select a kind, account or region to open Inventory. Estate shows deployed resources."
+                text: "Choose a record class, then select a kind, account or region to open Inventory. Choose All records for the complete Estate map."
                 draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_body_s
             }

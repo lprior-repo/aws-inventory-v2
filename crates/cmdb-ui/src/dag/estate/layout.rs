@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 pub const DOT_RADIUS: f32 = 6.0;
 const HUB_GROWTH: f64 = 5.0;
 pub const DOT_GAP: f32 = 8.0;
-pub const MAX_ESTATE_NODES: usize = 5_000;
+pub const MAX_ESTATE_NODES: usize = 20_000;
+pub const SAMPLE_NODES: usize = 12_000;
 pub const PADDING: f32 = 36.0;
 pub const CAPTION_ROOM: f32 = 22.0;
 const LINK: f64 = 54.0;
@@ -340,7 +341,11 @@ impl EstateLayout {
         self.pair_checks = items
             .iter()
             .fold(0_usize, |sum, item| sum.saturating_add(item.checks));
-        let centres = pack(items.iter().map(|item| item.radius));
+        let centres = if self.radii.len() > 5_000 {
+            pack_large(items.iter().map(|item| item.radius).collect())
+        } else {
+            pack(items.iter().map(|item| item.radius))
+        };
         let count = self.radii.len();
         let mut points = vec![[0.0_f64; 2]; count];
         let (mut min_x, mut min_y) = (f64::MAX, f64::MAX);
@@ -840,6 +845,42 @@ fn recentre(points: &mut [[f64; 2]], radii: &[f64]) -> f64 {
         radius = radius.max(point[0].hypot(point[1]) + node_radius);
     }
     radius
+}
+
+fn pack_large(radii: Vec<f64>) -> Vec<[f64; 2]> {
+    let mut order: Vec<_> = radii.iter().copied().enumerate().collect();
+    order.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let area = radii
+        .iter()
+        .map(|radius| (2.0 * radius + PACK_GAP).powi(2))
+        .sum::<f64>();
+    let width = (area * ASPECT)
+        .sqrt()
+        .max(order.first().map_or(0.0, |(_, r)| 2.0 * r + PACK_GAP));
+    let mut centres = vec![[0.0; 2]; radii.len()];
+    let mut shelves: Vec<(f64, f64, f64)> = Vec::new();
+    let mut height = 0.0;
+    for (index, radius) in order {
+        let size = radius * 2.0 + PACK_GAP;
+        let shelf = shelves
+            .iter_mut()
+            .filter(|(_, _, x)| *x + size <= width)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let centre = if let Some((top, h, x)) = shelf {
+            let point = [*x + size / 2.0, *top + *h / 2.0];
+            *x += size;
+            point
+        } else {
+            shelves.push((height, size, size));
+            let point = [size / 2.0, height + size / 2.0];
+            height += size;
+            point
+        };
+        if let Some(place) = centres.get_mut(index) {
+            *place = centre;
+        }
+    }
+    centres
 }
 
 fn pack(radii: impl ExactSizeIterator<Item = f64>) -> Vec<[f64; 2]> {

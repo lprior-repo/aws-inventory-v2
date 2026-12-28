@@ -222,7 +222,7 @@ impl WorkerContext {
         let Some(refresh) = runtime.block_on(self.cancellation.run(prepare_refresh(state))) else {
             return false;
         };
-        self.accept_refresh(state, 0, Filter::default(), refresh)
+        self.accept_refresh(state, 0, Filter::initial(), refresh)
     }
 }
 

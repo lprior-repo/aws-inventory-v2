@@ -165,6 +165,22 @@ fn append_excluded(message: &mut String, excluded: u64) {
     }
 }
 
+fn sample_rows(estate: &Estate) -> Vec<crate::data::Row> {
+    let connected: std::collections::HashSet<_> =
+        estate.edges.iter().flat_map(|e| [&e.from, &e.to]).collect();
+    let mut rows: Vec<_> = estate.nodes.iter().collect();
+    rows.sort_by_cached_key(|row| {
+        (
+            !connected.contains(&row.key),
+            layout::fnv(row.key.as_bytes()),
+        )
+    });
+    rows.into_iter()
+        .take(layout::SAMPLE_NODES)
+        .cloned()
+        .collect()
+}
+
 fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
     match state {
         EstateState::Loading => "Loading estate…".to_owned(),
@@ -211,8 +227,20 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
 
 impl EstateMap {
     pub fn set_estate(&mut self, cx: &mut Cx, estate: &Estate, state: EstateState<'_>) -> bool {
+        self.set_display(cx, estate, state, false, false)
+    }
+
+    pub fn set_display(
+        &mut self,
+        cx: &mut Cx,
+        estate: &Estate,
+        state: EstateState<'_>,
+        all: bool,
+        sample: bool,
+    ) -> bool {
         self.message = estate_message(state, estate);
-        let fingerprint = model::fingerprint(estate);
+        let fingerprint =
+            model::fingerprint(estate) ^ (u64::from(sample) << 63) ^ (u64::from(all) << 62);
         if fingerprint == self.model.fingerprint() {
             self.redraw(cx);
             return false;
@@ -221,7 +249,22 @@ impl EstateMap {
             .selected
             .and_then(|node| self.model.key(node))
             .map(str::to_owned);
-        self.model = EstateModel::build_with_fingerprint(estate, fingerprint);
+        let display;
+        let input = if all || sample {
+            let mut view = Estate {
+                nodes: estate.nodes.clone(),
+                edges: estate.edges.clone(),
+                ..Estate::default()
+            };
+            if sample {
+                view.nodes = std::sync::Arc::new(sample_rows(estate));
+            }
+            display = view;
+            &display
+        } else {
+            estate
+        };
+        self.model = EstateModel::build_with_fingerprint(input, fingerprint);
         self.lit = vec![false; self.model.layout().node_count()];
         self.hover = None;
         self.hover_fade = Fade::default();

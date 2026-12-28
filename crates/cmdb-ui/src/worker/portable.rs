@@ -93,8 +93,7 @@ fn project(
             .try_reserve(1)
             .map_err(|_| PortableError::AllocationFailed)?;
         let record = estate_record(&selected);
-        if class != crate::data::RecordClass::Deployed && record.disposition == class.disposition()
-        {
+        if class != crate::data::RecordClass::Deployed && class.includes(record.disposition) {
             selected_rows
                 .try_reserve(1)
                 .map_err(|_| PortableError::AllocationFailed)?;

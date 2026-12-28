@@ -425,7 +425,11 @@ cargo run -p cmdb-ui -- --database-env INVENTORY_POSTGRES_URL
 
 `--database URL` takes the connection string directly, and `--database-env NAME` reads it from an environment variable. `--help` lists the remaining options.
 
-Set `CMDB_UI_START_VIEW=overview` to open the dashboard on launch. The default view is Inventory. Select a resource kind, region or account in Overview to drill down into Inventory. Return to Overview to narrow the selection further or use **Clear filters** to restore the full deployment view. Choose **Deployed**, **Excluded** or **Unclassified** in Overview or the Inventory sidebar. Search, facet filters and saved views keep the chosen class. Clear filters to return to Deployed. Excluded records include service defaults and supporting metadata. Unclassified records lack a deployment decision. The Estate map stays scoped to deployed resources. Collection status counts all stored records.
+Set `CMDB_UI_START_VIEW=overview` to open the dashboard on launch. The default view is Inventory. In Overview, select a resource kind, region or account to drill down. Search, facets and saved views keep the selected record class. **Clear filters** restores the startup class.
+
+Choose **All records** to include defaults, versions and unclassified records in Inventory and Estate. Set `CMDB_UI_RECORDS=all` to start there. The other choices are **Deployed** (the default), **Excluded** and **Unclassified**. These three choices retain the deployment map. Collection status counts every stored record, including unreadable records.
+
+The Estate map draws up to 20,000 nodes. In **All records**, choose **12k view** for a stable 12,000-node sample that prioritizes nodes with connections. **Show all** restores the full map up to the drawing limit. The sample only changes the map. Pair `CMDB_UI_START_VIEW=estate-12k` with `CMDB_UI_RECORDS=all` to launch directly into this view.
 
 The viewer also includes Estate, Ontology, Relationships, Configuration and Saved views.
 

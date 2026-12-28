@@ -106,7 +106,13 @@ impl FacetControls {
     }
 }
 
-pub(crate) const RECORD_CLASSES: [(&[LiveId], &[LiveId], &[LiveId], crate::data::RecordClass); 3] = [
+pub(crate) const RECORD_CLASSES: [(&[LiveId], &[LiveId], &[LiveId], crate::data::RecordClass); 4] = [
+    (
+        ids!(class_all),
+        ids!(class_all_mark),
+        ids!(overview_all),
+        crate::data::RecordClass::All,
+    ),
     (
         ids!(class_deployed),
         ids!(class_deployed_mark),
@@ -244,7 +250,7 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
             .as_ref()
             .is_some_and(|counts| counts.accounts > 1),
     );
-    let unfiltered = state.filter == Filter::default() && state.changed == ChangedWithin::Any;
+    let unfiltered = state.filter == Filter::initial() && state.changed == ChangedWithin::Any;
     for (button, mark, overview, class) in RECORD_CLASSES {
         let active = class == state.filter.class;
         set_chip_selection(ui.widget(cx, button), ui.widget(cx, mark), cx, active);

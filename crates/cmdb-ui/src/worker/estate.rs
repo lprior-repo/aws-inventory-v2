@@ -196,7 +196,7 @@ impl Deployed {
         self.keys = self
             .records
             .iter()
-            .filter(|r| r.disposition == class.disposition())
+            .filter(|r| class.includes(r.disposition))
             .map(|r| {
                 resource_key([&r.account, &r.region, &r.kind, &r.id]).map_err(|e| e.to_string())
             })
@@ -235,6 +235,10 @@ impl Deployed {
             rows.sort_unstable_by(compare);
         }
         Ok(rows)
+    }
+
+    pub(super) fn shared_rows(&self) -> std::sync::Arc<Vec<Row>> {
+        std::sync::Arc::clone(&self.rows)
     }
 
     pub(super) fn replace_rows(&mut self, rows: Vec<Row>) {

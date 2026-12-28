@@ -640,6 +640,7 @@ impl App {
             (ids!(estate_status), estate),
             (ids!(estate_open), estate),
             (ids!(estate_fit), estate),
+            (ids!(estate_limit), false),
         ] {
             self.ui.widget(cx, id).set_visible(cx, visible);
         }
@@ -692,7 +693,14 @@ impl App {
             state,
             EstateState::Ready | EstateState::ReadyWithUnverified { .. }
         );
-        map.set_estate(cx, table.estate(), state);
+        let all = table.filter().class == crate::data::RecordClass::All;
+        let can_sample =
+            all && table.estate().nodes.len() > crate::dag::estate::layout::SAMPLE_NODES;
+        let sample = can_sample && self.estate_sample;
+        let toggle = self.ui.button(cx, ids!(estate_limit));
+        toggle.set_visible(cx, can_sample && self.view_mode == ViewMode::Estate);
+        toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
+        map.set_display(cx, table.estate(), state, all, sample);
         map.reveal_scope();
         let selected = table.selected_row().map(|row| row.key);
         map.select_key(cx, selected.as_deref());
@@ -706,6 +714,18 @@ impl App {
                 table.estate(),
                 table.estate().edges_truncated || connections_error.is_some(),
             );
+            if all {
+                status = format!(
+                    "{} of {} nodes · {} connections{}",
+                    map.model().layout().node_count(),
+                    table.estate().nodes.len(),
+                    map.model().layout().edges().len(),
+                    if sample { " · sample" } else { "" }
+                );
+                if table.estate().edges_truncated || connections_error.is_some() {
+                    status.push_str(" · connections incomplete");
+                }
+            }
             if table.estate().excluded > 0 {
                 status.push_str(&format!(" · {} excluded", table.estate().excluded));
             }
@@ -802,6 +822,10 @@ impl App {
 
     fn handle_estate_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
+        if self.ui.button(cx, ids!(estate_limit)).clicked(actions) {
+            self.estate_sample = !self.estate_sample;
+            self.sync_estate_map(cx);
+        }
         if self.ui.button(cx, ids!(estate_fit)).clicked(actions)
             && let Some(mut map) = canvas.borrow_mut::<EstateMap>()
         {
@@ -937,6 +961,12 @@ impl App {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
         let map = canvas.borrow::<EstateMap>()?;
         let service = page_services(map.services(), map.chip_page()).get(index)?;
+        if self.filter(cx).class == crate::data::RecordClass::All {
+            return Some(format!(
+                "{} · {} records on the map",
+                service.name, service.count
+            ));
+        }
         let mut text = format!(
             "{} · {} deployed · {} excluded · {} unknown · {} unreadable",
             service.name, service.count, service.excluded, service.unknown, service.unreadable,
