@@ -1,3 +1,4 @@
+use crate::finance::account_allocation::exact_signed_sum;
 use crate::finance::annualized_cost::{
     Annualization, AnnualizationUnavailable, FxRate, ObservationWindow,
 };
@@ -248,36 +249,12 @@ impl<'key> FinanceAttributionReport<'key> {
             compute_totals.push(source_total);
         }
         compute_totals.sort_unstable_by_key(|total| total.currency);
-        let mut merged_compute_totals: Vec<FinanceComputeTotal> = reserved(compute_totals.len())?;
-        for total in compute_totals {
-            if let Some(last) = merged_compute_totals.last_mut()
-                && last.currency == total.currency
-            {
-                last.observed_lines =
-                    checked_report_count(last.observed_lines, total.observed_lines)?;
-                last.matched_lines = checked_report_count(last.matched_lines, total.matched_lines)?;
-                last.unresolved_lines =
-                    checked_report_count(last.unresolved_lines, total.unresolved_lines)?;
-                last.observed = last
-                    .observed
-                    .checked_add(total.observed)
-                    .ok_or_else(amount_overflow)?;
-                last.matched = last
-                    .matched
-                    .checked_add(total.matched)
-                    .ok_or_else(amount_overflow)?;
-                last.unresolved = last
-                    .unresolved
-                    .checked_add(total.unresolved)
-                    .ok_or_else(amount_overflow)?;
-                last.state = attribution_state_for(
-                    coverage.graph_coverage() == SnapshotCoverage::Complete,
-                    last.observed_lines,
-                    last.unresolved_lines,
-                );
-            } else {
-                merged_compute_totals.push(total);
-            }
+        let mut merged_compute_totals = reserved(compute_totals.len())?;
+        for group in compute_totals.chunk_by(|left, right| left.currency == right.currency) {
+            merged_compute_totals.push(merge_compute_currency(
+                group,
+                coverage.graph_coverage() == SnapshotCoverage::Complete,
+            )?);
         }
         let mut observed_lines = 0usize;
         let mut matched_lines = 0usize;
@@ -639,6 +616,38 @@ fn append_compute_source_file(
     Ok(())
 }
 
+fn merge_compute_currency(
+    group: &[FinanceComputeTotal],
+    complete_graph: bool,
+) -> Result<FinanceComputeTotal, FinanceAttributionReportError> {
+    let first = group.first().ok_or_else(inconsistent_source)?;
+    if group.len() > crate::finance::cur_line::MAX_CUR_BATCH_ROWS {
+        return Err(inconsistent_source());
+    }
+    let observed_lines = group.iter().try_fold(0, |sum, total| {
+        checked_report_count(sum, total.observed_lines)
+    })?;
+    let matched_lines = group.iter().try_fold(0, |sum, total| {
+        checked_report_count(sum, total.matched_lines)
+    })?;
+    let unresolved_lines = group.iter().try_fold(0, |sum, total| {
+        checked_report_count(sum, total.unresolved_lines)
+    })?;
+    Ok(FinanceComputeTotal {
+        currency: first.currency,
+        state: attribution_state_for(complete_graph, observed_lines, unresolved_lines),
+        observed_lines,
+        matched_lines,
+        unresolved_lines,
+        observed: exact_signed_sum(group.iter().map(|total| total.observed))
+            .ok_or_else(amount_overflow)?,
+        matched: exact_signed_sum(group.iter().map(|total| total.matched))
+            .ok_or_else(amount_overflow)?,
+        unresolved: exact_signed_sum(group.iter().map(|total| total.unresolved))
+            .ok_or_else(amount_overflow)?,
+    })
+}
+
 fn reserved<T>(capacity: usize) -> Result<Vec<T>, FinanceAttributionReportError> {
     crate::try_vec_exact(
         capacity,
@@ -660,4 +669,44 @@ fn amount_overflow() -> FinanceAttributionReportError {
 
 fn report_error(kind: FinanceAttributionReportErrorKind) -> FinanceAttributionReportError {
     FinanceAttributionReportError { kind }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AttributionCoverageState, FinanceAttributionReportError, FinanceComputeTotal, merge_compute_currency};
+
+    fn total(amount: i128) -> FinanceComputeTotal {
+        FinanceComputeTotal {
+            currency: *b"USD",
+            state: AttributionCoverageState::Unknown,
+            observed_lines: 1,
+            matched_lines: 0,
+            unresolved_lines: 1,
+            observed: amount,
+            matched: 0,
+            unresolved: amount,
+        }
+    }
+
+    #[test]
+    fn compute_currency_total_is_independent_of_signed_prefix_order()
+        -> Result<(), FinanceAttributionReportError>
+    {
+        let max = i128::MAX;
+        for amounts in [
+            [max, 1, -max],
+            [max, -max, 1],
+            [1, max, -max],
+            [1, -max, max],
+            [-max, max, 1],
+            [-max, 1, max],
+        ] {
+            let group = amounts.map(total);
+            let merged = merge_compute_currency(&group, true)?;
+            assert_eq!((merged.observed, merged.matched, merged.unresolved), (1, 0, 1));
+            assert_eq!((merged.observed_lines, merged.matched_lines, merged.unresolved_lines), (3, 0, 3));
+        }
+        assert!(merge_compute_currency(&[total(max), total(1)], true).is_err());
+        Ok(())
+    }
 }
