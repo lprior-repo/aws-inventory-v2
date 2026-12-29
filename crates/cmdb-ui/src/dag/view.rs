@@ -16,12 +16,8 @@ pub const LARGE_LABEL_FIT_SCALE: f32 = 0.6;
 pub const GRID_FIT_MAX_SCALE: f32 = 1.25;
 
 fn bounded_max_scale(max_scale: f32) -> f32 {
-    if !max_scale.is_finite() {
-        if max_scale.is_sign_negative() {
-            MIN_SCALE
-        } else {
-            MAX_SCALE
-        }
+    if max_scale.is_nan() {
+        MAX_SCALE
     } else {
         max_scale.clamp(MIN_SCALE, MAX_SCALE)
     }
@@ -334,6 +330,8 @@ mod tests {
         let bounds = [0.0, 0.0, 200.0, 100.0];
         for (cap, expected) in [
             (f32::NAN, super::MAX_SCALE),
+            (f32::from_bits(0x7fc0_0000), super::MAX_SCALE),
+            (f32::from_bits(0xffc0_0000), super::MAX_SCALE),
             (f32::INFINITY, super::MAX_SCALE),
             (f32::NEG_INFINITY, super::MIN_SCALE),
         ] {
