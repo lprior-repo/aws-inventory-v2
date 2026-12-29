@@ -53,10 +53,16 @@ pub(crate) fn sync(
                 let noun = if count == 1 { "edge" } else { "edges" };
                 filter_status = format!(" · showing {count} matching {noun}");
             }
-            (
-                neighborhood.as_ref(),
-                format!("{source} · {}", table.graph_status()),
-            )
+            let status = if explored.is_some() {
+                crate::data::graph_display_status(
+                    neighborhood.as_ref(),
+                    None,
+                    selected.is_some(),
+                )
+            } else {
+                table.graph_status()
+            };
+            (neighborhood.as_ref(), format!("{source} · {status}"))
         }
     };
     let show_tags = filtered.is_none();
@@ -262,6 +268,36 @@ mod tests {
                 "PostgreSQL · Select a resource to expand its graph neighbors"
             );
             assert_eq!(dag(&ui, &mut cx, |dag| dag.node_count())?, 0);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn sync_reports_the_supplied_graph_instead_of_stale_table_status() -> TestResult {
+        supervised(|| {
+            let (mut cx, ui) = view()?;
+            with_table(&ui, &mut cx, |table, cx| {
+                table.apply_graph(cx, Graph::default(), Some("fixture outage".into()));
+            })?;
+            let graph = chain();
+            let marks = Marks::default();
+            sync(
+                &ui,
+                &mut cx,
+                "PostgreSQL",
+                None,
+                Direction::All,
+                Some(Explored {
+                    graph: &graph,
+                    marks: &marks,
+                    keep_camera: false,
+                    stack: Some("a".into()),
+                }),
+            );
+            assert_eq!(
+                counts(&ui, &mut cx),
+                "PostgreSQL · 3 nodes · 2 relationships · model(2)"
+            );
             Ok(())
         })
     }
