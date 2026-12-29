@@ -119,7 +119,11 @@ impl App {
                     self.drill_gesture.state = State::Idle;
                 }
             }
-            Event::Scroll(_) | Event::WindowLostFocus(_) | Event::MouseLeave(_) | Event::KeyDown(_) | Event::Pause => {
+            Event::Scroll(_)
+            | Event::WindowLostFocus(_)
+            | Event::MouseLeave(_)
+            | Event::KeyDown(_)
+            | Event::Pause => {
                 self.drill_gesture.state = State::Idle;
             }
             _ => {}
@@ -137,7 +141,9 @@ impl App {
         if !inspect && (self.view_mode != ViewMode::Table || m.button != MouseButton::PRIMARY) {
             return false;
         }
-        let Some(target) = self.drill_target(cx, m.abs) else { return false };
+        let Some(target) = self.drill_target(cx, m.abs) else {
+            return false;
+        };
         let press = Press {
             target,
             position: m.abs,
@@ -161,7 +167,8 @@ impl App {
         let State::Down(press, intent) = std::mem::take(&mut self.drill_gesture.state) else {
             return false;
         };
-        if press.button != m.button
+        if self.ui.menu_layer(cx, ids!(menus)).is_open()
+            || press.button != m.button
             || !press.contains(m.window_id, m.abs)
             || self.drill_target(cx, m.abs).as_ref() != Some(&press.target)
         {
@@ -182,13 +189,17 @@ impl App {
         if self.palette_open(cx) || !self.deployment_scope(cx) {
             return None;
         }
-        if matches!(self.view_mode, ViewMode::Table | ViewMode::Graph | ViewMode::Estate)
-            && !self.sql_action.is_open()
+        if matches!(
+            self.view_mode,
+            ViewMode::Table | ViewMode::Graph | ViewMode::Estate
+        ) && !self.sql_action.is_open()
             && self.ui.widget(cx, ids!(inspector_rail)).visible()
-            && [ids!(detail_name_block), ids!(detail_id)].into_iter().any(|id| {
-                let area = self.ui.widget(cx, id).area();
-                area.is_valid(cx) && area.clipped_rect(cx).contains(abs)
-            })
+            && [ids!(detail_name_block), ids!(detail_id)]
+                .into_iter()
+                .any(|id| {
+                    let area = self.ui.widget(cx, id).area();
+                    area.is_valid(cx) && area.clipped_rect(cx).contains(abs)
+                })
         {
             return self.selected_row(cx).map(|row| Target::Resource(row.key));
         }
@@ -224,7 +235,8 @@ impl App {
     }
 
     fn deployment_scope(&self, cx: &mut Cx) -> bool {
-        self.table(cx).borrow::<ResourceTable>()
+        self.table(cx)
+            .borrow::<ResourceTable>()
             .is_some_and(|table| table.record_class().is_deployment_scope())
     }
 
@@ -235,10 +247,17 @@ impl App {
             return None;
         }
         if self.view_mode == ViewMode::Table {
-            if !table.can_drill() { return None; }
+            if !table.can_drill() {
+                return None;
+            }
             return table.display_rows().find(|row| row.key == key).cloned();
         }
-        table.estate().nodes.iter().find(|row| row.key == key).cloned()
+        table
+            .estate()
+            .nodes
+            .iter()
+            .find(|row| row.key == key)
+            .cloned()
     }
 
     fn open_drill_target(&mut self, cx: &mut Cx, key: String, intent: Intent, point: Vec2d) {
@@ -246,7 +265,9 @@ impl App {
             self.open_tag(cx, tag);
             return;
         }
-        let Some(row) = self.deployed_target(cx, &key) else { return };
+        let Some(row) = self.deployed_target(cx, &key) else {
+            return;
+        };
         if matches!(intent, Intent::Inspect) {
             self.show_resource_menu(cx, &row, point);
         } else {
@@ -255,11 +276,16 @@ impl App {
     }
 
     pub(super) fn open_selected_menu(&mut self, cx: &mut Cx) {
-        if !matches!(self.view_mode, ViewMode::Table | ViewMode::Graph) || self.sql_action.is_open() {
+        if !matches!(self.view_mode, ViewMode::Table | ViewMode::Graph) || self.sql_action.is_open()
+        {
             return;
         }
-        let Some(row) = self.selected_row(cx) else { return };
-        let point = self.table(cx).borrow::<ResourceTable>()
+        let Some(row) = self.selected_row(cx) else {
+            return;
+        };
+        let point = self
+            .table(cx)
+            .borrow::<ResourceTable>()
             .filter(|_| self.view_mode == ViewMode::Table)
             .and_then(|table| table.selected_anchor(cx))
             .unwrap_or_else(|| dvec2(self.window_width / 2.0, self.window_height / 2.0));
@@ -285,24 +311,36 @@ impl App {
             class: self.filter(cx).class,
         });
         self.ui.menu_layer(cx, ids!(menus)).open(
-            cx, live_id!(resource_actions), items,
-            Rect { pos: point, size: dvec2(0.0, 0.0) }, MenuPlace::At,
+            cx,
+            live_id!(resource_actions),
+            items,
+            Rect {
+                pos: point,
+                size: dvec2(0.0, 0.0),
+            },
+            MenuPlace::At,
         );
     }
 
     pub(super) fn handle_resource_menu(&mut self, cx: &mut Cx, actions: &Actions) -> bool {
         let owner = live_id!(resource_actions);
         let Some(action) = menu_picked(actions, owner) else {
-            if menu_actions(actions).any(|a| matches!(a, MenuAction::Closed { owner: id } if *id == owner)) {
+            if menu_actions(actions)
+                .any(|a| matches!(a, MenuAction::Closed { owner: id } if *id == owner))
+            {
                 self.resource_menu = None;
             }
             return false;
         };
-        let Some(menu) = self.resource_menu.take() else { return true };
+        let Some(menu) = self.resource_menu.take() else {
+            return true;
+        };
         if self.view_mode != menu.mode || self.filter(cx).class != menu.class {
             return true;
         }
-        let Some(row) = self.deployed_target(cx, &menu.key) else { return true };
+        let Some(row) = self.deployed_target(cx, &menu.key) else {
+            return true;
+        };
         if action == live_id!(inspect_resource) {
             self.set_changed_within(cx, ChangedWithin::Any);
             self.open_inventory_filter(
@@ -330,7 +368,8 @@ impl App {
     }
 
     fn select_target(&mut self, cx: &mut Cx, row: crate::data::Row) -> bool {
-        self.selected_row(cx).is_some_and(|selected| selected.key == row.key)
+        self.selected_row(cx)
+            .is_some_and(|selected| selected.key == row.key)
             || self.request_selection(cx, row)
     }
 

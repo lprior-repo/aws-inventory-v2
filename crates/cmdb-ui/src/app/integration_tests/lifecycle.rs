@@ -243,15 +243,22 @@ fn given_lost_graph_endpoint_when_snapshot_follows_failure_then_offline_survives
             ..crate::data::Filter::default()
         })?;
         let batch = refresh_batch(worker)?;
-        let terminal = batch
+        let mut terminal = batch
             .iter()
             .filter(|event| !matches!(event, WorkerEvent::GraphStatus { .. }));
-        assert_eq!(
-            terminal
-                .map(|event| matches!(event, WorkerEvent::Snapshot { .. }))
-                .collect::<Vec<_>>(),
-            vec![false, true]
-        );
+        assert!(matches!(terminal.next(), Some(WorkerEvent::Graph { .. })));
+        assert!(matches!(
+            terminal.next(),
+            Some(WorkerEvent::Snapshot {
+                total: 0,
+                error: None,
+                ..
+            })
+        ));
+        if let Some(event) = terminal.next() {
+            assert!(matches!(event, WorkerEvent::Estate { error: None, .. }));
+        }
+        assert!(terminal.next().is_none());
         for event in batch {
             app.apply_worker_event(&mut cx, event);
         }

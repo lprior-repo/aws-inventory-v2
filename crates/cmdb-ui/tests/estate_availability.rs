@@ -12,7 +12,6 @@
     clippy::let_underscore_must_use,
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
-
 #![cfg(target_os = "linux")]
 
 #[path = "../../inventory-read/tests/postgres_support/mod.rs"]
@@ -119,6 +118,8 @@ async fn run_offscreen(
         .env("INVENTORY_POSTGRES_URL", fixture.url())
         .env("XDG_STATE_HOME", temp.path())
         .env("MAKEPAD_HAL_BACKEND", "offscreen")
+        .env("CMDB_UI_RECORDS", "checks")
+        .env("CMDB_UI_START_VIEW", "inventory")
         .env("MAKEPAD_HAL_SCRIPT", &steps)
         .env("MAKEPAD_HAL_FIRST_FRAME_S", "30")
         .env("MAKEPAD_HAL_STEP_TIMEOUT_MS", "15000")

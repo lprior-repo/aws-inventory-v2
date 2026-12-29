@@ -63,7 +63,10 @@ impl AdaptiveConcurrency {
             .ok();
         admitted.map(|_| {
             let epoch = self.epoch.load(Ordering::Acquire);
-            ConcurrencyPermit { controller: self, epoch }
+            ConcurrencyPermit {
+                controller: self,
+                epoch,
+            }
         })
     }
 
@@ -90,10 +93,12 @@ impl AdaptiveConcurrency {
                 in_flight
             };
             let candidate = throttle_target(base);
-            match self
-                .target
-                .compare_exchange(current, candidate, Ordering::AcqRel, Ordering::Acquire)
-            {
+            match self.target.compare_exchange(
+                current,
+                candidate,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
                 Ok(_) => break,
                 Err(observed) => current = observed,
             }

@@ -155,9 +155,18 @@ impl FalkorDb {
         .map_err(|_| GraphError::Timeout)?
     }
 
-    async fn apply_replacement(&self, key: &NodeKey, query: String) -> Result<(), GraphError> {
+    async fn apply_replacement(
+        &self,
+        key: &NodeKey,
+        plan: cypher::Replacement<'_>,
+    ) -> Result<(), GraphError> {
+        let count = plan.count();
+        let query = plan.finish()?;
         let reply = self.request(&query).await?;
-        response::replacement_owner(&reply, key)
+        if response::replacement_owner(&reply, key)? != count {
+            return Err(GraphError::Response);
+        }
+        Ok(())
     }
 }
 
@@ -227,8 +236,8 @@ impl GraphBackend for FalkorDb {
     }
 
     async fn replace_edges(&self, key: &NodeKey, edges: &[EdgeRow]) -> Result<(), GraphError> {
-        let query = cypher::Replacement::new(key).stage(edges)?.finish()?;
-        self.apply_replacement(key, query).await
+        self.apply_replacement(key, cypher::Replacement::new(key).stage(edges)?)
+            .await
     }
 
     async fn replace_edges_paged<Pages, E>(&self, key: &NodeKey, pages: Pages) -> Result<(), E>
@@ -242,9 +251,7 @@ impl GraphBackend for FalkorDb {
                 std::future::ready(plan.stage(&page).map_err(E::from))
             })
             .await?;
-        self.apply_replacement(key, plan.finish()?)
-            .await
-            .map_err(E::from)
+        self.apply_replacement(key, plan).await.map_err(E::from)
     }
 
     async fn clear(&self) -> Result<(), GraphError> {

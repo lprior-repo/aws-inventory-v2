@@ -1,3 +1,7 @@
+#[path = "iam/network.rs"]
+mod network;
+#[path = "iam/services.rs"]
+mod services;
 #[path = "iam/trust.rs"]
 mod trust;
 
@@ -241,22 +245,25 @@ pub fn iam_edges<'a>(
         if row.kind == VERSION && row.id.ends_with(":$LATEST") {
             continue;
         }
-        if !matches!(
-            row.kind,
-            ACCOUNT
-                | ASSIGNMENT
-                | PERMISSION_SET
-                | ROLE
-                | USER
-                | POLICY
-                | PROFILE
-                | INSTANCE
-                | FUNCTION
-                | ALIAS
-                | VERSION
-                | SUBSCRIPTION
-                | FLOW_LOG
-        ) {
+        if !network::relevant(row.kind)
+            && !services::relevant(row.kind)
+            && !matches!(
+                row.kind,
+                ACCOUNT
+                    | ASSIGNMENT
+                    | PERMISSION_SET
+                    | ROLE
+                    | USER
+                    | POLICY
+                    | PROFILE
+                    | INSTANCE
+                    | FUNCTION
+                    | ALIAS
+                    | VERSION
+                    | SUBSCRIPTION
+                    | FLOW_LOG
+            )
+        {
             continue;
         }
         let key = [row.account, row.region, row.kind, row.id];
@@ -374,7 +381,10 @@ pub fn iam_edges<'a>(
                     }
                 }
                 if let Some(boundary) = fields.child("PermissionsBoundary")
-                    && boundary.matches_optional_text("PermissionsBoundaryType", "PermissionsBoundaryPolicy")
+                    && matches!(
+                        boundary.lookup("PermissionsBoundaryType"),
+                        Some(None | Some(ValueRef::Text("Policy" | "PermissionsBoundaryPolicy")))
+                    )
                     && let Some(policy) = boundary.text("PermissionsBoundaryArn")
                     && let Some((target, _)) = global(POLICY, policy)
                     && iam_partition(key) == iam_partition(target)
@@ -425,6 +435,8 @@ pub fn iam_edges<'a>(
             }
         }
     }
+    services::append(&records, &mut edges);
+    network::append(&records, &mut edges);
     edges
 }
 

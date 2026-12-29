@@ -46,10 +46,13 @@ fn ontology_examples_can_open_outside_the_filtered_page_by_full_identity() {
     let visible = row("222222222222", "AWS::IAM::Role", "provisioner");
     let mut data = Data::default();
     data.replace_page(vec![visible], 1, false);
-    data.set_estate(Estate {
-        nodes: std::sync::Arc::new(vec![hidden.clone()]),
-        ..Estate::default()
-    }, None);
+    data.set_estate(
+        Estate {
+            nodes: std::sync::Arc::new(vec![hidden.clone()]),
+            ..Estate::default()
+        },
+        None,
+    );
     let mut endpoint = inventory_read::model::GraphNode {
         account: hidden.account.clone(),
         region: hidden.region.clone(),

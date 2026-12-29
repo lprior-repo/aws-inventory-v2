@@ -534,6 +534,9 @@ impl AppMain for App {
         if self.shutting_down {
             return;
         }
+        if self.drill_event(cx, event) {
+            return;
+        }
         if let Event::KeyDown(key) = event
             && key.key_code == KeyCode::F10
             && key.modifiers.shift
@@ -541,9 +544,6 @@ impl AppMain for App {
             if !self.palette_open(cx) && !self.ui.menu_layer(cx, ids!(menus)).is_open() {
                 self.open_selected_menu(cx);
             }
-            return;
-        }
-        if self.drill_event(cx, event) {
             return;
         }
         self.prepare_event(cx, event);
@@ -706,13 +706,14 @@ impl App {
             if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
                 table.apply_filter_result(cx, Filter::initial(), Ok(()));
             }
-            match std::env::var("CMDB_UI_START_VIEW").as_deref() {
-                Ok("overview") => self.set_view_mode(cx, ViewMode::Overview),
-                Ok("estate-12k") => {
+            match crate::data::start_view() {
+                crate::data::StartView::Overview => self.set_view_mode(cx, ViewMode::Overview),
+                crate::data::StartView::Estate => self.set_view_mode(cx, ViewMode::Estate),
+                crate::data::StartView::EstateSample => {
                     self.estate_sample = true;
                     self.set_view_mode(cx, ViewMode::Estate);
                 }
-                _ => {}
+                crate::data::StartView::Inventory => {}
             }
         }
         if matches!(event, Event::Signal) {

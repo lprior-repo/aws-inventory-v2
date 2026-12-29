@@ -31,7 +31,13 @@ fn row_point(app: &App, cx: &mut Cx, id: &str) -> TestResult<Vec2d> {
 }
 
 fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
-    wait_for(app, cx, |app, cx| status(app, cx) == "2 deployed")?;
+    let deployed_only = crate::data::deployed_only();
+    let (initial, filtered) = if deployed_only {
+        ("2 deployed", "1 of 2 deployed")
+    } else {
+        ("2 deployed · 1 excluded", "1 of 2 deployed · 1 excluded")
+    };
+    wait_for(app, cx, |app, cx| status(app, cx) == initial)?;
     let before = selected(app, cx).ok_or("no initial selection")?;
     let target = match before.id.as_str() {
         "alpha" => "beta",
@@ -54,8 +60,7 @@ fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
     };
     assert_eq!(app.filter(cx), expected);
     wait_for(app, cx, |app, cx| {
-        status(app, cx) == "1 of 2 deployed"
-            && selected(app, cx).is_some_and(|row| row.id == target)
+        status(app, cx) == filtered && selected(app, cx).is_some_and(|row| row.id == target)
     })?;
     assert!(!app.ui.menu_layer(cx, ids!(menus)).is_open());
     app.open_inventory_filter(
@@ -65,6 +70,14 @@ fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
             ..Filter::default()
         },
     );
+    if deployed_only {
+        assert_eq!(app.filter(cx), expected);
+        assert_eq!(status(app, cx), filtered);
+        assert!(selected(app, cx).is_some_and(|row| row.id == target));
+        assert!(app.resource_menu.is_none());
+        assert!(!app.ui.menu_layer(cx, ids!(menus)).is_open());
+        return Ok(());
+    }
     wait_for(app, cx, |app, cx| {
         selected(app, cx).is_some_and(|row| row.id == "excluded")
     })?;

@@ -54,6 +54,7 @@ fn configure_startup(cx: &mut Cx) {
         Ok(Command::Run(config)) => {
             use makepad_widgets::makepad_draw::text::fonts::{GlyphRendering, set_glyph_rendering};
             set_glyph_rendering(cx, GlyphRendering::Hybrid);
+            data::configure_native_workspace();
             cli::set_startup_config(config);
         }
         Ok(Command::Help) => {

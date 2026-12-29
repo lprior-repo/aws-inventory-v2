@@ -20,14 +20,20 @@ fn offset(index: usize, total: usize) -> f64 {
 }
 
 pub(super) fn plan(graph: &DagGraph) -> Vec<Lane> {
-    let Some(center) = graph.kind_center() else { return Vec::new() };
+    let Some(center) = graph.kind_center() else {
+        return Vec::new();
+    };
     let left = graph.nodes().len().saturating_sub(1).div_ceil(2);
     let mut sides = [BTreeMap::<usize, Vec<usize>>::new(), BTreeMap::new()];
     for (index, edge) in graph.edges().iter().enumerate() {
         if edge.from == edge.to || (edge.from != center && edge.to != center) {
             continue;
         }
-        let other = if edge.from == center { edge.to } else { edge.from };
+        let other = if edge.from == center {
+            edge.to
+        } else {
+            edge.from
+        };
         let position = other.saturating_sub(usize::from(other > center));
         if let Some(side) = sides.get_mut(usize::from(position >= left)) {
             side.entry(other).or_default().push(index);
@@ -43,9 +49,15 @@ pub(super) fn plan(graph: &DagGraph) -> Vec<Lane> {
                 let outer = offset(position, group.len());
                 if let Some((lane, edge)) = lanes.get_mut(slot).zip(graph.edges().get(slot)) {
                     *lane = if edge.from == center {
-                        Lane { start: inner, end: outer }
+                        Lane {
+                            start: inner,
+                            end: outer,
+                        }
                     } else {
-                        Lane { start: outer, end: inner }
+                        Lane {
+                            start: outer,
+                            end: inner,
+                        }
                     };
                 }
             }
@@ -56,7 +68,12 @@ pub(super) fn plan(graph: &DagGraph) -> Vec<Lane> {
 }
 
 impl DagView {
-    pub(super) fn routed_anchors(&self, source: usize, from: LayoutRect, to: LayoutRect) -> (DVec2, DVec2, bool, f64) {
+    pub(super) fn routed_anchors(
+        &self,
+        source: usize,
+        from: LayoutRect,
+        to: LayoutRect,
+    ) -> (DVec2, DVec2, bool, f64) {
         let (mut start, mut end, forward, bend) = self.edge_anchors(from, to);
         if let Some(lane) = self.lanes.get(source) {
             let scale = f64::from(self.view.scale);
@@ -80,11 +97,18 @@ mod tests {
         }
         graph.set_grid_layout(true);
         graph.center_kind("role");
-        for (from, to, name) in [(0,1,"Attached"),(0,1,"Boundary"),(1,0,"Trust"),(2,1,"Assumes")] {
-            assert!(graph.add_relationship_edge(from,to,name.into(),String::new()));
+        for (from, to, name) in [
+            (0, 1, "Attached"),
+            (0, 1, "Boundary"),
+            (1, 0, "Trust"),
+            (2, 1, "Assumes"),
+        ] {
+            assert!(graph.add_relationship_edge(from, to, name.into(), String::new()));
         }
         let result = plan(&graph);
-        let [first, second, reverse, single] = result.as_slice() else {return Err("missing lane")};
+        let [first, second, reverse, single] = result.as_slice() else {
+            return Err("missing lane");
+        };
         assert!(first.start < second.start && second.start < reverse.end);
         assert!(first.end < second.end && second.end < reverse.start);
         assert_eq!(single, &Lane::default());

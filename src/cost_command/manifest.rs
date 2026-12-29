@@ -27,7 +27,8 @@ pub fn metadata_dir(period: &str) -> Result<String, Refusal> {
 }
 
 pub(super) fn is_manifest_name(name: &std::ffi::OsStr) -> bool {
-    name.as_encoded_bytes().ends_with(MANIFEST_SUFFIX.as_bytes())
+    name.as_encoded_bytes()
+        .ends_with(MANIFEST_SUFFIX.as_bytes())
 }
 
 pub fn select_manifest<'a>(names: &'a [String], period: &str) -> Result<&'a str, Refusal> {

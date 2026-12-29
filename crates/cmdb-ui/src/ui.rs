@@ -896,8 +896,6 @@ script_mod! {
                                             explore_retry := mod.widgets.InspectorAction{text: "Retry" visible: false}
                                             explore_status := Label{
                                                 width: Fill height: Fit
-                                                max_lines: 1
-                                                text_overflow: Ellipsis
                                                 text: ""
                                                 draw_text.color: mod.tokens.text_secondary
                                                 draw_text.text_style: theme.font_body_s

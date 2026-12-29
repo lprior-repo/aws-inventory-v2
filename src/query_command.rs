@@ -331,7 +331,10 @@ fn render_list(
             let question = Question::ALL
                 .into_iter()
                 .find(|question| question.id_value(subject) == query.id().get());
-            entries.push(query_summary(&query, question.map(|question| (subject, question))));
+            entries.push(query_summary(
+                &query,
+                question.map(|question| (subject, question)),
+            ));
         }
     }
     let output = serde_json::to_string_pretty(&json!({"queries": entries}))?;

@@ -65,13 +65,21 @@ pub(crate) fn string_window<const CTL: bool>(p: &[u8; 32]) -> (u32, u32, u32) {
     } else {
         invalid_text(bytes)
     };
-    (mask(matching(bytes, b'"')), mask(matching(bytes, b'\\')), mask(bad))
+    (
+        mask(matching(bytes, b'"')),
+        mask(matching(bytes, b'\\')),
+        mask(bad),
+    )
 }
 
 #[inline]
 pub(crate) fn lt_amp(p: &[u8; 32]) -> (u32, u32, u32) {
     let bytes = u8x32::new(*p);
-    (mask(matching(bytes, b'<')), mask(matching(bytes, b'&')), mask(invalid_text(bytes)))
+    (
+        mask(matching(bytes, b'<')),
+        mask(matching(bytes, b'&')),
+        mask(invalid_text(bytes)),
+    )
 }
 
 #[inline]
@@ -107,9 +115,22 @@ mod tests {
             assert_eq!(actual.ctl, bits(|c| c < 0x20));
             assert_eq!(actual.bad, bits(|c| c >= 128 || c == 0));
             let p = block.first_chunk::<32>().unwrap_or(&[0; 32]);
-            assert_eq!(name_end(p), bits(|c| c <= 32 || matches!(c, b'>' | b'/')) as u32);
-            assert_eq!(lt_amp(p), (bits(|c| c == b'<') as u32, bits(|c| c == b'&') as u32, actual.bad as u32));
-            assert_eq!(json_special(p), (actual.quote | actual.backslash | actual.bad | actual.ctl) as u32);
+            assert_eq!(
+                name_end(p),
+                bits(|c| c <= 32 || matches!(c, b'>' | b'/')) as u32
+            );
+            assert_eq!(
+                lt_amp(p),
+                (
+                    bits(|c| c == b'<') as u32,
+                    bits(|c| c == b'&') as u32,
+                    actual.bad as u32
+                )
+            );
+            assert_eq!(
+                json_special(p),
+                (actual.quote | actual.backslash | actual.bad | actual.ctl) as u32
+            );
         }
     }
 }

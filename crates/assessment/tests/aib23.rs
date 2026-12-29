@@ -12,7 +12,6 @@
     clippy::let_underscore_must_use,
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
-
 #![allow(clippy::expect_used, clippy::indexing_slicing)]
 
 use inventory_assessment::finance::bedrock_spend::{

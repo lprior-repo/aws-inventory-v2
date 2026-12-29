@@ -52,11 +52,7 @@ impl PacingState {
         };
     }
 
-    pub(super) fn apply_hint(
-        &mut self,
-        hint: RetryAfter,
-        now: Instant,
-    ) {
+    pub(super) fn apply_hint(&mut self, hint: RetryAfter, now: Instant) {
         let delay = match hint {
             RetryAfter::Delay(delay) => delay.min(Duration::from_millis(MAX_RETRY_AFTER_MS)),
             RetryAfter::Excessive => Duration::from_millis(MAX_RETRY_AFTER_MS),

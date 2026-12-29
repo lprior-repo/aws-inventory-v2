@@ -39,7 +39,7 @@ async fn maximum_width_2000_edge_replacement_emits_only_bounded_queries() -> Tes
         error.to_string(),
         "graph traversal or page limit is invalid"
     );
-    let reply = peer::rows(&[vec![crate::encoding::digest(&key)?]]);
+    let reply = peer::confirmed(&crate::encoding::digest(&key)?, edges.len());
     let peer = peer::Peer::start(move |query| {
         if matches!(query, cypher::RESOURCE_INDEX | cypher::TAG_INDEX) {
             Ok(peer::empty())
@@ -72,7 +72,7 @@ async fn maximum_width_2000_edge_replacement_emits_only_bounded_queries() -> Tes
     assert_eq!(
         queries
             .iter()
-            .map(|query| query.matches("FOREACH").count())
+            .map(|query| query.matches(" END | MERGE ").count())
             .collect::<Vec<_>>(),
         vec![1]
     );
@@ -119,7 +119,7 @@ async fn mixed_relation_replacement_writes_once_with_one_clause_per_label_and_di
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let reply = peer::rows(&[vec![crate::encoding::digest(&key)?]]);
+    let reply = peer::confirmed(&crate::encoding::digest(&key)?, edges.len());
     let peer = peer::Peer::start(move |query| {
         if matches!(query, cypher::RESOURCE_INDEX | cypher::TAG_INDEX) {
             Ok(peer::empty())
@@ -135,12 +135,38 @@ async fn mixed_relation_replacement_writes_once_with_one_clause_per_label_and_di
     assert_eq!(queries.len(), 3);
     let query = queries.last().ok_or("missing replacement")?;
     assert_eq!(query.matches("DELETE old").count(), 1);
-    assert_eq!(query.matches(" UNWIND ").count(), 2);
+    assert_eq!(query.matches(" UNWIND ").count(), 4);
+    assert_eq!(query.matches(" END | MERGE ").count(), 2);
+    assert_eq!(query.matches("found+count(peer)").count(), 2);
     for label in ["FIRST", "SECOND"] {
         assert!(query.contains(&format!("[:`{label}`")));
     }
     for edge in &edges {
         assert!(query.contains(edge.provenance.as_str()));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn bulk_replacement_needs_confirmation_for_the_entire_set() -> TestResult {
+    let (key, edges) = maximum_edges()?;
+    let digest = crate::encoding::digest(&key)?;
+    for reply in [
+        peer::rows(&[vec![digest.clone()]]),
+        peer::confirmed(&digest, 1),
+    ] {
+        let peer = peer::Peer::start(move |query| match query {
+            cypher::RESOURCE_INDEX | cypher::TAG_INDEX => Ok(peer::empty()),
+            _ => Ok(reply.clone()),
+        })?;
+        let graph = FalkorDb::connect(&peer.endpoint, "unconfirmed")?;
+        graph.claim_projection(1).await?;
+        assert!(matches!(
+            graph.replace_edges(&key, &edges).await,
+            Err(crate::GraphError::Response)
+        ));
+        drop(graph);
+        assert_eq!(peer.finish().await?.len(), 3);
     }
     Ok(())
 }

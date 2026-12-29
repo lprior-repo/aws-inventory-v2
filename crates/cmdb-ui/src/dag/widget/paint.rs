@@ -171,9 +171,15 @@ impl DagView {
                 .node(edge.to)
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
             let chosen = self.selected_edge == Some(slot);
-            let highlighted = self.highlight_pair == Some((edge.from, edge.to)) && (center.is_none() || self.selected_edge.is_none());
-            let accent_neighbor = selected_neighbor.or(self.hover).is_some_and(|node| Some(node) != center && (node == edge.from || node == edge.to));
-            let color = if chosen || highlighted || (center.is_some() && accent_neighbor && self.selected_edge.is_none()) {
+            let highlighted = self.highlight_pair == Some((edge.from, edge.to))
+                && (center.is_none() || self.selected_edge.is_none());
+            let accent_neighbor = selected_neighbor
+                .or(self.hover)
+                .is_some_and(|node| Some(node) != center && (node == edge.from || node == edge.to));
+            let color = if chosen
+                || highlighted
+                || (center.is_some() && accent_neighbor && self.selected_edge.is_none())
+            {
                 AMBER
             } else if center == Some(edge.to) {
                 0x49c8bb
@@ -198,7 +204,14 @@ impl DagView {
             };
             let grid = self.graph.grid_layout();
             let alpha = if center.is_some() && !chosen && !highlighted {
-                alpha * if self.selected_edge.is_some() {0.35} else if accent_neighbor {1.0} else {0.82}
+                alpha
+                    * if self.selected_edge.is_some() {
+                        0.35
+                    } else if accent_neighbor {
+                        1.0
+                    } else {
+                        0.82
+                    }
             } else if grid && quiet {
                 alpha * 0.60
             } else if quiet {
@@ -209,7 +222,11 @@ impl DagView {
                 alpha
             };
             let line_width = if center.is_some() {
-                if chosen || highlighted || accent_neighbor { 2.8 } else { 1.8 }
+                if chosen || highlighted || accent_neighbor {
+                    2.8
+                } else {
+                    1.8
+                }
             } else if grid && quiet {
                 1.3
             } else if grid && emphasized {

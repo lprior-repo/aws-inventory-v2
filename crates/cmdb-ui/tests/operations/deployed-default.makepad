@@ -1,0 +1,13 @@
+wait_frame
+wait_gpu
+expect_text path=overview_total "2,986"
+expect_text path=overview_deployed "✓ Deployed"
+snapshot deployed-default-overview
+click path=table_tab
+expect_text path=table_status "2,986 deployed"
+expect_text path=class_deployed "Deployed"
+snapshot deployed-default-inventory
+click path=estate_tab
+expect_text path=estate_tags "Shared tags"
+expect_text path=estate_service_page "1–12 of 23"
+snapshot deployed-default-estate

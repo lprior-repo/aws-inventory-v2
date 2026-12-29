@@ -353,12 +353,16 @@ impl DagView {
         self.lanes = lanes::plan(&graph);
         self.relation_chips.clear();
         self.relationship_labels = if graph.kind_center().is_some() {
-            graph.edges().iter().map(|edge| EdgeLabel {
-                from: edge.from,
-                to: edge.to,
-                text: edge.relation.clone(),
-                anchor: super::relations::LabelAnchor::Middle,
-            }).collect()
+            graph
+                .edges()
+                .iter()
+                .map(|edge| EdgeLabel {
+                    from: edge.from,
+                    to: edge.to,
+                    text: edge.relation.clone(),
+                    anchor: super::relations::LabelAnchor::Middle,
+                })
+                .collect()
         } else if mode.relationships() {
             relation_labels(&graph, &vec![true; graph.nodes().len()])
         } else {
@@ -485,11 +489,16 @@ impl DagView {
         if let Some(slot) = self.chip_at(abs) {
             return Some(slot);
         }
-        let curves = self.dag.edges().iter().enumerate().filter_map(|(slot, edge)| {
-            let (from, to) = (self.dag.rect(edge.from)?, self.dag.rect(edge.to)?);
-            let (start, end, _, bend) = self.routed_anchors(edge.source, from, to);
-            Some((slot, edge_hit::curve(start, end, bend)))
-        });
+        let curves = self
+            .dag
+            .edges()
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, edge)| {
+                let (from, to) = (self.dag.rect(edge.from)?, self.dag.rect(edge.to)?);
+                let (start, end, _, bend) = self.routed_anchors(edge.source, from, to);
+                Some((slot, edge_hit::curve(start, end, bend)))
+            });
         edge_hit::nearest(abs, curves, 6.0)
     }
 

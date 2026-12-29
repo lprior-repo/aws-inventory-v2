@@ -95,7 +95,21 @@ fn partial_input_stays_partial_even_without_matches() {
 fn visited_matches_an_ordered_set_on_both_sides_of_the_mask() {
     let mut actual = Visited::default();
     let mut expected = BTreeSet::new();
-    let limits = [usize::MAX, 0, 1, 31, 32, 63, 64, 65, 127, 128, 255, 256, usize::MAX];
+    let limits = [
+        usize::MAX,
+        0,
+        1,
+        31,
+        32,
+        63,
+        64,
+        65,
+        127,
+        128,
+        255,
+        256,
+        usize::MAX,
+    ];
     for slot in limits.into_iter().chain(0..512).chain((0..512).rev()) {
         assert_eq!(actual.is_empty(), expected.is_empty());
         assert_eq!(actual.insert(slot), expected.insert(slot), "slot {slot}");
@@ -104,8 +118,11 @@ fn visited_matches_an_ordered_set_on_both_sides_of_the_mask() {
 
 #[test]
 fn high_cardinality_tags_deduplicate_exact_keys_across_rows_and_leave_anonymous_rows_distinct() {
-    let values: Vec<_> = (0..131).map(|i|format!("T={i}")).collect();
-    let tags: Vec<_> = values.iter().map(|value| ("Owner", value.as_str())).collect();
+    let values: Vec<_> = (0..131).map(|i| format!("T={i}")).collect();
+    let tags: Vec<_> = values
+        .iter()
+        .map(|value| ("Owner", value.as_str()))
+        .collect();
     let rows = [
         Resource("first", &tags, Coverage::Complete),
         Resource("first", &tags, Coverage::Complete),
@@ -113,15 +130,31 @@ fn high_cardinality_tags_deduplicate_exact_keys_across_rows_and_leave_anonymous_
         Resource("", &tags, Coverage::Complete),
         Resource("", &tags, Coverage::Complete),
     ];
-    let exact = Limits { nodes: 135, memberships: 524 };
+    let exact = Limits {
+        nodes: 135,
+        memberships: 524,
+    };
     let all = project(&rows, "", exact);
     assert_eq!(all.coverage, Coverage::Complete);
     assert_eq!(all.nodes.len(), exact.nodes);
     assert_eq!(all.memberships.len(), exact.memberships);
     for value in &values {
-        assert_eq!(all.memberships.iter().filter(|entry| entry.tag.value == value).count(), 4);
+        assert_eq!(
+            all.memberships
+                .iter()
+                .filter(|entry| entry.tag.value == value)
+                .count(),
+            4
+        );
     }
-    let partial = project(&rows, "", Limits {memberships: 523, ..exact});
+    let partial = project(
+        &rows,
+        "",
+        Limits {
+            memberships: 523,
+            ..exact
+        },
+    );
     assert_eq!(partial.coverage, Coverage::Partial);
     assert_eq!(partial.memberships.len(), 523);
 }

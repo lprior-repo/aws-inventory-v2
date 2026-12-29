@@ -12,7 +12,7 @@ async fn given_agreement_search_when_fake_transport_pages_then_required_filter_s
             respond(wire, resumed)
         })
         .await?;
-    assert_eq!(seen.get("SearchAgreements"), Some(&4));
+    assert_eq!(seen.get("SearchAgreements"), Some(&8));
     assert_agreements(&scenario).await?;
     assert_complete(&scenario).await
 }
@@ -30,7 +30,7 @@ async fn given_empty_agreement_search_when_fake_transport_returns_no_matches_the
             Ok(json!({"agreementViewSummaries":[]}))
         })
         .await?;
-    assert_eq!(seen.get("SearchAgreements"), Some(&2));
+    assert_eq!(seen.get("SearchAgreements"), Some(&4));
     scenario
         .assert_ids_at("AWS::ApiOnly::MarketplaceAgreement", "global", vec![])
         .await?;
@@ -38,11 +38,11 @@ async fn given_empty_agreement_search_when_fake_transport_returns_no_matches_the
 }
 
 fn respond(wire: &http::Request<bytes::Bytes>, resumed: bool) -> TestResult<Json> {
-    let party = assert_input(wire, resumed)?;
-    let id = format!("{party}-{}", if resumed { "two" } else { "one" });
+    let branch = assert_input(wire, resumed)?;
+    let id = format!("{branch}-{}", if resumed { "two" } else { "one" });
     let mut response = json!({"agreementViewSummaries":[{"agreementId":id}]});
     if !resumed {
-        response["nextToken"] = json!(format!("{party}-next"));
+        response["nextToken"] = json!(format!("{branch}-next"));
     }
     Ok(response)
 }
@@ -53,10 +53,14 @@ async fn assert_agreements(scenario: &Scenario<'_, '_>) -> TestResult {
             "AWS::ApiOnly::MarketplaceAgreement",
             "global",
             [
-                "Acceptor-one",
-                "Acceptor-two",
-                "Proposer-one",
-                "Proposer-two",
+                "PurchaseAgreement-Acceptor-one",
+                "PurchaseAgreement-Acceptor-two",
+                "PurchaseAgreement-Proposer-one",
+                "PurchaseAgreement-Proposer-two",
+                "PrincipalPurchaseAgreement-Acceptor-one",
+                "PrincipalPurchaseAgreement-Acceptor-two",
+                "PrincipalPurchaseAgreement-Proposer-one",
+                "PrincipalPurchaseAgreement-Proposer-two",
             ]
             .map(str::to_owned)
             .into(),
@@ -95,11 +99,11 @@ async fn seeded<'a, 'catalog>(
 
 async fn assert_complete(scenario: &Scenario<'_, '_>) -> TestResult {
     let summary = scenario.store.sweep_summary(&scenario.sweep).await?;
-    assert_eq!((summary.complete_scopes, summary.failed_scopes), (2, 0));
+    assert_eq!((summary.complete_scopes, summary.failed_scopes), (4, 0));
     Ok(())
 }
 
-fn assert_input(wire: &http::Request<bytes::Bytes>, resumed: bool) -> TestResult<&'static str> {
+fn assert_input(wire: &http::Request<bytes::Bytes>, resumed: bool) -> TestResult<String> {
     assert_eq!(wire.method(), http::Method::POST);
     assert_eq!(
         wire.uri().path(),
@@ -115,15 +119,21 @@ fn assert_input(wire: &http::Request<bytes::Bytes>, resumed: bool) -> TestResult
         Some("Proposer") => "Proposer",
         _ => return Err("invalid or missing agreement party filter".into()),
     };
+    let agreement = match actual.pointer("/filters/0/values/0").and_then(Json::as_str) {
+        Some("PurchaseAgreement") => "PurchaseAgreement",
+        Some("PrincipalPurchaseAgreement") => "PrincipalPurchaseAgreement",
+        _ => return Err("invalid or missing agreement type filter".into()),
+    };
+    let branch = format!("{agreement}-{party}");
     let mut expected = json!({"maxResults":50,"filters":[
-        {"name":"AgreementType","values":["PurchaseAgreement"]},
+        {"name":"AgreementType","values":[agreement]},
         {"name":"PartyType","values":[party]}
     ]});
     if resumed {
-        expected["nextToken"] = json!(format!("{party}-next"));
+        expected["nextToken"] = json!(format!("{branch}-next"));
     }
     assert_eq!(actual, expected);
-    Ok(party)
+    Ok(branch)
 }
 
 fn decode_input(body: &[u8]) -> TestResult<Json> {

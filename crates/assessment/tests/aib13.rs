@@ -1430,9 +1430,18 @@ fn external_account_charges_reject_inconsistent_billing_periods() {
     impossible_month.month = 13;
 
     for inconsistent in [
-        wrong_month, wrong_year, wrong_raw, invalid_raw, blank_raw, impossible_month,
+        wrong_month,
+        wrong_year,
+        wrong_raw,
+        invalid_raw,
+        blank_raw,
+        impossible_month,
     ] {
-        assert_eq!(charge(inconsistent), Err(AccountAllocationError::InvalidBillingPeriod), "inconsistent period accepted: {inconsistent:?}");
+        assert_eq!(
+            charge(inconsistent),
+            Err(AccountAllocationError::InvalidBillingPeriod),
+            "inconsistent period accepted: {inconsistent:?}"
+        );
     }
 }
 

@@ -361,10 +361,21 @@ impl<'a, const SIMD: bool> XmlCursor<'a, SIMD> {
         }
         loop {
             let section = text_section(self.b, lt)?;
-            if self.b.get(section.end..).is_some_and(|rest| rest.starts_with(b"</")) {
+            if self
+                .b
+                .get(section.end..)
+                .is_some_and(|rest| rest.starts_with(b"</"))
+            {
                 close(self, section.end)?;
-                if lt == start && let Some(content) = section.content {
-                    return text_span(content.start, content.end, Kind::Str, span_bad::<false>(&self.b[content]));
+                if lt == start
+                    && let Some(content) = section.content
+                {
+                    return text_span(
+                        content.start,
+                        content.end,
+                        Kind::Str,
+                        span_bad::<false>(&self.b[content]),
+                    );
                 }
                 return text_span(start, section.end, Kind::StrEsc, true);
             }
@@ -843,13 +854,20 @@ mod tests {
     }
 
     #[test]
-    fn cdata_is_literal_while_adjacent_entities_are_decoded() -> Result<(), Box<dyn std::error::Error>> {
+    fn cdata_is_literal_while_adjacent_entities_are_decoded()
+    -> Result<(), Box<dyn std::error::Error>> {
         for (body, expected) in [
-            ("<![CDATA[<inner> &amp; \"x\" </T>]]>", "<inner> &amp; \"x\" </T>"),
+            (
+                "<![CDATA[<inner> &amp; \"x\" </T>]]>",
+                "<inner> &amp; \"x\" </T>",
+            ),
             ("α&amp;<![CDATA[ &lt; ]]>&#x1F642;", "α& &lt; 🙂"),
             ("<![CDATA[]]>", ""),
             ("<![CDATA[a]]><![CDATA[b]]>c", "abc"),
-            ("before<!--skip--><?thing test?><![CDATA[<]]>after", "before<after"),
+            (
+                "before<!--skip--><?thing test?><![CDATA[<]]>after",
+                "before<after",
+            ),
         ] {
             for pad in [0, 1, 22, 31, 32, 63, 128] {
                 let prefix = "x".repeat(pad);
@@ -864,11 +882,23 @@ mod tests {
 
     #[test]
     fn cdata_does_not_hide_errors_or_create_phantom_children() -> Result<(), DecodeError> {
-        for doc in ["<T><![CDATA[x</T>", "<T><![CDATA[x]]></Z>", "<T>a<inner/></T>", "<T><!DOCTYPE x></T>"] {
+        for doc in [
+            "<T><![CDATA[x</T>",
+            "<T><![CDATA[x]]></Z>",
+            "<T>a<inner/></T>",
+            "<T><!DOCTYPE x></T>",
+        ] {
             for vector in [false, true] {
                 let mut c = XmlCursor::<true>::new(doc.as_bytes());
                 let t = c.root()?;
-                assert!(if vector { c.text_fixed(t, b"</T>") } else { c.text(t) }.is_err());
+                assert!(
+                    if vector {
+                        c.text_fixed(t, b"</T>")
+                    } else {
+                        c.text(t)
+                    }
+                    .is_err()
+                );
             }
         }
         let doc = b"<R><A><![CDATA[</A><B/>]]></A><C/></R>";
@@ -879,7 +909,10 @@ mod tests {
 
     #[test]
     fn cdata_in_scalar_values_is_concatenated() -> Result<(), DecodeError> {
-        for (doc, expected) in [("<T>1<![CDATA[23]]></T>", "123"), ("<T><![CDATA[tr]]>ue</T>", "true")] {
+        for (doc, expected) in [
+            ("<T>1<![CDATA[23]]></T>", "123"),
+            ("<T><![CDATA[tr]]>ue</T>", "true"),
+        ] {
             let mut c = XmlCursor::<false>::new(doc.as_bytes());
             let tag = c.root()?;
             let value = c.text(tag)?;

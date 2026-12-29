@@ -1170,7 +1170,9 @@ fn given_a_refresh_abandoned_after_classifying_when_refreshed_again_then_the_est
 fn filter_reuses_the_loaded_snapshot_until_an_explicit_refresh() -> TestResult {
     supervised_async(|| async {
         let fixture = Fixture::new().await?;
-        fixture.commit("seed", ACCOUNT, REGION, &[("shared","first")], &[], 1).await?;
+        fixture
+            .commit("seed", ACCOUNT, REGION, &[("shared", "first")], &[], 1)
+            .await?;
         let worker = DataWorker::start(
             WorkerConfig {
                 database: Some(fixture.url().to_owned()),
@@ -1184,8 +1186,20 @@ fn filter_reuses_the_loaded_snapshot_until_an_explicit_refresh() -> TestResult {
         let (initial, error) = estate(&worker).await?;
         assert_eq!(error, None);
         assert_eq!(initial.nodes.len(), 1);
-        fixture.commit("update", ACCOUNT, REGION, &[("shared","first"),("fresh","second")], &[], 2).await?;
-        let filter = Filter { query: "second".into(), ..Filter::default() };
+        fixture
+            .commit(
+                "update",
+                ACCOUNT,
+                REGION,
+                &[("shared", "first"), ("fresh", "second")],
+                &[],
+                2,
+            )
+            .await?;
+        let filter = Filter {
+            query: "second".into(),
+            ..Filter::default()
+        };
         worker.filter_rows(filter.clone())?;
         let (_, filtered, total) = snapshot(&worker).await?;
         assert_eq!(total, 0);

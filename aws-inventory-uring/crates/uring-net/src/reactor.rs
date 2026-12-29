@@ -108,13 +108,19 @@ pub struct BufferIoError {
 
 impl From<IoError> for BufferIoError {
     fn from(error: IoError) -> Self {
-        Self { buffer: None, error }
+        Self {
+            buffer: None,
+            error,
+        }
     }
 }
 
 impl From<(OwnedBuf, IoError)> for BufferIoError {
     fn from((buffer, error): (OwnedBuf, IoError)) -> Self {
-        Self { buffer: Some(buffer), error }
+        Self {
+            buffer: Some(buffer),
+            error,
+        }
     }
 }
 
@@ -1377,7 +1383,9 @@ impl UringSocket {
                 break;
             };
             buf.extend_from_slice(chunk)?;
-            buf = self.send_all(reactor, buf).map_err(|failure| failure.error)?;
+            buf = self
+                .send_all(reactor, buf)
+                .map_err(|failure| failure.error)?;
             data = data.get(chunk_len..).unwrap_or(&[]);
         }
         Ok(())
@@ -1405,10 +1413,18 @@ impl UringSocket {
     }
 
     #[cfg(any(target_os = "linux", windows, test))]
-    fn receive_result(completion: Result<Completion, IoError>) -> Result<(OwnedBuf, usize), BufferIoError> {
+    fn receive_result(
+        completion: Result<Completion, IoError>,
+    ) -> Result<(OwnedBuf, usize), BufferIoError> {
         match completion?.kind {
-            CompletionKind::Recv { buf, result: Ok(n), .. } => Ok((buf, n)),
-            CompletionKind::Recv { buf, result: Err(error), .. } => Err((buf, error).into()),
+            CompletionKind::Recv {
+                buf, result: Ok(n), ..
+            } => Ok((buf, n)),
+            CompletionKind::Recv {
+                buf,
+                result: Err(error),
+                ..
+            } => Err((buf, error).into()),
             _ => Err(IoError::Closed.into()),
         }
     }
@@ -1422,8 +1438,6 @@ impl UringSocket {
             _ => Ok(()),
         }
     }
-
-
 }
 
 #[cfg(target_os = "linux")]
@@ -1639,13 +1653,17 @@ mod tests {
     }
 
     #[test]
-    fn failed_submission_keeps_the_original_bytes_without_allocating_another_buffer() -> Result<(), IoError> {
+    fn failed_submission_keeps_the_original_bytes_without_allocating_another_buffer()
+    -> Result<(), IoError> {
         let pool = BufPool::new(BufPoolConfig::new(1, 64).with_page_align(false))?;
         let mut buf = pool.acquire()?;
         buf.extend_from_slice(b"original")?;
         let failure = BufferIoError::from((buf, IoError::RingFull));
         assert!(matches!(failure.error, IoError::RingFull));
-        assert_eq!(failure.buffer.as_ref().map(OwnedBuf::as_slice), Some(b"original".as_slice()));
+        assert_eq!(
+            failure.buffer.as_ref().map(OwnedBuf::as_slice),
+            Some(b"original".as_slice())
+        );
         Ok(())
     }
 
@@ -1658,8 +1676,13 @@ mod tests {
 
     #[test]
     fn failed_receive_wait_cannot_manufacture_a_buffer_or_end_of_stream() {
-        assert!(matches!(UringSocket::receive_result(Err(IoError::Cancelled)),
-            Err(BufferIoError { buffer: None, error: IoError::Cancelled })));
+        assert!(matches!(
+            UringSocket::receive_result(Err(IoError::Cancelled)),
+            Err(BufferIoError {
+                buffer: None,
+                error: IoError::Cancelled
+            })
+        ));
     }
 
     #[test]

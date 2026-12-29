@@ -362,7 +362,7 @@ fn folded_incoming_fan_fits_after_panel_opens_and_keeps_camera_on_expansion()
 #[test]
 fn parallel_policy_chips_and_curves_target_the_exact_relation_in_both_directions()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crate::dag::graph::{DagGraph,NodeKind};
+    use crate::dag::graph::{DagGraph, NodeKind};
     let (mut cx, root) = dag_widget();
     let mut graph = DagGraph::default();
     graph.set_grid_layout(true);
@@ -370,7 +370,11 @@ fn parallel_policy_chips_and_curves_target_the_exact_relation_in_both_directions
         graph.add_node(NodeKind::Other, key, key);
     }
     graph.center_kind("role");
-    for (from, to, caption) in [(0, 2, "Attached to · 16"), (0, 2, "Boundary for · 14"), (2, 1, "Uses · 2")] {
+    for (from, to, caption) in [
+        (0, 2, "Attached to · 16"),
+        (0, 2, "Boundary for · 14"),
+        (2, 1, "Uses · 2"),
+    ] {
         graph.add_relationship_edge(from, to, caption.into(), String::new());
     }
     {
@@ -390,7 +394,7 @@ fn parallel_policy_chips_and_curves_target_the_exact_relation_in_both_directions
             let start = dag.dag.rect(edge.from).ok_or("missing source")?;
             let end = dag.dag.rect(edge.to).ok_or("missing end")?;
             let (from, to, _, _) = dag.routed_anchors(edge.source, start, end);
-            assert_eq!(dag.edge_at((from + to)*0.5), Some(slot));
+            assert_eq!(dag.edge_at((from + to) * 0.5), Some(slot));
         }
     }
     Ok(())

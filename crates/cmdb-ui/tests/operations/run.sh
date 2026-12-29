@@ -9,6 +9,8 @@ harness_bin=${INVENTORY_HARNESS_BIN:-$default_bin_dir/inventory-harness}
 artifacts=$(mktemp -d "${CMDB_OPERATIONS_ARTIFACTS:-${TMPDIR:-/tmp}}/cmdb-operations.XXXXXXXX")
 
 export XDG_STATE_HOME="$artifacts/state"
+export CMDB_UI_RECORDS=checks
+export CMDB_UI_START_VIEW=inventory
 export MAKEPAD_HAL_BACKEND="${MAKEPAD_HAL_BACKEND:-offscreen}"
 export MAKEPAD_HAL_SNAPSHOTS="$artifacts/snapshots"
 export MAKEPAD_HAL_FIRST_FRAME_S="${MAKEPAD_HAL_FIRST_FRAME_S:-35}"
@@ -85,9 +87,15 @@ done
     set -euo pipefail
     psql -v ON_ERROR_STOP=1 -v items=60 -v dense_map=off -f "$1/fixture.sql" > "$2/ontology-fixture.log"
     psql -v ON_ERROR_STOP=1 -f "$1/ontology.sql" > "$2/ontology-data.log"
-    for scenario in ontology ontology-schema ontology-tour; do
+    for scenario in deployed-default deployed-estate raw-records ontology ontology-schema ontology-tour; do
         log="$2/$scenario.log"
-        if ! MAKEPAD_HAL_SCRIPT="$2/$scenario.makepad" "$3" \
+        launch=("$3")
+        case "$scenario" in
+            deployed-default) launch=(env -u CMDB_UI_RECORDS -u CMDB_UI_START_VIEW "$3") ;;
+            deployed-estate) launch=(env CMDB_UI_RECORDS=deployed-only CMDB_UI_START_VIEW=estate "$3") ;;
+            raw-records) launch=(env -u CMDB_UI_START_VIEW CMDB_UI_RECORDS=all "$3") ;;
+        esac
+        if ! MAKEPAD_HAL_SCRIPT="$2/$scenario.makepad" "${launch[@]}" \
             --database-env INVENTORY_POSTGRES_URL > "$log" 2>&1; then
             tail -n 40 "$log" >&2
             exit 1
@@ -118,6 +126,19 @@ done
     fi
     printf "estate-scope: %s\n" "$result"
 ' bash "$fixture" "$artifacts" "$ui_bin"
+
+for surface in overview inventory; do
+    snapshot="$MAKEPAD_HAL_SNAPSHOTS/deployed-default-$surface.txt"
+    if [[ ! -s "$snapshot" ]] || grep -Eq 'button "(✓ )?(All records|Excluded|Unclassified)"' "$snapshot"; then
+        echo "Expected deployed-only controls on $surface" >&2
+        exit 1
+    fi
+done
+
+if grep -Eq 'button "(12k view|Show all)"' "$MAKEPAD_HAL_SNAPSHOTS/deployed-direct-estate.txt"; then
+    echo "Deployed Estate should use the full map" >&2
+    exit 1
+fi
 
 map_snapshot="$artifacts/snapshots/connection-map-focus.txt"
 if grep -En 'static_text "(ACCOUNTS|Resource explorer)"' "$map_snapshot"; then

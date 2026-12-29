@@ -19,7 +19,11 @@ pub(super) fn dependencies(estate: &Estate) -> (OntologyModel, Directory) {
         relation: &edge.label,
         source: &edge.provenance,
     });
-    let coverage = if estate.edges_truncated { Coverage::Partial } else { Coverage::Complete };
+    let coverage = if estate.edges_truncated {
+        Coverage::Partial
+    } else {
+        Coverage::Complete
+    };
     Directory::dependencies(&estate.nodes, edges, coverage)
 }
 
@@ -64,7 +68,12 @@ mod tests {
         assert_eq!(model.kinds.len(), 3);
         assert_eq!(model.edges_scanned, 3);
         assert_eq!(model.relations.len(), 2);
-        assert!(model.relations.iter().all(|relation| directory.pairs(relation).len() == relation.count));
+        assert!(
+            model
+                .relations
+                .iter()
+                .all(|relation| directory.pairs(relation).len() == relation.count)
+        );
         assert_eq!(
             model.relations.iter().map(|r| r.count).collect::<Vec<_>>(),
             [2, 1]

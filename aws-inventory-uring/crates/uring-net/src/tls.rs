@@ -224,7 +224,8 @@ fn native_store_error(
     first_error: Option<String>,
 ) -> Option<String> {
     (native_roots && roots.is_empty()).then(|| {
-        first_error.unwrap_or_else(|| "native certificate store contains no usable roots".to_owned())
+        first_error
+            .unwrap_or_else(|| "native certificate store contains no usable roots".to_owned())
     })
 }
 

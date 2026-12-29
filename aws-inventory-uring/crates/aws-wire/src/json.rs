@@ -461,7 +461,9 @@ impl<'a, const SIMD: bool> JsonCursor<'a, SIMD> {
 
     #[cfg(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64")))]
     #[inline(always)]
-    fn string_body_simd<const CTL: bool>(&mut self) -> Result<(usize, usize, bool, bool), DecodeError> {
+    fn string_body_simd<const CTL: bool>(
+        &mut self,
+    ) -> Result<(usize, usize, bool, bool), DecodeError> {
         let start = self.i;
         let mut at = start;
         let mut esc = false;

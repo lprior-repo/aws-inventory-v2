@@ -37,7 +37,6 @@ impl<'a> TagPair<'a> {
         };
         format!("{}={value}", escaped_key(self.key))
     }
-
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,11 +51,18 @@ impl TagQuery {
         if self.0.is_empty() {
             return true;
         }
-        if self.0.is_ascii() && tag.key.is_ascii() && tag.value.is_ascii() && !self.0.contains('=') {
-            let contains = |s: &str| s.as_bytes().windows(self.0.len()).any(|part| part.eq_ignore_ascii_case(self.0.as_bytes()));
+        if self.0.is_ascii() && tag.key.is_ascii() && tag.value.is_ascii() && !self.0.contains('=')
+        {
+            let contains = |s: &str| {
+                s.as_bytes()
+                    .windows(self.0.len())
+                    .any(|part| part.eq_ignore_ascii_case(self.0.as_bytes()))
+            };
             return contains(tag.key) || contains(tag.value);
         }
-        format!("{}={}", tag.key, tag.value).to_lowercase().contains(&self.0)
+        format!("{}={}", tag.key, tag.value)
+            .to_lowercase()
+            .contains(&self.0)
     }
 
     pub fn includes(&self, resource: &impl TaggedResource) -> bool {
@@ -161,18 +167,21 @@ pub fn project<'a, R: TaggedResource>(
         if resource.coverage() == Coverage::Partial {
             coverage = Coverage::Partial;
         }
-        let mut matches = resource.tags().filter_map(|tag| {
-            let mut new_hub = false;
-            let slot = (*hubs.entry(tag).or_insert_with(|| {
-                query.matches(tag).then(|| {
-                    new_hub = true;
-                    let id = next_slot;
-                    next_slot = next_slot.saturating_add(1);
-                    id
-                })
-            }))?;
-            Some((tag, slot, new_hub))
-        }).peekable();
+        let mut matches = resource
+            .tags()
+            .filter_map(|tag| {
+                let mut new_hub = false;
+                let slot = (*hubs.entry(tag).or_insert_with(|| {
+                    query.matches(tag).then(|| {
+                        new_hub = true;
+                        let id = next_slot;
+                        next_slot = next_slot.saturating_add(1);
+                        id
+                    })
+                }))?;
+                Some((tag, slot, new_hub))
+            })
+            .peekable();
         if matches.peek().is_none() {
             continue;
         }

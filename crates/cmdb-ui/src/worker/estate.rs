@@ -4,12 +4,12 @@ use crate::data::{Counts, Edge, Estate, Filter, Row};
 use cmdb_ui::portable::DeployedParts;
 use cmdb_view::DatabaseSnapshot;
 use inventory_assessment::evidence::estate::{
-    EstateClassifier, EstateDisposition, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
+    EstateClassifier, EstateDisposition, EstateReason, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
 };
 use inventory_core::catalog::Catalog;
 use inventory_core::inventory::ResourceKey;
 use inventory_core::record::MAX_RECORD_BYTES;
-use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored};
+use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored, ecs};
 use inventory_read::model::{GraphEdge, GraphNode, MAX_PAGE_LIMIT, resource_key};
 use inventory_read::pg::{RecordRef, RecordVisitError, SnapshotGeneration};
 use inventory_relationships::tags::TagQuery;
@@ -31,6 +31,7 @@ pub(super) const UNREADABLE_CATALOG: &str =
 struct ClassificationInput {
     identity: [Box<str>; 4],
     record: Box<[u8]>,
+    inactive: bool,
 }
 
 impl ClassificationInput {
@@ -38,6 +39,7 @@ impl ClassificationInput {
         Self {
             identity: [row.account, row.region, row.kind, row.id].map(Box::from),
             record: Box::from(row.record),
+            inactive: false,
         }
     }
 
@@ -49,6 +51,53 @@ impl ClassificationInput {
             kind,
             id,
             record: &self.record,
+        }
+    }
+}
+
+async fn apply_task_definition_evidence(
+    snapshot: &mut DatabaseSnapshot,
+    inputs: &mut [ClassificationInput],
+    catalog: Catalog<'_>,
+) -> Result<(), String> {
+    if !inputs
+        .iter()
+        .any(|input| input.stored().kind == ecs::TASK_DEFINITION)
+    {
+        return Ok(());
+    }
+    let live = inputs
+        .iter()
+        .filter_map(|input| ecs::live_definition(input.stored(), catalog))
+        .map(str::to_owned)
+        .collect::<HashSet<_>>();
+    let mut definitions = inputs.iter_mut().filter(|input| {
+        let row = input.stored();
+        row.kind == ecs::TASK_DEFINITION && !live.contains(row.id)
+    });
+    loop {
+        let mut batch = definitions.by_ref().take(RECORD_BATCH).collect::<Vec<_>>();
+        if batch.is_empty() {
+            return Ok(());
+        }
+        let keys = batch
+            .iter()
+            .map(|input| resource_key(input.identity.each_ref().map(AsRef::as_ref)))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let candidates = snapshot
+            .inactive_task_definitions(&keys)
+            .await
+            .map_err(|e| e.to_string())?;
+        for candidate in candidates {
+            if let Some(input) = batch.get_mut(candidate.index) {
+                input.inactive = ecs::inactive_definition(
+                    input.stored(),
+                    catalog,
+                    &candidate.request,
+                    &candidate.record,
+                );
+            }
         }
     }
 }
@@ -169,6 +218,7 @@ impl Deployed {
             )
             .await
             .map_err(record_visit_error)?;
+        apply_task_definition_evidence(snapshot, &mut inputs, catalog).await?;
         let assigned = supplemental.attached_sso_roles(&policies);
         let mut pass = Self {
             generation,
@@ -222,6 +272,10 @@ impl Deployed {
                 && assigned.contains(&parts.map(str::to_owned))
             {
                 classified.disposition = EstateDisposition::Deployed;
+            }
+            if input.inactive && classified.disposition == EstateDisposition::Deployed {
+                classified.disposition = EstateDisposition::Excluded;
+                classified.reason = EstateReason::RuleExcluded;
             }
             self.record_classification(classified, parts)?;
         }

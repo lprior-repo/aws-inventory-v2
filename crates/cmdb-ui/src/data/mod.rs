@@ -106,9 +106,8 @@ pub enum RecordClass {
     Unknown,
 }
 
-pub fn deployed_only() -> bool {
-    std::env::var("CMDB_UI_RECORDS").as_deref() == Ok("deployed-only")
-}
+mod startup;
+pub use startup::{StartView, configure_native_workspace, deployed_only, start_view};
 
 impl RecordClass {
     pub fn is_deployment_scope(self) -> bool {
@@ -182,11 +181,10 @@ impl Filter {
     }
 
     pub fn initial() -> Self {
-        let mut filter = Self::default();
-        if std::env::var("CMDB_UI_RECORDS").as_deref() == Ok("all") {
-            filter.class = RecordClass::All;
+        Self {
+            class: startup::initial_class(),
+            ..Self::default()
         }
-        filter
     }
 }
 
@@ -489,7 +487,8 @@ impl Data {
     }
 
     pub fn row_for_node(&self, node: &inventory_read::model::GraphNode) -> Option<&Row> {
-        self.rows.iter()
+        self.rows
+            .iter()
             .chain(self.graph.nodes.iter())
             .chain(self.estate.nodes.iter())
             .find(|row| row.matches_node(node))

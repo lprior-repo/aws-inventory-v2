@@ -74,7 +74,7 @@ fn stateful_peer(owner: &NodeKey, edges: &[EdgeRow; 2], state: Edges) -> TestVal
         } else {
             return Err(format!("unexpected paged query {query}"));
         }
-        Ok(peer::rows(&[vec![digest.clone()]]))
+        Ok(peer::confirmed(&digest, 2))
     })
 }
 

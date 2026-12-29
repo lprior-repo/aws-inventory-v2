@@ -69,7 +69,9 @@ fn apply_bytes(rows: &mut [Row], bytes: &[u8]) -> Result<(), String> {
             });
         }
         tags.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-        if tags.windows(2).any(|pair| matches!(pair, [left, right] if left.key == right.key))
+        if tags
+            .windows(2)
+            .any(|pair| matches!(pair, [left, right] if left.key == right.key))
             || index.insert(key, tags).is_some()
         {
             return Err(INVALID.into());

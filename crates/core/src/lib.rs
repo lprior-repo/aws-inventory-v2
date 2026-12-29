@@ -17,7 +17,6 @@
         reason = "tests are checked for behavior separately from production lint policy"
     )
 )]
-
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]
 pub const DEFAULT_MAX_PAGES: u32 = 100_000;

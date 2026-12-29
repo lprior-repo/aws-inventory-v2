@@ -39,7 +39,7 @@ for run in "$first_run" warm; do
             exit 1
         fi
         printf "fixture_resources=%s fixture_edges=%s\\n" "${counts%|*}" "${counts#*|}"
-        exec "$3" --database-env INVENTORY_POSTGRES_URL --frame-harness "$4"
+        exec env CMDB_UI_RECORDS=checks CMDB_UI_START_VIEW=inventory "$3" --database-env INVENTORY_POSTGRES_URL --frame-harness "$4"
     ' bash "$fixture" "$artifacts/$run" "$ui_bin" "$frame_seconds" > "$log" 2>&1; then
         tail -n 50 "$log" >&2
         exit 1

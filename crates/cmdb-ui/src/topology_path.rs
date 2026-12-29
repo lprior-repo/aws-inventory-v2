@@ -383,7 +383,11 @@ fn describe_path(
             .iter()
             .find(|node| node.key == edge.to)
             .ok_or_else(|| "A path edge is missing its target resource".to_owned())?;
-        chain.push_str(&format!("  — {} →  {}", edge.label, cmdb_ui::naming::short_name("", &to.id)));
+        chain.push_str(&format!(
+            "  — {} →  {}",
+            edge.label,
+            cmdb_ui::naming::short_name("", &to.id)
+        ));
     }
     let noun = if hops == 1 { "hop" } else { "hops" };
     let mut message = if limited {

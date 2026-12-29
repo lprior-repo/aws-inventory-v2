@@ -752,3 +752,54 @@ fn listed_iam_associations_agree_with_observed_roles_without_changing_other_pare
         "IN"
     );
 }
+
+#[tokio::test]
+async fn an_inactive_revision_leaves_both_deployment_views_and_remains_in_history() -> TestResult {
+    use crate::data::RecordClass;
+    let catalog = test_catalog()?;
+    let task = "arn:aws:ecs:us-east-1:111111111111:task-definition/application:7";
+    let next = "arn:aws:ecs:us-east-1:111111111111:task-definition/application:8";
+    let record = encode_fields([("$", Value::Text(task.to_owned()))])?;
+    let retained = encode_fields([("$", Value::Text(next.to_owned()))])?;
+    let request = encode_fields([
+        ("status", Value::Text("INACTIVE".to_owned())),
+        ("sort", Value::Text("ASC".to_owned())),
+    ])?;
+    let old = stored(ecs::TASK_DEFINITION, task, &record);
+    let current = stored(ecs::TASK_DEFINITION, next, &retained);
+    let mut classifier = EstateClassifier::default();
+    classifier.observe(old, catalog)?;
+    classifier.observe(current, catalog)?;
+    let mut candidate = ClassificationInput::capture(old);
+    candidate.inactive = ecs::inactive_definition(old, catalog, &request, &record);
+    let mut pass = Deployed::default();
+    pass.classify_observed(
+        classifier,
+        catalog,
+        vec![candidate, ClassificationInput::capture(current)],
+        &HashSet::new(),
+        &HashSet::new(),
+    )
+    .await?;
+    assert_eq!(pass.excluded, 1);
+    assert_eq!(pass.keys.len(), 1);
+    assert_eq!(pass.keys.first().map(|k| k.id.as_str()), Some(next));
+    for (class, expected) in [
+        (RecordClass::Deployed, vec![next]),
+        (RecordClass::WithoutBenchmarks, vec![next]),
+        (RecordClass::Excluded, vec![task]),
+        (RecordClass::All, vec![task, next]),
+        (RecordClass::Deployed, vec![next]),
+    ] {
+        let actual = pass
+            .records
+            .iter()
+            .filter(|r| class.includes(r.disposition, &r.id))
+            .map(|r| r.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected);
+    }
+    let historical = pass.records.first().ok_or("missing historical revision")?;
+    assert_eq!(historical.reason, EstateReason::RuleExcluded);
+    Ok(())
+}

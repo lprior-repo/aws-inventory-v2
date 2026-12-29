@@ -103,7 +103,11 @@ impl WorkerContext {
     ) -> bool {
         let _entered = runtime.enter();
         match command {
-            Command::Refresh { revision, source, filter } => {
+            Command::Refresh {
+                revision,
+                source,
+                filter,
+            } => {
                 let refresh = if source == protocol::RefreshSource::CurrentView
                     && state.deployed.can_filter(filter.class)
                 {

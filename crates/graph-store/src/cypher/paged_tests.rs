@@ -72,7 +72,10 @@ fn partition_case(count: usize) -> TestResult {
         })?;
     let query = plan.finish()?;
     assert_eq!(query.matches("DELETE old").count(), 1);
-    assert_eq!(query.matches(" UNWIND ").count(), 1);
+    assert_eq!(query.matches(" UNWIND ").count(), 2);
+    assert_eq!(query.matches(" END | MERGE ").count(), 1);
+    assert!(query.contains("expected=found AND old IS NOT NULL"));
+    assert!(query.contains("expected=found AND peer IS NOT NULL"));
     assert_eq!(query.matches("'fixture'").count(), count);
     assert!(query.len() <= MAX_QUERY_BYTES);
     Ok(())

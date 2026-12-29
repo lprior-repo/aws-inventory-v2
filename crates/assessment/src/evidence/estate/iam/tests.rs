@@ -536,3 +536,9 @@ fn account_trust_requires_an_explicit_projected_account_principal_and_observed_m
     }
     Ok(())
 }
+
+#[path = "scope_tests.rs"]
+mod scope_tests;
+
+#[path = "service_tests.rs"]
+mod service_tests;

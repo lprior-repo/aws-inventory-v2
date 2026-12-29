@@ -63,16 +63,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn incomplete_pins_are_rejected_before_any_installation() -> Result<(), Box<dyn std::error::Error>> {
+    fn incomplete_pins_are_rejected_before_any_installation()
+    -> Result<(), Box<dyn std::error::Error>> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("upstream.toml");
         std::fs::write(&path, "repository = 'local'\ncommit = 'test'\n")?;
         for (platform, reason) in [
             (Platform::LinuxX86_64, "upstream.toml lacks package_url"),
-            (Platform::LinuxAarch64, "upstream.toml lacks package_signing_key_url"),
-            (Platform::MacosAarch64, "AWS Emulator has no pinned artifact for macos/aarch64"),
+            (
+                Platform::LinuxAarch64,
+                "upstream.toml lacks package_signing_key_url",
+            ),
+            (
+                Platform::MacosAarch64,
+                "AWS Emulator has no pinned artifact for macos/aarch64",
+            ),
         ] {
-            let error = Metadata::read(&path, platform).err().ok_or("unexpected valid metadata")?;
+            let error = Metadata::read(&path, platform)
+                .err()
+                .ok_or("unexpected valid metadata")?;
             assert!(error.to_string().contains(reason), "{error}");
         }
         Ok(())

@@ -187,7 +187,13 @@ pub(super) fn click_target(map: &EstateMap, abs: DVec2) -> Option<usize> {
     if !map.message.is_empty() {
         return None;
     }
-    painted_at(map.model.layout(), map.view, map.map_rect, &map.label_hits, abs)
+    painted_at(
+        map.model.layout(),
+        map.view,
+        map.map_rect,
+        &map.label_hits,
+        abs,
+    )
 }
 
 pub(super) fn painted_at(
@@ -212,7 +218,12 @@ pub(super) fn hit(map: &EstateMap, abs: DVec2) -> Option<usize> {
     if !map.message.is_empty() {
         return None;
     }
-    if let Some(label) = map.label_hits.iter().rev().find(|label| label.contains(abs)) {
+    if let Some(label) = map
+        .label_hits
+        .iter()
+        .rev()
+        .find(|label| label.contains(abs))
+    {
         return match label {
             LabelHit::Node(_, node) if map.hover == Some(*node) => Some(*node),
             _ => None,

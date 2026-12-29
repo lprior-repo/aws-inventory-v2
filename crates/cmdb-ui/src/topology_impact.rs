@@ -119,7 +119,10 @@ impl TopologyImpact {
             }
             None => "Ready to trace incoming relationships.",
         };
-        format!("{} · {status}", cmdb_ui::naming::short_name("", &root.node.id))
+        format!(
+            "{} · {status}",
+            cmdb_ui::naming::short_name("", &root.node.id)
+        )
     }
 }
 

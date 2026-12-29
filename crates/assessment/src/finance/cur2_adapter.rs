@@ -330,9 +330,9 @@ pub mod reservation {
                 | "Amazon OpenSearch Service"
                 | "Amazon Elasticsearch Service",
             ) => resource.strip_prefix("reservedInstance/").is_some_and(uuid),
-            ("memorydb", "memorydb" | "AmazonMemoryDB" | "Amazon MemoryDB") => resource
-                .strip_prefix("reservednode/")
-                .is_some_and(named_id),
+            ("memorydb", "memorydb" | "AmazonMemoryDB" | "Amazon MemoryDB") => {
+                resource.strip_prefix("reservednode/").is_some_and(named_id)
+            }
             _ => false,
         }
     }

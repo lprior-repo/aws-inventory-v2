@@ -72,15 +72,22 @@ fn edge_query(key: &NodeKey, edges: &[EdgeRow], clear: bool) -> Result<String, G
     let mut query = keyed(key)?;
     edge_parameters(&mut query, edges)?;
     query.push(" MATCH (owner:Resource {key:$key})")?;
-    if clear {
-        query.push(
-            " OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old WITH DISTINCT owner",
-        )?;
-    }
     if let Some(edge) = edges.first() {
-        edge_merge(&mut query, edge)?;
+        if clear {
+            query.push(" UNWIND $rows AS row OPTIONAL MATCH (s:Resource {key:row.source}) OPTIONAL MATCH (t:Resource {key:row.target}) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged")?;
+            query.push(" OPTIONAL MATCH (owner)-[old]-(other:Resource) FOREACH (_ IN CASE WHEN expected=merged AND old IS NOT NULL THEN [1] ELSE [] END | DELETE old) WITH DISTINCT owner, expected, merged")?;
+            let label = identifier(edge.relation.as_str())?;
+            query.push(&format!(" UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN expected=merged AND s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:{label} {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH DISTINCT owner, expected, merged"))?;
+        } else {
+            edge_merge(&mut query, edge)?;
+        }
         query.push(" RETURN owner.key, expected, merged")?;
     } else {
+        if clear {
+            query.push(
+                " OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old WITH DISTINCT owner",
+            )?;
+        }
         query.push(" RETURN owner.key")?;
     }
     Ok(query.finish())

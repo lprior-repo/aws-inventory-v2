@@ -15,7 +15,10 @@
 
 mod enrichment;
 mod isolated;
-#[expect(dead_code, reason = "the UI uses a subset of the shared PostgreSQL fixtures")]
+#[expect(
+    dead_code,
+    reason = "the UI uses a subset of the shared PostgreSQL fixtures"
+)]
 #[path = "../../../../inventory-read/tests/postgres_support/mod.rs"]
 mod pg;
 

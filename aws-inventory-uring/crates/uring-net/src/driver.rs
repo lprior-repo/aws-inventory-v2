@@ -175,12 +175,9 @@ impl DriverShared {
     }
 
     fn dispatch_with_status(&self, command: Command) -> Result<(), (io::Error, bool)> {
-        self.cmd_tx.send(command).map_err(|_| {
-            (
-                io::Error::from(io::ErrorKind::BrokenPipe),
-                false,
-            )
-        })?;
+        self.cmd_tx
+            .send(command)
+            .map_err(|_| (io::Error::from(io::ErrorKind::BrokenPipe), false))?;
         if self.sleeping.swap(false, Ordering::AcqRel)
             && let Err(error) = self.wake()
         {
@@ -988,7 +985,10 @@ mod dispatch_tests {
             Err((io::Error::from(io::ErrorKind::BrokenPipe), false)),
         );
 
-        assert_eq!(result.expect_err("send must fail").kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(
+            result.expect_err("send must fail").kind(),
+            io::ErrorKind::BrokenPipe
+        );
         assert_eq!(tx_queued, 7);
     }
 

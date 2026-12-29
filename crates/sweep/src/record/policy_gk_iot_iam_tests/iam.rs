@@ -72,21 +72,50 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
             request_contains(&wire, "Scope=Local")?;
         }
         let mut parents_seen = std::collections::BTreeSet::new();
+        let mut described_keys = std::collections::BTreeSet::new();
         let mut resumptions = 0;
-        for _ in 0..4 {
-            let lease = scenario.claim(case.child).await?;
+        let pages = if case.service == "kms" { 6 } else { 4 };
+        for _ in 0..pages {
+            let lease = scenario
+                .store
+                .claim(&scenario.sweep, 1000, 10000)
+                .await?
+                .ok_or("expected durable child work absent")?;
+            let operation = lease.scope().operation().as_str();
+            let describe = case.service == "kms" && operation == "DescribeKey";
+            let plan = if describe {
+                fixture::plan(&catalog, "kms", "DescribeKey")?
+            } else {
+                assert_eq!(operation, case.child);
+                child
+            };
             let resumed = lease.token().is_some();
-            let request = scenario.request(child, &lease)?;
-            let binding = child.bindings().first().ok_or("owner binding absent")?;
+            let request = scenario.request(plan, &lease)?;
+            let binding = plan.bindings().first().ok_or("owner binding absent")?;
             let ValueRef::Text(owner) =
                 path_value(request.root(), &binding.path)?.ok_or("actual owner absent")?
             else {
                 return Err("actual owner is not text".into());
             };
-            parents_seen.insert(owner.to_owned());
             if case.service == "kms" {
                 assert!(owner.starts_with("arn:aws:kms:us-east-1:123456789012:key/"));
             }
+            if describe {
+                assert!(!resumed);
+                assert!(described_keys.insert(owner.to_owned()));
+                let id = owner.rsplit('/').next().ok_or("missing key ID")?;
+                let body = serde_json::to_vec(&json!({"KeyMetadata":{"Arn":owner,"KeyId":id}}))?;
+                let wire = scenario
+                    .apply(&catalog, plan, lease, &request, &body)
+                    .await?;
+                assert_eq!(
+                    serde_json::from_slice::<Json>(&wire.body)?,
+                    json!({"KeyId":owner})
+                );
+                scenario = scenario.reopen().await?;
+                continue;
+            }
+            parents_seen.insert(owner.to_owned());
             if resumed {
                 resumptions += 1;
             }
@@ -113,6 +142,10 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
             scenario = scenario.reopen().await?;
         }
         assert_eq!(parents_seen.len(), 2);
+        if case.service == "kms" {
+            assert_eq!(described_keys, parents_seen);
+            scenario.assert_nodes(case.parent_kind, 2).await?;
+        }
         assert_eq!(resumptions, 2, "empty first page was silently terminal");
         let nodes = scenario.assert_nodes(case.kind, 2).await?;
         assert_ne!(

@@ -206,3 +206,10 @@ pub(super) fn rows(rows: &[Vec<String>]) -> String {
 pub(super) fn empty() -> String {
     rows(&[])
 }
+
+pub(super) fn confirmed(owner: &str, rows: usize) -> String {
+    format!(
+        "*2\r\n*0\r\n*1\r\n*3\r\n{}:{rows}\r\n:{rows}\r\n",
+        bulk(owner)
+    )
+}

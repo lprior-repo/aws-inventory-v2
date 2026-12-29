@@ -1,6 +1,7 @@
 use crate::schema::{KindRelation, OntologyModel, SchemaFold};
 use crate::tags::{self, Coverage, Limits, Node, TaggedResource};
-use alloc::{collections::{BTreeMap, BTreeSet}, string::String, vec::Vec};
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use core::num::NonZeroUsize;
 
 pub const HAS_TAG: &str = "has tag";
 pub const TAG_SOURCE: &str = "resource tags";
@@ -34,21 +35,33 @@ pub struct Topology<N> {
 
 impl<N> Topology<N> {
     pub fn map_nodes<T>(self, mut convert: impl FnMut(N) -> T) -> Topology<T> {
-        let samples = self.samples.into_iter().map(|group| {
-            let pairs = group.pairs.into_iter()
-                .map(|(from, to)| (convert(from), convert(to)))
-                .collect();
-            RelationSample {
-                from_kind: group.from_kind,
-                relation: group.relation,
-                to_kind: group.to_kind,
-                pairs,
-            }
-        }).collect();
-        let members = self.members.into_iter().map(|(kind, rows)| {
-            (kind, rows.into_iter().map(&mut convert).collect())
-        }).collect();
-        Topology { model: self.model, samples, members }
+        let samples = self
+            .samples
+            .into_iter()
+            .map(|group| {
+                let pairs = group
+                    .pairs
+                    .into_iter()
+                    .map(|(from, to)| (convert(from), convert(to)))
+                    .collect();
+                RelationSample {
+                    from_kind: group.from_kind,
+                    relation: group.relation,
+                    to_kind: group.to_kind,
+                    pairs,
+                }
+            })
+            .collect();
+        let members = self
+            .members
+            .into_iter()
+            .map(|(kind, rows)| (kind, rows.into_iter().map(&mut convert).collect()))
+            .collect();
+        Topology {
+            model: self.model,
+            samples,
+            members,
+        }
     }
 }
 
@@ -82,12 +95,15 @@ impl<'a, N> Aggregate<'a, N> {
         if self.per_relation == 0 {
             return;
         }
-        let group = self.examples.entry(relation).or_insert_with(|| RelationSample {
-            from_kind: from.into(),
-            relation: name.into(),
-            to_kind: to.into(),
-            pairs: Vec::new(),
-        });
+        let group = self
+            .examples
+            .entry(relation)
+            .or_insert_with(|| RelationSample {
+                from_kind: from.into(),
+                relation: name.into(),
+                to_kind: to.into(),
+                pairs: Vec::new(),
+            });
         if group.pairs.len() < self.per_relation {
             group.pairs.push(pair);
         }
@@ -97,7 +113,11 @@ impl<'a, N> Aggregate<'a, N> {
         Topology {
             model: self.fold.finish(coverage == Coverage::Partial, None),
             samples: self.examples.into_values().collect(),
-            members: self.members.into_iter().map(|(k, v)| (k.into(), v)).collect(),
+            members: self
+                .members
+                .into_iter()
+                .map(|(k, v)| (k.into(), v))
+                .collect(),
         }
     }
 }
@@ -146,7 +166,9 @@ pub fn memberships<'a, R: Resource>(
     let mut aggregate = Aggregate::new(per_relation);
     for node in projection.nodes {
         match node {
-            Node::Resource(resource) => aggregate.include(resource.kind(), Node::Resource(resource)),
+            Node::Resource(resource) => {
+                aggregate.include(resource.kind(), Node::Resource(resource))
+            }
             Node::Hub(tag) => {
                 hubs.insert(tag, tag.kind());
             }
@@ -189,58 +211,171 @@ pub struct Entry {
 
 impl Entry {
     fn resource(source: usize) -> Self {
-        Self { source, destination: None }
+        Self {
+            source,
+            destination: None,
+        }
     }
 
     fn pair((from, to): &(Endpoint, Endpoint)) -> Option<Self> {
-        let Endpoint::Resource(source) = *from else { return None };
+        let Endpoint::Resource(source) = *from else {
+            return None;
+        };
         let destination = match *to {
             Endpoint::Resource(index) => Some(index),
             Endpoint::Tag => None,
         };
-        Some(Self { source, destination })
+        Some(Self {
+            source,
+            destination,
+        })
     }
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct EntryPage {
+    pub total: usize,
+    pub entries: Vec<Entry>,
+}
+
+type LinkIndex = BTreeMap<String, BTreeMap<String, Vec<usize>>>;
 
 #[derive(Default, Debug)]
 pub struct Directory {
     members: BTreeMap<String, Vec<Endpoint>>,
     relations: Vec<RelationSample<Endpoint>>,
+    links: LinkIndex,
+}
+
+fn index_links(relations: &[RelationSample<Endpoint>]) -> LinkIndex {
+    let mut links = LinkIndex::new();
+    for group in relations {
+        if group.from_kind == group.to_kind {
+            continue;
+        }
+        for (center, other, direction) in [
+            (&group.from_kind, &group.to_kind, Direction::Destinations),
+            (&group.to_kind, &group.from_kind, Direction::Sources),
+        ] {
+            let mut peers = group
+                .pairs
+                .iter()
+                .filter_map(|(from, to)| {
+                    let endpoint = match direction {
+                        Direction::Sources => from,
+                        Direction::Destinations => to,
+                    };
+                    match endpoint {
+                        Endpoint::Resource(index) => Some(*index),
+                        Endpoint::Tag => None,
+                    }
+                })
+                .peekable();
+            if peers.peek().is_some() {
+                links
+                    .entry(center.clone())
+                    .or_default()
+                    .entry(other.clone())
+                    .or_default()
+                    .extend(peers);
+            }
+        }
+    }
+    for rows in links.values_mut().flat_map(BTreeMap::values_mut) {
+        rows.sort_unstable();
+        rows.dedup();
+    }
+    links
+}
+
+#[derive(Clone, Copy)]
+enum Direction {
+    Sources,
+    Destinations,
+}
+
+fn resource(endpoint: &Endpoint) -> Option<Entry> {
+    match *endpoint {
+        Endpoint::Resource(index) => Some(Entry::resource(index)),
+        Endpoint::Tag => None,
+    }
 }
 
 impl Directory {
     pub fn browse(&self, selection: Browse<'_>, matches: impl Fn(usize) -> bool) -> Vec<Entry> {
-        let include = |entry: &Entry| matches(entry.source) || entry.destination.is_some_and(&matches);
+        let include =
+            |entry: &Entry| matches(entry.source) || entry.destination.is_some_and(&matches);
         match selection {
-            Browse::Kind(kind) => self.members(kind).iter().filter_map(|endpoint| match *endpoint {
-                Endpoint::Resource(index) => Some(Entry::resource(index)),
-                Endpoint::Tag => None,
-            }).filter(include).collect(),
-            Browse::Linked { center, kind } => self.linked_members(center).remove(kind)
-                .into_iter().flatten().map(Entry::resource).filter(include).collect(),
-            Browse::Relation(relation) => self.pairs(relation).iter().filter_map(Entry::pair)
-                .filter(include).collect(),
+            Browse::Kind(kind) => self
+                .members(kind)
+                .iter()
+                .filter_map(resource)
+                .filter(include)
+                .collect(),
+            Browse::Linked { center, kind } => self
+                .linked(center, kind)
+                .iter()
+                .copied()
+                .map(Entry::resource)
+                .filter(include)
+                .collect(),
+            Browse::Relation(relation) => self
+                .pairs(relation)
+                .iter()
+                .filter_map(Entry::pair)
+                .filter(include)
+                .collect(),
         }
     }
 
-    pub fn linked_members(&self, center: &str) -> BTreeMap<&str, BTreeSet<usize>> {
-        let mut linked = BTreeMap::new();
-        for group in &self.relations {
-            if group.from_kind != center && group.to_kind != center {
-                continue;
+    pub fn page(&self, selection: Browse<'_>, requested: usize, size: NonZeroUsize) -> EntryPage {
+        let page = |total| crate::neighborhood::page(total, requested, size).range;
+        match selection {
+            Browse::Kind(kind) => {
+                let entries = self.members(kind);
+                EntryPage {
+                    total: entries.len(),
+                    entries: entries
+                        .get(page(entries.len()))
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(resource)
+                        .collect(),
+                }
             }
-            for (from, to) in &group.pairs {
-                for (anchor, kind, endpoint) in [
-                    (&group.from_kind, &group.to_kind, to),
-                    (&group.to_kind, &group.from_kind, from),
-                ] {
-                    if anchor == center && kind != center && let Endpoint::Resource(index) = endpoint {
-                        linked.entry(kind.as_str()).or_insert_with(BTreeSet::new).insert(*index);
-                    }
+            Browse::Linked { center, kind } => {
+                let entries = self.linked(center, kind);
+                EntryPage {
+                    total: entries.len(),
+                    entries: entries
+                        .get(page(entries.len()))
+                        .unwrap_or_default()
+                        .iter()
+                        .copied()
+                        .map(Entry::resource)
+                        .collect(),
+                }
+            }
+            Browse::Relation(relation) => {
+                let entries = self.pairs(relation);
+                EntryPage {
+                    total: entries.len(),
+                    entries: entries
+                        .get(page(entries.len()))
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(Entry::pair)
+                        .collect(),
                 }
             }
         }
-        linked
+    }
+
+    pub fn linked(&self, center: &str, kind: &str) -> &[usize] {
+        self.links
+            .get(center)
+            .and_then(|links| links.get(kind))
+            .map_or(&[], Vec::as_slice)
     }
 
     pub fn members(&self, kind: &str) -> &[Endpoint] {
@@ -248,10 +383,14 @@ impl Directory {
     }
 
     pub fn pairs(&self, relation: &KindRelation) -> &[(Endpoint, Endpoint)] {
-        self.relations.iter().find(|group|
-            group.from_kind == relation.from_kind && group.relation == relation.relation
-                && group.to_kind == relation.to_kind
-        ).map_or(&[], |group| group.pairs.as_slice())
+        self.relations
+            .iter()
+            .find(|group| {
+                group.from_kind == relation.from_kind
+                    && group.relation == relation.relation
+                    && group.to_kind == relation.to_kind
+            })
+            .map_or(&[], |group| group.pairs.as_slice())
     }
 
     pub fn dependencies<'a, R: Resource>(
@@ -264,7 +403,9 @@ impl Directory {
     }
 
     pub fn memberships<R: Resource>(
-        resources: &[R], query: &str, limits: Limits,
+        resources: &[R],
+        query: &str,
+        limits: Limits,
     ) -> (OntologyModel, Self) {
         let indexed = index(resources);
         Self::from_projection(memberships(&indexed, query, limits, usize::MAX))
@@ -275,7 +416,15 @@ impl Directory {
             Node::Resource(row) => Endpoint::Resource(row.index),
             Node::Hub(_) => Endpoint::Tag,
         });
-        (graph.model, Self { members: graph.members, relations: graph.samples })
+        let links = index_links(&graph.samples);
+        (
+            graph.model,
+            Self {
+                members: graph.members,
+                relations: graph.samples,
+                links,
+            },
+        )
     }
 }
 
@@ -285,17 +434,28 @@ struct Indexed<'a, R> {
 }
 
 fn index<R>(rows: &[R]) -> Vec<Indexed<'_, R>> {
-    rows.iter().enumerate().map(|(index, row)| Indexed { index, row }).collect()
+    rows.iter()
+        .enumerate()
+        .map(|(index, row)| Indexed { index, row })
+        .collect()
 }
 
 impl<R: Resource> TaggedResource for Indexed<'_, R> {
-    fn resource_key(&self) -> &str { self.row.resource_key() }
-    fn coverage(&self) -> Coverage { self.row.coverage() }
-    fn tags(&self) -> impl Iterator<Item = tags::TagPair<'_>> { self.row.tags() }
+    fn resource_key(&self) -> &str {
+        self.row.resource_key()
+    }
+    fn coverage(&self) -> Coverage {
+        self.row.coverage()
+    }
+    fn tags(&self) -> impl Iterator<Item = tags::TagPair<'_>> {
+        self.row.tags()
+    }
 }
 
 impl<R: Resource> Resource for Indexed<'_, R> {
-    fn kind(&self) -> &str { self.row.kind() }
+    fn kind(&self) -> &str {
+        self.row.kind()
+    }
 }
 
 #[cfg(test)]

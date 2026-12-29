@@ -1835,7 +1835,13 @@ mod generated_table_tests {
             let op = packed.to_generated_op();
             let supported = super::lookup_hot_path(op.service, op.operation).is_some()
                 || super::wire_protocol_for(op.protocol).is_some();
-            assert_eq!(supports(op.service, op.operation), supported, "{}:{}", op.service, op.operation);
+            assert_eq!(
+                supports(op.service, op.operation),
+                supported,
+                "{}:{}",
+                op.service,
+                op.operation
+            );
         }
     }
 

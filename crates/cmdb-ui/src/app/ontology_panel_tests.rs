@@ -19,14 +19,21 @@ fn functions(count: usize) -> Estate {
             ..row(&format!("function-{n:02}"))
         })
         .collect();
-    let edges = rows.iter().map(|function| Edge {
-        from: function.key.clone(),
-        to: role.key.clone(),
-        label: "ASSUMES_ROLE".into(),
-        provenance: "reviewed-rule".into(),
-    }).collect();
+    let edges = rows
+        .iter()
+        .map(|function| Edge {
+            from: function.key.clone(),
+            to: role.key.clone(),
+            label: "ASSUMES_ROLE".into(),
+            provenance: "reviewed-rule".into(),
+        })
+        .collect();
     rows.push(role);
-    Estate {nodes: rows.into(), edges, ..Estate::default()}
+    Estate {
+        nodes: rows.into(),
+        edges,
+        ..Estate::default()
+    }
 }
 
 fn project(app: &mut App, cx: &mut Cx, estate: Estate) {
@@ -52,7 +59,10 @@ fn action(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
     let button = app.ui.button(cx, path);
     assert!(button.visible(), "{path:?}");
     let actions = cx.capture_actions(|cx| {
-        cx.widget_action(button.widget_uid(), ButtonAction::Clicked(Default::default()))
+        cx.widget_action(
+            button.widget_uid(),
+            ButtonAction::Clicked(Default::default()),
+        )
     });
     app.handle_ontology_actions(cx, &actions);
 }
@@ -66,7 +76,10 @@ fn last_pair_has_distinct_menu_targets_for_identical_display_names() -> TestResu
         let (mut cx, mut app) = open()?;
         action(&mut app, &mut cx, ids!(ontology_relation_name_0));
         action(&mut app, &mut cx, ids!(ontology_members_last));
-        assert_eq!(label(&app, &mut cx, ids!(ontology_members_range)), "21–23 of 23");
+        assert_eq!(
+            label(&app, &mut cx, ids!(ontology_members_range)),
+            "21–23 of 23"
+        );
         let panel = app.ui.widget(&mut cx, ids!(ontology_panel));
         let _frame = draw_controls(panel, &mut cx, dvec2(380., 800.));
         let button = app.ui.widget(&mut cx, path);
@@ -75,7 +88,11 @@ fn last_pair_has_distinct_menu_targets_for_identical_display_names() -> TestResu
         let point = bounds.pos + bounds.size * 0.5;
         let key = row(expected).key;
         assert_eq!(app.ontology_target(&mut cx, point), Some(key));
-        pointer_click(&mut app, &mut cx, pointer_press(point, MouseButton::SECONDARY, 1.0));
+        pointer_click(
+            &mut app,
+            &mut cx,
+            pointer_press(point, MouseButton::SECONDARY, 1.0),
+        );
         assert!(app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
         queued(&mut app, |app| {
             pick_resource_action(app, &mut cx, live_id!(inspect_resource));
@@ -108,13 +125,22 @@ fn panel_toggles_preserve_the_list_and_back_restores_search_and_page() -> TestRe
     assert_eq!(app.ontology.resource_query, "Shared name");
     assert_eq!(app.ontology.resource_page, 1);
     assert_eq!(app.ontology.panel, KindPanel::Connections);
-    assert_eq!(app.ui.text_input(&mut cx, ids!(ontology_member_search)).text(), "Shared name");
-    assert_eq!(label(&app, &mut cx, ids!(ontology_members_range)), "11–20 of 23");
+    assert_eq!(
+        app.ui
+            .text_input(&mut cx, ids!(ontology_member_search))
+            .text(),
+        "Shared name"
+    );
+    assert_eq!(
+        label(&app, &mut cx, ids!(ontology_members_range)),
+        "11–20 of 23"
+    );
     Ok(())
 }
 
 #[test]
-fn reloading_filtered_kinds_preserves_the_relation_and_clamps_a_shrinking_last_page() -> TestResult {
+fn reloading_filtered_kinds_preserves_the_relation_and_clamps_a_shrinking_last_page() -> TestResult
+{
     let (mut cx, mut app) = open()?;
     app.ontology.find_query = "Function".into();
     action(&mut app, &mut cx, ids!(ontology_relation_name_0));
@@ -125,7 +151,14 @@ fn reloading_filtered_kinds_preserves_the_relation_and_clamps_a_shrinking_last_p
     project(&mut app, &mut cx, functions(11));
     assert_eq!(app.ontology.resource_page, 1);
     assert_eq!(app.ontology.targets.len(), 1);
-    assert_eq!(app.ontology.targets.first().and_then(Option::as_ref).map(|r|r.id.as_str()), Some("function-10"));
+    assert_eq!(
+        app.ontology
+            .targets
+            .first()
+            .and_then(Option::as_ref)
+            .map(|r| r.id.as_str()),
+        Some("function-10")
+    );
     project(&mut app, &mut cx, functions(0));
     assert!(app.ontology.selection.relation.is_none());
     assert!(app.ontology.destinations.is_empty());

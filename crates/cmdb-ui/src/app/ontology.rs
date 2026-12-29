@@ -1,21 +1,21 @@
 mod paging;
 
 use super::*;
-use paging::{MEMBERS, TYPES};
 use crate::dag::graph::DagGraph;
 use crate::dag::widget::{DagEdgeAction, DagOpenAction, DagSelectAction, DagView};
-use inventory_relationships::neighborhood::{IAM_ROLE, View as KindView};
-use crate::ontology::ui::{ACCOUNT_SCOPE, KindPanel, ReturnPoint, SchemaGraph, centered_schema};
 use crate::data::Row;
-use inventory_relationships::tags::TagQuery;
 use crate::ontology::model::{OntologyModel, RelationSample};
+use crate::ontology::ui::{ACCOUNT_SCOPE, KindPanel, ReturnPoint, SchemaGraph, centered_schema};
 use crate::ontology::ui::{
     ExploreDecision, NOT_LOADED_NOTE, PANEL_ROWS, RELATION_ROWS, Selection, count, ellipsize,
-    explore_decision, find_kinds, friendly_kind, kind_title, list_note, pair_lines,
-    link_caption, relation_choice, relation_count_unit, relation_key, relation_sources, relation_title,
+    explore_decision, find_kinds, friendly_kind, kind_title, link_caption, list_note, pair_lines,
+    relation_choice, relation_count_unit, relation_key, relation_sources, relation_title,
     relations_of, sample_for, sample_pairs, schema_graph, selected_relation, status_text,
 };
 use crate::table::badge_colour;
+use inventory_relationships::neighborhood::{IAM_ROLE, View as KindView};
+use inventory_relationships::tags::TagQuery;
+use paging::{MEMBERS, TYPES};
 use std::collections::BTreeMap;
 
 macro_rules! paths {
@@ -201,10 +201,18 @@ fn compact_resource_name(row: &Row) -> String {
     let name = cmdb_ui::naming::short_name(&row.name, &row.id);
     if name.chars().count() <= 36 {
         let label = ontology_resource_label(row);
-        return if label.chars().count() <= 40 { label } else { name.to_owned() };
+        return if label.chars().count() <= 40 {
+            label
+        } else {
+            name.to_owned()
+        };
     }
     let prefix: String = name.chars().take(15).collect();
-    let tail = name.char_indices().rev().nth(16).map_or(0, |(index,_)| index);
+    let tail = name
+        .char_indices()
+        .rev()
+        .nth(16)
+        .map_or(0, |(index, _)| index);
     format!("{prefix}…{}", &name[tail..])
 }
 
@@ -342,11 +350,22 @@ impl App {
         let Some(table) = widget.borrow::<ResourceTable>() else {
             return schema_graph(model);
         };
-        let accounts = table.estate().nodes.iter()
+        let accounts = table
+            .estate()
+            .nodes
+            .iter()
             .filter(|row| row.kind == center.kind && !row.account.is_empty())
             .map(|row| row.account.as_str())
             .collect();
-        centered_schema(model, center, &accounts, self.ontology.directory.as_ref().map(|(_, directory)| directory))
+        centered_schema(
+            model,
+            center,
+            &accounts,
+            self.ontology
+                .directory
+                .as_ref()
+                .map(|(_, directory)| directory),
+        )
     }
 
     fn center_ontology_on(&mut self, cx: &mut Cx, kind: String) {
@@ -357,7 +376,11 @@ impl App {
         self.clear_kind_search(cx);
         self.ontology.view = KindView::Around(kind.clone());
         self.select_ontology_kind(cx, Some(kind));
-        if let Some(mut dag) = self.ui.widget(cx, ids!(ontology_canvas)).borrow_mut::<DagView>() {
+        if let Some(mut dag) = self
+            .ui
+            .widget(cx, ids!(ontology_canvas))
+            .borrow_mut::<DagView>()
+        {
             dag.clear_focus(cx);
             dag.fit_graph(cx);
         }
@@ -374,10 +397,24 @@ impl App {
         let focused = schema.graph.kind_center().is_some();
         let centered = self.kind_center().map(|node| node.kind.clone());
         let allow_focus = !self.tag_mode && crate::data::deployed_only();
-        let roles = self.ontology.model.as_ref().is_some_and(|m| m.kinds.iter().any(|k| k.kind == IAM_ROLE));
-        self.ui.widget(cx, ids!(ontology_lens)).set_visible(cx, allow_focus && focused);
-        self.ui.widget(cx, ids!(ontology_roles)).set_visible(cx, allow_focus && roles && centered.as_deref() != Some(IAM_ROLE));
-        self.ui.widget(cx, ids!(ontology_center_kind)).set_visible(cx, allow_focus && self.ontology.selection.kind.is_some() && centered != self.ontology.selection.kind);
+        let roles = self
+            .ontology
+            .model
+            .as_ref()
+            .is_some_and(|m| m.kinds.iter().any(|k| k.kind == IAM_ROLE));
+        self.ui
+            .widget(cx, ids!(ontology_lens))
+            .set_visible(cx, allow_focus && focused);
+        self.ui.widget(cx, ids!(ontology_roles)).set_visible(
+            cx,
+            allow_focus && roles && centered.as_deref() != Some(IAM_ROLE),
+        );
+        self.ui.widget(cx, ids!(ontology_center_kind)).set_visible(
+            cx,
+            allow_focus
+                && self.ontology.selection.kind.is_some()
+                && centered != self.ontology.selection.kind,
+        );
         let status = match (
             &self.ontology.error,
             self.ontology.loading,
@@ -406,8 +443,16 @@ impl App {
                     )
                 } else if let Some(center) = centered {
                     let name = friendly_kind(&center);
-                    let types = cmdb_ui::naming::items(schema.relation_of_edge.len(), "relationship type", "relationship types");
-                    let suffix = if model.truncated { " · incomplete" } else { "" };
+                    let types = cmdb_ui::naming::items(
+                        schema.relation_of_edge.len(),
+                        "relationship type",
+                        "relationship types",
+                    );
+                    let suffix = if model.truncated {
+                        " · incomplete"
+                    } else {
+                        ""
+                    };
                     format!("{name} · {types} · Double-click to focus{suffix}")
                 } else {
                     status_text(model)
@@ -430,8 +475,11 @@ impl App {
             .set_text(cx, &status);
         let selected_edge = self.ontology.model.as_ref().and_then(|model| {
             self.ontology.selection.relation.as_ref()?;
-            schema.relation_of_edge.iter().position(|&index| model.relations.get(index)
-                .is_some_and(|edge| crate::ontology::ui::is_selected(edge, &self.ontology.selection)))
+            schema.relation_of_edge.iter().position(|&index| {
+                model.relations.get(index).is_some_and(|edge| {
+                    crate::ontology::ui::is_selected(edge, &self.ontology.selection)
+                })
+            })
         });
         let graph = schema.graph;
         let selected = self.ontology.selection.kind.clone();
@@ -471,13 +519,18 @@ impl App {
             .widget(cx, ids!(ontology_note))
             .set_visible(cx, false);
         self.set_list_note(cx, None);
-        self.ui.widget(cx, ids!(ontology_back)).set_visible(cx,
-            self.ontology.selection.relation.is_some());
+        self.ui
+            .widget(cx, ids!(ontology_back))
+            .set_visible(cx, self.ontology.selection.relation.is_some());
         TYPES.hide(&self.ui, cx);
         MEMBERS.hide(&self.ui, cx);
-        self.ui.widget(cx, ids!(ontology_toggle_members)).set_visible(cx, false);
+        self.ui
+            .widget(cx, ids!(ontology_toggle_members))
+            .set_visible(cx, false);
         if self.ontology.selection.kind.is_none() || self.ontology.directory.is_none() {
-            self.ui.widget(cx, ids!(ontology_member_search)).set_visible(cx, false);
+            self.ui
+                .widget(cx, ids!(ontology_member_search))
+                .set_visible(cx, false);
         }
         let Some(model) = self.ontology.model.clone() else {
             self.set_ontology_summary(cx, None);
@@ -517,10 +570,15 @@ impl App {
         let node = model.kinds.iter().find(|node| node.kind == kind);
         let linked = self.linked_center(&kind).and_then(|center| {
             let (_, directory) = self.ontology.directory.as_ref()?;
-            directory.linked_members(center).get(kind.as_str()).map(|rows| rows.len())
+            Some(directory.linked(center, &kind).len())
         });
         let title = match (node, linked) {
-            (Some(node), Some(members)) => format!("{} · {} of {} linked", friendly_kind(&kind), count(members), count(node.resources)),
+            (Some(node), Some(members)) => format!(
+                "{} · {} of {} linked",
+                friendly_kind(&kind),
+                count(members),
+                count(node.resources)
+            ),
             _ => node.map_or_else(|| kind.clone(), kind_title),
         };
         self.ui
@@ -542,7 +600,9 @@ impl App {
         } else {
             "Show in Inventory"
         };
-        self.ui.button(cx, ids!(ontology_show_inventory)).set_text(cx, inventory_label);
+        self.ui
+            .button(cx, ids!(ontology_show_inventory))
+            .set_text(cx, inventory_label);
         match chosen_relation {
             Some(relation) => {
                 self.set_ontology_relations(cx, None, &[]);
@@ -571,13 +631,29 @@ impl App {
                 let switch = self.ui.button(cx, ids!(ontology_toggle_members));
                 switch.set_visible(cx, can_switch);
                 if can_switch {
-                    switch.set_text(cx, if members { "Relationships" } else { "Resources" });
+                    switch.set_text(
+                        cx,
+                        if members {
+                            "Relationships"
+                        } else {
+                            "Resources"
+                        },
+                    );
                 }
                 if members || related.is_empty() {
                     self.set_ontology_relations(cx, None, &[]);
                 } else {
-                    let range = TYPES.show(&self.ui, cx, related.len(), &mut self.ontology.relation_page);
-                    self.set_ontology_relations(cx, Some((&model, &kind)), related.get(range).unwrap_or_default());
+                    let range = TYPES.show(
+                        &self.ui,
+                        cx,
+                        related.len(),
+                        &mut self.ontology.relation_page,
+                    );
+                    self.set_ontology_relations(
+                        cx,
+                        Some((&model, &kind)),
+                        related.get(range).unwrap_or_default(),
+                    );
                 }
                 let description = if members {
                     "Choose a resource to explore its connections."
@@ -588,14 +664,21 @@ impl App {
                 } else {
                     "Select a connection to explore both endpoints."
                 };
-                self.ui.label(cx, ids!(ontology_relation_title)).set_text(cx, description);
+                self.ui
+                    .label(cx, ids!(ontology_relation_title))
+                    .set_text(cx, description);
                 if self.deployed_ontology_rows(cx, &kind, None) {
                     return;
                 }
                 let (resources, total) = self.ontology_resources(cx, &kind);
                 let lines: Vec<String> = resources.iter().map(ontology_resource_label).collect();
                 let note = list_note(lines.len(), total, "resources");
-                self.set_ontology_rows(cx, &lines, resources.into_iter().map(Some).collect(), Vec::new());
+                self.set_ontology_rows(
+                    cx,
+                    &lines,
+                    resources.into_iter().map(Some).collect(),
+                    Vec::new(),
+                );
                 self.set_list_note(cx, note);
             }
         }
@@ -612,7 +695,14 @@ impl App {
         let Some(model) = model.filter(|_| visible) else {
             return;
         };
-        let start = TYPES.show(&self.ui, cx, model.relations.len(), &mut self.ontology.relation_page).start;
+        let start = TYPES
+            .show(
+                &self.ui,
+                cx,
+                model.relations.len(),
+                &mut self.ontology.relation_page,
+            )
+            .start;
         for (slot, (((row, button), name), count_label)) in TOP_ROW
             .iter()
             .zip(TOP_BUTTON.iter())
@@ -701,18 +791,27 @@ impl App {
         let tag = super::tag_schema::filter(kind);
         let query = TagQuery::new(&self.tag_query);
         let mut seen = std::collections::BTreeSet::new();
-        let matching = table.estate().nodes.iter().filter(|row| {
-            if let Some(tag) = &tag {
-                row.tags.iter().any(|t| t.key == tag.key && Some(&t.value) == tag.value.as_ref())
-            } else {
-                row.kind == kind && (!self.tag_mode || query.includes(*row))
-            }
-        }).filter(|row| seen.insert((
-            row.account.as_str(),
-            row.region.as_str(),
-            row.kind.as_str(),
-            row.id.as_str(),
-        )));
+        let matching = table
+            .estate()
+            .nodes
+            .iter()
+            .filter(|row| {
+                if let Some(tag) = &tag {
+                    row.tags
+                        .iter()
+                        .any(|t| t.key == tag.key && Some(&t.value) == tag.value.as_ref())
+                } else {
+                    row.kind == kind && (!self.tag_mode || query.includes(*row))
+                }
+            })
+            .filter(|row| {
+                seen.insert((
+                    row.account.as_str(),
+                    row.region.as_str(),
+                    row.kind.as_str(),
+                    row.id.as_str(),
+                ))
+            });
         let mut total = 0usize;
         let mut shown = Vec::new();
         for row in matching {
@@ -751,12 +850,22 @@ impl App {
             .unzip()
     }
 
-    fn set_ontology_rows(&mut self, cx: &mut Cx, lines: &[String], targets: Vec<Option<Row>>, destinations: Vec<Option<Row>>) {
+    fn set_ontology_rows(
+        &mut self,
+        cx: &mut Cx,
+        lines: &[String],
+        targets: Vec<Option<Row>>,
+        destinations: Vec<Option<Row>>,
+    ) {
         for (index, (boxed, text)) in ROW_BOX.iter().zip(ROW_TEXT).enumerate() {
             let source = targets.get(index).and_then(Option::as_ref);
             let target = destinations.get(index).and_then(Option::as_ref);
-            let line = lines.get(index).filter(|_| source.is_none() || target.is_none() && self.ontology.selection.relation.is_some());
-            self.ui.widget(cx, boxed).set_visible(cx, line.is_some() || source.is_some() || target.is_some());
+            let line = lines.get(index).filter(|_| {
+                source.is_none() || target.is_none() && self.ontology.selection.relation.is_some()
+            });
+            self.ui
+                .widget(cx, boxed)
+                .set_visible(cx, line.is_some() || source.is_some() || target.is_some());
             self.ui.widget(cx, text).set_visible(cx, line.is_some());
             if let Some(line) = line {
                 self.ui.label(cx, text).set_text(cx, line);
@@ -783,11 +892,17 @@ impl App {
         }
         self.ontology.targets = targets;
         self.ontology.destinations = destinations;
-        self.ui.widget(cx, ids!(ontology_rows)).set_visible(cx, self.ontology.selection.kind.is_some());
+        self.ui
+            .widget(cx, ids!(ontology_rows))
+            .set_visible(cx, self.ontology.selection.kind.is_some());
     }
 
     pub(super) fn handle_ontology_actions(&mut self, cx: &mut Cx, actions: &Actions) {
-        if let Some(query) = self.ui.text_input(cx, ids!(ontology_member_search)).changed(actions) {
+        if let Some(query) = self
+            .ui
+            .text_input(cx, ids!(ontology_member_search))
+            .changed(actions)
+        {
             self.ontology.resource_query = query;
             self.ontology.resource_page = 0;
             self.sync_ontology_panel(cx);
@@ -796,7 +911,11 @@ impl App {
         if self.handle_ontology_pages(cx, actions) {
             return;
         }
-        if self.ui.button(cx, ids!(ontology_toggle_members)).clicked(actions) {
+        if self
+            .ui
+            .button(cx, ids!(ontology_toggle_members))
+            .clicked(actions)
+        {
             self.ontology.panel = match self.ontology.panel {
                 KindPanel::Connections => KindPanel::Members,
                 KindPanel::Members => KindPanel::Connections,
@@ -819,7 +938,10 @@ impl App {
             self.center_ontology_on(cx, IAM_ROLE.to_owned());
             return;
         }
-        if self.ui.button(cx, ids!(ontology_center_kind)).clicked(actions)
+        if self
+            .ui
+            .button(cx, ids!(ontology_center_kind))
+            .clicked(actions)
             && let Some(kind) = self.ontology.selection.kind.clone()
         {
             self.center_ontology_on(cx, kind);
@@ -897,7 +1019,13 @@ impl App {
             if self.ui.button(cx, button).clicked(actions)
                 || self.ui.button(cx, name).clicked(actions)
             {
-                self.select_relation(cx, self.ontology.relation_page.saturating_mul(RELATION_ROWS).saturating_add(slot));
+                self.select_relation(
+                    cx,
+                    self.ontology
+                        .relation_page
+                        .saturating_mul(RELATION_ROWS)
+                        .saturating_add(slot),
+                );
                 return;
             }
         }
@@ -912,8 +1040,12 @@ impl App {
         let selected = [
             (&ROW_EXPLORE, &self.ontology.targets),
             (&ROW_DESTINATION, &self.ontology.destinations),
-        ].into_iter().find_map(|(ids, targets)| {
-            let slot = ids.iter().position(|id| self.ui.button(cx, id).clicked(actions))?;
+        ]
+        .into_iter()
+        .find_map(|(ids, targets)| {
+            let slot = ids
+                .iter()
+                .position(|id| self.ui.button(cx, id).clicked(actions))?;
             targets.get(slot).cloned()
         });
         if let Some(target) = selected {
@@ -929,7 +1061,9 @@ impl App {
             return;
         };
         let key = relation_key(relation);
-        let anchor = self.kind_center().filter(|node| node.kind == relation.from_kind || node.kind == relation.to_kind)
+        let anchor = self
+            .kind_center()
+            .filter(|node| node.kind == relation.from_kind || node.kind == relation.to_kind)
             .map_or_else(|| relation.from_kind.clone(), |node| node.kind.clone());
         self.enter_relation(cx);
         self.ontology.selection = Selection {
@@ -953,14 +1087,19 @@ impl App {
     }
 
     fn linked_center(&self, kind: &str) -> Option<&str> {
-        self.kind_center().map(|node|node.kind.as_str()).filter(|center| *center != kind)
+        self.kind_center()
+            .map(|node| node.kind.as_str())
+            .filter(|center| *center != kind)
     }
 
     fn panel_relations(&self, model: &OntologyModel, kind: &str) -> Vec<usize> {
         let mut related = relations_of(model, kind);
         if let Some(center) = self.linked_center(kind) {
-            related.retain(|slot| model.relations.get(*slot)
-                .is_some_and(|relation| relation.from_kind == center || relation.to_kind == center));
+            related.retain(|slot| {
+                model.relations.get(*slot).is_some_and(|relation| {
+                    relation.from_kind == center || relation.to_kind == center
+                })
+            });
         }
         related
     }
@@ -973,7 +1112,10 @@ impl App {
             return;
         };
         let offset = self.ontology.relation_page.saturating_mul(RELATION_ROWS);
-        let Some(&index) = self.panel_relations(model, &kind).get(offset.saturating_add(slot)) else {
+        let Some(&index) = self
+            .panel_relations(model, &kind)
+            .get(offset.saturating_add(slot))
+        else {
             return;
         };
         let Some(relation) = model.relations.get(index) else {
@@ -989,7 +1131,9 @@ impl App {
         [
             (&ROW_EXPLORE, &self.ontology.targets),
             (&ROW_DESTINATION, &self.ontology.destinations),
-        ].into_iter().find_map(|(ids, targets)| {
+        ]
+        .into_iter()
+        .find_map(|(ids, targets)| {
             ids.iter().zip(targets).find_map(|(id, row)| {
                 let row = row.as_ref()?;
                 let button = self.ui.widget(cx, id);
@@ -1045,8 +1189,15 @@ impl App {
             return;
         }
         let current = self.ontology.find_matches.get(self.ontology.find_cursor);
-        let matches = self.ontology.model.as_ref().map(|model| find_kinds(model, query)).unwrap_or_default();
-        let index = current.and_then(|name| matches.iter().position(|kind| kind == name)).unwrap_or_default();
+        let matches = self
+            .ontology
+            .model
+            .as_ref()
+            .map(|model| find_kinds(model, query))
+            .unwrap_or_default();
+        let index = current
+            .and_then(|name| matches.iter().position(|kind| kind == name))
+            .unwrap_or_default();
         let hint = if matches.is_empty() {
             "No kind matches".to_owned()
         } else {
@@ -1150,12 +1301,15 @@ impl App {
             let kind = Some(relation.from_kind.clone());
             let class = self.filter(cx).class;
             self.set_changed_within(cx, ChangedWithin::Any);
-            self.open_inventory_filter(cx, Filter {
-                class,
-                kind,
-                tag: Some(tag),
-                ..Default::default()
-            });
+            self.open_inventory_filter(
+                cx,
+                Filter {
+                    class,
+                    kind,
+                    tag: Some(tag),
+                    ..Default::default()
+                },
+            );
             return;
         }
         self.open_ontology_kind(cx, kind);
@@ -1202,12 +1356,19 @@ mod label_tests {
 
     #[test]
     fn long_endpoint_names_keep_the_distinguishing_suffix() {
-        let row = Row { name: "awsi-bench-12345678901234567890-lambda-00017".into(), region:"us-east-1".into(), ..Row::default() };
+        let row = Row {
+            name: "awsi-bench-12345678901234567890-lambda-00017".into(),
+            region: "us-east-1".into(),
+            ..Row::default()
+        };
         let shown = compact_resource_name(&row);
         assert!(shown.starts_with("awsi-bench-"));
         assert!(shown.ends_with("lambda-00017"));
         assert!(shown.chars().count() < 36);
-        let unicode = Row{ name: "应用".repeat(40), ..row };
+        let unicode = Row {
+            name: "应用".repeat(40),
+            ..row
+        };
         assert!(compact_resource_name(&unicode).ends_with("应用"));
     }
 

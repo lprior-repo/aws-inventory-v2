@@ -9,7 +9,12 @@ pub(super) fn connect(endpoint: &str) -> Result<(Client, String), GraphError> {
     let client = Client::open(endpoint).map_err(|_| invalid_endpoint())?;
     let info = client.get_connection_info();
     let db = info.redis_settings().db();
-    let identity = match info.addr() {
+    let explicit_zero = db == 0
+        && endpoint
+            .split(['?', '#'])
+            .next()
+            .is_some_and(|path| path.ends_with("/0"));
+    let mut identity = match info.addr() {
         ConnectionAddr::Tcp(host, port) if loopback(host) => identity("redis", host, *port, db),
         ConnectionAddr::TcpTls {
             host,
@@ -30,6 +35,14 @@ pub(super) fn connect(endpoint: &str) -> Result<(Client, String), GraphError> {
             ));
         }
     };
+    if explicit_zero
+        && matches!(
+            info.addr(),
+            ConnectionAddr::Tcp(..) | ConnectionAddr::TcpTls { .. }
+        )
+    {
+        identity.push_str("/0");
+    }
     Ok((client, identity))
 }
 
@@ -66,7 +79,7 @@ mod tests {
         for (input, expected) in [
             (
                 "redis://user:sample@127.0.0.1:6379/0",
-                "redis://127.0.0.1:6379",
+                "redis://127.0.0.1:6379/0",
             ),
             ("redis://localhost/1", "redis://localhost:6379/1"),
             ("redis://[::1]:9998/", "redis://[::1]:9998"),

@@ -26,14 +26,18 @@ impl View {
                         *count = count.saturating_add(1);
                     }
                 }
-                model.kinds.iter()
+                model
+                    .kinds
+                    .iter()
                     .filter(|node| node.resources > 0 && degree.contains_key(node.kind.as_str()))
-                    .max_by_key(|node| (
-                        node.kind == IAM_ROLE,
-                        degree.get(node.kind.as_str()).copied().unwrap_or_default(),
-                        node.resources,
-                        Reverse(&node.kind),
-                    ))
+                    .max_by_key(|node| {
+                        (
+                            node.kind == IAM_ROLE,
+                            degree.get(node.kind.as_str()).copied().unwrap_or_default(),
+                            node.resources,
+                            Reverse(&node.kind),
+                        )
+                    })
             }
         }
     }
@@ -62,15 +66,23 @@ impl<'a> Neighborhood<'a> {
             let count = related.entry(other).or_default();
             *count = count.saturating_add(relation.count);
         }
-        let mut neighbors: Vec<_> = model.kinds.iter()
+        let mut neighbors: Vec<_> = model
+            .kinds
+            .iter()
             .filter(|node| node.kind != center.kind && related.contains_key(node.kind.as_str()))
             .collect();
-        neighbors.sort_by_key(|node| (
-            node.service != center.service,
-            Reverse(related.get(node.kind.as_str()).copied().unwrap_or_default()),
-            &node.kind,
-        ));
-        Self { center, neighbors, relations }
+        neighbors.sort_by_key(|node| {
+            (
+                node.service != center.service,
+                Reverse(related.get(node.kind.as_str()).copied().unwrap_or_default()),
+                &node.kind,
+            )
+        });
+        Self {
+            center,
+            neighbors,
+            relations,
+        }
     }
 }
 
@@ -102,8 +114,10 @@ mod tests {
     #[test]
     fn a_role_view_preserves_parallel_links_direction_and_real_model_indices() {
         let mut fold = SchemaFold::new(&[
-            (IAM_ROLE.into(), 2), ("AWS::IAM::ManagedPolicy".into(), 3),
-            ("AWS::Lambda::Function".into(), 12), ("AWS::S3::Bucket".into(), 3),
+            (IAM_ROLE.into(), 2),
+            ("AWS::IAM::ManagedPolicy".into(), 3),
+            ("AWS::Lambda::Function".into(), 12),
+            ("AWS::S3::Bucket".into(), 3),
             ("AWS::EC2::Instance".into(), 2),
         ]);
         for (from, name, to) in [
@@ -122,8 +136,17 @@ mod tests {
         assert_eq!(center.map(|node| node.kind.as_str()), Some(IAM_ROLE));
         if let Some(center) = center {
             let view = Neighborhood::of(&model, center);
-            assert_eq!(view.neighbors.iter().map(|node| node.kind.as_str()).collect::<Vec<_>>(),
-                vec!["AWS::IAM::ManagedPolicy","AWS::Lambda::Function","AWS::S3::Bucket"]);
+            assert_eq!(
+                view.neighbors
+                    .iter()
+                    .map(|node| node.kind.as_str())
+                    .collect::<Vec<_>>(),
+                vec![
+                    "AWS::IAM::ManagedPolicy",
+                    "AWS::Lambda::Function",
+                    "AWS::S3::Bucket"
+                ]
+            );
             assert_eq!(view.relations.len(), 5);
             for (index, relation) in view.relations {
                 assert_eq!(model.relations.get(index), Some(relation));
@@ -142,9 +165,25 @@ mod tests {
 
     #[test]
     fn pagination_covers_every_pair_and_clamps_on_refresh_without_overflow() {
-        let Some(width) = NonZeroUsize::new(5) else { return };
-        assert_eq!(page(0, usize::MAX, width), Page {range: 0..0, previous: None, next: None});
-        assert_eq!(page(6, usize::MAX, width), Page {range: 5..6, previous: Some(0), next: None});
+        let Some(width) = NonZeroUsize::new(5) else {
+            return;
+        };
+        assert_eq!(
+            page(0, usize::MAX, width),
+            Page {
+                range: 0..0,
+                previous: None,
+                next: None
+            }
+        );
+        assert_eq!(
+            page(6, usize::MAX, width),
+            Page {
+                range: 5..6,
+                previous: Some(0),
+                next: None
+            }
+        );
         assert_eq!(page(usize::MAX, usize::MAX, width).range.end, usize::MAX);
         let mut visited = Vec::new();
         let mut index = Some(0);

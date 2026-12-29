@@ -1,4 +1,5 @@
 mod catalog;
+mod ecs;
 mod freshness;
 mod native;
 #[cfg(test)]
@@ -12,6 +13,7 @@ mod sweep_evidence;
 #[cfg(test)]
 mod tests;
 
+pub use ecs::InactiveTaskDefinition;
 pub use scan::{
     ParentLink, RecordRef, RecordVisitError, RecordVisitLimit, Revision, SnapshotGeneration,
 };

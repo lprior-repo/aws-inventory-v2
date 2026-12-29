@@ -115,6 +115,7 @@ snapshot_queries! {
     edge_frontier(nodes: &[GraphNode], limit: usize, direction: EdgeDirection) -> Vec<(Vec<GraphEdge>, bool)>;
     page_row_slice(filter: &ResourceFilter, request: PageRequest) -> ResourceRowSlice;
     rows_for_keys(keys: &[ResourceKey]) -> Vec<ResourceRow>;
+    inactive_task_definitions(keys: &[ResourceKey]) -> Vec<pg::InactiveTaskDefinition>;
     cache_generation() -> Option<pg::SnapshotGeneration>;
     revision() -> pg::Revision;
     visit_records(batch: usize, visit: impl FnMut(pg::RecordRef<'_>)) -> u64;

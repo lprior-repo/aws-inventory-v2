@@ -212,12 +212,20 @@ fn clicking_a_label_picks_its_owner_and_never_the_covered_dot() -> Result<(), &'
     let (Some(owner), Some(covered)) = (
         model.index_of("AWS::IAM::Role/role"),
         model.index_of("AWS::S3::Bucket/bucket-0"),
-    ) else { return Err("sample nodes missing"); };
+    ) else {
+        return Err("sample nodes missing");
+    };
     let view = ViewTransform::default();
-    let map = Rect { pos: dvec2(0.0, 0.0), size: dvec2(900.0, 700.0) };
+    let map = Rect {
+        pos: dvec2(0.0, 0.0),
+        size: dvec2(900.0, 700.0),
+    };
     let [x, y] = layout.point(covered).unwrap_or_default();
     let pointer = view.to_screen(map, x, y);
-    let plate = Rect { pos: pointer - dvec2(4.0, 4.0), size: dvec2(120.0, 20.0) };
+    let plate = Rect {
+        pos: pointer - dvec2(4.0, 4.0),
+        size: dvec2(120.0, 20.0),
+    };
     let caption = LabelHit::Caption(plate);
     let label = LabelHit::Node(plate, owner);
     let pick = |labels: &[LabelHit]| painted_at(layout, view, map, labels, pointer);
@@ -235,10 +243,16 @@ fn hover_slop_does_not_turn_blank_pixels_into_clicks() {
         ..Estate::default()
     });
     let layout = model.layout();
-    let map = Rect { pos: dvec2(0.0, 0.0), size: dvec2(900.0, 700.0) };
+    let map = Rect {
+        pos: dvec2(0.0, 0.0),
+        size: dvec2(900.0, 700.0),
+    };
     let [x, y] = layout.point(0).unwrap_or_default();
     for scale in [0.1, 1.0, 2.0] {
-        let view = ViewTransform { scale, ..Default::default() };
+        let view = ViewTransform {
+            scale,
+            ..Default::default()
+        };
         let centre = view.to_screen(map, x, y);
         let radius = (f64::from(layout.radius(0)) * f64::from(scale)).max(2.0);
         let inside = dvec2(centre.x + radius - 0.2, centre.y);

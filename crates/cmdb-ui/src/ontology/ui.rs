@@ -6,11 +6,10 @@ use crate::ontology::model::{
 use crate::table::badge_colour;
 use cmdb_ui::explore::source_words;
 use cmdb_ui::naming::{grouped, write_friendly_kind};
-use makepad_widgets::Vec4f;
 use inventory_relationships::neighborhood::{Neighborhood, View};
+use makepad_widgets::Vec4f;
 
 pub(crate) const ACCOUNT_SCOPE: &str = "scope:account";
-
 
 pub(crate) const PANEL_ROWS: usize = 10;
 pub(crate) const RELATION_ROWS: usize = 12;
@@ -47,7 +46,10 @@ pub(crate) fn selected_relation<'a>(
     selection: &Selection,
 ) -> Option<&'a KindRelation> {
     selection.relation.as_ref()?;
-    model.relations.iter().find(|relation| is_selected(relation, selection))
+    model
+        .relations
+        .iter()
+        .find(|relation| is_selected(relation, selection))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,7 +81,10 @@ pub(crate) struct OntologyScreen {
     pub find_cursor: usize,
     pub targets: Vec<Option<Row>>,
     pub destinations: Vec<Option<Row>>,
-    pub directory: Option<(std::sync::Arc<Vec<Row>>, inventory_relationships::topology::Directory)>,
+    pub directory: Option<(
+        std::sync::Arc<Vec<Row>>,
+        inventory_relationships::topology::Directory,
+    )>,
     pub return_selection: Option<ReturnPoint>,
     pub panel: KindPanel,
     pub tag_filter: Option<String>,
@@ -215,30 +220,63 @@ pub(crate) fn centered_schema(
     if let Some(label) = scope {
         graph.add_node_styled(NodeKind::Other, ACCOUNT_SCOPE, label, 0x81aaff);
     }
-    let linked = directory.map(|index| index.linked_members(&center.kind)).unwrap_or_default();
-    for node in neighborhood.neighbors.iter().copied().chain(std::iter::once(center)) {
-        let caption = linked.get(node.kind.as_str())
-            .filter(|members| members.len() < node.resources)
-            .map_or_else(|| node_label(node), |members| format!("{}
-{} of {} linked", friendly_kind(&node.kind), count(members.len()), count(node.resources)));
-        graph.add_node_styled(NodeKind::Other, &node.kind, caption, packed(badge_colour(&node.kind)));
+    for node in neighborhood
+        .neighbors
+        .iter()
+        .copied()
+        .chain(std::iter::once(center))
+    {
+        let caption = directory
+            .map(|index| index.linked(&center.kind, &node.kind))
+            .filter(|members| !members.is_empty() && members.len() < node.resources)
+            .map_or_else(
+                || node_label(node),
+                |members| {
+                    format!(
+                        "{}
+{} of {} linked",
+                        friendly_kind(&node.kind),
+                        count(members.len()),
+                        count(node.resources)
+                    )
+                },
+            );
+        graph.add_node_styled(
+            NodeKind::Other,
+            &node.kind,
+            caption,
+            packed(badge_colour(&node.kind)),
+        );
     }
     graph.center_kind(&center.kind);
     let mut relation_of_edge = Vec::new();
     for (index, relation) in &neighborhood.relations {
-        let endpoints = graph.index_of(&relation.from_kind).zip(graph.index_of(&relation.to_kind));
+        let endpoints = graph
+            .index_of(&relation.from_kind)
+            .zip(graph.index_of(&relation.to_kind));
         if let Some((from, to)) = endpoints {
-            let label = format!("{} · {}", link_caption(&relation.relation), count(relation.count));
+            let label = format!(
+                "{} · {}",
+                link_caption(&relation.relation),
+                count(relation.count)
+            );
             if graph.add_relationship_edge(from, to, label, String::new()) {
                 relation_of_edge.push(*index);
             }
         }
     }
-    let undrawn_relations = neighborhood.relations.len().saturating_sub(relation_of_edge.len());
+    let undrawn_relations = neighborhood
+        .relations
+        .len()
+        .saturating_sub(relation_of_edge.len());
     if let Some((from, to)) = graph.index_of(ACCOUNT_SCOPE).zip(graph.kind_center()) {
         graph.add_relationship_edge(from, to, "Contains".to_owned(), String::new());
     }
-    SchemaGraph { graph, relation_of_edge, undrawn_relations }
+    SchemaGraph {
+        graph,
+        relation_of_edge,
+        undrawn_relations,
+    }
 }
 
 pub(crate) fn link_caption(relation: &str) -> String {
@@ -257,7 +295,10 @@ pub(crate) fn link_caption(relation: &str) -> String {
         _ => {
             let words = relation.replace('_', " ").to_ascii_lowercase();
             let mut chars = words.chars();
-            chars.next().map(|c| format!("{}{}", c.to_uppercase(), chars.as_str())).unwrap_or_default()
+            chars
+                .next()
+                .map(|c| format!("{}{}", c.to_uppercase(), chars.as_str()))
+                .unwrap_or_default()
         }
     }
 }
@@ -782,11 +823,14 @@ mod tests {
             },
             ..OntologyScreen::default()
         };
-        screen.model = Some(relation_model(&[
-            ("AWS::EC2::Subnet", "USES", "AWS::S3::Bucket", 30),
-            ("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 9),
-            ("AWS::S3::Bucket", "ENCRYPTED_BY", "AWS::EC2::Vpc", 5),
-        ]).into());
+        screen.model = Some(
+            relation_model(&[
+                ("AWS::EC2::Subnet", "USES", "AWS::S3::Bucket", 30),
+                ("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 9),
+                ("AWS::S3::Bucket", "ENCRYPTED_BY", "AWS::EC2::Vpc", 5),
+            ])
+            .into(),
+        );
         screen.prune_selection();
         let selected = screen
             .model
@@ -829,12 +873,9 @@ mod tests {
     #[test]
     fn given_relation_selected_when_the_read_no_longer_holds_it_then_only_the_relation_clears() {
         let mut screen = OntologyScreen {
-            model: Some(relation_model(&[(
-                "AWS::EC2::Subnet",
-                "IN_VPC",
-                "AWS::EC2::Vpc",
-                4,
-            )]).into()),
+            model: Some(
+                relation_model(&[("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 4)]).into(),
+            ),
             selection: Selection {
                 kind: Some("AWS::EC2::Subnet".to_string()),
                 relation: Some((
@@ -854,12 +895,9 @@ mod tests {
     fn given_a_shrinking_database_when_kinds_disappear_then_their_kind_and_relation_selection_clear()
      {
         let mut screen = OntologyScreen {
-            model: Some(relation_model(&[(
-                "AWS::S3::Bucket",
-                "ENCRYPTED_BY",
-                "AWS::EC2::Vpc",
-                2,
-            )]).into()),
+            model: Some(
+                relation_model(&[("AWS::S3::Bucket", "ENCRYPTED_BY", "AWS::EC2::Vpc", 2)]).into(),
+            ),
             selection: Selection {
                 kind: Some("AWS::S3::Bucket".to_string()),
                 relation: Some((
@@ -870,12 +908,8 @@ mod tests {
             },
             ..OntologyScreen::default()
         };
-        screen.model = Some(relation_model(&[(
-            "AWS::EC2::Subnet",
-            "IN_VPC",
-            "AWS::EC2::Vpc",
-            1,
-        )]).into());
+        screen.model =
+            Some(relation_model(&[("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 1)]).into());
         screen.prune_selection();
         assert_eq!(screen.selection, Selection::default());
     }
@@ -887,12 +921,9 @@ mod tests {
             refresh_pending: false,
             find_query: String::new(),
             loading: true,
-            model: Some(relation_model(&[(
-                "AWS::EC2::Subnet",
-                "IN_VPC",
-                "AWS::EC2::Vpc",
-                1,
-            )]).into()),
+            model: Some(
+                relation_model(&[("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 1)]).into(),
+            ),
             samples: Vec::new(),
             error: Some(String::from("failed")),
             selection: Selection {

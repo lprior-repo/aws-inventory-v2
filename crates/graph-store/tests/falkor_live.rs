@@ -222,9 +222,17 @@ async fn check_missing_and_delete<G: GraphBackend>(
     fc: &EdgeRow,
 ) -> TestResult {
     let missing = key("123456789012", "missing")?;
-    graph
-        .replace_edges(c, &[edge(c, &missing, "model")?, fc.clone()])
-        .await?;
+    assert!(matches!(
+        graph.replace_edges(c, &[edge(c, &missing, "model")?]).await,
+        Err(GraphError::MissingEndpoint)
+    ));
+    assert_eq!(graph.edge_keys(None, 20).await?, vec![fc.clone()]);
+    assert!(matches!(
+        graph
+            .replace_edges(c, &[edge(c, &missing, "model")?, edge(c, c, "other")?])
+            .await,
+        Err(GraphError::MissingEndpoint)
+    ));
     assert_eq!(graph.edge_keys(None, 20).await?, vec![fc.clone()]);
     graph.delete_node(foreign).await?;
     graph.delete_node(foreign).await?;
@@ -327,6 +335,19 @@ async fn paged_conformance(graph: &FalkorDb) -> TestResult {
             stream::iter([Ok::<_, GraphError>(vec![retained.clone()])]),
         )
         .await?;
+    assert_eq!(
+        paged_edges(graph).await?,
+        sorted_edges(vec![retained.clone(), foreign_edge.clone()])
+    );
+    let missing = key("123456789012", "not-projected")?;
+    let missing_page = stream::iter([
+        Ok::<_, GraphError>(expected.get(..2_000).ok_or("missing first page")?.to_vec()),
+        Ok(vec![edge(&missing, &owner, "new")?]),
+    ]);
+    assert!(matches!(
+        graph.replace_edges_paged(&owner, missing_page).await,
+        Err(GraphError::MissingEndpoint)
+    ));
     assert_eq!(
         paged_edges(graph).await?,
         sorted_edges(vec![retained.clone(), foreign_edge.clone()])

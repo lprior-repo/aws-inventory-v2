@@ -17,7 +17,6 @@
         reason = "tests are checked for behavior separately from production lint policy"
     )
 )]
-
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #![cfg_attr(kani, feature(ascii_char))]

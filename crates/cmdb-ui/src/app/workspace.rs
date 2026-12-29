@@ -697,11 +697,14 @@ impl App {
             self.ui.widget(cx, id).set_visible(cx, visible);
         }
         let refresh = self.ui.button(cx, ids!(refresh_button));
-        refresh.set_text(cx, if mode == ViewMode::Table && crate::data::deployed_only() {
-            "Refresh all"
-        } else {
-            "Refresh"
-        });
+        refresh.set_text(
+            cx,
+            if mode == ViewMode::Table && crate::data::deployed_only() {
+                "Refresh all"
+            } else {
+                "Refresh"
+            },
+        );
         if estate {
             self.sync_estate_map(cx);
         } else {
@@ -1161,7 +1164,8 @@ fn scoped_isolated(table: &ResourceTable) -> Option<u64> {
             .iter()
             .filter(|r| !linked.contains(&r.key))
             .count(),
-    ).ok()
+    )
+    .ok()
 }
 
 fn estate_status(
@@ -1535,7 +1539,10 @@ impl App {
             .button(cx, ids!(path_target))
             .set_enabled(cx, has_selection);
         let can_trace = self.topology_path.can_search()
-            && self.worker_config.as_ref().is_some_and(|config| config.database.is_some());
+            && self
+                .worker_config
+                .as_ref()
+                .is_some_and(|config| config.database.is_some());
         for action in [ids!(path_run), ids!(path_reverse)] {
             self.ui.button(cx, action).set_enabled(cx, can_trace);
         }

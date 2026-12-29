@@ -96,6 +96,7 @@ fn stored<'a>(kind: &'a str, record: &'a [u8]) -> Stored<'a> {
     }
 }
 
+mod identity;
 mod owned;
 #[path = "tests/part1.rs"]
 mod part1;

@@ -31,6 +31,8 @@ fn replacement_fails_closed_when_an_edge_endpoint_is_absent() -> TestResult {
     );
     assert!(query.ends_with(" RETURN owner.key, expected, merged"));
     assert!(!query.contains("WITH DISTINCT owner RETURN owner.key"));
+    assert!(query.contains("expected=merged AND old IS NOT NULL"));
+    assert!(query.contains("expected=merged AND s IS NOT NULL AND t IS NOT NULL"));
     Ok(())
 }
 
@@ -50,7 +52,7 @@ fn replacement_preserves_label_provenance_and_both_edge_directions() -> TestResu
     assert_eq!(
         query,
         format!(
-            "CYPHER key='{source}' rows=[{{source:'{target}',target:'{source}',relation:'CONTAINS',provenance:'reviewed-rule'}}] MATCH (owner:Resource {{key:$key}}) OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old WITH DISTINCT owner UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`CONTAINS` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged RETURN owner.key, expected, merged"
+            "CYPHER key='{source}' rows=[{{source:'{target}',target:'{source}',relation:'CONTAINS',provenance:'reviewed-rule'}}] MATCH (owner:Resource {{key:$key}}) UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged OPTIONAL MATCH (owner)-[old]-(other:Resource) FOREACH (_ IN CASE WHEN expected=merged AND old IS NOT NULL THEN [1] ELSE [] END | DELETE old) WITH DISTINCT owner, expected, merged UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN expected=merged AND s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`CONTAINS` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH DISTINCT owner, expected, merged RETURN owner.key, expected, merged"
         )
     );
     Ok(())

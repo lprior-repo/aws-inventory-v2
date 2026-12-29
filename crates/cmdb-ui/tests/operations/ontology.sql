@@ -73,6 +73,7 @@ WITH named AS (
                WHEN kind = 'AWS::IAM::Role' AND n = 1 THEN 'role-a'
                WHEN kind = 'AWS::IAM::Role' AND n = 2 THEN 'role-b'
                WHEN kind = 'AWS::IAM::Role' THEN 'role-' || lpad(n::text, 4, '0')
+               WHEN kind = 'AWS::IAM::ManagedPolicy' THEN 'arn:aws:iam::' || account || ':policy/' || nprefix || '-' || n::text
                ELSE idp || lpad(n::text, 8, '0')
            END AS id
     FROM named x
@@ -105,7 +106,7 @@ SELECT z.*,
            WHEN kind = 'AWS::KMS::Key' THEN decode('a1', 'hex') || pg_temp.cbor_text('KeyManager') || pg_temp.cbor_text('CUSTOMER')
            WHEN kind = 'AWS::IAM::Role' THEN decode('a2', 'hex') || pg_temp.cbor_text('Path') || pg_temp.cbor_text('/') || pg_temp.cbor_text('RoleName') || pg_temp.cbor_text(name)
            WHEN kind = 'AWS::IAM::InstanceProfile' THEN decode('a1', 'hex') || pg_temp.cbor_text('InstanceProfileName') || pg_temp.cbor_text(name)
-           WHEN kind = 'AWS::IAM::ManagedPolicy' THEN decode('a1', 'hex') || pg_temp.cbor_text('Arn') || pg_temp.cbor_text('arn:aws:iam::' || account || ':policy/' || name)
+           WHEN kind = 'AWS::IAM::ManagedPolicy' THEN decode('a1', 'hex') || pg_temp.cbor_text('Arn') || pg_temp.cbor_text(id)
            WHEN kind = 'AWS::Logs::LogGroup' THEN decode('a1', 'hex') || pg_temp.cbor_text('logGroupName') || pg_temp.cbor_text(name)
            ELSE decode('a0', 'hex')
        END AS record,

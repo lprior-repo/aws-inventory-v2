@@ -98,7 +98,7 @@ async fn gated_completion(
             "1".to_owned(),
         ]);
     }
-    let mut process = spawn_cli(&isolated, &arguments).await?;
+    let process = spawn_cli(&isolated, &arguments).await?;
     let checkpoint = proxy.wait_for_continuation().await;
     let committed = match checkpoint {
         Ok(checkpoint) => super::wait_for_page_commit(owner, &checkpoint).await,

@@ -5,11 +5,19 @@ impl UringReactor {
         Err(IoError::UnsupportedPlatform)
     }
 
-    pub(crate) fn submit_send(&mut self, _: ConnId, buf: OwnedBuf) -> Result<OpId, (OwnedBuf, IoError)> {
+    pub(crate) fn submit_send(
+        &mut self,
+        _: ConnId,
+        buf: OwnedBuf,
+    ) -> Result<OpId, (OwnedBuf, IoError)> {
         Err((buf, IoError::UnsupportedPlatform))
     }
 
-    pub(crate) fn submit_recv(&mut self, _: ConnId, buf: OwnedBuf) -> Result<OpId, (OwnedBuf, IoError)> {
+    pub(crate) fn submit_recv(
+        &mut self,
+        _: ConnId,
+        buf: OwnedBuf,
+    ) -> Result<OpId, (OwnedBuf, IoError)> {
         Err((buf, IoError::UnsupportedPlatform))
     }
 
@@ -28,5 +36,8 @@ impl UringReactor {
 
 #[test]
 fn unsupported_reactor_fails_before_scheduling_io() {
-    assert!(matches!(UringReactor::with_defaults(), Err(IoError::UnsupportedPlatform)));
+    assert!(matches!(
+        UringReactor::with_defaults(),
+        Err(IoError::UnsupportedPlatform)
+    ));
 }

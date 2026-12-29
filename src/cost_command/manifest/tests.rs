@@ -29,10 +29,17 @@ fn native_names_are_selected_before_any_lossy_display_conversion() {
     let unrelated = OsStr::from_bytes(b"\xff-unrelated");
     assert_eq!(first.to_string_lossy(), second.to_string_lossy());
     assert_ne!(first, second);
-    let only = [first, unrelated].into_iter().filter(|name| is_manifest_name(name));
+    let only = [first, unrelated]
+        .into_iter()
+        .filter(|name| is_manifest_name(name));
     assert_eq!(select_candidates(only, PERIOD).ok(), Some(first));
-    let both = [first, second].into_iter().filter(|name| is_manifest_name(name));
-    assert_eq!(select_candidates(both, PERIOD).err().map(|r|r.reason), Some(Reason::AmbiguousManifest));
+    let both = [first, second]
+        .into_iter()
+        .filter(|name| is_manifest_name(name));
+    assert_eq!(
+        select_candidates(both, PERIOD).err().map(|r| r.reason),
+        Some(Reason::AmbiguousManifest)
+    );
 }
 
 #[test]
@@ -146,7 +153,10 @@ fn files_outside_the_partition_are_bad_data_files() {
         "s3://b/data/BILLING_PERIOD=2026-011/c.parquet".to_owned(),
     ] {
         assert_eq!(
-            reason(plan_manifest(&manifest(std::slice::from_ref(&file), "1"), PERIOD)),
+            reason(plan_manifest(
+                &manifest(std::slice::from_ref(&file), "1"),
+                PERIOD
+            )),
             Some(Reason::BadDataFile),
             "{file}"
         );

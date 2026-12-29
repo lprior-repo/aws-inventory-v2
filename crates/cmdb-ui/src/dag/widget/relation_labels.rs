@@ -60,7 +60,7 @@ pub(super) struct PlacedChip {
 
 impl DagView {
     #[cfg(test)]
-    pub(super) fn rendered_links(&self) -> impl Iterator<Item = (usize,DVec2)> + '_ {
+    pub(super) fn rendered_links(&self) -> impl Iterator<Item = (usize, DVec2)> + '_ {
         self.relation_chips.iter().map(|chip| {
             let area = chip.screen;
             (chip.label, dvec2(area.x + 3.0, area.y + area.height * 0.5))
@@ -71,10 +71,15 @@ impl DagView {
         self.graph.kind_center()?;
         let chip = self.relation_chips.iter().rev().find(|chip| {
             let area = chip.screen;
-            position.x >= area.x && position.x <= area.x + area.width
-                && position.y >= area.y && position.y <= area.y + area.height
+            position.x >= area.x
+                && position.x <= area.x + area.width
+                && position.y >= area.y
+                && position.y <= area.y + area.height
         })?;
-        self.dag.edges().iter().position(|edge| edge.source == chip.label)
+        self.dag
+            .edges()
+            .iter()
+            .position(|edge| edge.source == chip.label)
     }
 
     pub(super) fn paint_relation_chips(&mut self, cx: &mut Cx2d) {
@@ -84,8 +89,12 @@ impl DagView {
             return;
         }
         self.place_relations(cx);
-        let active = self.graph.kind_center().and(self.selected_edge)
-            .and_then(|slot| self.dag.edges().get(slot)).map(|edge|edge.source);
+        let active = self
+            .graph
+            .kind_center()
+            .and(self.selected_edge)
+            .and_then(|slot| self.dag.edges().get(slot))
+            .map(|edge| edge.source);
         self.draw_node.begin_many_instances(cx);
         for slot in 0..self.relation_chips.len() {
             let Some(chip) = self.relation_chips.get(slot).copied() else {
@@ -93,9 +102,19 @@ impl DagView {
             };
             let screen = chip.screen;
             let selected = active == Some(chip.label);
-            let [r, g, b] = rgb(if selected { 0x503918 } else if self.graph.kind_center().is_some() { 0x0e2638 } else { CHIP_FILL });
-            let [sr, sg, sb] = rgb(if selected { super::paint_style::ACCENT } else { CHIP_STROKE });
-            let strength = if selected {1.0} else {0.3};
+            let [r, g, b] = rgb(if selected {
+                0x503918
+            } else if self.graph.kind_center().is_some() {
+                0x0e2638
+            } else {
+                CHIP_FILL
+            });
+            let [sr, sg, sb] = rgb(if selected {
+                super::paint_style::ACCENT
+            } else {
+                CHIP_STROKE
+            });
+            let strength = if selected { 1.0 } else { 0.3 };
             self.draw_shape(
                 cx,
                 Rect {

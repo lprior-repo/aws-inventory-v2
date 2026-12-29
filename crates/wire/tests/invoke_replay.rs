@@ -789,14 +789,7 @@ async fn rpc_v2_cbor_round_trip() -> TestResult {
     let ungated = Services::new(runtime.catalog())?;
     let (address, seen) = replay(reply).await?;
     let context = context(&format!("http://{address}"), MemberExclusions::default()).await?;
-    let result = invoke(
-        &ungated,
-        &context,
-        "cloudwatch",
-        "ListMetrics",
-        record([]),
-    )
-    .await;
+    let result = invoke(&ungated, &context, "cloudwatch", "ListMetrics", record([])).await;
     let exchanges = seen
         .lock()
         .map_err(|_| "exchange log poisoned")?

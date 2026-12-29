@@ -18,6 +18,8 @@ Options:
   -h, --help               Print this usage and exit
 
 Environment:
+  CMDB_UI_RECORDS deployed-only (default), checks (diagnostics), or all (raw inventory)
+  CMDB_UI_START_VIEW overview, inventory, estate, or estate-12k (sample requires all)
   CMDB_UI_LOD DEPTH:NODES:EDGES  Override graph neighbourhood depth (1..3), node cap, and edge cap at startup
 ";
 

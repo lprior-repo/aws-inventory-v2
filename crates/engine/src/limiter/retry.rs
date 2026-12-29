@@ -223,7 +223,15 @@ impl ApiExecutor {
         let outcome = bucket.feedback(result, &self.counters, policy, epoch);
         if matches!(outcome, Err(ApiError::RetryAfterRejected(_))) {
             increment(&self.counters.rejected_retry_hints);
-        } else if matches!(result, Err(ApiError::RetryAfter { .. })) && outcome.is_ok() {
+        } else if outcome.is_ok()
+            && matches!(
+                result,
+                Err(ApiError::RetryAfter {
+                    retry_after: RetryAfter::Delay(_) | RetryAfter::Excessive,
+                    ..
+                })
+            )
+        {
             increment(&self.counters.server_delays);
         }
         outcome
@@ -434,6 +442,7 @@ mod tests {
             .await?;
         assert_eq!(result, 7);
         assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert_eq!(executor.stats().server_delays, 1);
         assert!(
             executor
                 .bucket_limits()
@@ -444,7 +453,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_rejected_retry_hint_on_either_racer_keeps_the_successful_response()
+    async fn invalid_retry_hint_on_either_racer_keeps_success_without_recording_delay()
     -> Result<(), ApiError> {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -477,6 +486,7 @@ mod tests {
             assert_eq!(result, 7);
             assert_eq!(calls.load(Ordering::Relaxed), 2);
             assert_eq!(executor.stats().rejected_retry_hints, 0);
+            assert_eq!(executor.stats().server_delays, 0);
         }
         Ok(())
     }

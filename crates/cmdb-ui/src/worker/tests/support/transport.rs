@@ -181,26 +181,42 @@ pub(crate) fn refresh_batch(worker: &DataWorker) -> TestResult<Vec<WorkerEvent>>
 }
 
 pub(crate) fn first_refresh_snapshot(worker: &DataWorker) -> TestResult<Vec<WorkerEvent>> {
-    let output = worker
+    let events = worker
         .events
         .as_ref()
-        .ok_or("worker output receiver missing")?
-        .recv_timeout(Duration::from_secs(5))?;
-    if !matches!(
-        &output.event,
+        .ok_or("worker output receiver missing")?;
+    let started = std::time::Instant::now();
+    let next = || events.recv_timeout(Duration::from_secs(5).saturating_sub(started.elapsed()));
+    let first = next()?;
+    let reclassified = matches!(&first.event, WorkerEvent::Estate { error: None, .. });
+    let snapshot = if reclassified {
+        assert!(worker.drain_test_events(std::iter::once(first)).is_empty());
+        next()?
+    } else {
+        first
+    };
+    assert!(worker.revisions.accepts(&snapshot));
+    let batch = worker.drain_test_events(std::iter::once(snapshot));
+    let [
         WorkerEvent::Snapshot {
             total: 0,
             error: None,
+            rows,
+            has_more: false,
             ..
-        }
-    ) {
-        return Err(format!(
-            "expected the empty refresh Snapshot first: {:?}",
-            output.event
-        )
-        .into());
+        },
+        tail @ ..,
+    ] = batch.as_slice()
+    else {
+        return Err("expected an empty refresh Snapshot before Graph".into());
+    };
+    assert!(rows.is_empty());
+    if reclassified {
+        assert!(matches!(tail, [WorkerEvent::Estate { error: None, .. }]));
+    } else {
+        assert!(tail.is_empty());
     }
-    Ok(worker.drain_test_events(std::iter::once(output)))
+    Ok(batch)
 }
 
 pub(crate) fn refresh_graph(

@@ -279,8 +279,8 @@ impl inventory_graph::GraphBackend for RebuildGraph {
 #[tokio::test]
 async fn rebuild_projects_every_resource_beyond_the_old_page_cap()
 -> Result<(), Box<dyn std::error::Error>> {
-    use super::rebuild::rebuild_resources;
     use super::MAX_REBUILD_PAGES;
+    use super::rebuild::rebuild_resources;
     use crate::inventory::ProjectionResource;
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
     let resources = (0..=MAX_REBUILD_PAGES)
@@ -302,21 +302,13 @@ async fn rebuild_projects_every_resource_beyond_the_old_page_cap()
     let graph = RebuildGraph {
         nodes: std::sync::Mutex::new(0),
     };
-    let done = rebuild_resources(
-        &mut snapshot,
-        &graph,
-        1,
-        super::rebuild::RebuildPass::Nodes,
-    )
+    let done = rebuild_resources(&mut snapshot, &graph, 1, super::rebuild::RebuildPass::Nodes)
         .await
         .map_err(|error| error.to_string())?;
     if !done {
         return Err("rebuild stopped before the snapshot was exhausted".into());
     }
-    let projected = *graph
-        .nodes
-        .lock()
-        .map_err(|_| "node count lock poisoned")?;
+    let projected = *graph.nodes.lock().map_err(|_| "node count lock poisoned")?;
     if projected != expected {
         return Err("rebuild omitted resources beyond the old page cap".into());
     }

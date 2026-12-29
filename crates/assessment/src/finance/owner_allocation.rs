@@ -180,8 +180,9 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
             .and_then(|position| totals.get_mut(*position))
         {
             Some(total) => {
-                total.total_cents = decision::checked_add_wide_cents(total.total_cents, amount_cents)
-                    .ok_or(AllocationError::Overflow)?;
+                total.total_cents =
+                    decision::checked_add_wide_cents(total.total_cents, amount_cents)
+                        .ok_or(AllocationError::Overflow)?;
                 total.line_count = total
                     .line_count
                     .checked_add(1)
@@ -448,22 +449,62 @@ mod tests {
             ([i64::MIN, -1, 1], i64::MIN),
             ([i64::MAX, 1, i64::MIN], 0),
         ] {
-            let ownership = OwnerResolution::Resolved { owner: "owner", team: "team" };
-            let rows = [Line::new("r1", ownership, Some("app"), amounts[0]), Line::new("r2", ownership, Some("app"), amounts[1]), Line::new("r3", ownership, Some("app"), amounts[2])];
-            let want = Ok(vec![ApplicationTotal { application: Some("app"), team: Some("team"), disposition: Disposition::Assigned, total_cents: expected, line_count: 3 }]);
-            for [a,b,c] in [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]] {
-                assert_eq!(allocate(&[rows[a].clone(), rows[b].clone(), rows[c].clone()]), want);
+            let ownership = OwnerResolution::Resolved {
+                owner: "owner",
+                team: "team",
+            };
+            let rows = [
+                Line::new("r1", ownership, Some("app"), amounts[0]),
+                Line::new("r2", ownership, Some("app"), amounts[1]),
+                Line::new("r3", ownership, Some("app"), amounts[2]),
+            ];
+            let want = Ok(vec![ApplicationTotal {
+                application: Some("app"),
+                team: Some("team"),
+                disposition: Disposition::Assigned,
+                total_cents: expected,
+                line_count: 3,
+            }]);
+            for [a, b, c] in [
+                [0, 1, 2],
+                [0, 2, 1],
+                [1, 0, 2],
+                [1, 2, 0],
+                [2, 0, 1],
+                [2, 1, 0],
+            ] {
+                assert_eq!(
+                    allocate(&[rows[a].clone(), rows[b].clone(), rows[c].clone()]),
+                    want
+                );
             }
         }
     }
 
     #[test]
     fn row_validation_precedes_final_total_range_check() {
-        let rows = [Line::new("r1", OwnerResolution::Unknown, None, i64::MAX), Line::new("r2", OwnerResolution::Unknown, None, 1), Line::new("r1", OwnerResolution::Unknown, None, 0)];
-        assert_eq!(allocate(&rows), Err(AllocationError::DuplicateResource("r1")));
-        let invalid = [rows[0].clone(), rows[1].clone(), Line::new("", OwnerResolution::Unknown, None, 0)];
-        assert_eq!(allocate(&invalid), Err(AllocationError::InvalidResource("")));
-        let negative = [Line::new("r1", OwnerResolution::Unknown, None, i64::MIN), Line::new("r2", OwnerResolution::Unknown, None, -1)];
+        let rows = [
+            Line::new("r1", OwnerResolution::Unknown, None, i64::MAX),
+            Line::new("r2", OwnerResolution::Unknown, None, 1),
+            Line::new("r1", OwnerResolution::Unknown, None, 0),
+        ];
+        assert_eq!(
+            allocate(&rows),
+            Err(AllocationError::DuplicateResource("r1"))
+        );
+        let invalid = [
+            rows[0].clone(),
+            rows[1].clone(),
+            Line::new("", OwnerResolution::Unknown, None, 0),
+        ];
+        assert_eq!(
+            allocate(&invalid),
+            Err(AllocationError::InvalidResource(""))
+        );
+        let negative = [
+            Line::new("r1", OwnerResolution::Unknown, None, i64::MIN),
+            Line::new("r2", OwnerResolution::Unknown, None, -1),
+        ];
         assert_eq!(allocate(&negative), Err(AllocationError::Overflow));
     }
 

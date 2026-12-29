@@ -332,7 +332,9 @@ impl ResourceTable {
         if self.selected_index.is_some() || self.data.selected_row().is_none() {
             return false;
         }
-        let position = previous.and_then(|key| self.display_position(key)).unwrap_or(0);
+        let position = previous
+            .and_then(|key| self.display_position(key))
+            .unwrap_or(0);
         if let Some(row) = self.display_row(position).cloned() {
             self.selected_index = Some(position);
             self.data.select_automatically(row)

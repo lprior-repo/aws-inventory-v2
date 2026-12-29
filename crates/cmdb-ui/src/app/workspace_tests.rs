@@ -940,23 +940,34 @@ fn opening_a_collection_region_preserves_deployment_scope_and_clears_stale_filte
     let (mut cx, mut app) = app()?;
     let class = crate::data::RecordClass::WithoutBenchmarks;
     queued(&mut app, |app| {
-        assert!(app.request_filter(&mut cx, Filter {
-            class,
-            query: "policy".to_owned(),
-            ..Filter::default()
-        }));
+        assert!(app.request_filter(
+            &mut cx,
+            Filter {
+                class,
+                query: "policy".to_owned(),
+                ..Filter::default()
+            }
+        ));
         app.set_changed_within(&mut cx, ChangedWithin::Day);
         Ok(())
     })?;
     queued(&mut app, |app| {
         app.open_collection_region(&mut cx, "a".to_owned(), "r".to_owned());
-        assert_eq!(app.filter(&mut cx), Filter {
-            account: Some("a".to_owned()),
-            region: Some("r".to_owned()),
-            class,
-            ..Filter::default()
-        });
-        assert_eq!(app.table(&mut cx).borrow::<ResourceTable>().map(|t|t.changed_within()), Some(ChangedWithin::Any));
+        assert_eq!(
+            app.filter(&mut cx),
+            Filter {
+                account: Some("a".to_owned()),
+                region: Some("r".to_owned()),
+                class,
+                ..Filter::default()
+            }
+        );
+        assert_eq!(
+            app.table(&mut cx)
+                .borrow::<ResourceTable>()
+                .map(|t| t.changed_within()),
+            Some(ChangedWithin::Any)
+        );
         Ok(())
     })
 }
@@ -984,14 +995,21 @@ fn draw_controls(table: WidgetRef, cx: &mut Cx, size: Vec2d) -> (DrawPass, DrawL
 
 pub(in crate::app) fn pointer_press(abs: Vec2d, button: MouseButton, time: f64) -> MouseDownEvent {
     MouseDownEvent {
-        abs, button, window_id: WindowId(1, 1), modifiers: KeyModifiers::default(),
-        handled: std::cell::Cell::new(Area::Empty), time,
+        abs,
+        button,
+        window_id: WindowId(1, 1),
+        modifiers: KeyModifiers::default(),
+        handled: std::cell::Cell::new(Area::Empty),
+        time,
     }
 }
 
 fn pointer_release(down: &MouseDownEvent, abs: Vec2d) -> Event {
     Event::MouseUp(MouseUpEvent {
-        abs, button: down.button, window_id: down.window_id, modifiers: down.modifiers,
+        abs,
+        button: down.button,
+        window_id: down.window_id,
+        modifiers: down.modifiers,
         time: down.time + 0.04,
     })
 }
@@ -1011,8 +1029,8 @@ fn double_click(app: &mut App, cx: &mut Cx, abs: Vec2d) {
 pub(in crate::app) fn pick_resource_action(app: &mut App, cx: &mut Cx, id: LiveId) {
     let owner = live_id!(resource_actions);
     let actions = cx.capture_actions(|cx| {
-        cx.action(MenuAction::Picked {owner, id});
-        cx.action(MenuAction::Closed {owner});
+        cx.action(MenuAction::Picked { owner, id });
+        cx.action(MenuAction::Closed { owner });
     });
     app.ui.menu_layer(cx, ids!(menus)).close(cx);
     assert!(app.handle_resource_menu(cx, &actions));
@@ -1054,14 +1072,29 @@ fn a_drag_or_distant_second_click_does_not_open_resource_actions_or_a_graph() ->
     let press = pointer_press(point, MouseButton::SECONDARY, 1.0);
     let up = pointer_release(&press, point);
     app.drill_event(&mut cx, &Event::MouseDown(press));
-    app.drill_event(&mut cx, &Event::MouseMove(MouseMoveEvent {
-        abs: far, lock_delta: Vec2d::default(), window_id: WindowId(1, 1),
-        modifiers: KeyModifiers::default(), time: 1.02, handled: std::cell::Cell::new(Area::Empty),
-    }));
+    app.drill_event(
+        &mut cx,
+        &Event::MouseMove(MouseMoveEvent {
+            abs: far,
+            lock_delta: Vec2d::default(),
+            window_id: WindowId(1, 1),
+            modifiers: KeyModifiers::default(),
+            time: 1.02,
+            handled: std::cell::Cell::new(Area::Empty),
+        }),
+    );
     assert!(!app.drill_event(&mut cx, &up));
     assert!(app.resource_menu.is_none());
-    pointer_click(&mut app, &mut cx, pointer_press(point, MouseButton::PRIMARY, 2.0));
-    pointer_click(&mut app, &mut cx, pointer_press(far, MouseButton::PRIMARY, 2.2));
+    pointer_click(
+        &mut app,
+        &mut cx,
+        pointer_press(point, MouseButton::PRIMARY, 2.0),
+    );
+    pointer_click(
+        &mut app,
+        &mut cx,
+        pointer_press(far, MouseButton::PRIMARY, 2.2),
+    );
     assert_eq!(app.view_mode, ViewMode::Table);
     Ok(())
 }
@@ -1350,3 +1383,6 @@ fn search_shortcut_closes_sql_and_graph_back_without_history_restores_the_table(
 
 #[path = "ontology_panel_tests.rs"]
 mod ontology_panel;
+
+#[path = "workspace_tests/resource_surfaces.rs"]
+mod resource_surfaces;

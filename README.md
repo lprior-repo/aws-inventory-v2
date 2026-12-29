@@ -428,25 +428,29 @@ cargo run -p cmdb-ui -- --database-env INVENTORY_POSTGRES_URL
 
 `--database URL` takes the connection string directly, and `--database-env NAME` reads it from an environment variable. `--help` lists the remaining options.
 
-Set `CMDB_UI_START_VIEW=overview` to open the dashboard on launch. The default view is Inventory. In Overview, select a resource kind, region or account to drill down. Search, facets and saved views keep the selected record class. **Clear filters** restores the startup class.
+A direct desktop launch opens **Overview** for deployed resources. Set `CMDB_UI_START_VIEW=inventory` for **Inventory** or `CMDB_UI_START_VIEW=estate` for the unsampled **Estate** map. In Overview, select a resource kind, region or account to drill down. Search, facets and saved views keep the selected record class. **Clear filters** restores the startup class.
 
-Set `CMDB_UI_RECORDS=deployed-only` and `CMDB_UI_START_VIEW=overview` to limit the desktop workspace to deployed resources. Double-click an Inventory row to explore relationships. Right-click a resource on the table, Estate or relationship graph to inspect it in Inventory. Refresh in Inventory clears filters. Use **Shared tags** in Estate and Ontology to see exact key/value memberships. Click a tag hub on Estate to open its members. **Dependencies** returns to resource links. Collection status counts API checks separately.
+The default `CMDB_UI_RECORDS=deployed-only` keeps raw record controls hidden. Double-click an Inventory row to explore relationships. Right-click a resource on the table, Estate or relationship graph to inspect it in Inventory. Refresh in Inventory clears filters. Use **Shared tags** in Estate and Ontology to see exact key/value memberships. Click a tag hub on Estate to open its members. **Dependencies** returns to resource links. Collection status counts API checks separately.
 
 For PostgreSQL snapshots, optional local evidence files use JSON arrays. `CMDB_UI_TAG_FILE` takes objects with account, region, kind, id and tags (Key and Value pairs). `CMDB_UI_EDGE_FILE` takes from and to arrays in account, region, kind, id order plus label and provenance. Confirmed IAM ListEntitiesForPolicy attachments from a customer managed policy include its Identity Center role in the deployed view. `CMDB_UI_CUSTOMER_KEYS` takes private records with account, region, kind, id and key_manager set to CUSTOMER for KMS keys verified with DescribeKey. Use trusted files from the same snapshot. Replace them when rescanning and reopen the viewer. These files are read locally and do not modify the database.
 
-Choose **All records** to include defaults, versions and unclassified records in Inventory and Estate. Set `CMDB_UI_RECORDS=all` to start there. The other choices are **Deployed** (the default), **Excluded** and **Unclassified**. These three choices retain the deployment map. **Hide benchmarks** narrows the deployment list and map to IDs without a segment starting with `awsi-bench-`. This name-based filter does not establish resource ownership or change AWS data. Collection status counts every stored record, including unreadable records.
+Set `CMDB_UI_RECORDS=checks` for the diagnostic workspace. It opens Inventory on **Deployed** with the full record picker available. Set `CMDB_UI_RECORDS=all` to open Inventory on **All records**, including defaults, versions and unclassified records. The other choices are **Deployed**, **Excluded** and **Unclassified**. These three choices retain the deployment map. **Hide benchmarks** narrows the deployment list and map to IDs without a segment starting with `awsi-bench-`. This name-based filter does not establish resource ownership or change AWS data. Collection status counts every stored record, including unreadable records.
 
 The Estate map draws up to 20,000 nodes. In **All records**, choose **12k view** for a stable 12,000-node sample that prioritizes nodes with connections. **Show all** restores the full map up to the drawing limit. The sample only changes the map. Pair `CMDB_UI_START_VIEW=estate-12k` with `CMDB_UI_RECORDS=all` to launch directly into this view.
 
-The viewer also includes Estate, Ontology, Relationships, Configuration and Saved views.
+The four main tabs are Inventory, Estate, Overview and Ontology. Relationships opens within the workspace. Configuration and Saved views are available from Inventory.
 
 Keys: Ctrl+K (or the logo key with K) focuses resource search, and Ctrl+P opens the command palette. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row.
 
 ### Ontology
 
-The Ontology tab draws the estate's schema as a map. Each node is a resource kind, such as EC2 · Subnet, with its resource count. Each edge is a relationship type, such as IN_SUBNET. The status line gives the number of kinds, relationship types and relationships scanned. If the scan reaches its limit of 200,000 relationships, the status line says where it stopped.
+The deployed map opens around IAM roles when they have recorded links. The account card shows the scope of the central kind. Each arrow follows its recorded direction. A function assumes a role and an instance profile contains a role. A managed policy attachment and a permissions boundary have separate labels. A declared trust principal alone does not establish effective access.
 
-Find kind takes a kind name, and Enter cycles through the matches with a count beside the box. Fit centres the map. Selecting a kind shows its resource count, the relationship types that touch it and its first resources. Selecting a relationship type lists the real pairs behind it. The "How this estate wires up" list shows the largest relationship types, and clicking a row there shows its pairs. Explore on a row opens the Relationships explorer on that row's resource.
+Choose a connection label to see the actual pairs. Search by name, ID, account or region, then click either endpoint to explore it. Right-click a resource for **Open in Inventory**, **Show relationships** or **View configuration**. On macOS, Control-click also opens this menu. **Back** restores your previous list, search and page. Use **Resources** to browse instances of the selected kind.
+
+Double-click a kind to focus its neighborhood. **All kinds** opens the full schema and **IAM roles** returns to role-centered navigation. **Find kind** cycles through matches with Enter. **Shared tags** shows exact tag memberships separately. Use a tag hub to inspect its members. A shared tag alone carries no evidence of direct access.
+
+The viewer reports when the graph is incomplete. The diagnostic relationship scan has a limit of 200,000 edges. See [domain boundaries](docs/DOMAIN_BOUNDARIES.md) for the rules behind these views.
 
 ### Relationships explorer
 

@@ -807,10 +807,8 @@ impl App {
                 }
             }
             crate::worker::ExploreOutcome::Superseded => {
-                self.explore_failed = crate::explore::pending::Pendings::retry_target(
-                    &pending.purpose,
-                    &pending.row,
-                );
+                self.explore_failed =
+                    crate::explore::pending::Pendings::retry_target(&pending.purpose, &pending.row);
             }
         }
     }

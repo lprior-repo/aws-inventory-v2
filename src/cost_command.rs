@@ -325,16 +325,17 @@ async fn read_stored_keys(
     keys: &[CandidateKey],
 ) -> Result<BTreeSet<CandidateKey>, Refusal> {
     let unavailable = |_| refuse(Reason::DbUnavailable, "PostgreSQL operation failed");
-    let url = std::env::var(database_env)
-        .map_err(|_| refuse(Reason::DbUnavailable, format!("set {database_env} to a PostgreSQL reader URL")))?;
+    let url = std::env::var(database_env).map_err(|_| {
+        refuse(
+            Reason::DbUnavailable,
+            format!("set {database_env} to a PostgreSQL reader URL"),
+        )
+    })?;
     let database = inventory_read::pg::Database::open_topology(&url, Duration::from_secs(30))
         .await
         .map_err(unavailable)?;
     let result = async {
-        let mut snapshot = database
-            .snapshot()
-            .await
-            .map_err(unavailable)?;
+        let mut snapshot = database.snapshot().await.map_err(unavailable)?;
         let mut stored = BTreeSet::new();
         for batch in keys.chunks(inventory_read::model::MAX_PAGE_LIMIT) {
             let ids: Vec<(&str, &str, &str)> = batch
@@ -348,10 +349,7 @@ async fn read_stored_keys(
                 .map_err(unavailable)?;
             stored.extend(found);
         }
-        snapshot
-            .finish()
-            .await
-            .map_err(unavailable)?;
+        snapshot.finish().await.map_err(unavailable)?;
         Ok(stored)
     }
     .await;

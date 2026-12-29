@@ -12,7 +12,6 @@
     clippy::let_underscore_must_use,
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
-
 #![forbid(unsafe_code)]
 
 use std::error::Error;

@@ -12,7 +12,6 @@
     clippy::let_underscore_must_use,
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
-
 #![cfg(not(inventory_verus))]
 
 use std::error::Error;

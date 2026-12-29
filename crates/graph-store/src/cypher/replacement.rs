@@ -31,6 +31,7 @@ pub(crate) struct Replacement<'a> {
     groups: BTreeMap<(Relation, Flow), Query>,
     remaining: usize,
     pages: usize,
+    count: usize,
 }
 
 impl<'a> Replacement<'a> {
@@ -40,6 +41,7 @@ impl<'a> Replacement<'a> {
             groups: BTreeMap::new(),
             remaining: MAX_QUERY_BYTES,
             pages: 0,
+            count: 0,
         }
     }
 
@@ -48,6 +50,10 @@ impl<'a> Replacement<'a> {
             return Err(GraphError::Limits);
         }
         self.pages = self.pages.saturating_add(1);
+        self.count = self
+            .count
+            .checked_add(edges.len())
+            .ok_or(GraphError::Limits)?;
         for edge in edges {
             let flow = if &edge.from == self.owner {
                 Flow::Outgoing
@@ -78,13 +84,21 @@ impl<'a> Replacement<'a> {
         Ok(self)
     }
 
+    pub(crate) fn count(&self) -> usize {
+        self.count
+    }
+
     pub(crate) fn finish(self) -> Result<String, GraphError> {
         if self.groups.is_empty() {
             return replace_edges(self.owner, &[]);
         }
         let mut query = keyed(self.owner)?;
         let mut body = Query::new();
-        body.push(" MATCH (owner:Resource {key:$key}) OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old WITH DISTINCT owner")?;
+        body.push(" MATCH (owner:Resource {key:$key}) WITH owner,0 AS expected,0 AS found")?;
+        for i in 0..self.groups.len() {
+            body.push(&format!(" UNWIND $rows{i} AS row OPTIONAL MATCH (peer:Resource {{key:row[0]}}) WITH owner,expected+count(row) AS expected,found+count(peer) AS found"))?;
+        }
+        body.push(" OPTIONAL MATCH (owner)-[old]-(other:Resource) FOREACH (_ IN CASE WHEN expected=found AND old IS NOT NULL THEN [1] ELSE [] END | DELETE old) WITH DISTINCT owner,expected,found")?;
         for (i, ((relation, flow), rows)) in self.groups.into_iter().enumerate() {
             query.parameter(&format!("label{i}"), Some(relation.as_str()))?;
             query.push(&format!(" rows{i}=["))?;
@@ -92,10 +106,10 @@ impl<'a> Replacement<'a> {
             query.push("]")?;
             let label = identifier(relation.as_str())?;
             let (from, to) = flow.endpoints();
-            body.push(&format!(" UNWIND $rows{i} AS row OPTIONAL MATCH (peer:Resource {{key:row[0]}}) FOREACH (_ IN CASE WHEN peer IS NOT NULL THEN [1] ELSE [] END | MERGE ({from})-[:{label} {{relation:$label{i},provenance:row[1]}}]->({to})) WITH DISTINCT owner"))?;
+            body.push(&format!(" UNWIND $rows{i} AS row OPTIONAL MATCH (peer:Resource {{key:row[0]}}) FOREACH (_ IN CASE WHEN expected=found AND peer IS NOT NULL THEN [1] ELSE [] END | MERGE ({from})-[:{label} {{relation:$label{i},provenance:row[1]}}]->({to})) WITH DISTINCT owner,expected,found"))?;
         }
         query.push(&body.finish())?;
-        query.push(" RETURN owner.key")?;
+        query.push(" RETURN owner.key,expected,found")?;
         Ok(query.finish())
     }
 }

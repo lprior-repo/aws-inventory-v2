@@ -296,7 +296,10 @@ impl App {
                 None
             } else {
                 self.topology_graph().map(|graph| {
-                    let label = match (crate::data::deployed_only(), self.topology_impact.graph().is_some()) {
+                    let label = match (
+                        crate::data::deployed_only(),
+                        self.topology_impact.graph().is_some(),
+                    ) {
                         (true, true) => "Estate · incoming reachability evidence",
                         (true, false) => "Estate · directed path evidence",
                         (false, true) => "PostgreSQL · incoming reachability evidence",

@@ -284,7 +284,11 @@ impl DataWorker {
         self.pending_test_events
             .borrow_mut()
             .begin(revision, true)?;
-        permit.send(Command::Refresh { revision, source, filter });
+        permit.send(Command::Refresh {
+            revision,
+            source,
+            filter,
+        });
         Ok(())
     }
 
