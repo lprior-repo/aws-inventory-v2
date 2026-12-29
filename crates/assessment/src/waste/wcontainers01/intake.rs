@@ -648,10 +648,7 @@ pub(crate) mod tests_plain {
     pub(crate) use crate::report::csv::savings::BillingPeriod;
     pub(crate) use crate::report::csv::savings::encode_savings_csv;
     pub(crate) use crate::report::redaction::{RedactionPolicy, share_view};
-    pub(crate) use crate::waste::wcontainers01::{
-        CheckId, Classification, ContainersEvidence, SubjectKind,
-    };
-    pub(crate) use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    pub(crate) use inventory_core::inventory::ResourceKey;
 }
 
 pub fn resource_key(

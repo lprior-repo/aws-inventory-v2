@@ -1,4 +1,4 @@
-use super::*;
+use super::{ContainersEvidence, EvidenceProvenance, SubjectKind};
 
 fn node_group(non_system_pods: Option<i128>, coverage_complete: bool) -> ContainersEvidence {
     ContainersEvidence {

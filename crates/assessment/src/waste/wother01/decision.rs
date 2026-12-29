@@ -269,7 +269,7 @@ fn validate_series_from(
     let at_threshold = reading_is_at_threshold(sample.reading, unit, threshold)?;
     validate_series_from(
         samples,
-        index + 1,
+        index.saturating_add(1),
         unit,
         threshold,
         start,

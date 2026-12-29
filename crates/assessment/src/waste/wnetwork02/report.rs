@@ -58,7 +58,7 @@ fn decimal_text(scaled: i128) -> String {
     }
     let mut text = format!("{whole}.{fraction:010}");
     while text.as_bytes().last() == Some(&b'0') {
-        text.truncate(text.len() - 1);
+        let _ = text.pop();
     }
     text
 }
@@ -67,10 +67,15 @@ fn daily_amount(price: super::PriceComponent, lookback_hours: i64) -> Result<(St
     let total = price.amount_minor().ok_or(ReportError::AmountNotRepresentable)?;
     let numerator = total.checked_mul(24).ok_or(ReportError::AmountNotRepresentable)?;
     let hours = i128::from(lookback_hours);
-    if hours <= 0 || numerator % hours != 0 {
+    let Some(remainder) = numerator.checked_rem(hours) else {
+        return Err(ReportError::AmountNotRepresentable);
+    };
+    if hours <= 0 || remainder != 0 {
         return Err(ReportError::AmountNotRepresentable);
     }
-    let daily = numerator / hours;
+    let Some(daily) = numerator.checked_div(hours) else {
+        return Err(ReportError::AmountNotRepresentable);
+    };
     if daily < 0 || daily % 10_000 != 0 {
         return Err(ReportError::AmountNotRepresentable);
     }

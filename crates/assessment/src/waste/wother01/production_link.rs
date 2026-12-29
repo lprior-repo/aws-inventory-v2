@@ -68,10 +68,8 @@ fn scope_bytes(account_id: &str) -> Option<[u8; SCOPE_BYTES]> {
     }
     let mut scope = [0_u8; SCOPE_BYTES];
     let prefix = b"aws/";
-    let mut cursor = 0usize;
-    for byte in prefix.iter().copied().chain(account_id.bytes()) {
+    for (cursor, byte) in prefix.iter().copied().chain(account_id.bytes()).enumerate() {
         *scope.get_mut(cursor)? = byte;
-        cursor += 1;
     }
     Some(scope)
 }

@@ -178,7 +178,9 @@ pub fn policy(check: CheckId) -> &'static PolicyDefinition {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl PolicyDefinition {
     pub fn supports_engine(&self, engine: CloudEngine) -> bool {
-        self.eligible_engines[..self.engine_count].contains(&engine)
+        self.eligible_engines
+            .get(..self.engine_count)
+            .is_some_and(|engines| engines.contains(&engine))
     }
     pub fn signal(&self, index: usize) -> Option<&MetricRule> {
         if index < self.signal_count {
@@ -384,10 +386,13 @@ fn valid_account_id(account_id: &str) -> bool {
         decreases bytes.len() - index,
     ))]
     while index < bytes.len() {
-        if bytes[index] < b'0' || bytes[index] > b'9' {
+        let Some(&byte) = bytes.get(index) else {
+            return false;
+        };
+        if !byte.is_ascii_digit() {
             return false;
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     true
 }
@@ -474,15 +479,19 @@ fn validate_series_metadata(
         decreases series.samples.len() - index,
     ))]
     while index < series.samples.len() {
-        let previous = &series.samples[index - 1];
-        let current = &series.samples[index];
+        let Some(previous) = series.samples.get(index.saturating_sub(1)) else {
+            return Err(NotAssessedReason::PartialWindow);
+        };
+        let Some(current) = series.samples.get(index) else {
+            return Err(NotAssessedReason::PartialWindow);
+        };
         if previous.timestamp_ms == current.timestamp_ms {
             return Err(NotAssessedReason::DuplicateSample);
         }
         if previous.timestamp_ms > current.timestamp_ms {
             return Err(NotAssessedReason::OutOfOrderSample);
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     decision::validate_series(&series.samples, rule.unit, rule.threshold, start, end)
 }
@@ -506,7 +515,7 @@ fn cache_coverage_valid(input: &CacheInput) -> Result<(), NotAssessedReason> {
         if !valid_identifier(id) {
             return Err(NotAssessedReason::InvalidIdentifier);
         }
-        if input.expected_node_ids[..index].contains(id) {
+        if input.expected_node_ids.get(..index).is_some_and(|ids| ids.contains(id)) {
             return Err(NotAssessedReason::DuplicateNode);
         }
     }
@@ -514,9 +523,10 @@ fn cache_coverage_valid(input: &CacheInput) -> Result<(), NotAssessedReason> {
         if !valid_identifier(&node.node_id) {
             return Err(NotAssessedReason::InvalidIdentifier);
         }
-        if input.nodes[..index]
-            .iter()
-            .any(|prior| prior.node_id == node.node_id)
+        if input
+            .nodes
+            .get(..index)
+            .is_some_and(|nodes| nodes.iter().any(|prior| prior.node_id == node.node_id))
         {
             return Err(NotAssessedReason::DuplicateNode);
         }
@@ -720,7 +730,9 @@ pub fn classify_cache(input: &CacheInput) -> Classification {
         decreases input.nodes.len() - index,
     ))]
     while index < input.nodes.len() {
-        let node = &input.nodes[index];
+        let Some(node) = input.nodes.get(index) else {
+            return not_assessed(check, NotAssessedReason::PartialNodeCoverage);
+        };
         let all_zero = match classify_series_for_resource(
             check,
             decision::classify_decision(validate_series_metadata(
@@ -739,7 +751,7 @@ pub fn classify_cache(input: &CacheInput) -> Classification {
         if !all_zero {
             return no_finding(check);
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     idle_finding(
         check,

@@ -348,6 +348,7 @@ pub struct Match {
     pub decision: PriceDecision,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
+#[allow(clippy::large_enum_variant, clippy::result_large_err)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evaluation {
     Match(Match),
@@ -454,6 +455,7 @@ pub(crate) fn active_traffic(observed: i128, threshold: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == sample_bytes_spec(sample, policy, interval, namespace, name)))]
+#[allow(clippy::result_large_err)]
 fn sample_bytes(
     sample: MetricSample, policy: Policy, interval: Interval,
     namespace: MetricNamespace, name: MetricName,
@@ -507,6 +509,7 @@ fn sample_bytes(
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == combine_bytes_spec(left, right)))]
+#[allow(clippy::result_large_err)]
 fn combine_bytes(
     left: Result<i128, Evaluation>, right: Result<i128, Evaluation>,
 ) -> Result<i128, Evaluation> {
@@ -520,6 +523,7 @@ fn combine_bytes(
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == bind_metrics_spec(policy, interval, metrics)))]
+#[allow(clippy::result_large_err)]
 fn bind_metrics(
     policy: Policy, interval: Interval, metrics: MetricEvidence,
 ) -> Result<i128, Evaluation> {
@@ -627,6 +631,7 @@ pub struct AssessmentInput<'a> {
     pub price: Option<PriceComponent>,
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Assessment<'a> {
     Match { subject: Subject<'a>, matched: Match },
@@ -796,6 +801,7 @@ pub fn assess_fixed<'a>(
     }) {
         return Err(FixedAssessmentError::ServiceMismatch);
     }
+    #[allow(clippy::arithmetic_side_effects)]
     let hours = DecimalScaled::from_scaled(
         i128::from(policy(input.id).lookback_hours) * MONEY_SCALE,
     );

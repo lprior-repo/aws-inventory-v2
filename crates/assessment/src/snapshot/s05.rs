@@ -25,8 +25,6 @@ pub use resolution_status::ResolutionStatus;
 mod section;
 mod terms;
 #[cfg(test)]
-use super::s06;
-#[cfg(test)]
 #[path = "../../test_support/census.rs"]
 mod census;
 #[cfg(test)]
