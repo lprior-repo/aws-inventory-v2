@@ -60,6 +60,11 @@ pub enum WireError {
         service: Box<str>,
         operation: Box<str>,
     },
+    #[error("operation {operation} on service {service} has no read gate")]
+    UngatedOperation {
+        service: Box<str>,
+        operation: Box<str>,
+    },
 }
 
 impl From<WireError> for SdkServiceError {

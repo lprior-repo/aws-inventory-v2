@@ -770,14 +770,24 @@ async fn rpc_v2_cbor_round_trip() -> TestResult {
         "smithy-protocol: rpc-v2-cbor\r\ncontent-type: application/cbor\r\n",
         b"\xa1\x69NextToken\x61t",
     );
-    let outcome = call(
+    let runtime = RuntimeCatalog::from_bytes(catalog_bytes()?)?;
+    let ungated = Services::new(runtime.catalog())?;
+    let (address, seen) = replay(reply).await?;
+    let context = context(&format!("http://{address}"), MemberExclusions::default()).await?;
+    let result = invoke(
+        &ungated,
+        &context,
         "cloudwatch",
         "ListMetrics",
         record([]),
-        reply,
-        MemberExclusions::default(),
     )
-    .await?;
+    .await;
+    let exchanges = seen
+        .lock()
+        .map_err(|_| "exchange log poisoned")?
+        .drain(..)
+        .collect();
+    let outcome = Outcome { result, exchanges };
     let (head, _) = sent(&outcome)?;
     ensure(
         head.starts_with(
