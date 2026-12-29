@@ -1918,7 +1918,7 @@ fn validate_coverage_consistency(
     source_links: &[Value],
 ) -> Result<(), JsonError> {
     let counts = count_coverage(resources, scopes)?;
-    validate_resource_denominators(coverage, &counts)?;
+    validate_resource_denominators(coverage, resources, scopes, &counts)?;
     validate_scope_denominators(coverage, scopes, explanations, &counts)?;
     let coverage_indexes = validate_coverage_rows(resources, scopes, explanations, source_links)?;
     let eligible = resource_denominator_counts(coverage, "eligible_resources")?;
@@ -2108,10 +2108,24 @@ fn finding_resource_account_matches(finding: &Value, resource: &Value) -> bool {
 
 fn validate_resource_denominators(
     coverage: &Map<String, Value>,
+    resources: &[Value],
+    scopes: &[Value],
     counts: &CoverageCounts,
 ) -> Result<(), JsonError> {
     if coverage.get("unknown_resources").and_then(Value::as_u64) != Some(counts.unknown_resources) {
         return Err(JsonError::InvalidField("unknown_resources"));
+    }
+    // Mirror ViewBuilder's uncollected-population case: an empty resource list
+    // is not a known zero population while an expected scope is unobserved.
+    let population_not_collected = resources.is_empty()
+        && resource_denominator_counts(coverage, "eligible_resources")?.is_none()
+        && resource_denominator_counts(coverage, "default_resources")?.is_none()
+        && scope_denominator_count(coverage, "expected_scopes")?.is_some_and(|expected| expected > 0)
+        && scopes
+            .iter()
+            .any(|scope| scope.get("outcome").and_then(Value::as_str) == Some("unobserved"));
+    if population_not_collected {
+        return Ok(());
     }
     for (field, actual) in [
         (
