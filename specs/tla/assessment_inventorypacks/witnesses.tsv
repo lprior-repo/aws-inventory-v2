@@ -5,3 +5,13 @@ InventoryPacks.snapshot-no-scope.expect-violation.cfg	12	Invariant NotReachedEmp
 InventoryPacks.AILIB20.witness.cfg	12	Invariant NotReachedAllScenarios is violated.
 StackQuestionsAILIB20.missing-scope.expect-violation.cfg	12	Invariant NotReachedMissingScope is violated.
 StackQuestionsAILIB20.scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
+InventoryPacks.AILIB07.adverse-witness.expect-violation.cfg	12	Invariant NotReachedAdverseWitness is violated.
+InventoryPacks.AILIB07.all-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
+InventoryPacks.AILIB07.boundary-witness.expect-violation.cfg	12	Invariant NotReachedBoundaryWitness is violated.
+InventoryPacks.AILIB07.happy-witness.expect-violation.cfg	12	Invariant NotReachedHappyWitness is violated.
+InventoryPacks.AILIB07.no-scope.expect-violation.cfg	12	Invariant NotReachedEmptyScopeRejection is violated.
+InventoryPacks.AILIB17.all-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
+InventoryPacks.AILIB17.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+InventoryPacks.AILIB17.happy.expect-violation.cfg	12	Invariant NotReachedHappyFixture is violated.
+InventoryPacks.AILIB17.reordered.expect-violation.cfg	12	Invariant NotReachedReorderResult is violated.
+InventoryPacks.AILIB17.repeated.expect-violation.cfg	12	Invariant NotReachedRepeatResult is violated.
