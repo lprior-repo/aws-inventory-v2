@@ -108,6 +108,49 @@ fn nested_list_storage_ends_at_the_list_and_excludes_following_siblings() -> Tes
 }
 
 #[test]
+fn replace_text_field_preserves_siblings_and_checks_type_and_presence() -> TestResult {
+    let f1 = FieldId::new(1)?;
+    let f2 = FieldId::new(2)?;
+    let f3 = FieldId::new(3)?;
+    let f9 = FieldId::new(9)?;
+    let original = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Field(f1), Value::Int(7)),
+        (
+            Key::Field(f2),
+            Value::Text("arn:aws:lambda:us-east-1:123456789012:function:my-fn:$LATEST".into()),
+        ),
+        (Key::Field(f3), Value::List(vec![Value::Int(1), Value::Int(2)])),
+    ])))?;
+    let shortened = "arn:aws:lambda:us-east-1:123456789012:function:my-fn";
+    let updated = original.root().replace_text_field(f2, shortened)?;
+    let expected = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Field(f1), Value::Int(7)),
+        (Key::Field(f2), Value::Text(shortened.into())),
+        (Key::Field(f3), Value::List(vec![Value::Int(1), Value::Int(2)])),
+    ])))?;
+    assert_eq!(updated.as_bytes(), expected.as_bytes());
+    // Also exercise shrinking across the 23/24-byte CBOR length-header boundary.
+    let tiny = updated.root().replace_text_field(f2, "short")?;
+    assert!(matches!(
+        tiny.root().get_field(f2)?,
+        Some(ValueRef::Text("short"))
+    ));
+    assert!(matches!(
+        tiny.root().get_field(f1)?,
+        Some(ValueRef::Int(7))
+    ));
+    assert!(matches!(
+        original.root().replace_text_field(f1, "nope"),
+        Err(RecordError::KindMismatch { .. })
+    ));
+    assert!(matches!(
+        original.root().replace_text_field(f9, "nope"),
+        Err(RecordError::Missing { .. })
+    ));
+    Ok(())
+}
+
+#[test]
 fn lookup_skips_nested_indefinite_forms_without_allocating_a_skip_stack() -> TestResult {
     let record = Record::from_bytes(vec![0xA2, 1, 0x82, 0x9F, 0xFF, 0, 2, 3])?;
 

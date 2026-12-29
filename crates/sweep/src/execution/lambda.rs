@@ -7,7 +7,7 @@ use inventory_core::{
         Target,
         runtime::{CallablePlan, IdentityPlan},
     },
-    record::{FieldId, Key, KeyRef, MapRef, Record, RecordRead, RecordView, Value, ValueRef},
+    record::{FieldId, KeyRef, MapRef, Record, RecordRead, RecordView, ValueRef},
 };
 use inventory_engine::inventory::WorkSpec;
 pub(super) use versions::Versions;
@@ -145,12 +145,5 @@ pub(super) fn function_row<'a>(
             Err(SweepError::Operation("unexpected Lambda version qualifier"))
         };
     }
-    let Value::Map(mut fields) = ValueRef::Map(row.root()).to_value()? else {
-        return Err(SweepError::Operation("Lambda function row is not a map"));
-    };
-    let Some(Value::Text(function)) = fields.get_mut(&Key::Field(*field)) else {
-        return Err(SweepError::Operation("Lambda function ARN is not text"));
-    };
-    function.truncate(base.len());
-    Ok(Some(Record::encode(&Value::Map(fields))?.into()))
+    Ok(Some(row.root().replace_text_field(*field, base)?.into()))
 }

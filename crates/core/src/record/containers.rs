@@ -99,6 +99,69 @@ impl<'a> MapRef<'a> {
             Ok((readers::read_key(decoder)?, readers::read_value(decoder)?))
         }))
     }
+
+    /// Returns a new [`Record`] with a single top-level text field replaced in-place at the
+    /// encoded byte level, copying all other map entries verbatim without decoding them.
+    pub fn replace_text_field(
+        self,
+        field: FieldId,
+        replacement: &str,
+    ) -> Result<super::Record, RecordError> {
+        let target = KeyRef::Field(field);
+        let mut decoder = Decoder::new(self.bytes);
+        let count = readers::definite(decoder.map()?, 0)?;
+        let mut found_span: Option<(usize, usize)> = None;
+        for _ in 0..count {
+            let key = readers::read_key(&mut decoder)?;
+            let val_start = decoder.position();
+            match key.cmp(&target) {
+                Ordering::Equal => {
+                    let existing = readers::read_value(&mut decoder)?;
+                    if existing.kind() != ValueKind::Text {
+                        return Err(RecordError::KindMismatch {
+                            field,
+                            expected: ValueKind::Text,
+                            found: existing.kind(),
+                        });
+                    }
+                    found_span = Some((val_start, decoder.position()));
+                    break;
+                }
+                Ordering::Greater => break,
+                Ordering::Less => skip::value(&mut decoder)?,
+            }
+        }
+        let (val_start, val_end) = found_span.ok_or(RecordError::Missing {
+            offset: decoder.position(),
+        })?;
+        let mut encoded = Vec::new();
+        minicbor::Encoder::new(&mut encoded)
+            .str(replacement)
+            .map_err(|_| RecordError::Allocation)?;
+        let prefix = self
+            .bytes
+            .get(..val_start)
+            .ok_or(RecordError::Missing { offset: val_start })?;
+        let suffix = self
+            .bytes
+            .get(val_end..)
+            .ok_or(RecordError::Missing { offset: val_end })?;
+        let new_len = prefix
+            .len()
+            .checked_add(encoded.len())
+            .and_then(|n| n.checked_add(suffix.len()))
+            .ok_or(RecordError::SizeLimit)?;
+        if new_len > super::MAX_RECORD_BYTES {
+            return Err(RecordError::SizeLimit);
+        }
+        let mut out = Vec::new();
+        out.try_reserve_exact(new_len)
+            .map_err(|_| RecordError::Allocation)?;
+        out.extend_from_slice(prefix);
+        out.extend_from_slice(&encoded);
+        out.extend_from_slice(suffix);
+        Ok(super::Record(out))
+    }
 }
 impl<'a> ListRef<'a> {
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, RecordError> {
