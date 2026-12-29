@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "catalog-tool"
 version.workspace = true
 edition.workspace = true
@@ -30,3 +31,31 @@ tokio.workspace = true
 
 [build-dependencies]
 sha2.workspace = true
+
+[[test]]
+name = "classes"
+path = "tests/classes.rs"
+
+[[test]]
+name = "endpoints"
+path = "tests/endpoints_suite.rs"
+
+[[test]]
+name = "cli"
+path = "tests/cli_suite.rs"
+
+[[test]]
+name = "kind_map"
+path = "tests/kind_map_suite.rs"
+
+[[test]]
+name = "overlay"
+path = "tests/overlay_suite.rs"
+
+[[test]]
+name = "runtime"
+path = "tests/runtime_suite.rs"
+
+[[test]]
+name = "misc"
+path = "tests/misc_suite.rs"
