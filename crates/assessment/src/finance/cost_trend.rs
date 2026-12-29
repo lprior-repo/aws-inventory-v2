@@ -173,6 +173,8 @@ pub enum TrendError {
     TooManyPoints,
     #[error("requested finance periods must be strictly increasing and unique")]
     InvalidPeriodOrder,
+    #[error("finance trend requires canonical billing periods")]
+    InvalidPeriod,
     #[error("source coverage repeats a requested scope and period")]
     DuplicateCoveragePeriod,
     #[error("source coverage names a period outside the requested window")]
@@ -249,7 +251,17 @@ fn validate_periods(periods: &[BillingPeriod<'_>]) -> Result<(), TrendError> {
             return Err(TrendError::InvalidPeriodOrder);
         }
     }
+    for period in periods {
+        validate_period(*period)?;
+    }
     Ok(())
+}
+
+fn validate_period(period: BillingPeriod<'_>) -> Result<(), TrendError> {
+    match BillingPeriod::parse(period.as_str()) {
+        Ok(parsed) if parsed == period => Ok(()),
+        _ => Err(TrendError::InvalidPeriod),
+    }
 }
 
 fn collect_coverage<'a>(
@@ -283,6 +295,7 @@ fn validate_coverage(
         }
     }
     for item in coverage {
+        validate_period(item.period)?;
         let found = amounts
             .binary_search_by(|amount| {
                 amount
