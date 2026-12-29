@@ -701,3 +701,55 @@ fn compare_period(left: BillingPeriod<'_>, right: BillingPeriod<'_>) -> Ordering
         _ => Ordering::Equal,
     }
 }
+
+#[cfg(all(test, not(inventory_verus), not(flux)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn period_slice_skips_earlier_rows_and_sums_signed_units_exactly()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let jan = BillingPeriod::parse("2026-01")?;
+        let feb = BillingPeriod::parse("2026-02")?;
+        let mar = BillingPeriod::parse("2026-03")?;
+        let before = BillingPeriod::parse("2025-12")?;
+        let scope = TrendScope::new(
+            "123456789012",
+            Some("210987654321"),
+            "us-east-1",
+            "AmazonEC2",
+            "Compute",
+            None,
+            Currency::USD,
+        );
+        let amount = |period, units| TrendAmount {
+            scope,
+            period,
+            amount: Money::new(units, Currency::USD),
+        };
+        let rows = [
+            amount(jan, 77),
+            amount(feb, i128::MIN),
+            amount(feb, -1),
+            amount(feb, i128::MAX),
+            amount(mar, 42),
+        ];
+        let mut cursor = 0;
+        assert_eq!(
+            aggregate_period_amount(&rows, &mut cursor, rows.len(), before, Currency::USD),
+            Ok(None)
+        );
+        assert_eq!(cursor, 0);
+        assert_eq!(
+            aggregate_period_amount(&rows, &mut cursor, rows.len(), feb, Currency::USD),
+            Ok(Some(-2))
+        );
+        assert_eq!(cursor, 4);
+        assert_eq!(
+            aggregate_period_amount(&rows, &mut cursor, rows.len(), mar, Currency::USD),
+            Ok(Some(42))
+        );
+        assert_eq!(cursor, 5);
+        Ok(())
+    }
+}
